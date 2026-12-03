@@ -1339,6 +1339,11 @@ fn num_call(p: *mut EeWonPersist, call: EeWonPersistCall, a: i64, b: i64) -> isi
     unsafe { ee_won_persist_call(p, call, none, none, a, b, std::ptr::null_mut()) }
 }
 
+/// `LobbyPC(call, a, b)` on the lobby's object (NULL without lobby data).
+pub(crate) fn game_num(call: EeWonPersistCall, a: i64, b: i64) -> isize {
+    num_call(lobby(), call, a, b)
+}
+
 /// The model's reads of the saved settings (modelobj.rs's game ops; LobbyModelHost.cpp's until WON lobby/net 43):
 /// `LobbyIsNameIgnored(GUIString(a))`, `LobbyIsCDKeyBlocked(a)`, `LobbyFindFriend(a)` on the lobby's object or NULL.
 pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isize {
@@ -1368,12 +1373,24 @@ pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, 
         None
     }
 }
+/// `LobbyGetConnectionSpeed()` on the lobby's object (50 without lobby data).
+pub(crate) fn game_connection_speed() -> isize {
+    num_call(lobby(), EeWonPersistCall::ConnectionSpeed, 0, 0) as u16 as isize
+}
 /// [`lobby_op`] on the lobby's object, in the game only.
 pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize> {
-    if in_game() {
-        lobby_op(lobby(), op)
-    } else {
-        None
+    use crate::lobbyhost::EeWonLobbyOp as O;
+    if !in_game() {
+        return None;
+    }
+    match op {
+        // `LobbySaveGlobalPrefs(false)`, `LobbySaveUserPrefs(false)` (WONLobbyPrv.cpp's cases until R6 WON round 55)
+        O::SaveGlobalPrefs | O::SaveUserPrefs => {
+            let call = if op == O::SaveGlobalPrefs { EeWonPersistCall::SaveGlobal } else { EeWonPersistCall::SaveUser };
+            num_call(lobby(), call, 0, 0);
+            Some(0)
+        }
+        _ => lobby_op(lobby(), op),
     }
 }
 

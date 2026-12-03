@@ -15,9 +15,10 @@ use crate::scenario::ca_compose::{EE_SCENARIO_WK_CAPTURE, EE_SCENARIO_WK_SIGHT_O
 use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
 use crate::scenario::entry::{
-    ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units, ee_scenario_en_object_pick_unit_type,
-    ee_scenario_en_round, manager_lists, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
-    EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
+    ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units, ee_scenario_en_find_placement,
+    ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, manager_lists, EeScenarioHostContext,
+    EE_SCENARIO_MN_ADD_PENDING, EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN,
+    EE_SCENARIO_MN_START_CINEMATIC,
 };
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
@@ -27,8 +28,12 @@ use crate::scenario::run_state::EeScenarioRunState;
 use crate::scenario::task::*;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_compose::*;
-use crate::scenario::world_route::{ee_scenario_f32_bits as bits, EE_SCENARIO_WORLD_RUN_OBJECT};
+use crate::scenario::world_route::{
+    ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits, EE_SCENARIO_WORLD_RUN_CREATED,
+    EE_SCENARIO_WORLD_RUN_OBJECT, EE_SCENARIO_WORLD_RUN_SET_UNITS,
+};
 use crate::units::ag_host as ag;
+use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
 use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
 use crate::world::layout::layout;
@@ -104,6 +109,24 @@ pub unsafe fn world(
     let object_at = |i: i64| {
         manager_lists(manager()).list(EE_SCENARIO_LIST_OBJECTS).get(i as c_ulong as usize).map_or(0, |&o| o as u64)
     };
+    // `EEUnitClassOfKind<kind>(class)`: the class when its category's kinds have the bit, else NULL
+    let class_of_kind = |class: u64, kind: u64| {
+        if class == 0 {
+            return 0;
+        }
+        // SAFETY: a live class's record
+        let category = unsafe {
+            (*((class as usize + layout().unit_class_fields as usize)
+                as *const crate::world::unit_class_fields::EeUnitsUnitClassFields))
+                .mCategory
+        } as c_ulong;
+        let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
+        if kinds & kind != 0 {
+            class
+        } else {
+            0
+        }
+    };
     // a tile's or a tile unit node's member at the world layout's offset
     let member = |object: usize, offset: u64| (object + offset as usize) as *const usize;
     // SAFETY (the calls): the C++ statement's call on the same live objects
@@ -120,6 +143,8 @@ pub unsafe fn world(
                     let population = complex_rec(c).mGarrisonPopulation as i64;
                     sys::ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, p(c), a[1] as c_long as i64, population, 0);
                 }
+                // `SetFlightTime(value)` (it writes only a changed value: the same)
+                EE_SCENARIO_CU_FLIGHT_TIME => complex_rec(c).mFlightTime = a[1] as c_long,
                 EE_SCENARIO_CU_BUILT => {
                     sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(c), (a[1] != 0) as i64, 1, 1);
                 }
@@ -506,7 +531,493 @@ pub unsafe fn world(
                     2
                 }
             }
-            _ => return crate::world::game_hooks::scenario_world(op, a),
+            // ---- sim round 1: the run's goals, town patrol and lists (run_state.rs), the units' refits
+            // `complex->GetComplexUnit()->SetFlightTime(complex->GetStats()->mFlightTime)` and its ammunition twin
+            // (units by id); Create Units' on a unit's handle
+            EE_SCENARIO_WX_REFUEL | EE_SCENARIO_WC_REFUEL | EE_SCENARIO_WC_SET_POWER => {
+                let u = if op == EE_SCENARIO_WX_REFUEL { complex_of(unit(a[0])) } else { a[0] as u64 };
+                let c = complex_rec(complex_of(u));
+                if op == EE_SCENARIO_WC_SET_POWER {
+                    c.mPower = (*crate::units::rec::stats(u)).mPower;
+                } else {
+                    c.mFlightTime = (*crate::units::rec::stats(u)).mFlightTime;
+                }
+                0
+            }
+            EE_SCENARIO_WX_REARM | EE_SCENARIO_WC_REARM => {
+                let u = if op == EE_SCENARIO_WX_REARM { complex_of(unit(a[0])) } else { a[0] as u64 };
+                complex_rec(complex_of(u)).mAmmunition = (*crate::units::rec::class(u)).mAmmunition as c_ulong;
+                0
+            }
+            EE_SCENARIO_WC_SET_BUILT => {
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(complex_of(a[0] as u64)), 1, 0, 1);
+                0
+            }
+            EE_SCENARIO_WC_FIND_PLACEMENT => {
+                let s = run_state();
+                let (x, y) = (&mut s.mCreateLocation.x as *mut f32, &mut s.mCreateLocation.y as *mut f32);
+                ee_scenario_en_find_placement(context().object, a[0] as c_ulong, x, y, true) as i64
+            }
+            // `class->CreateUnit(NULL, (long)x, (long)y, player, false)` at the run's location
+            EE_SCENARIO_WC_CREATE => {
+                let l = run_state().mCreateLocation;
+                let xy = (l.x as c_long as u32) as i64 | (((l.y as c_long as u32) as u64) << 32) as i64;
+                sys::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                    p(a[0] as u64),
+                    std::ptr::null_mut(),
+                    0,
+                    xy,
+                    (a[1] as c_long as i64) * 2,
+                    std::ptr::null_mut(),
+                )
+            }
+            EE_SCENARIO_WC_T_APPLY | EE_SCENARIO_WX_T_APPLY | EE_SCENARIO_WX_FACE_APPLY => {
+                let s = run_state();
+                let (u, t) = match op {
+                    EE_SCENARIO_WC_T_APPLY => (complex_of(a[0] as u64), &s.mCreateTransform),
+                    EE_SCENARIO_WX_T_APPLY => (complex_of(unit(a[0])), &s.mTransformation),
+                    _ => (complex_of(unit(a[0])), &s.mFace),
+                };
+                crate::units::u12a_small::game::ee_units_cu_set_transformation(
+                    p(u),
+                    t as *const ee_base::math::types::GeTransformation as *const c_void,
+                    true,
+                );
+                0
+            }
+            EE_SCENARIO_WC_PUSH_CREATED => {
+                let id = (*crate::units::rec::rts(a[0] as u64)).mUnitID;
+                run_state().lists().created.push(id);
+                0
+            }
+            EE_SCENARIO_WORLD_RUN_CREATED => run_state().lists().created.len() as i64,
+            EE_SCENARIO_WORLD_RUN_SET_UNITS => {
+                use crate::world::unit_arrays::RawArray;
+                let created = std::mem::take(&mut run_state().lists().created);
+                (*(context().object as *mut crate::scenario::elements::EESMObject)).mUnits.assign(&created);
+                run_state().lists().created = created;
+                0
+            }
+            // the calamity's tile walk: the units it has seen
+            EE_SCENARIO_WX_NODE_SEEN | EE_SCENARIO_WX_NODE_MARK => {
+                let u = *member(run_state().mNode as usize, layout().unit_node_unit);
+                if op == EE_SCENARIO_WX_NODE_MARK {
+                    run_state().lists().seen.push(u);
+                    0
+                } else {
+                    run_state().lists().seen.contains(&u) as i64
+                }
+            }
+            // the group's new goal
+            EE_SCENARIO_WX_GOAL_GATHER
+            | EE_SCENARIO_WX_GOAL_ATTACK
+            | EE_SCENARIO_WX_GOAL_DROPOFF
+            | EE_SCENARIO_WX_GOAL_TILE
+            | EE_SCENARIO_WX_GOAL_PATROL_POINT
+            | EE_SCENARIO_WX_GOAL_PATROL_NEW
+            | EE_SCENARIO_WX_GOAL_MOVE
+            | EE_SCENARIO_WX_GOAL_EXPLORE
+            | EE_SCENARIO_WX_GOAL_TOWN_PATROL => {
+                use crate::units::rust_goal::*;
+                let gather = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+                let io = std::ptr::null_mut();
+                let s = run_state();
+                let goal = match op {
+                    EE_SCENARIO_WX_GOAL_GATHER => {
+                        gc::ee_units_goal_new_io(gather, true, EE_UNITS_GOAL_NEW_GATHER, unit(a[0]), 0, io)
+                    }
+                    EE_SCENARIO_WX_GOAL_ATTACK => gc::ee_units_goal_new_call(
+                        2,
+                        true,
+                        crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
+                        go::ee_units_group_unit(s.mGroup, 0) as u64,
+                        unit(a[0]),
+                        0,
+                        0,
+                        0,
+                    ),
+                    EE_SCENARIO_WX_GOAL_DROPOFF => {
+                        gc::ee_units_goal_new_io(gather, true, EE_UNITS_GOAL_NEW_GATHER, 0, complex_of(unit(a[0])), io)
+                    }
+                    EE_SCENARIO_WX_GOAL_TILE => gc::ee_units_goal_new_location(
+                        true,
+                        a[0] as c_long as f32,
+                        a[1] as c_long as f32,
+                        0.0,
+                        true,
+                        false,
+                        0.0,
+                        false,
+                        0,
+                    ),
+                    EE_SCENARIO_WX_GOAL_PATROL_POINT => {
+                        let c = complex_of(unit(a[0]));
+                        gc::ee_units_goal_new_io(
+                            9,
+                            true,
+                            EE_UNITS_GOAL_NEW_PATROL,
+                            complex_rec(c).mPatrolGroup as u64,
+                            c,
+                            io,
+                        )
+                    }
+                    EE_SCENARIO_WX_GOAL_PATROL_NEW => {
+                        gc::ee_units_goal_new_io(9, true, EE_UNITS_GOAL_PATROL_NEW_EMPTY, 0, 0, io)
+                    }
+                    EE_SCENARIO_WX_GOAL_MOVE => {
+                        gc::ee_units_goal_new_location(true, fb(a[0]), fb(a[1]), 0.0, a[2] != 0, false, 0.0, false, 0)
+                    }
+                    EE_SCENARIO_WX_GOAL_EXPLORE => {
+                        gc::ee_units_goal_new_io(10, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, io)
+                    }
+                    _ => gc::ee_units_goal_new_io(
+                        9,
+                        true,
+                        EE_UNITS_GOAL_NEW_PATROL,
+                        s.mPatrol as u64,
+                        s.mPatrolTarget as u64,
+                        io,
+                    ),
+                };
+                s.mGroupGoal = goal;
+                goal as i64
+            }
+            EE_SCENARIO_WX_GROUP_SET_GOAL => {
+                go::ee_units_group_set_goal(run_state().mGroup, run_state().mGroupGoal as *mut c_void, false);
+                0
+            }
+            // a unit's new goal
+            EE_SCENARIO_WX_UGOAL_HEAL
+            | EE_SCENARIO_WX_UGOAL_LOCATION
+            | EE_SCENARIO_WX_UGOAL_UNLOAD
+            | EE_SCENARIO_WX_UGOAL_POINT => {
+                let goal = match op {
+                    EE_SCENARIO_WX_UGOAL_HEAL => gc::ee_units_goal_new_io(
+                        15,
+                        true,
+                        crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL,
+                        complex_of(unit(a[0])),
+                        0,
+                        std::ptr::null_mut(),
+                    ),
+                    EE_SCENARIO_WX_UGOAL_LOCATION => {
+                        gc::ee_units_goal_new_location(true, fb(a[0]), fb(a[1]), 0.0, a[2] != 0, false, 0.0, false, 0)
+                    }
+                    EE_SCENARIO_WX_UGOAL_UNLOAD => gc::ee_units_goal_new_call(
+                        8,
+                        true,
+                        crate::units::rust_goal::EE_UNITS_GOAL_NEW_UNLOAD,
+                        complex_of(unit(a[0])),
+                        0,
+                        fb(a[1]) as c_long as i64,
+                        fb(a[2]) as c_long as i64,
+                        0,
+                    ),
+                    _ => gc::ee_units_goal_new_location(true, fb(a[0]), fb(a[1]), 0.0, true, false, 0.0, false, 0),
+                };
+                run_state().mUnitGoal = goal;
+                goal as i64
+            }
+            EE_SCENARIO_WX_UNIT_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(
+                    complex_of(unit(a[0])),
+                    run_state().mUnitGoal as u64,
+                    false,
+                    0,
+                );
+                0
+            }
+            EE_SCENARIO_WX_UGOAL_CAN_UNLOAD => {
+                let can = crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD,
+                    run_state().mUnitGoal,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                (can != 0) as i64
+            }
+            // `delete goal`
+            EE_SCENARIO_WX_UGOAL_DELETE | EE_SCENARIO_WORLD_GOAL_DELETE => {
+                let goal = if op == EE_SCENARIO_WX_UGOAL_DELETE { run_state().mUnitGoal } else { run_state().mGoal };
+                if !goal.is_null() {
+                    crate::units::goal_obj::ee_units_goal_call(
+                        crate::units::rust_goal::EE_UNITS_GOAL_DESTROY,
+                        goal,
+                        0,
+                        0,
+                        std::ptr::null_mut(),
+                    );
+                    crate::units::goal_obj::ee_units_goal_dealloc(goal);
+                }
+                0
+            }
+            // the load goal: `EELoadGarrisonGoalCast(complex->GetGoal())` and the transport's
+            EE_SCENARIO_WX_GOAL_CAST_GARRISON | EE_SCENARIO_WX_GOAL_CAST_TRANSPORT => {
+                let kind = if op == EE_SCENARIO_WX_GOAL_CAST_GARRISON {
+                    crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison
+                } else {
+                    crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport
+                } as u8;
+                let goal =
+                    complex_rec(complex_of(unit(a[0]))).mGoalState as *mut crate::units::goal_obj::EeUnitsGoalBase;
+                run_state().mGoal = if !goal.is_null() && (*goal).kind == kind { goal } else { std::ptr::null_mut() };
+                run_state().mGoal as i64
+            }
+            EE_SCENARIO_WX_SET_RUN_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(complex_of(unit(a[0])), run_state().mGoal as u64, false, 0);
+                0
+            }
+            EE_SCENARIO_WX_SET_RUN_GOAL_CLONE => {
+                let goal = run_state().mGoal;
+                let clone = crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_CLONE,
+                    goal,
+                    0,
+                    (*goal).b1c as u64,
+                    std::ptr::null_mut(),
+                );
+                crate::units::goals::ee_units_unit_set_goal(complex_of(unit(a[0])), clone as u64, false, 0);
+                0
+            }
+            EE_SCENARIO_WORLD_GOAL_VALID => {
+                (gc::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, run_state().mGoal, 4) != 0)
+                    as i64
+            }
+            EE_SCENARIO_WORLD_GOAL_LOAD_TILE => {
+                let f = |i| {
+                    gc::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, run_state().mGoal, i)
+                };
+                crate::scenario::world_route::ee_scenario_pack_xy(f(2) as c_long, f(3) as c_long)
+            }
+            // the patrol goal's group: its points, the first unit's player's patrol list
+            EE_SCENARIO_WX_PATROL_ADD_FIRST | EE_SCENARIO_WX_PATROL_ADD | EE_SCENARIO_WX_FIRST_ADD_PATROL => {
+                let s = run_state();
+                let group = crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_PATROL_GROUP,
+                    s.mGroupGoal,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                ) as usize as *mut crate::units::patrol_group::EeUnitsPatrolGroup;
+                let first = go::ee_units_group_unit(s.mGroup, 0) as u64;
+                match op {
+                    EE_SCENARIO_WX_PATROL_ADD_FIRST => {
+                        let (x, y) = view(first).map_or((0, 0), |u| u.tile_xy());
+                        crate::units::patrol_group::ee_units_pg_add_point(
+                            group,
+                            x as c_long as f32,
+                            y as c_long as f32,
+                            a[0] as u32,
+                        );
+                    }
+                    EE_SCENARIO_WX_PATROL_ADD => {
+                        crate::units::patrol_group::ee_units_pg_add_point(group, fb(a[1]), fb(a[2]), a[0] as u32);
+                    }
+                    _ => {
+                        let lists = (*crate::world::player_fields::objects_of(player_of(first))).mLists;
+                        crate::units::player_lists::ee_units_lists_add(
+                            lists,
+                            crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                            group as u64,
+                        );
+                    }
+                }
+                0
+            }
+            EE_SCENARIO_WX_QUEUE_LOCATION => {
+                let goal =
+                    gc::ee_units_goal_new_location(true, fb(a[1]), fb(a[2]), 0.0, a[3] != 0, false, 0.0, false, 0);
+                crate::units::goals::ee_units_unit_queue_goal(
+                    complex_of(unit(a[0])),
+                    goal as u64,
+                    a[4] as c_ulong as u32,
+                );
+                0
+            }
+            EE_SCENARIO_WX_OBJECT_EVALUATE => {
+                crate::scenario::entry::ee_scenario_en_object_evaluate(p(object_at(a[0])), false) as i64
+            }
+            EE_SCENARIO_WX_PLACE_ON_GROUND => {
+                let f = run_state().mFacePoint;
+                crate::units::cu_more::game::ee_units_cu_more(
+                    crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+                    p(complex_of(unit(a[0]))),
+                    0,
+                    0,
+                    0,
+                    f.x,
+                    f.y,
+                    f.z,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                0
+            }
+            EE_SCENARIO_WX_UNLOAD_CARGO => {
+                let c = complex_of(unit(a[0]));
+                let id = (*crate::units::rec::rts(c)).mUnitID as i64;
+                let t = &run_state().mTransformation as *const ee_base::math::types::GeTransformation as i64;
+                sys::ee_units_cu_body(
+                    crate::units::cu_world::EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID,
+                    complex_rec(c).mContainer as *mut c_void,
+                    id,
+                    t,
+                    0,
+                );
+                0
+            }
+            // the town patrol: the complex unit's nearest town, its patrol group, the group's nearest unit
+            EE_SCENARIO_WX_TOWN_FIND => {
+                let town = sys::ee_units_cu_body(
+                    crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN,
+                    p(complex_of(unit(a[0]))),
+                    0,
+                    0,
+                    0,
+                );
+                run_state().mTown = town as usize as *mut c_void;
+                run_state().mTown as i64
+            }
+            EE_SCENARIO_WX_TOWN_PATROL => {
+                run_state().mPatrol = (*crate::cp::town_game::ee_cp_town_record(run_state().mTown as u64)).mPatrolGroup;
+                run_state().mPatrol as i64
+            }
+            EE_SCENARIO_WX_PATROL_NEAREST => {
+                let (x, y) = view(complex_of(unit(a[0]))).map_or((0, 0), |u| u.tile_xy());
+                run_state().mPatrolTarget =
+                    crate::units::patrol_group::ee_units_pg_nearest(run_state().mPatrol, x as i32, y as i32);
+                run_state().mPatrolTarget as i64
+            }
+            EE_SCENARIO_WX_TASK_FIND_PLACEMENT => {
+                let kind = (*crate::units::rec::class(unit(a[0]))).mUnitType;
+                let s = run_state();
+                let (x, y) = (&mut s.mPlace.x as *mut f32, &mut s.mPlace.y as *mut f32);
+                ee_scenario_en_find_placement(p(object_at(effect().mObject as i64)), kind, x, y, true) as i64
+            }
+            // `SetIsDeletable` / `SetIsCommandable` (each writes only a changed value: the same)
+            EE_SCENARIO_WORLD_SET_DELETABLE => {
+                complex_rec(complex_of(unit(a[0]))).mIsDeletable = a[1] != 0;
+                0
+            }
+            EE_SCENARIO_WORLD_SET_COMMANDABLE => {
+                complex_rec(complex_of(unit(a[0]))).mIsCommandable = a[1] != 0;
+                0
+            }
+            // the object reads' (on handles)
+            crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => manager_lists(manager())
+                .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                .get(a[0] as c_ulong as usize)
+                .map_or(0, |&e| e as i64),
+            crate::scenario::object_reads::EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => {
+                crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
+            }
+            crate::scenario::object_reads::EE_SCENARIO_WZ_NEAREST_TILE => {
+                crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
+                    p(a[0] as u64),
+                    p(a[1] as u64),
+                    a[2] as usize as *mut c_long,
+                    a[3] as usize as *mut c_long,
+                );
+                0
+            }
+            crate::scenario::ca_compose::EE_SCENARIO_WK_HERD_ACTIVE => {
+                (*crate::cp::herd_game::ee_cp_herd_record(a[0] as u64)).mIsActive = a[1] != 0;
+                (a[1] != 0) as i64
+            }
+            // ---- the load goal's units and the units its transport refused (the run's lists)
+            EE_SCENARIO_WORLD_LOAD_CLEAR => {
+                run_state().lists().load.clear();
+                0
+            }
+            EE_SCENARIO_WORLD_LOAD_PUSH => {
+                let c = complex_of(unit(a[0]));
+                run_state().lists().load.push(c);
+                0
+            }
+            EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT => {
+                let u = go::ee_units_group_unit(run_state().mGroup, a[0] as c_ulong as c_long) as u64;
+                run_state().lists().load.push(u);
+                0
+            }
+            EE_SCENARIO_WORLD_LOAD_COUNT => run_state().lists().load.len() as i64,
+            // `SMEID(unit)`: its id as 32 bits, -1 for none
+            EE_SCENARIO_WORLD_LOAD_AT => view(run_state().lists().load[a[0] as usize]).map_or(-1, |u| u.id() as i64),
+            EE_SCENARIO_WORLD_REJECTED_COUNT => run_state().lists().rejected.len() as i64,
+            EE_SCENARIO_WX_GROUP_ADD_REJECTED => {
+                let u = run_state().lists().rejected[a[0] as usize];
+                go::ee_units_group_do(run_state().mGroup, 13, p(u));
+                0
+            }
+            // `goal->AddUnits(load)`
+            EE_SCENARIO_WX_GOAL_ADD_LOAD => {
+                let goal = run_state().mGoal;
+                for u in run_state().lists().load.clone() {
+                    crate::units::goal_obj::ee_units_goal_call(
+                        crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
+                        goal,
+                        u,
+                        0,
+                        std::ptr::null_mut(),
+                    );
+                }
+                0
+            }
+            // `EEUGRust::NewLoad(kind, true, container, load)` (it sorts the list by id and drops the repeats)
+            EE_SCENARIO_WX_GOAL_NEW_LOAD => {
+                let container = complex_of(unit(a[1]));
+                let mut load = std::mem::take(&mut run_state().lists().load);
+                gc::sort_load_units(&mut load);
+                let goal = gc::new_load(a[0] as u8, true, container, &load);
+                run_state().lists().load = load;
+                run_state().mGoal = goal;
+                goal as i64
+            }
+            // the transport's class's FilterLoadable (NULL for a class of another kind, as the C++ cast's)
+            EE_SCENARIO_WX_FILTER_LOADABLE => {
+                let u = unit(a[0]);
+                let class = class_of_kind(class_of(u), crate::units::kinds::EE_CLASS_KIND_TRANSPORT);
+                let transport = complex_of(u);
+                let lists = run_state().lists();
+                let (mut load, mut rejected) = (std::mem::take(&mut lists.load), std::mem::take(&mut lists.rejected));
+                crate::units::ucn_noted::filter_loadable_list(class, &mut load, transport, &mut rejected);
+                let lists = run_state().lists();
+                lists.load = load;
+                lists.rejected = rejected;
+                0
+            }
+            EE_SCENARIO_WORLD_CAN_HEAL => {
+                let (c, target) = (complex_of(unit(a[0])), complex_of(unit(a[1])));
+                (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
+            }
+            // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
+            EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
+                let c = complex_of(unit(a[0]));
+                let what = if op == EE_SCENARIO_WX_GATE_SECOND {
+                    crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
+                } else {
+                    crate::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART
+                };
+                let class = class_of_kind(class_of(c), crate::units::kinds::EE_CLASS_KIND_GATE);
+                crate::units::uc_rest::game::ee_units_uc_rest(
+                    what,
+                    p(class),
+                    std::ptr::null_mut(),
+                    c,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            }
+            // Create Units' object's unit's class
+            EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
+                use crate::world::unit_arrays::RawArray;
+                let o = &*(context().object as *const crate::scenario::elements::EESMObject);
+                let id = o.mUnits.as_slice()[a[0] as c_ulong as usize];
+                class_of(unit(id as i64)) as i64
+            }
+            _ => return crate::world::game_hooks::scenario_world(ctx, op, a),
         })
     }
 }
@@ -636,6 +1147,10 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::scenario::round::EE_SCENARIO_ROUND_MOVE_CAMERA;
     use crate::units::player_body::EE_UNITS_PLAYER_DO_UNSELECT_ALL;
     use crate::units::player_rest::EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS;
+    // SAFETY: the caller's contract (`m` the manager)
+    if let Some(v) = unsafe { round_camera(m, op) } {
+        return Some(v);
+    }
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     // `gWorld.GetPlayer((unsigned long)a)`
@@ -733,4 +1248,51 @@ pub unsafe fn capture(op: u32, object: u64) -> Option<i64> {
             _ => return None,
         })
     }
+}
+
+/// The cinematic's saved camera key (`EEScenarioManager::mK008`, an `EECameraKey`: ee/EECameraKey.h), the member
+/// after the manager's record.
+#[repr(C)]
+struct CameraKey {
+    view_turn: ee_base::math::types::GeTransformation,
+    offset_turn: ee_base::math::types::GeTransformation,
+    offset: ee_base::math::types::Ge3DPoint,
+    focus: ee_base::math::types::Ge3DPoint,
+    wait: f32,
+    rate: f32,
+    changed: bool,
+}
+
+/// The round's statements between the world's camera and the manager's saved key (`m` the manager), None for
+/// another operation.
+///
+/// # Safety
+/// `m` is the live scenario manager.
+unsafe fn round_camera(m: *mut c_void, op: u32) -> Option<i64> {
+    use crate::scenario::cinematic::*;
+    use crate::scenario::world_views as v;
+    // SAFETY: the live manager: its record, then its key (EEScenarioManager.cpp asserts the offset)
+    let key = unsafe { &mut *((m as usize + std::mem::size_of::<EeScenarioManagerFields>()) as *mut CameraKey) };
+    let point = |x: &mut ee_base::math::types::Ge3DPoint| x as *mut ee_base::math::types::Ge3DPoint as usize as i64;
+    let turn = |x: &mut ee_base::math::types::GeTransformation| {
+        x as *mut ee_base::math::types::GeTransformation as usize as i64
+    };
+    let (statement, a) = match op {
+        EE_SCENARIO_ROUND_CAMERA_SET_ZOOM => {
+            // SAFETY: the manager's record
+            let zoom = unsafe { (*(m as *const EeScenarioManagerFields)).mSavedZoom };
+            (v::EE_SCENARIO_CAMERA_SET_ZOOM, zoom.to_bits() as i64)
+        }
+        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET => (v::EE_SCENARIO_CAMERA_SET_OFFSET, point(&mut key.offset)),
+        EE_SCENARIO_ROUND_CAMERA_SET_LOCATION => (v::EE_SCENARIO_CAMERA_SET_LOCATION, point(&mut key.focus)),
+        EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN => (v::EE_SCENARIO_CAMERA_SET_VIEW_TURN, turn(&mut key.view_turn)),
+        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN => (v::EE_SCENARIO_CAMERA_SET_OFFSET_TURN, turn(&mut key.offset_turn)),
+        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET => (v::EE_SCENARIO_CAMERA_GET_OFFSET, point(&mut key.offset)),
+        EE_SCENARIO_ROUND_CAMERA_GET_LOCATION => (v::EE_SCENARIO_CAMERA_GET_LOCATION, point(&mut key.focus)),
+        EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN => (v::EE_SCENARIO_CAMERA_GET_VIEW_TURN, turn(&mut key.view_turn)),
+        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN => (v::EE_SCENARIO_CAMERA_GET_OFFSET_TURN, turn(&mut key.offset_turn)),
+        _ => return None,
+    };
+    let _ = (key.wait, key.rate, key.changed);
+    v::camera(statement, a).map(|_| 0)
 }

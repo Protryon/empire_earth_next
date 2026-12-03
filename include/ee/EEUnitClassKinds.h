@@ -16,9 +16,6 @@ template <class T> class U2DPoint;
 
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion);  // 0x24e7da (the unit itself, passed on to EEMakeUnitCopy/EEAddDeadUnitStatistic)
 // cdecl helpers of the flying classes (provisional names; types inferred)
-// 0x242110 (cdecl): the space version of the sound volume/pan/pitch (EEUCSpaceship::GetSoundParameters) (provisional
-// name)
-void EEGetDopplerPitch(EEUnit* inUnit, EESoundObject* inSound, float* outVolume, float* outPan, float* outPitch);
 // 0x23e530 (cdecl; whether a unit of type inUnitType of inPlayer is blocked on inTile): ee/EEUnitUtilities.h
 
 // an object's address as the Rust bodies take it (a unit's EEUnit*, which every complex unit's address is; a class)

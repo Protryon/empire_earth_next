@@ -64,7 +64,6 @@ public:
     // 0x13a7e8 and UnpauseGame 0x13c964 (pause), RemoveDisconnectedPlayer 0x13bc4a, StartGame 0x139749, ActivateUnit
     // 0x13b8e8, DeactivateUnit 0x13b965, ResortUnit 0x13c105 (resort), RecordStatistics 0x13a845 (gamecpp world_stats.rs).
     void GetChecksum(ESChecksum& ioChecksum);   // 0x1394e7 (RTSWorld's 0x147faf: "RTSWorld", mNumPlayers)
-    void SetCameraTransformation(const GETransformation& inTransformation);  // 0x13c1d5 (RTSWorld's 0x14810b: mTransformation, mLine)
     void GameSpeedChanged();                // 0x13cdb9
     // RTSWorld's non-virtual members (provisional names unless stated)
     unsigned long GetNumPlayers() const { return this->mNumPlayers; }  // (the diplomacy form reads it through a temporary, EEUIEDSOpen 0x1d4165)

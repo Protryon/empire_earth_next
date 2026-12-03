@@ -221,6 +221,8 @@ mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 mod editor_map_ffi;
+#[cfg(not(test))]
+mod editor_more_direct;
 pub mod editor_object;
 #[cfg(not(test))]
 mod editor_object_ffi;
@@ -232,21 +234,28 @@ pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
 #[cfg(not(test))]
+mod editor_seax_more;
+#[cfg(not(test))]
 mod editor_seax_native;
 pub mod editor_sefmx;
 #[cfg(not(test))]
 mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
+mod editor_selt_direct;
+#[cfg(not(test))]
 mod editor_selt_ffi;
 pub mod editor_sepl;
 pub mod editor_seplx;
+#[cfg(not(test))]
+mod editor_setlb_direct;
 pub mod editor_setnx;
 pub mod editor_seunx;
 #[cfg(not(test))]
 mod editor_seunx_direct;
 #[cfg(not(test))]
 mod editor_shells;
+mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;
@@ -488,6 +497,8 @@ pub(crate) mod texts_calls;
 #[cfg(not(test))]
 pub(crate) mod tk_direct;
 mod toolkit;
+#[cfg(not(test))]
+pub(crate) mod ui14a_direct;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;

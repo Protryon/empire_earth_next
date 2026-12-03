@@ -180,10 +180,10 @@ pub fn ee_gamecpp_storm_init(storm: *mut c_void, kind: c_long) {
 /// effect over the tiles it visited, the route request; state 2.
 pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     let s = storm as P;
-    let pl = hp(O::DsRandomPlayer, 0, &[]);
+    let pl = super::app_direct::random_player();
     let mut a: P = 0;
     let town = pl != 0 && player_op(pl as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) != 0 && {
-        a = hp(O::DsRandomTown, pl, &[]);
+        a = super::app_direct::random_town(pl);
         a != 0
     };
     if !town {
@@ -192,7 +192,7 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
             a = hp(O::DsLargestAny, 0, &[]);
         }
     }
-    h(O::DsRandomPoint, a, &[ptr(&mut sm(s).goal)]);
+    sm(s).goal = super::app_direct::area_random_point(a);
     let kind = fields(s).mType;
     a = 0;
     if is_rain(kind) {
@@ -207,12 +207,12 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     if a == 0 {
         a = hp(O::DsLargestAny, 0, &[]);
     }
-    h(O::DsRandomPoint, a, &[ptr(&mut sm(s).start)]);
+    sm(s).start = super::app_direct::area_random_point(a);
     let start = sm(s).start;
     let size = super::records::world_map_rts().mSize;
     let inner = EeGamecppStormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
-    let steps = h(O::DsRandomLong, 0, &[0x2d, 0x87]) as c_long;
+    let steps = super::app_direct::random_long(0x2d, 0x87);
     let shaper =
         ee_astar_modifier_new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let mut bounds = EeGamecppStormRect::at(start).grown(30, size);

@@ -3,7 +3,7 @@ tables! {
     /// the backgrounds' calls out (the form's questions, locks and redraws, the virtuals, the bitmaps)
     background {
         BgAdd => x chains::bg_add,
-        BgWindow => r ee_uicpp_bg_window,
+        BgWindow => x crate::lle_cpp::gecalls::bg_window,
         BgExclusive => x chains::bg_exclusive,
         BgFormCurrent => x chains::bg_form_current,
         BgLock => x chains::bg_lock,
@@ -13,17 +13,17 @@ tables! {
         BgVirtTiled => x chains::bg_tiled,
         BgBitmapNew => x own::bitmap_new,
         BgBitmapRelease => x chains::ref_release_a,
-        BgBitmapTexture => r ee_uicpp_bg_bitmap_texture,
-        BgBitmapSetTexture => v ee_uicpp_bg_bitmap_set_texture,
+        BgBitmapTexture => x crate::lle_cpp::gecalls::bg_bitmap_texture,
+        BgBitmapSetTexture => x crate::lle_cpp::gecalls::bg_bitmap_set_texture,
         BgFormRect => x chains::bg_form_rect,
         BgFormFade => x chains::bg_form_fade,
     }
     /// the background table's calls out (the file, an entry's new and delete, the manager)
     bg_table {
-        BgtFileOpen => v ee_uicpp_bgt_file_open,
+        BgtFileOpen => x crate::lle_cpp::gecalls::file_open_o,
         BgtFileCount => x bg_table_file_count,
-        BgtFileRead => r ee_uicpp_bgt_file_read,
-        BgtFileClose => v ee_uicpp_bgt_file_close,
+        BgtFileRead => x crate::lle_cpp::gecalls::file_read_o,
+        BgtFileClose => x crate::lle_cpp::gecalls::file_close_o,
         BgtNew => r ee_uicpp_bgt_new,
         BgtDelete => v ee_uicpp_bgt_delete,
         BgtForm => x chains::bgt_form,
@@ -81,7 +81,7 @@ tables! {
         ClipboardSet => x own::clipboard_set,
         ClipboardGet => x clipboard_get,
         TranslatedKey => x chains::edit_translated_key,
-        TextInputCancel => v ee_uicpp_edit_text_input_cancel,
+        TextInputCancel => x crate::lle_cpp::gecalls::edit_text_input_cancel,
         BaseReleaseKeyboard => x chains::base_release_keyboard,
         BaseMouseDoublePressed => x chains::base_mouse_double_pressed,
         LineDelete => x ge::line_delete,
@@ -92,10 +92,10 @@ tables! {
     }
     /// the font table's calls out (a the file, manager, name or font)
     fonts {
-        TblFileOpen => v ee_uicpp_font_tbl_file_open,
+        TblFileOpen => x crate::lle_cpp::gecalls::file_open_a,
         TblFileReadCount => x font_file_read_count,
         TblFileRead => x font_file_read,
-        TblFileClose => v ee_uicpp_font_tbl_file_close,
+        TblFileClose => x crate::lle_cpp::gecalls::file_close_a,
         FontName => r ee_uicpp_font_name,
         FontNameDelete => v ee_uicpp_font_name_delete,
         FontCompare => r ee_uicpp_font_compare,
@@ -122,7 +122,7 @@ tables! {
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
         MgrVirtUpdateKeyboard => r ee_uicpp_mgr_virt_update_keyboard,
         MgrVirtUpdateMouse => r ee_uicpp_mgr_virt_update_mouse,
-        MgrSetBlending => v ee_uicpp_mgr_set_blending,
+        MgrSetBlending => x crate::lle_cpp::gecalls::mgr_set_blending,
         MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,
         MgrLockDelete => x own::lock_delete,
@@ -138,13 +138,13 @@ tables! {
     event {
         EvInitialize => x event_virt_ok,
         EvUninitialize => x event_virt_ok,
-        BgtFileOpen => v ee_uicpp_event_bgt_file_open,
-        BgtFileRead => r ee_uicpp_event_bgt_file_read,
-        BgtFileClose => v ee_uicpp_event_bgt_file_close,
+        BgtFileOpen => x crate::lle_cpp::gecalls::file_open_o,
+        BgtFileRead => x crate::lle_cpp::gecalls::file_read_o,
+        BgtFileClose => x crate::lle_cpp::gecalls::file_close_o,
     }
     /// the entity groups' calls out (Disable/Enable on an entity)
     group {
-        GrpIsButton => r ee_uicpp_group_is_button,
+        GrpIsButton => x crate::lle_cpp::gecalls::group_is_button,
         GrpShown => x chains::group_shown,
         GrpOnCurrentForm => x chains::group_on_current_form,
         GrpAddDirty => x chains::group_add_dirty,
@@ -158,7 +158,7 @@ tables! {
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
         FormCtlType => x chains::form_ctl_type,
-        FormCtlEntityType => r ee_uicpp_form_ctl_entity_type,
+        FormCtlEntityType => x crate::lle_cpp::gecalls::form_ctl_entity_type,
         FormCtlDisplayMode => x chains::form_ctl_display_mode,
         FormCtlDirty => x chains::form_ctl_dirty,
         FormCtlDrawCount => x chains::form_ctl_draw_count,
@@ -238,8 +238,8 @@ tables! {
         FormTableCreateEvent => x chains::form_table_create_event,
         FormTableRelayout => x chains::form_table_relayout,
         FormSurfaces => x chains::form_surfaces,
-        FormWindowWidth => r ee_uicpp_form_window_width,
-        FormWindowHeight => r ee_uicpp_form_window_height,
+        FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
+        FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormMusicStop => x chains::form_music_stop,
@@ -289,11 +289,11 @@ tables! {
     }
     /// the text label's own ops (the strings, the scroll bar, the polls, its virtuals)
     label {
-        StringNew => r ee_uicpp_label_string_new,
-        StringDelete => v ee_uicpp_label_string_delete,
-        StringAssign => v ee_uicpp_label_string_assign,
-        TextSetBytes => v ee_uicpp_label_text_set_bytes,
-        TextFontHeight => r ee_uicpp_label_text_font_height,
+        StringNew => x crate::lle_cpp::gecalls::label_string_new,
+        StringDelete => x crate::lle_cpp::gecalls::label_string_delete,
+        StringAssign => x crate::lle_cpp::gecalls::label_string_assign,
+        TextSetBytes => x own::text_set_bytes,
+        TextFontHeight => x own::text_font_height,
         DrawCountDecrement => x chains::obj_base_draw_text,
         SetBgRectangle => x chains::set_bg_rectangle,
         RedrawIntersect => x chains::label_redraw_intersect,
@@ -398,7 +398,7 @@ tables! {
     media {
         BitmapReference => x chains::ref_reference_a,
         BitmapRelease => x chains::ref_release_a,
-        BitmapTextureWidth => r ee_uicpp_obj_bitmap_texture_width,
+        BitmapTextureWidth => x crate::lle_cpp::gecalls::obj_bitmap_texture_width,
         StringLength => x own::tbl_string_length,
         TextCreate => x ge::text_create,
         TextDelete => x ge::text_delete,
@@ -441,7 +441,7 @@ tables! {
         CtlAddDirty => x chains::ctl_add_dirty,
         CtlTab => x chains::ctl_tab,
         CtlAddEvent => x chains::ctl_add_event,
-        CtlHelpString => v ee_uicpp_ctl_help_string,
+        CtlHelpString => x crate::lle_cpp::gecalls::ctl_help_string,
         TabStop => x chains::ctl_tab_stop,
         TabbingOn => x chains::ctl_tabbing_on,
         FormSurfaces => x chains::ctl_form_surfaces,
@@ -454,7 +454,7 @@ tables! {
         PartSetBgColor => x chains::ctl_set_bg_color,
         BgOpacity => x chains::obj_bg_opacity,
         CtlTabbedTo => x chains::obj_tabbed_to,
-        CtlDrawCopiedBg => v ee_uicpp_ctl_draw_copied_bg,
+        CtlDrawCopiedBg => x crate::lle_cpp::gecalls::ctl_draw_copied_bg,
         CtlVirtDrawBorder => x chains::ctl_draw_border,
         CtlVirtMouseDown => x chains::obj_mouse_down,
         CtlBgRhombusOpacity => x fields::bg_rhombus_opacity,
@@ -478,7 +478,7 @@ tables! {
         ButtonDown => x chains::obj_button_down,
         ButtonUp => x chains::obj_button_up,
         ThumbCreate => x chains::slider_thumb_create,
-        DragBarScale => v ee_uicpp_slider_drag_bar_scale,
+        DragBarScale => x crate::lle_cpp::gecalls::slider_drag_bar_scale,
     }
     /// the file lists' search, path and file ops (a the search or the path)
     file_shared {
@@ -516,8 +516,8 @@ tables! {
     }
     /// The controls table's (UIControlsTable.cpp; lle_table.rs: the constructors, setters and texts)
     table {
-        TblWindowWidth => r ee_uicpp_tbl_window_width,
-        TblWindowHeight => r ee_uicpp_tbl_window_height,
+        TblWindowWidth => x crate::lle_cpp::gecalls::tbl_window_width,
+        TblWindowHeight => x crate::lle_cpp::gecalls::tbl_window_height,
         TblFormById => r ee_uicpp_tbl_form_by_id,
         TblFormExclusive => x chains::tbl_form_exclusive,
         TblFormDesignedHeight => x chains::tbl_form_designed_height,
@@ -525,8 +525,8 @@ tables! {
         TblFontHeight => x own::font_height,
         TblFontHasBitmap => x own::font_has_bitmap,
         TblStringLength => x own::tbl_string_length,
-        TblFileOpen => v ee_uicpp_tbl_file_open,
-        TblFileClose => v ee_uicpp_tbl_file_close,
+        TblFileOpen => x crate::lle_cpp::gecalls::file_open_a,
+        TblFileClose => x crate::lle_cpp::gecalls::file_close_a,
         TblWrap => r ee_uicpp_tbl_wrap,
         TblDelete => v ee_uicpp_tbl_delete,
         TblReserveIndex => x chains::tbl_reserve_index,

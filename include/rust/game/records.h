@@ -885,8 +885,8 @@ struct EeScreensStatusBarFields {
   bool mEnabled;
 };
 
-/// `EEUIMiniMap`'s members but its origin (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the
-/// flare, and the four view edges (`GELine` GE shells the constructor makes and the kind's destructor frees).
+/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
+/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
 struct EeScreensMiniMapFields {
   void *mAction;
   bool mDrawLine0;
@@ -898,6 +898,8 @@ struct EeScreensMiniMapFields {
   /// toggles the flare colour each CopyData
   bool mFlareBlink;
   void *mLines[4];
+  /// the map's top-left (the location plus the border)
+  GE2DPoint mOrigin;
 };
 
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).

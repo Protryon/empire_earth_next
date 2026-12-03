@@ -56,7 +56,6 @@ pub const EE_UNITS_WP_CLEAR_BOUNDED: i32 = 15009;
 pub const EE_UNITS_WP_REGION_SIZE: i32 = 15011;
 /// `EELocationGoalPoint(arg)` into the point; the world map's closest tile to the point (x | y << 32)
 pub const EE_UNITS_WP_GOAL_POINT: i32 = 15012;
-pub const EE_UNITS_WP_CLOSEST_TILE: i32 = 15013;
 
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
@@ -457,7 +456,7 @@ mod game {
                 }
                 let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
                 // SAFETY: the record's floats and longs
-                unsafe { ee_units_wp_host(EE_UNITS_WP_CLOSEST_TILE, unit, 0, q.p.as_mut_ptr()) };
+                unsafe { crate::units::host_fwd::sys::map_closest_tile(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
                 wx = i64::from(q.xy[0] as u32 as i32);
                 wy = i64::from(q.xy[1] as u32 as i32);
             }

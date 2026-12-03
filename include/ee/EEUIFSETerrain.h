@@ -24,6 +24,12 @@ struct EESEUITTData {
     long mColorSet = 0;                     // +0x18 the colour list's line for this terrain
 };
 
+static_assert(sizeof(EESEUITTData) == sizeof(EeScreensSeTerrainLine) &&
+                  offsetof(EESEUITTData, mTexture) == offsetof(EeScreensSeTerrainLine, texture) &&
+                  offsetof(EESEUITTData, mColorSet) == offsetof(EeScreensSeTerrainLine, color_set) &&
+                  sizeof(std::vector<GEColor>) == 3 * sizeof(void*),
+              "editor_setlb_direct.rs's lines");
+
 // the terrain colour list (RTTI EESEUITerrainColorLB > UIListBox<vector<GEColor> >; vtable 0x445b24, sizeof 0x134)
 class EESEUITerrainColorLB : public UIListBox<std::vector<GEColor> > {
 public:
@@ -42,21 +48,13 @@ public:
 class EESEUITerrainTypeLB : public UIListBox<EESEUITTData> {
 public:
     // inline (COMDAT 0x1ac350, refused at its first user, EEUIFSETerrain's ctor)
-    EESEUITerrainTypeLB(unsigned long inId, GEFont* inFont, std::vector<EESEUITTData>& inData,
+    EESEUITerrainTypeLB(unsigned long inId, std::vector<EESEUITTData>& inData,
                         const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                         unsigned long inBorderThickness)
         : UIListBox<EESEUITTData>(inId, inData, 0x10, false, inRectangle, inForm, inIndex, inBorderThickness,
-                                  EeUiListKind::TerrainType),
-          mText(GEText::Make(inFont)), mCopyText(GEText::Make(inFont)), mBitmap(GEBitmap::Make()), mIsSelectionFramed(false) {}
-    // inline (COMDAT 0x1ac40d; ??_G 0x1ac3f1): the copied lines' textures released, the bitmap, the texts
-    // (editor_setnx.rs type_free)
-    // CopyData (+0x14 0x1aacf2), DrawPolygons (+0x18 0x1aade1: each line's texture) and DrawTextA (+0x1c 0x1ab1a2: the
-    // names) are its kind's, EeUiListKind::TerrainType
-
-    GEText* mText;                          // +0x134
-    GEText* mCopyText;                      // +0x138
-    GEBitmap* mBitmap;                      // +0x13c
-    bool mIsSelectionFramed;                // +0x140 (CopyData: the copied selection is drawn)
+                                  EeUiListKind::TerrainType) {}
+    // (CopyData, DrawPolygons and DrawTextA are its kind's, EeUiListKind::TerrainType; its two texts, its bitmap and
+    // its frame flag are Rust's, by the list: ee_game screens editor_setlb_direct.rs)
 };
 
 // (the colour and type lists' selection events, RTTI EEUIETerrainColorChange and EEUIETerrainTypeChange, are

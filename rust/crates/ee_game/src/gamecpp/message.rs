@@ -31,7 +31,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use super::msg_direct as md;
 use super::session_objs::{client_tail, server_tail};
 use super::wstr::{self, WStr};
-use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, hp, pa, ptr, Owned, O, P};
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -1075,7 +1075,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             super::world::direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
         }
         EE_NETMSG_WACT_GAME_SPEED => {
-            hf(O::WSetGameSpeed, world(), &[], &[f[0]]);
+            super::app_direct::set_game_speed(world(), f[0]);
         }
         EE_NETMSG_WACT_MIGRATING_OFF => {
             // the host migration over as the game restarts
@@ -1159,7 +1159,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             h(O::EntryDereferenceAction, action, &[]);
         }
         EE_NETMSG_WACT_TIMER_EXPIRED => {
-            let event = hp(O::NewTimerExpiredEvent, 0, &[]);
+            let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
             md::ui_post_event(event);
             h(O::EntryDereferenceEvent, event, &[]);
         }

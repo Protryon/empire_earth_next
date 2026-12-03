@@ -187,8 +187,25 @@ fn args(a: &[i64], f: &[f32]) -> ([i64; 6], [f32; 4]) {
     (ai, fi)
 }
 
+/// ee_game's answer to an operation on the map and its terrain mesh (ee_game gamecpp rmap_host.rs; a float as its
+/// bits), None for the C++ host's.
+pub type EeRmapGameFn = fn(op: EeRmapCpp, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>;
+static GAME: std::sync::OnceLock<EeRmapGameFn> = std::sync::OnceLock::new();
+
+/// ee_game's answers (its first registration stands).
+pub fn register_game(f: EeRmapGameFn) {
+    let _ = GAME.set(f);
+}
+
+fn game(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
+    GAME.get().and_then(|g| g(op, p, a, f))
+}
+
 fn hf(op: O, p: usize, a: &[i64], f: &[f32]) -> i64 {
     let (ai, fi) = args(a, f);
+    if let Some(v) = game(op, p, &ai, &fi) {
+        return v;
+    }
     // SAFETY: the host's operation over the C++ objects the caller holds (the thread that makes the map)
     unsafe { sys::ee_rmap_cpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -199,6 +216,9 @@ fn h(op: O, p: usize, a: &[i64]) -> i64 {
 
 fn hd(op: O, p: usize, a: &[i64]) -> f32 {
     let (ai, fi) = args(a, &[]);
+    if let Some(v) = game(op, p, &ai, &fi) {
+        return f32::from_bits(v as u32);
+    }
     // SAFETY: as hf
     unsafe { sys::ee_rmap_cpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
 }

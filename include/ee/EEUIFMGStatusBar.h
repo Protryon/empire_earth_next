@@ -33,8 +33,6 @@ public:
     // (SetIconBitmap 0x26c42a is Rust's: ee_screens status_box_calls.rs set_icon_bitmap)
     // inline: the value labels' first lines (out of line after their first user, EEUIFMGStatusBox::Fn26CBE1:
     // 0x26dac9 / 0x26dad8, in this order) (provisional names)
-    const UWideString& GetValueText() const { return static_cast<UITextLabel*>(this->mValue)->GetText(0); }
-    const UWideString& GetValue2Text() const { return static_cast<UITextLabel*>(this->mValue2)->GetText(0); }
 };
 
 #endif

@@ -158,8 +158,10 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         ..Default::default()
     };
     for r in 0..5 {
-        stats_world.base[r] = h(O::WsBase, w, &[r as i64]) as c_long;
-        stats_world.level[r] = h(O::WsLevel, w, &[r as i64]) as c_long;
+        // SAFETY: the world's options record
+        let level = unsafe { (*super::records::world_options_at(w)).mResources } as usize;
+        stats_world.base[r] = super::app_direct::resource_level_amount(level, r) as c_long;
+        stats_world.level[r] = stats_world.base[r];
     }
     let host = EeAppStatsHost { ctx: std::ptr::null_mut(), random, set, cap, set_cap };
     let mut order = vec![EeAppStatsRecord::default(); players.len()];

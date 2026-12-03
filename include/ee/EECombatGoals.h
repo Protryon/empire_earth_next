@@ -35,12 +35,5 @@ inline EEUnit* EECombatFindDropLocation(EEComplexUnit* inUnit, EEUnit* inTarget,
 // EEIsSeenBy (ee_combat leaves.rs is_seen_by) over the world host.
 inline bool EECombatIsSeenBy(EEUnit* inUnit, EEPlayer* inPlayer, bool inExplored)
     { return ee_units_cgq_is_seen_by(EECombatObj(inUnit), EECombatObj(inPlayer), inExplored); }
-// The damage of one hit (ee_combat damage.rs compute_damage; ee/EERules.h EEDamageForm, combat.yaml's constants):
-// inUnit hits inTarget with inAttack, attack kind inAmmo (dbfamily column) and weapon inWeapon (dbweapontohit row);
-// the elevation rule is inUnit's class's. inFriendlyFactor: splash on the own player's units. False when the hit does
-// not get through (outAmount untouched), else outAmount. The trample's (EEPhysicsModel); ApplyHit and the splash are
-// damage.rs's.
-bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, float inAttack, long inAmmo, long inWeapon,
-                           float inFriendlyFactor, long& outAmount);
 
 #endif

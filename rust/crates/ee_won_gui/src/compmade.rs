@@ -2116,6 +2116,102 @@ const _: () = assert!(std::mem::offset_of!(MadeSegment, color) == crate::records
 const _: () = assert!(std::mem::offset_of!(MadeSegment, font) == crate::records::EE_WON_SEGMENT_TEXT_AT + 16);
 const _: () = assert!(std::mem::offset_of!(MadeSegment, line_break) == crate::records::EE_WON_SEGMENT_TEXT_AT + 24);
 
+/// The kind of the chat's link (R6 WON round 55: `ChatLink`, the one `TextLink`, Rust-made).
+pub const EE_WON_RC_CHAT_LINK: u32 = ee_won_net::rckind::EeWonRcKind::ChatLink.raw();
+
+/// The chat's link, as the C++ `ChatLink` laid it out (the text area reads the segment's and the link's members in
+/// place): the segment, TextLink's press state and colours, then the link's kind (0 room, 1 accept, 2 reject, 3
+/// client, 4 friend, 5 friend's location), address (owned), room id, client and friend (held), whether it is still
+/// clickable, the next link of its chain (held) and the previous one (borrowed).
+#[repr(C)]
+pub struct EeWonMadeLink {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    pub text: isize,
+    pub color: i32,
+    pub font: isize,
+    pub line_break: bool,
+    _pad0: [u8; 7],
+    pub pressed: bool,
+    pub down_color: i32,
+    pub normal_color: i32,
+    _pad1: u32,
+    pub link_kind: i32,
+    pub address: *mut ee_won_net::ipobj::EeWonIpAddr,
+    pub group_id: u16,
+    pub client: isize,
+    pub friend: isize,
+    pub enabled: bool,
+    pub next: isize,
+    pub previous: isize,
+}
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, text) == crate::records::EE_WON_SEGMENT_TEXT_AT);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, pressed) == crate::records::EE_WON_SEGMENT_TEXT_AT + 32);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, normal_color) == crate::records::EE_WON_SEGMENT_TEXT_AT + 40);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, enabled) == crate::records::EE_WON_CHAT_LINK_ENABLED_AT);
+
+/// `new ChatLink` before its constructor's body: the empty text (held), red while pressed, a default address, no
+/// reference to it yet.
+pub fn new_link(link_kind: i32) -> *mut EeWonMadeLink {
+    let text = crate::guistrobj::ee_won_gstr_empty() as isize;
+    // SAFETY: the shared empty text
+    unsafe { ee_won_net::rc::add(text as *mut c_void) };
+    Box::into_raw(Box::new(EeWonMadeLink {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_CHAT_LINK,
+        text,
+        color: 0,
+        font: 0,
+        line_break: false,
+        _pad0: [0; 7],
+        pressed: false,
+        down_color: 0xff0000,
+        normal_color: 0,
+        _pad1: 0,
+        link_kind,
+        address: ee_won_net::ipobj::ee_won_ipaddr_new(),
+        group_id: 0,
+        client: 0,
+        friend: 0,
+        enabled: false,
+        next: 0,
+        previous: 0,
+    }))
+}
+
+/// The chat link at `p` (`dynamic_cast<ChatLink*>` of a RefCount), NULL for any other object.
+pub fn link_of(p: isize) -> *mut EeWonMadeLink {
+    let l = p as *mut EeWonMadeLink;
+    // SAFETY: a live RefCount (the callers'): its vtable word and kind
+    if p != 0 && unsafe { (*l).vtable.is_null() && (*l).kind == EE_WON_RC_CHAT_LINK } {
+        l
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+/// A chat link freed at its last reference (~ChatLink): the next link, the friend, the client, the address, the
+/// font and the text given back.
+///
+/// # Safety
+/// `p` came from `new_link` and is not used again.
+pub(crate) unsafe fn free_link(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let l = unsafe { Box::from_raw(p as *mut EeWonMadeLink) };
+    for o in [l.next, l.friend, l.client] {
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
+    }
+    // SAFETY: the link's own address
+    unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(l.address) };
+    for o in [l.font, l.text] {
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
+    }
+}
+
 /// `new TextSegment`: the empty text (held), colour 0, no font, no line break; no reference to it yet.
 pub(crate) fn new_segment() -> isize {
     let text = crate::guistrobj::ee_won_gstr_empty() as isize;

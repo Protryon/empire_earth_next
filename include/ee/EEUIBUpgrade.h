@@ -52,9 +52,6 @@ public:
     bool GetDisabled() { return ee_screens_upgrade_disabled(EEUIBUpgradeCall(this).Ptr()); }
     // the base and protected calls of the Rust bodies' shims (EEUIBUpgrade.cpp, hud_bodies.rs)
     static void BaseButtonDown(EEUIBUpgrade* inButton) { inButton->Call(EeUiButtonCall::VirtButtonDown); }
-    static void BaseMouseOver(EEUIBUpgrade* inButton) { inButton->Call(EeUiButtonCall::MouseOver); }
-    static void ButtonDownOf(EEUIBUpgrade* inButton) { inButton->ButtonDown(); }
-    static void CaptureOf(EEUIBUpgrade* inButton) { inButton->CaptureMouse(); }
 };
 
 #endif

@@ -325,6 +325,108 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
         let state = || (*cx(unit)).mGoalState as u64;
         let other = a;
         Some(match op {
+            // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
+            EE_UNITS_UC_GROUND_POINT => {
+                crate::units::host_fwd::sys::map_ground_point(a, f.as_ptr(), f.as_mut_ptr());
+                0
+            }
+            EE_UNITS_UC_TERRAIN_PITCH => {
+                f[0] = crate::units::host_fwd::sys::gamecpp_map_terrain_pitch(p(a), b as usize as *const [[f32; 4]; 4]);
+                0
+            }
+            EE_UNITS_UC_TERRAIN_ROLL => {
+                f[0] = crate::units::host_fwd::sys::gamecpp_map_terrain_roll(p(a), b as usize as *const [[f32; 4]; 4]);
+                0
+            }
+            EE_UNITS_UC_LEVEL_GROUND => {
+                let mesh = crate::units::host_fwd::sys::map_mesh_handle(a);
+                crate::units::cls_level_host::ee_units_lv_level_ground(
+                    class,
+                    mesh,
+                    b as c_ulong as u64,
+                    c as c_ulong as u64,
+                    f.as_mut_ptr(),
+                );
+                0
+            }
+            EE_UNITS_UC_CLOSEST_TILE => {
+                let xy = a as usize as *mut c_long;
+                crate::units::host_fwd::sys::map_closest_tile(0, f.as_ptr(), xy, xy.add(1));
+                0
+            }
+            crate::units::uca_air::EE_UNITS_UCA_CLOSEST_TILE => {
+                let xy = a as usize as *mut c_long;
+                crate::units::host_fwd::sys::map_closest_tile(0, f.as_ptr(), xy, xy.add(1)) as i64
+            }
+            // the players' events (player_events.rs): the converted unit a's player's, from the priest's tile; the
+            // transport's player's at (b, c)
+            EE_UNITS_UCP_CONVERSION_EVENT => {
+                let (o, u) = (&*rts(a), &*rts(unit));
+                crate::units::host_fwd::add_event(o.mPlayer as u64, o.mTileX, o.mTileY, (u.mTileX, u.mTileY), 1, -1)
+            }
+            EE_UNITS_UCX_UNLOAD_EVENT => crate::units::host_fwd::add_event(
+                (*rts(unit)).mPlayer as u64,
+                b as c_long,
+                c as c_long,
+                crate::units::host_fwd::NO_SOURCE,
+                2,
+                0x274e,
+            ),
+            // the calamity manager's class media for player a; the volcano's class into the pointer at a
+            EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
+                crate::units::host_fwd::sys::g_calamity_media(p(a), b as c_ulong, op == EE_UNITS_UC_CALAMITY_LOAD);
+                0
+            }
+            EE_UNITS_UCB_R_VOLCANO_CLASS => {
+                let class = crate::units::host_fwd::sys::g_calamity_class(9);
+                *(a as usize as *mut *mut c_void) = class;
+                i64::from(!class.is_null())
+            }
+            EE_UNITS_UCS_DECAL => {
+                crate::units::host_fwd::sys::gamecpp_fx_place_impact_decal(p(unit), f.as_ptr());
+                0
+            }
+            // the weather's IsInStorm(the unit's tile, false, true)
+            EE_UNITS_UC_IN_STORM => {
+                let r = &*rts(unit);
+                i64::from(crate::units::host_fwd::sys::g_in_storm(r.mTileX, r.mTileY))
+            }
+            // `EEReplaceUnit(a, b, class c)` (uu_body.rs)
+            EE_UNITS_UCB_REPLACE_UNIT => crate::units::uu_body::game::ee_units_ub_body(
+                crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
+                a,
+                c as u64,
+                b as c_long as c_ulong as i64,
+                0,
+                0,
+            ),
+            // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
+            EE_UNITS_UC_R_COMPUTE_SOUND | EE_UNITS_UCP_SOUND_AT => {
+                let at = [f[0], f[1], f[2]];
+                let volume = if op == EE_UNITS_UC_R_COMPUTE_SOUND { f[3] } else { 1.0 };
+                let out = f.as_mut_ptr();
+                crate::units::uu_ffi::ee_units_uu_compute_sound(volume, &at, out, out.add(1), out.add(2));
+                0
+            }
+            // `EEGetDopplerPitch(unit a, sound b, &f[0], &f[1], &f[2])`: the pitch of volume f[0] against the camera
+            // (`gWorld.mTransformation`'s position; uu_adapt.rs)
+            EE_UNITS_UC_R_DOPPLER_PITCH => {
+                let l = crate::world::layout::layout();
+                let w = &*crate::units::host_fwd::at::<crate::records::EeRtsWorldFields>(
+                    l.world_address,
+                    l.rts_world_fields as usize,
+                );
+                let m = w.mTransformation.m;
+                crate::units::uu_adapt::ee_units_uu_doppler_pitch_of(
+                    a,
+                    f[0],
+                    m[0][3],
+                    m[1][3],
+                    m[2][3],
+                    f.as_mut_ptr().add(2),
+                );
+                0
+            }
             // the goals' members (EEUnitAI.cpp's one-call bodies)
             EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
             EE_UNITS_UC_GOAL_LOCATION | EE_UNITS_UCA_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
@@ -986,6 +1088,7 @@ pub(crate) unsafe fn cls(
     a: u64,
     b: u64,
     c: i64,
+    d: i64,
     io: &mut crate::units::cls_host::EeUnitsClsIo,
 ) -> Option<i64> {
     use crate::units::cls_carrier_host::*;
@@ -997,10 +1100,35 @@ pub(crate) unsafe fn cls(
     use crate::units::cls_level_host::EE_UNITS_CLS_LV_SET_FACING;
     use crate::units::cls_move_host::*;
     use crate::units::cls_status_host::EE_UNITS_CLS_ST_CAMOUFLAGE_TIMING;
+    use crate::units::host_fwd::sys as game;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let state = || (*cx(a)).mGoalState as u64;
         Some(match op {
+            // the world's map and mesh (ee_game gamecpp unit_map.rs; sim round 1)
+            crate::units::cls_host::EE_UNITS_CLS_IS_SPACE_MAP => crate::units::host_fwd::is_space_map(),
+            EE_UNITS_CLS_MV_CLOSEST_TILE => {
+                let xy = io.list.cast::<c_long>();
+                game::map_closest_tile(0, io.p.as_ptr(), xy, xy.add(1)) as i64
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_MESH_Z => {
+                io.f = game::mesh_handle_z(a, c as c_ulong, d as c_ulong, false, 0.0);
+                0
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_SET_MESH_Z => {
+                game::mesh_handle_z(a, c as c_ulong, d as c_ulong, true, io.f);
+                0
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_MAP_MESH => game::map_mesh_handle(0) as i64,
+            crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
+                game::gamecpp_map_tile_location(
+                    p(crate::units::host_fwd::world_map()),
+                    c as c_long,
+                    d as c_long,
+                    io.p.as_mut_ptr(),
+                );
+                0
+            }
             EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
             EE_UNITS_CLS_QUEUE_GOALS => crate::units::goals::ee_units_gq_len(queue(a, c as c_ulong as i64)) as i64,
             EE_UNITS_CLS_MV_GOAL_LOCATION => {
@@ -1163,6 +1291,12 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
     unsafe {
         let at = [*f, *f.add(1), *f.add(2), 0.0];
         Some(match op {
+            // the flaming calamity's class into the pointer at a
+            EE_COMBAT_SHOT_X_FLAMING_CLASS => {
+                let class = crate::units::host_fwd::sys::g_calamity_class(0x17);
+                *(a as usize as *mut *mut c_void) = class;
+                i64::from(!class.is_null())
+            }
             EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
                 attack_of((*cx((*uf(unit)).mComplexUnit as u64)).mGoalState as u64).target as i64
             }

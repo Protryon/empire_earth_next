@@ -114,7 +114,10 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             r
         }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
-        _ => world(op, p, a).unwrap_or_else(|| cpp(op, p, a)),
+        _ => world(op, p, a)
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a))
+            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a))
+            .unwrap_or_else(|| cpp(op, p, a)),
     }
 }
 
@@ -262,14 +265,16 @@ fn info_new(spec: usize, validate: bool) -> usize {
 
 /// The text action of `kind` on `info` posted to the user interface.
 fn post_text(kind: u32, info: usize) -> i64 {
-    cpp(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info, 0], [kind as i64, 0, 0, 0])
+    // (Rust's own statement: the C++ host has had no case for it since scenario/RTS round 6, when a direct call here
+    // left the action unposted)
+    world(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info, 0], [kind as i64, 0, 0, 0]).unwrap_or(0)
 }
 
 /// A payload freed with its spec (the action's destructor, the import question's answer).
 pub fn seia_info_free(info: *mut c_void) {
     // SAFETY: `info` comes from `info_new` and is not used after
     let info = unsafe { Box::from_raw(info as *mut EeScreensSeltInfo) };
-    cpp(EE_SCREENS_SELTX_SPEC_DELETE, [0, info.spec, 0], [0; 4]);
+    crate::screens::fs_direct::spec_delete(info.spec);
 }
 
 fn host() -> impl FnMut(u32, [usize; 3], [i64; 4]) -> i64 {

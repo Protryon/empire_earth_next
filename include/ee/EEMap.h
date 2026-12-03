@@ -54,7 +54,6 @@ public:
     RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext);
     void RemoveAllUnits();
     void RemoveUnit(EEUnit* inUnit);
-    bool HasUnit(EEUnit* inUnit);
     // inline (COMDAT 0x2035cf; expanded in EEDoppelgangerManager 0x20266e): player inPlayerID's visibility of the
     // tile, two 16-bit entries per dword (provisional name)
     unsigned long GetVisibility(unsigned long inPlayerID) const
@@ -116,7 +115,6 @@ public:
     // were FSPersistent's slots (vtable 0x441cbc: +0x00 RTSMap's empty GetChecksum 0x11c531, +0x04 Load 0x11ca0d,
     // +0x0c Save 0x11df3f, +0x10 the dtor, ??_G 0x11b8bd; the secondary vtable's CreateDefault was never called):
     // EEPTPRestorable<EEMap> (ee/EEPersistentTemplates.h), EEWorld and EEGameState call them through EEMap*
-    void GetChecksum(ESChecksum& ioChecksum) const {}
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     ~EEMap();
@@ -137,14 +135,11 @@ public:
     // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits (Raise 0x123389, its
     // spreads 0x121e7d.., UpdateTiles 0x1225fa, SmoothVertex, GetNumRaisedCorners 0x1222ed, IsTileFlat, IsAreaOnMap,
     // GetTileOnLine 0x122ee8, GetLocationOnLine 0x12307d) are ee_ge map_raise.rs' (gamecpp map_more.rs' host)
-    const GEColor& GetVertexColor(long inX, long inY, long inCorner) { return this->mTerrainMesh->GetVertexColor(inX + (inCorner == 1 || inCorner == 3), inY + (inCorner == 0 || inCorner == 1)); }
     // FogSeen 0x1236f3, ExploreUnseen 0x12377f and PrepareSave 0x122517: gamecpp map.rs ee_gamecpp_map_sight_pass
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
 
-    // EEMap.cpp's members (provisional names)
-    // 0x11bd55 (RTSMap's pure slot +0x20: each unit on a changed tile, 0x1225fa)
-    void PlaceUnitOnGround(EEUnit* inUnit);
+    // EEMap.cpp's members (provisional names; PlaceUnitOnGround 0x11bd55: gamecpp map.rs ee_gamecpp_map_place_on_ground)
     // inline: the ground height under inPoint (EEMAttackGround reloads the point's y through the reference)
     float GetHeight(const GE3DPoint& inPoint) { return this->mTerrainMesh->GetMeshZ(inPoint.GetX(), inPoint.GetY()); }
     // 0xc0894 (out of line, first emitted in the AI range; EEUCTorpedo::CheckGroundImpact): inPoint's x/y with the height of
@@ -153,8 +148,6 @@ public:
     // GetTileLocation 0x11c5fb, GetTileAt 0x11c53d, GetLocationAt 0x11c96d, PickScreenTile 0x11c934, GetScreenLine
     // 0x11c665, GetTerrainPitch 0x11c75a, GetTerrainRoll 0x11c847, RemoveSight 0x11c13f, AddSight 0x11d006 and
     // DumpOutOfSynch 0x11cf60 are gamecpp map.rs / map_more.rs' (ee_gamecpp_map_* / ee_gamecpp_mx_*), called directly
-    // 0xc5bb: the tile at inLocation (EEPlayer::RemoveSharedSightAt/RemoveOwnSightAt; provisional name)
-    EETile* GetTileAtLocation(const EETileLocation& inLocation) { return this->GetTile(inLocation.GetX(), inLocation.GetY()); }
 
     // RTSMap's members are the records (+0x04 the coloured rectangles, +0x14 their lock, +0x1c the terrain mesh,
     // +0x1955dc the outline runs, +0x1955ec, +0x1955f0 the tile table: EeMapObjects; +0x1955f4 .. +0x195620:

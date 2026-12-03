@@ -72,8 +72,6 @@ public:
     void DeselectUnit(EEUnit* inUnit) { this->Call(EE_SCREENS_SEFM_DESELECT_UNIT, 0, inUnit); }
     // 0x19f615 (EEUIFSEMainButton::Check): full view entered or left, the tab's controls enabled, its group entered
     void SelectTab(unsigned char inFlag, long inTab) { this->Call(EE_SCREENS_SEFM_SELECT_TAB, (int32_t)(inFlag | (inTab << 8))); }
-    // 0x17d597 (the brush group's rectangle; EESEAPaintArea; defined in EESETSArea.cpp)
-    void SetPaintArea(const GERectangle& inRectangle);
     // 0x19fd09 (EESEAChangeLoadText): the top label's text, hidden for an empty one
     void SetLoadText(const UWideString& inText)
     {

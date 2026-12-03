@@ -16,8 +16,6 @@ struct EeWonLobbyAllocHosts {
   void *(*dialog)(EeWonLobbyDlgKind kind);
   /// The caption buttons' browser (`ImgTextBrowse`).
   EeWonImgTextHostFn browse;
-  /// `new RootScreen(lan != 0)` (as a `Component*`).
-  void *(*screen)(int32_t lan);
 };
 
 extern "C" {

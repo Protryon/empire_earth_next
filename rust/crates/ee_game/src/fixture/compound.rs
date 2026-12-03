@@ -415,8 +415,8 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 c.f[5] = cam.mZoom;
                 c.i[0] = cam.mMode as i64;
                 c.i[1] = go(Op::FxMapSize, 0, &[]);
-                c.i[2] = gc::hf(gc::O::EcValidPoint, 0, &[], &[c.f[0], c.f[1]]);
-                c.i[3] = gc::hf(gc::O::EcValidPoint, 0, &[], &[c.f[3], c.f[4]]);
+                c.i[2] = i64::from(crate::gamecpp::camera_io::mesh_valid(c.f[0], c.f[1], false));
+                c.i[3] = i64::from(crate::gamecpp::camera_io::mesh_valid(c.f[3], c.f[4], false));
                 1
             }
         }

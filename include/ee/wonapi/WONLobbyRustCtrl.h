@@ -16,12 +16,5 @@ Component* LobbyNewCtrl(EeWonLobbyCtlKind inKind);
 // a call on the control c's Rust object (c a lobby control)
 inline intptr_t LobbyCtlCall(Component* c, EeWonLobbyCtlCall k, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0)
 { return ee_won_lobbyctl_call(ee_won_lobbyctl_of(c, UINT32_MAX), k, a, b, cc); }
-// SafeGetComponent of a control: the named component must be a control of kind k (NULL and reported otherwise)
-inline Component* LobbyCtlFind(ComponentConfig* inConfig, EeWonLobbyCtlKind k, const char* inName, const char* inFile, int inLine)
-{
-    Component* c = ComponentConfigGet(inConfig, inName);
-    if (ee_won_lobbyctl_of(c, (uint32_t)k) == NULL) { ComponentConfigMissing(inName, inFile, inLine); c = NULL; }
-    return c;
-}
 }
 #endif

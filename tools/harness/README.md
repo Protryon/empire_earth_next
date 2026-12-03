@@ -36,7 +36,8 @@ evidence `build/fixture_game/<time>/` (`summary.json`, `game.log`, `ui/`, the fr
 debugger path: the guards (registry writes, files outside the stage, non-loopback sockets), the crash/abort hooks
 (a crash ends the process and fails the run; a message box fails it), the RNG trace, `--instance`, the human driver
 and the differential tools. `posix_game.py` is the same core with macOS captures. `tools/gates.sh --legacy` still
-runs the debugger path below.
+runs the debugger path below, but it is no longer a gate (retired 2026-12-03); its guards are to move into the
+fixture driver before the code goes.
 
 ### Harness slots: several sessions at once
 

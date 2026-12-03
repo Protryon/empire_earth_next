@@ -181,31 +181,14 @@ static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostField
 
 // ------------------------------------------------------------------------- round 9, lane A: this file's bodies' C++
 
-// lane B's cases (EEEffectHost.cpp below)
-int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+// the map's cases (EEMap.cpp), then lane C's
+int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
 // the mirrors and constants of gamecpp render_object.rs
 static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long)
               && offsetof(GETextureDescription, mUseTexturePack) == 4 * sizeof(long) + 4, "render_object.rs TextureDescription");
 // (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
 
-#define RO_P64(x) ((int64_t)(intptr_t)(x))
-
-// the C++ calls and members of this file's bodies in Rust (gamecpp render_object.rs; EeGameCpp's lane A section): one
-// statement each
-int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::RoStatsName: return RO_P64(&((EEUnit*)p)->mStats->mName);
-    // the selection boxes (the main game's and the trigger tab's: render_object.rs)
-    case O::RoEditorSelectUnits: return RO_P64(gUIManager->GetScenarioEditorForm() != NULL ? gUIManager->GetScenarioEditorForm()->GetSelectUnits() : NULL);
-    case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
-    case O::RoSelectionRectangle: return RO_P64(&((EEUICSelectUnits*)p)->GetSelectionRectangle());
-    default: return EECore9OpB(inOp, p, a, f);
-    }
-}
-#undef RO_P64
 
 // ==== EEROGroundShadows.cpp, EEROTerrain.cpp, EEROUnits.cpp, EEROWater.cpp, EEROEffects.cpp, EEROUserInterface.cpp ===
 // The render objects (RTSRenderObject > EERenderObject > six classes, each overriding the four frame slots) are kinds
@@ -232,29 +215,8 @@ static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == s
 
 int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // Empire Earth.cpp
 
-#define RU_P64(x) ((int64_t)(intptr_t)(x))
-#define RU_TEXT ((GEText*)p)
-#define RU_MAP ((EEMap*)p)
-#define RU_COLOR(k) (*reinterpret_cast<const GEColor*>(&((const EeGfxColor*)a[1])[k]))
-
-// the C++ calls and members of gamecpp ro_units.rs, ro_lists.rs and ro_views.rs (EECommandLine.cpp's EECommandLineOp default): one statement each
-int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    // the other render objects (gamecpp ro_views.rs)
-    // the snapshot
-    case O::SnBrushRectangle: *(GERectangle*)a[0] = gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mRectangle;
-        break;
-    case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
-    default: return EECore10OpD(inOp, p, a, f);
-    }
-    return 0;
-}
-#undef RU_P64
-#undef RU_TEXT
-#undef RU_MAP
-#undef RU_COLOR
+// (its cases are gamecpp gfxops_direct.rs's; Empire Earth.cpp's EECommandLineOp defaults here)
+int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
 
 // ==== EEUnitPicker.cpp ============================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEUnitPicker.cpp (__FILE__ 0x4be904). 0x118aa2..0x11a1cc: EEROWater's members
@@ -362,23 +324,12 @@ class EEComplexUnit;
 // (the quad batches' arrays, 0x4e8db8, 0x4e8da8, 0x4e8df0: gamecpp effect_host.rs)
 
 
-// ------------------------------------------------------------------------- round 9, lane B: this file's bodies' C++
-
-// the map's cases (EEMap.cpp), then lane C's
-int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-
 // the C++ calls and members of this file's bodies in Rust (gamecpp; EeGameCpp's lane B section): one statement each
 // the constants the Rust names (gamecpp effect_host.rs)
 // (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
 static_assert(sizeof(GEColor) == sizeof(EeGfxColor) && sizeof(GEVector) == sizeof(EeGeVector) &&
                   sizeof(EETileCoordinate) == 2 * sizeof(long) && sizeof(GESurfaceDescription) == 9 * sizeof(unsigned long),
               "gamecpp effect_host.rs: the values the Rust passes by address");
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define FXPT(i) (*(GE3DPoint*)a[i])
-#define FXUN ((EEUnit*)p)
-#define FXCX ((EEComplexUnit*)p)
-#define M ((EEMap*)p)
 
 // round 11, lane A: the effects' world tables' layout (gamecpp fx_world.rs)
 
@@ -412,57 +363,6 @@ static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEff
 static_assert(offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "map.rs tile_doppelgangers");
 static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");
 
-int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    // the storms' map, the terrain under a volcano and a farm
-    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh->GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
-        break;
-    // the sounds
-    case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
-        break;
-    case O::FxPlayAnimationSound: return P64(PlayAnimationSound(FXPT(0), (EEGraphicObject*)a[1], 0, (SESMInstanceNode*)a[2], (unsigned long)a[3], a[4] != 0));
-    // the units, their classes, players and goals
-    case O::FxQueueGoalCount: return (int64_t)ee_units_gq_len(FXCX->mGoalQueues[a[0]].mGoals);
-    case O::FxQueueGoalAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, a[1]);
-    case O::FxQueueGoalGetAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, (unsigned long)a[1]);
-    case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
-    case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
-    case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));
-    case O::FxGoalForcedMove: return ee_units_location_goal_of(EEUnitGoal::H((EEUGRust*)p)).forced_move;
-    case O::FxGoalAutoWaypoint: return ee_units_location_goal_of(EEUnitGoal::H(EELocationGoalCast((EEUnitGoal*)p))).auto_waypoint;
-    case O::FxGoalLocation: ee_units_goal_point(EE_UNITS_GOAL_LOCATION, (EEUnitGoal*)p, 0, (float(*)[3])&FXPT(0).mX, true);
-        break;
-    case O::FxGoalLoadContainer: return ((EEUGRust*)p)->Call(EE_UNITS_GOAL_LOAD_FIELDS);
-    case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
-    case O::FxCxFnE123D: FXCX->FnE123D();
-        break;
-    // the models, their tag points, the weapon point
-    case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], FXCX, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, FXPT(4));
-        break;
-    // the volcano's image and model
-    case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
-        break;
-    // the manager's world, the memory files
-    // the decals
-    // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
-    // the layout ee_gfx effect_reads.rs and gobj_media.rs read
-    // the effects' world: the units, graphic effects, models and media
-    case O::FwGeffLoad: ((EEGraphicEffect*)p)->Load(a[0] != 0);
-        break;
-    case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
-        break;
-    // the answers of the 3D and 2D kinds
-    // the manager's world, the memory files, the effects' file
-    case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
-    case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
-        break;
-    default: return EECore9OpB2(inOp, p, a, f);
-    }
-    return 0;
-}
-
 // out of line from ee/EEEffectManager.h (its Rust function headers stay out of it)
 long EEEffectManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_fw_load(this->mRust, &inFile, inMajorVersion, inMinorVersion); }
 long EEEffectManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
@@ -471,3 +371,16 @@ long EEEffectManager::CreateEffectBetweenUnits(EEUnit* inFrom, EEUnit* inTo, EEG
 long EEEffectManager::CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex) { return ee_gamecpp_fw_unit_to_point(this->mRust, inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle), inGoalIndex); }
 long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
 long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+
+// the C++ calls of this file's bodies in Rust that are left (the others: gamecpp gfxops_direct.rs): the stats' name
+// (EEUnitClassUpgrade::mName has no record or layout entry) and the weapon point (EECombatFormulas.h's template)
+int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    case O::RoStatsName: return (int64_t)(intptr_t)&((EEUnit*)p)->mStats->mName;
+    case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], (EEComplexUnit*)p, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, *(GE3DPoint*)a[4]);
+        return 0;
+    default: return EECore9OpB2(inOp, p, a, f);
+    }
+}

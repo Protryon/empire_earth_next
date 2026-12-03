@@ -14,27 +14,15 @@ class EEUnitClass;
 
 #include "ee/EETileCoordinate.h"     // the tile coordinates (moved there)
 
-// cdecl helpers EEMBuildUnit::Execute 0xbbcc4 calls with the message's (long) x/y (provisional names; types
-// inferred; units per the map: EEHitPointUpgrader.cpp / EEFOFindNewTargetNearOldTarget.cpp)
-EEUnit* EEMakeBuilding(EEPlayer* inPlayer, long inUnitType, long inX, long inY);
-bool EECanPriestConvert(EEComplexUnit* inUnit, EEComplexUnit* inTarget);
 // 0x20d571 (EEUCBasicPriest.cpp): the faith a conversion of inUnit costs (provisional name)
 long EEGetConversionCost(EEComplexUnit* inUnit);
 bool EECanHeal(EEUnit* inUnit, EEComplexUnit* inTarget);
-bool EEIsInWorkReach(EEComplexUnit* inUnit, EEComplexUnit* inTarget);
-// 0x247772: the cast-calamity goal's in-range test at range 0 (inDistanceSquared from inUnit to inTarget)
-bool EEIsInContactRange(EEComplexUnit* inUnit, EEUnit* inTarget, float inDistanceSquared);
-// 0x245903 / 0x245a19 / 0x23eabc (cdecl): EEUGGather's 0xfbd handler (the units around inUnit, the first free one
-// among theirs, then send inUnit there) (provisional names; types inferred)
-EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioCount);  // bool: `cmp byte [ebp+0xc]`
-void EEWorkFarm(EEComplexUnit* inTarget, EEComplexUnit* inUnit);
 // (EEIsAttackReachable and EEIsLineToUnitBlocked: the Rust hosts call ee_units_cgq_is_attack_reachable and
 // ee_units_lf_line_blocked, units round 16)
 // 0x24680c / 0x24240d (cdecl; EECPAttackSubGroupUnit::Flee's: a search window around inUnit; the heading from
 // inFrom to inTo) (provisional name)
 template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
-bool EEIsEnemyWithinRange(EEComplexUnit* inUnit);
 class GERectangle;
 
 class EEComplexUnit;
