@@ -194,6 +194,7 @@ pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
         post(g, 0x50b);
         post(g, 0x50b);
         mouse_frame(true);
+        #[cfg(not(test))]
         super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
         mouse_frame(false);
         h(O::WorldWriteUnlock, 0, &[]);
@@ -236,7 +237,11 @@ pub extern "C" fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void
     // kImageFileJPG, kImageFileBMP; the event the requester waits on (a TSEvent* is its Rust event)
     // SAFETY: the capture's surface and event, the live spec
     unsafe {
-        ee_render::openformats::surface_file::surf_save(capture.surface, file.0 as *mut c_void, if jpg { 2 } else { 1 });
+        ee_render::openformats::surface_file::surf_save(
+            capture.surface,
+            file.0 as *mut c_void,
+            if jpg { 2 } else { 1 },
+        );
         ee_base::ts::ee_ts_event_set(capture.done as *const ee_base::ts::EeTsEvent);
     }
 }

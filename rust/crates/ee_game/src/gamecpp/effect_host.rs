@@ -19,6 +19,10 @@ use ee_audio::sound::objects::EeSoundNode;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
+use ee_render::geval::vertarr::{
+    ee_ge_pa_destroy, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new,
+    ee_ge_va_set_vertex, ee_ge_va_type, ee_ge_va_vertices, EeGePolygonArray, EeGeVertexArray,
+};
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
@@ -29,10 +33,6 @@ use ee_render::gfx::effect_placement::{EE_GFX_TRACK_GIRAFFE, EE_GFX_TRACK_HORSE}
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
-use ee_render::geval::vertarr::{
-    ee_ge_pa_destroy, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new,
-    ee_ge_va_set_vertex, ee_ge_va_type, ee_ge_va_vertices, EeGePolygonArray, EeGeVertexArray,
-};
 use ee_render::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
 use ee_render::gfx::ffi_mesh::{
@@ -995,7 +995,8 @@ pub extern "C" fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQ
         let q = &*quad;
         for i in 0..4usize {
             let color = &q.color as *const EeGfxColor as *const f32;
-            let (point, normal) = (&q.points[i] as *const Ge3DPoint as *const f32, &q.normal as *const GeVector as *const f32);
+            let (point, normal) =
+                (&q.points[i] as *const Ge3DPoint as *const f32, &q.normal as *const GeVector as *const f32);
             let coord = std::ptr::addr_of!(q.coords[i]) as *const f32;
             ee_ge_va_set_vertex(batch_vertices(which), color, point, normal, coord, q.opacities[i], index + i as u32);
         }

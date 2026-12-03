@@ -102,6 +102,7 @@ const RO_TYPE_ROBOTIC_FARM: c_ulong = 0x33a;
 const RO_TYPE_SPACE_TURRET: i64 = 0x302;
 const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
 /// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
+#[cfg_attr(test, allow(dead_code))]
 const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
 /// `kStageOpModulate`.
 const RO_STAGE_MODULATE: i64 = 2;
@@ -318,7 +319,9 @@ fn model_in_view(model: P, t: &GeTransformation, scale: f32) -> bool {
     // (the temporary's model reference taken and dropped: the model stays live)
     let placed = PlacedModel { location: *t, model: model as *mut c_void, scale, frame: 0 };
     // SAFETY: a live model; the game's viewport
-    unsafe { ee_ge_pm_visible(&placed as *const PlacedModel as *const c_void, super::rast::game_viewport(), orthographic()) }
+    unsafe {
+        ee_ge_pm_visible(&placed as *const PlacedModel as *const c_void, super::rast::game_viewport(), orthographic())
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- the scene
@@ -953,19 +956,24 @@ impl FillHost for GameFill {
         };
         super::ro_lists::set_label(out as usize, &super::wstr::bytes(name));
     }
+    #[cfg_attr(test, allow(unused_mut, unused_variables))]
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
         let unit = unit as P;
         let mut morale = EeGfxFillMorale::default();
         let list = &super::records::cx(super::records::un(unit).mComplexUnit as P).mAffectingAreaEffects;
+        // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
+        #[cfg(not(test))]
         for i in 0..list.mCount {
             // SAFETY: the unit's live list of live effects, each with its template
             let effect = unsafe { *list.mItems.add(i) } as usize;
-            let template = crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
+            let template =
+                crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
             // SAFETY: as above
             let kind = unsafe { (*(template as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields)).mKind };
             if RO_AE_MORALE.contains(&(kind as i64)) {
                 morale.found = true;
-                morale.strength = crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as c_long as std::ffi::c_ulong;
+                morale.strength =
+                    crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as c_long as std::ffi::c_ulong;
                 break;
             }
         }
@@ -1359,9 +1367,12 @@ extern "C" fn drawn_first(ask: *mut c_void) -> bool {
 extern "C" fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    let placed = super::records::un(unit).mComplexUnit as usize + ee_sim::world::layout::layout().complex_location as usize;
+    let placed =
+        super::records::un(unit).mComplexUnit as usize + ee_sim::world::layout::layout().complex_location as usize;
     // SAFETY: the complex unit's GEPhysicalModel (its location first); the game's viewport
-    unsafe { ee_render::ge::modobj::ee_ge_pm_visible(placed as *const c_void, super::rast::game_viewport(), orthographic()) }
+    unsafe {
+        ee_render::ge::modobj::ee_ge_pm_visible(placed as *const c_void, super::rast::game_viewport(), orthographic())
+    }
 }
 
 extern "C" fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {

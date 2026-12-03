@@ -168,6 +168,7 @@ fn render_frame(g: P) {
 }
 
 /// EEGraphics::RenderTo (its member forwards here).
+#[cfg_attr(test, allow(unused_assignments))]
 pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
     let width_slot: *mut c_long = &mut capture_of(capture).width;
@@ -318,6 +319,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
                 if destination.right > description.mWidth as f32 {
                     destination.right = description.mWidth as f32;
                 }
+                #[cfg(not(test))]
                 crate::rts::ge_direct::surf_copy(
                     super::rast::rast_on(screen as c_ulong).render_target() as usize,
                     capture_of(capture).surface as usize,

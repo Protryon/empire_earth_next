@@ -835,8 +835,12 @@ unsafe extern "C" fn file_host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: is
                 let mut written: c_ulong = 0;
                 ee_fs_file_write(s, a as *const u8, b as c_ulong, &mut written) as isize
             }
-            EeOfSurfOp::FileWriteU16 => ee_fs_file_write(s, (a as u16).to_ne_bytes().as_ptr(), 2, std::ptr::null_mut()) as isize,
-            EeOfSurfOp::FileWriteLong => ee_fs_file_write(s, (a as i32).to_ne_bytes().as_ptr(), 4, std::ptr::null_mut()) as isize,
+            EeOfSurfOp::FileWriteU16 => {
+                ee_fs_file_write(s, (a as u16).to_ne_bytes().as_ptr(), 2, std::ptr::null_mut()) as isize
+            }
+            EeOfSurfOp::FileWriteLong => {
+                ee_fs_file_write(s, (a as i32).to_ne_bytes().as_ptr(), 4, std::ptr::null_mut()) as isize
+            }
             EeOfSurfOp::FileRead => ee_fs_file_read(s, a as *mut u8, b as c_ulong, c as *mut c_ulong) as isize,
             EeOfSurfOp::FileLength => ee_fs_file_get_length(s, a as *mut c_ulong) as isize,
             _ => 0,
@@ -869,7 +873,13 @@ pub unsafe fn surf_save(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_
 /// # Safety
 /// `file` is a live `FSFileSpec`; the outputs are writable.
 #[cfg(not(test))]
-pub unsafe fn surf_attributes(file: *mut c_void, kind: u8, width: *mut c_ulong, height: *mut c_ulong, depth: *mut c_ulong) -> c_long {
+pub unsafe fn surf_attributes(
+    file: *mut c_void,
+    kind: u8,
+    width: *mut c_ulong,
+    height: *mut c_ulong,
+    depth: *mut c_ulong,
+) -> c_long {
     // SAFETY: the caller's contract
     unsafe { ee_of_surf_attributes(file_host, file, kind, width, height, depth) }
 }

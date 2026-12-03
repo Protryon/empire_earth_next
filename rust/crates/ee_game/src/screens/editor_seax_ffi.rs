@@ -177,7 +177,9 @@ impl SeaxHost for Seax {
                 let picker = crate::gamecpp::picker::unit_picker();
                 let rectangle = a.p as *const c_void;
                 // SAFETY: the game's picker, the caller's rectangle
-                let ids = unsafe { crate::gamecpp::picker::pick_ids(picker, rectangle, true, core::ptr::null_mut(), a.i[0] as c_long) };
+                let ids = unsafe {
+                    crate::gamecpp::picker::pick_ids(picker, rectangle, true, core::ptr::null_mut(), a.i[0] as c_long)
+                };
                 *SEAX_IDS.lock().unwrap() = ids;
             }
             EE_SCREENS_SEAX_IDS_COUNT => return SEAX_IDS.lock().unwrap().len() as isize,

@@ -1512,7 +1512,7 @@ impl Drop for Owned {
 }
 
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
-pub fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
+pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
     // SAFETY: a live file spec; a C string
     unsafe { ee_base::ustring::ee_ustring_assign_text((*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.us(), name) }
 }

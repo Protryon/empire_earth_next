@@ -460,12 +460,20 @@ pub fn surf_load_png(surface: usize, file: usize) -> c_long {
 /// `gMousePointerThreadName` (a UString global: its text).
 pub fn pointer_thread_name() -> *const c_char {
     // SAFETY: the global's storage holds the constructed UString's handle
-    unsafe { (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gMousePointerThreadName) as *const ee_base::ustring::EeUStringObj)).string() }
+    unsafe {
+        (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gMousePointerThreadName)
+            as *const ee_base::ustring::EeUStringObj))
+            .string()
+    }
 }
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {
     // SAFETY: as `pointer_thread_name`
-    unsafe { (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName) as *const ee_base::ustring::EeUStringObj)).string() }
+    unsafe {
+        (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName)
+            as *const ee_base::ustring::EeUStringObj))
+            .string()
+    }
 }
 /// `gPlatSimMode != 0`.
 pub fn sim_mode() -> bool {

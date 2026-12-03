@@ -572,7 +572,11 @@ mod imp {
                 }
                 O::RoNewBitmap => ee_render::ge::cppobj::made::ee_ge_bitmap_make() as i64,
                 // a graphic object's or sound object's LoadMedia / UnloadMedia (EEMedia's kind first: preload_media.rs)
-                O::GobjLoadMedia | O::GobjUnloadMedia | O::FxSoundObjectLoad | O::FxSoundObjectUnload | O::FwMediaUnload => {
+                O::GobjLoadMedia
+                | O::GobjUnloadMedia
+                | O::FxSoundObjectLoad
+                | O::FxSoundObjectUnload
+                | O::FwMediaUnload => {
                     let load = matches!(op, O::GobjLoadMedia | O::FxSoundObjectLoad);
                     crate::preload_media::ee_media_load(p as *mut c_void, load);
                     0
@@ -583,17 +587,26 @@ mod imp {
                 O::FxTileVisibleTo => map::tile_visible_to(p, a[0] as usize) as i64,
                 O::FxTileSeenBy => map::tile_seen_by(p, a[0] as usize) as i64,
                 O::FxPlIsAlly => map::player_is_ally(p, a[0] as usize) as i64,
-                O::FxGatePart => ee_sim::units::ucn_noted::ee_units_ucn_gate_part(p as u64, a[0] as u64, a[1] as c_long) as i64,
+                O::FxGatePart => {
+                    ee_sim::units::ucn_noted::ee_units_ucn_gate_part(p as u64, a[0] as u64, a[1] as c_long) as i64
+                }
                 // gSoundManager (the Rust manager itself): a sound object played for a referenced node, a node stopped
                 O::FxPlayNodeNamed => {
-                    let sample = *((p + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong) as u32;
+                    let sample =
+                        *((p + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong) as u32;
                     let s = &*crate::preload_media::sound_fields(p);
                     let manager = sound_manager();
-                    ee_audio::sound::managerobj::ee_sound_manager_play_node(manager, sample, s.mVolume, 0.0, 1.0, s.mLooping) as i64
+                    ee_audio::sound::managerobj::ee_sound_manager_play_node(
+                        manager, sample, s.mVolume, 0.0, 1.0, s.mLooping,
+                    ) as i64
                 }
                 O::FxSoundStop => {
                     let manager = sound_manager();
-                    ee_audio::sound::managerobj::ee_sound_manager_stop_node(manager, p as *mut ee_audio::sound::objects::EeSoundNode, false);
+                    ee_audio::sound::managerobj::ee_sound_manager_stop_node(
+                        manager,
+                        p as *mut ee_audio::sound::objects::EeSoundNode,
+                        false,
+                    );
                     0
                 }
                 // an effect's graphic object (EEMedia first in it), `gAEManager.HasEffect(kind, x, y, player, false,
@@ -603,19 +616,35 @@ mod imp {
                     let manager = std::ptr::addr_of_mut!(gobj::gAEManager) as *mut c_void;
                     let list = std::ptr::addr_of_mut!(rec::cx(p).mAreaEffects) as *mut c_void;
                     let player = a[1] as u32 as c_ulong;
-                    let found = crate::screens::civ_whole_ffi::ee_screens_aem_find(manager, a[0] as i32 as c_long, f[0], f[1], player, false, list);
+                    let found = crate::screens::civ_whole_ffi::ee_screens_aem_find(
+                        manager,
+                        a[0] as i32 as c_long,
+                        f[0],
+                        f[1],
+                        player,
+                        false,
+                        list,
+                    );
                     (!found.is_null()) as i64
                 }
                 // the doppelganger manager's members (its bodies: ee_units dm_body.rs)
                 O::FxDoppelgangerGet => {
                     let unit = a[0] as usize;
-                    ee_units_dm_body(5, rec::rts(unit).mTile as *mut c_void, unit as i64, a[1] as c_ulong as c_long as i64, 0)
+                    ee_units_dm_body(
+                        5,
+                        rec::rts(unit).mTile as *mut c_void,
+                        unit as i64,
+                        a[1] as c_ulong as c_long as i64,
+                        0,
+                    )
                 }
                 O::FxHasDoppelganger => {
                     let player = rec::g_fields().mCurrentPlayer as i64;
                     (ee_units_dm_body(3, p as *mut c_void, a[0], player, 0) != 0) as i64
                 }
-                O::FwDoppelgangerAny => (ee_units_dm_body(4, rec::rts(p).mTile as *mut c_void, p as i64, 0, 0) != 0) as i64,
+                O::FwDoppelgangerAny => {
+                    (ee_units_dm_body(4, rec::rts(p).mTile as *mut c_void, p as i64, 0, 0) != 0) as i64
+                }
                 // `gWorld.IsTileBlocked(x, y)`: the tile below the water line
                 O::FwTileBlocked => {
                     let tile = map::map_tile(map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64);
@@ -628,12 +657,19 @@ mod imp {
                 O::FxWorldPlacedEffect => {
                     let manager = rec::g_fields().mEffectManager as *const *mut c_void;
                     let point = a[0] as usize as *const ee_base::math::types::Ge3DPoint;
-                    super::super::fx_world::ee_gamecpp_fw_placed((*manager).cast(), point, a[1] as usize as *mut c_void, std::ptr::null_mut()) as i64
+                    super::super::fx_world::ee_gamecpp_fw_placed(
+                        (*manager).cast(),
+                        point,
+                        a[1] as usize as *mut c_void,
+                        std::ptr::null_mut(),
+                    ) as i64
                 }
                 // the volcano's image: gTextureManager's path's FindFile, the surface's PNG load
-                O::FxFindTexture => {
-                    ge::find_in_manager(texture_manager(), a[0] as usize as *const std::ffi::c_char, a[1] as usize as *mut usize) as i64
-                }
+                O::FxFindTexture => ge::find_in_manager(
+                    texture_manager(),
+                    a[0] as usize as *const std::ffi::c_char,
+                    a[1] as usize as *mut usize,
+                ) as i64,
                 O::FxSurfaceLoadPng => {
                     ee_render::openformats::surface_file::surf_load(p as *mut c_void, a[0] as usize as *mut c_void, 4);
                     0
