@@ -45855,3 +45855,100 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
 - The GE hosts' Dereference ops stay C++ cases: ee_render's golden replays record every host op, so answering them in Rust would change the goldens for no line gain.
 - The debugger harness compared controls' and events' vtables with map symbols (`??_7UICheckBox@@6B@`, `?ProcessEvent@EEScreenEvent@@...`): when a family loses its vtable, `gates.sh --legacy` breaks while every other gate passes. The bridge now asks the game (`EETestUIControlIs(control, "UICheckBox")`, ee_ui direct.rs) and reads an event's kind word (EeUiEventKind; a screen event's code is mEventArgs[0], 0x18). Run `gates.sh --legacy` and the harness self test after taking a vtable.
 - Two sim_editor runs at once (a `timeout`ed one left running) make the second exit -1: kill the first before reading a failure.
+
+## R6 WON, round 54 (the combined WON lane's third round): EELobbyGlueHost.cpp deleted; an exception channel Rust fills; ConfigObject's dispatch, the lobby config readers, the resource allocators and loaders in Rust; WindowManager Rust-made; won_asyncop replayed in Rust (ee_won_net exc.rs, rckind.rs, status_codes.rs, tests/golden_asyncop.rs; ee_won_gui compcfg.rs, cfggame.rs, gamewin.rs, layoutobj.rs; ee_won_lobby lobbycfgrd.rs, lobbyalloc.rs, lobbyconf.rs, ctlgame.rs, errscreen.rs, lobbyprv.rs; ee_game won_glue.rs; branch rust-won54, forks rust-won54-a .. -g, 2026-12-02)
+
+Branch rust-won54 from the round-53 tip merged with origin/rust 435034e70 (8bb91195e, staged first: step 0). Three
+waves of two or three forks in the worktrees won54a and r5b4 (won54c for wave 1 only), merged --no-ff with both
+builds and the rust gate after each wave; origin/rust 2f4838e3d and 3810adf0a (PR #10, RefCount's kind slot) merged
+between waves without conflicts.
+
+### What moved
+- **Step 0**: round 53 + game core 26: EELobbyGlueHost.cpp's StartLoading kept its one-line form with game core's
+  `EENewMRecord`.
+- **Fork A (-106): one exception channel.** `ee_won_net` exc.rs records every exception WonGuard catches (a
+  ConfigObjectException or FileReaderException as text and flag, anything else as a kept `exception_ptr`);
+  `WonThrow` (WONLobbyGuard.h) is the one place that throws again. Rust raises by recording (`exc::raise_config`,
+  `raise_file`). CcFrame, CfgLoadFrame, CfgBodyFrame, `ConfigObject::CfgExc` gone. ConfigObject's dispatch by class
+  in Rust (`cfgobject::add_game_hooks`; compcfg.rs answers ComponentConfig's and ResourceConfig's hooks, lobbyconf.rs
+  LobbyConfig's); CfgLoadHost one line; nine config-reader cases in lobbycfgrd.rs.
+- **Fork B (0 C++, test -848): won_asyncop replayed** whole in `ee_won_net/tests/golden_asyncop.rs` (its own test
+  binary: the Rust objects bind one process-wide core table); the driver and won_tracker_orig.h deleted.
+  status_codes.rs `of_io_error` / `io_kind` map io::Error through ee_base's `winsock_of` (network plumbing 1's
+  leftover).
+- **Fork C (-371): EELobbyGlueHost.cpp deleted.** Colour host ops, the colour button's factory, PostSendConnectStatus,
+  CoreNew, StartLoading in Rust; EELobbyFileTransfer Rust-made through a generic RefCount kind `Boxed = 47` that
+  carries its own free function; the C++ remainder (ServerNew, ActionNew, HostMe, the resource table, the root
+  window ops) condensed at the end of WONLobbyPrv.cpp. 169 uncalled forwarders, WONLobbyRichText.h and
+  WONLobbyMSSkinImage.h gone; WONCRC16.h frozen for its two drivers.
+- **Fork D (-337): dead and driver-only members.** 182 members only drivers use moved to tests/won/drv/*.inl
+  (included in their classes through `EE_WON_DRV`), the unused ones deleted, 27 unused `EE_WCH_*` macros gone;
+  WONGUIDraw.h, WONLobbyChatCommands.h and WONLobbyTextAreaConfig.h moved to tests/won/drv/ee/wonapi/ (no game unit
+  includes them), WONSkinLayout.h deleted.
+- **Fork E (-295): the config code.** The lobby config readers' C++ host gone (lobbycfgrd.rs `game_more`); the 46
+  lobby and 5 EE-glue resource allocators and both loaders in Rust (lobbyalloc.rs, `register_rust_glue`); the held
+  texts answered in Rust; ConfigObject's eight hook virtuals and the host's five hook cases moved to the drivers;
+  ConfigParser's forwarding class the drivers'.
+- **Fork F (-167): WindowManager Rust-made** (gamewin.rs `new_manager`/`free_manager`, rckind `WindowManager = 74`;
+  the C++ class a view); the options popups' host gone (ctlgame.rs `popup_op`); ten dialog, five logic-manager and
+  four run-host cases in Rust; the lobby error dialog built in Rust (errscreen.rs `game_build`).
+- **Fork G (-35):** the lobby controls' finds in Rust (lobbyctl.rs `game_find`); PrvConfigTry gone, Init's try reads
+  the exception channel (`InitErrorSet`); the regkey/regauth golden re-baseline finished.
+- **Goldens re-baselined (lead + G): won_regkey and won_regauth.** Dependencies round 2 (bb9f479c3, ee_base::yaml on
+  serde-saphyr) writes config.yaml with a `%YAML 1.2` / `---` header, `SOFTWARE: {}` for an emptied map, and plain
+  scalars where the old writer quoted (`HexText: 0a1B`, `Bin: 00017f80ff`). The values read back are the same; the
+  header and the quoting are the only differences.
+
+### Measures
+`port_metrics.py 3810adf0a HEAD` (origin/rust as last merged -> the round's tip): cpp_lines **-1,311**, cpp_files
+**-1** (EELobbyGlueHost.cpp), code -966, shim -654, logic **-312**, classes **-11**, extern_c +35, rust_hdrs +2,
+unsafe +232, layout +4, rust_lines +3,476. Per fork: A -106, B 0, C -371, D -337, E -295, F -167, G -35. Test lines
++487 / -858 (won_asyncop_test and won_tracker_orig.h deleted; driver-only members and three headers moved in). One
+of seven network drivers replayed (target four). WONLobbyPrv.cpp 2,319 -> 2,092, WindowManager.cpp 484 -> 293,
+WONLobbyGUI.h 1,356 -> 1,074, WONLobbyResource.h 216 -> 173, WONLobbyConfig.h 154 -> 92, WONConfigObject.h 83 -> 74.
+Short of -2,000.
+
+### Problems met and their fixes
+- **Drivers over frozen C++ subclasses are not cheap to replay.** Only won_asyncop's objects take a hook table, so a
+  Rust stand-in replaces its C++ subclasses. The other six (sockobj, opcore, servconn, routeops, core, smartroute)
+  subclass the frozen socket, queue, UDP and routing classes; their replay needs won_routing_frozen.h's world ported
+  to Rust test support first (about 2 h, then about 1 h per driver).
+- **A replay whose ops are looked up through the process-wide core table needs its own test binary** (an
+  integration test in tests/), or the crate's parallel unit tests rebind the core mid-run.
+- **A RefCount can hold a Rust object of a higher crate**: ee_won_net's free-by-kind can't reach ee_won_lobby, so
+  `rckind::boxed_new(make, free)` stores the free function in the object (kind Boxed).
+- **A won-module unit can't include EEUserInterface.h** (-GX and FSFile's deleted `operator delete`): call the Rust
+  export (`ee_screens_ui_event`).
+- **The compiler finds dead inline members faster than name counts.** Remove every candidate, compile, restore the
+  names the errors cite, repeat. Exclude names two scanned classes define and top-level function names (a removal
+  must not rebind a call); clang's typo correction reports a missing member as an error about another name
+  (`SetLocalHost` -> `SetLocalTime`), so keep those names too; skip `operator` and initializer lines.
+- **A composed op's `out` chain must include every game answerer.** lobbydlg.rs's compound path asked lobbytext.rs and
+  widgets.rs, then the C++ host; FileListInsertName moved to ctlgame.rs in lobby/net 45, so the EE file dialog's
+  compound FileListInsert inserted nothing since. Fixed (the chain asks `ctlgame::dlg_op`): saved-game names appear in
+  that list again.
+- **A Rust-made class needs its C++ static state moved with it**: `GetDefaultWindowManager()` read a static the
+  constructor set; it reads a Rust atomic the maker sets.
+- **When a production class's declarations go, a driver that defined that class's overrides itself needs them as a
+  frozen subclass** (won_lobbyconf_test: `GameLobbyConfig`).
+- **A Python rewrite must keep the file's line endings**: WindowManager.cpp is CRLF among LF WON files; a `'\n'.join`
+  rewrite flipped it (restored in its own commit).
+- **wontest on a loaded machine takes hours**, and each driver compiles just before it runs: don't edit headers or
+  Rust while it runs. won_persistobj_test alone takes about 10 minutes under load.
+- **C: fell to 7.8 GB free mid-round** (all lanes); deleting old fixture_game/lan_game evidence and finished forks'
+  xbuild and incremental directories got it back.
+
+### What's left
+- The six network drivers: port the frozen routing world to Rust test support, then replay won_core first.
+- RootScreen as a lobbyctl.rs kind; ChatLink a Rust-made record; LobbyContainer's 8-case host; LobbyDialogHost's other
+  cases, SmallOp, ScrollingTextComponent.
+- The glue remainder in WONLobbyPrv.cpp: EEServer's maker (ServerNew), EEAction's kind (ActionNew), the game-options
+  player statics (HostMe, PlayerRecord).
+- ConfigObject and its subclasses Rust-made: their C++ members (SmartPtrs, GUIString, FontDescriptor's string) into
+  records first; the config font face into its Rust object (FontStale, FontFetch, TakeDescriptor);
+  ResourceConfigTable as a Boxed RefCount; CfgBodyHost's font, percent-layout and filter ops; CcHost's name, CompInit,
+  constructor, FontOf/ImageOf and DecodeRaw cases.
+
+### Checks
+On 1a241db2b (before the last origin/rust merge): CHECKS_1A.
+CHECKS_MERGED
