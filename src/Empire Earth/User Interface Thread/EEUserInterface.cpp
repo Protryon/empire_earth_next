@@ -530,7 +530,7 @@ extern "C" float ee_screenscpp_first_distance_squared(uintptr_t inRec, float inX
 { return ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit, 0, inX, inY, inZ); }
 extern "C" float ee_screenscpp_first_min_range(uintptr_t inRec) { return static_cast<EEComplexUnit*>(R(inRec)->mFirst)->GetUnitClass()->mMinRange; }
 extern "C" void ee_screenscpp_player_add_event(int64_t inX, int64_t inY, int32_t inKind)
-{ gWorld.GetCurrentPlayer()->mEvents.AddEvent(U2DPoint<long>((long)inX, (long)inY), 2, gWorld.GetCurrentPlayer(), inKind, false); }
+{ ee_gamecpp_player_add_event(&gWorld.GetCurrentPlayer()->mEvents, gWorld.GetCurrentPlayer(), (long)inX, (long)inY, -10000, -10000, 2, inKind, false); }
 extern "C" void ee_screenscpp_build_at(uintptr_t inRec, float inX, float inY)
 { static_cast<EEABuild*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuild)->Build(GE2DPoint(inX, inY)); }
 extern "C" void ee_screenscpp_hack_update(uintptr_t inRec, float inX, float inY)

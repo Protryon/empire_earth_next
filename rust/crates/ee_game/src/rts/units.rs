@@ -40,7 +40,7 @@ ee_base::cpp_shims! {
     fn removing_unit(player: usize, unit: usize) = ffi::player_calls::removing_unit;
     fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
-    fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = ee_rtspcpp_save_unit;
+    fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = crate::gamecpp::player_hosts::save_unit;
     fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ffi::player_calls::checksum_add;
     fn write_ulong(file: usize, value: c_ulong) -> c_long = crate::rts::physics::rust::write_ulong;

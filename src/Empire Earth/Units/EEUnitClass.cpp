@@ -415,7 +415,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_THUNDER_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunder));
     case EE_UNITS_UCP_GET_BUNDESWEHR: return gCivPowersManager.GetPower(kCivPowerBundeswehr, sUcpPower);
     case EE_UNITS_UCP_POWER_IS_PREREQUISITE: return sUcpPower.mTechnology == EEUcObject<EETechTreeNode>(inA)->mData->mPrerequisite1;
-    case EE_UNITS_UCP_CONVERSION_EVENT: theOther->mPlayer->mEvents.AddPlayerEvent(EETileLocation(theOther->mTileX, theOther->mTileY), EETileLocation(theUnit->mTileX, theUnit->mTileY), 1, theOther->GetPlayer(), -1, false); return 0;
+    case EE_UNITS_UCP_CONVERSION_EVENT: ee_gamecpp_player_add_event(&theOther->mPlayer->mEvents, theOther->GetPlayer(), theOther->mTileX, theOther->mTileY, theUnit->mTileX, theUnit->mTileY, 1, -1, false); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
     case EE_UNITS_UCP_CONVERT_UNIT: return EEObj(EEConvertUnit(theOther, theUnit->mPlayer->GetPlayerID(), 1));
     case EE_UNITS_UCP_TILE_SEEN: return ((EEMapTile*)EEUcObject<EEUnit>(inA)->mTile)->IsSeenBy(theUnit->GetPlayer()) == true;
@@ -425,7 +425,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_CAN_CONVERT_CAPTURE: EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), *EEUcObject<EeCombatCanConvertIn>(inA), *EEUcObject<EeCombatCanConvertOut>((uint64_t)inB)); return 0;
     // the transports' bodies' (ee_units ucx_transports.rs, ucx_view.rs; EE_UNITS_UCX_*: EEUnitClassTransports.cpp's host until units round 14)
     case EE_UNITS_UCX_UNLOAD_COST: return gFortressUnloadCost;
-    case EE_UNITS_UCX_UNLOAD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>((long)inB, (long)inC), 2, theUnit->GetPlayer(), 0x274e, false); return 0;
+    case EE_UNITS_UCX_UNLOAD_EVENT: ee_gamecpp_player_add_event(&theUnit->mPlayer->mEvents, theUnit->GetPlayer(), (long)inB, (long)inC, -10000, -10000, 2, 0x274e, false); return 0;
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
     case EE_UNITS_UCB_R_VOLCANO_CLASS: return ((*EEUcObject<EECalamityClass*>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 9)) != NULL);   // uc_rest.rs EruptVolcano
     case EE_UNITS_UCB_R_VOLCANO_VERIFY: ESVerify(__FILE__, 261, "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)"); return 0; // the original assert text (provisional names here)
@@ -692,6 +692,15 @@ extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long in
     case 1: ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_COPY_LEVELS, theUpgrade->mImprovement.mLevels, &theUpgrade->mImprovement.mTotalCost, EEImprovementContext{&static_cast<EEUnitClassUpgrade*>(inValue)->mImprovement, static_cast<EEUnitClassUpgrade*>(inValue)->mUnitClass, static_cast<EEUnitClassUpgrade*>(inValue), NULL}, &EEImprovementHost, 0, 0);
         return 0;
     case 2: theUpgrade->SetName(*static_cast<const UWideString*>(inValue));
+        return 0;
+    // player/tech round 13 (were EEPlayer.cpp's host cases; gamecpp player_hosts.rs): 3 Load, 4 Save (inValue: the
+    // file, the major and minor versions), 5 new on the class inValue, 6 delete, 7 ChangeLevel(inArg, inValue)
+    case 3: return theUpgrade->Load((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 4: return theUpgrade->Save((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 5: return (uint64_t)(uintptr_t)new EEUnitClassUpgrade(static_cast<EEUnitClass*>(inValue));
+    case 6: delete theUpgrade;
+        return 0;
+    case 7: theUpgrade->ChangeLevel(inArg, (long)(intptr_t)inValue);
         return 0;
     }
     return 0;

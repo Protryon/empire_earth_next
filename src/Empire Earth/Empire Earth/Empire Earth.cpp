@@ -193,7 +193,6 @@ void EECameraControl::MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlag
 
 // ------------------------------------------------------------------------- round 10, lane D: the camera
 
-int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define CAM ((EECameraControl*)p)
@@ -229,7 +228,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcScreenLine: ee_gamecpp_map_screen_line(GERust(GE2DPoint(f[0], f[1])), GERust(*(GE3DLine*)a[0]));
         break;
     case O::EcLocationOnLine: return ee_gamecpp_map_location_on_line(gWorld.mMap, (GE3DLine*)a[0], (GE3DPoint*)a[1], true) != NULL;
-    default: return EECore11OpC7(inOp, p, a, f);
+    default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }
     return 0;
 }
@@ -486,22 +485,21 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     switch (inOp) {
     case O::StChecksumReset: ST->mChecksum = ESChecksum(false);
         break;
-    case O::StDeleteMap: delete ST->mMap;
+    // the game objects a state or a saved-game chunk owns (p the object; gamecpp state.rs, persistent.rs)
+    case O::StDeleteMap: delete (EEMap*)p;
         break;
-    case O::StDeleteScenario: delete ST->mScenarioManager;
+    case O::StDeleteScenario: delete (EEScenarioManager*)p;
         break;
-    case O::StDeleteEffects: delete ST->mEffectManager;
+    case O::StDeleteEffects: delete (EEEffectManager*)p;
         break;
-    case O::StDeleteEnvironment: delete ST->mEnvironmentManager;
+    case O::StDeleteEnvironment: delete (EEEnvironmentManager*)p;
         break;
-    case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
-        break;
-    case O::StNewScenarioManager: ST->mScenarioManager = new EEScenarioManager;
-        break;
-    case O::StNewEffectManager: ST->mEffectManager = new EEEffectManager;
-        break;
-    case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
-        break;
+    case O::StNewMap: return P64(new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain));
+    case O::StNewEmptyMap: return P64(new EEMap);
+    case O::PwUnitCreate: return P64(EEUnit::Create());   // a bare unit for a saved player's load (gamecpp player_hosts.rs)
+    case O::StNewScenarioManager: return P64(new EEScenarioManager);
+    case O::StNewEffectManager: return P64(new EEEffectManager);
+    case O::StNewEnvironmentManager: return P64(new EEEnvironmentManager);
     // the options and their slots
     case O::OptPlayer: return P64(&OPT->mPlayers[a[0]]);
     case O::OptPlayerAssign: *SLOT = *(EEGameOptionsPlayer*)a[0];
@@ -580,13 +578,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     return 0;
 }
 
-double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
+double EECore10OpDF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // below
 double EEGameStateOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
     case O::RulesSpeedFactor: return EERuleFloat(EEGetRules().mGameOptions.mSpeeds[a[0]].mFactor);
-    default: return EECore9OpD7F(inOp, p, a, f);
+    default: return EECore10OpDF(inOp, p, a, f);
     }
 }
 #undef P64
@@ -868,13 +866,21 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlAddPendingUnits: PL->AddPendingUnits(a[0] != 0, a[1] != 0);
         break;
     case O::PlNumPending: return (unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_PENDING);
-    case O::PlSaveTo: PL->EEPlayer::Save((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
-        break;
-    case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
-        break;
     case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, (long)a[1], PL, NULL);
         break;
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
+        break;
+    // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
+    case O::PlEffectMedia: return P64(static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)a[0])));
+    case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p))));
+    case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
+        break;
+    case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);
+        break;
+    case O::PlHerdsPush: ((std::vector<EEHerd*>*)p)->push_back((EEHerd*)a[0]);
+        break;
+    case O::PlClassName: return P64((const char*)gUnitClassTable[(size_t)a[0]]->mName);
+    case O::PlDumpCount: if (((EEUnitStats*)p)->mMediaCount > 0) fprintf(*(FSFileSpec*)a[0], "\t%s has a media count of %ld\n", (const char*)((EEUnitStats*)p)->mUnitClass->mName, ((EEUnitStats*)p)->mMediaCount);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;
@@ -894,8 +900,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::HumanSetName: PL->mHumanName = *(UWideString*)a[0];
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
-    case O::PlayerShareBonus: EEPlayerShareBonus(a[0] != 0);
-        break;
     case O::TechApplySaved: ((EETechTree*)p)->ApplySavedState(gWorld.mLoadingSavedGame, true);
         break;
     case O::UpgradeUnitType: return ((EEUnitClassUpgrade*)p)->GetUnitClass()->mUnitType;
@@ -1053,8 +1057,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/FSChunk.h"          // FSPersistentList
-#include "ee/EEPChecksum.h"
-#include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
 
@@ -1091,8 +1093,6 @@ EE_CONSTRUCT_GLOBAL(EEWorld, gWorld, );
 EE_CONSTRUCT_GLOBAL(EEEvent, gEvent, );
 // chain at 0x53eb69 (wrapper)
 EE_CONSTRUCT_GLOBAL(EEDatabase, gDatabaseObjects, );
-// chain at 0x53eb93 (wrapper)
-EE_CONSTRUCT_GLOBAL(EETechTree, gTechTree, );
 // chain at 0x53ebbd (wrapper)
 EE_CONSTRUCT_GLOBAL(EEToHitTable, gToHitTable, );
 // chain at 0x53ec06 (wrapper)
@@ -1353,17 +1353,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UStrFromW: USTR = (const char*)*(UWideString*)a[0];
         break;
     case O::FontCreate: return P64(UIFontTable::FindOrCreateFont(USTR, (unsigned long)a[0], 2, (unsigned long)a[1]));
-    case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
-        break;
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
-        break;
-    case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
-        break;
-    case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
-        break;
-    case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
-        break;
-    case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
         break;
     // the data paths and folders
     case O::NewFsPath: return P64(new FSPath);
@@ -1373,7 +1363,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::FileSpecSetArchiveName: SPEC->SetFile("data" + gU530B88);
         break;
-    case O::FileSpecSetCivilizationDir: SPEC->SetDirectory(EEGetCivilizationDirectory(true));
+    case O::FileSpecSetCivilizationDir: SPEC->SetDirectory(gStartupDirectory + "Users\\default\\Civilizations\\");
         break;
     case O::FileSpecSetUserCivilizationsDir: SPEC->SetDirectory(gStartupDirectory + "Users\\default\\" + (const char*)*(UWideString*)a[0] + "\\");
         break;

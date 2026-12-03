@@ -124,8 +124,6 @@ enum class EeCampaignCpp : uint32_t {
   HeaderListMedia,
   /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
   PersistentLoad,
-  /// the restorable's manager deleted (its pointer cleared)
-  PersistentFreeManager,
   /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
   FileChecksum,
   /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0

@@ -473,7 +473,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         return 0;
     case EE_SCREENS_SEPX_PLAYER_SET_CIV: SepxPlayer(i)->mCivilizationFile = UString(std::string((const char*)p[1], (size_t)i[2]).c_str());
         return 0;
-    case EE_SCREENS_SEPX_PLAYER_APPLY_CIV: EEApplyCivilizationFile(SepxPlayer(i)->mCivilizationFile, SepxPlayer(i));
+    case EE_SCREENS_SEPX_PLAYER_APPLY_CIV: ee_screens_civ_apply_file((const char*)SepxPlayer(i)->mCivilizationFile, SepxPlayer(i));
         return 0;
     case EE_SCREENS_SEPX_DIPLO_WIDTH: return (int32_t)SepxTexture(p)->GetWidth();
     case EE_SCREENS_SEPX_DIPLO_NEW: SepxBitmap(i) = GEBitmap::Make();
@@ -655,7 +655,7 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE: return gCPBehaviors[i[0]].mFloatSliderScale;
     case EE_SCREENS_SEETX_UNIT_TYPE_CLASS: *theOut = gUnitClassTable[EEUnitClass::GetUnitTypes()[(size_t)i[0]]]; return 0;
     case EE_SCREENS_SEETX_TECHS_CLEAR: sSeetTechs.clear(); return 0;
-    case EE_SCREENS_SEETX_TECHS_NODE_IDS: ee_gamecpp_tech_node_ids(&gTechTree, true, 0, &sSeetTechs); return 0;
+    case EE_SCREENS_SEETX_TECHS_NODE_IDS: { size_t n = sSeetTechs.size(); sSeetTechs.resize(n + ee_gamecpp_tech_node_ids(&gTechTree, true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(&gTechTree, true, 0, sSeetTechs.data() + n, sSeetTechs.size() - n); } return 0;
     case EE_SCREENS_SEETX_TECHS_PUSH: sSeetTechs.push_back((long)(unsigned long)(uint32_t)i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_COUNT: return (int32_t)sSeetTechs.size();
     case EE_SCREENS_SEETX_TECHS_AT: return (int32_t)sSeetTechs[(size_t)i[0]];

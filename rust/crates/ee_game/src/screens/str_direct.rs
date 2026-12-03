@@ -529,9 +529,47 @@ pub(crate) fn civf_strings_clear() {
 pub(crate) fn civf_text_clear() {
     clear(scratch(S::kScratchCFText));
 }
-/// `EEShimOut(out, *(const UString*)string)`.
-pub(crate) fn civl_string(string: usize, o: EeScreensShimOut) {
-    out_ustring(o, ustring_at(string as *const c_void));
+/// `&EEScratch<UWideString>(kScratchCBString)` (a load's out name).
+pub(crate) fn cbh_string_at() -> usize {
+    scratch_handle(S::kScratchCBString) as usize
+}
+/// `&EEScratch<UWideString>(kScratchCivcName)` (a load's out name).
+pub(crate) fn civc_name_at() -> usize {
+    scratch_handle(S::kScratchCivcName) as usize
+}
+/// `&EEScratch<UWideString>(kScratchPdcsName)` (a load's out name, a request's name).
+pub(crate) fn pdcs_name_at() -> usize {
+    scratch_handle(S::kScratchPdcsName) as usize
+}
+
+// The civilization file host's context's name and upgrades (player/tech round 13: were EECivilizationBuilder.cpp's
+// shims over the C++ EECivFileContext; the context is civ_file_calls.rs')
+use crate::screens::civ_file_calls::context as civf_context;
+
+/// `(const char*)ctx->mName`.
+pub(crate) fn civf_name(ctx: usize) -> usize {
+    // SAFETY: the host's live context and its name's record
+    unsafe { ee_uwstring_text(civf_context(ctx).name.rec) as usize }
+}
+/// `ctx->mName.GetLength()`.
+pub(crate) fn civf_name_characters(ctx: usize) -> u32 {
+    // SAFETY: as above
+    unsafe { ee_uwstring_length(civf_context(ctx).name.rec) as u32 }
+}
+/// `ctx->mUpgrades.data()`.
+pub(crate) fn civf_upgrades(ctx: usize) -> usize {
+    // SAFETY: the host's live context
+    unsafe { civf_context(ctx) }.upgrades.as_ptr() as usize
+}
+/// `ctx->mUpgrades.size()`.
+pub(crate) fn civf_upgrade_count(ctx: usize) -> usize {
+    // SAFETY: the host's live context
+    unsafe { civf_context(ctx) }.upgrades.len()
+}
+/// `gResource->GetString((long)id, ctx->mName)`.
+pub(crate) fn civf_name_string(ctx: usize, id: i64) {
+    // SAFETY: the host's live context
+    get_string(id as c_long, unsafe { civf_context(ctx) }.name.rec);
 }
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {

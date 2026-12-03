@@ -57,6 +57,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
+pub mod player_hosts;
 pub mod records;
 //
 //
@@ -253,16 +254,21 @@ pub enum EeGameCpp {
     PlCivSetName,
     PlColorIsPlayerColor,
     PlLoadButtons,
-    PlLoadFrom,
     PlNumPending,
-    PlSaveTo,
     PlSetPlayerColor,
     PlSetStance,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
     PlUpgradeLoadMedia,
     PlUpgradeUnloadMedia,
-    PlayerShareBonus,
+    // the player's C++ callees (player_hosts.rs; player/tech round 13)
+    PlEffectMedia,
+    PlNewPatrolGoal,
+    PlHotKeyRemove,
+    PlHotKeyAdd,
+    PlHerdsPush,
+    PlClassName,
+    PlDumpCount,
     RefUnitDereference,
     ReportGameLoaded,
     SaveHasTowns,
@@ -319,6 +325,7 @@ pub enum EeGameCpp {
     StDeleteEffects,
     StDeleteEnvironment,
     StNewMap,
+    StNewEmptyMap,
     StNewScenarioManager,
     StNewEffectManager,
     StNewEnvironmentManager,
@@ -375,12 +382,7 @@ pub enum EeGameCpp {
     RastActivateScreen,
     UStrFromW,
     FontCreate,
-    PersistChecksum,
     PersistRegister,
-    PersistMap,
-    PersistScenario,
-    PersistEffects,
-    PersistEnvironment,
     RegisterShutdownPersistents,
     NewFsPath,
     FileSpecSetArchiveName,
@@ -776,56 +778,8 @@ pub enum EeGameCpp {
     //
     //
     //
-    // ---- round 9, lane C (EECore9OpC's cases)
-    PphPlayerLoad,
-    PphPlayerSave,
-    HdrOptionsLoad,
-    HdrOptionsSave,
-    HdrMediaLoad,
-    HdrMediaSave,
-    PwMainFormLoad,
-    PwMainFormSave,
-    PwAreaEffectsLoad,
-    PwAreaEffectsSave,
-    PwGatherGoalCast,
-    PwGatherResource,
-    PwGatherStorage,
-    PwCxSetPlacement,
-    PwComplexCreate,
-    PwCxInitUnit,
+    // ---- round 9, lane C (EECore9OpC's cases: all Rust's since player/tech round 13, EESaveLoad.cpp gone)
     PwUnitCreate,
-    PwUnitInit,
-    PsNewChecksumChunk,
-    PsWorldChecksum,
-    PsNewMapChunk,
-    PsNewScenarioChunk,
-    PsNewEffectsChunk,
-    PsNewEnvironmentChunk,
-    // the saved-game persistents' C++ by kind (persistent.rs's match: player/tech round 10)
-    PkNewChecksum,
-    PkNewMap,
-    PkNewScenario,
-    PkNewEffects,
-    PkNewEnvironment,
-    PkDeleteChecksum,
-    PkDeleteMap,
-    PkDeleteScenario,
-    PkDeleteEffects,
-    PkDeleteEnvironment,
-    PsHeaderNew,
-    PsHeaderDelete,
-    PsHdrMediaFromScenario,
-    PsHdrOptionsFromWorld,
-    PsShowSplash,
-    PsOpenMainGameForm,
-    PsWaitRenderNow,
-    PsStOptionsFromHeader,
-    PsStSetChecksum,
-    PsStSetEffectManager,
-    PsStSetMap,
-    PsStSetEnvironmentManager,
-    PsDebugCorrupt,
-    PsDataPathFind,
     //
     //
     //
@@ -838,20 +792,6 @@ pub enum EeGameCpp {
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
     // the tech tree's host (tech_tree host.rs; EETechTree.cpp's EECore9OpD6, EETechTreeNode.cpp's EECore9OpD7)
-    TkPostShowEpochName,
-    TkMainGameForm,
-    TkRefreshGroup,
-    TkEventsEnabled,
-    TkAssert,
-    TkEvent,
-    TkEventEffects,
-    TkEventEffect,
-    TkFilePosition,
-    TkInCostSet,
-    TkVariant,
-    TkClassHasRallyPoint,
-    TkPushId,
-    TkStatsCostScale,
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
@@ -943,7 +883,6 @@ pub enum EeGameCpp {
     SnBrushRectangle,
     SnEditorPresent,
     // ---- round 10, lane B (EECore10OpB's cases)
-    TbButtonGet,
     //
     // ---- round 10, lane C (EECore10OpC's cases)
     // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)

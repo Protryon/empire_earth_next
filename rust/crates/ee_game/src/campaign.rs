@@ -127,8 +127,6 @@ pub enum EeCampaignCpp {
     HeaderListMedia,
     /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
     PersistentLoad,
-    /// the restorable's manager deleted (its pointer cleared)
-    PersistentFreeManager,
     /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
     FileChecksum,
     /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0
@@ -897,8 +895,8 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
                     wide_append(error, &missing);
                 }
             }
-            h(O::PersistentFreeManager, persistent, &[]);
         }
+        // (the chunk owns the manager: its delete deletes it)
         // SAFETY: the loaded persistent, deleted once
         unsafe { crate::gamecpp::persistent::ee_gamecpp_persistent_delete(persistent as *mut std::ffi::c_void) };
     }
@@ -912,7 +910,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
-        let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+        let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
         let loaded =
             crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
         if loaded == ERROR_OK {
@@ -938,7 +936,8 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
                 media_failed = true;
             }
         }
-        crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
+        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+        unsafe { crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
         h(O::SpecDelete, spec, &[]);
     }
     if !result {

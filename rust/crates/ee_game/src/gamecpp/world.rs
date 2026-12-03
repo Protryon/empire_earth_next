@@ -554,9 +554,9 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     let old = player(w, index);
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
-    h(O::PlSaveTo, old, &[major as i64, minor as i64, pa(file)]);
+    super::player_hosts::player_save(old, major as u32, minor as u32, file);
     h(O::MemFileRewind, file, &[]);
-    h(O::PlLoadFrom, new, &[major as i64, minor as i64, pa(file)]);
+    super::player_hosts::player_load(new, major as u32, minor as u32, file);
     kill_units(old);
     drop_queued();
     for i in 0..num_players(w) {
@@ -1501,7 +1501,7 @@ pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, v
                 as u64) as *mut c_void);
         }
     }
-    h(O::PlayerShareBonus, 0, &[0]);
+    super::player_hosts::share_bonus(false);
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).

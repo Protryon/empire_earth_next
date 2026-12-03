@@ -493,7 +493,6 @@ std::string sText;                          // the last text answered (the UI th
 #define UF ((UIForm*)p)
 #define CL static_cast<EECBUIListBox*>(CTL)
 #define CV ((EECivilization*)p)
-#define UPG ((std::vector<EECivUpgrade>*)p)
 
 // The steps' C++ calls and members (sed_host.rs EeSimDriverSed): p the object, a and f the arguments, s a text
 extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t* a, const float* f, const char* s)
@@ -655,17 +654,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivTimer: return EEProcessTimerExpired();
     case O::EditorCivilization: return P64(&ED->mC1A0);
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
-    case O::CivLoad:
-        return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],
-                                  *(std::vector<EECivUpgrade>*)a[1]);
-    case O::CivApply: return EEApplyCivilizationFile(*(UString*)a[0], PL);
     case O::WideNew: return P64(new UWideString());
-    case O::UpgradesNew: return P64(new std::vector<EECivUpgrade>());
-    case O::UpgradesCount: return UPG->size();
-    case O::UpgradesAt: return (unsigned long)(*UPG)[a[0]];
-    case O::UpgradesFree: delete UPG;
-        break;
-    case O::NarrowNew: return P64(new UString(s));
     default: break;
     }
     return 0;

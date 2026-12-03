@@ -13,10 +13,11 @@
 // Player/tech round 10: the strings and numbers are its first base, the record EeGameSaveHeaderFields (ee_game gamecpp
 // persist_parts.rs: mName "Load game name", mDescription, mMajorVersion, mMinorVersion, mPlayerNames, mDate, mL4E4,
 // mNumPlayers 3, mChecksum), which the Rust load and save read and write in place.
+// Player/tech round 13: a Rust allocation (ee_gamecpp_hdr_new / ee_gamecpp_hdr_delete, persist_parts.rs HeaderM).
 class EEPSaveGameHeader : public EeGameSaveHeaderFields {
 public:
-    EEPSaveGameHeader();
-    ~EEPSaveGameHeader();   // (the chunk tags: a Rust list)
+    EEPSaveGameHeader() = delete;
+    ~EEPSaveGameHeader() = delete;
     EEPSaveGameHeader(const EEPSaveGameHeader&) = delete;
     // (Load 0x14b993 and LoadFromFile are ee_game gamecpp persist_parts.rs ee_gamecpp_hdr_load*, their callers Rust)
 

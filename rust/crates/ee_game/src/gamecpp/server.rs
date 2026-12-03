@@ -16,7 +16,7 @@ use super::message::prts;
 use super::server_direct as sd;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
-use super::{h, hp, net, session_objs, Owned, O, P};
+use super::{h, hp, net, session_objs, O, P};
 use crate::screens::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -681,7 +681,7 @@ fn set_header_versions(header: P) {
 fn xfer_game_file(f: P, load_type: i64, slot: i64) {
     let mut file: P = 0;
     if sd::open_lobby_game_file(load_type == 2, &mut file) {
-        let header = Owned::new(O::PsHeaderNew, O::PsHeaderDelete);
+        let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         let loaded =
             super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
@@ -836,7 +836,7 @@ pub extern "C" fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong
     sd::file_set_file(file, &wstr::bytes(name));
     let ok = if sd::file_open(file, 1) {
         sd::file_close(file);
-        let header = Owned::new(O::PsHeaderNew, O::PsHeaderDelete);
+        let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void);
         // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum

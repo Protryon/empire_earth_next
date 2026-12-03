@@ -1021,7 +1021,7 @@ pub mod game {
     use std::os::raw::c_void;
 
     extern "C" {
-        pub(crate) fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
+        pub fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
     }
 
     /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)

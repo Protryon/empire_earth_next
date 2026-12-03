@@ -204,8 +204,8 @@ struct UStringM {
 
 /// `UWideString`: its Rust record's pointer.
 #[repr(C)]
-struct UWideStringM {
-    rec: *mut EeUWideString,
+pub(crate) struct UWideStringM {
+    pub(crate) rec: *mut EeUWideString,
 }
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
@@ -217,7 +217,7 @@ struct GameOptionsPlayerM {
 
 /// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
 #[repr(C)]
-struct GameOptionsM {
+pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
     mPlayers: [GameOptionsPlayerM; 16],
     mCampaignName: UWideStringM,
@@ -271,6 +271,8 @@ struct ContinentManagerM {
 struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
+    /// (an `ESChecksum`: its Rust set)
+    mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
@@ -390,6 +392,8 @@ pub fn state() -> usize {
 
 /// `EEGameState::mGameOptions`.
 pub const STATE_OPTIONS: usize = offset_of!(GameStateM, mGameOptions);
+/// `EEGameState::mChecksum` (`ESChecksum::mRust`).
+pub const STATE_CHECKSUM: usize = offset_of!(GameStateM, mChecksum);
 
 /// `&gGamePreferences`.
 pub fn prefs() -> usize {
@@ -573,6 +577,10 @@ mod tests {
         assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
+        // the effect manager (persistent.rs: mRust its one member)
+        assert_eq!(field("EEEffectManager", "mRust"), Some(0));
+        assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
+        assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
         assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
         assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
         assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));

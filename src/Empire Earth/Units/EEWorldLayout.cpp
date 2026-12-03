@@ -181,7 +181,7 @@ void EEWorldLayoutRegister()
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
     theLayout.unit_node_unit = offsetof(EETUnitList, mUnit);
     theLayout.unit_node_next = offsetof(EETUnitList, mNext);
-    theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
+    theLayout.tech_host = (uint64_t)(uintptr_t)&ee_gamecpp_tech_host;
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)
     theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();

@@ -78,6 +78,11 @@ pub(crate) fn ui_swap_to_main_game() {
     swap_form(crate::screens::ui_objects::main_game_form());
 }
 
+/// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
+pub(crate) fn ui_swap_to_splash() {
+    swap_form(super::server_direct::form_by_id(23) as *mut c_void);
+}
+
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor() {
     swap_form(crate::screens::ui_objects::editor_form());

@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::gamecpp::persist_parts;
+#[cfg(not(test))]
 use crate::gamecpp::persist_save;
 #[cfg(not(test))]
 use crate::rts::mouse_pointer;
@@ -448,8 +450,8 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    fn header_new() -> usize = fs_direct::header_new;
-    fn header_delete(header: usize) = fs_direct::header_delete;
+    fn header_new() -> usize = persist_parts::hdr_new_usize;
+    fn header_delete(header: usize) = persist_parts::hdr_delete_usize;
     fn header_load(header: usize, spec: usize) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = scr_rec::header_set_major;
     fn header_set_minor(header: usize) = scr_rec::header_set_minor;
@@ -505,8 +507,8 @@ shims! {
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ee_screenscpp_pgs_send;
     fn pdcs_name_reset() = str_direct::pdcs_name_reset;
-    fn pdcs_upgrades_clear() = ee_screenscpp_pdcs_upgrades_clear;
-    fn pdcs_load(file: EeScreensShimText) -> u32 = ee_screenscpp_pdcs_load;
+    fn pdcs_upgrades_clear() = civ_direct2::pdcs_upgrades_clear;
+    fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ee_screenscpp_player_event_new;
     fn hot_key_unit_x(index: u32) -> f32 = es_direct::hot_key_unit_x;
@@ -609,7 +611,7 @@ shims! {
     fn pdcs_civs_clear() = ee_screenscpp_pdcs_civs_clear;
     fn pdcs_civs_get() = ee_screenscpp_pdcs_civs_get;
     fn pdcs_civs_count() -> u32 = ee_screenscpp_pdcs_civs_count;
-    fn civ_request_new() -> usize = ee_screenscpp_civ_request_new;
+    fn civ_request_new() -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
     fn message_execute(message: usize) = crate::lle::nemsg::execute;
@@ -1841,7 +1843,7 @@ shims! {
     fn world_pause(pause: bool) -> core::ffi::c_long = ee_gamecpp_world_pause;
     fn sc_pdcs_control(index: u32) -> usize = scr_direct::sc_pdcs_control;
     fn sc_pdcs_clear_stats() = ee_screenscpp_sc_pdcs_clear_stats;
-    fn sc_pdcs_set_upgrades() = ee_screenscpp_sc_pdcs_set_upgrades;
+    fn sc_pdcs_set_upgrades() = civ_direct2::sc_pdcs_set_upgrades;
     fn sc_pdcs_hide_label() = scr_direct::sc_pdcs_hide_label;
     fn sc_pdcs_reset() = ee_screenscpp_sc_pdcs_reset;
     fn sc_dsu_clear() = es_direct::sc_dsu_clear;
@@ -2452,11 +2454,7 @@ shims! {
     fn cbh_civ_purchased_count(civ: usize) -> u32 = civ_direct::cbh_civ_purchased_count;
     fn cbh_civ_purchased(civ: usize, index: u32) -> u32 = civ_direct::cbh_civ_purchased;
     fn cbh_civ_name(civ: usize, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
-    fn cbh_upgrades_clear() = ee_screenscpp_cbh_upgrades_clear;
-    fn cbh_upgrades_push(upgrade: u32) = ee_screenscpp_cbh_upgrades_push;
-    fn cbh_upgrades_count() -> u32 = ee_screenscpp_cbh_upgrades_count;
-    fn cbh_upgrades_at(index: u32) -> u32 = ee_screenscpp_cbh_upgrades_at;
-    fn cbh_request_new(player: u8, name: EeScreensShimText) -> usize = ee_screenscpp_cbh_request_new;
+    fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
     fn cbh_message_execute(message: usize) = civ_direct2::cbh_message_execute;
@@ -2473,7 +2471,7 @@ shims! {
     fn cbh_set_civ_locked(value: bool) = civ_direct::cbh_set_civ_locked;
     fn cbh_free_camera() -> bool = civ_direct::cbh_free_camera;
     fn cbh_can_buy() -> bool = civ_direct::cbh_can_buy;
-    fn cbh_campaign_name() -> bool = ee_screenscpp_cbh_campaign_name;
+    fn cbh_campaign_name() -> bool = civ_direct2::cbh_campaign_name;
     fn cbh_custom_civs() -> bool = civ_direct::cbh_custom_civs;
     fn cbh_sound_load(name: EeScreensShimText) -> u32 = civ_direct::cbh_sound_load;
     fn cbh_sound_unload(sound: u32) = civ_direct::cbh_sound_unload;
@@ -2504,7 +2502,7 @@ shims! {
     fn cbh_post_action(action: usize) = civ_direct2::cbh_post_action;
     fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
-    fn cbh_load_civilization(name: EeScreensShimText, user: bool) -> i32 = ee_screenscpp_cbh_load_civilization;
+    fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     fn cbl_count(list: usize) -> u32 = civ_direct::cbl_count;
     fn cbl_line(list: usize, line: u32, out: EeScreensShimOut) = civ_direct::cbl_line;
     fn cbl_set_line(list: usize, line: u32, text: EeScreensShimText) = ee_screenscpp_cbl_set_line;
@@ -2529,12 +2527,12 @@ shims! {
     fn cbl_draw_count(list: usize) -> u32 = civ_direct::cbl_draw_count;
     fn cbl_copy_line(list: usize, line: u32, out: EeScreensShimOut) = ee_screenscpp_cbl_copy_line;
     fn cbl_rect_copy(list: usize) = ee_screenscpp_cbl_rect_copy;
-    fn cbl_rect_left() -> f32 = ee_screenscpp_cbl_rect_left;
-    fn cbl_rect_right() -> f32 = ee_screenscpp_cbl_rect_right;
-    fn cbl_rect_set_left(value: f32) = ee_screenscpp_cbl_rect_set_left;
-    fn cbl_rect_set_right(value: f32) = ee_screenscpp_cbl_rect_set_right;
-    fn cbl_rect_set_top(value: f32) = ee_screenscpp_cbl_rect_set_top;
-    fn cbl_rect_set_bottom(value: f32) = ee_screenscpp_cbl_rect_set_bottom;
+    fn cbl_rect_left() -> f32 = civ_direct2::cbl_rect_left;
+    fn cbl_rect_right() -> f32 = civ_direct2::cbl_rect_right;
+    fn cbl_rect_set_left(value: f32) = civ_direct2::cbl_rect_set_left;
+    fn cbl_rect_set_right(value: f32) = civ_direct2::cbl_rect_set_right;
+    fn cbl_rect_set_top(value: f32) = civ_direct2::cbl_rect_set_top;
+    fn cbl_rect_set_bottom(value: f32) = civ_direct2::cbl_rect_set_bottom;
     fn cbl_line_height(list: usize) -> u32 = civ_direct::cbl_line_height;
     fn cbl_copy_top(list: usize) -> f32 = ee_screenscpp_cbl_copy_top;
     fn cbl_text(list: usize) -> usize = ee_screenscpp_cbl_text;
@@ -2716,34 +2714,30 @@ shims! {
     fn ib_slot_location(p: usize, slot: u32, x: f32, y: f32) = obj_direct::ib_slot_location;
     fn ib_slot_draw(p: usize, slot: u32) -> i64 = obj_direct::ib_slot_draw;
     // EECBCivilizationFiles.cpp's (civ_file_calls.rs)
-    fn civf_load(ctx: usize, user: bool) -> i64 = ee_screenscpp_civf_load;
-    fn civf_name(ctx: usize) -> usize = ee_screenscpp_civf_name;
-    fn civf_name_characters(ctx: usize) -> u32 = ee_screenscpp_civf_name_characters;
-    fn civf_upgrades(ctx: usize) -> usize = ee_screenscpp_civf_upgrades;
-    fn civf_upgrade_count(ctx: usize) -> usize = ee_screenscpp_civf_upgrade_count;
-    fn civf_name_string(ctx: usize, id: i64) = ee_screenscpp_civf_name_string;
+    fn civf_load(ctx: usize, user: bool) -> i64 = civ_direct2::civf_load;
+    fn civf_name(ctx: usize) -> usize = str_direct::civf_name;
+    fn civf_name_characters(ctx: usize) -> u32 = str_direct::civf_name_characters;
+    fn civf_upgrades(ctx: usize) -> usize = str_direct::civf_upgrades;
+    fn civf_upgrade_count(ctx: usize) -> usize = str_direct::civf_upgrade_count;
+    fn civf_name_string(ctx: usize, id: i64) = str_direct::civf_name_string;
     fn civf_civ_clear(ctx: usize) = player_direct::civf_civ_clear;
     fn civf_civ_points_to_max(ctx: usize) = player_direct::civf_civ_points_to_max;
     fn civf_civ_set_points_and_max(ctx: usize, points: u64) = player_direct::civf_civ_set_points_and_max;
-    fn civf_civ_set_name(ctx: usize) = ee_screenscpp_civf_civ_set_name;
+    fn civf_civ_set_name(ctx: usize) = player_direct::civf_civ_set_name;
     fn civf_civ_can_afford(ctx: usize, upgrade: u32) = player_direct::civf_civ_can_afford;
     fn civf_cost() -> u64 = player_direct::civf_cost;
     fn civf_civ_max_points(ctx: usize) -> u64 = player_direct::civf_civ_max_points;
     fn civf_civ_buy(ctx: usize, upgrade: u32) = player_direct::civf_civ_buy;
     fn civf_civ_set_points(ctx: usize) = player_direct::civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
-    fn civf_purchased(ctx: usize) -> bool = player_direct::civf_purchased;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
     fn civf_scenario_game() -> bool = civ_direct::civf_scenario_game;
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
-    fn civf_can_afford_all(ctx: usize) -> bool = ee_screenscpp_civf_can_afford_all;
-    fn civf_grant_new(ctx: usize, points: i64) -> usize = ee_screenscpp_civf_grant_new;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
     fn civf_send(message: usize) = ee_screenscpp_civf_send;
     fn civf_execute(message: usize) = civ_direct2::civf_execute;
     fn civf_release(message: usize) = civ_direct2::civf_release;
     fn civf_refuse_format() = str_direct::civf_refuse_format;
-    fn civf_refuse_print(ctx: usize) = ee_screenscpp_civf_refuse_print;
     fn civf_chat_type() = ee_screenscpp_civf_chat_type;
     fn civf_chat() = ee_screenscpp_civf_chat;
     fn civf_random() = ee_screenscpp_civf_random;
@@ -3009,14 +3003,10 @@ shims! {
     fn civc_type_at(index: usize) -> i64 = civ_direct::civc_type_at;
     fn civc_class_upgrade(player: usize, kind: i64) -> usize = civ_direct::civc_class_upgrade;
     fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
-    fn civc_civ_load(file: EeScreensShimText) -> i64 = ee_screenscpp_civc_civ_load;
-    fn civc_loaded_clear() = ee_screenscpp_civc_loaded_clear;
+    fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;
     fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
     fn civc_name_length() -> u32 = str_direct::civc_name_length;
-    fn civc_loaded_count() -> usize = ee_screenscpp_civc_loaded_count;
-    fn civc_loaded_at(index: usize) -> u32 = ee_screenscpp_civc_loaded_at;
-    fn civc_is_user_directory(directory: EeScreensShimText) -> bool = ee_screenscpp_civc_is_user_directory;
     fn civc_civ(player: usize) -> usize = civ_direct::civc_civ;
     fn civc_civ_purchased_count(civ: usize) -> usize = civ_direct::civc_civ_purchased_count;
     fn civc_civ_purchased_at(civ: usize, index: usize) -> u32 = civ_direct::civc_civ_purchased_at;
@@ -3124,7 +3114,7 @@ shims! {
     fn civm_purchased_count(player: usize) -> usize = civ_direct::civm_purchased_count;
     fn civm_purchased_data(player: usize) -> usize = civ_direct::civm_purchased_data;
     // the civilization file load (civ_load.rs, UI lane round 12)
-    fn civl_string(string: usize, out: EeScreensShimOut) = str_direct::civl_string;
+    fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
     fn civl_global_close() = civ_direct2::civl_global_close;
     fn civl_find(path: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 = civ_direct2::civl_find;
     fn civl_spec_new() -> usize = civ_direct2::civl_spec_new;
@@ -3138,11 +3128,10 @@ shims! {
     fn civl_read(spec: usize, size: u64) -> i32 = civ_direct2::civl_read;
     fn civl_buffer(out: EeScreensShimOut) = civ_direct2::civl_buffer;
     fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
-    fn civl_upgrade_push(list: usize, upgrade: u32) = ee_screenscpp_civl_upgrade_push;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
     fn civl_close(spec: usize) = civ_direct2::civl_close;
     fn civl_delete(spec: usize) = civ_direct2::civl_delete;
-    fn civl_capture(name: usize, directory: usize, result: i64, out_name: usize, out_upgrades: usize) = ee_screenscpp_civl_capture;
+    fn civl_capture(name: EeScreensShimText, user: bool, result: i64, out_name: usize, upgrades: EeScreensShimText) = civ_direct2::civl_capture;
     // the settings form's display questions (display_modes.rs, UI lane round 12)
     fn disp_rasterizer_count() -> usize = es_direct::disp_rasterizer_count;
     fn disp_rasterizer_index(r: usize) -> u64 = es_direct::disp_rasterizer_index;

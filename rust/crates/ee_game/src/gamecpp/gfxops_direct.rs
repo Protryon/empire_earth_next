@@ -634,7 +634,8 @@ mod imp {
                     a[1] as usize as *mut usize,
                 ) as i64,
                 O::FxSurfaceLoadPng => {
-                    ee_render::openformats::surface_file::surf_load(p as *mut c_void, a[0] as usize as *mut c_void, 4) as i64
+                    ee_render::openformats::surface_file::surf_load(p as *mut c_void, a[0] as usize as *mut c_void, 4)
+                        as i64
                 }
                 O::RuTextFont16 | O::RuTextFont12 => {
                     ee_ge_text_set_font(obj(p), font(op == O::RuTextFont16));

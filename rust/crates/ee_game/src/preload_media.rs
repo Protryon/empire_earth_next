@@ -110,7 +110,7 @@ pub(crate) fn media_load(media: P, load: bool) {
 }
 
 /// `fprintf` of one line the Rust side formatted.
-fn print(file: P, line: &[u8]) {
+pub(crate) fn print(file: P, line: &[u8]) {
     extern "C" {
         fn fwrite(buffer: *const c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
     }

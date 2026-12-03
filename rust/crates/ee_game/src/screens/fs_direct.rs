@@ -266,11 +266,11 @@ pub(crate) fn cem_spec_delete() {
 
 /// `new EEPSaveGameHeader`.
 pub(crate) fn header_new() -> usize {
-    crate::gamecpp::h(crate::gamecpp::O::PsHeaderNew, 0, &[]) as usize
+    crate::gamecpp::persist_parts::hdr_new_usize()
 }
 /// `delete header`.
 pub(crate) fn header_delete(header: usize) {
-    crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
+    crate::gamecpp::persist_parts::hdr_delete_usize(header);
 }
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
 pub(crate) fn lobby_header_new() {

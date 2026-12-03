@@ -263,15 +263,15 @@ pub extern "C" fn ee_gamecpp_state_destroy(st: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteMap, st, &[]);
+    h(O::StDeleteMap, tail(st).mMap as P, &[]);
     tail(st).mMap = core::ptr::null_mut();
-    h(O::StDeleteScenario, st, &[]);
+    h(O::StDeleteScenario, tail(st).mScenarioManager as P, &[]);
     tail(st).mScenarioManager = core::ptr::null_mut();
-    h(O::StDeleteEffects, st, &[]);
+    h(O::StDeleteEffects, tail(st).mEffectManager as P, &[]);
     tail(st).mEffectManager = core::ptr::null_mut();
     super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
-    h(O::StDeleteEnvironment, st, &[]);
+    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: c_ulong = 0;
@@ -337,7 +337,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteEnvironment, st, &[]);
+    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = manager as *mut _;
 }
 
@@ -601,13 +601,13 @@ fn create_new(st: P, opt: P, l: &Locals) {
     let (mut width, mut height): (c_long, c_long) = (0, 0);
     // SAFETY: the live options; our outputs
     unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
-    h(O::StNewMap, st, &[width as i64, height as i64, player_count(st) as i64]);
+    tail(st).mMap = hp(O::StNewMap, 0, &[width as i64, height as i64, player_count(st) as i64]) as *mut _;
     let middle = 0.5f32 + ((width + height) as c_ulong) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
-    h(O::StNewScenarioManager, st, &[]);
-    h(O::StNewEffectManager, st, &[]);
+    tail(st).mScenarioManager = hp(O::StNewScenarioManager, 0, &[]) as *mut _;
+    tail(st).mEffectManager = hp(O::StNewEffectManager, 0, &[]) as *mut _;
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
-    h(O::StNewEnvironmentManager, st, &[]);
+    tail(st).mEnvironmentManager = hp(O::StNewEnvironmentManager, 0, &[]) as *mut _;
     let mut i: c_ulong = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);

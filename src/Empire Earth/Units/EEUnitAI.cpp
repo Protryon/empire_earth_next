@@ -259,8 +259,8 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE: gSoundManager->Play(ObjectOf<EESoundObject>(inA)->mSampleID, ObjectOf<EESoundObject>(inA)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: return Handle(gUIManager->GetMainGameForm());
     case EE_UNITS_GOAL_HOST_X_REFRESH_GROUP: gUIManager->GetMainGameForm()->mRefreshGroup = true; return 0;
-    case EE_UNITS_GOAL_HOST_X_SCALED_COST: return ObjectOf<EEComplexUnit>(inA)->GetPlayer()->ScaleCost(ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f));
-    case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ObjectOf<EEPlayer>(inA)->mEvents.AddEvent(U2DPoint<long>(ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY), 2, ObjectOf<EEPlayer>(inA), (long)ioArgs->i[0], false); return 0;
+    case EE_UNITS_GOAL_HOST_X_SCALED_COST: return (long)ObjectOf<EEComplexUnit>(inA)->GetPlayer()->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f), 0);
+    case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ee_gamecpp_player_add_event(&ObjectOf<EEPlayer>(inA)->mEvents, ObjectOf<EEPlayer>(inA), ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY, -10000, -10000, 2, (long)ioArgs->i[0], false); return 0;
     case EE_UNITS_GOAL_HOST_X_WONDER_CHAT: WonderStartedChat(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS:
         gDataPreLoading->PostUnloadUnitClass(ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetUnitType());
@@ -454,7 +454,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_UPGRADE_CREATION_SOUND: return EEObj(gWorld.mPlayers[inD]->mUnitClassUpgrades[gUnitClassTable[inC]->mUnitType]->mCreationSound);
     case EE_UNITS_UH_PLAY_SOUND: gSoundManager->Play(UhObject<EESoundObject>(inB)->mSampleID, UhObject<EESoundObject>(inB)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     // EEGroup.cpp's former `ee_units_host_*` exports (units round 20)
-    case EE_UNITS_UH_PLAYER_EVENT: UhObject<EEPlayer>(inB)->mEvents.AddEvent(U2DPoint<long>((long)inC, (long)inD), 2, UhObject<EEPlayer>(inB), (long)(int32_t)inA, false); return 0;
+    case EE_UNITS_UH_PLAYER_EVENT: ee_gamecpp_player_add_event(&UhObject<EEPlayer>(inB)->mEvents, UhObject<EEPlayer>(inB), (long)inC, (long)inD, -10000, -10000, 2, (long)(int32_t)inA, false); return 0;
     default: return 0;
     }
 }

@@ -157,16 +157,20 @@ enum class EeGameCpp : uint32_t {
   PlCivSetName,
   PlColorIsPlayerColor,
   PlLoadButtons,
-  PlLoadFrom,
   PlNumPending,
-  PlSaveTo,
   PlSetPlayerColor,
   PlSetStance,
   PlUnloadClassButtons,
   PlUnloadClassMedia,
   PlUpgradeLoadMedia,
   PlUpgradeUnloadMedia,
-  PlayerShareBonus,
+  PlEffectMedia,
+  PlNewPatrolGoal,
+  PlHotKeyRemove,
+  PlHotKeyAdd,
+  PlHerdsPush,
+  PlClassName,
+  PlDumpCount,
   RefUnitDereference,
   ReportGameLoaded,
   SaveHasTowns,
@@ -218,6 +222,7 @@ enum class EeGameCpp : uint32_t {
   StDeleteEffects,
   StDeleteEnvironment,
   StNewMap,
+  StNewEmptyMap,
   StNewScenarioManager,
   StNewEffectManager,
   StNewEnvironmentManager,
@@ -271,12 +276,7 @@ enum class EeGameCpp : uint32_t {
   RastActivateScreen,
   UStrFromW,
   FontCreate,
-  PersistChecksum,
   PersistRegister,
-  PersistMap,
-  PersistScenario,
-  PersistEffects,
-  PersistEnvironment,
   RegisterShutdownPersistents,
   NewFsPath,
   FileSpecSetArchiveName,
@@ -659,71 +659,10 @@ enum class EeGameCpp : uint32_t {
   TlDumpImage,
   TlWriteUlong,
   FxGeffParam2,
-  PphPlayerLoad,
-  PphPlayerSave,
-  HdrOptionsLoad,
-  HdrOptionsSave,
-  HdrMediaLoad,
-  HdrMediaSave,
-  PwMainFormLoad,
-  PwMainFormSave,
-  PwAreaEffectsLoad,
-  PwAreaEffectsSave,
-  PwGatherGoalCast,
-  PwGatherResource,
-  PwGatherStorage,
-  PwCxSetPlacement,
-  PwComplexCreate,
-  PwCxInitUnit,
   PwUnitCreate,
-  PwUnitInit,
-  PsNewChecksumChunk,
-  PsWorldChecksum,
-  PsNewMapChunk,
-  PsNewScenarioChunk,
-  PsNewEffectsChunk,
-  PsNewEnvironmentChunk,
-  PkNewChecksum,
-  PkNewMap,
-  PkNewScenario,
-  PkNewEffects,
-  PkNewEnvironment,
-  PkDeleteChecksum,
-  PkDeleteMap,
-  PkDeleteScenario,
-  PkDeleteEffects,
-  PkDeleteEnvironment,
-  PsHeaderNew,
-  PsHeaderDelete,
-  PsHdrMediaFromScenario,
-  PsHdrOptionsFromWorld,
-  PsShowSplash,
-  PsOpenMainGameForm,
-  PsWaitRenderNow,
-  PsStOptionsFromHeader,
-  PsStSetChecksum,
-  PsStSetEffectManager,
-  PsStSetMap,
-  PsStSetEnvironmentManager,
-  PsDebugCorrupt,
-  PsDataPathFind,
   SsNewRemovePlayer,
   SsNewBootClient,
   SsNewServerMigration,
-  TkPostShowEpochName,
-  TkMainGameForm,
-  TkRefreshGroup,
-  TkEventsEnabled,
-  TkAssert,
-  TkEvent,
-  TkEventEffects,
-  TkEventEffect,
-  TkFilePosition,
-  TkInCostSet,
-  TkVariant,
-  TkClassHasRallyPoint,
-  TkPushId,
-  TkStatsCostScale,
   RunFsInitialize,
   RunNewResource,
   RunUserInterface,
@@ -808,7 +747,6 @@ enum class EeGameCpp : uint32_t {
   SnBrushHighlightShown,
   SnBrushRectangle,
   SnEditorPresent,
-  TbButtonGet,
   DuPlaySound,
   DuNewChecksum,
   DuWorldChecksum,
@@ -2232,18 +2170,16 @@ void ee_gamecpp_minimap_redraw_pixels(void *mm,
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
 void ee_gamecpp_tile_remove_image(void *tile, void *image);
 
-/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
-///
-/// # Safety
-/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
-void ee_gamecpp_hdr_free(void *header);
+/// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
+/// constructor's body ([`hdr_init`]).
+void *ee_gamecpp_hdr_new();
 
-/// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
-/// version 0.1, three players (the strings constructed by the C++ members).
+/// `delete header` of a header [`ee_gamecpp_hdr_new`] made (NULL: nothing): the chunk tags, then the members in
+/// reverse order.
 ///
 /// # Safety
-/// `header` is a live header.
-void ee_gamecpp_hdr_init(void *header);
+/// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
+void ee_gamecpp_hdr_delete(void *header);
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
@@ -2409,16 +2345,49 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
-/// chunks); it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
+/// call.
 void ee_gamecpp_persistent_delete(void *p);
 
-extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+/// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
+/// player_events_split.rs').
+///
+/// # Safety
+/// `list` is a live player's event list; `event` a live event where the operation reads one.
+int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                             void *_player,
+                             int32_t op,
+                             const EeUnitsPlayerEvent *event);
 
-extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
-                                    void *player,
-                                    int32_t op,
-                                    const EeUnitsPlayerEvent *event);
+/// `EEPPlayerEventList::AddPlayerEvent(tile, from, type, player, text, force new)` (`AddEvent`: from -10000, -10000).
+///
+/// # Safety
+/// `list` is the live event list of the live player `player`.
+void ee_gamecpp_player_add_event(void *list,
+                                 void *player,
+                                 long x,
+                                 long y,
+                                 long from_x,
+                                 long from_y,
+                                 long kind,
+                                 long text,
+                                 bool force_new);
+
+/// The player's host (ee_units_player_set_host's; the economy's and the unit bookkeeping's world).
+///
+/// # Safety
+/// `player` is a live player; `io` a live record.
+int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+
+/// LoadUnit's and SaveUnit's parts (ee_units player_save.rs load_unit, save_unit; the base player's load
+/// passes it: player_save_members.rs): the file's primitives, the units' making, load, kill and release.
+///
+/// # Safety
+/// `ctx` is a load's or save's context; `io` a live record.
+int32_t EEPlayerUnitOperation(void *ctx,
+                              int32_t op,
+                              uint32_t _index,
+                              EeUnitsPlayerSaveIo *io);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
@@ -3572,6 +3541,13 @@ extern int64_t ee_contagion_world(uint32_t op,
                                   uint64_t c,
                                   float x,
                                   void *io);
+
+extern int64_t ee_units_player_body_host(int32_t op,
+                                         void *player,
+                                         uint64_t a,
+                                         int64_t b,
+                                         int64_t c,
+                                         void *swaps);
 
 }  // extern "C"
 

@@ -477,7 +477,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_CAL_CLEAR: inRun->mCalamities.clear();
         return 0;
-    case EE_SCENARIO_WX_NODE_IDS: ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, &inRun->mNodeIDs);
+    case EE_SCENARIO_WX_NODE_IDS: { size_t n = inRun->mNodeIDs.size(); inRun->mNodeIDs.resize(n + ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, inRun->mNodeIDs.data() + n, inRun->mNodeIDs.size() - n); }
         return 0;
     case EE_SCENARIO_WX_NODE_COUNT: return (int64_t)inRun->mNodeIDs.size();
     case EE_SCENARIO_WX_NODE_CALAMITY: return (int64_t)SMEPlayer(a[0])->GetTechTree()->Get(inRun->mNodeIDs[(size_t)a[1]])->mData->mCalamity;
@@ -587,7 +587,7 @@ UWideString& SMESection(int64_t inSlot) { return *(UWideString*)ee_scenario_medi
 extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t inOp, const int64_t* a)
 {
     switch (inOp) {
-    case EE_SCENARIO_WY_FLARE: SMEPlayerOf(a[0])->mEvents.AddEvent(U2DPoint<long>((long)a[1], (long)a[2]), 3, SMEPlayerOf(a[0]), -1, true);
+    case EE_SCENARIO_WY_FLARE: ee_gamecpp_player_add_event(&SMEPlayerOf(a[0])->mEvents, SMEPlayerOf(a[0]), (long)a[1], (long)a[2], -10000, -10000, 3, -1, true);
         return 0;
     case EE_SCENARIO_WY_SOUND_LOAD: EELoadSound("Sounds\\" + SMESoundPath() + UString(inContext->mEffect->mFileName), 0x31, *(unsigned long*)(intptr_t)a[0], *(unsigned long*)(intptr_t)a[1], 0);
         return 0;

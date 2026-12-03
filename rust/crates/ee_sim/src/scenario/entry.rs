@@ -458,6 +458,10 @@ mod game {
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
         en(op, p, a, 0) as usize as *mut c_void
     }
+    /// `&manager->mMediaStrings` (its seven `UWideString`s in the save's member order).
+    pub fn manager_media(m: *mut c_void) -> *mut c_void {
+        en_ptr(EE_SCENARIO_EN_MANAGER_MEDIA, m, 0)
+    }
     /// The manager `m`'s element lists (`mLists`, Rust-owned: manager.rs [`EeScenarioLists`]), borrowed until the next
     /// call back into the C++.
     pub fn manager_lists<'a>(m: *mut c_void) -> &'a mut EeScenarioLists {

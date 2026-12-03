@@ -819,7 +819,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         // a saved game's header and file (EELobbyGetSavedGameInfo's and EELobbyLoadSavedGame's locals)
         Op::SaveAlloc => {
-            let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+            let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
             let spec = crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]);
             Box::into_raw(Box::new(SavedGame { header, spec })) as isize
         }
@@ -827,7 +827,8 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             // SAFETY: a saved game SaveAlloc made, not used again
             let s = unsafe { Box::from_raw(a as *mut SavedGame) };
             files::file_free(s.spec);
-            crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, s.header, &[]);
+            // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+            unsafe { crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(s.header as *mut core::ffi::c_void) };
             0
         }
         Op::SaveSetFile => {

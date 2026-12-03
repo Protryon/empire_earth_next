@@ -3,157 +3,28 @@
 // defines, and its template COMDATs). Unit flags: the exe's module set. Data: the vtable 0x4429e0.
 #include <new>
 #include <windows.h>
-#include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GESurface.h"
-#include "lle/GEScreen.h"
 
 #include "ee/EEPlayer.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/EEMiniMap.h"
 #include "ee/EEButtonObject.h"
-#include "ee/EEGraphicEffect.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEPhysics.h"
-#include "lle/UResourceFile.h"
-#include "ee/EESaveGameFiles.h"
-#include "ee/EEDatabaseTables.h"
 #include "ee/EECivPowersManager.h"
-#include "lle/NEMessage.h"
-#include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
-#include "ee/EEAEManager.h"
+#include "ee/EECPBehavior.h"
+#include "rust/sim/cp.h"
+static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEGameVariant.h"           // the wonder powers' hit point factors (EEPlayerHost)
-#include "ee/EEUnitUtilities.h"
-#include "ee/EESoundObject.h"
-#include "ee/EEGameSound.h"
-#include "lle/SESoundManager.h"
-#include "ee/EEUGRust.h"                // the towns' patrol goals (EEPlayerHost)
+#include "ee/EEGameVariant.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEScreenEvent.h"
 #include "rust/game/tech_tree.h"
-#include "ee/EEAnimal.h"
-#include "rust/data/ffi.h"
 #include "ee/EEStringIDs.h"
-
-// TEST ONLY: the player capture (tools/sim_capture.py): PLST, each player's state at every UpdatePlayer (ee_sim app
-// player_capture.rs); PLEC, the economy and improvement decisions (ee_units player_econ.rs)
-
-// a unit as the Rust player's operations take it: its RTSUnit address (0: none)
-static int64_t EEPlayerUnitArg(RTSUnit* inUnit)
-{
-    return (int64_t)reinterpret_cast<uintptr_t>(inUnit);
-}
-
-static EEComplexUnit* EEPlayerUnitAt(int64_t inUnit)
-{
-    return static_cast<EEComplexUnit*>(reinterpret_cast<RTSUnit*>(inUnit));
-}
-
-// the hosts' objects (player_rest.rs, player_split_more.rs): a town, a herd, a point packed (x high)
-
-// The animal table's reads the herd asks (ee_sim::cp herd_world.rs EE_CP_ANIMAL_*; the table is C++)
-extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
-{
-    EEAnimal* theAnimal = reinterpret_cast<EEAnimal*>((uintptr_t)inValue);
-    switch (inOp) {
-    case EE_CP_ANIMAL_GET: return (uint64_t)(uintptr_t)EEAnimal::Get((long)(int64_t)inValue);
-    case EE_CP_ANIMAL_FIELDS: return (uint64_t)(uintptr_t)static_cast<EeDataAnimalFields*>(theAnimal);
-    case EE_CP_ANIMAL_MEDIA: return (uint64_t)(uintptr_t)theAnimal->mMedia;
-    case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)gUnitClassTable[theAnimal->mUnitType];
-    case EE_CP_ANIMAL_FIND: return (uint64_t)(uintptr_t)ee_data_animal_find((long)(int64_t)inValue);
-    }
-    return 0;
-}
-
-// The existing civilization-loader helper declared in EEAResetAllPlayerInfo.h (0x2806e7).
-long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
-static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
-
-extern bool gDeferComputerPlayerRestore;   // (ee_game gamecpp globals.rs: true while EEWorld::CreatePlayers repairs a loaded game's players)
-// The computer player's, the placement's and the centres' operations whose callee is C++ (ee_sim::cp player_world.rs
-// answers the others; were EEComputerPlayer.cpp's three hosts): the civilization file, EEPlayer's own load and save,
-// the map
-extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
-    EeCpPlaceIo* io)
-{
-    EEPlayer* thePlayer = reinterpret_cast<EEPlayer*>((uintptr_t)inContext->player);
-    const int64_t* v = io->v;
-    switch (inOp) {
-    case EE_CP_PLAYER_CIV_APPLY: { UString theName((const char*)(uintptr_t)inA); int64_t r = EEApplyCivilizationFile(theName, thePlayer); thePlayer->mCivilizationFile = theName; return r; }
-    case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh->GetIsSpaceMap() ? 1 : 0;
-    case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
-    case EE_CP_PLAYER_BASE_LOAD: return thePlayer->EEPlayer::Load((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
-    case EE_CP_PLAYER_BASE_SAVE: return thePlayer->EEPlayer::Save((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
-    case EE_CP_PLAYER_EXPLORE_UNSEEN: ee_gamecpp_map_sight_pass(gWorld.mMap, 1, thePlayer);
-        return 0;
-    }
-    return 0;
-}
-
-
-template <class T> static T* EEPlayerPtr(int64_t inObject) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inObject)); }
-static GETransformation EEPlayerMovedLocation(EEComplexUnit* inUnit, const float* inPoint)
-{
-    GETransformation theLocation(false);
-    theLocation = inUnit->mPhysicalModel.GetLocation();
-    theLocation.SetPosition(inPoint[0], inPoint[1], inPoint[2]);
-    return theLocation;
-}
-
-
-extern "C" int64_t ee_plcpp_host(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io);
-
-// the Rust player's view of a player (ee_units player.rs)
-EEPlayerRefs::EEPlayerRefs(const EEPlayer* inPlayer)
-    : EeUnitsPlayerRefs{const_cast<EEPlayer*>(inPlayer), &ee_plcpp_host, const_cast<EEPlayer*>(inPlayer), const_cast<EEPlayer*>(inPlayer), inPlayer->mSavedGroups.mStats}
-{
-}
-
-// port (the player lane, round 1): the economy and the improvements are Rust (ee_units player.rs) over this host; the
-// player's members after the saved record are the Rust record EeUnitsPlayerFields, the queued improvements its
-// queue (mQueued)
-extern "C" int64_t ee_plcpp_host(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
-{
-    EEPlayer* thePlayer = static_cast<EEPlayer*>(inPlayer);
-    int64_t* a = io->i;
-    EEUnit* theUnit = static_cast<EEUnit*>(reinterpret_cast<RTSUnit*>(a[0]));   // the units' operations: an RTSUnit address
-    EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(reinterpret_cast<RTSUnit*>(a[0]));
-    switch (inOp) {
-    case EE_UNITS_PLAYER_UPDATE_JIT: gUserInterface->UpdateJITManufacturing();
-        return 0;
-    // the unit bookkeeping and the wonders (ee_units player_units.rs): the units as RTSUnit addresses
-    case EE_UNITS_PLAYER_STATE: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mGameScreenActive ? 2 : 0) | (gWorld.mClearing ? 4 : 0) | (ee_util_shutdown_in_progress() ? 8 : 0) | (gWorld.mVictoryEnabled ? 16 : 0) | (gUserInterface != NULL ? 32 : 0);
-    case EE_UNITS_PLAYER_FOUNDATION: return theComplex->IsFoundation();
-    case EE_UNITS_PLAYER_UPGRADE_HIT_POINTS: EEUpgradeHitPoints(thePlayer->mUnitClassUpgrades[(size_t)a[0]], thePlayer->mUnitClassUpgrades[(size_t)a[0]]->mUnitClass->GetUnitType(), io->f[0], thePlayer);
-        return 0;
-    case EE_UNITS_PLAYER_CHANGE_LEVEL: thePlayer->mUnitClassUpgrades[(size_t)a[0]]->ChangeLevel((long)a[1], (long)a[2]);
-        return 0;
-    case EE_UNITS_PLAYER_SLAVERY_SOUND: gSoundManager->Play(EESoundObject::Get(kSoundSlavery)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL);
-        return 0;
-    // the diplomacy and the shared sight (ee_units player_diplomacy.rs): the players as EEPlayer addresses, 0 this one
-    // the compound operations' statements (ee_units player_split.rs): a[0] a unit or a player (0 this one)
-    case EE_UNITS_PLAYER_X_SHARE_REMOVE: EEPlayerShareBonus(true);
-        return 0;
-    case EE_UNITS_PLAYER_X_SHARE_APPLY: EEPlayerShareBonus(false);
-        return 0;
-    case EE_UNITS_PLAYER_X_MINIMAP: return gMiniMap != NULL;
-    case EE_UNITS_PLAYER_X_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
-        return 0;
-    // the world lane, round 2: the compound operations' statements (ee_units player_split_more.rs)
-    case EE_UNITS_PLAYER_X_UP_TOTAL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.mTotalCost;
-    case EE_UNITS_PLAYER_X_UP_LEVEL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.GetLevel((long)a[1]);
-    case EE_UNITS_PLAYER_X_VARIANT_FACTOR: io->f[0] = gWorld.GetGameVariant()->GetFactor((long)a[0]);
-        return 0;
-    }
-    return 0;
-}
 
 // Sets the player's game result; a new victory or defeat of another player is announced in the chat log
 // (the chat log's line of a player's victory or defeat: player_rest.rs announce_result). Out of line: the harness
@@ -161,24 +32,6 @@ extern "C" int64_t ee_plcpp_host(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* 
 void EEPlayer::SetGameResult(long inState)
 {
     ee_units_player_rest(this, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, inState, 0);   // player_rest.rs
-}
-
-// the unit bookkeeping and the wonders (ee_units player_units.rs ee_units_player_units)
-long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit, bool inFlag, bool inFlag2)
-{
-    return ee_units_player_units(EEPlayerRefs(inPlayer), inWhat, inUnit, inFlag, inFlag2);
-}
-
-// EEWorld::ApplyShareBonus (inRemove false) and RemoveShareBonus over every player's records (ee_units player_units.rs)
-void EEPlayerShareBonus(bool inRemove)
-{
-    std::vector<EeUnitsPlayerRefs> theRefs(gWorld.mNumPlayers);   // (no player: zeros)
-    for (unsigned long i = 0; i < gWorld.mNumPlayers; i++)
-        if (gWorld.mPlayers[i] != NULL)
-            theRefs[i] = EEPlayerRefs(gWorld.mPlayers[i]);
-    if (!theRefs.empty())
-        ee_units_player_share_bonus(&theRefs[0], (uint32_t)theRefs.size(), inRemove, gWorldTable.GetFloatValue(kWorldWonderPopulationBonus),
-                                    gWorldTable.GetFloatValue2(kWorldWonderPopulationBonus), gWorld.mPlayerPopulationLimit);
 }
 
 // the class forwarders' upgrade of a unit class: NULL past the classes or without one
@@ -194,272 +47,6 @@ void EEPlayer::SetUnitClassMedia(long inUnitClass, long inMediaFlags) { EE_PLAYE
 void EEPlayer::UnloadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS, 0, this, NULL)); }
 void EEPlayer::UnloadUnitClassMedia(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, this, NULL)); }
 
-// Marks the player as having met another player when it first sees a unit of a non-gaia player
-void EEPlayer::NoticeForeignUnit(EEUnit* inUnit)
-{
-    if (this->mCombatState == 0 && inUnit->mPlayer->mPlayerID != 0)
-        this->mCombatState = 1;
-}
-
-// Returns the town nearest to a tile, optionally only on the tile's continent; NULL when none
-
-// ee_sim world view.rs player_population_limit reads the limit after mPopulationLimit
-static_assert(offsetof(EEWorld, mPlayerPopulationLimit) == offsetof(EEWorld, mPopulationLimit) + sizeof(long), "view.rs");
-
-// The context of EEPlayer::Load and Save's operations (EEPlayerSaveOperation) and of LoadUnit's and SaveUnit's
-// (EEPlayerUnitOperation), made in the call's argument (Self: the address the Rust passes back)
-struct EEPlayerSaveContext {
-    EEPlayer* mPlayer;
-    FSFile* mFile;
-    unsigned long mMajorVersion;
-    unsigned long mMinorVersion;
-    RTSUnit* mUnit;                         // SaveUnit's unit
-    EEUnitClassUpgrade* mDummyUpgrade;      // the load's stand-in upgrade (UPGRADE_DUMMY_NEW .. DELETE)
-    void* Self() { return this; }
-};
-
-static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-
-// Loads the player's state from a saved game (the mirror of Save); returns the read status, some reads' errors ignored.
-// port (R5b.4): the body is Rust (ee_units player_save.rs `load`: the original's four bodies, one per saved-game era,
-// as one sequence with the eras' returns and assertion lines) over the record this class derives from
-// (EeUnitsPlayerSaved) and EEPlayer::SaveOperation's parts
-long EEPlayer::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{
-    return ee_units_player_load(EEPlayerSaveContext{this, &inFile, inMajorVersion, inMinorVersion, NULL, NULL}.Self(), &EEPlayerSaveOperation, static_cast<EeUnitsPlayerSaved*>(this), this->mQueued,
-                                (uint32_t)inMajorVersion, (uint32_t)inMinorVersion, &inFile);
-}
-
-
-
-static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
-{
-    EEPlayerSaveContext& theContext = *static_cast<EEPlayerSaveContext*>(inContext);
-    EEPlayer* thePlayer = theContext.mPlayer;
-    FSFile& theFile = *theContext.mFile;
-    unsigned long theMajor = theContext.mMajorVersion;
-    unsigned long theMinor = theContext.mMinorVersion;
-    if (EESaveIsPrimitive(inOp))
-        return ee_units_save_primitive(&theFile, inOp, io);
-    switch (inOp) {
-    // the load
-    case EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE: delete theContext.mDummyUpgrade;
-        return kErrorOK;
-    // the save
-    case EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE:
-        return thePlayer->mUnitClassUpgrades[inIndex]->Save(theMajor, theMinor, theFile);
-    // the compound operations' statements (ee_units player_save_split.rs)
-    case EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR: theContext.mDummyUpgrade = NULL;
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW: theContext.mDummyUpgrade = new EEUnitClassUpgrade(gUnitClassTable[inIndex]);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY: ESVERIFY_AT(theContext.mDummyUpgrade != NULL, inIndex);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD: return thePlayer->mUnitClassUpgrades[(size_t)io->i]->Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD: return theContext.mDummyUpgrade->Load(theMajor, theMinor, theFile);
-    }
-    ESVERIFY_AT(false, inOp);
-    return kErrorOK;
-}
-
-// LoadUnit's and SaveUnit's C++ parts (ee_units player_save.rs load_unit, save_unit): the file's primitives, the
-// class's fit, the loads, the saved unit's kind and its Save (the base player's load passes it: player_save_members.rs)
-
-extern "C" int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
-{
-    EEPlayerSaveContext& c = *static_cast<EEPlayerSaveContext*>(inContext);
-    if (EESaveIsPrimitive(inOp))
-        return ee_units_save_primitive(&(*c.mFile), inOp, io);
-    EEUnitClass* theClass = (uint64_t)io->i < gUnitClassTable.size() ? gUnitClassTable[(size_t)io->i] : NULL;
-    EEUnit* theUnit = static_cast<EEUnit*>(c.mUnit);
-    EEUnit* theIt = static_cast<EEUnit*>(EEPlayerUnitAt(io->i));   // a unit the Rust holds (player_save_split.rs)
-    switch (inOp) {
-    case EE_UNITS_PLAYER_SAVE_UNIT_SAVE: return theUnit->Save(c.mMajorVersion, c.mMinorVersion, *c.mFile);
-    // the compound operations' statements (ee_units player_save_split.rs)
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg((EEUnit*)ee_units_uc_create_at(theClass, c.mPlayer, (float)(unsigned long)-10000 + 0.5f, (float)(unsigned long)-10000 + 0.5f, (uint32_t)-10000, (uint32_t)-10000, NULL, 3.1415927f));
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD: return theIt->Load(c.mMajorVersion, c.mMinorVersion, *c.mFile);
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_KILL: ee_rts_player_kill_unit(c.mPlayer, static_cast<RTSUnit*>(theIt), true);
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW: io->i = EEPlayerUnitArg(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_NEW: io->i = EEPlayerUnitArg(EEUnit::Create());
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR: ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, theIt, c.mMajorVersion, c.mMinorVersion, 0, 0);
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR: ee_units_unit_call(EE_UNITS_VC_CLEAR, theIt, 0, 0, 0, 0);
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE: theIt->Dereference();
-        return 0;
-    case EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE: return (int32_t)theUnit->mUnitClass->mUnitType;
-    case EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX: return theUnit->mComplexUnit != NULL;
-    }
-    return 0;
-}
-
-// Writes the player's state to a saved game; returns the write status (some writes' errors are ignored).
-// port (R5b.4): the body is Rust (ee_units player_save.rs `save`) over the record this class derives from and
-// EEPlayerSaveOperation's parts
-long EEPlayer::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    return ee_units_player_save(EEPlayerSaveContext{this, &outFile, inMajorVersion, inMinorVersion, NULL, NULL}.Self(), &EEPlayerSaveOperation, static_cast<EeUnitsPlayerSaved*>(this), this->mQueued,
-                                (uint32_t)inMajorVersion, (uint32_t)inMinorVersion, &outFile);
-}
-
-
-// (UpdatePlayer: ee_units player_tick.rs, called with the PLST capture by ee_game physics.rs, game core round 27)
-// The C++ of EEPlayer's Rust bodies (ee_units player_body.rs; EE_UNITS_PLAYER_BODY_*): one statement of the original
-// bodies each, in their order; inA an object or index, inB and inC values, inSwaps UnitsSwapped's vector
-extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint64_t inA, int64_t inB, int64_t inC, void* inSwaps)
-{
-    EEPlayer* thePlayer = static_cast<EEPlayer*>(inPlayer);
-    RTSUnit* theUnit = reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inA));
-    EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);
-    EEMedia* theMedia = reinterpret_cast<EEMedia*>(static_cast<uintptr_t>(inA));
-    const EePhysicsSwapList* theSwaps = static_cast<const EePhysicsSwapList*>(inSwaps);
-    switch (inOp) {
-    case EE_UNITS_PLAYER_BODY_EXECUTE: reinterpret_cast<NEMessage*>(static_cast<uintptr_t>(inA))->Execute();
-        return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data), theSwaps->len);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_UPGRADE_NEW: thePlayer->mUnitClassUpgrades[inB] = gUnitClassTable[inB] != NULL ? new EEUnitClassUpgrade(gUnitClassTable[inB]) : NULL;
-        return 0;
-    case EE_UNITS_PLAYER_BODY_UPGRADE_DELETE: delete thePlayer->mUnitClassUpgrades[inB];
-        return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_NEW: return (int64_t)(uintptr_t)ee_units_atc_new_game();
-    case EE_UNITS_PLAYER_BODY_EFFECT: return (int64_t)(uintptr_t)static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)inB));
-    case EE_UNITS_PLAYER_BODY_MEDIA_LOAD: theMedia->LoadMedia();
-        return 0;
-    case EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD: theMedia->UnloadMedia();
-        return 0;
-    case EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL: return (int64_t)(uintptr_t)static_cast<EEUnitGoal*>(EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)inB, EEUnitGoal::H(theComplex)));
-    // the second batch (player_body.rs)
-    case EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_NOT_SPACE: return !gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
-    case EE_UNITS_PLAYER_BODY_HOT_KEY_ADD: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)inB, false, false, false)), NULL, NULL, NULL, 0, false);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet((reinterpret_cast<EECivPower*>(ee_tech_civ_power_record((int32_t)(long)(kCivPowerCamouflage))))->mUnitSet);
-    case EE_UNITS_PLAYER_BODY_TILE_VISIBILITY: gWorld.mMap->mTerrainMesh->SetTileReferenceCount((unsigned long)inB, (unsigned long)inC, gWorld.mMap->GetTile((unsigned long)inB, (unsigned long)inC)->GetVisibility(thePlayer->mPlayerID));
-        return 0;
-    // the world lane, round 2 (player_rest.rs)
-    case EE_UNITS_PLAYER_BODY_TECH_CHECKSUM:   // every tech's and epoch's researched/obsolete state, weighted by position (ee_tech tree_checksum)
-        reinterpret_cast<ESChecksum*>(static_cast<uintptr_t>(inA))->AddChecksum("EETechTree", (unsigned long)(uint32_t)thePlayer->mTechnologies->Walk(EeTechTreeOp::Checksum));
-        return 0;
-    case EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE: return (int64_t)(uintptr_t)ee_data_animal_find((long)inB);
-    case EE_UNITS_PLAYER_BODY_ANIMAL_ID: return reinterpret_cast<EEAnimal*>(static_cast<uintptr_t>(inA))->mAnimalID;
-    case EE_UNITS_PLAYER_BODY_HERDS_PUSH: reinterpret_cast<std::vector<EEHerd*>*>(static_cast<uintptr_t>(inA))->push_back(reinterpret_cast<EEHerd*>(inB));
-        return 0;
-    case EE_UNITS_PLAYER_BODY_GOAL_QUEUES: return (int64_t)theComplex->GetNumGoalQueues();
-    case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
-    case EE_UNITS_PLAYER_BODY_CHAT_RESULT: gUserInterface->AddChatLogEntry(GEColor(1.0f, 1.0f, 1.0f), EEPlayerPtr<const char>(inA), EEPlayerPtr<const char>(inB), gWorldTable.GetLongValue(kWorldChatLogDisplayTime) * 2, 0);
-        return 0;
-    // ReloadTechTree's (player_rest.rs)
-    case EE_UNITS_PLAYER_BODY_MOVE_TO: ee_units_cu_set_transformation(theComplex, &static_cast<const GETransformation&>(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB))), true);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_TILE_EMPTY: return gWorld.mMap->GetTile((long)inB, (long)inC) != NULL && gWorld.mMap->GetTile((long)inB, (long)inC)->mUnits == NULL;
-    case EE_UNITS_PLAYER_BODY_MESH_VALID: return gWorld.mMap->mTerrainMesh->GetIsValidTile((long)inB, (long)inC);
-    case EE_UNITS_PLAYER_BODY_MESH_Z: return (uint32_t)UFloatBits(gWorld.mMap->mTerrainMesh->GetMeshZ(EEPlayerPtr<float>(inA)[0], EEPlayerPtr<float>(inA)[1]));
-    case EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: return (int64_t)(uintptr_t)new FSMemoryFile(1000, true, 1);
-    case EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: delete EEPlayerPtr<FSMemoryFile>(inA);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_SHARE_REMOVE: EEPlayerShareBonus(true);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND: EEPlayerPtr<FSMemoryFile>(inA)->SetPosition(0, kFileOriginBegin, false);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: thePlayer->UnloadUnitClassMedia((long)inB);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_CLASS_NAME: return (int64_t)(uintptr_t)(const char*)gUnitClassTable[(size_t)inB]->mName;
-    case EE_UNITS_PLAYER_BODY_DUMP_HEADER: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "Media Information For Player %ld, The Players Name is %s\n\n", thePlayer->mPlayerID, (const char*)thePlayer->mName);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_DUMP_COUNT: if (EEPlayerPtr<EEUnitStats>(inB)->mMediaCount > 0) fprintf(*EEPlayerPtr<FSFileSpec>(inA), "\t%s has a media count of %ld\n", (const char*)EEPlayerPtr<EEUnitStats>(inB)->mUnitClass->mName, EEPlayerPtr<EEUnitStats>(inB)->mMediaCount);
-        return 0;
-    case EE_UNITS_PLAYER_BODY_DUMP_TEXT: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "%s", EEPlayerPtr<const char>(inB));
-        return 0;
-    }
-    return 0;
-}
-
-// The shims units.rs calls (UnitsCpp: the player's side)
-extern "C" {
-long ee_rtspcpp_save_unit(RTSPlayer* inPlayer, RTSUnit* inUnit, unsigned long inMajor, unsigned long inMinor, FSFile* inFile) { return ee_units_player_unit(EEPlayerSaveContext{inPlayer, inFile, inMajor, inMinor, inUnit, NULL}.Self(), &EEPlayerUnitOperation, inPlayer, true, (uint32_t)inMajor, (uint32_t)inMinor); }
-}
-
-// ---- EEPPlayerEventList (EEPPlayerEventList.cpp, vtable 0x442b54)
-// port (the player lane, round 1): the events and every decision on them are Rust (ee_units player_events.rs, mList);
-// this is their world: the sight at an event's location and the local view of it, the local player, the alert sounds
-// (loaded with the list), the mini-map ping and the chat text
-
-// the alert sounds (the event's kind - 1)
-static const unsigned long kEEPlayerEventSounds[5] = {kSoundUnderAttack, kSoundGarrison, kSoundFlare, 0x7d0, 0x7d0};
-
-// the list's world, one statement an operation (the compound ones are Rust: player_events_split.rs)
-extern "C" int32_t ee_plcpp_events_host(EeUnitsPlayerEventList* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent)
-{
-    EeUnitsPlayerEventList* theList = inList;
-    EEPlayer* thePlayer = static_cast<EEPlayer*>(inPlayer);
-    switch (inOp) {
-    case EE_UNITS_EVENTS_PLAYING: return theList->mSound != NULL && gSoundManager->GetIsPlaying(theList->mSound);
-    case EE_UNITS_EVENTS_TEXT:
-        if (inEvent->text != -1) {
-            UWideString theText;
-            gResource->GetString(inEvent->text, theText);
-            gUserInterface->AddChatLogEntry(theText, 0);
-        }
-        return 0;
-    case EE_UNITS_EVENTS_STOP_PING: gMiniMap->mB12185 = false;
-        return 0;
-    case EE_UNITS_EVENTS_X_CELL_ON: ee_gamecpp_minimap_count_cell(gMiniMap, inEvent->x, inEvent->y, true);
-        return 0;
-    case EE_UNITS_EVENTS_X_CELL_OFF: ee_gamecpp_minimap_count_cell(gMiniMap, inEvent->x, inEvent->y, false);
-        return 0;
-    case EE_UNITS_EVENTS_X_TILE_ON: gWorld.mMap->mTerrainMesh->ReferenceTile(inEvent->x, inEvent->y);
-        return 0;
-    case EE_UNITS_EVENTS_X_TILE_OFF: gWorld.mMap->mTerrainMesh->DereferenceTile(inEvent->x, inEvent->y);
-        return 0;
-    case EE_UNITS_EVENTS_X_PLAY: theList->mPlayed = gSoundManager->PlayAndReturnReferencedNode(theList->mSounds[inEvent->kind - 1]->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL);
-        return 0;
-    case EE_UNITS_EVENTS_X_CURRENT_RELEASE: theList->mSound->Dereference();
-        return 0;
-    case EE_UNITS_EVENTS_X_PLAYED_REFERENCE: theList->mPlayed->Reference();
-        return 0;
-    case EE_UNITS_EVENTS_X_PING_X: gMiniMap->mU1216C.SetX(inEvent->source_x);
-        return 0;
-    case EE_UNITS_EVENTS_X_PING_Y: gMiniMap->mU1216C.SetY(inEvent->source_y);
-        return 0;
-    case EE_UNITS_EVENTS_X_PING_ON: gMiniMap->mB12185 = true;
-        return 0;
-    case EE_UNITS_EVENTS_X_SOUND_GET: theList->mSounds[inEvent->kind - 1] = EESoundObject::Get(kEEPlayerEventSounds[inEvent->kind - 1]);
-        return 0;
-    case EE_UNITS_EVENTS_X_SOUND_LOAD: theList->mSounds[inEvent->kind - 1]->LoadMedia();
-        return 0;
-    case EE_UNITS_EVENTS_X_SOUND_UNLOAD: theList->mSounds[inEvent->kind - 1]->UnloadMedia();
-        return 0;
-    }
-    return 0;
-}
-
-void EEPPlayerEventList::AddEvent(const EETileLocation& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew)
-{
-    this->AddPlayerEvent(inTile, EETileLocation(-10000, -10000), inType, inPlayer, inTextID, inForceNew);
-}
-
-void EEPPlayerEventList::AddPlayerEvent(const EETileLocation& inTile, const EETileLocation& inFrom, long inType, EEPlayer* inPlayer,
-                                        long inTextID, bool inForceNew)
-{
-    ee_units_events_add(this, inPlayer, &ee_plcpp_events_host, inTile.GetX(), inTile.GetY(), inFrom.GetX(),
-                        inFrom.GetY(), inType, inTextID, inForceNew);
-}
-
-// the statistics' op behind Set's gate (ee_units player_stats.rs; EEPlayerStatistics, ee/EEPlayer.h)
-void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }
-
-// ---- the tech tree's C++ calls for Rust (were EETechTree.cpp's; ee_game tech_tree host.rs, load.rs)
-#include "ee/EEEvent.h"
-
-static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
-              IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
-
 // Returns true when the player has explored the tile (visibility above 1) or sees the whole map
 bool EETile::IsSeenBy(EEPlayer* inPlayer)
 {
@@ -472,55 +59,7 @@ EETechTreeNode* EEUnit::GetTechTreeNode()
     return this->GetPlayer()->GetTechTree()->Get(this->GetUnitClass()->GetTechnology());
 }
 
-#define TK_P64(x) ((int64_t)(intptr_t)(x))
-#define TK_VARIANT EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)
-#define TK_PL ((EEPlayer*)p)
-
-// the cost factors (host.rs; EEPWorldHelper.cpp's default)
-double EECore10OpDF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEGameUtilities.cpp
-double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::TkStatsCostScale: return ((EEUnitStats*)p)->mCostScale;
-    default: return EECore10OpDF(inOp, p, a, f);
-    }
-}
-
-// the tech tree's C++ calls and members (gamecpp tech.rs; p the node, the epoch, the tree or the player; EEServer.cpp's
-// EECore11OpC6 default): one statement each
-int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::TbButtonGet: return TK_P64(EEButtonObject::Get((unsigned long)a[0]));
-    case O::TkVariant: return TK_P64(static_cast<EeDataGameVariantFields*>(TK_VARIANT));
-    case O::TkInCostSet: return gUnitSetManager.GetSet(TK_VARIANT->mCostSet) != NULL && gUnitSetManager.GetSet(TK_VARIANT->mCostSet)->Contains((long)a[0]);
-    case O::TkClassHasRallyPoint: return gUnitClassTable[a[0]] != NULL && gUnitClassTable[a[0]]->HasRallyPoint();
-    case O::TkPushId: ((std::vector<long>*)a[0])->push_back((long)a[1]);
-        break;
-    case O::TkPostShowEpochName: gUserInterface->PostShowEpochName();
-        break;
-    case O::TkMainGameForm: return TK_P64(gUIManager->GetMainGameForm());
-    case O::TkRefreshGroup: gUIManager->GetMainGameForm()->mRefreshGroup = true;
-        break;
-    case O::TkEventsEnabled: gEventsEnabled = a[0] != 0;
-        break;
-    case O::TkAssert: ESVERIFY_AT(false, a[0]);
-        break;
-    case O::TkEvent: return TK_P64(EEEvent::Get((long)a[0]));
-    case O::TkEventEffects: return (int64_t)((EEEvent*)p)->GetNumEffects();
-    case O::TkEventEffect: return TK_P64((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(((EEEvent*)p)->GetEffect((long)a[0]))));
-    case O::TkFilePosition: return ((FSFileSpec*)p)->GetPosition(*(long*)a[0]);
-    default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
-    }
-    return 0;
-}
-
 // out of line from ee/EEPlayer.h (its Rust function headers stay out of it)
-
-EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer) { return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
-
 
 long EEPlayerStatistics::Save(unsigned long, unsigned long, FSFile& outFile) { return ee_units_statistics_file(this, &outFile, true); }
 
@@ -529,8 +68,6 @@ static_assert(!std::is_polymorphic<EEPlayer>::value,
 static_assert(offsetof(EEPlayer, mKind) == 0, "ee_sim units player_kind.rs reads the kind at offset 0");
 
 void EEPlayer::AddPendingUnits(bool inKeepID, bool inReleasePending) { ee_rts_eeplayer_add_pending_units(this, this->mGroupLists, inKeepID, inReleasePending); }
-void EEPlayer::RefundTechnology(EETechnology* inTechnology, long inUnitType, float inFraction) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_REFUND_TECHNOLOGY, inTechnology, inUnitType, 0, 0, 0, 0, inFraction, NULL); }
-long EEPlayer::ScaleCost(long inCost) { return (long)this->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, inCost, 0); }
 long EEPlayer::GetPopulationLimit(long inArg) { return (long)this->Dispatch(EE_UNITS_PLAYER_POPULATION_LIMIT, NULL, inArg, 0); }
 
 int64_t EEPlayer::Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase) { return ee_units_player_virtual(EEPlayerRefs(this), inOp, inObject, inA, inB, inBase); }
@@ -541,20 +78,3 @@ void EEPlayer::SetColor(const GEColor& inColor)
 {
     ee_units_player_set_color(reinterpret_cast<float(*)[3]>(&this->mColor), reinterpret_cast<float(*)[3]>(&this->mShadeColor), reinterpret_cast<const float(*)[3]>(&inColor));
 }
-
-
-bool EESaveIsPrimitive(int32_t inOp)
-{
-    return (inOp >= EE_UNITS_PLAYER_SAVE_READ_ULONG && inOp <= EE_UNITS_PLAYER_SAVE_WRITE_BOOL) ||
-           inOp == EE_UNITS_PLAYER_SAVE_READ_USHORT || inOp == EE_UNITS_PLAYER_SAVE_WRITE_USHORT;
-}
-
-// out of line from ee/EEPlayer.h: the tech tree classes' bodies (were EETechTree.cpp's; its Rust function headers stay
-// out of the class header)
-
-EETechTree::EETechTree() { ee_gamecpp_tech_tree_init(this); }
-EETechTree::~EETechTree() { ee_gamecpp_tech_tree_free(this); }
-EETechTreeNode* EETechTree::Get(long inID) { return (EETechTreeNode*)ee_gamecpp_tech_obj_get(this, inID); }
-EEPlayer* EETechTree::GetPlayer() { return (EEPlayer*)ee_gamecpp_tech_tree_player(this); }
-
-int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io) { return ee_gamecpp_tech_host(inTree, inOp, io); }

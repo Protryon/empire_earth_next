@@ -29,7 +29,7 @@ use super::host::{
 };
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{h, hp, O, P};
+use crate::gamecpp::{h, O, P};
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
@@ -317,7 +317,7 @@ pub extern "C" fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_u
     let n = node as P;
     for class in unit_classes(n) {
         let player = tree_player(ob::tree_of(n));
-        let new = hp(O::TbButtonGet, 0, &[button as i64]);
+        let new = ob::button_get(button as i64);
         swap_button(player, class, ob::button(n) as u64, new as i64);
     }
     ob::set_button_id(n, button as c_long);
@@ -406,7 +406,7 @@ unsafe extern "C" fn tb_save_host(context: *mut c_void, op: i32, io: *mut EeTech
     let c = unsafe { &*(context as *const TbSave) };
     if !(EE_TECH_HOST_READ_LONG..=EE_TECH_HOST_WRITE_BOOL).contains(&op) {
         // SAFETY: the walk's io
-        return unsafe { ee_gamecpp_tech_host(c.tree as *mut c_void, op, io as *mut c_void) };
+        return unsafe { ee_gamecpp_tech_host(c.tree as *mut c_void, op, io as *mut _) };
     }
     // SAFETY: the walk's io
     let io = unsafe { &mut *io };
