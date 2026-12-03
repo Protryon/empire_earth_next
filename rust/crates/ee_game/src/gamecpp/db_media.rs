@@ -340,6 +340,7 @@ pub(super) fn terrain_get(i: c_long) -> P {
 }
 
 /// `EETerrainTable::Get(i)->mColor`.
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn terrain_color(i: c_long) -> GeColor {
     terrain_obj(terrain_get(i)).members.mColor
 }

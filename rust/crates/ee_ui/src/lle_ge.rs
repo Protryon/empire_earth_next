@@ -12,8 +12,8 @@ use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, e
 use ee_base::fs::spec::EeFsSpec;
 use ee_render::dx7::rastobj::{ee_dx7r_set_blending, EeDx7Rasterizer};
 use ee_render::ge::bmpobj::{
-    ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch,
-    ee_ge_bmp_texture, EeGeBitmap, EeGeBmpFloat, EeGeBmpQuadCall,
+    ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture,
+    EeGeBitmap, EeGeBmpFloat, EeGeBmpQuadCall,
 };
 use ee_render::ge::cppobj::{counted, plain, str_text, surface_logical_size, CppScreen};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
@@ -160,11 +160,8 @@ pub(crate) fn bg_texture_load(record: usize, name: EeUiShimText, description: us
     // SAFETY: a live background record; a live GETextureDescription
     unsafe {
         let m = form_mgr((*(record as *const crate::bgobj::EeUiBackgroundFields)).mForm as usize);
-        ee_ge_texman_load(
-            plain(mgr_texture_manager(m)),
-            name.as_ptr(),
-            description as *const EeGeTextureDescription,
-        ) as usize
+        ee_ge_texman_load(plain(mgr_texture_manager(m)), name.as_ptr(), description as *const EeGeTextureDescription)
+            as usize
     }
 }
 fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
@@ -239,7 +236,9 @@ pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f
 /// `b->ComputeStretchedCoordsAndScale(*rect, *rect, *texture_rect, screen)`.
 pub(crate) fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) {
     // SAFETY: a live GEBitmap; two live GERectangles
-    unsafe { ee_ge_bmp_stretch(bmp(b), rect as *const _, rect as *const _, texture_rect as *const _, screen as c_ulong) }
+    unsafe {
+        ee_ge_bmp_stretch(bmp(b), rect as *const _, rect as *const _, texture_rect as *const _, screen as c_ulong)
+    }
 }
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open(file: usize) {
@@ -340,7 +339,12 @@ ops! {
 // ---- the hot keys' events, the event makers' callbacks (typed shims)
 
 fn hot_key_set(key: usize, which: isize, event: usize) {
-    crate::lle_hosts::chains::hot_key_call(key as Cpp, crate::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
+    crate::lle_hosts::chains::hot_key_call(
+        key as Cpp,
+        crate::hotkeyobj::EeUiHotKeyCall::SetEvent,
+        which,
+        event as isize,
+    );
 }
 /// `key->SetJustPressedEvent(event)`.
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {

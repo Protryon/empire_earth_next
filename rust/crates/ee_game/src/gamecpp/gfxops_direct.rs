@@ -93,10 +93,10 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
-    use ee_sim::units::group_host::ee_units_group_unit;
     use ee_sim::units::goal_calls::{ee_units_goal_point, ee_units_location_goal_of};
     use ee_sim::units::goal_obj::ee_units_goal_call;
     use ee_sim::units::goals::{ee_units_gq_get, ee_units_gq_len};
+    use ee_sim::units::group_host::ee_units_group_unit;
     use ee_sim::units::rust_goal::{EE_UNITS_GOAL_LOAD_FIELDS, EE_UNITS_GOAL_LOCATION};
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
@@ -1231,7 +1231,9 @@ mod imp {
                     0
                 }
                 // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)
-                O::FwMemoryNew => ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64,
+                O::FwMemoryNew => {
+                    ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64
+                }
                 O::FwMemoryDelete | O::FxFileSpecDelete => {
                     if p != 0 {
                         ee_base::fs::path_obj::delete_found_file(p as *mut c_void);

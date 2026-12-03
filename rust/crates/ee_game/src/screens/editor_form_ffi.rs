@@ -105,7 +105,9 @@ pub(crate) fn manager_editor_select_units() -> usize {
 #[cfg(not(test))]
 pub(crate) fn manager_editor_brush_group() -> *const crate::screens::editor_seplx::EeScreensSeBrushGroup {
     // SAFETY: the live form's object (or NULL)
-    unsafe { ee_screens_sefm_get(manager_editor(), crate::screens::editor_form::EE_SCREENS_SEFM_BRUSH_GROUP) as *const _ }
+    unsafe {
+        ee_screens_sefm_get(manager_editor(), crate::screens::editor_form::EE_SCREENS_SEFM_BRUSH_GROUP) as *const _
+    }
 }
 
 /// The scenario editor form's (`EEUIFScenarioEditor`) members by slot (LLE/UI round 11: once EEUserInterface.cpp's

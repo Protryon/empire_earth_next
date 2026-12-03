@@ -336,7 +336,8 @@ pub mod owned {
     /// `text` is a C string.
     pub unsafe fn wstr_new_text(text: *const std::ffi::c_char) -> usize {
         // SAFETY: the caller's contract
-        Box::into_raw(Box::new(CppUWideString { rec: unsafe { ee_base::ustring::ee_uwstring_new_text(text) } })) as usize
+        Box::into_raw(Box::new(CppUWideString { rec: unsafe { ee_base::ustring::ee_uwstring_new_text(text) } }))
+            as usize
     }
 
     /// `new UWideString(characters)`.
