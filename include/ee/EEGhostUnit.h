@@ -41,7 +41,6 @@ public:
     // inline in the real header (out-of-line COMDAT 0x10cb62, first emitted elsewhere): the player's model of the
     // class (mPlayer->mU884[type]->mModel); declared out of line here (provisional name)
     EEModel* GetModel();
-    float GetScale();                       // 0x10cb81 (the class upgrade's mF98; out-of-line COMDAT next to GetModel) (provisional name)
 
     // the record EeUnitsGhostFields (ee_sim units obj_fields.rs: the original's +0x044 mHeights .. +0x332 mU332) at
     // offset 0, then

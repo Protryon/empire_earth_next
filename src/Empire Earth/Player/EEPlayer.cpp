@@ -485,13 +485,13 @@ EETechTreeNode* EEUnit::GetTechTreeNode()
 #define TK_PL ((EEPlayer*)p)
 
 // the cost factors (host.rs; EEPWorldHelper.cpp's default)
-double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEGraphics.cpp
+double EECore10OpDF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEGameUtilities.cpp
 double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
     case O::TkStatsCostScale: return ((EEUnitStats*)p)->mCostScale;
-    default: return EECore10OpAF(inOp, p, a, f);
+    default: return EECore10OpDF(inOp, p, a, f);
     }
 }
 

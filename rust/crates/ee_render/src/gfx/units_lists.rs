@@ -15,9 +15,9 @@ use crate::ge::cppobj;
 use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
 use crate::gfx::effect_reads::layout;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster};
-use crate::gfx::rfil::{EeGfxRfilFrame, EeGfxRfilLayout, EeGfxRfilPair, EeGfxRfilPairs};
+use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
@@ -32,12 +32,9 @@ fn rd<T: Copy>(base: usize, off: usize) -> T {
     unsafe { std::ptr::read_unaligned((base + off) as *const T) }
 }
 
-/// A `std::vector<T>`'s data and length (NULL when empty, as the C++'s `empty() ? NULL : &v[0]`).
-fn vector<T>(at: usize) -> (*const T, usize) {
-    let begin: usize = rd(at, 0);
-    let end: usize = rd(at, std::mem::size_of::<usize>());
-    let n = (end - begin) / std::mem::size_of::<T>();
-    (if n == 0 { std::ptr::null() } else { begin as *const T }, n)
+/// A vector's data and length (NULL when empty, as the C++'s `empty() ? NULL : &v[0]`).
+fn vector<T, U>(v: &[T]) -> (*const U, usize) {
+    (if v.is_empty() { std::ptr::null() } else { v.as_ptr() as *const U }, v.len())
 }
 
 fn object_fields(object: usize) -> EeDataGraphicObjectFields {
@@ -53,8 +50,8 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 }
 
 /// One render unit as its passes read it (`UnitRecord`).
-fn unit_record(t: &WorldRead, l: &EeGfxRfilLayout, unit: usize) -> EeGfxRenderUnit {
-    let u: EeGfxFillUnit = rd(unit, 0);
+fn unit_record(t: &WorldRead, unit: &EeGfxListUnit) -> EeGfxRenderUnit {
+    let u = unit.head;
     let g = layout();
     let object = u.source as usize;
     let animation = u.animation as usize;
@@ -93,8 +90,7 @@ fn unit_record(t: &WorldRead, l: &EeGfxRfilLayout, unit: usize) -> EeGfxRenderUn
         wheel_angles: std::ptr::null(),
         wheel_models: std::ptr::null(),
         wheel_count: 0,
-        // SAFETY: the render unit's live UWideString
-        name: unsafe { cppobj::wstr_text(unit + l.unit_name as usize) } as *const u8,
+        name: unit.name.as_ptr(),
         scale: u.scale,
         selection_size: u.selection_size,
         opacity: u.opacity,
@@ -123,15 +119,15 @@ fn unit_record(t: &WorldRead, l: &EeGfxRfilLayout, unit: usize) -> EeGfxRenderUn
         r.texture2 = object_word(object2, g.gobj_texture, 0) as EeGfxModel;
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
-    (r.health_bars, r.health_bar_count) = vector::<f32>(unit + l.unit_health_bars as usize);
-    let parts = |angles: u64, models: u64| {
-        let (a, na) = vector::<f32>(unit + angles as usize);
-        let (m, nm) = vector::<EeGfxModel>(unit + models as usize);
+    (r.health_bars, r.health_bar_count) = vector::<f32, f32>(&unit.health_bars);
+    let parts = |angles: &[f32], models: &[usize]| {
+        let (a, na) = vector::<f32, f32>(angles);
+        let (m, nm) = vector::<usize, EeGfxModel>(models);
         (a, m, na.min(nm))
     };
-    (r.turret_angles, r.turret_models, r.turret_count) = parts(l.unit_turret_angles, l.unit_turret_models);
-    (r.orbital_angles, r.orbital_models, r.orbital_count) = parts(l.unit_orbital_angles, l.unit_orbital_models);
-    (r.wheel_angles, r.wheel_models, r.wheel_count) = parts(l.unit_wheel_angles, l.unit_wheel_models);
+    (r.turret_angles, r.turret_models, r.turret_count) = parts(&unit.turret_angles, &unit.turret_models);
+    (r.orbital_angles, r.orbital_models, r.orbital_count) = parts(&unit.orbital_angles, &unit.orbital_models);
+    (r.wheel_angles, r.wheel_models, r.wheel_count) = parts(&unit.wheel_angles, &unit.wheel_models);
     // SAFETY: the render unit's live class
     if let Some(class) = unsafe { ClassView::of(t, u.info) } {
         r.inner_collision_sphere = ee_sim::world_field!(class.fields(), mInnerCollisionSphere);
@@ -212,23 +208,14 @@ fn ptr_or_null<T>(v: &[T]) -> *const T {
 ///
 /// # Safety
 /// The frame's pointers are live (the fill's lists, under the world's read lock); `raster` and `scene` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_units_draw_lists(
-    raster: *const EeGfxRaster,
-    frame: *const EeGfxRfilFrame,
-    scene: *const EeGfxUnitsScene,
-    labels: bool,
-) {
-    // SAFETY: the caller's contract
-    let (f, mut s) = unsafe { (&*frame, std::ptr::read(scene)) };
-    // SAFETY: as above
-    let l = unsafe { &*f.layout };
+pub unsafe fn draw_lists(raster: *const EeGfxRaster, f: &EeGfxRfilFrame, mut s: EeGfxUnitsScene, labels: bool) {
     // SAFETY: inside the graphics thread's fill, the world's read lock held
     let t = unsafe { WorldRead::begin() };
-    let (units_pool, unit_stride) = (f.units as usize, l.unit_stride as usize);
+    let (units_pool, unit_stride) = (f.units as usize, std::mem::size_of::<EeGfxListUnit>());
     let (shadows_pool, shadow_stride) = (f.shadows as usize, std::mem::size_of::<EeGfxFillObject>());
+    // SAFETY: the caller's contract
     let units: Vec<EeGfxRenderUnit> =
-        (0..f.units_used).map(|i| unit_record(&t, l, units_pool + i * unit_stride)).collect();
+        unsafe { slice(f.units, f.units_used) }.iter().map(|u| unit_record(&t, u)).collect();
     let objects: Vec<EeGfxRenderObject> =
         (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
     let lists = [
@@ -239,16 +226,17 @@ pub unsafe extern "C" fn ee_gfx_ro_units_draw_lists(
         map_indices(f.maps[4], shadows_pool, shadow_stride),
         pointer_indices(f.selected_objects, shadows_pool, shadow_stride),
     ];
-    let ghosts: Vec<EeGfxGhostRecord> = (0..f.ghosts.count)
-        .map(|i| {
-            let record = f.ghosts.data as usize + i * l.record_stride as usize;
-            let u: EeGfxFillUnit = rd(record, 0);
+    // SAFETY: the caller's contract
+    let ghosts: Vec<EeGfxGhostRecord> = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) }
+        .iter()
+        .map(|record| {
+            let u = record.unit.head;
             EeGfxGhostRecord {
-                unit: unit_record(&t, l, record),
-                heights: rd(record, l.record_heights as usize),
-                cells: rd(record, l.record_cells as usize),
-                tile_x: rd::<std::ffi::c_long>(record, l.record_tile_x as usize) as i32,
-                tile_y: rd::<std::ffi::c_long>(record, l.record_tile_y as usize) as i32,
+                unit: unit_record(&t, &record.unit),
+                heights: record.heights,
+                cells: record.cells,
+                tile_x: record.tile_x as i32,
+                tile_y: record.tile_y as i32,
                 grid_size: u.grid_size as i32,
                 can_place: u.can_place,
                 // SAFETY: the record's live class

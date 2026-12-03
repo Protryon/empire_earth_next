@@ -1300,7 +1300,6 @@ struct EEFileNameSorter {
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
-#include "ee/EERenderLists.h"
 
 // the game view and water ripple constants (.rdata 0x442090..0x4420a8, read from memory by both graphics initializers)
 #include "lle/Input System.h"
