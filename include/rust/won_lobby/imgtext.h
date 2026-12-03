@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/won_lobby/records.h"
 
 /// Which class a button is.
 enum class EeWonImgTextKind : uint32_t {
@@ -28,9 +29,6 @@ enum class EeWonImgTextField : uint32_t {
   /// `SetDefaultBrowse(text)`: `mDefaultBrowse` (a GUIStringData)
   DefaultBrowse = 4,
 };
-
-/// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
-using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
 
 extern "C" {
 

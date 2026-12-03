@@ -360,9 +360,32 @@ pub unsafe extern "C" fn ee_won_cfg_members_register(at: *const EeWonCfgAt) {
     }
 }
 
+/// A lobby control kind's reader: `(config, named, key bytes, their length, the out int of GetNamedValue)` -> 1, 0
+/// or EE_WON_THROWN (its exception in the channel).
+pub type LobbyReader = fn(*mut c_void, bool, isize, isize, isize) -> isize;
+static LOBBY_READER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The lobby gives its readers (lobbycfgrd.rs, R6 WON round 54: the C++ `LobbyCfgV24` and `LobbyCfgNamed` went).
+pub fn set_lobby_reader(f: LobbyReader) {
+    LOBBY_READER.store(f as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The game's config member offsets, None before the registration (the drivers register none).
 pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
     *CFG_AT.lock().ok()?
+}
+
+/// The game's config `config`'s component (`mComponent`, borrowed); 0 before the registration (R6 WON round 54:
+/// the lobby readers' C++ host went).
+pub fn game_component(config: isize) -> isize {
+    // SAFETY: a live config's pointer member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.component) as *const isize) })
+}
+
+/// The game's config `config`'s kind (`mKind`, an `EeWonCfgKind`); 0 before the registration.
+pub fn game_kind(config: isize) -> isize {
+    // SAFETY: a live config's int member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.kind) as *const i32) } as isize)
 }
 
 /// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
@@ -408,6 +431,36 @@ impl Cx {
         let o = obj_of(c as isize);
         if o.is_null() {
             return None;
+        }
+        // ComponentConfig's Virtual24 and GetNamedValue (their C++ overrides until R6 WON round 54): the kind's walk
+        // and named values; a lobby control kind's are the lobby's readers (ee_won_lobby lobbycfgrd.rs)
+        if matches!(op, EeWonCcOp::V24 | EeWonCcOp::VNamed) {
+            let kind = game_kind(c as isize);
+            let lobby = |named: bool| {
+                let f = LOBBY_READER.load(std::sync::atomic::Ordering::Relaxed);
+                if f == 0 {
+                    return Ok(0);
+                }
+                // SAFETY: the reader the lobby gave (set_lobby_reader); the op's key and out int
+                let f = unsafe { std::mem::transmute::<usize, LobbyReader>(f) };
+                match f(c, named, a, b, d) {
+                    ee_won_net::exc::EE_WON_THROWN => Err(CcErr::Host),
+                    r => Ok(r),
+                }
+            };
+            if op == EeWonCcOp::VNamed && kind == crate::cfgkind::EeWonCfgKind::LobbyServerList as isize {
+                return Some(lobby(true));
+            }
+            let mut w: isize = 0;
+            let call = if op == EeWonCcOp::V24 { EeWonCcCall::Virtual24 } else { EeWonCcCall::GetNamedValue };
+            let (x, y, z) = if op == EeWonCcOp::V24 { (kind, a, b) } else { (a, b, d) };
+            // SAFETY: the config's live Rust object; the op's key and out int
+            let r = unsafe { dispatch(self, o.cast(), call, &mut w as *mut isize as isize, x, y, z) };
+            return Some(r.and_then(|()| match op {
+                EeWonCcOp::V24 if w as i32 == 3 => lobby(false),
+                EeWonCcOp::V24 => Ok(isize::from(w as i32 != 0)),
+                _ => Ok(isize::from(w as u8 != 0)),
+            }));
         }
         let mut out = false;
         let at = &mut out as *mut bool as isize;
@@ -1292,7 +1345,7 @@ static ALLOCATORS: Mutex<NoCaseMap<(Make, Make)>> = Mutex::new(NoCaseMap::new())
 /// none), or for the GUI's own registrations (guireg.rs, R6 WON lobby and network round 39) a config of a kind, a
 /// shell of a kind with its constructor's arguments, a WON tab control on the game's skin, a copy of a skin template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Make {
+pub enum Make {
     Fn(usize),
     Kind(EeWonCfgKind),
     Shell(crate::shell::EeWonShellKind, [isize; 3]),
@@ -1300,6 +1353,9 @@ pub(crate) enum Make {
     Skin(crate::skinobj::EeWonSkinGet),
     /// A component Rust makes (compmade.rs: a plain Component, LayoutPoint or Container; the game's).
     Made(crate::compmade::EeWonMadeClass),
+    /// A component a higher crate makes: its `fn(isize) -> isize` (as a word) and argument (the lobby's controls,
+    /// dialogs and buttons: ee_won_lobby lobbyprv.rs, R6 WON round 54).
+    Ext(usize, isize),
 }
 
 fn control_ids() -> std::sync::MutexGuard<'static, NoCaseMap<i32>> {
@@ -1311,15 +1367,46 @@ fn allocators() -> std::sync::MutexGuard<'static, NoCaseMap<(Make, Make)>> {
 
 /// `ResourceConfigTable::AddAllocator`: the name's config and component factories (the first one with a config
 /// factory stays).
-pub(crate) fn add_allocator(name: &[u8], config: Make, component: Make) {
+pub fn add_allocator(name: &[u8], config: Make, component: Make) {
     let mut m = allocators();
     if m.get(name).is_none_or(|&(cf, _)| cf == Make::Fn(0)) {
         m.set(name, (config, component));
     }
 }
 
+/// A glue function Rust makes: `(the table's Rust object) -> 0 or EE_WON_THROWN` (its exception in the channel).
+pub type RustGlue = fn(*mut c_void) -> isize;
+static RUST_GLUE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+fn rust_glue() -> std::sync::MutexGuard<'static, Vec<usize>> {
+    RUST_GLUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `RegisterGlueResourceFunc` of a Rust glue function on the table's Rust object `table` (the address order kept).
+///
+/// # Safety
+/// `table` is a live table's Rust object (`ResourceConfigTable::mTable`).
+pub unsafe fn register_rust_glue(table: *mut c_void, f: RustGlue) {
+    let f = f as usize;
+    {
+        let mut r = rust_glue();
+        if !r.contains(&f) {
+            r.push(f);
+        }
+    }
+    // SAFETY: the contract
+    let mut g = unsafe { &*(table as *const EeWonResTable) }.glue.borrow_mut();
+    if let Err(i) = g.binary_search(&f) {
+        g.insert(i, f);
+    }
+}
+
+/// A resource group's Rust object (its `ResourceConfig*`'s), NULL for another object.
+pub fn res_of(group: *mut c_void) -> *mut c_void {
+    registered(&GROUPS, group) as *mut c_void
+}
+
 /// `ResourceConfigTable::RegisterControlId`.
-pub(crate) fn register_control_id(name: &[u8], id: i32) {
+pub fn register_control_id(name: &[u8], id: i32) {
     control_ids().set(name, id);
 }
 
@@ -1349,7 +1436,17 @@ impl EeWonResTable {
                 Some(&f) => f,
                 None => return Ok(()),
             };
-            cx.op(EeWonCcOp::Glue, self.this_, f as isize, 0, 0, 0)?;
+            if rust_glue().contains(&f) {
+                // a Rust glue function (R6 WON round 54: the lobby's resources, ee_won_lobby resource.rs); an
+                // exception is the channel's
+                // SAFETY: registered by register_rust_glue as a RustGlue
+                let g = unsafe { std::mem::transmute::<usize, RustGlue>(f) };
+                if g(self as *const EeWonResTable as *mut c_void) == ee_won_net::exc::EE_WON_THROWN {
+                    return Err(CcErr::Host);
+                }
+            } else {
+                cx.op(EeWonCcOp::Glue, self.this_, f as isize, 0, 0, 0)?;
+            }
             i += 1;
         }
     }
@@ -1389,6 +1486,11 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Fn(f) => cx.op(EeWonCcOp::AllocComp, std::ptr::null_mut(), f as isize, 0, 0, 0),
         Make::Shell(k, a) => shell(k, a),
         Make::Made(k) => made(crate::compmade::new_of(k)),
+        Make::Ext(f, x) => {
+            // SAFETY: the maker add_allocator was given (a `fn(isize) -> isize`)
+            let f = unsafe { std::mem::transmute::<usize, fn(isize) -> isize>(f) };
+            made(f(x))
+        }
         Make::SkinTab => {
             shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
         }
