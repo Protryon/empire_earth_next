@@ -428,6 +428,22 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_SPACE_MAP => crate::units::host_fwd::is_space_map(),
+            // player a's event at unit b's tile, text i[0]
+            goal_split::EE_UNITS_GOAL_HOST_X_ADD_EVENT => {
+                let r = &*crate::units::rec::rts(b);
+                crate::units::host_fwd::add_event(
+                    a,
+                    r.mTileX,
+                    r.mTileY,
+                    crate::units::host_fwd::NO_SOURCE,
+                    2,
+                    io.i[0] as std::os::raw::c_long,
+                )
+            }
+            // the calamity manager's class of the enum i[0]
+            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
+                crate::units::host_fwd::sys::g_calamity_class(io.i[0] as std::os::raw::c_ulong) as usize as i64
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => {

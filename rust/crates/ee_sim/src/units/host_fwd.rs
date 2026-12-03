@@ -38,6 +38,22 @@ pub(crate) mod sys {
         pub(crate) fn map_ground_point(map: u64, point: *const f32, out: *mut f32);
         #[link_name = "ee_units_map_closest_tile"]
         pub(crate) fn map_closest_tile(map: u64, point: *const f32, x: *mut c_long, y: *mut c_long) -> u64;
+        /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
+        #[link_name = "ee_units_g_calamity_active"]
+        pub(crate) fn g_calamity_active(class_enum: c_long) -> bool;
+        #[link_name = "ee_units_g_calamity_class"]
+        pub(crate) fn g_calamity_class(class_enum: std::os::raw::c_ulong) -> *mut c_void;
+        #[link_name = "ee_units_g_calamity_media"]
+        pub(crate) fn g_calamity_media(player: *mut c_void, class_enum: std::os::raw::c_ulong, load: bool);
+        #[link_name = "ee_units_g_in_storm"]
+        pub(crate) fn g_in_storm(x: c_long, y: c_long) -> bool;
+        /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
+        #[link_name = "ee_gamecpp_fx_place_impact_decal"]
+        pub(crate) fn gamecpp_fx_place_impact_decal(unit: *mut c_void, at: *const f32);
+        #[link_name = "ee_gamecpp_fx_place_track_decal"]
+        pub(crate) fn gamecpp_fx_place_track_decal(unit: *mut c_void);
+        #[link_name = "ee_gamecpp_mx_sight"]
+        pub(crate) fn gamecpp_mx_sight(map: *mut c_void, player: *mut c_void, x: f32, y: f32, radius: f32, shared: bool, add: bool);
         #[link_name = "ee_units_map_mesh_handle"]
         pub(crate) fn map_mesh_handle(map: u64) -> u64;
         #[link_name = "ee_units_mesh_handle_z"]
@@ -216,6 +232,19 @@ pub(crate) fn world_mesh_q(what: u32, x: i64, y: i64) -> i64 {
     // SAFETY: the world's live map
     unsafe { sys::map_mesh_q(0, what, x as c_long as c_ulong, y as c_long as c_ulong) }
 }
+
+/// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
+///
+/// # Safety
+/// A live player.
+pub(crate) unsafe fn add_event(player: u64, x: c_long, y: c_long, from: (c_long, c_long), kind: c_long, text: c_long) -> i64 {
+    // SAFETY: the caller's contract (no list before the events' host is registered: nothing to add to)
+    unsafe { crate::units::player_events::player_add_from(player, (x, y), from, kind, text) };
+    0
+}
+
+/// No source location (`AddEvent`'s -10000, -10000)
+pub(crate) const NO_SOURCE: (c_long, c_long) = (-10000, -10000);
 
 /// `gWorld.mMap` (0: none)
 pub(crate) fn world_map() -> u64 {
@@ -731,6 +760,33 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             }
             EE_UNITS_CU_MAP_SIZE => map_size(b),
             EE_UNITS_CU_IS_SPACE_MAP => is_space_map(),
+            // the cargo's event: the unit's player's, at the unit's tile, text b
+            EE_UNITS_CU_ADD_EVENT => {
+                let r = &*rts(unit);
+                add_event(r.mPlayer as u64, r.mTileX, r.mTileY, NO_SOURCE, 2, b as c_long)
+            }
+            // `EEGetWaitingGatherer(mGatheredResource)` (uu_body.rs)
+            EE_UNITS_CU_WAITING_GATHERER => crate::units::uu_body::game::ee_units_ub_body(
+                crate::units::uu_body::EE_UNITS_UB_DO_WAITING_GATHERER,
+                (*cx(unit)).mGatheredResource as u64,
+                0,
+                0,
+                0,
+                0,
+            ),
+            // `EEGetBallisticPitch(the unit, its stats, the two points at c, &f[0])` (uu_fill.rs)
+            EE_UNITS_CU_BALLISTIC_PITCH => {
+                let points = c as usize as *const [f32; 3];
+                i64::from(
+                    crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
+                        unit,
+                        (*uf(unit)).mStats as u64,
+                        points,
+                        points.add(1),
+                        f.as_mut_ptr(),
+                    ) != 0,
+                )
+            }
             // the goal queues (goals.rs)
             EE_UNITS_CU_GOAL_QUEUE_CLEAR => {
                 crate::units::goals::ee_units_gq_clear(queue(unit, b));
@@ -984,6 +1040,11 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
     unsafe {
         let complex = (*uf(unit)).mComplexUnit as u64;
         Some(match op {
+            // the attacked unit's player's event at its tile, from (b, c)
+            crate::units::eu_hit::EE_UNITS_EU_ADD_ATTACK_EVENT => {
+                let r = &*rts(unit);
+                add_event(r.mPlayer as u64, r.mTileX, r.mTileY, (b as c_long, c as c_long), 1, -1)
+            }
             EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
                 crate::units::dm_body::game::ee_units_dm_body(
                     crate::units::dm_body::EE_UNITS_DM_DO_TILE_SHOWN,
@@ -1189,6 +1250,13 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
             }
             crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
             crate::units::uu_cloak::EE_UNITS_CK_SPACE_MAP => is_space_map(),
+            // `gWorld.mMap`'s AddSight / RemoveSight of player a at (f[0], f[1]) with the wonder sight radius
+            crate::units::sight_host::EE_UNITS_SIGHT_WONDER | crate::units::sight_host::EE_UNITS_SIGHT_WONDER_OFF => {
+                let radius = f32::from_bits(world_float(W::kWorldWonderSightRadius as u32, false) as u32);
+                let add = op == crate::units::sight_host::EE_UNITS_SIGHT_WONDER;
+                sys::gamecpp_mx_sight(p(world_map()), p(a), f[0], f[1], radius, false, add);
+                0
+            }
             // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)
             crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE => world_mesh_q(MAP_Q_REFERENCE_TILE, c, d),
             crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE_OFF => world_mesh_q(MAP_Q_DEREFERENCE_TILE, c, d),
@@ -1384,6 +1452,8 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
                 UH_POINT.set([0.0; 3]);
                 0
             }
+            // player b's event at (c, d), text a
+            EE_UNITS_UH_PLAYER_EVENT => add_event(b, c as c_long, d as c_long, NO_SOURCE, 2, a as i32 as c_long),
             // calamity class b's `CanCastAt(ComplexOf(a), the point, c's low and high words, true, unit d or NULL)`
             EE_UNITS_UH_CAN_CAST_AT => {
                 let at = UH_POINT.get();
@@ -1459,6 +1529,25 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
         // the world's mesh: GetZ(b, c), GetMeshZ(b, c as floats) as bits; the map's raised corners and edge test
+        // `EECanPlace(the ghost's player, its class's type, the point a, b, c, 0, 0)` (uu_adapt.rs)
+        crate::units::ghost_body::EE_UNITS_GHOST_CAN_PLACE_AT => {
+            // SAFETY: a live ghost (its record at its address), its class; the caller's point
+            unsafe {
+                let g = &*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields);
+                let t = crate::world::WorldRead::begin();
+                let class = crate::world::ClassView::of(&t, g.mUnitClass as u64).map_or(0, |k| k.unit_type());
+                Some(i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
+                    free_camera() != 0,
+                    g.mPlayer as u64,
+                    class as c_long,
+                    a as usize as *const [f32; 3],
+                    b as c_long,
+                    c as c_long,
+                    false,
+                    0,
+                )))
+            }
+        }
         crate::units::ghost_body::EE_UNITS_GHOST_TERRAIN_Z => Some(world_mesh_q(MAP_Q_Z_BITS, b, c)),
         crate::units::ghost_body::EE_UNITS_GHOST_MESH_Z => Some(mesh_z_bits(b, c)),
         crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => {

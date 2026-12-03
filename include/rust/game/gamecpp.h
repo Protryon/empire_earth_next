@@ -3105,6 +3105,22 @@ float ee_units_mesh_handle_z(uint64_t mesh,
                              bool set,
                              float z);
 
+/// `USingleton<EECalamityManager>::GetInstance()`'s `IsCalamityActive(class_enum)` (false before the manager exists:
+/// a new manager has no calamity).
+bool ee_units_g_calamity_active(long class_enum);
+
+/// The manager's class of the enum (`ee_gamecpp_calamity_class_of`; NULL before the manager exists: a new manager has
+/// no class).
+void *ee_units_g_calamity_class(unsigned long class_enum);
+
+/// The manager's class's `LoadMedia` (`load`) or `UnloadMedia` for the player (`ee_gamecpp_calamity_class_media`).
+void ee_units_g_calamity_media(void *player,
+                               unsigned long class_enum,
+                               bool load);
+
+/// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
+bool ee_units_g_in_storm(long x, long y);
+
 /// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
 void ee_gamecpp_ov_orbital_init(void *orbital,
                                 void *model);

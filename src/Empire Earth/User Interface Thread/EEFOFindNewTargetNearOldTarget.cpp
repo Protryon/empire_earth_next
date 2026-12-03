@@ -101,11 +101,6 @@ static const U2DPoint<long>* UUPoints(const long (*inTiles)[2]) { return reinter
 
 // (0x63deae, EEUUTileNearerToPoint, EEGetSortedRingTiles' sort order: ee_units uu.rs sorted_ring_tiles)
 
-void EEWorkFarm(EEComplexUnit* inTarget, EEComplexUnit* inUnit)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_WORK_FARM, UUHandle(inTarget), UUHandle(inUnit), 0, 0, 0);   // uu_body.rs
-}
-
 // Shows the wall ghosts for a wall line of a technology and player
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer)
 {
@@ -122,20 +117,7 @@ EEModel* EEGetPlayerClassGraphic(EEPlayer* inPlayer, EEUnitClass* inClass)
 
 // (EEFOFindNewTargetNearOldTarget's screen: inline in its header)
 
-// Computes a moving unit's Doppler pitch shift against the camera
-void EEGetDopplerPitch(EEUnit* inUnit, EESoundObject* inSound, float* outVolume, float* outPan, float* outPitch)
-{
-    ee_units_uu_doppler_pitch_of(UUHandle(inUnit), *outVolume, ::gWorld.mTransformation.GetX(), ::gWorld.mTransformation.GetY(),
-                                 ::gWorld.mTransformation.GetZ(), outPitch);   // uu_adapt.rs (UUTL kind 83)
-}
-
 // (0x642489, EEGetUnitAngle, and the escape point's sort by it, EEUUAngleLess: ee_units uu_world.rs unit_angle)
-
-// Tells whether a priest can convert the target
-bool EECanPriestConvert(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
-{
-    return ee_units_ub_body(EE_UNITS_UB_DO_CAN_PRIEST_CONVERT, UUHandle(inUnit), UUHandle(inTarget), 0, 0, 0) != 0;
-}
 
 // (The target search of 0x243d43, EEUUTargetSearch with its filter 0x24ffca and scoring 0x25000c, and the tile
 // searches 0x24fcd1 / 0x2503d7, EEUUSearchTiles: ee_combat's search_target, search.rs; its constructor 0x643e0a is
@@ -205,31 +187,7 @@ extern "C" float ee_units_uu_host_sound_view(int32_t inWhich, const float (*inLo
     return 0.0f;
 }
 
-// Creates a paid building site (one hit point) of a unit type for a player at a tile
-EEUnit* EEMakeBuilding(EEPlayer* inPlayer, long inUnitType, long inX, long inY)
-{
-    return UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_MAKE_BUILDING, UUHandle(inPlayer), 0, inUnitType, inX, inY));   // uu_body.rs
-}
-
-// Replaces a unit with a new one of another class (pack/unpack): hit points in proportion, goals, groups
-// and effects moved over
-// inUnit replaced by a new unit of inClass for inPlayer (EEMPackUnpack): hit points in proportion, the goals, groups
-// and effects moved over
-EEComplexUnit* EEReplaceUnit(EEComplexUnit* inUnit, unsigned long inPlayer, EEUnitClass* inClass)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_REPLACE_UNIT, UUHandle(inUnit), UUHandle(inClass), (int64_t)inPlayer, 0, 0)));
-}
-
 // (0x6450f1, EEClearUnderBuilding: ee_units uu_world.rs clear_under_building)
-
-// Tells whether an enemy the unit may target is within its reach
-bool EEIsEnemyWithinRange(EEComplexUnit* inUnit) { return ee_units_cgq_is_enemy_within_range(UUHandle(inUnit)); }  // cg_query.rs (CBQR)
-
-// Finds the nearest free farm of the unit's player, ring by ring (the ring reached goes back)
-EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioRing)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_uu_find_free_farm_at(UUHandle(static_cast<EEUnit*>(inUnit)), inFreeOnly, ioRing)));   // uu_adapt.rs
-}
 
 // (the EETileCoordinate twin of 0x64697b is gone: one tile type)
 
@@ -238,27 +196,9 @@ EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioRi
 // in the manager's range, which the original indexed unchecked)
 bool EECanHeal(EEUnit* inUnit, EEComplexUnit* inTarget) { return ee_units_lf_can_heal(UUHandle(inUnit), UUHandle(inTarget)) != 0; }  // uu_fill.rs
 
-// Returns a unit around the given one whose gather goal works on it (searched in a random rotation)
-EEComplexUnit* EEGetWaitingGatherer(EEUnit* inUnit)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_WAITING_GATHERER, UUHandle(inUnit), 0, 0, 0, 0)));
-}
-
 // (0x647125, EEGetEnemiesAround: ee_units uu_world.rs enemies_around)
 
 // (0x647316, EECanReach: ee_combat's can_reach, called by leaves.rs in_contact_range)
-
-// Tells whether a unit is close enough to a target to build or repair it
-bool EEIsInWorkReach(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
-{
-    return ee_units_cgq_in_work_reach(UUHandle(inUnit), UUHandle(inTarget));   // cg_query.rs (CBRW)
-}
-
-// Tells whether a unit touches a target (collision spheres; walls count as radius 1)
-bool EEIsInContactRange(EEComplexUnit* inUnit, EEUnit* inTarget, float inDistanceSquared)
-{
-    return ee_units_cgq_in_contact_range(UUHandle(inUnit), UUHandle(inTarget), inDistanceSquared);   // cg_query.rs
-}
 
 // (the U2DPoint<long> twin of 0x648ecc is gone: one tile type)
 
@@ -301,12 +241,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_LF_TAG_POINT_COUNT: return (int64_t)UbObj<EETagPointList>(inA)->GetNumTagPoints();
     }
     return 0;
-}
-
-// Moves a unit to a transformation, snapping to the closest tile when off the map
-void EEUpdateUnitTile(GETransformation* inTransformation, EEComplexUnit* inUnit, long* outX, long* outY)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_UPDATE_UNIT_TILE, UUHandle(inTransformation), UUHandle(inUnit), (int64_t)UUHandle(outX), (int64_t)UUHandle(outY), 0);
 }
 
 // Converts a unit to another player: a converted priest may hand over a civ power or upgrade, the class
@@ -454,12 +388,6 @@ extern "C" void ee_units_uu_host_units_get(const void* inUnits, uint64_t* outUni
 extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount)
 {
     ((std::vector<EEUnit*>*)outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount);
-}
-
-// Makes the units on the footprint of a unit of inClass placed at inTile (or of inUnit) step aside for it
-void EEPlaceUnit(EEComplexUnit* inUnit, EEUnitClass* inClass, EEPlayer* inPlayer, const U2DPoint<long>& inTile, bool inArg)
-{
-    ee_units_uu_step_aside((uint64_t)(uintptr_t)inUnit, (uint64_t)(uintptr_t)inClass, (uint64_t)(uintptr_t)inPlayer, inTile.mX, inTile.mY, inArg);
 }
 
 // ---- the C++ of the unit utilities' Rust bodies (ee_units uu_body.rs; EE_UNITS_UB_*): one statement of the

@@ -135,7 +135,6 @@ extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
 {
     switch (inCode) {
     // (the plain member reads are Rust's: ee_units update_views.rs)
-    case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return ee_gamecpp_calamity_is_active(USingleton<EECalamityManager>::GetInstance(), 0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
     // ActionChanged's
     default: return 0;
@@ -152,7 +151,6 @@ extern "C" int64_t ee_units_upd_act(void* inContext, int32_t inCode, int64_t inA
     case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:
         EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
         break;
-    case EE_UNITS_ACT_PLACE_TRACK_DECAL: ee_gamecpp_fx_place_track_decal(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_PLAY_SAMPLE: gSoundManager->Play(EEObjectOf<EESoundObject>(inA)->mSampleID, EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2], EEObjectOf<EESoundObject>(inA)->mLooping, NULL); break;
     case EE_UNITS_UPD_X_QUEUE_TAKEOFF: ee_units_atc_queue_request(EEObjectOf<EEComplexUnit>(inA)->mPlayer->mAirTraffic[EEObjectOf<EEComplexUnit>(inA)->mUnitClass->mAirTrafficType - 1], EEUpdateUnit(inContext), EEObjectOf<EEComplexUnit>(inA), 0); break;
     case EE_UNITS_UPD_X_GATE_SOUND: return EEObj(EESoundObject::Get(kSoundGate));
@@ -227,7 +225,6 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     // the patrol's (the groups' own calls are Rust's: rust_goal.rs)
 
     // the cast calamity's
-    case EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: return Handle(((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (EECalamityEnum)ioArgs->i[0])));
     case EE_UNITS_GOAL_HOST_CALAMITY_PLACE: ee_gamecpp_calamity_class_place(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1]); return 0;
     case EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 2, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (unsigned long)ioArgs->i[2], 0, 0, (unsigned long)ioArgs->i[3]);
     case EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 1, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], 0, (long)ioArgs->i[2], (long)ioArgs->i[3], (unsigned long)ioArgs->i[4]);
@@ -252,7 +249,6 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: return Handle(gUIManager->GetMainGameForm());
     case EE_UNITS_GOAL_HOST_X_REFRESH_GROUP: gUIManager->GetMainGameForm()->mRefreshGroup = true; return 0;
     case EE_UNITS_GOAL_HOST_X_SCALED_COST: return (long)ObjectOf<EEComplexUnit>(inA)->GetPlayer()->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f), 0);
-    case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ee_gamecpp_player_add_event(&ObjectOf<EEPlayer>(inA)->mEvents, ObjectOf<EEPlayer>(inA), ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY, -10000, -10000, 2, (long)ioArgs->i[0], false); return 0;
     case EE_UNITS_GOAL_HOST_X_WONDER_CHAT: WonderStartedChat(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS:
         gDataPreLoading->PostUnloadUnitClass(ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetUnitType());
@@ -381,7 +377,6 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_UPGRADE_CREATION_SOUND: return EEObj(gWorld.mPlayers[inD]->mUnitClassUpgrades[gUnitClassTable[inC]->mUnitType]->mCreationSound);
     case EE_UNITS_UH_PLAY_SOUND: gSoundManager->Play(UhObject<EESoundObject>(inB)->mSampleID, UhObject<EESoundObject>(inB)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     // EEGroup.cpp's former `ee_units_host_*` exports (units round 20)
-    case EE_UNITS_UH_PLAYER_EVENT: ee_gamecpp_player_add_event(&UhObject<EEPlayer>(inB)->mEvents, UhObject<EEPlayer>(inB), (long)inC, (long)inD, -10000, -10000, 2, (long)(int32_t)inA, false); return 0;
     default: return 0;
     }
 }
