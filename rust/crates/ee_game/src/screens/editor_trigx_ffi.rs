@@ -505,6 +505,15 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 );
                 0
             }
+            // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
+            EE_SCREENS_SEINX_PATH_RELEASE
+            | EE_SCREENS_SEINX_EVENT_RELEASE
+            | EE_SCREENS_SETSX_EVENT_RELEASE
+            | EE_SCREENS_SEARX_PAINT_RELEASE
+            | EE_SCREENS_SEOBX_LASSO_RELEASE => {
+                crate::screens::obj_direct::ref_release(p[0]);
+                0
+            }
             _ => {
                 if let Some(r) = scenario(op, p, i, f) {
                     return r;
@@ -536,6 +545,11 @@ fn live() -> impl FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 {
 
 /// The effect (`condition` false) or condition screen's generic host.
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    if op == crate::screens::editor_effects::EE_SCREENS_SEET_OP_EVENT_RELEASE {
+        // the event's release (UReferenceCounter's: Rust's)
+        crate::screens::obj_direct::ref_release(p[1]);
+        return Some(0);
+    }
     trgx::seet(&mut live(), condition, op, p, i, f)
 }
 
@@ -567,19 +581,16 @@ pub(crate) fn sein(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
 /// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
     trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
 }
 
 /// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
     trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
 }
 
 /// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
     trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
 }

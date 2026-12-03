@@ -114,13 +114,6 @@ EeUiLabel *ee_ui_label_new(void *label,
                            unsigned long label_type,
                            unsigned long border);
 
-/// The destructor: deletes the lines, the scroll bar, the texts (and a scrolling label's polls) and frees the
-/// object.
-///
-/// # Safety
-/// `label` came from `ee_ui_label_new` (or is NULL) and is not used again.
-void ee_ui_label_free(EeUiLabel *label);
-
 /// One of UITextLabel's or UITLScrolling's methods ([`EeUiLabelCall`]).
 ///
 /// # Safety

@@ -309,7 +309,6 @@ pub extern "C" fn ee_ui_status_bar_new(bar: *mut c_void, host: EeUiHostFn, borde
 ///
 /// # Safety
 /// `bar` came from `ee_ui_status_bar_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_status_bar_free(bar: *mut EeUiStatusBar) {
     if bar.is_null() {
         return;

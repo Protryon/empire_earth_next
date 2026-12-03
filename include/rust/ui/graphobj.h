@@ -66,12 +66,6 @@ EeUiGraph *ee_ui_graph_new(void *graph,
                            EeUiGraphKind kind,
                            EeUiGraphFormatFn format);
 
-/// The destructor: deletes the texts and frees the object.
-///
-/// # Safety
-/// `graph` came from `ee_ui_graph_new` (or is NULL) and is not used again.
-void ee_ui_graph_free(EeUiGraph *graph);
-
 /// One of the graph's methods ([`EeUiGraphCall`]).
 ///
 /// # Safety

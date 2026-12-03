@@ -691,6 +691,12 @@ pub fn lobby_boot() -> usize {
     ptr_slot(S::kScratchLobbyBoot)
 }
 
+/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = copy` (the boot question's answers).
+pub fn lobby_boot_set(copy: usize) {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(S::kScratchLobbyBoot) = copy }
+}
+
 pub fn lobby_boot_clear() {
     clear_slot(S::kScratchLobbyBoot)
 }
@@ -1871,4 +1877,339 @@ pub fn pgs_campaign_is_demo() -> bool {
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
 pub fn pgs_campaign_is_learning() -> bool {
     pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEELearning).cast())
+}
+
+// ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)
+
+fn comms() -> crate::gamecpp::P {
+    get!(gCommunications) as crate::gamecpp::P
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = value`.
+pub fn server_set_load_responses(value: bool) {
+    crate::gamecpp::session_objs::server_tail(comms()).mNumLoadResponses = value as u8;
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mLoadState = value`.
+pub fn server_set_load_state(value: bool) {
+    crate::gamecpp::session_objs::server_tail(comms()).mLoadState = value as u8;
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mIsMigrating`.
+pub fn gv_server_migrating() -> bool {
+    crate::gamecpp::session_objs::server_tail(comms()).mIsMigrating
+}
+
+/// `static_cast<EEClient*>(gCommunications)->mIsMigrating`.
+pub fn gv_client_playback() -> bool {
+    crate::gamecpp::session_objs::client_tail(comms()).mIsMigrating
+}
+
+/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
+pub fn rc_go_request_pause() {
+    let message = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8,
+        core::ptr::null(),
+        0,
+    );
+    net::global().local_input(message as *mut c_void, SLOT_NONE);
+}
+
+/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
+pub fn rc_le_disconnect() {
+    let values = [0u32];
+    let message = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
+        values.as_ptr(),
+        values.len(),
+    );
+    guaranteed_local(message as *mut c_void);
+}
+
+/// The game settings' member at `offset` (`gGamePreferences.mSettings`).
+fn settings_member(offset: usize) -> *const c_void {
+    (gobj::prefs() + gobj::PREFS_SETTINGS + offset) as *const c_void
+}
+
+/// `EEShimOut(out, gGamePreferences.mSettings.mLastAutoSave)`.
+pub fn last_auto_save(o: EeScreensShimOut) {
+    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_AUTO_SAVE)));
+}
+
+/// `EEShimOut(out, gGamePreferences.mSettings.mLastQuickSave)`.
+pub fn last_quick_save(o: EeScreensShimOut) {
+    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_QUICK_SAVE)));
+}
+
+/// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
+pub fn tt_spec_installed_directory(spec: usize) {
+    let d = str_direct::ustring_at(settings_member(gobj::SET_INSTALLED_DIRECTORY));
+    let s = spec as *mut ee_base::fs::spec::EeFsSpec;
+    // SAFETY: a live spec and the settings' live string
+    unsafe { ee_base::ustring::ee_ustring_assign((*s).directory.us(), d) };
+}
+
+/// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
+pub fn intro_prefix_media() {
+    #[cfg(not(test))]
+    crate::screens::game_cpp::Cpp::uh_intro_media_prefix(&mut crate::screens::game_cpp::Ffi);
+}
+
+// ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
+// shims): ee_sim rmap's and gamecpp's own exports
+
+/// The text of the options' map type (`GOPT(options)->GetMapType()`).
+fn map_type_text(options: usize) -> *const core::ffi::c_char {
+    let w = str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void);
+    // SAFETY: the options' live string
+    let t = unsafe { ee_base::ustring::ee_uwstring_text(w) };
+    if t.is_null() {
+        c"".as_ptr()
+    } else {
+        t
+    }
+}
+
+/// `EERMFindGenerator(GOPT(options)->GetMapType(), *line)`.
+pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    // SAFETY: a C string; the out number of the call
+    unsafe { ee_sim::rmap::object::ee_rmap_find_generator(map_type_text(options), line.0) as i32 }
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(GOPT(options)->GetMapType())))`.
+pub fn le_map_display(options: usize, o: EeScreensShimOut) {
+    // SAFETY: a C string
+    str_direct::out_wide_of_text(o, unsafe { ee_sim::rmap::object::ee_rmap_generator_display(map_type_text(options)) });
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
+pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, true));
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
+pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, false));
+}
+
+/// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.
+pub fn server_refuse_boot(server: usize) {
+    let boot = lobby_boot();
+    // SAFETY: the live server and the boot question's slot copy
+    unsafe { crate::gamecpp::session_objs::ee_gamecpp_server_refuse(server as *mut c_void, boot as *mut c_void) };
+}
+
+/// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
+pub fn validate_save_game(spec: usize) -> bool {
+    let message = str_direct::scratch_handle(S::kScratchShimMessage);
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec as *mut c_void, message as *mut c_void)
+}
+
+/// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
+pub fn world_dump_media(spec: usize, leaks: bool) {
+    let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast();
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
+}
+
+// ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
+
+/// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
+fn name_from_file(target: &gobj::EeRef, file: *const ee_base::ustring::EeUString) {
+    use ee_base::ustring::{ee_ustring_assign, ee_ustring_indexed_substring, ee_ustring_length, EeUStringObj};
+    let t = str_direct::ustring_at(target.0 as *const c_void);
+    let mut sub = EeUStringObj::blank();
+    // SAFETY: two live strings; the temporary is this call's own
+    unsafe {
+        let n = ee_ustring_length(file);
+        ee_ustring_indexed_substring(sub.us(), file, 0, n.wrapping_sub(5));
+        ee_ustring_assign(t, sub.usc());
+        sub.free();
+    }
+}
+
+/// A spec's file name (`spec->GetFile()`).
+fn spec_file(spec: usize) -> *const ee_base::ustring::EeUString {
+    // SAFETY: a live spec
+    unsafe { (*(spec as *const ee_base::fs::spec::EeFsSpec)).file.usc() }
+}
+
+/// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
+pub fn load_saved_game_name_from_spec(spec: usize) {
+    name_from_file(&gobj::gLoadSavedGameName, spec_file(spec))
+}
+
+/// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
+pub fn load_scenario_name_from_spec(spec: usize) {
+    name_from_file(&gobj::gLoadScenarioName, spec_file(spec))
+}
+
+/// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
+pub fn load_scenario_name_from_intro() {
+    load_scenario_name_from_spec(crate::screens::fs_direct::spec_slot(S::kScratchScenario) as usize)
+}
+
+/// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
+pub fn lobby_options_map_type_from_spec(spec: usize) {
+    let w = str_direct::wide_at((records::lobby_options_ptr() + gobj::OPT_MAP_TYPE) as *const c_void);
+    // SAFETY: the options' live string and the spec's; the temporary is this call's own
+    unsafe {
+        let temp = ee_base::ustring::ee_uwstring_new_text(ee_base::ustring::ee_ustring_text(spec_file(spec)));
+        ee_base::ustring::ee_uwstring_assign(w, temp);
+        ee_base::ustring::ee_uwstring_delete(temp);
+    }
+}
+
+/// The same of the scenario intro's file.
+pub fn options_map_type_from_intro() {
+    lobby_options_map_type_from_spec(crate::screens::fs_direct::spec_slot(S::kScratchScenario) as usize)
+}
+
+/// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
+pub fn rc_si_get_scenario() -> u32 {
+    let spec = crate::screens::fs_direct::spec_slot(S::kScratchScenario) as usize;
+    sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
+}
+
+// ---- the campaign editor's campaign (`EEScratch<EECampaign>(kScratchCampaignEditorCampaign)`, ee/EECampaignFormManager.h):
+// its strings read and written in place (LLE/UI round 12: were EEScreens.cpp's shims)
+
+/// `EECampaign`'s size and its strings' offsets: `mScenarios` (a `std::vector`, three pointers), then the eight
+/// `UWideString`s (handles) in member order (EEScreens.cpp asserts the size).
+const CAMPAIGN_SIZE: usize = 3 * 8 + 8 * 8;
+const CAMPAIGN_AUTHOR_EMAIL: usize = 24;
+const CAMPAIGN_AUTHOR_NAME: usize = 32;
+const CAMPAIGN_BACKGROUND: usize = 40;
+const CAMPAIGN_DESCRIPTION: usize = 48;
+const CAMPAIGN_NAME: usize = 56;
+const CAMPAIGN_DIRECTORY: usize = 64;
+const CAMPAIGN_PASSWORD: usize = 72;
+const CAMPAIGN_REQUIRED_CIV: usize = 80;
+
+/// cbindgen:ignore
+mod campaign_sys {
+    extern "C" {
+        /// `EEScratchMake<EECampaign>(at)` (EEScreens.cpp): the campaign's C++ constructor in place.
+        pub fn ee_screenscpp_cem_make(at: *mut core::ffi::c_void);
+    }
+}
+
+/// The campaign's string at `offset`.
+fn campaign_string(offset: usize) -> *mut ee_base::ustring::EeUWideString {
+    // SAFETY: the slot holds the campaign, made by its C++ constructor at the slot's first use
+    let c = unsafe {
+        ee_screens_scratch(
+            S::kScratchCampaignEditorCampaign,
+            CAMPAIGN_SIZE,
+            8,
+            Some(campaign_sys::ee_screenscpp_cem_make),
+        )
+    };
+    str_direct::wide_at((c as usize + offset) as *const c_void)
+}
+
+pub fn cem_set_name(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_NAME), t)
+}
+pub fn cem_set_author(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_AUTHOR_NAME), t)
+}
+pub fn cem_set_email(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_AUTHOR_EMAIL), t)
+}
+pub fn cem_set_background(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_BACKGROUND), t)
+}
+pub fn cem_set_civilization(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_REQUIRED_CIV), t)
+}
+pub fn cem_set_description(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_DESCRIPTION), t)
+}
+pub fn cem_set_password(t: EeScreensShimText) {
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_PASSWORD), t)
+}
+
+/// `CEC.SetDirectory(gStartupDirectory + "data\\")`.
+pub fn cem_set_directory() {
+    // SAFETY: the startup directory is Rust-owned for the process
+    let mut d = unsafe { (*ee_base::ustring::ee_ustring_startup_path(true)).bytes() }.to_vec();
+    d.extend_from_slice(b"data\\");
+    str_direct::assign_shim_text(campaign_string(CAMPAIGN_DIRECTORY), EeScreensShimText::of(&d));
+}
+
+pub fn cem_name(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_NAME))
+}
+pub fn cem_author(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_AUTHOR_NAME))
+}
+pub fn cem_email(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_AUTHOR_EMAIL))
+}
+pub fn cem_background(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_BACKGROUND))
+}
+pub fn cem_civilization(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_REQUIRED_CIV))
+}
+pub fn cem_description(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_DESCRIPTION))
+}
+pub fn cem_password(o: EeScreensShimOut) {
+    str_direct::out_wide(o, campaign_string(CAMPAIGN_PASSWORD))
+}
+
+// ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI
+// round 12: were EEScreens.cpp's shims)
+
+/// A unit's record (`EEUnit`'s members).
+fn unit_fields(unit: usize) -> *mut ee_sim::world::unit_fields::EeUnitsUnitFields {
+    (unit + ee_sim::world::heads::UNIT_FIELDS) as *mut _
+}
+
+/// `dsu->mComplexUnit != NULL`.
+pub fn sc_dsu_has_complex() -> bool {
+    // SAFETY: the panel's live unit
+    unsafe { !(*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit.is_null() }
+}
+
+/// `dsu->mComplexUnit->mUnitClass`'s links record.
+fn dsu_class() -> *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+    // SAFETY: the panel's live unit, its complex unit and that one's class (sc_dsu_has_complex checked)
+    unsafe {
+        let complex = (*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit as usize;
+        let class = (*unit_fields(complex)).mUnitClass as usize;
+        (class + ee_sim::world::layout::layout().class_links as usize) as *const _
+    }
+}
+
+/// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
+fn set_debug_sound(sound: *mut c_void) {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(S::kScratchDebugSound) = sound as usize }
+}
+
+pub fn sc_dsu_sound1() {
+    // SAFETY: the class's live record
+    set_debug_sound(unsafe { (*dsu_class()).mAcknowledgeSounds[0] }.cast())
+}
+pub fn sc_dsu_sound2() {
+    // SAFETY: as above
+    set_debug_sound(unsafe { (*dsu_class()).mAcknowledgeSounds[1] }.cast())
+}
+pub fn sc_dsu_sound3() {
+    // SAFETY: as above
+    set_debug_sound(unsafe { (*dsu_class()).mCreationSound }.cast())
+}
+pub fn sc_dsu_sound4() {
+    // SAFETY: as above
+    set_debug_sound(unsafe { (*dsu_class()).mDeathSound }.cast())
+}
+pub fn sc_dsu_sound5() {
+    // SAFETY: as above
+    set_debug_sound(unsafe { (*dsu_class()).mSelectionSounds[0] }.cast())
+}
+pub fn sc_dsu_sound6() {
+    // SAFETY: as above
+    set_debug_sound(unsafe { (*dsu_class()).mSelectionSounds[1] }.cast())
 }

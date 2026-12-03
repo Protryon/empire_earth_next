@@ -60,6 +60,10 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const NEXT_PART: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEXT_PART;
     const CONTAINER: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER;
     #[cfg(not(test))]
+    const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
+    #[cfg(not(test))]
+    const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
+    #[cfg(not(test))]
     let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
@@ -71,6 +75,17 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             sys::ee_screenscpp_seax(EE_SCREENS_SEAX_LONG_GET, n, n, n.cast(), i.as_mut_ptr(), n.cast()) as i32
         };
         Some(match op {
+            // the actions' and events' references (UReferenceCounter's: Rust's)
+            #[cfg(not(test))]
+            REFERENCE => {
+                crate::screens::obj_direct::ref_reference(p);
+                0
+            }
+            #[cfg(not(test))]
+            DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION | EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
+                crate::screens::obj_direct::ref_release(p);
+                0
+            }
             IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
             MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,

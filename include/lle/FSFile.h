@@ -109,13 +109,23 @@ public:
     static EeFsSpec* Spec(FSFileSpec* inSpec) { return reinterpret_cast<EeFsSpec*>(inSpec); }
     static const EeFsString* Startup(const UString* inPath) { return reinterpret_cast<const EeFsString*>(inPath); }
 
+    // On the Itanium ABI (clang on Linux and macOS), `new` needs an accessible operator delete: a throwing
+    // constructor has to be able to free the memory. This is the global deallocation, which is what FSDeleteFile's
+    // `::delete` already uses, and it is public so a `new FSFileSpec` outside the class can see it. The MSVC ABI
+    // (clang-cl, which also defines __clang__) does not need it, so there the operator stays deleted: a plain
+    // delete of an FSFile* or FSFileSpec* does not compile and goes through FSDeleteFile.
+#if !defined(_MSC_VER)
+    static void operator delete(void* inObject) { ::operator delete(inObject); }
+#endif
+
 protected:
     FSFile() : mVolume(256), mDirectory(256), mFile(256) { ee_fs_basic_init(Rec()); }
     // the names copied; access, version and the open flag reset; no handle or stream
     FSFile(const FSFile& inFile) : mHandle(NULL), mStream(NULL) { ee_fs_basic_init_copy(Rec(), inFile.Rec()); }
     ~FSFile() {}   // (never deleted as an FSFile: FSDeleteFile)
-    // a delete through an FSFile* or FSFileSpec*, which may be either class, does not compile: FSDeleteFile
+#if defined(_MSC_VER)
     static void operator delete(void*) = delete;
+#endif
 
 public:
     void* mReserved = nullptr;                        // +0x00: the original's vtable pointer's word, kept so that

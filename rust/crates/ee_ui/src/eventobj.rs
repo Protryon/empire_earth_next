@@ -210,7 +210,6 @@ pub unsafe extern "C" fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiH
 ///
 /// # Safety
 /// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_event_create(
     file: *mut c_void,
     host: EeUiHostFn,

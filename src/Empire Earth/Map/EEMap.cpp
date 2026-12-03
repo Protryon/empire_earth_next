@@ -294,8 +294,8 @@ static_assert(sizeof(EEMiniMapDot) == 2 * sizeof(long) && sizeof(EEMiniMapUnitDo
 
 // Creates the mini map for a screen and player, attaching the map if one is given
 EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
-    : RTSMiniMap(inPlayer, inScreen)
 {
+    ee_rts_minimap_construct(this, inPlayer, inScreen);   // (RTSMiniMap's constructor, 0x1240b3)
     ee_gamecpp_minimap_construct(this, inMap);
 }
 

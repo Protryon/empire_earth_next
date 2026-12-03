@@ -957,7 +957,6 @@ pub unsafe extern "C" fn ee_ui_label_new(
 ///
 /// # Safety
 /// `label` came from `ee_ui_label_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_label_free(label: *mut EeUiLabel) {
     crate::direct::forget(crate::direct::Kind::Label, label as *const core::ffi::c_void);
     if label.is_null() {

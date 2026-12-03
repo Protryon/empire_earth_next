@@ -98,8 +98,7 @@ extern std::vector<EERenderLine> gU529050;
 // the lighting/sky environment (0x528ce0; gRenderEnvironment): gamecpp render_object.rs' RENDER_ENV
 
 
-// the fog/sky colour (0x4e9220, EERenderObject.cpp's chain 0x10ad9a; EEROTerrain sets it) (provisional name)
-extern GEColor gU4E9220;
+// (the fog/sky colour 0x4e9220, EERenderObject.cpp's chain 0x10ad9a: gamecpp gfxops_direct.rs)
 // the grid lines' width and texture coordinate step (0x4e9330; EERenderObject.cpp) (provisional name)
 extern float gU4E9330;
 // the wall and tower height offsets (0x4cc9fc 0.7, 0x4cca00 1.5: .data words EEUnitClass.cpp 0x230c36 reads too;
