@@ -3073,6 +3073,13 @@ int32_t ee_gamecpp_mx_save_op(void *ctx,
                               uint32_t index,
                               EeUnitsPlayerSaveIo *io);
 
+/// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
+void ee_gamecpp_ov_orbital_init(void *orbital,
+                                void *model);
+
+/// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
+const EeGfxRaster *ee_gamecpp_ro_raster();
+
 /// One of the mesh's inline members (`EE_UNITS_MAP_Q_*`), as GETerrainMesh.h forwards it.
 int64_t ee_units_map_mesh_q(uint64_t map, uint32_t what, unsigned long x, unsigned long y);
 
@@ -3120,13 +3127,6 @@ void ee_units_g_calamity_media(void *player,
 
 /// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
 bool ee_units_g_in_storm(long x, long y);
-
-/// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
-void ee_gamecpp_ov_orbital_init(void *orbital,
-                                void *model);
-
-/// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
-const EeGfxRaster *ee_gamecpp_ro_raster();
 
 /// `ClearSounds()` (the manager's destructor): every sound dropped, the vector freed.
 void ee_gamecpp_ambient_clear(void *manager);

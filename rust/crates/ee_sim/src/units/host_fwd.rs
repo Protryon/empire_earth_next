@@ -53,11 +53,25 @@ pub(crate) mod sys {
         #[link_name = "ee_gamecpp_fx_place_track_decal"]
         pub(crate) fn gamecpp_fx_place_track_decal(unit: *mut c_void);
         #[link_name = "ee_gamecpp_mx_sight"]
-        pub(crate) fn gamecpp_mx_sight(map: *mut c_void, player: *mut c_void, x: f32, y: f32, radius: f32, shared: bool, add: bool);
+        pub(crate) fn gamecpp_mx_sight(
+            map: *mut c_void,
+            player: *mut c_void,
+            x: f32,
+            y: f32,
+            radius: f32,
+            shared: bool,
+            add: bool,
+        );
         #[link_name = "ee_units_map_mesh_handle"]
         pub(crate) fn map_mesh_handle(map: u64) -> u64;
         #[link_name = "ee_units_mesh_handle_z"]
-        pub(crate) fn mesh_handle_z(mesh: u64, x: std::os::raw::c_ulong, y: std::os::raw::c_ulong, set: bool, z: f32) -> f32;
+        pub(crate) fn mesh_handle_z(
+            mesh: u64,
+            x: std::os::raw::c_ulong,
+            y: std::os::raw::c_ulong,
+            set: bool,
+            z: f32,
+        ) -> f32;
         /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
         #[link_name = "ee_gamecpp_calamity_class_can_cast"]
         pub(crate) fn gamecpp_calamity_class_can_cast(
@@ -70,9 +84,17 @@ pub(crate) mod sys {
             target: *mut c_void,
         ) -> c_long;
         #[link_name = "ee_gamecpp_map_raised_corners"]
-        pub(crate) fn gamecpp_map_raised_corners(map: *mut c_void, x: std::os::raw::c_ulong, y: std::os::raw::c_ulong) -> c_long;
+        pub(crate) fn gamecpp_map_raised_corners(
+            map: *mut c_void,
+            x: std::os::raw::c_ulong,
+            y: std::os::raw::c_ulong,
+        ) -> c_long;
         #[link_name = "ee_gamecpp_map_tile_flat"]
-        pub(crate) fn gamecpp_map_tile_flat(map: *mut c_void, x: std::os::raw::c_ulong, y: std::os::raw::c_ulong) -> bool;
+        pub(crate) fn gamecpp_map_tile_flat(
+            map: *mut c_void,
+            x: std::os::raw::c_ulong,
+            y: std::os::raw::c_ulong,
+        ) -> bool;
         #[link_name = "ee_gamecpp_map_terrain_pitch"]
         pub(crate) fn gamecpp_map_terrain_pitch(map: *mut c_void, t: *const [[f32; 4]; 4]) -> f32;
         #[link_name = "ee_gamecpp_map_terrain_roll"]
@@ -82,7 +104,12 @@ pub(crate) mod sys {
         #[link_name = "ee_gamecpp_map_clear_runs"]
         pub(crate) fn gamecpp_map_clear_runs(map: *mut c_void);
         #[link_name = "ee_gamecpp_map_area_outlines"]
-        pub(crate) fn gamecpp_map_area_outlines(map: *mut c_void, areas: *const c_void, continents: *const u16, count: usize);
+        pub(crate) fn gamecpp_map_area_outlines(
+            map: *mut c_void,
+            areas: *const c_void,
+            continents: *const u16,
+            count: usize,
+        );
         #[link_name = "ee_screens_ae_dereference"]
         pub(super) fn screens_ae_dereference(effect: *mut c_void);
         #[link_name = "ee_screens_ael_add"]
@@ -237,7 +264,14 @@ pub(crate) fn world_mesh_q(what: u32, x: i64, y: i64) -> i64 {
 ///
 /// # Safety
 /// A live player.
-pub(crate) unsafe fn add_event(player: u64, x: c_long, y: c_long, from: (c_long, c_long), kind: c_long, text: c_long) -> i64 {
+pub(crate) unsafe fn add_event(
+    player: u64,
+    x: c_long,
+    y: c_long,
+    from: (c_long, c_long),
+    kind: c_long,
+    text: c_long,
+) -> i64 {
     // SAFETY: the caller's contract (no list before the events' host is registered: nothing to add to)
     unsafe { crate::units::player_events::player_add_from(player, (x, y), from, kind, text) };
     0
@@ -1556,7 +1590,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 sys::gamecpp_map_raised_corners(p(world_map()), b as c_long as c_ulong, c as c_long as c_ulong)
             }))
         }
-        crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => Some(i64::from(is_edge_tile(b as c_long, c as c_long))),
+        crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => {
+            Some(i64::from(is_edge_tile(b as c_long, c as c_long)))
+        }
         // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
         crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
             // SAFETY: a plain global of the game thread
@@ -1766,7 +1802,9 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
             // `gWorld.mMap->mUnitRegions`
             EE_UNITS_SR_UNIT_REGIONS => {
                 let t = crate::world::WorldRead::begin();
-                crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.unit_regions() as usize as i64)
+                crate::world::WorldView::global(&t)
+                    .and_then(|w| w.map())
+                    .map_or(0, |m| m.unit_regions() as usize as i64)
             }
             EE_UNITS_SR_ATTACKED_BY => i64::from(
                 crate::combat::cg_query::ee_units_cgq_world(

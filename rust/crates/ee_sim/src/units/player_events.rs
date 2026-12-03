@@ -776,7 +776,18 @@ pub unsafe fn player_add_from(
     let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
     // SAFETY: the caller's contract: the player's list
     unsafe {
-        ee_units_events_add(list as *mut _, p as usize as *mut c_void, f, tile.0, tile.1, from.0, from.1, kind, text, false)
+        ee_units_events_add(
+            list as *mut _,
+            p as usize as *mut c_void,
+            f,
+            tile.0,
+            tile.1,
+            from.0,
+            from.1,
+            kind,
+            text,
+            false,
+        )
     };
     Some(())
 }

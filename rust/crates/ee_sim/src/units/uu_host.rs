@@ -84,7 +84,9 @@ fn fwd_q(which: i32) -> u32 {
 /// A live map; the point exists.
 pub(crate) unsafe fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
     // SAFETY: the caller's contract
-    f32::from_bits(unsafe { fwd::map_mesh_q(map, crate::units::host_fwd::MAP_Q_Z_BITS, x as c_ulong, y as c_ulong) } as u32)
+    f32::from_bits(
+        unsafe { fwd::map_mesh_q(map, crate::units::host_fwd::MAP_Q_Z_BITS, x as c_ulong, y as c_ulong) } as u32
+    )
 }
 
 /// `f` of the world map's unit regions (None before there are any).

@@ -1092,7 +1092,6 @@ pub(crate) unsafe fn cls(
     io: &mut crate::units::cls_host::EeUnitsClsIo,
 ) -> Option<i64> {
     use crate::units::cls_carrier_host::*;
-    use crate::units::host_fwd::sys as game;
     use crate::units::cls_host::{
         EE_UNITS_CLS_GOAL_HAS_LOCATION, EE_UNITS_CLS_QUEUE_GOALS, EE_UNITS_CLS_R_ATTACK_GOAL,
         EE_UNITS_CLS_R_ATTACK_TARGET_OF, EE_UNITS_CLS_R_LOAD_GOAL, EE_UNITS_CLS_R_LOAD_GOAL_TILE,
@@ -1101,6 +1100,7 @@ pub(crate) unsafe fn cls(
     use crate::units::cls_level_host::EE_UNITS_CLS_LV_SET_FACING;
     use crate::units::cls_move_host::*;
     use crate::units::cls_status_host::EE_UNITS_CLS_ST_CAMOUFLAGE_TIMING;
+    use crate::units::host_fwd::sys as game;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let state = || (*cx(a)).mGoalState as u64;
@@ -1121,7 +1121,12 @@ pub(crate) unsafe fn cls(
             }
             crate::units::cls_level_host::EE_UNITS_CLS_LV_MAP_MESH => game::map_mesh_handle(0) as i64,
             crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
-                game::gamecpp_map_tile_location(p(crate::units::host_fwd::world_map()), c as c_long, d as c_long, io.p.as_mut_ptr());
+                game::gamecpp_map_tile_location(
+                    p(crate::units::host_fwd::world_map()),
+                    c as c_long,
+                    d as c_long,
+                    io.p.as_mut_ptr(),
+                );
                 0
             }
             EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
