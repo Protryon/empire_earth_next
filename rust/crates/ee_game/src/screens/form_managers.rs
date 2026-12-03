@@ -272,7 +272,9 @@ pub unsafe extern "C" fn ee_screens_form_manager_delete(m: usize) {
         // SAFETY: the contract (the kind names the maker)
         FORM_MANAGER_SCENARIO_INTRO => unsafe { sci_free(m) },
         FORM_MANAGER_CAMPAIGN => unsafe { campaign_free(m) },
-        ee_won_lobby::wonfront::GAMES_MANAGER_KIND => unsafe { ee_won_lobby::wonfront::games_manager_free(m) },
+        ee_won_lobby::wonfront::GAMES_MANAGER_KIND => unsafe {
+            ee_won_lobby::wonfront::ee_won_front_games_manager_free(m as *mut c_void)
+        },
         _ => {}
     }
 }

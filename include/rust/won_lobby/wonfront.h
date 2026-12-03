@@ -423,6 +423,13 @@ void ee_won_front_set_host(EeWonFrontHostFn host);
 /// `sink` is the op's live sink, `data` holds `len` bytes.
 void ee_won_front_sink(void *sink, const uint8_t *data, size_t len);
 
+/// The game room's manager `m` deleted (`~EEWonNetAvailableGameFormManager`: `delete mPoll`): the form's delete by
+/// its kind (ee_game screens form_managers.rs), and the WON driver's teardown (tests/won/won_wonnet_test.cpp).
+///
+/// # Safety
+/// `m` is a manager [`manager`] made, not used again.
+void ee_won_front_games_manager_free(void *m);
+
 /// One of the C++ functions [`EeWonFrontCall`] names.
 ptrdiff_t ee_won_front_call(EeWonFrontCall call_, void *obj, ptrdiff_t a);
 

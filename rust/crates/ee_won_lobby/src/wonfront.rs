@@ -637,11 +637,13 @@ fn poll() -> isize {
     unsafe { (*(manager() as *const GamesManager)).poll }
 }
 
-/// The game room's manager `m` deleted (`~EEWonNetAvailableGameFormManager`: `delete mPoll`).
+/// The game room's manager `m` deleted (`~EEWonNetAvailableGameFormManager`: `delete mPoll`): the form's delete by
+/// its kind (ee_game screens form_managers.rs), and the WON driver's teardown (tests/won/won_wonnet_test.cpp).
 ///
 /// # Safety
 /// `m` is a manager [`manager`] made, not used again.
-pub unsafe fn games_manager_free(m: usize) {
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_front_games_manager_free(m: *mut c_void) {
     // SAFETY: the contract
     let m = unsafe { Box::from_raw(m as *mut GamesManager) };
     h(Op::PollDelete, m.poll, 0, 0);
