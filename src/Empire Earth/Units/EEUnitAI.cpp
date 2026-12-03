@@ -94,7 +94,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
+    case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
@@ -238,7 +238,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP: ObjectOf<EEComplexUnit>(inA)->mPlayer->mSavedGroups.Reset(6, 1); return 0;
     case EE_UNITS_GOAL_HOST_CAN_CAST_AT: return ee_gamecpp_calamity_class_can_cast(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (const float(*)[3])&(*ObjectOf<GE3DPoint>((uint64_t)ioArgs->i[7])).mX, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], true, NULL) == 0;
     // the explore goal's
-    case EE_UNITS_GOAL_HOST_X_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case EE_UNITS_GOAL_HOST_X_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
     // the unload transport's
     case EE_UNITS_GOAL_HOST_X_SOUND_GET: return Handle(EESoundObject::Get((long)ioArgs->i[0]));
@@ -350,14 +350,10 @@ extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB,
         return 0;
     case EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: ee_gamecpp_civ_add_upgrades(&thePlayer->mCivilization, thePlayer->mCivilization.mPurchasedUpgrades.mItems, thePlayer->mCivilization.mPurchasedUpgrades.mCount, thePlayer->GetPlayerID(), false);
         return 0;
-    case EE_UNITS_GROUP_OP_CLEAR_AREAS: gWorld.mMap->ClearU1955DC();
+    case EE_UNITS_GROUP_OP_CLEAR_AREAS: ee_gamecpp_map_clear_runs(gWorld.mMap);
         return 0;
-    case EE_UNITS_GROUP_OP_AREA_OUTLINES: {
-        std::vector<U2DRectangle<long> > theRectangles(static_cast<const U2DRectangle<long>*>(io->list), static_cast<const U2DRectangle<long>*>(io->list) + io->len);
-        std::vector<unsigned short> theContinents(static_cast<const unsigned short*>(io->list2), static_cast<const unsigned short*>(io->list2) + io->len);
-        gWorld.mMap->BuildAreaOutlines(theRectangles, theContinents);
+    case EE_UNITS_GROUP_OP_AREA_OUTLINES: ee_gamecpp_map_area_outlines(gWorld.mMap, io->list, static_cast<const unsigned short*>(io->list2), io->len);
         return 0;
-    }
     case EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: io->f = gAEManager.mTemplates.mItems[inC]->mRadius;
         return 0;
     }

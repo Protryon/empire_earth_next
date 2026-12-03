@@ -8,16 +8,6 @@ use crate::screens::editor_effects::EffectTypes;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_subscreens::{ConditionScreen, EffectScreen};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_sect(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 // (the toolkit's ops answered in Rust first: editor_direct.rs; `$cond`: the condition screen's controls)
 macro_rules! host {
     ($name:ident, $f:ident, $cond:expr) => {
@@ -33,8 +23,7 @@ macro_rules! host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, p, i, f) {
                     return r;
                 }
-                let p = p.map(|x| x as *mut c_void);
-                unsafe { sys::$f(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+                crate::screens::editor_hosts::seet($cond, op, p, i, f)
             }
         }
     };

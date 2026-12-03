@@ -36,6 +36,15 @@ impl SeplHost for Host {
 /// The editor form (opaque to C++).
 pub struct EeScreensSeForm(EditorForm);
 
+/// The live editor form's object (one at a time: `gUIManager->mScenarioEditorForm`'s `mRust`), NULL without one.
+static EDITOR: core::sync::atomic::AtomicPtr<EeScreensSeForm> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// The live editor form's object (`EEUIFScenarioEditor::mRust`), NULL without one.
+pub(crate) fn editor_rust() -> *const EeScreensSeForm {
+    EDITOR.load(core::sync::atomic::Ordering::Acquire)
+}
+
 /// The form's object over the C++ `EEUIFScenarioEditor` `shell`, empty until `EE_SCREENS_SEFM_BUILD` (the shell
 /// stores it first: the build's controls call back into it). Freed by `ee_screens_sefm_free`.
 pub extern "C" fn ee_screens_sefm_new(shell: *mut c_void) -> *mut EeScreensSeForm {
@@ -53,6 +62,7 @@ pub unsafe extern "C" fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut
     construct(&mut crate::screens::editor_sefmx::cpp, shell as usize, || {
         let form = ee_screens_sefm_new(shell);
         unsafe { *out = form };
+        EDITOR.store(form, core::sync::atomic::Ordering::Release);
         editors().insert(shell as usize, form as usize);
         unsafe { (*form).0.build(&mut Host) };
     });
@@ -115,6 +125,12 @@ pub unsafe extern "C" fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
         return;
     }
     unsafe { (*form).0.destroy(&mut Host) };
+    let _ = EDITOR.compare_exchange(
+        form,
+        core::ptr::null_mut(),
+        core::sync::atomic::Ordering::AcqRel,
+        core::sync::atomic::Ordering::Acquire,
+    );
     drop(unsafe { Box::from_raw(form) });
 }
 

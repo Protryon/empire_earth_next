@@ -111,11 +111,11 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     // the ground levelling's (cls_level.rs): the mesh and the tile are the handle a
     case EE_UNITS_CLS_LV_MESH_Z: io->f = ((GETerrainMesh*)(uintptr_t)inUnit)->GetZ((unsigned long)inC, (unsigned long)inD); return 0;
     case EE_UNITS_CLS_LV_SET_MESH_Z: ((GETerrainMesh*)(uintptr_t)inUnit)->SetZ((unsigned long)inC, (unsigned long)inD, io->f); return 0;
-    case EE_UNITS_CLS_LV_MAP_MESH: return EEObj(&::gWorld.mMap->mTerrainMesh);
+    case EE_UNITS_CLS_LV_MAP_MESH: return EEObj(::gWorld.mMap->mTerrainMesh);
     case EE_UNITS_CLS_LV_CAMERA_OFF: gCameraFollowing = false; return 0;
     // the status ticks' (cls_status.rs)
     // round 9 (cls_host.rs EE_UNITS_CLS_R_*: the class bodies' compound reads split; b the object)
-    case EE_UNITS_CLS_R_TILE_LOCATION: ::gWorld.mMap->GetTileLocation((long)inC, (long)inD, p); return 0;
+    case EE_UNITS_CLS_R_TILE_LOCATION: ee_gamecpp_map_tile_location(::gWorld.mMap, (long)inC, (long)inD, GERust(p)); return 0;
     case EE_UNITS_CLS_R_HULL_CENTER: return (int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mX | ((int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mY << 32);
     }
     return 0;
@@ -237,9 +237,9 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // the creations', launches' and deaths' (uc_create.rs; inA an object, a transformation's address or a player)
     case EE_UNITS_UC_SIMPLE_CREATE: return EEObj(EEUnit::Create(theClass, (long)inB, (long)inC, EEUcObject<EEPlayer>(inA)));
     case EE_UNITS_UC_GROUND_POINT: EEUcObject<EEMap>(inA)->GetGroundPoint(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
-    case EE_UNITS_UC_TERRAIN_PITCH: f[0] = EEUcObject<EEMap>(inA)->GetTerrainPitch(*EEUcObject<GETransformation>((uint64_t)inB)); return 0;
-    case EE_UNITS_UC_TERRAIN_ROLL: f[0] = EEUcObject<EEMap>(inA)->GetTerrainRoll(*EEUcObject<GETransformation>((uint64_t)inB)); return 0;
-    case EE_UNITS_UC_LEVEL_GROUND: ee_units_lv_level_ground(EEUnitClass::H(theClass), EEUnitClass::H((&EEUcObject<EEMap>(inA)->mTerrainMesh)), ((unsigned long)inB), ((unsigned long)inC), (&f[0])); return 0;
+    case EE_UNITS_UC_TERRAIN_PITCH: f[0] = ee_gamecpp_map_terrain_pitch(EEUcObject<EEMap>(inA), GERust(*EEUcObject<GETransformation>((uint64_t)inB))); return 0;
+    case EE_UNITS_UC_TERRAIN_ROLL: f[0] = ee_gamecpp_map_terrain_roll(EEUcObject<EEMap>(inA), GERust(*EEUcObject<GETransformation>((uint64_t)inB))); return 0;
+    case EE_UNITS_UC_LEVEL_GROUND: ee_units_lv_level_ground(EEUnitClass::H(theClass), EEUnitClass::H((EEUcObject<EEMap>(inA)->mTerrainMesh)), ((unsigned long)inB), ((unsigned long)inC), (&f[0])); return 0;
     case EE_UNITS_UC_COMPLEX_CREATE: return EEObj(static_cast<EEComplexUnit*>(ee_units_cu_create_init(theClass, EEUcObject<GETransformation>(inA), EEUcObject<EEPlayer>((uint64_t)inB), (unsigned long)inC)));
     case EE_UNITS_UC_SET_PHYSICAL_LOCATION: theOther->mPhysicalModel.SetLocation(*EEUcObject<GETransformation>((uint64_t)inB)); return 0;
     case EE_UNITS_UC_LAUNCH_PROJECTILE: { GE3DPoint theAt(f[0], f[1], f[2]); return ee_units_uck_dispatch(EE_UNITS_BODY_LAUNCH_PROJECTILE, EEUcObject<EEUnitClass>(inA), EEUcObject<EEComplexUnit>((uint64_t)inB), EEUnitClass::H(&theAt), 0, 0, NULL) != 0; }
@@ -409,7 +409,7 @@ extern "C" int64_t ee_units_cls_host(int32_t inOp, uint64_t inA, uint64_t inB, i
         break;
     }
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
-    case EE_UNITS_CLS_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case EE_UNITS_CLS_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     }
     for (size_t i = 0; i < theTiles.size(); i++)
         ee_units_cls_push((EeUnitsClsListHandle*)ioIo->list, (int32_t)theTiles[i].mX, (int32_t)theTiles[i].mY);

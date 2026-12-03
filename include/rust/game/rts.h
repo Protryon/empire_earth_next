@@ -113,7 +113,7 @@ void ee_rts_graphics_set_surface(void *graphics, void *surface);
 /// `map` is the C++ object under construction.
 void ee_rts_map_construct(void *map, float scale);
 
-/// `RTSMap::~RTSMap`: the tiles, then the lock.
+/// `RTSMap::~RTSMap`: the tiles, the rectangles and runs, then the lock.
 ///
 /// # Safety
 /// `map` is the C++ object being destroyed.

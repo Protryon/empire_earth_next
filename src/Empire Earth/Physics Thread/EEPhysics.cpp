@@ -287,7 +287,7 @@ bool EEComplexUnit::IsSwimming()
 {
     return this->HasSwimAnimation() && this->mTile && this->mTile->mTerrainType == kTerrainDeepWater
         && this->mUnitClass->GetCruiseAltitude()
-            > ::gWorld.mMap->mTerrainMesh.GetMeshZ(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY());
+            > ::gWorld.mMap->mTerrainMesh->GetMeshZ(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY());
 }
 
 // Returns whether the unit can move on terrain kind 1 and its model has more than one frame of animation 2
@@ -406,17 +406,17 @@ extern "C" void ee_units_pm_host_ground_point(float inX, float inY, float inZ, f
 
 extern "C" float ee_units_pm_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
 {
-    return inRoll ? ::gWorld.mMap->GetTerrainRoll(PMMatrix(inMatrix)) : ::gWorld.mMap->GetTerrainPitch(PMMatrix(inMatrix));
+    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(PMMatrix(inMatrix))) : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(PMMatrix(inMatrix)));
 }
 
 // the terrain mesh's left, right, front and back planes (each its point and normal: six floats)
 extern "C" const float* ee_units_pm_host_edge_plane(int32_t inWhich)
 {
     switch (inWhich) {
-    case 0: return &::gWorld.mMap->mTerrainMesh.GetLeftPlane().GetPoint().mX;
-    case 1: return &::gWorld.mMap->mTerrainMesh.GetRightPlane().GetPoint().mX;
-    case 2: return &::gWorld.mMap->mTerrainMesh.GetFrontPlane().GetPoint().mX;
-    default: return &::gWorld.mMap->mTerrainMesh.GetBackPlane().GetPoint().mX;
+    case 0: return &::gWorld.mMap->mTerrainMesh->GetLeftPlane().GetPoint().mX;
+    case 1: return &::gWorld.mMap->mTerrainMesh->GetRightPlane().GetPoint().mX;
+    case 2: return &::gWorld.mMap->mTerrainMesh->GetFrontPlane().GetPoint().mX;
+    default: return &::gWorld.mMap->mTerrainMesh->GetBackPlane().GetPoint().mX;
     }
 }
 
@@ -424,8 +424,8 @@ extern "C" const float* ee_units_pm_host_edge_plane(int32_t inWhich)
 extern "C" float ee_units_pm_host_mesh(int32_t inWhich, float inX, float inY)
 {
     switch (inWhich) {
-    case 0: return ::gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(inX), UMFloorUnsigned(inY)) ? 1.0f : 0.0f;
-    default: return ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(inX, inY);
+    case 0: return ::gWorld.GetMap()->mTerrainMesh->GetIsValidTile(UMFloorUnsigned(inX), UMFloorUnsigned(inY)) ? 1.0f : 0.0f;
+    default: return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY);
     }
 }
 

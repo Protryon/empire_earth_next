@@ -23,8 +23,8 @@ pub const EE_SCREENS_SEMPX_TERRAIN_EXISTS: u32 = 0;
 pub const EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR: u32 = 1;
 pub const EE_SCREENS_SEMPX_TERRAIN_ID: u32 = 2;
 pub const EE_SCREENS_SEMPX_TERRAIN_NAME: u32 = 3;
-/// `EERMGetNumberOfGenerators()`, `SeplLinePush(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
-/// i0's name into `gSefxText`; `SeplLinePush(gSefxText)`.
+/// `EERMGetNumberOfGenerators()`, `ee_screens_sepl_line_push(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
+/// i0's name into `gSefxText`; `ee_screens_sepl_line_push(gSefxText)`.
 pub const EE_SCREENS_SEMPX_GENERATORS: u32 = 4;
 pub const EE_SCREENS_SEMPX_PUSH_GENERATOR: u32 = 5;
 pub const EE_SCREENS_SEMPX_MAP_SIZES: u32 = 6;
@@ -965,8 +965,21 @@ macro_rules! statements {
         }
     };
 }
-statements!(sempx, ee_screenscpp_sempx, sempx_record);
+statements!(sempx_cpp, ee_screenscpp_sempx, sempx_record);
 statements!(seupx, ee_screenscpp_seupx);
+
+/// The map tab's statements: the controls made in Rust (editor_shells.rs), else the C++ host's.
+pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_shells::sempx(op, p, i, f) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::sempx(op, p, i) {
+        return r;
+    }
+    sempx_cpp(op, p, i, f)
+}
 
 /// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and
 /// y, the tile's.

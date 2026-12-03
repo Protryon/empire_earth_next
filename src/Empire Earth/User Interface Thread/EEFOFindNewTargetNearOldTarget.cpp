@@ -341,10 +341,10 @@ bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX
 extern "C" uint8_t ee_units_uu_host_is_edge_tile(int32_t inX, int32_t inY) { return ::gWorld.mMap->IsEdgeTile((long)inX, (long)inY); }
 extern "C" int32_t ee_units_uu_host_raised_corners(uint64_t inMap, int32_t inX, int32_t inY)
 {
-    return (int32_t)((EEMap*)(uintptr_t)inMap)->GetNumRaisedCorners(inX, inY);
+    return (int32_t)ee_gamecpp_map_raised_corners(((EEMap*)(uintptr_t)inMap), inX, inY);
 }
-extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh.GetZ(inX, inY); }
-extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(inX, inY); }
+extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh->GetZ(inX, inY); }
+extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY); }
 
 // (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
@@ -357,8 +357,8 @@ extern "C" void ee_units_uu_host_ground_point(const float* inPoint, float* outPo
 }
 extern "C" float ee_units_uu_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
 {
-    return inRoll ? ::gWorld.mMap->GetTerrainRoll(GETransformation((const float(*)[4])inMatrix))
-                  : ::gWorld.mMap->GetTerrainPitch(GETransformation((const float(*)[4])inMatrix));
+    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)))
+                  : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)));
 }
 // a player's questions (uu_host.rs PLAYER_*; the unit set's in the player's place)
 extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const float* inMatrix)
@@ -370,9 +370,9 @@ extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const fl
 extern "C" uint8_t ee_units_uu_host_tile_test(int32_t inWhich, uint64_t inTile, uint64_t inPlayer, int32_t inX, int32_t inY)
 {
     switch (inWhich) {
-    case 0: return ::gWorld.mMap->IsTileFlat(inX, inY);
-    case 2: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    case 3: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
+    case 0: return ee_gamecpp_map_tile_flat(::gWorld.mMap, inX, inY);
+    case 2: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
+    case 3: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
     }
     return 0;
 }
@@ -450,7 +450,7 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
     case 36: return UUHandle(static_cast<EEUnit*>(::gWorld.GetUnit(inX)));
     case 42: return ee_units_cls_can_enter((gUnitClassTable[inX]), (static_cast<EEComplexUnit*>(UUUnit(inA))->mUnitClass)) != 0;
     case 43: return UUHandle((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (((EEUnitClass*)(uintptr_t)inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(((EEPlayer*)(uintptr_t)inB)->GetPlayerID()) * 2 + (inF != 0.0f), NULL));
-    case 44: return (uint64_t)(int64_t)::gWorld.GetMap()->GetNumRaisedCorners(inX, inY);
+    case 44: return (uint64_t)(int64_t)ee_gamecpp_map_raised_corners(::gWorld.GetMap(), inX, inY);
     case 46: return (uint64_t)UUUnit(inA)->mTile->GetVisibility(((EEPlayer*)(uintptr_t)inB)->GetPlayerID());
     case 48: ee_units_player_pay(((EEPlayer*)(uintptr_t)inB), ((EEPlayer*)(uintptr_t)inB)->GetTechTree()->Get(((EEUnitClass*)(uintptr_t)inA)->GetTechnology()), 0x20, 1.0f); return 0;
     case 59: return UUHandle(gContinentManager.GetPathAreaAt(U2DPoint<long>(inX, inY)));
