@@ -502,9 +502,16 @@ pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
 }
 
 /// CVLD (TEST ONLY: the capture's record of one load; `out_name` the `UWideString*` as a C string).
-pub(crate) fn civl_capture(name: EeScreensShimText, user: bool, result: i64, out_name: usize, upgrades: EeScreensShimText) {
+pub(crate) fn civl_capture(
+    name: EeScreensShimText,
+    user: bool,
+    result: i64,
+    out_name: usize,
+    upgrades: EeScreensShimText,
+) {
     // SAFETY: the load's live out name
-    let civ_name = unsafe { ee_base::ustring::ee_uwstring_text(crate::screens::str_direct::wide_at(out_name as *const c_void)) };
+    let civ_name =
+        unsafe { ee_base::ustring::ee_uwstring_text(crate::screens::str_direct::wide_at(out_name as *const c_void)) };
     let civ_name = if civ_name.is_null() {
         &[][..]
     } else {

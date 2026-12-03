@@ -55,4 +55,3 @@ pub unsafe extern "C" fn ee_screens_civm_category_name_id(category: u32, out: *m
     unsafe { *out = (*entry).mNameID as c_long };
     true
 }
-

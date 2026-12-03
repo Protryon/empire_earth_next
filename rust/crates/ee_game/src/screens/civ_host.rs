@@ -639,7 +639,10 @@ mod tests {
         assert_eq!((r, out.text, out.values), (4, b"Name".to_vec(), vec![]));
         let calls = fake.calls();
         let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
-        assert!(calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game), "{calls}");
+        assert!(
+            calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game),
+            "{calls}"
+        );
         assert!(calls.contains("civl_capture(\"x\", false, 3, 21, \"\")"), "{calls}");
         assert!(calls.ends_with("civl_capture(\"x\", true, 4, 21, \"\")\ncbh_string_out(out)"), "{calls}");
     }

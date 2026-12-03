@@ -18,7 +18,7 @@ pub(crate) fn upgrade_bytes(upgrades: &[u32]) -> Vec<u8> {
 /// The upgrades of a shim text's bytes ([`upgrade_bytes`]).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn upgrades_of(bytes: &[u8]) -> Vec<u32> {
-    bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect()
 }
 
 /// `EELoadCivilization(name, EEGetCivilizationDirectory(user), out name, out upgrades)` -> the read's result.
