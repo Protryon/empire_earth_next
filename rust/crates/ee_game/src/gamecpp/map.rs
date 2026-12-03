@@ -224,6 +224,25 @@ pub(crate) fn tile_first_node(t: P) -> P {
     unsafe { *at(t, lay().tile_units) }
 }
 
+/// `tile->mTerrainType`.
+pub(crate) fn tile_terrain_type(t: P) -> c_long {
+    // SAFETY: a live tile's long member
+    unsafe { *(at(t, lay().tile_terrain_type) as *const c_long) }
+}
+
+/// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
+pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
+    // SAFETY: a live player's record
+    let (id, sees_all) = unsafe { ((*super::records::pl_rts(player)).mPlayerID, (*super::records::pl_rts(player)).mSeesAll) };
+    tile_visibility(t, id as usize) > 0 || sees_all
+}
+
+/// `player->IsAlly(other)`: the same player, or not its enemy.
+pub(crate) fn player_is_ally(player: P, other: P) -> bool {
+    // SAFETY: live players' records
+    unsafe { other == player || (*super::records::pl_saved(player)).mEnemies[(*super::records::pl_rts(other)).mPlayerID as usize] == 0 }
+}
+
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
 pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
     // SAFETY: a live player's record

@@ -109,7 +109,7 @@ extern "C" fn batch_quad(which: u32, quad: *const EeGfxEffectQuad, index: u32) {
     ee_gamecpp_fx_batch_quad(which, quad, index);
 }
 extern "C" fn batch_draw(which: u32, count: u32, texture: EeGfxModel) -> i32 {
-    h(O::RrBatchDraw, texture as P, &[which as i64, count as i64]) as i32
+    super::effect_host::batch_draw(which, count, texture as *mut c_void)
 }
 extern "C" fn screen() -> u32 {
     super::rast::screen_index() as u32

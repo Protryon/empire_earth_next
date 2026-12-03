@@ -481,7 +481,6 @@ enum class EeGameCpp : uint32_t {
   PkCapacity,
   PkClassPickable,
   PkCount,
-  PkCurrentPlayerAllied,
   PkEntry,
   PkEntryAssignPhysical,
   PkEntryId,
@@ -659,12 +658,7 @@ enum class EeGameCpp : uint32_t {
   FxModelSetTexture,
   FxMemoryLength,
   FxMemoryData,
-  FxBatchSetVertex,
-  FxBatchPolygonsNew,
   FxPolygonSetIndices,
-  FxBatchVerticesNew,
-  FxBatchPolygonsDelete,
-  FxBatchVerticesDelete,
   MpEffectRegionsFree,
   MpSetEffectRegions,
   MpDeleteTiles,
@@ -898,7 +892,6 @@ enum class EeGameCpp : uint32_t {
   RuLinesDelete,
   RuLinesDraw,
   RuLinesNew,
-  RuMainViewport,
   RuTextFont12,
   RuTextFont16,
   RuTextHeight,
@@ -1139,7 +1132,6 @@ enum class EeGameCpp : uint32_t {
   RrPhysicalFrame,
   RrPhysicalScale,
   RrBarDraw,
-  RrBatchDraw,
   OvSetSpeed,
   OvSetModel,
   OvModelName,
@@ -2212,7 +2204,7 @@ void ee_gamecpp_fx_batch_quad(uint32_t which,
                               const EeGfxEffectQuad *quad,
                               uint32_t index);
 
-/// The quad batches' shared polygon array (two triangles per quad, 0x200 quads) and both vertex arrays.
+/// The quad batches' shared polygon array (two triangles per quad, 0x200 quads) and both vertex arrays (coloured).
 void ee_gamecpp_fx_batch_create();
 
 /// The quad batches' arrays deleted.
