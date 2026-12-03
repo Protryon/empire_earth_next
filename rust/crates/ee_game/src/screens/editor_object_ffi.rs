@@ -51,7 +51,6 @@ pub struct EeScreensSeObject(Object);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeObject {
     let mut next = unsafe { *index };
     let o = Object::new(&mut Host, form as usize, &mut next);
@@ -63,7 +62,6 @@ pub unsafe extern "C" fn ee_screens_seob_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
     if screen.is_null() {
         return;
@@ -76,7 +74,6 @@ pub unsafe extern "C" fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, a: u32, b: u32) -> u32 {
     if screen.is_null() {
         return 0;
@@ -108,7 +105,6 @@ pub unsafe extern "C" fn ee_screens_seob_call(screen: *const EeScreensSeObject, 
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_mouse_move(screen: *const EeScreensSeObject, x: f32, y: f32) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);

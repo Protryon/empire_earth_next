@@ -42,7 +42,6 @@ pub const EE_SCREENS_SEPL_MARK_CHANGED: u32 = 12;
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sepl_new(
     form: *mut c_void,
     player_selection: *mut c_void,
@@ -58,7 +57,6 @@ pub unsafe extern "C" fn ee_screens_sepl_new(
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sepl_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sepl_free(screen: *mut EeScreensSePlayers) {
     if screen.is_null() {
         return;

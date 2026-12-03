@@ -28,6 +28,7 @@ pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
 pub(crate) mod gameops_direct;
+mod gfxops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -1250,39 +1251,6 @@ pub enum EeGameCpp {
     WsStatsSet,
     //
     // ---- round 11, lane A (EECore11OpA's cases)
-    FwLayGobjFields,
-    FwLayGobjModels,
-    FwLayGobjTextures,
-    FwLayGobjTagPoints,
-    FwLayGobjTags,
-    FwLayGobjModel,
-    FwLayGobjDefaultPoint,
-    FwLayGobjTopPoint,
-    FwLayGobjTurretParts,
-    FwLayGobjOrbitals,
-    FwLayTurretPartModel,
-    FwLayOrbitalModel,
-    FwLayOrbitalSpeed,
-    FwLayOrbitalAngle,
-    FwLayGeffectFields,
-    FwLayGeffectObject,
-    FwLayGeffectLinked,
-    FwLayComplexTurretAngles,
-    FwLayStatsModel,
-    FwLayGobjFileName,
-    FwLayGobjTextureName,
-    FwLayGobjShadowModelName,
-    FwLayGobjShadowTextureName,
-    FwLayGobjModelNames,
-    FwLayGobjTextureNames,
-    FwLayGobjTexture,
-    FwLayGobjShadowModel,
-    FwLayGobjShadowTexture,
-    FwLayGobjSounds1,
-    FwLayGobjSounds2,
-    FwLayGobjBar,
-    FwLayGobjMediaUse,
-    FwLayGeffectNumLoads,
     FwUnitRef,
     FwUnitDeref,
     FwGeffRef,
@@ -1326,24 +1294,8 @@ pub enum EeGameCpp {
     MxSpaceTile,
     MxTerrainLoadInto,
     MxPrimitive,
-    RlLayUnitStride,
-    RlLayUnitHealthBars,
-    RlLayUnitTurretAngles,
-    RlLayUnitTurretModels,
-    RlLayUnitOrbitalAngles,
-    RlLayUnitOrbitalModels,
-    RlLayUnitWheelAngles,
-    RlLayUnitWheelModels,
-    RlLayUnitName,
-    RlLayRecordStride,
-    RlLayRecordHeights,
-    RlLayRecordCells,
-    RlLayRecordTileX,
-    RlLayRecordTileY,
-    RlLayLineStride,
-    RlLayLinePoints,
-    RlLayLineTexture,
-    RlLayLineWidth,
+    /// `*(EeGfxRfilLayout*)a[0]`: the render lists' members' places (ro_lists.rs)
+    RlLayout,
     RlUnits,
     RlShadows,
     RlLabelUnit,
@@ -1546,6 +1498,12 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
 /// An operation with integer and float arguments.
 pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     let (ai, fi) = args(a, f);
+    if let Some(v) = gameops_direct::counted(op, p) {
+        return v;
+    }
+    if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
+        return v;
+    }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
     unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -1567,6 +1525,9 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
     let (ai, fi) = args(a, f);
+    if let Some(v) = gfxops_direct::float(op, p, &ai) {
+        return v as f32;
+    }
     // SAFETY: as hf
     unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
 }

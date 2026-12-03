@@ -107,7 +107,6 @@ struct UIF8 {
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
 EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
 EE_UI_CASE(bg_bitmap_new) { return (intptr_t) new GEBitmap; }
-EE_UI_VOID(bg_bitmap_release) { theBitmap->Dereference(); }
 EE_UI_CASE(bg_bitmap_texture) { return (intptr_t)theBitmap->GetTexture(s); }
 EE_UI_VOID(bg_bitmap_set_texture) { theBitmap->SetTexture(reinterpret_cast<GETexture*>(b), s); }
 #undef theBitmap
@@ -187,8 +186,6 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
 // the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
 #define COMBO(x) reinterpret_cast<UIComboBox*>(x)
-extern "C" void ee_uicpp_list_selected_color(uintptr_t inList, float* inRgb)
-{ reinterpret_cast<UILBString*>(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
 extern "C" void ee_uicpp_combo_set_rust(uintptr_t inCombo, uintptr_t inRust)
 { COMBO(inCombo)->mRust = reinterpret_cast<EeUiCombo*>(inRust); }
 
@@ -220,8 +217,6 @@ EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERh
 #define ctl static_cast<UIControl*>(inObj)
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
 #define theText reinterpret_cast<GEText*>(a)
-EE_UI_VOID(obj_bitmap_reference) { theBitmap->Reference(); }
-EE_UI_VOID(obj_bitmap_release) { theBitmap->Dereference(); }
 EE_UI_CASE(obj_bitmap_texture_width) { return theBitmap->GetTexture(ctl->GetScreenIndex())->GetWidth(); }
 EE_UI_CASE(obj_string_length) { return reinterpret_cast<const UWideString*>(a)->GetLength(); }
 EE_UI_CASE(obj_text_length) { return theText->GetText().GetLength(); }
@@ -264,7 +259,6 @@ extern "C" uintptr_t ee_uicpp_table_bitmap_pressed(uintptr_t inT, uintptr_t inM,
 { return (uintptr_t)TBL(inT)->CreatePressedBitmap(MGR(inM), GERectangle(inLeft, inTop, inRight, inBottom)); }
 extern "C" uintptr_t ee_uicpp_table_bitmap_focused(uintptr_t inT, uintptr_t inM, float inLeft, float inTop, float inRight, float inBottom)
 { return (uintptr_t)TBL(inT)->CreateFocusedBitmap(MGR(inM), GERectangle(inLeft, inTop, inRight, inBottom)); }
-extern "C" void ee_uicpp_bitmap_dereference(uintptr_t inB) { reinterpret_cast<GEBitmap*>(inB)->Dereference(); }
 extern "C" void ee_uicpp_file_list_add_extension(uintptr_t inControl, uintptr_t inStrings, uint32_t inIndex)
 { static_cast<UIFileListBox*>(CTL(inControl))->AddValidExtension(UString((const char*)(*STRINGS(inStrings))[inIndex])); }
 extern "C" uintptr_t ee_uicpp_mgr_texture_manager_by_screen(uintptr_t inM)
@@ -289,10 +283,8 @@ EE_UI_VOID(tbl_file_close) { reinterpret_cast<FSFileSpec*>(a)->Close(); }
 EE_UI_CASE(tbl_wrap) { return (intptr_t) new UIControlsTable(reinterpret_cast<EeUiControlsTable*>(a)); }
 EE_UI_VOID(tbl_delete) { delete reinterpret_cast<UIControlsTable*>(a); }
 EE_UI_VOID(tbl_strings_delete) { delete reinterpret_cast<std::vector<UWideString>*>(a); }
-EE_UI_VOID(tbl_font_release) { reinterpret_cast<GEFont*>(a)->Dereference(); }
 EE_UI_VOID(tbl_font_bitmap_new) { new GEFontBitmap(TM->GetRasterizer(), reinterpret_cast<GEFont*>(a), TM->GetScreen()); }
 EE_UI_CASE(tbl_user_defined) { return (intptr_t)TM->CreateUserDefinedControl(*static_cast<UIControlsTable*>(inObj)); }
-EE_UI_VOID(tbl_event_release) { reinterpret_cast<UIEvent*>(a)->Dereference(); }
 #undef TM
 // A control's constructor (the factories' new: CreateBitmap .. CreateTextLabel), its arguments at a
 #define MK (*reinterpret_cast<const EeUiTableMake*>(a))
@@ -375,8 +367,6 @@ EE_UI_CASE(fl_next) { return search->mDirectory.GetNextFile(search->mFile); }
 EE_UI_VOID(fl_rewind) { search->mDirectory.GetFirstFile(search->mFile); }
 EE_UI_CASE(fl_name_length) { return strlen(search->mFile.GetFile()); }
 EE_UI_VOID(fl_name_copy) { snprintf(reinterpret_cast<char*>(b), (size_t)c, "%s", (const char*)search->mFile.GetFile()); }
-EE_UI_VOID(fl_path_reference) { path->Reference(); }
-EE_UI_VOID(fl_path_release) { path->Dereference(); }
 #undef path
 #undef search
 extern "C" intptr_t ee_uicpp_fl_find_file(intptr_t inName, intptr_t inPath, FSFileSpec** outFile)
@@ -408,9 +398,7 @@ EE_UI_CASE(font_name)
 }
 EE_UI_VOID(font_name_delete) { delete reinterpret_cast<UString*>(a); }
 EE_UI_CASE(font_compare) { return ee_ge_font_compare(theFont->mRust, &theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
-EE_UI_VOID(font_reference) { theFont->Reference(); }
 EE_UI_CASE(font_create) { return (intptr_t) new GEFont(*reinterpret_cast<const UString*>(a), (unsigned long)d, (unsigned long)b, (unsigned long)c); }
-EE_UI_VOID(font_release) { theFont->Dereference(); }
 #undef theName
 #undef theFont
 #undef theFile
@@ -519,11 +507,8 @@ extern "C" void ee_uicpp_file_close(void* inFile) { static_cast<FSFileSpec*>(inF
 
 // The Rust hot keys' calls out (EeUiOp 570..581): the object is the record (NULL for the table's own calls)
 #define r static_cast<EeUiHotKeyFields*>(inObj)
-#define theEvent reinterpret_cast<UIEvent*>(a)
-EE_UI_VOID(hk_process) { theEvent->ProcessEvent(static_cast<UIForm*>(r->mForm), static_cast<UIHotKey*>(r)); }
 EE_UI_CASE(hk_new) { return (intptr_t) static_cast<EeUiHotKeyFields*>(new UIHotKey); }
 EE_UI_VOID(hk_delete) { delete static_cast<UIHotKey*>(reinterpret_cast<EeUiHotKeyFields*>(a)); }
-#undef theEvent
 #undef r
 
 // C:\EEX\Low-Level Engine\User Interface\UILBString.cpp
@@ -571,8 +556,6 @@ extern "C" void ee_uicpp_key_copy(uintptr_t inKey)
 { sUIManagerKey.CopyString(reinterpret_cast<const char*>(inKey), 1); }
 extern "C" long ee_uicpp_form_translated_key(uintptr_t inForm, int32_t inRepeat)
 { return reinterpret_cast<UIForm*>(inForm)->UpdateTranslatedKey(sUIManagerKey, (short)inRepeat); }
-extern "C" void ee_uicpp_event_reference(uintptr_t inEvent) { reinterpret_cast<UIEvent*>(inEvent)->Reference(); }
-extern "C" void ee_uicpp_event_dereference(uintptr_t inEvent) { reinterpret_cast<UIEvent*>(inEvent)->Dereference(); }
 extern "C" uintptr_t ee_uicpp_callback_manager(uintptr_t inCallback, uintptr_t inM, uint32_t inId)
 { return (uintptr_t)reinterpret_cast<UIEvent* (*)(UIManager*, unsigned long)>(inCallback)(MGR(inM), inId); }
 extern "C" uintptr_t ee_uicpp_callback_form(uintptr_t inCallback, uintptr_t inForm, uint32_t inId)
@@ -581,7 +564,6 @@ extern "C" uintptr_t ee_uicpp_mgr_texture_manager(uintptr_t inM)
 { return (uintptr_t)MGR(inM)->GetRasterizer()->GetScreen(MGR(inM)->GetScreen())->GetTextureManager(); }
 extern "C" uintptr_t ee_uicpp_texture_load_ui(uintptr_t inManager, EeUiShimText inName, uint32_t inDepth, bool inAlpha)
 { return (uintptr_t)reinterpret_cast<GETextureManager*>(inManager)->LoadTexture(UIShimString(inName), GETextureDescription{1, 0, inDepth, 0, false, false, inAlpha, true}); }
-extern "C" void ee_uicpp_texture_reference(uintptr_t inT) { TEX(inT)->Reference(); }
 extern "C" void ee_uicpp_texture_stage_alpha(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageAlphaMode(inMode, -1); }
 extern "C" void ee_uicpp_texture_stage_color(uintptr_t inT, uint32_t inMode)
@@ -626,8 +608,6 @@ EE_UI_VOID(mgr_form_delete) { delete FORM; }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(mgr_set_blending) { ee_dx7r_set_blending(static_cast<UIManager*>(inObj)->GetRasterizer()->mDX7, (unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
-EE_UI_VOID(mgr_texture_release) { reinterpret_cast<GETexture*>(a)->Dereference(); }
-EE_UI_VOID(mgr_bitmap_release) { reinterpret_cast<GEBitmap*>(a)->Dereference(); }
 EE_UI_VOID(mgr_sound_stop) { SOUNDS->Stop(INSTANCE, false); }
 EE_UI_VOID(mgr_sound_unload) { SOUNDS->Unload((long)a); }
 EE_UI_CASE(mgr_sound_load) { return SOUNDS->Load(reinterpret_cast<const char*>(a), 0, 1); }
@@ -651,6 +631,7 @@ EE_UI_VOID(event_bgt_file_close) { ee_uicpp_file_close(inObj); }
 #pragma comment(linker, "/include:EETestUIFormID")
 #pragma comment(linker, "/include:EETestUIFormControlCount")
 #pragma comment(linker, "/include:EETestUIFormControl")
+#pragma comment(linker, "/include:EETestUIControlIs")
 #endif
 
 // C:\EEX\Low-Level Engine\User Interface\UIScrollBar.cpp
@@ -704,7 +685,7 @@ EE_UI_CASE(label_text_font_height) { return reinterpret_cast<GEText*>(a)->GetFon
 // left are the calls they make on C++ objects (the hosts: the reference-counted objects' constructors and
 // Dereference, the files), the constructors that name a host, and the layouts Rust reads in place.
 
-// the layouts Rust reads (ee_ge cppobj.rs): a reference-counted object is its vtable pointer, its count and its Rust
+// the layouts Rust reads (ee_ge cppobj.rs): a reference-counted object is its kind word, its count and its Rust
 // object; a text, a window, a texture set and a primitive their Rust object alone; a string its record's pointer
 static_assert(sizeof(GEMaterial) == 3 * sizeof(void*) && sizeof(GEFont) == 3 * sizeof(void*) && sizeof(GEModel) == 3 * sizeof(void*) &&
               sizeof(GETexture) == 3 * sizeof(void*) && sizeof(GEBitmap) == 3 * sizeof(void*) &&
@@ -999,6 +980,7 @@ long GEScreen::CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, u
 
 // a GX surface with its description and parent screen, unlocked, no attachments (0x1000eced)
 GESurface::GESurface(GXSurface* inSurface, const GESurfaceDescription& inDescription, GEScreen* inParentScreen)
+    : UReferenceCounter(URefKind<GESurface>(EeRefKind::GeSurface))
 {
     this->mDX7 = ee_dx7sf_new(DX7ObjectHost, static_cast<GESurface*>(this), inSurface,
                               reinterpret_cast<const EeDx7SurfaceDescription*>(&inDescription), inParentScreen);

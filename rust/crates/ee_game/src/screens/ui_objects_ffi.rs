@@ -54,14 +54,14 @@ pub unsafe extern "C" fn ee_screens_ui_post_event(
     event: *mut c_void,
     form: *mut c_void,
 ) -> c_long {
-    sys::ee_screenscpp_ui_event_reference(event);
+    crate::screens::obj_direct::ref_reference(event as usize);
     post(&*rec, 0x40e, event, form)
 }
 
 /// `EEUserInterface::ShowLoadedObject(object)` (0x40c): the object referenced, then posted.
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
-    sys::ee_screenscpp_ui_object_reference(object);
+    crate::screens::obj_direct::ref_reference(object as usize);
     post(&*rec, 0x40c, object, core::ptr::null_mut());
 }
 
@@ -72,15 +72,6 @@ pub extern "C" fn ee_screens_ui_resume_graphics() {
     crate::screens::gfx_direct::post_resume();
     while crate::screens::uit_direct::ui_graphics_paused() {
         ee_base::plat_core::time::PlatSleep(1);
-    }
-}
-
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_screenscpp_ui_event_reference(event: *mut c_void);
-        pub fn ee_screenscpp_ui_object_reference(object: *mut c_void);
     }
 }
 
@@ -96,7 +87,6 @@ pub unsafe extern "C" fn ee_screens_ui_post(
 }
 
 /// `EEUserInterface::PostStartLoading` (0x2792c3): 0x407, 0x413 from the scenario editor.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_post_start_loading(rec: *const EeScreensUserInterfaceFields) {
     let message = ui_objects::start_loading_message(ui_objects::in_scenario_editor());
     post(&*rec, message, core::ptr::null_mut(), core::ptr::null_mut());
@@ -114,7 +104,6 @@ pub unsafe extern "C" fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUse
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
 /// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_set_load_progress(rec: *const EeScreensUserInterfaceFields, fraction: f32) {
     /// cbindgen:ignore
     mod sys {

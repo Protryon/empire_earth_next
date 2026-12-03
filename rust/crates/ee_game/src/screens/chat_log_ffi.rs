@@ -22,13 +22,11 @@ pub struct EeScreensChatLogHead {
 static CHAT_LOG: Mutex<ChatLog> = Mutex::new(ChatLog::new());
 
 /// `EEUIECLEFormManager::Clear`.
-#[no_mangle]
 pub extern "C" fn ee_screens_chat_log_clear() {
     CHAT_LOG.lock().unwrap().entries.clear();
 }
 
 /// `EEUIECLEFormManager::GetEntryCount`.
-#[no_mangle]
 pub extern "C" fn ee_screens_chat_log_count() -> u32 {
     CHAT_LOG.lock().unwrap().entries.len() as u32
 }
@@ -78,13 +76,11 @@ impl ChatLogFile for HostFile {
 }
 
 /// `EEUIECLEFormManager::Load` from the saved game `file` (an `FSFile*`).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_chat_log_load(file: *mut c_void) -> c_long {
     crate::screens::chat_log::load(&CHAT_LOG, &mut HostFile(file))
 }
 
 /// `EEUIECLEFormManager::Save` to the saved game `file` (an `FSFile*`).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_chat_log_save(file: *mut c_void) -> c_long {
     crate::screens::chat_log::save(&CHAT_LOG, &mut HostFile(file))
 }

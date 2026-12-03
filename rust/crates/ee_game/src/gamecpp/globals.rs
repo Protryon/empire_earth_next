@@ -132,6 +132,8 @@ ee_globals! {
     val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
+    // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
+    val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
         => "?gDefaultPlayerColors@@3PAJA";
@@ -219,7 +221,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 96);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

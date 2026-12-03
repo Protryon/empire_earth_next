@@ -692,6 +692,19 @@ fn world_value(w: i32, v: Option<i32>) -> i32 {
     *flag as i32
 }
 
+/// The statements that release a counted object (an event, an action: UReferenceCounter's, Rust's); None for the
+/// others.
+#[cfg(not(test))]
+pub(crate) fn counted(op: u32, p: [usize; 3]) -> Option<i32> {
+    let object = match op {
+        crate::screens::editor_sepl::EE_SCREENS_SEPX_EVENT_RELEASE => p[1],
+        crate::screens::editor_sepl::EE_SCREENS_SEPX_ACTION_RELEASE => p[0],
+        _ => return None,
+    };
+    crate::screens::obj_direct::ref_release(object);
+    Some(0)
+}
+
 /// One of the C++'s statements (`ee_screenscpp_sepx`), or the toolkit's (`_R_`).
 #[cfg(not(test))]
 fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -706,7 +719,7 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
     if let Some(r) = direct(op, p, i).or_else(|| crate::screens::editor_tech::sepx(op, i, f)) {
         return r;
     }
-    if let Some(r) = record(op, i, f) {
+    if let Some(r) = record(op, i, f).or_else(|| counted(op, p)) {
         return r;
     }
     let p = p.map(|v| v as *mut core::ffi::c_void);

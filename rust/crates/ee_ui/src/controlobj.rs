@@ -871,7 +871,6 @@ impl Ctl {
 ///
 /// # Safety
 /// `rec` is the live base of `cpp`; `rect` four live floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_ui_control_init(
     rec: *mut EeUiControlFields,
@@ -895,7 +894,6 @@ pub unsafe extern "C" fn ee_ui_control_init(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_release(rec: *mut EeUiControlFields) {
     crate::direct::forget(crate::direct::Kind::Control, rec as *const c_void);
     // SAFETY: the contract

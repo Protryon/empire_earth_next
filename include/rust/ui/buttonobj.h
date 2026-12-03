@@ -231,12 +231,6 @@ EeUiButton *ee_ui_button_new(void *button,
                              void *focused,
                              void *pressed);
 
-/// The destructor: releases the texts, bitmaps and sounds and frees the object.
-///
-/// # Safety
-/// `button` came from `ee_ui_button_new` (or is NULL) and is not used again.
-void ee_ui_button_free(EeUiButton *button);
-
 /// One of UIButton's methods ([`EeUiButtonCall`]).
 ///
 /// # Safety

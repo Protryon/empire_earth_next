@@ -2,7 +2,6 @@
 shims! {
     r ee_uicpp_combo_q_window_height;
     r ee_uicpp_bg_bitmap_new;
-    v ee_uicpp_bg_bitmap_release;
     v ee_uicpp_bg_bitmap_set_texture;
     r ee_uicpp_bg_bitmap_texture;
     r ee_uicpp_bg_window;
@@ -33,16 +32,12 @@ shims! {
     v ee_uicpp_fl_name_copy;
     r ee_uicpp_fl_name_length;
     r ee_uicpp_fl_next;
-    v ee_uicpp_fl_path_reference;
-    v ee_uicpp_fl_path_release;
     v ee_uicpp_fl_rewind;
     v ee_uicpp_fl_search_delete;
     r ee_uicpp_fl_search_new;
     r ee_uicpp_font_compare;
     r ee_uicpp_font_name;
     v ee_uicpp_font_name_delete;
-    v ee_uicpp_font_reference;
-    v ee_uicpp_font_release;
     v ee_uicpp_font_tbl_file_close;
     v ee_uicpp_font_tbl_file_open;
     v ee_uicpp_form_bg_delete;
@@ -64,7 +59,6 @@ shims! {
     r ee_uicpp_group_is_button;
     v ee_uicpp_hk_delete;
     r ee_uicpp_hk_new;
-    v ee_uicpp_hk_process;
     v ee_uicpp_label_string_assign;
     v ee_uicpp_label_string_delete;
     r ee_uicpp_label_string_new;
@@ -74,7 +68,6 @@ shims! {
     r ee_uicpp_lbs_draw_clipped;
     v ee_uicpp_lbs_text_at;
     v ee_uicpp_lbs_text_line;
-    v ee_uicpp_mgr_bitmap_release;
     v ee_uicpp_mgr_form_delete;
     v ee_uicpp_mgr_set_blending;
     r ee_uicpp_mgr_sound_load;
@@ -82,11 +75,8 @@ shims! {
     r ee_uicpp_mgr_sound_play;
     v ee_uicpp_mgr_sound_stop;
     v ee_uicpp_mgr_sound_unload;
-    v ee_uicpp_mgr_texture_release;
     r ee_uicpp_mgr_virt_update_keyboard;
     r ee_uicpp_mgr_virt_update_mouse;
-    v ee_uicpp_obj_bitmap_reference;
-    v ee_uicpp_obj_bitmap_release;
     r ee_uicpp_obj_bitmap_texture_width;
     v ee_uicpp_obj_delete_part;
     r ee_uicpp_obj_string_length;
@@ -103,10 +93,8 @@ shims! {
     r ee_uicpp_tbl_wrap;
     v ee_uicpp_tbl_delete;
     v ee_uicpp_tbl_strings_delete;
-    v ee_uicpp_tbl_font_release;
     v ee_uicpp_tbl_font_bitmap_new;
     r ee_uicpp_tbl_user_defined;
-    v ee_uicpp_tbl_event_release;
     r ee_uicpp_tbl_make_bitmap;
     r ee_uicpp_tbl_make_button;
     r ee_uicpp_tbl_make_blinking_button;

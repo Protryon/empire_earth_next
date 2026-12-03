@@ -15,12 +15,6 @@ extern "C" {
 /// `new UIESliderChange(label, modifier, offset)`.
 EeUiSliderChange *ee_ui_slider_change_new(void *label, float modifier, long offset);
 
-/// The destructor.
-///
-/// # Safety
-/// `event` came from `ee_ui_slider_change_new` (or is NULL) and is not used again.
-void ee_ui_slider_change_free(EeUiSliderChange *event);
-
 /// `AddString(value, text)`.
 ///
 /// # Safety
@@ -35,12 +29,6 @@ void ee_ui_slider_change_set(const EeUiSliderChange *event,
                              uint32_t which,
                              float value,
                              long offset);
-
-/// `ProcessEvent(form, slider)`: the label's text set from the slider's value; OK.
-///
-/// # Safety
-/// `event` is live; `slider` is the C++ `UISlider` the event fired for.
-long ee_ui_slider_change_process(const EeUiSliderChange *event, void *slider);
 
 }  // extern "C"
 

@@ -215,7 +215,6 @@ pub extern "C" fn ee_screens_ui_in_scenario_editor() -> bool {
 ///
 /// # Safety
 /// `rec` is the new manager's record; it lives until `ee_screens_ui_manager_fields_drop`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_manager_fields(rec: *mut EeScreensUiManagerFields) {
     *rec = EeScreensUiManagerFields::default();
     MANAGER.store(rec, Ordering::Release);

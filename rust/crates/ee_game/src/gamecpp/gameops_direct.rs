@@ -18,6 +18,10 @@ pub(crate) use stubs::*;
 mod stubs {
     use super::super::P;
 
+    pub(crate) fn counted(_: super::super::O, _: P) -> Option<i64> {
+        None
+    }
+
     pub(crate) fn un_get_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnGetComplex: no C++ in the tests")
     }
@@ -593,7 +597,7 @@ mod imp {
     use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
 
     use super::super::records as rec;
-    use super::super::{map, rast, P};
+    use super::super::{map, rast, O, P};
 
     extern "C" {
         fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -914,6 +918,43 @@ mod imp {
                 )
             };
         }
+    }
+
+    /// `gDataPath` (`civ`: `gCivilizationDataPath`).
+    fn data_path(civ: bool) -> usize {
+        if civ {
+            crate::gamecpp::globals::get!(gCivilizationDataPath) as usize
+        } else {
+            crate::gamecpp::globals::get!(gDataPath) as usize
+        }
+    }
+
+    /// The counted objects' Dereference ops (UReferenceCounter's: Rust's, LLE/UI round 12), answered before the C++
+    /// host (`hf`); `None` for any other op.
+    pub(crate) fn counted(op: O, p: P) -> Option<i64> {
+        // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
+        unsafe {
+            match op {
+                O::EntryDereferenceEvent
+                | O::EntryDereferenceAction
+                | O::FontDereference
+                | O::RoBitmapDereference
+                | O::FxSurfaceDereference
+                | O::FwGeffDeref => ee_render::ge::cppobj::release(p as usize),
+                // a texture's and a model's own Dereference (their managers' counts)
+                O::DtTexDereference => {
+                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(p as usize))
+                }
+                O::FwModelDeref => {
+                    ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize))
+                }
+                O::DataPathDereference | O::CivPathDereference => {
+                    ee_render::ge::cppobj::release(data_path(op == O::CivPathDereference))
+                }
+                _ => return None,
+            }
+        }
+        Some(0)
     }
 
     /// The arguments padded to the C++ entry's eight (an operation reads only its own).

@@ -19,7 +19,6 @@ pub extern "C" fn ee_screens_civm_civilizations(out: usize, era: i32, all: bool)
     m::civilizations(&mut Ffi, out, if all { None } else { Some(era) })
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_civm_apply_upgrade(upgrade: u32, player: c_long) -> bool {
     m::apply_upgrade(&mut Ffi, upgrade, player)
 }
