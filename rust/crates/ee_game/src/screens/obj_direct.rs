@@ -209,7 +209,7 @@ fn window() -> *mut EeGeWin {
 }
 
 /// `gGameWindow->GetWidth()` (`height` false) / `GetHeight()`, 0 before the window.
-fn window_size(height: bool) -> c_ulong {
+pub(crate) fn window_size(height: bool) -> c_ulong {
     let w = window();
     if w.is_null() {
         return 0;

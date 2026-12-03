@@ -477,6 +477,8 @@ pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;
+#[cfg(not(test))]
+pub(crate) mod tk_direct;
 mod toolkit;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
