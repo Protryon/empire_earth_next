@@ -20,7 +20,7 @@ use crate::app::camera::{
 use crate::app::camera_ffi::*;
 
 use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{cptr, h, hd, hf, ptr, O, P};
+use super::{h, hd, ptr, O, P};
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: c_long = -10000;
@@ -289,7 +289,10 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         }
         EE_APP_CAMERA_OP_CONTAINER => {
             if complex != 0 && !crate::gamecpp::records::cx(complex).mContainer.is_null() {
-                io.id = h(O::EcContainerId, complex, &[]) as u32;
+                // SAFETY: EEUnitHandleID of the live container
+                io.id = unsafe {
+                    crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::cx(complex).mContainer.cast())
+                };
             }
         }
         EE_APP_CAMERA_OP_UNIT_POINT => {
@@ -301,20 +304,27 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
                     as i64)
                     == 0;
             if io.flag {
-                h(O::EcLocation, complex, &[ptr(&mut io.t)]);
+                crate::gamecpp::gameops_direct::cx_location(complex, &[ptr(&mut io.t)], &[]);
             }
         }
         EE_APP_CAMERA_OP_FOLLOW_RATE => {
             io.flag = complex != 0 && !super::records::g_fields().mInCinematic;
             if io.flag {
-                io.x = hd(O::EcVelocity, complex, &[], &[]) * super::records::g_rts().mGameSpeed;
+                io.x = crate::gamecpp::records::cx(complex).mVelocity * super::records::g_rts().mGameSpeed;
             }
         }
         EE_APP_CAMERA_OP_HIDDEN => {
             io.flag = unit != 0
                 && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
                     != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
-                && h(O::EcIsSeen, unit, &[]) == 0;
+                // SAFETY: EECombatIsSeenBy(unit, the current player, true) over the live unit
+                && !unsafe {
+                    ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(
+                        unit as u64,
+                        crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
+                        true,
+                    )
+                };
         }
         EE_APP_CAMERA_OP_KEY_COUNT => io.id = keys().len() as u32,
         EE_APP_CAMERA_OP_KEY => {
@@ -336,20 +346,30 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             io.t = super::records::g_rts().mTransformation;
         }
         EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
-        EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,
-        EE_APP_CAMERA_OP_VALID_POINT => io.flag = hf(O::EcValidPoint, 0, &[], &[io.x, io.y]) != 0,
+        EE_APP_CAMERA_OP_VALID_TILE => io.flag = mesh_valid(io.x, io.y, true),
+        EE_APP_CAMERA_OP_VALID_POINT => io.flag = mesh_valid(io.x, io.y, false),
         EE_APP_CAMERA_OP_MESH_Z => io.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[io.x, io.y]) as f32,
         EE_APP_CAMERA_OP_EDGE_PLANES => {
-            h(O::EcFrontPlane, 0, &[ptr(&mut io.planes.front)]);
-            h(O::EcBackPlane, 0, &[ptr(&mut io.planes.back)]);
-            h(O::EcLeftPlane, 0, &[ptr(&mut io.planes.left)]);
-            h(O::EcRightPlane, 0, &[ptr(&mut io.planes.right)]);
+            let mesh = super::rast::world_mesh();
+            // SAFETY: the world's live terrain mesh; its four edge planes (GetFrontPlane .. GetRightPlane)
+            unsafe {
+                io.planes.front = *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 0);
+                io.planes.back = *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 1);
+                io.planes.left = *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 2);
+                io.planes.right = *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 3);
+            }
         }
         EE_APP_CAMERA_OP_SCREEN_LINE => {
-            hf(O::EcScreenLine, 0, &[ptr(&mut io.line)], &[io.x, io.y]);
+            super::map::ee_gamecpp_map_screen_line(&ee_base::math::types::Ge2DPoint { x: io.x, y: io.y }, &mut io.line);
         }
         EE_APP_CAMERA_OP_LOCATION_ON_LINE => {
-            io.flag = h(O::EcLocationOnLine, 0, &[cptr(&io.line), ptr(&mut io.point)]) != 0;
+            io.flag = !super::map_more::ee_gamecpp_map_location_on_line(
+                super::records::g_rts().mMap.cast(),
+                &io.line,
+                &mut io.point,
+                true,
+            )
+            .is_null();
         }
         EE_APP_CAMERA_OP_VIEWPORT => {
             io.x = hd(O::MpViewXCenter, 0, &[], &[]);
@@ -398,6 +418,19 @@ static KEYS: std::sync::Mutex<Vec<crate::app::camera::EeAppCameraKey>> = std::sy
 
 pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::EeAppCameraKey>> {
     KEYS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
+pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
+    // SAFETY: the world's live terrain mesh
+    unsafe {
+        ee_render::ge::tmobj::ee_ge_tm_is_valid(
+            super::rast::world_mesh(),
+            ee_base::math::um::floor_unsigned(x) as std::ffi::c_ulong,
+            ee_base::math::um::floor_unsigned(y) as std::ffi::c_ulong,
+            tile,
+        )
+    }
 }
 
 #[cfg(test)]

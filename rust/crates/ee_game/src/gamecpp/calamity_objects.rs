@@ -297,11 +297,11 @@ pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     let c = c as P;
     super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
-        h(O::RefUnitDereference, target(c), &[]);
+        super::app_direct::unit_dereference(target(c));
         super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     }
     if caster(c) != 0 {
-        h(O::RefUnitDereference, caster(c), &[]);
+        super::app_direct::unit_dereference(caster(c));
         super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
     {
@@ -389,7 +389,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
     };
     let old = *slot(c) as P;
     if old != 0 {
-        h(O::RefUnitDereference, old, &[]);
+        super::app_direct::unit_dereference(old);
         if is_target {
             cal(c).mTargetUnitID = !0;
         } else {
@@ -993,7 +993,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c
     let u = pick_unit_at_mouse();
     if u != 0 {
         id = rts(u).mUnitID as c_long;
-        h(O::RefUnitDereference, u, &[]);
+        super::app_direct::unit_dereference(u);
     }
     id
 }

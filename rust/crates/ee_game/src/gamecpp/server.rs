@@ -511,9 +511,9 @@ fn won_leave(_f: P) {
 fn ui(f: P, v: &[i64; 8]) -> i64 {
     match v[0] {
         EE_NETMSG_SESS_UI_LOBBY_PLAYER => super::msg_direct::ui_lobby_update_player(v[1], 8),
-        EE_NETMSG_SESS_UI_ACTION_REMOVE => post(hp(O::SsNewRemovePlayer, f, &[v[1], v[2]])),
-        EE_NETMSG_SESS_UI_ACTION_BOOT => post(hp(O::SsNewBootClient, f, &[v[1]])),
-        EE_NETMSG_SESS_UI_ACTION_MIGRATION => post(hp(O::SsNewServerMigration, f, &[])),
+        EE_NETMSG_SESS_UI_ACTION_REMOVE => post(super::app_direct::remove_player_action(v[1] as u8, v[2] != 0)),
+        EE_NETMSG_SESS_UI_ACTION_BOOT => post(super::app_direct::boot_client_action(v[1] as c_long)),
+        EE_NETMSG_SESS_UI_ACTION_MIGRATION => post(super::app_direct::server_migration_action()),
         EE_NETMSG_SESS_UI_PAUSE_EVENT => {
             let event = sd::new_screen_event(crate::screens::main_game::EE_SCREENS_MG_PAUSE);
             super::msg_direct::ui_post_event(event);
@@ -560,7 +560,7 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
                 won_leave(f);
             }
             if v[2] == EE_NETMSG_SESS_LEAVE_BOOT {
-                post(hp(O::SsNewBootClient, f, &[v[1]]));
+                post(super::app_direct::boot_client_action(v[1] as c_long));
             } else if v[2] != EE_NETMSG_SESS_LEAVE_QUIET {
                 super::msg_direct::ui_close_form();
                 wstr::resource(format.0, v[1]);
@@ -806,7 +806,7 @@ fn start(v: &[i64; 8]) {
 pub extern "C" fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
     if player.mSlot == 0 && player.mType == 3 {
         // new EEABootClientFromCanceledGame (no string)
-        post(hp(O::SsNewBootClient, 0, &[0]));
+        post(super::app_direct::boot_client_action(0));
     } else {
         super::msg_direct::ui_lobby_update_player(slot as i64, 8);
     }

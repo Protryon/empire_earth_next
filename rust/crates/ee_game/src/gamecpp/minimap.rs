@@ -409,6 +409,11 @@ pub fn refresh_view(mm: *mut c_void) {
     }
 }
 
+/// `gMiniMap->mViewingPlayer = player`.
+pub(crate) fn set_viewer(player: P) {
+    mini(world() as P).mViewingPlayer = player as *mut _;
+}
+
 /// `gMiniMap`.
 fn world() -> *mut c_void {
     super::globals::get!(gMiniMap) as *mut c_void

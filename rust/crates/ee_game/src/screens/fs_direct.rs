@@ -285,7 +285,7 @@ pub(crate) fn lobby_header_delete() {
 
 /// `static_cast<EEAction*>(new EEARemovePlayer(slot))`.
 pub(crate) fn remove_player_new(slot: u8) -> usize {
-    crate::gamecpp::h(crate::gamecpp::O::SsNewRemovePlayer, 0, &[slot as i64, 0]) as usize
+    crate::gamecpp::app_direct::remove_player_action(slot, false)
 }
 /// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = new EEGameOptionsPlayer`.
 pub(crate) fn lobby_boot_new() {
