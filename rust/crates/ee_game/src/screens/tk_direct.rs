@@ -630,3 +630,142 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
         w.free();
     }
 }
+
+// ---- the tech lists' bars (a GERhombus, Rust-made: its C++ object was its Rust primitive's pointer alone), the mini
+// map's lines
+
+use ee_render::ge::prim::EeGePrim;
+
+fn rhombus(r: usize) -> *mut EeGePrim {
+    // SAFETY: a rhombus of bars_rhombus_new (its one word)
+    unsafe { *(r as *const *mut EeGePrim) }
+}
+/// `new GERhombus`.
+pub(crate) fn bars_rhombus_new() -> usize {
+    // SAFETY: the game's vertex host; the box is the rhombus until bars_rhombus_free
+    let p = unsafe { ee_render::ge::game_hosts::ee_ge_game_prim_new(core::ptr::null_mut(), ee_render::ge::prim::EeGePrimKind::Rhombus) };
+    Box::into_raw(Box::new(p)) as usize
+}
+/// `delete rhombus`.
+pub(crate) fn bars_rhombus_free(r: usize) {
+    // SAFETY: a rhombus of bars_rhombus_new, not used again
+    unsafe { ee_render::ge::prim::ee_ge_prim_destroy(*Box::from_raw(r as *mut *mut EeGePrim)) };
+}
+/// `SetColor(GEColor(red, green, blue))`: the four vertices'.
+pub(crate) fn bars_rhombus_color(r: usize, red: f32, green: f32, blue: f32) {
+    let c = [red, green, blue];
+    let p = &c as *const [f32; 3] as *const c_void;
+    // SAFETY: a live rhombus; four colours
+    unsafe { ee_render::ge::prim::ee_ge_prim_vertices4(rhombus(r), ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor, p, p, p, p) };
+}
+pub(crate) fn bars_rhombus_rect(r: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    let g = ee_base::math::types::GeRectangle { left, top, right, bottom };
+    // SAFETY: a live rhombus; the rectangle for the call
+    unsafe { ee_render::ge::prim::ee_ge_prim_place(rhombus(r), &g, 0.0) };
+}
+/// `control->GetRasterizer()->Draw(rhombus, control->GetScreenIndex())`.
+pub(crate) fn bars_draw(control: usize, r: usize) -> i64 {
+    let rasterizer = crate::screens::obj_direct::sh_rasterizer(control);
+    let screen = crate::screens::obj_direct::sh_screen_index(control) as c_ulong;
+    // SAFETY: the control's live rasterizer; a live rhombus (its C++ object's layout)
+    unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(crate::rts::ge_direct::dx7r(rasterizer), screen, r as *mut c_void) as i64 }
+}
+/// The mini map's line `line` drawn (`GetRasterizer()->Draw(mLines[line], 1, gScreenIndex)`).
+pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
+    let l = with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mLines[line as usize]);
+    let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
+    let screen = crate::gamecpp::rast::screen_index();
+    // SAFETY: the control's live rasterizer; a live line (its C++ object's layout)
+    unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_lines(crate::rts::ge_direct::dx7r(rasterizer), screen, l, 1) as i64 }
+}
+
+// ---- the main group's hot keys (a UIHotKey: its record EeUiHotKeyFields, registered by the C++ object)
+
+use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall as Hk, EeUiHotKeyFields};
+
+fn hot_key(key: usize) -> *mut EeUiHotKeyFields {
+    direct::find(direct::Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields
+}
+fn hot_key_call(key: usize, call: Hk, a: isize, b: isize) {
+    let k = hot_key(key);
+    if !k.is_null() {
+        // SAFETY: the live key's record
+        unsafe { ee_ui_hotkey_call(k, call, a, b) };
+    }
+}
+pub(crate) fn mg_hot_key_always_fire(key: usize) {
+    let k = hot_key(key);
+    if !k.is_null() {
+        // SAFETY: the live key's record
+        unsafe { (*k).mAlwaysFire = true };
+    }
+}
+/// `SetModifier(kKeyShift, 0)`.
+pub(crate) fn mg_hot_key_shift(key: usize) {
+    hot_key_call(key, Hk::SetModifier, 225, 0);
+}
+pub(crate) fn mg_hot_key_delete(key: usize) {
+    direct::hot_key_delete(key as Cpp);
+}
+pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
+    hot_key_call(key, Hk::SetEvent, 1, event as isize);
+}
+pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
+    hot_key_call(key, Hk::SetEvent, 3, event as isize);
+}
+
+// ---- the backgrounds (their toolkit records), the fonts (their ee_render objects behind the reference count)
+
+pub(crate) fn sb_background_set_visible(b: usize, visible: bool) {
+    bg_call(b, Bg::SetVisibility, visible as isize, 0, 0);
+}
+pub(crate) fn mfb_background_visible(b: usize) -> bool {
+    // SAFETY: the live background's record
+    unsafe { (*bg(b)).mIsVisible }
+}
+/// `GetRectangle().Contains(GE2DPoint(x, y))` (edges included).
+pub(crate) fn mfb_background_contains(b: usize, x: f32, y: f32) -> bool {
+    // SAFETY: the live background's record
+    let r = unsafe { (*bg(b)).mRectangle };
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+}
+/// `DrawBackground(GetRectangle())` (the kind's draw).
+pub(crate) fn background_draw(b: usize) {
+    // SAFETY: the live background's record
+    let r = unsafe { (*bg(b)).mRectangle };
+    let f = [r.bottom, r.left, r.right, r.top];
+    // SAFETY: as above; four floats (UIF4's order)
+    unsafe { ee_ui::bgobj::ee_ui_bg_virtual(bg(b), ee_ui::bgobj::EeUiBgSlot::Draw, f.as_ptr()) };
+}
+fn rec_form(rec: usize) -> Cpp {
+    // SAFETY: the host's live call record
+    unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }
+}
+/// The main game form's `GetBackgroundByID(id)`.
+pub(crate) fn mf_background(rec: usize, id: u32) -> usize {
+    direct::form_call(rec_form(rec), ee_ui::formobj::EeUiFormCall::BackgroundById, id as c_ulong as isize, 0) as usize
+}
+/// `mUnitInfoBackground = GetBackgroundByID(0x64)`.
+pub(crate) fn mf_unit_info_background(rec: usize) {
+    let b = mf_background(rec, 0x64);
+    let form = rec_form(rec) as usize;
+    with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| {
+        r.mUnitInfoBackground = b as *mut c_void
+    });
+}
+/// A `GEFont*`'s Rust font.
+fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
+    // SAFETY: a live GEFont (the reference count's head, then its Rust font)
+    unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(f) }
+}
+/// `gFontTahoma16->GetHeight()`.
+pub(crate) fn dlg_font16_height() -> f32 {
+    let f = font(crate::gamecpp::globals::get!(gFontTahoma16) as usize);
+    // SAFETY: the live font
+    unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
+}
+/// The font has its font bitmap.
+pub(crate) fn sba_font_has_bitmap(f: usize) -> bool {
+    // SAFETY: the live font
+    !unsafe { ee_render::ge::smallobj::ee_ge_font_bitmap(font(f)) }.is_null()
+}

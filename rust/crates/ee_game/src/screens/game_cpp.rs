@@ -890,8 +890,8 @@ shims! {
     fn mf_media_load(rec: usize) = ee_screenscpp_mf_media_load;
     fn mf_old_media_unload(rec: usize) = ee_screenscpp_mf_old_media_unload;
     fn shell_op(control: usize, op: u32) = ee_screenscpp_shell_op;
-    fn mf_background(rec: usize, id: u32) -> usize = ee_screenscpp_mf_background;
-    fn background_draw(background: usize) = ee_screenscpp_background_draw;
+    fn mf_background(rec: usize, id: u32) -> usize = tk_direct::mf_background;
+    fn background_draw(background: usize) = tk_direct::background_draw;
     fn mf_fps(rec: usize) -> f32 = ee_screenscpp_mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ee_screenscpp_shell_text_fg;
@@ -1074,7 +1074,7 @@ shims! {
     fn sb_verify_armor_count() = ee_screenscpp_sb_verify_armor_count;
     fn sb_verify_count() = ee_screenscpp_sb_verify_count;
     fn sb_main_background(id: u32) -> usize = obj_direct::sb_main_background;
-    fn sb_background_set_visible(background: usize, visible: bool) = ee_screenscpp_sb_background_set_visible;
+    fn sb_background_set_visible(background: usize, visible: bool) = tk_direct::sb_background_set_visible;
     fn sb_value_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value_differs;
     fn sb_value2_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value2_differs;
     fn sb_set_value(call: usize, ctl: i64) = tk_direct::sb_set_value;
@@ -1251,14 +1251,14 @@ shims! {
     fn mg_node_object(node: usize) -> usize = uit_direct::mg_node_object;
     fn mg_node_available(node: usize) -> bool = ee_screenscpp_mg_node_available;
     fn mg_node_allowed(node: usize) -> bool = uit_direct::mg_node_allowed;
-    fn mg_hot_key_always_fire(key: usize) = ee_screenscpp_mg_hot_key_always_fire;
+    fn mg_hot_key_always_fire(key: usize) = tk_direct::mg_hot_key_always_fire;
     fn mg_add_hot_key(group: usize, key: usize) = ee_screenscpp_mg_add_hot_key;
     fn mg_hot_key_copy(group: usize, key: usize) -> usize = ee_screenscpp_mg_hot_key_copy;
-    fn mg_hot_key_shift(key: usize) = ee_screenscpp_mg_hot_key_shift;
-    fn mg_hot_key_delete(key: usize) = ee_screenscpp_mg_hot_key_delete;
+    fn mg_hot_key_shift(key: usize) = tk_direct::mg_hot_key_shift;
+    fn mg_hot_key_delete(key: usize) = tk_direct::mg_hot_key_delete;
     fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize = ee_screenscpp_mg_hot_key_event_new;
-    fn mg_hot_key_pressed_event(key: usize, event: usize) = ee_screenscpp_mg_hot_key_pressed_event;
-    fn mg_hot_key_unpressed_event(key: usize, event: usize) = ee_screenscpp_mg_hot_key_unpressed_event;
+    fn mg_hot_key_pressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_pressed_event;
+    fn mg_hot_key_unpressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
     fn ev_open_form(form: usize) -> core::ffi::c_long = ee_screenscpp_ev_open_form;
     fn ev_load_unit(form: usize) = ee_screenscpp_ev_load_unit;
@@ -1343,7 +1343,7 @@ shims! {
     fn mm_terrain_leave() = mm_direct::mm_terrain_leave;
     fn mm_base_draw(map: usize) -> i64 = obj_direct::mm_base_draw;
     fn mm_draw_bitmap(map: usize, bitmap: u32) -> i64 = mm_direct::mm_draw_bitmap;
-    fn mm_draw_line(map: usize, line: u32) -> i64 = ee_screenscpp_mm_draw_line;
+    fn mm_draw_line(map: usize, line: u32) -> i64 = tk_direct::mm_draw_line;
     fn mm_save_view_rect(map: usize) = ee_screenscpp_mm_save_view_rect;
     fn mm_viewport_load(map: usize) = ee_screenscpp_mm_viewport_load;
     fn mm_viewport_clip(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_mm_viewport_clip;
@@ -1613,7 +1613,7 @@ shims! {
     fn sba_bar_top(bar: usize) -> f32 = obj_direct::sba_bar_top;
     fn sba_bar_bottom(bar: usize) -> f32 = obj_direct::sba_bar_bottom;
     fn sba_closest_font(height: u32) -> usize = obj_direct::sba_closest_font;
-    fn sba_font_has_bitmap(font: usize) -> bool = ee_screenscpp_sba_font_has_bitmap;
+    fn sba_font_has_bitmap(font: usize) -> bool = tk_direct::sba_font_has_bitmap;
     fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
     fn sba_font_bitmap_new(font: usize, form: usize) = ee_screenscpp_sba_font_bitmap_new;
     fn sba_font_dereference(font: usize) = obj_direct::ref_release;
@@ -2046,7 +2046,7 @@ shims! {
     fn mf_fill_hack(rec: usize) = ee_screenscpp_mf_fill_hack;
     fn mf_has_techs() -> bool = tech_direct::mf_has_techs;
     fn mf_text_epoch_title(rec: usize) = ee_screenscpp_mf_text_epoch_title;
-    fn mf_unit_info_background(rec: usize) = ee_screenscpp_mf_unit_info_background;
+    fn mf_unit_info_background(rec: usize) = tk_direct::mf_unit_info_background;
     fn mf_media_old_load(rec: usize) = ee_screenscpp_mf_media_old_load;
     fn mf_has_media_old(rec: usize) -> bool = uit_direct::mf_has_media_old;
     fn mf_player_media_id() -> i64 = tech_direct::mf_player_media_id;
@@ -2360,7 +2360,7 @@ shims! {
     fn dlg_layout_top(v: f32) = uit_dialog::dlg_layout_top;
     fn dlg_layout_bottom(v: f32) = uit_dialog::dlg_layout_bottom;
     fn dlg_layout_calculate(width: f32, height: f32) = uit_dialog::dlg_layout_calculate;
-    fn dlg_font16_height() -> f32 = ee_screenscpp_dlg_font16_height;
+    fn dlg_font16_height() -> f32 = tk_direct::dlg_font16_height;
     fn dlg_font_create(height: i32) = obj_direct::dlg_font_create;
     fn dlg_font_release() = obj_direct::dlg_font_release;
     fn dlg_button_font(button: usize) = obj_direct::dlg_button_font;
@@ -3046,20 +3046,20 @@ shims! {
     fn sf_text_new(font: usize) -> usize = obj_direct::text_new;
     fn sf_table_setup_text(table: usize, text: usize) = ee_screenscpp_sf_table_setup_text;
     fn sf_text_at_top_left(text: usize, control: usize) = obj_direct::sf_text_at_top_left;
-    fn bars_rhombus_new() -> usize = ee_screenscpp_bars_rhombus_new;
-    fn bars_rhombus_free(rhombus: usize) = ee_screenscpp_bars_rhombus_free;
-    fn bars_rhombus_color(rhombus: usize, red: f32, green: f32, blue: f32) = ee_screenscpp_bars_rhombus_color;
+    fn bars_rhombus_new() -> usize = tk_direct::bars_rhombus_new;
+    fn bars_rhombus_free(rhombus: usize) = tk_direct::bars_rhombus_free;
+    fn bars_rhombus_color(rhombus: usize, red: f32, green: f32, blue: f32) = tk_direct::bars_rhombus_color;
     fn bars_copy_text_rect(control: usize, out: EeScreensShimF32Out) = ee_screenscpp_bars_copy_text_rect;
     fn bars_line_height(control: usize) -> u64 = ee_screenscpp_bars_line_height;
-    fn bars_rhombus_rect(rhombus: usize, left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_bars_rhombus_rect;
-    fn bars_draw(control: usize, rhombus: usize) -> i64 = ee_screenscpp_bars_draw;
+    fn bars_rhombus_rect(rhombus: usize, left: f32, top: f32, right: f32, bottom: f32) = tk_direct::bars_rhombus_rect;
+    fn bars_draw(control: usize, rhombus: usize) -> i64 = tk_direct::bars_draw;
     fn sf_icon_bar_new(table: usize, form: usize) -> usize = ee_screenscpp_sf_icon_bar_new;
     fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ee_screenscpp_sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ee_screenscpp_mfb_group_main;
     fn mfb_unit_info(form: usize) -> usize = uit_direct::mfb_unit_info;
-    fn mfb_background_visible(background: usize) -> bool = ee_screenscpp_mfb_background_visible;
-    fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = ee_screenscpp_mfb_background_contains;
+    fn mfb_background_visible(background: usize) -> bool = tk_direct::mfb_background_visible;
+    fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = tk_direct::mfb_background_contains;
     fn mfb_view_contains(x: f32, y: f32) -> bool = obj_direct::mfb_view_contains;
     fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
