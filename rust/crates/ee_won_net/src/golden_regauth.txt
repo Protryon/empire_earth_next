@@ -15,6 +15,8 @@ odd hex read3 ok=0 login=4c community=43 password=6b656570
 short cipher read3 ok=0 login=4c community=43 password=6b656570
 bad port read5 ok=0 port=0 addr=686f73742e6578616d706c65 login=4c community=43 password=6b656570
 no port read5 ok=0 port=15200 addr=686f73742e6578616d706c65 login=4c community=43 password=6b656570
+file %YAML 1.2
+file ---
 file # Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments are not kept).
 file won:
 file   Software:
