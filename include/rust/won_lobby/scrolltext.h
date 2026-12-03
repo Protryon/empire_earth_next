@@ -79,7 +79,7 @@ using EeWonScrollTextHostFn = ptrdiff_t(*)(void *comp,
 
 extern "C" {
 
-/// A new scrolling text for the C++ component `comp`.
+/// A new scrolling text for the component `comp`.
 EeWonScrollText *ee_won_scrolltext_new(void *comp, EeWonScrollTextHostFn host);
 
 /// Frees the lines (front to back) and the object.

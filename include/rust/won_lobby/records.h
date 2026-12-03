@@ -435,10 +435,6 @@ enum class EeWonEeGlueOp : uint32_t {
   TextHeld = 500,
   /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
   GfxTextWidthHeld,
-  /// `LobbyGame::SetGameFactory(EELobbyNewGame)`.
-  FactoryGame,
-  /// `LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer)`.
-  FactoryPlayer,
   /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
   ResInit,
   /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
@@ -2784,8 +2780,6 @@ enum class EeWonLobbyDlgOp : uint32_t {
   NameLength,
   /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
   FileListInsertName,
-  /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-  NewScrollText,
 };
 
 /// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`

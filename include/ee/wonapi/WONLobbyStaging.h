@@ -14,9 +14,7 @@ namespace WONAPI {
 enum { kStagingGame, kStagingMyClient, kStagingJoinOp }; // mSlot: mGame (0x40), mMyClient (0x44), mJoinOp (0x48)
 enum { kStagingCreateGame }; // mDialog: mCreateGameDialog (0x58)
 // The room message from the buffer's position (ee_won reads its type and fixed fields); LobbyLogicHost.cpp
-void StagingHandleMessage(RustLogic* inStaging, ReadBuffer& inBuffer, LobbyClient* inClient);
-// The same over a buffer of the caller's bytes
-inline void StagingHandleBytes(RustLogic* inStaging, ReadBuffer inBuffer, LobbyClient* inClient) { StagingHandleMessage(inStaging, inBuffer, inClient); }
+void StagingHandleBytes(RustLogic* inStaging, ReadBuffer inBuffer, LobbyClient* inClient);
 // A host case's read: its result, or Threw for a read past the buffer's end
 template <class F> intptr_t LobbyReadGuard(F inRead)
 {

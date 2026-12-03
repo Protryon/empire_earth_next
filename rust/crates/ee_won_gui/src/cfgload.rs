@@ -88,6 +88,18 @@ pub type EeWonCfgLoadHost = Option<
     ) -> isize,
 >;
 
+unsafe extern "C" fn no_host(
+    _: *mut c_void,
+    _: EeWonCfgLoadOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut bool,
+) -> isize {
+    0
+}
+
 struct Host {
     f: unsafe extern "C" fn(*mut c_void, EeWonCfgLoadOp, *mut c_void, isize, isize, isize, *mut bool) -> isize,
     frame: *mut c_void,
@@ -200,8 +212,8 @@ pub unsafe extern "C" fn ee_won_cfg_load(
     parser: *mut c_void,
 ) -> i32 {
     use EeWonCfgLoadOp as O;
-    let Some(f) = host else { return 2 };
-    let h = Host { f, frame };
+    // (the game hands no host: every op is cfggame.rs's since R6 WON round 55)
+    let h = Host { f: host.unwrap_or(no_host), frame };
     let null = std::ptr::null_mut();
     if h.op(O::SetComponent, cfg, component as isize, 0, 0).is_err() {
         return 2;
