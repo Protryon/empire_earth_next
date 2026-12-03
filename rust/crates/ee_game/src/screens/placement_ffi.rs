@@ -17,8 +17,6 @@ mod sys {
         pub fn ee_screenscpp_pl_gate_load_media(player: i32, unit_class: *mut c_void);
         pub fn ee_screenscpp_pl_gate_unload_media(player: i32, unit_class: *mut c_void);
         // the main game form's Cancel and Build (EEUIBuildWall.cpp), the scenario editor's (EESEUnit.cpp)
-        pub fn ee_screenscpp_pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32);
-        pub fn ee_screenscpp_pl_main_build_gate(x: f32, y: f32, direction: i32);
         pub fn ee_screenscpp_se_wall_cancel(wall: *mut c_void);
         pub fn ee_screenscpp_se_wall_build();
         pub fn ee_screenscpp_se_gate_cancel(gate: *mut c_void);
@@ -61,7 +59,7 @@ pub unsafe extern "C" fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFiel
         if w.editor {
             sys::ee_screenscpp_se_wall_build();
         } else {
-            sys::ee_screenscpp_pl_main_build_wall(w.start.x, w.start.y, w.end.x, w.end.y);
+            crate::screens::ui14a_direct::pl_main_build_wall(w.start.x, w.start.y, w.end.x, w.end.y);
         }
     }
 }
@@ -87,7 +85,7 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
         if (*gate).editor {
             sys::ee_screenscpp_se_gate_build();
         } else {
-            sys::ee_screenscpp_pl_main_build_gate(x, y, direction);
+            crate::screens::ui14a_direct::pl_main_build_gate(x, y, direction);
         }
     }
 }

@@ -21,11 +21,8 @@ public:
     // Presses the button from its hot key
     void HotKeyDown() { this->ButtonDown(); }                      // 0x26f16c (the hot-key event, pressed)
     // for the presses' host (ee_screens status_button.rs): UIButton::ButtonUp, and the mouse in the rectangle
-    bool IsMouseInside() const { return this->GetRectangle().Contains(this->GetMouseLocation()); }
     // the base's press and tab for the Rust bodies' shims
     void BaseButtonDown() { this->Call(EeUiButtonCall::VirtButtonDown); }
-    void BaseTabbedFrom() { this->Call(EeUiButtonCall::TabbedFrom); }
-    void BaseCaptureMouse() { this->CaptureMouse(); }
 
     // the plain members (+0x118 mLastErrorTime, +0x12c mTechnology .. +0x14b mDrawIcon) are the Rust record
     // EeScreensStatusButtonFields' (ee_screens main_form_fields.rs), under their names

@@ -38,7 +38,6 @@ public:
     // ee_screens mini_map.rs)
     // (mini_map_calls.rs)
     static void Update(EEMiniMap* inMiniMap) { ee_screens_mm_update((uintptr_t)inMiniMap); }
-    GE2DPoint mOrigin;                      // +0x0a0 the map's top-left (the location plus the border)
 };
 
 #endif

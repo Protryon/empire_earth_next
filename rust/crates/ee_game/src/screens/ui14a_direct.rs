@@ -353,8 +353,23 @@ pub(crate) fn sbt_send_remove(rec: usize, shift: bool) {
 pub(crate) fn sbt_class(index: i64) -> usize {
     r::uc_at(index as usize)
 }
+/// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
-    r::uc(class).mIsLandBuildingClass
+    // cbindgen:ignore
+    extern "C" {
+        fn ee_units_uck_dispatch(
+            row: usize,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut f32,
+        ) -> i64;
+    }
+    let (row, none) = (ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, core::ptr::null_mut());
+    // SAFETY: the live class
+    unsafe { ee_units_uck_dispatch(row, class as *mut c_void, none, 0, 0, 0, core::ptr::null_mut()) != 0 }
 }
 /// `class->GetPopulationCost()` (`mWeight`).
 pub(crate) fn sbt_class_population(class: usize) -> i64 {
@@ -1175,12 +1190,6 @@ fn portrait_unit(p: usize) -> usize {
     let id = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mUnitID);
     crate::rts::units::ee_rts_unit_resolve(id) as usize
 }
-pub(crate) fn pt_unit_release(p: usize) {
-    crate::screens::obj_direct::ref_release(portrait_unit(p))
-}
-pub(crate) fn pt_unit_acquire(p: usize) {
-    crate::screens::obj_direct::ref_reference(portrait_unit(p))
-}
 pub(crate) fn pt_unit_complex(p: usize) -> usize {
     complex_of(portrait_unit(p))
 }
@@ -1203,4 +1212,202 @@ pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
     // SAFETY: the live node's data
     let class = unsafe { (*tt::node_data(node)).mUnitClass } as c_ulong;
     r::player_upgrade(r::rts(portrait_unit(p)).mPlayer as usize, class)
+}
+
+// ---- the map's tiles
+
+/// `gWorld.mMap->GetTile(x, y) != NULL` (the unsigned compare: none off the map).
+fn tile_exists(x: c_long, y: c_long) -> bool {
+    // SAFETY: a read of the world's map
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    ee_sim::world::view::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x as i64, y as i64)).is_some()
+}
+/// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).
+fn long_of(f: f32) -> c_long {
+    if (-2147483648.0..2147483648.0).contains(&f) {
+        f as c_long
+    } else {
+        c_long::MIN
+    }
+}
+pub(crate) fn uh_tile(x: f32, y: f32) -> bool {
+    tile_exists(long_of(x), long_of(y))
+}
+pub(crate) fn mm_tile_exists(x: i64, y: i64) -> bool {
+    tile_exists(x as c_long, y as c_long)
+}
+
+// ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)
+
+use crate::screens::game_actions_ffi as gaf;
+use crate::screens::hud_fields::EeScreensSelectUnitsObjects as SuO;
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
+
+/// The main game form's build action (`gUIManager->GetMainGameForm()->mBuild`).
+fn main_build<'a>() -> &'a mut GaF {
+    ga(objects(main_game_form()).mBuild)
+}
+pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
+    // SAFETY: the form's live build action
+    unsafe { gaf::ee_screens_ga_build_gate(main_build(), x, y, direction) }
+}
+pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32) {
+    // SAFETY: the form's live build action
+    unsafe { gaf::ee_screens_ga_build_wall(main_build(), start_x, start_y, end_x, end_y) }
+}
+pub(crate) fn build_at(rec: usize, x: f32, y: f32) {
+    // SAFETY: the form's live build action
+    unsafe { gaf::ee_screens_ga_build(ga(objects(form(rec)).mBuild), x, y) }
+}
+pub(crate) fn md_calamity_check(rec: usize, x: f32, y: f32) -> i64 {
+    // SAFETY: the form's live calamity action
+    unsafe { gaf::ee_screens_ga_check(ga(objects(form(rec)).mCalamity), x, y) as i64 }
+}
+/// `mCalamity->Cast(mForm->GetMouseLocation())`.
+pub(crate) fn mf_calamity_cast(rec: usize) {
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec) as usize);
+    // SAFETY: the form's live calamity action
+    unsafe { gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y) }
+}
+/// `mScroll->Update(gMouse->mPosition)`.
+pub(crate) fn mf_scroll(rec: usize) {
+    let mut p = Ge2DPoint { x: 0.0, y: 0.0 };
+    crate::rts::ge_direct::mouse_position(crate::gamecpp::globals::get!(gMouse) as usize, &mut p);
+    // SAFETY: the form's live scroll action
+    unsafe { gaf::ee_screens_ga_scroll_update(ga(objects(form(rec)).mScroll), p.x, p.y) };
+}
+/// The selection control's handlers (`mClick`, `mLasso`).
+fn su<'a>(ctl: usize) -> &'a SuO {
+    with_rec!(ctl, SelectUnits, SuO, |r| r)
+}
+/// `mClick->Execute(x, y, true, 1, false, 0.0f, false)`.
+pub(crate) fn su_click_execute(ctl: usize, x: f32, y: f32) {
+    // SAFETY: the control's live click action
+    unsafe { gaf::ee_screens_ga_click_execute(ga(su(ctl).mClick), x, y, true, 1, false, 0.0, false) }
+}
+pub(crate) fn su_click(ctl: usize, mode: u32) {
+    // SAFETY: the control's live click action
+    unsafe { gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode) }
+}
+/// `mLasso->SelectInRectangle(GERectangle(left, top, right, bottom), mode)`.
+pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
+    let rect = GeRectangle { bottom, left, right, top };
+    // SAFETY: the control's live lasso action; the rectangle lives for the call
+    unsafe { gaf::ee_screens_ga_select_in_rectangle(ga(su(ctl).mLasso), &rect as *const GeRectangle as *const c_void) }
+}
+/// The lasso's `SelectUnits` of every type in the rectangle.
+pub(crate) fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) {
+    let rect = GeRectangle { bottom, left, right, top };
+    let (rect, mode) = (&rect as *const GeRectangle as *const c_void, mode as c_long as i32);
+    // SAFETY: the control's live lasso action; the rectangle lives for the call (`kAnyUnitType`, no patrol group)
+    unsafe { gaf::ee_screens_ga_select_units(ga(su(ctl).mLasso), rect, mode, 0xffff_ffff, 0) }
+}
+/// `ee_screens_ga_paint_set_area(paint, left, top, right, bottom)` (an `EESEAPaint*`: an `EEARust`).
+pub(crate) fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 {
+    // SAFETY: the live paint action
+    unsafe { gaf::ee_screens_ga_paint_set_area(ga(paint as *mut c_void), left, top, right, bottom) as i64 }
+}
+
+// ---- the gate's ghost, the goal queues, the target's tile
+
+/// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
+fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
+    // cbindgen:ignore
+    extern "C" {
+        fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
+    }
+    // SAFETY: the placement's live class; the world's live player
+    unsafe { ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void) }
+}
+pub(crate) fn mf_gate_create_ghost(rec: usize) {
+    // SAFETY: the call's live gate placement
+    gate_ghost(unsafe { &*(fc(rec).o.mGate as *const crate::screens::mouse_modes::EeScreensBuildGateFields) })
+}
+pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
+    gate_ghost(&objects(form(rec)).mBuildGate)
+}
+/// `unit->mGoalQueues[queue].mGoals` (the complex unit's Rust queue; NULL past the queues).
+fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnitsGoalQueue {
+    // SAFETY: a read of the live complex unit's queues
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    // SAFETY: the live complex unit
+    let queues = unsafe { ee_sim::world::view::UnitView::of(&t, complex as u64) }.map(|u| u.goal_queues());
+    queues.and_then(|q| q.get(queue).copied()).unwrap_or(0) as usize as *mut _
+}
+pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
+    // SAFETY: the unit's live queue
+    unsafe { ee_sim::units::goals::ee_units_gq_timer(goal_queue(complex_of(unit), queue as usize), 0, 0) as i64 }
+}
+pub(crate) fn ib_goals_empty(unit: usize) -> bool {
+    // SAFETY: the unit's live queue
+    unsafe { ee_sim::units::goals::ee_units_gq_len(goal_queue(unit, 1)) == 0 }
+}
+pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
+    // SAFETY: the unit's live queue
+    unsafe { ee_sim::units::goals::ee_units_gq_get(goal_queue(unit, 1), 0) == 0 }
+}
+/// `mTarget->mTile->GetHeight()`.
+pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
+    // SAFETY: a read of the live target's tile
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    // SAFETY: the cursor's live target
+    unsafe { ee_sim::world::view::UnitView::of(&t, cur(ctx).target as u64) }
+        .and_then(|u| u.tile())
+        .map_or(0.0, |tile| tile.height())
+}
+
+// ---- the improvement button's members on a call record of the button alone (`EEUIBUpgradeCall(button, out)`)
+
+fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
+    use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
+    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
+    let o = crate::screens::hud_fields::EeScreensUpgradeCallObjects {
+        mButton: button as *mut c_void,
+        mOut: out,
+        mLocation: core::ptr::null(),
+    };
+    let mut call = UpCall { o, text: wide(), reason: wide() };
+    let result = f(&mut call as *mut UpCall as *mut c_void);
+    // SAFETY: the two records made above, not used again
+    unsafe {
+        ee_uwstring_delete(call.text.rec);
+        ee_uwstring_delete(call.reason.rec);
+    }
+    result
+}
+/// `button->GetDisabled()`.
+pub(crate) fn upb_disabled(button: usize) -> bool {
+    with_up_call(button, core::ptr::null_mut(), |call| crate::screens::upgrade_ffi::ee_screens_upgrade_disabled(call))
+}
+/// `button->GetCanUpgrade(*unit, NULL)`.
+pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeScreensShimPtrOut) -> bool {
+    // SAFETY: the call record; the caller's out unit
+    with_up_call(button, core::ptr::null_mut(), |call| unsafe {
+        crate::screens::upgrade_ffi::ee_screens_upgrade_can_upgrade(call, unit.0 as *mut i64)
+    })
+}
+/// The box's control `ctl` (`SBX(call, ctl)`).
+fn box_control(call: usize, ctl: i64) -> usize {
+    // SAFETY: the call's live box (its record)
+    unsafe { (*(bc(call).o.mBox as *const EeScreensStatusBoxFields)).control(ctl) as usize }
+}
+/// `button ctl->mCostLabel = label`.
+pub(crate) fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) {
+    let label = box_control(call, label) as *mut c_void;
+    with_rec!(box_control(call, ctl), Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |r| r.mCostLabel =
+        label)
+}
+/// `button ctl->UpdateCost(mText)`.
+pub(crate) fn sb_upgrade_update_cost(call: usize, ctl: i64) {
+    let out = &mut bc(call).text as *mut _ as *mut c_void;
+    with_up_call(box_control(call, ctl), out, |call| crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost(call))
+}
+
+/// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
+pub(crate) fn ui_humans() -> i64 {
+    if crate::gamecpp::globals::have!(gCommunications) {
+        comms().get(EeNetCommsField::NumHumanPlayers) as u8 as i64
+    } else {
+        0
+    }
 }

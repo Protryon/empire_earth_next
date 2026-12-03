@@ -156,8 +156,6 @@ public:
     // ResumeInformation 0x266367, SetChatTop 0x26676e, HideMessages 0x2669e8,
     // RefreshSavedGroups 0x26716e, UpdateIconBar 0x2671b0, and the overrides above)
     int64_t Rust(uint32_t inWhich, int64_t inA = 0) { return ee_screens_main_form_member(EEUIFMGFormCall(this).Ptr(), inWhich, inA); }
-    void ShowAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_SHOW_BACKGROUNDS); }   // 0x26568e (EERenderObject's)
-    void HideAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_HIDE_BACKGROUNDS); }
 
     UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)
     // (+0x494 mBuildWall, +0x4b4 mBuildGate, +0x4d4 mUnitInfoBackground .. +0x518 mCalamity, +0x4ec the main panel

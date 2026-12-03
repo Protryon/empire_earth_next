@@ -46,6 +46,10 @@ fn bg_form(bg: usize) -> Cpp {
     unsafe { (*rec).mForm }
 }
 
+/// `form->GetMouseLocation()` for the other direct modules.
+pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
+    form_mouse(ui(form))
+}
 /// `control->GetForm()` for the other direct modules.
 pub(crate) fn sh_control_form(c: usize) -> usize {
     ctl_form(c) as usize
