@@ -96,6 +96,8 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 #[cfg(not(test))]
+pub(crate) mod rmap_host;
+#[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;
 pub mod weather;
