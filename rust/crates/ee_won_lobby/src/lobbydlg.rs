@@ -475,8 +475,6 @@ pub enum EeWonLobbyDlgOp {
     NameLength,
     /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
     FileListInsertName,
-    /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-    NewScrollText,
 }
 
 /// The resource row of a dialog string (LobbyDialogHost.cpp's `AdminString` as it was), `None` for the EE game's
@@ -1790,7 +1788,7 @@ pub extern "C" fn ee_won_lobbydlg_new_model(
         d.call(EeWonLobbyDlgCall::SetStartTick, tick, 0, 0);
     }
     if kind == EeWonLobbyDlgKind::Credits {
-        let text = d.host_op(Op::NewScrollText, 0, 0, 0);
+        let text = crate::scrolltext::make();
         d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
     }
     Box::into_raw(Box::new(d))

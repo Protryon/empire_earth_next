@@ -893,6 +893,22 @@ fn plat(p: &Parts, c: P, a: isize, b: isize, cc: isize, d: isize) -> isize {
     // SAFETY: the window's live platform window (the bind's contract); the call re-enters through its entry
     unsafe { ee_won_plat_win(p.plat, c, a, b, cc, d) }
 }
+/// `((Window*)window)->GetRect(r, client)` of the game's window: its platform rectangle (zeros for no window).
+pub fn window_rect(window: isize, client: bool) -> crate::guictl::EeWonRect4 {
+    let mut r = crate::guictl::EeWonRect4::default();
+    if let Some(me) = parts(window) {
+        plat(&me, P::GetRect, &mut r as *mut crate::guictl::EeWonRect4 as isize, isize::from(client), 0, 0);
+    }
+    r
+}
+
+/// `((Window*)window)->SetPosSize(x, y, w, h)` of the game's window.
+pub fn window_set_pos_size(window: isize, r: crate::guictl::EeWonRect4) {
+    if let Some(me) = parts(window) {
+        plat(&me, P::SetPosSize, r.x as isize, r.y as isize, r.w as isize, r.h as isize);
+    }
+}
+
 fn win(p: &Parts, c: C, a: isize, b: isize) -> isize {
     // SAFETY: the window's live Rust window (the bind's contract)
     unsafe { (*p.win).call(c, a, b) }

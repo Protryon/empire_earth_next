@@ -24,14 +24,11 @@ pub struct EeWonLobbyAllocHosts {
     pub dialog: Option<unsafe extern "C" fn(kind: crate::lobbydlg::EeWonLobbyDlgKind) -> *mut c_void>,
     /// The caption buttons' browser (`ImgTextBrowse`).
     pub browse: crate::imgtext::EeWonImgTextHostFn,
-    /// `new RootScreen(lan != 0)` (as a `Component*`).
-    pub screen: Option<unsafe extern "C" fn(lan: i32) -> *mut c_void>,
 }
 
 static CTL: AtomicUsize = AtomicUsize::new(0);
 static DIALOG: AtomicUsize = AtomicUsize::new(0);
 static BROWSE: AtomicUsize = AtomicUsize::new(0);
-static SCREEN: AtomicUsize = AtomicUsize::new(0);
 
 /// The game gives its makers (once, before the lobby starts).
 ///
@@ -44,7 +41,6 @@ pub unsafe extern "C" fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts
     CTL.store(h.ctl.map_or(0, |f| f as usize), Ordering::Relaxed);
     DIALOG.store(h.dialog.map_or(0, |f| f as usize), Ordering::Relaxed);
     BROWSE.store(h.browse.map_or(0, |f| f as usize), Ordering::Relaxed);
-    SCREEN.store(h.screen.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
 fn in_game() -> bool {
@@ -97,10 +93,7 @@ fn make(x: isize) -> isize {
                 let f = std::mem::transmute::<usize, unsafe extern "C" fn(D) -> *mut c_void>(word(&DIALOG));
                 f(std::mem::transmute::<u32, D>(kind as u32)) as isize
             }
-            SCREEN_AT => {
-                let f = std::mem::transmute::<usize, unsafe extern "C" fn(i32) -> *mut c_void>(word(&SCREEN));
-                f(kind as i32) as isize
-            }
+            SCREEN_AT => crate::rootscreen::make(kind != 0),
             IMG_TEXT_AT => {
                 let host = std::mem::transmute::<usize, crate::imgtext::EeWonImgTextHostFn>(word(&BROWSE));
                 crate::imgtext::ee_won_imgtext_make(std::mem::transmute::<u32, I>(kind as u32), host) as isize

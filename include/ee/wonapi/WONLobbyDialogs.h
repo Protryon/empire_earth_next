@@ -4,7 +4,6 @@
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "rust/won_lobby/lobbydlg.h"
 #include "rust/won_lobby/lobbypopup.h"
-#include "rust/won_lobby/scrolltext.h"
 #include "rust/won_net/routeop.h"
 #include "rust/won_gui/cfgkind.h"
 namespace WONAPI {
@@ -29,25 +28,7 @@ inline void SafeGetDialog(ComponentConfig* inConfig, SmartPtr<Component>& outPtr
     if (r == NULL || ee_won_lobbydlg_kind(r) != k) { ComponentConfigMissing(inName, inFile, inLine); d = NULL; }
     outPtr = d;
 }
-// Credits (R6 WONLobby round 3): ScrollingTextComponent's lines (each a GUIString copy and its colour), scroll clock,
-// paint and fades are ee_won scrolltext.rs (its host is in CreditsDialog.cpp); CreditsDialog is the lobby dialog kind
-// Credits (its two buttons, the scrolling text it holds and places, AddLine's widening).
-class ScrollingTextComponent : public Component {
-public:
-    ScrollingTextComponent();
-    virtual ~ScrollingTextComponent();
-    void Paint(Graphics& inGraphics) { this->SCall(EeWonScrollTextCall::Paint, (intptr_t)&inGraphics); }
-    bool TimerEvent(int inDelta) { return this->SCall(EeWonScrollTextCall::Timer, inDelta) != 0; }
-    #include EE_WON_DRV(Dialogs_ScrollingTextComponent) // the drivers' members
-    void Reset() { this->SCall(EeWonScrollTextCall::Reset); }
-    EeWonScrollText* mScroll;
-private:
-    intptr_t SCall(EeWonScrollTextCall c, intptr_t a = 0, intptr_t b = 0) { return ee_won_scrolltext_call(this->mScroll, c, a, b); }
-    EE_WON_COMP_HOOKS(ScrollingTextComponent, EE_WCH_Paint EE_WCH_TimerEvent)
-};
-class LobbyGame;
-
-class LobbyClient;
+// (the credits' ScrollingTextComponent is Rust-made, scrolltext.rs make: R6 WON round 55)
 class LobbyFriend;
 // The options popups (R6 WONLobby round 3): ClientOptionsPopup, GameOptionsPopup and FriendOptionsPopup are one Rust
 // object each (ee_won lobbypopup.rs: the menu, the subject and the room flags held, Init's rules, the click's action),
