@@ -149,18 +149,6 @@ bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, con
 }
 
 // (out of line: its callers declare it themselves)
-EEUnit* EEFindNearbyTarget(EEComplexUnit* inUnit)
-{
-    return UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_FIND_NEARBY_TARGET, UUHandle(inUnit), 0, 0, 0, 0));   // uu_body.rs
-}
-
-// (out of line: its callers declare it themselves)
-EEUnit* EEFindTargetNear(EEComplexUnit* inUnit, long inX, long inY, float inScale)
-{
-    return UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_FIND_TARGET_NEAR, UUHandle(inUnit), 0, inX, inY, (int64_t)UFloatBits(inScale)));   // uu_body.rs
-}
-
-// (out of line: its callers declare it themselves)
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer)
 {
     ee_units_ub_body(EE_UNITS_UB_DO_UPGRADE_HIT_POINTS, UUHandle(inUpgrade), UUHandle(inPlayer), inType, (int64_t)UFloatBits(inFactor), 0);

@@ -31,7 +31,7 @@ class EEActiveGroup;
 class EETechTreeNode;
 class EEUnit;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-#include "ee/EEUnitAction.h"             // EEComplexUnit::mCommand (+0x1e8; GetCommandType reads its mType inline)
+#include "ee/EEUnitAction.h"             // EEComplexUnit::mCommand (+0x1e8)
 class EEUnitBehavior;                      // ee/EEUnitBehavior.h (EEComplexUnit+0x208, EEUnitClass+0x118)
 #include "ee/EEUnitVectorItem.h"        // the element of EEComplexUnit::mGoalQueues (inline GetQueueGoals, the destructor)
 class GEModel;
@@ -255,7 +255,6 @@ public:
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
     // provisional name)
-    unsigned long GetCommandType() const { return this->mCommand ? this->mCommand->mType : 0; }
     // inline (GetEffectHeight 0x1fa4dc loads mFirstFrame2 before the WriteDetailsHook call that indexes the models with it)
     unsigned long GetAnimation() const { return this->mAnimation; }
     // inline (COMDAT 0xb45b0, first emitted by EECCTimeWarp.cpp)
