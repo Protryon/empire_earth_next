@@ -319,7 +319,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: 
             continue;
         }
         let kind = class_fields(hp(O::FxCxGetClass, other, &[])).mUnitType;
-        if kind == FX_TYPE_WALL_SPACE || (kind == FX_TYPE_GATE_SPACE && h(O::FxCxIsSidePart, other, &[]) != 0) {
+        if kind == FX_TYPE_WALL_SPACE || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part(other)) {
             let at = unit_position(other);
             // SAFETY: the caller's float
             unsafe { *z = at.z };

@@ -131,6 +131,8 @@ ee_globals! {
     val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
     val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
+    // the ghosts changed since the render lists last read them (was EEComplexUnit.cpp's; ee/EEGhostUnit.h)
+    val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
     // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
     val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
@@ -221,7 +223,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 96);
+        assert_eq!(NAMES.len(), 97);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

@@ -700,7 +700,6 @@ void EEUnit::MoveTo(long inX, long inY, bool inUpdateTiles) { ee_units_eu_body(E
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
-bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUnit's, before EEGoalQueueContainer's; ee/EEGhostUnit.h)
 
 extern GEViewport gViewport;
 

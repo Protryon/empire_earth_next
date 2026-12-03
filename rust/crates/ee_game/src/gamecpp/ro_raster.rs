@@ -21,7 +21,7 @@ use super::render_object::{
     ee_gamecpp_ro_load_texture, ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
-use super::{h, hd, hf, hp, pa, ptr, O, P};
+use super::{h, hd, hf, hp, pa, O, P};
 
 extern "C" fn lighting(kind: EeGfxLighting) {
     ee_gamecpp_ro_lighting(kind as u32);
@@ -165,13 +165,16 @@ extern "C" fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opaci
 extern "C" fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
     crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
 }
+/// `unit->GetModel()->mModels[index]`.
+fn unit_model_part(unit: u64, index: c_ulong) -> usize {
+    let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
+    ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
+}
 extern "C" fn opacity_model_center(_: *mut c_void, unit: u64, index: c_ulong) -> Ge3DPoint {
-    let mut c = Ge3DPoint::default();
-    h(O::RrModelCenter, unit as P, &[index as i64, ptr(&mut c)]);
-    c
+    ee_render::gfx::effect_reads::model_center(unit_model_part(unit, index))
 }
 extern "C" fn opacity_model_radius(_: *mut c_void, unit: u64, index: c_ulong, frame: c_ulong) -> f32 {
-    hd(O::RrModelRadius, unit as P, &[index as i64, frame as i64], &[])
+    ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
 }
 extern "C" fn opacity_physical_scale(_: *mut c_void, complex: u64) -> f32 {
     hd(O::RrPhysicalScale, complex as P, &[], &[])

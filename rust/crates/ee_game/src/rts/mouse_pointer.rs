@@ -14,7 +14,7 @@ use ee_base::math::types::Ge2DPoint;
 
 ee_base::cpp_shims! {
     trait PointerCpp;
-    fn thread_name() -> *const c_char = ee_rtsmpcpp_thread_name;
+    fn thread_name() -> *const c_char = crate::rts::ge_direct::pointer_thread_name;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
     fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;

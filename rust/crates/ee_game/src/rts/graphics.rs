@@ -93,7 +93,7 @@ ee_base::cpp_shims! {
     fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
     fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
     fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = rust::lobby_frame_slot;
-    fn thread_name() -> *const c_char = ee_rtsgcpp_thread_name;
+    fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
     fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
     fn restore_surfaces(graphics: usize) -> c_long = rust::game_restore_surfaces;
@@ -108,7 +108,7 @@ ee_base::cpp_shims! {
     fn objects_clear(graphics: usize) = rust::objects_clear;
     fn object_pass(object: usize, which: u32) = rust::object_pass;
     fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_restore_all;
-    fn sim_mode() -> bool = ee_rtsgcpp_sim_mode;
+    fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
     fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;

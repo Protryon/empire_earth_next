@@ -218,6 +218,32 @@ pub(crate) fn tile_visibility(t: P, player: usize) -> c_ulong {
     unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as c_ulong)
 }
 
+/// `tile->mUnits`: the tile's first unit node (0: none).
+pub(crate) fn tile_first_node(t: P) -> P {
+    // SAFETY: a live tile's pointer member
+    unsafe { *at(t, lay().tile_units) }
+}
+
+/// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
+pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
+    // SAFETY: a live player's record
+    let (id, sees_all) = unsafe { ((*super::records::pl_rts(player)).mPlayerID, (*super::records::pl_rts(player)).mSeesAll) };
+    tile_visibility(t, id as usize) > 1 || sees_all
+}
+
+/// `tile->mDoppelgangers`: the doppelgangers seen on the tile (a `std::vector`, the tile's last member: begin, end,
+/// capacity; EEGraphics.cpp asserts its place).
+pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
+    // SAFETY: a live tile's vector (its elements live while the world is read)
+    unsafe {
+        let v = &*((t + lay().tile_stride as usize - 3 * std::mem::size_of::<P>()) as *const [*const P; 3]);
+        if v[0].is_null() {
+            return &[];
+        }
+        std::slice::from_raw_parts(v[0], v[1].offset_from(v[0]) as usize)
+    }
+}
+
 /// The visibility words of a tile: two players a word.
 fn words_per_tile(players: c_ulong) -> c_ulong {
     (players >> 1).wrapping_add(players & 1)

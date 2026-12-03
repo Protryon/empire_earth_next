@@ -535,6 +535,47 @@ mod imp {
                     *ee_ge_text_location(obj(p)) = Ge2DPoint { x: f[0], y: f[1] };
                     0
                 }
+                O::RoTextSetText => {
+                    ee_render::ge::smallobj::text_set_c_string(obj(p), a[0] as usize as *const std::ffi::c_char);
+                    0
+                }
+                // the game's or the scenario editor's form: DrawClippedText(rectangle, text, NULL)
+                O::RoMainGameDrawText | O::RoEditorDrawText => {
+                    let form = if op == O::RoMainGameDrawText {
+                        crate::screens::ui_objects::main_game_form()
+                    } else {
+                        crate::screens::ui_objects::editor_form()
+                    };
+                    let mut r = *(a[0] as usize as *const [f32; 4]);
+                    let call = ee_ui::formobj::EeUiFormCall::DrawClippedText;
+                    ee_ui::direct::form_call_f(form, call, p as isize, 0, &mut r) as c_long as i64
+                }
+                O::RoShowAllBackgrounds | O::RoHideAllBackgrounds => {
+                    use crate::screens::main_form as mf;
+                    let which = if op == O::RoShowAllBackgrounds {
+                        mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS
+                    } else {
+                        mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS
+                    };
+                    crate::screens::main_form_ffi::member_of(crate::screens::ui_objects::main_game_form(), which, 0);
+                    0
+                }
+                O::RoNewBitmap => ee_render::ge::cppobj::made::ee_ge_bitmap_make() as i64,
+                // a graphic object's or sound object's LoadMedia / UnloadMedia (EEMedia's kind first: preload_media.rs)
+                O::GobjLoadMedia | O::GobjUnloadMedia | O::FxSoundObjectLoad | O::FxSoundObjectUnload | O::FwMediaUnload => {
+                    let load = matches!(op, O::GobjLoadMedia | O::FxSoundObjectLoad);
+                    crate::preload_media::ee_media_load(p as *mut c_void, load);
+                    0
+                }
+                O::FwMediaLoad => crate::preload_media::ee_media_load(p as *mut c_void, true) as i32 as i64,
+                // the volcano's image: gTextureManager's path's FindFile, the surface's PNG load
+                O::FxFindTexture => {
+                    ge::find_in_manager(texture_manager(), a[0] as usize as *const std::ffi::c_char, a[1] as usize as *mut usize) as i64
+                }
+                O::FxSurfaceLoadPng => {
+                    ee_render::openformats::surface_file::surf_load(p as *mut c_void, a[0] as usize as *mut c_void, 4);
+                    0
+                }
                 O::RuTextFont16 | O::RuTextFont12 => {
                     ee_ge_text_set_font(obj(p), font(op == O::RuTextFont16));
                     0

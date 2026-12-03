@@ -131,6 +131,15 @@ pub unsafe fn path_find_file(path: *mut c_void, name: *const c_char) -> *mut c_v
     }
 }
 
+/// `path->FindFile(*name, *out)`: the search's status, `out` as the search left it.
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a live `UString`, `out` writable.
+pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: *mut *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { ee_fs_path_find_file((*(path as *mut PathObj)).rust, name, out, std::ptr::null_mut()) }
+}
+
 /// `delete static_cast<FSFileSpec*>(file)` of a file [`path_find_file`] found (a memory file too).
 ///
 /// # Safety

@@ -447,7 +447,6 @@ pub enum EeGameCpp {
     IsMouseSuspend,
     IsKeyboardSuspend,
     ModelsRemoveAll,
-    EffectTextureDereference,
     TexturesRemoveAll,
     ScreenReleaseWindow,
     FontDereference,
@@ -566,7 +565,7 @@ pub enum EeGameCpp {
     SoundPlaySample,
     SoundRegisterOneShot,
     UStrWithExtension,
-    // ---- the graphics thread object (graphics.rs; EEGraphics.cpp's EEGraphicsOp)
+    // ---- the graphics thread object (graphics.rs)
     UiCurrentFormPresent,
     UiRedrawAll,
     UiLockForCopy,
@@ -575,12 +574,7 @@ pub enum EeGameCpp {
     WorldReadUnlock,
     UiUnlockForCopy,
     WorldWriteUnlock,
-    MouseLoadScreenIndex,
-    CaptureIsPostGame,
-    FileSpecSetFileC,
     FileSpecCreate,
-    CaptureSave,
-    CaptureDoneSet,
     //
     // ---- round 9, lane A (EECore9OpA's cases)
     // the unit picker (picker.rs; EEUnitPicker.cpp's EEPickerOp)
@@ -612,7 +606,6 @@ pub enum EeGameCpp {
     RoSelectedViewedUnitId,
     RoGroupContainsComplex,
     RoCxFrame,
-    RoCxCommandType,
     GobjLoadMedia,
     GobjUnloadMedia,
     RoAmbientColor,
@@ -620,10 +613,7 @@ pub enum EeGameCpp {
     RoClassF170,
     RoClassShadowScale,
     RoClassUnitType,
-    RoCliffTexturesCount,
-    RoCliffTexturesPush,
     RoCollisionSphereMode,
-    RoComplexInView,
     RoComplexIsFoundation,
     RoComplexLocation,
     RoEditorDrawText,
@@ -637,7 +627,6 @@ pub enum EeGameCpp {
     RoGeLineStart,
     RoGhostClass,
     RoGhostLock,
-    RoGhostUnitsChanged,
     RoGhostUnlock,
     RoGobjFrameCount,
     RoGobjModel,
@@ -655,10 +644,7 @@ pub enum EeGameCpp {
     RoLightStyle,
     RoLoadTexture,
     RoMainGameDrawText,
-    RoMainSelectUnits,
-    RoMeshSetCliffTextures,
     RoMeshWaterTile,
-    RoModelInView,
     RoNewBitmap,
     RoNodeNext,
     RoNodeUnit,
@@ -680,14 +666,7 @@ pub enum EeGameCpp {
     RoTextSetLocation,
     RoTextSetText,
     RoTextSetTransparent,
-    RoTileDoppelganger,
-    RoTileDoppelgangerCount,
-    RoTileFirstNode,
-    RoTileSeenBy,
-    RoTriggerSelectUnits,
     RoUnitAreaEffectCount,
-    RoUnitAreaEffectKind,
-    RoUnitAreaEffectStrength,
     RoUnitComplexIsFoundation,
     RoUnitHitPoints,
     RoUnitHitPointsIsOne,
@@ -699,7 +678,6 @@ pub enum EeGameCpp {
     RoUnitNextPart,
     RoUnitPhysicalFrame,
     RoUnitPhysicalScale,
-    RoUnitSidePart,
     RoUnitTileSize,
     RoUnitTint,
     RoWorldUnit,
@@ -724,7 +702,6 @@ pub enum EeGameCpp {
     FxGatePart,
     FxDynComplex,
     FxIsFoundation,
-    FxCxIsSidePart,
     FxCxTileX,
     FxCxTileY,
     FxUnitTile,
@@ -1022,10 +999,6 @@ pub enum EeGameCpp {
     GuSelectedGroup,
     GuTargetHeight,
     GuTargetWidth,
-    RtCaptureSetRenderTarget,
-    RtCaptureSurface,
-    RtCaptureWidth,
-    RtCopyTo,
     RtCreateSurface,
     RtMeshFrontPlane,
     RtMeshLeftPlane,
@@ -1035,7 +1008,6 @@ pub enum EeGameCpp {
     RtViewportOrthoRectangle,
     RtViewportViewRectangle,
     RtViewportYClipping,
-    RtWorldLine,
     RuBarDelete,
     RuBarNew,
     RuBarPresent,
@@ -1310,9 +1282,7 @@ pub enum EeGameCpp {
     RrDrawSky,
     RrTexture32,
     RrOpacityOwn,
-    RrModelCenter,
     RrPhysicalFrame,
-    RrModelRadius,
     RrPhysicalScale,
     RrBarDraw,
     RrBatchDraw,
@@ -1550,6 +1520,12 @@ impl Drop for Owned {
     fn drop(&mut self) {
         h(self.1, self.0, &[]);
     }
+}
+
+/// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
+pub fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
+    // SAFETY: a live file spec; a C string
+    unsafe { ee_base::ustring::ee_ustring_assign_text((*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.us(), name) }
 }
 
 /// A transformation's position.

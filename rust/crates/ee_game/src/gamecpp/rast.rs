@@ -245,6 +245,10 @@ impl Rast {
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.screen_state().screen
     }
+    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
+    pub(crate) fn render_target(self) -> *mut c_void {
+        self.screen_state().render_target
+    }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, c_ulong) {
         let mut bytes: c_ulong = 0;
