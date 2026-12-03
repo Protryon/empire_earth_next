@@ -1583,7 +1583,12 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             );
             if ucf(unit_class(u)).mInfluence != 0 {
                 let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
-                super::app_direct::influence_add_unit(wf(w).mInfluenceTable as P, u, tx as i64 as c_long, ty as i64 as c_long);
+                super::app_direct::influence_add_unit(
+                    wf(w).mInfluenceTable as P,
+                    u,
+                    tx as i64 as c_long,
+                    ty as i64 as c_long,
+                );
             }
         }
         if at == 0 {

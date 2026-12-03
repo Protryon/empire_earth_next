@@ -546,7 +546,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
         for j in 1..6i64 {
-            let amount = super::app_direct::resource_level_amount(opts(opt).mResources as i64 as c_long as usize, (j - 1) as usize);
+            let amount = super::app_direct::resource_level_amount(
+                opts(opt).mResources as i64 as c_long as usize,
+                (j - 1) as usize,
+            );
             psaved(pl).mResourceCaps[(j + 1) as usize] = amount as c_long;
         }
         players_resize(player_id as usize + 1);

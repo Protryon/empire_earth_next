@@ -102,9 +102,7 @@ pub(crate) fn num_pending(player: P) -> i64 {
 pub(crate) fn set_stance(player: P, other: P, stance: c_ulong, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
     // SAFETY: live players
-    unsafe {
-        ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag)
-    };
+    unsafe { ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag) };
 }
 
 /// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
@@ -226,8 +224,8 @@ pub(crate) fn area_random_point(area: P) -> [c_long; 2] {
 pub(crate) fn path_manager_call(what: i32) {
     // SAFETY: the game's path manager (its Rust object is its first member)
     unsafe {
-        let manager = *(std::ptr::addr_of!(super::global_objects::gPathManager)
-            as *const *mut ee_sim::astar::pm::EePathManager);
+        let manager =
+            *(std::ptr::addr_of!(super::global_objects::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
         ee_sim::astar::pm::ee_path_manager_call_values(manager, what, 0, 0, std::ptr::null(), 0, std::ptr::null_mut());
     }
 }

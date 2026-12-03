@@ -344,7 +344,11 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     } else {
         let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::un(u).mComplexUnit as P, &[ptr(&mut at)], &[]);
+            crate::gamecpp::gameops_direct::un_position(
+                crate::gamecpp::records::un(u).mComplexUnit as P,
+                &[ptr(&mut at)],
+                &[],
+            );
         } else {
             crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }
@@ -369,7 +373,8 @@ fn world_map() -> *mut c_void {
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
-    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world())).mSelectedGroup as P;
+    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
+        .mSelectedGroup as P;
     if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }

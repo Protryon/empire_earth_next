@@ -38,7 +38,9 @@ pub extern "C" fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_vo
         h(O::DkModelCenter, cx, &[ptr(&mut offset)]);
         offset.x = offset.x * scale;
         offset.y = offset.y * scale;
-        offset.z = hd(O::DkModelHeight, cx, &[], &[]) * crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P).mCameraFocus * scale;
+        offset.z = hd(O::DkModelHeight, cx, &[], &[])
+            * crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P).mCameraFocus
+            * scale;
         let mut t = ee_base::math::types::GeTransformation::IDENTITY;
         crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
         // SAFETY: the caller's GE3DPoint
@@ -58,8 +60,8 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
     let w = crate::gamecpp::records::g_rts();
     let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
     if manager != 0 {
-        use ee_sim::scenario::manager::EeScenarioManagerFields;
         use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
+        use ee_sim::scenario::manager::EeScenarioManagerFields;
         // SAFETY: the world's live scenario manager's record
         let moving = unsafe {
             (*(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, manager as _) as usize as *const EeScenarioManagerFields))
