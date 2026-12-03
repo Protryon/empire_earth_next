@@ -46,6 +46,10 @@ fn bg_form(bg: usize) -> Cpp {
     unsafe { (*rec).mForm }
 }
 
+/// `control->GetForm()` for the other direct modules.
+pub(crate) fn sh_control_form(c: usize) -> usize {
+    ctl_form(c) as usize
+}
 /// The control's form (`GetForm()`), NULL for an unknown control.
 fn ctl_form(c: usize) -> Cpp {
     direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut())
