@@ -272,21 +272,16 @@ pub enum EeGameCpp {
     UnIsFoundation,
     WCampaignNameLength,
     WCopyGameOptions,
-    WCreateGhostLock,
     WCreateInfluenceTable,
     WCreateMiniMap,
     WDeleteEnvironment,
     WDeleteInfluence,
     WDeleteScenario,
-    WGhostLock,
-    WGhostUnlock,
     WOptionsPlayerColorFix,
     WOptionsPlayerGet,
     WOptionsPlayerSet,
     WSetEffectManager,
     WSetMap,
-    WWriteLock,
-    WWriteUnlock,
     WorldLayoutRegister,
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
     // the contagion functors (Fn), the cast tests' host
@@ -1005,7 +1000,6 @@ pub enum EeGameCpp {
     // ---- round 13, fork A (EEStartupOp's cases)
     //
     // ---- round 13, fork B (EECore11OpE's cases)
-    C13bGhostLockFree,
     //
     // ---- round 13, fork C (EECore9OpA's cases)
     //

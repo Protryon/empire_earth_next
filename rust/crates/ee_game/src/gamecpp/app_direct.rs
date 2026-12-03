@@ -312,3 +312,40 @@ pub(crate) fn boot_client_action(string_id: c_long) -> P {
 pub(crate) fn server_migration_action() -> P {
     action_new(crate::screens::game_actions::EE_SCREENS_GA_MIGRATION, |_| ())
 }
+
+/// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()`.
+pub(crate) fn world_write_lock(w: P, lock: bool) {
+    let l = rec::world_rts(w).mLock as *const ee_base::ts::EeTsLock;
+    // SAFETY: the world's live lock
+    unsafe {
+        if lock {
+            ee_base::ts::ee_ts_lock_write(l);
+        } else {
+            ee_base::ts::ee_ts_lock_write_unlock(l);
+        }
+    }
+}
+
+/// `world->mGhostUnitsLock->Enter()` (`enter`) or `Leave()`.
+pub(crate) fn ghost_lock(w: P, enter: bool) {
+    let section = rec::world(w).mGhostUnitsLock as *const ee_base::ts::EeTsSection;
+    // SAFETY: the world's live section
+    unsafe {
+        if enter {
+            ee_base::ts::ee_ts_section_enter(section);
+        } else {
+            ee_base::ts::ee_ts_section_leave(section);
+        }
+    }
+}
+
+/// `TSScheduler::CreateCriticalSection(world->mGhostUnitsLock)`.
+pub(crate) fn ghost_lock_create(w: P) {
+    rec::world(w).mGhostUnitsLock = ee_base::ts::ee_ts_section_new().cast();
+}
+
+/// `TSScheduler::DestroyCriticalSection(world->mGhostUnitsLock)` (the member keeps its value, as the C++).
+pub(crate) fn ghost_lock_free(w: P) {
+    // SAFETY: the world's section (NULL is ignored)
+    unsafe { ee_base::ts::ee_ts_section_free(rec::world(w).mGhostUnitsLock.cast()) };
+}

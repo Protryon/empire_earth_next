@@ -636,7 +636,6 @@ extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
-void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
 // Creates the game world: the engine's part first (the lock, no players or map, normal game speed and view, a
 // population limit of 800: the original's RTSWorld ctor, rts world.rs), then the default settings (time of day 0.35,
@@ -684,24 +683,6 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
     gMiniMap = new EEMiniMap((static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
     ee_gamecpp_minimap_set_map(gMiniMap, this->mMap);
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
-}
-
-// Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced): the
-// world's camera (RTSWorld's 0x14810b) takes the transformation, its view line, yaw and pitch
-void EEWorld::SetCameraTransformation(const GETransformation& inTransformation)
-{
-    if (this->mScenarioManager == NULL || !this->mScenarioManager->mIsMovingCamera) {
-        GEVector theForward(0.0f, 1.0f, 0.0f);
-        GEVector theDirection;
-        this->mTransformation = inTransformation;
-        GE3DPoint thePosition(inTransformation.GetX(), inTransformation.GetY(), inTransformation.GetZ());
-        inTransformation.Apply(theForward, theDirection);
-        this->mLine.SetStart(thePosition);
-        this->mLine.SetDirection(theDirection);
-        this->mCameraYaw = ee_ge_um_arctan2(-theDirection.GetX(), theDirection.GetY());
-        this->mCameraPitch = ee_ge_um_arccos(-theDirection.GetZ()) - 1.5707964f;
-        gViewport.SetCamera(inTransformation);
-    }
 }
 
 // A file-scope global defined mid-file (its init chain sits between MovePlayerToSlot and UnloadMedia; no reader):
@@ -779,19 +760,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::WDeleteInfluence: delete W->mInfluenceTable;
         break;
-    case O::WCreateGhostLock: TSScheduler::CreateCriticalSection(W->mGhostUnitsLock);
-        break;
-    case O::WGhostLock: W->mGhostUnitsLock->Enter();
-        break;
-    case O::WGhostUnlock: W->mGhostUnitsLock->Leave();
-        break;
-    case O::C13bGhostLockFree: TSScheduler::DestroyCriticalSection(W->mGhostUnitsLock);   // the world's dtor (world.rs ee_gamecpp_world_destroy)
-        break;
     case O::GhostDelete: delete (EEGhostUnit*)p;
-        break;
-    case O::WWriteLock: W->mLock->WriteLock();
-        break;
-    case O::WWriteUnlock: W->mLock->WriteUnlock();
         break;
     case O::WCopyGameOptions: W->mGameOptions = gGameState.mGameOptions;
         break;

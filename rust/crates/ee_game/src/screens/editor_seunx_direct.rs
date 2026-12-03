@@ -209,10 +209,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUNX_RELEASE_BITMAP => Ffi.bitmap_dereference(p[1]),
             EE_SCREENS_SEUNX_LOCK_ENTER => {
-                h(O::WGhostLock, g_world(), &[]);
+                crate::gamecpp::app_direct::ghost_lock(g_world(), true);
             }
             EE_SCREENS_SEUNX_LOCK_LEAVE => {
-                h(O::WGhostUnlock, g_world(), &[]);
+                crate::gamecpp::app_direct::ghost_lock(g_world(), false);
             }
             EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => {
                 let m = mouse();

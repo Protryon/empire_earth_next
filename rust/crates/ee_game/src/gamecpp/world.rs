@@ -374,7 +374,7 @@ pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mEnvironmentManager = core::ptr::null_mut();
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
-    h(O::WCreateGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock_create(w);
     for i in 0..10 {
         wf(w).mUB30[i] = 1;
     }
@@ -412,7 +412,7 @@ pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     let w = w as P;
-    h(O::C13bGhostLockFree, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock_free(w);
     h(O::WDeleteInfluence, w, &[]);
     h(O::WSetEffectManager, w, &[0]);
     for i in 0..ee_sim::app::ghosts::count() {
@@ -450,9 +450,9 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         super::startup::ee_gamecpp_startup_data_paths();
     }
     ee_gamecpp_world_unload_media(w as *mut c_void);
-    h(O::WGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, true);
     ee_gamecpp_world_clear_ghosts(w as *mut c_void);
-    h(O::WGhostUnlock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, false);
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
@@ -640,7 +640,7 @@ pub extern "C" fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
     let w = w as P;
-    h(O::WGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, true);
     loop {
         let ghost = ee_sim::app::ghosts::ee_app_ghost_pop() as P;
         if ghost == 0 {
@@ -648,7 +648,7 @@ pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
         }
         h(O::GhostDelete, ghost, &[]);
     }
-    h(O::WGhostUnlock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, false);
 }
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
@@ -819,7 +819,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     let loaded = sf(st).mIsLoadedGame;
     let mut moved = false;
     if !locked {
-        h(O::WWriteLock, w, &[]);
+        crate::gamecpp::app_direct::world_write_lock(w, true);
     }
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
@@ -1086,7 +1086,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     wf(w).mUserPaused = false;
     wf(w).mLagStatus = 0;
     if !locked {
-        h(O::WWriteUnlock, w, &[]);
+        crate::gamecpp::app_direct::world_write_lock(w, false);
     }
     h(O::StrFree, civ_name, &[]);
     h(O::CampaignProgressDelete, progress_obj, &[]);

@@ -688,12 +688,12 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
         h(O::CommDeleteDetached, 0, &[]);
     }
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    h(O::WWriteLock, w, &[]);
+    crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world();
     crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
-    h(O::WWriteUnlock, w, &[]);
+    crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
