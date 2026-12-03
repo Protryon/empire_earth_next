@@ -393,7 +393,7 @@ shims! {
     fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
     fn combo_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::combo_text_colour;
     fn label_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::label_text_colour;
-    fn remove_player_new(slot: u8) -> usize = ee_screenscpp_remove_player_new;
+    fn remove_player_new(slot: u8) -> usize = fs_direct::remove_player_new;
     fn post_action(action: usize) = es_direct::post_action;
     fn action_dereference(action: usize) = obj_direct::ref_release;
     fn won_net() -> usize = es_direct::won_net;
@@ -519,7 +519,7 @@ shims! {
     fn hot_key_set_just_pressed(key: usize, event: usize) = scr_direct::hot_key_set_just_pressed;
     fn chat_set_enter_trigger(form: usize, event: usize) = scr_direct::chat_set_enter_trigger;
     fn form_add_hot_key(form: usize, key: usize) = scr_direct::form_add_hot_key;
-    fn hot_key_delete(key: usize) = ee_screenscpp_hot_key_delete;
+    fn hot_key_delete(key: usize) = scr_direct::hot_key_delete;
     fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
     fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
@@ -583,7 +583,7 @@ shims! {
     fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = fs_direct::spec_first_file;
     fn spec_next_file(search: usize, found: usize) -> i32 = fs_direct::spec_next_file;
     fn form_remove_control(form: usize, control: usize, flag: u32) = scr_direct::form_remove_control;
-    fn control_delete(control: usize) = ee_screenscpp_control_delete;
+    fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;
@@ -1692,7 +1692,7 @@ shims! {
     fn lobby_copy() -> usize = es_direct::lobby_copy;
     fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
-    fn lobby_boot_new() = ee_screenscpp_lobby_boot_new;
+    fn lobby_boot_new() = fs_direct::lobby_boot_new;
     fn lp_kind(p: usize) -> u64 = scr_rec::lp_kind;
     fn lp_loaded_type(p: usize) -> i64 = scr_rec::lp_loaded_type;
     fn lp_ping(p: usize) -> f32 = scr_rec::lp_ping;
@@ -1739,7 +1739,7 @@ shims! {
     fn lo_victory(o: usize) -> bool = scr_rec::lo_victory;
     fn lobby_set_option(option: u32, value: i64) = ee_screens_lobby_set_option;
     fn send_full_options() = es_direct::send_full_options;
-    fn lobby_boot_delete() = ee_screenscpp_lobby_boot_delete;
+    fn lobby_boot_delete() = fs_direct::lobby_boot_delete;
     fn lobby_boot_clear() = es_direct::lobby_boot_clear;
     fn world_lobby_single() = scr_rec::world_lobby_single;
     fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
@@ -1936,10 +1936,10 @@ shims! {
     fn tt_output_devices() -> u32 = es_direct::tt_output_devices;
     fn tt_output_device(index: u32, out: EeScreensShimOut) = es_direct::tt_output_device;
     fn tt_cs_scenarios() = ee_screenscpp_tt_cs_scenarios;
-    fn tt_cs_progress_new() = ee_screenscpp_tt_cs_progress_new;
+    fn tt_cs_progress_new() = fs_direct::tt_cs_progress_new;
     fn tt_cs_progress_load() -> i64 = ee_screenscpp_tt_cs_progress_load;
     fn tt_cs_progress_completed() = ee_screenscpp_tt_cs_progress_completed;
-    fn tt_cs_progress_delete() = ee_screenscpp_tt_cs_progress_delete;
+    fn tt_cs_progress_delete() = fs_direct::tt_cs_progress_delete;
     fn tt_cs_progress_format() = str_direct::tt_cs_progress_format;
     fn tt_cs_progress_print(a: u32, b: u32) = str_direct::tt_cs_progress_print;
     fn tt_text_out(out: EeScreensShimOut) = str_direct::tt_text_out;

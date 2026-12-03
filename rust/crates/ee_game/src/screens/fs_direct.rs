@@ -281,6 +281,29 @@ pub(crate) fn lobby_header_delete() {
     header_delete(path_slot(S::kScratchLobbyHeader, 1, 0));
 }
 
+// ---- the game's other objects the screens make and delete (the game host's makers, gamecpp)
+
+/// `static_cast<EEAction*>(new EEARemovePlayer(slot))`.
+pub(crate) fn remove_player_new(slot: u8) -> usize {
+    crate::gamecpp::h(crate::gamecpp::O::SsNewRemovePlayer, 0, &[slot as i64, 0]) as usize
+}
+/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = new EEGameOptionsPlayer`.
+pub(crate) fn lobby_boot_new() {
+    slot_set(S::kScratchLobbyBoot, 1, 0, crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerNew, 0, &[]) as usize);
+}
+/// `delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)`.
+pub(crate) fn lobby_boot_delete() {
+    crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerDelete, path_slot(S::kScratchLobbyBoot, 1, 0), &[]);
+}
+/// `EEScratch<EECampaignProgress*>(kScratchTextProgress) = new EECampaignProgress`.
+pub(crate) fn tt_cs_progress_new() {
+    slot_set(S::kScratchTextProgress, 1, 0, crate::gamecpp::h(crate::gamecpp::O::CampaignProgressNew, 0, &[]) as usize);
+}
+/// `delete EEScratch<EECampaignProgress*>(kScratchTextProgress)`.
+pub(crate) fn tt_cs_progress_delete() {
+    crate::gamecpp::h(crate::gamecpp::O::CampaignProgressDelete, path_slot(S::kScratchTextProgress, 1, 0), &[]);
+}
+
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.
 pub(crate) fn cem_path_dereference(index: u32) {
     crate::screens::obj_direct::ref_release(path_slot(S::kScratchCampaignEditorPaths, 2, index as usize));
