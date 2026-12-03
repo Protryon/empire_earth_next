@@ -19,7 +19,6 @@ impl ButtonHost for Host {
 }
 
 /// One button op (`EE_SCREENS_SB_OP_*`) over the form's call record, as [`form_op`] sends it to the form's host.
-#[no_mangle]
 pub extern "C" fn ee_screens_status_button_op(call: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> i64 {
     if let Some(r) = crate::screens::hud_views::status_button(op, a) {
         return r;
@@ -37,8 +36,7 @@ pub extern "C" fn ee_screens_status_button_op(call: *mut c_void, op: u32, a: i64
 
 /// `EEUIFMGStatusButton`'s member `which` (`EE_SCREENS_SB_DO_*`) over the form's call record: `CopyData`'s
 /// `UIButton::CopyData` result, `GetHelpString`'s true, else 0.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_button_member(call: *mut c_void, which: u32) -> i64 {
+pub(crate) fn ee_screens_status_button_member(call: *mut c_void, which: u32) -> i64 {
     let h = &mut Host(call);
     match which {
         EE_SCREENS_SB_DO_UP => {

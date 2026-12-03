@@ -26,24 +26,9 @@ class SESMInstanceNode;
 // destructor's bodies); C++ never news or deletes one.
 class EECalamity : public EeCalamityFields, public EeCalamityLinks, public EeCalamityTail {
 public:
-    // +0x04 0xad618
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // +0x0c 0xad85e
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // +0x14 0xad377 (provisional name)
-    void DumpOutOfSynch(FILE* inFile);
-    // (+0x18: empty, ICF-folded 0x157269; no caller)
-    // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
-    long GetOutOfSynchChecksum();
-    // +0x20 0xadaa3: mClass->Virtual2C(this)
-    void PlaySound();
-
-    // 0xad267: stops mSound (provisional name)
-    void Reset();
-    // 0xad5fc: mTargetUnit (0 and false if none)
-    bool GetTargetUnit(EEUnit*& outUnit) { return (outUnit = this->mTargetUnit) != NULL; }
+    // (+0x04 Load 0xad618, +0x0c Save 0xad85e, +0x14 DumpOutOfSynch 0xad377, +0x1c GetOutOfSynchChecksum 0xad50f, +0x20
+    // PlaySound 0xadaa3, Reset 0xad267: gamecpp ee_gamecpp_calamity_io, _dump, _checksum, _play_sound, _reset)
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
-    float GetTimeAlive() const { return this->mTimeAlive; }  // inline (compared as an FP value, not a memory operand)
     // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks); +0x2c
     // mEffectGeneration (key "EffectGenerationStringID"), +0x3c mTilePlaceHolder1: the record's (EeCalamityTail)
 };

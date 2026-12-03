@@ -52,10 +52,8 @@ pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 1;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gWorldTable: usize = 32;
-pub const EE_GAME_SIZE_gTerrainTable: usize = 176;
-pub const EE_GAME_SIZE_gTerrainColorTable: usize = 12;
 pub const EE_GAME_SIZE_gTerrainTypeTable: usize = 28;
-pub const EE_GAME_SIZE_gGameState: usize = 1688;
+pub const EE_GAME_SIZE_gGameState: usize = 1680;
 pub const EE_GAME_SIZE_gUnitSetManager: usize = 32;
 pub const EE_GAME_SIZE_gAEManager: usize = 64;
 pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
@@ -75,7 +73,6 @@ pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
 pub const EE_GAME_SIZE_gScenarioEditorThreadName: usize = 8;
 pub const EE_GAME_SIZE_gMultiplayerString: usize = 8;
 pub const EE_GAME_SIZE_gUnitClassTable: usize = 24;
-pub const EE_GAME_SIZE_EEUnitClassUnitTypes: usize = 24;
 pub const EE_GAME_SIZE_gGameVariants: usize = 1;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
@@ -123,9 +120,6 @@ ee_objects! {
     gContinentManager: EE_GAME_SIZE_gContinentManager
         => "?gContinentManager@@3VEEAIContinentManager@@A", "gContinentManager";
     gWorldTable: EE_GAME_SIZE_gWorldTable => "?gWorldTable@@3VEEWorldTable@@A", "gWorldTable";
-    gTerrainTable: EE_GAME_SIZE_gTerrainTable => "?gTerrainTable@@3VEETerrainTable@@A", "gTerrainTable";
-    gTerrainColorTable: EE_GAME_SIZE_gTerrainColorTable
-        => "?gTerrainColorTable@@3VEETerrainColorTable@@A", "gTerrainColorTable";
     gTerrainTypeTable: EE_GAME_SIZE_gTerrainTypeTable
         => "?gTerrainTypeTable@@3VEETerrainTypeTable@@A", "gTerrainTypeTable";
     gGameState: EE_GAME_SIZE_gGameState => "?gGameState@@3VEEGameState@@A", "gGameState";
@@ -159,8 +153,6 @@ ee_objects! {
     gUnitClassTable: EE_GAME_SIZE_gUnitClassTable
         => "?gUnitClassTable@@3V?$vector@PEAVEEUnitClass@@V?$allocator@PEAVEEUnitClass@@@std@@@std@@A",
            "gUnitClassTable";
-    EEUnitClassUnitTypes: EE_GAME_SIZE_EEUnitClassUnitTypes
-        => "?sUnitTypes@EEUnitClass@@2V?$vector@KV?$allocator@K@std@@@std@@A", "_ZN11EEUnitClass10sUnitTypesE";
     // the game variants: ee_data's list, an empty class (ee/EEDbList.h), never constructed
     gGameVariants: EE_GAME_SIZE_gGameVariants => "?gGameVariants@@3U?$EEDbList@VEEGameVariant@@$00@@A", "gGameVariants";
 }
@@ -209,8 +201,8 @@ struct UStringM {
 
 /// `UWideString`: its Rust record's pointer.
 #[repr(C)]
-struct UWideStringM {
-    rec: *mut EeUWideString,
+pub(crate) struct UWideStringM {
+    pub(crate) rec: *mut EeUWideString,
 }
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
@@ -222,7 +214,7 @@ struct GameOptionsPlayerM {
 
 /// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
 #[repr(C)]
-struct GameOptionsM {
+pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
     mPlayers: [GameOptionsPlayerM; 16],
     mCampaignName: UWideStringM,
@@ -271,13 +263,13 @@ struct ContinentManagerM {
     mRecord: EeAStarCmRecord,
 }
 
-/// `EEGameState`'s first members: the vtable pointer, the lock, its record (`EeGameStateFields`), the options.
+/// `EEGameState`'s first members: its record (`EeGameStateFields`), the options.
 #[repr(C)]
 struct GameStateM {
-    vptr: *const c_void,
-    mLock: *mut c_void,
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
+    /// (an `ESChecksum`: its Rust set)
+    mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
@@ -397,6 +389,8 @@ pub fn state() -> usize {
 
 /// `EEGameState::mGameOptions`.
 pub const STATE_OPTIONS: usize = offset_of!(GameStateM, mGameOptions);
+/// `EEGameState::mChecksum` (`ESChecksum::mRust`).
+pub const STATE_CHECKSUM: usize = offset_of!(GameStateM, mChecksum);
 
 /// `&gGamePreferences`.
 pub fn prefs() -> usize {
@@ -471,8 +465,6 @@ fn class_of(object: &str) -> &'static str {
         "gToHitTable" => "EEToHitTable",
         "gAIUnitTargetingTable" => "EEAIUnitTargetingTable",
         "gWorldTable" => "EEWorldTable",
-        "gTerrainTable" => "EETerrainTable",
-        "gTerrainColorTable" => "EETerrainColorTable",
         "gTerrainTypeTable" => "EETerrainTypeTable",
         "gUnitSetManager" => "EEUnitSetManager",
         "gAEManager" => "EEAEManager",
@@ -490,11 +482,10 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 41);
+        assert_eq!(OBJECTS.len(), 38);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
-            let plain = name.strip_prefix("EEUnitClassUnitTypes").map(|_| "sUnitTypes").unwrap_or(name);
-            assert!(msvc.starts_with(&format!("?{plain}@")), "{name}: {msvc}");
+            assert!(msvc.starts_with(&format!("?{name}@")), "{name}: {msvc}");
         }
         for (name, _, _, _, msvc) in REFS {
             assert!(msvc.starts_with(&format!("?{name}@@3AEA")), "{name}: {msvc}");
@@ -582,6 +573,10 @@ mod tests {
         assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
+        // the effect manager (persistent.rs: mRust its one member)
+        assert_eq!(field("EEEffectManager", "mRust"), Some(0));
+        assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
+        assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
         assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
         assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
         assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));

@@ -21,17 +21,17 @@ ee_base::cpp_shims! {
     fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
     fn link_new() -> usize = ee_rtsucpp_link_new;
     fn link_delete(link: usize) = ee_rtsucpp_link_delete;
-    fn store_linked(unit: usize) = ee_rtsucpp_store_linked;
-    fn store_remove(unit: usize) = ee_rtsucpp_store_remove;
-    fn unregister(unit: usize) = ee_rtsucpp_unregister;
-    fn map_tile(map: usize, x: c_long, y: c_long) -> usize = ee_rtsucpp_map_tile;
+    fn store_linked(unit: usize) = ee_sim::units::unit_calls::shims::store_linked;
+    fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
+    fn unregister(unit: usize) = registry::unregister;
+    fn map_tile(map: usize, x: c_long, y: c_long) -> usize = registry::map_tile;
     fn sight_on(unit: usize) = ee_sim::units::unit_calls::shims::sight_on_here;
     fn sight_off(unit: usize) = ee_sim::units::unit_calls::shims::sight_off_here;
     fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
     fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
     fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
     fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_sim::units::unit_calls::shims::repair_pointers;
-    fn register(unit: usize) = ee_rtsucpp_register;
+    fn register(unit: usize) = registry::register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ffi::player_calls::store_insert;
     // a player
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
@@ -40,10 +40,30 @@ ee_base::cpp_shims! {
     fn removing_unit(player: usize, unit: usize) = ffi::player_calls::removing_unit;
     fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
-    fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = ee_rtspcpp_save_unit;
-    fn name_checksum(player: usize, checksum: usize) = ee_rtspcpp_name_checksum;
-    fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ee_rtspcpp_checksum_add;
-    fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
+    fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = crate::gamecpp::player_hosts::save_unit;
+    fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
+    fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ffi::player_calls::checksum_add;
+    fn write_ulong(file: usize, value: c_ulong) -> c_long = crate::rts::physics::rust::write_ulong;
+}
+
+/// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)
+#[cfg(not(test))]
+mod registry {
+    fn fields(unit: usize) -> *const ee_sim::world::unit_fields::EeUnitsRtsUnitFields {
+        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *const _
+    }
+    /// `map->GetTile(x, y)` (0 off the map; was EEComplexUnit.cpp's `ee_rtsucpp_map_tile`)
+    pub(super) fn map_tile(map: usize, x: core::ffi::c_long, y: core::ffi::c_long) -> usize {
+        crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
+    }
+    pub(super) fn register(unit: usize) {
+        // SAFETY: the RTS bodies hand a live unit
+        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, true) }
+    }
+    pub(super) fn unregister(unit: usize) {
+        // SAFETY: as above
+        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, false) }
+    }
 }
 
 /// The C++ shims and a unit's record.
@@ -746,6 +766,27 @@ pub(crate) mod ffi {
             player as *mut c_void
         }
 
+        /// `ESChecksum`'s record (lle/LowLevelEngine.h: one pointer to it).
+        fn checksum_record(checksum: usize) -> *mut ee_base::error::checksum::EeErrorChecksum {
+            // SAFETY: a live ESChecksum's one member
+            unsafe { *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum) }
+        }
+
+        /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
+        pub fn name_checksum(player: usize, checksum: usize) {
+            let names = ee_sim::units::player_objects::names_of(player as u64);
+            // SAFETY: the live player's name record and the live checksum's
+            unsafe {
+                ee_base::error::checksum::ee_error_checksum_add_wide(checksum_record(checksum), (*names).mName.rec)
+            };
+        }
+
+        /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
+        pub fn checksum_add(checksum: usize, name: *const core::ffi::c_char, value: core::ffi::c_ulong) {
+            // SAFETY: the live checksum's record, a C string
+            unsafe { ee_base::error::checksum::ee_error_checksum_add(checksum_record(checksum), name, value) };
+        }
+
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.
         pub fn add_unit(player: usize, unit: usize, keep_id: bool) {
             if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
@@ -979,40 +1020,10 @@ pub unsafe extern "C" fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFiel
     id
 }
 
-/// `RTSUnit::Describe` (`long` false: "uid N, at X,Y:") and `DescribeLong` ("UnitID:N\nTile:(X,Y)\n"): the text
-/// appended, the id's low 24 bits. The text lives until the thread's next call.
-///
-/// # Safety
-/// `fields` is the live unit's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_unit_describe(fields: *const EeUnitsRtsUnitFields, long: bool) -> *const c_char {
-    thread_local!(static TEXT: core::cell::RefCell<std::ffi::CString> = core::cell::RefCell::default());
-    // SAFETY: the function's contract
-    let f = unsafe { &*fields };
-    let text = describe(f.mUnitID, f.mTileX, f.mTileY, long);
-    TEXT.with(|t| {
-        *t.borrow_mut() = std::ffi::CString::new(text).unwrap_or_default();
-        t.borrow().as_ptr()
-    })
-}
-
-fn describe(id: c_ulong, x: c_long, y: c_long, long: bool) -> String {
-    let id = id & 0xff_ffff;
-    if long {
-        format!("UnitID:{id}\nTile:({x},{y})\n")
-    } else {
-        format!("uid {id}, at {x},{y}:")
-    }
-}
+// (`RTSUnit::Describe`, `DescribeLong`: ee_sim units eu_describe.rs rts_text, units round 22)
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_description_is_the_low_id_and_the_tile() {
-        assert_eq!(describe(0x0300_0012, 4, -1, false), "uid 18, at 4,-1:");
-        assert_eq!(describe(5, 7, 8, true), "UnitID:5\nTile:(7,8)\n");
-    }
-
     #[test]
     fn the_no_id_value_resolves_to_nothing() {
         assert!(ee_rts_unit_resolve(NO_ID).is_null());

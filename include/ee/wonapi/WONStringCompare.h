@@ -11,17 +11,8 @@
 #include "rust/won_net/strcase.h"
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 namespace WONAPI {
-// 0x2a6ab0: -1, 0 or 1 ignoring case, the shorter string first on a common prefix
-inline int StringCompareNoCase(const std::string& inLeft, const std::string& inRight)
-{
-    return ee_won_compare_no_case(reinterpret_cast<const uint8_t*>(inLeft.data()), inLeft.length(),
-                                  reinterpret_cast<const uint8_t*>(inRight.data()), inRight.length());
-}
 #include EE_WON_DRV(StringCompare_ns) // the drivers' functions
-struct StringLessNoCase {
-    bool operator()(const std::string& inLeft, const std::string& inRight) const
-    { return StringCompareNoCase(inLeft, inRight) < 0; }
-};
+#include EE_WON_DRV(StringCompare_Less) // the drivers' part
 inline void StringUtilWideSink(void* ioText, const void* inText, size_t inCount)
 {
     static_cast<std::wstring*>(ioText)->assign(static_cast<const wchar_t*>(inText), inCount);

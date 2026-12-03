@@ -212,16 +212,6 @@ constexpr static const uint32_t EE_SCENARIO_WK_PLAYER_ID = 745;
 /// TEST ONLY: `EESMCaptureUnitChange(1, the 7 longs at a0, NULL, player a1, upgrade a2, (unsigned int)a3)`.
 constexpr static const uint32_t EE_SCENARIO_WK_CAPTURE = 746;
 
-/// `new EESMEffect`, effect a0 as its `EeScenarioEffectFields*`, `gWorld.mScenarioManager->AddV134Effect(*a0)`,
-/// `delete` a0.
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_NEW = 747;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_FIELDS = 748;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_ADD = 749;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_FREE = 750;
-
 /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
 constexpr static const uint32_t EE_SCENARIO_WK_SET_RANGE = 751;
 
@@ -371,15 +361,9 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_EXISTS = 68;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_EXECUTE = 69;
 
-/// `mUnitClassMedia.size()`, entry `a`'s upgrade's `UnloadMedia(its player)`, its trace line (`Prepare`'s),
-/// `mUnitClassMedia.clear()`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_COUNT = 70;
-
 constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_UNLOAD = 71;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_TRACE = 72;
-
-constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_CLEAR = 73;
 
 /// `mObjects.size()`, object `a`'s `ReplaceUnit(b >> 32, (uint32_t)b)` (both as `long`s).
 constexpr static const uint32_t EE_SCENARIO_ROUND_OBJECT_COUNT = 74;
@@ -939,7 +923,7 @@ constexpr static const uint32_t EE_SCENARIO_EN_MEDIA_STRING = 10;
 
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_FIELDS = 11;
 
-/// `manager->mTimedEffects`.
+/// `manager->mTimedEffects` (its record's, scenario/RTS round 5).
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_TIMED = 12;
 
 /// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
@@ -2382,11 +2366,6 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_TIMED_FREE = 83;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_TIMED_FORGET = 84;
 
-/// `new EESMEffect` (its handle), effect a's `Copy(*effect b)`, `m->mPendingEffects.push_back(effect a)`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_NEW = 85;
-
-constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_COPY = 86;
-
 constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_PUSH = 87;
 
 /// `m->mEffects.size()`, `m->mEffects[a]` (a handle).
@@ -2801,9 +2780,6 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_EXISTS = 9;
 
 /// `mEffects[a]->Execute(b != 0)`.
 constexpr static const uint32_t EE_SCENARIO_ROUND_EXECUTE = 10;
-
-/// `mLastChatText.Clear()`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_CLEAR_CHAT = 11;
 
 /// TEST ONLY: the SMUP record (`a`: the human flag) while the capture is on.
 constexpr static const uint32_t EE_SCENARIO_ROUND_CAPTURE = 12;
@@ -3418,9 +3394,6 @@ constexpr static const uint32_t EE_SCENARIO_TEXT_OP_EOF = 6;
 
 /// The next line, 511 bytes at most (`fgets` into 0x200 bytes): NULL at the end.
 constexpr static const uint32_t EE_SCENARIO_TEXT_OP_READ = 7;
-
-/// `mImportErrors.clear()`.
-constexpr static const uint32_t EE_SCENARIO_TEXT_OP_CLEAR_ERRORS = 8;
 
 /// Error `slot` (`EE_SCENARIO_TEXT_ERROR_*`) formatted with `value` (an id) or `text2`, and `text` (the line).
 constexpr static const uint32_t EE_SCENARIO_TEXT_OP_ERROR = 9;
@@ -4318,11 +4291,32 @@ constexpr static const uint32_t EE_SCENARIO_CAMERA_KEYS = 10;
 /// `mPathIndex`.
 constexpr static const uint32_t EE_SCENARIO_CAMERA_PATH_INDEX = 11;
 
+/// `SetOffset(*a, true)`, `SetLocation(*a, true, false)` (a: a `GE3DPoint*`), `SetViewTurn(*a, true)`,
+/// `SetOffsetTurn(*a, true)` (a: a `GETransformation*`); `GetOffset()`, `GetLocation()`, `GetViewTurn()`,
+/// `GetOffsetTurn()` at the camera's `mFraction`, into `*a` (sim round 1: the cinematic's saved camera key).
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_OFFSET = 12;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_LOCATION = 13;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_VIEW_TURN = 14;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_OFFSET_TURN = 15;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_OFFSET = 16;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_LOCATION = 17;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_VIEW_TURN = 18;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_OFFSET_TURN = 19;
+
+/// The run's lists (were EESMEffectRun's std::vectors): the units Create Units made (their ids), the units a
+/// calamity's tile walk has seen (`EEUnit*`s), the load goal's units and the ones its transport refused
+/// (`EEComplexUnit*`s).
+struct EeScenarioRunLists;
+
 /// A tile list handed over by the host ([`Host::tiles`]): the C++ appends with [`ee_scenario_tiles_push`].
 struct EeScenarioTiles;
-
-/// The manager's timed effects, kept sorted by time (stably: equal times in the order they came).
-struct EeScenarioTimedQueue;
 
 /// The C ABI's round host: the manager's numbers and queue, and the operation callback.
 struct EeScenarioRoundHost {
@@ -4472,7 +4466,7 @@ struct EeScenarioListHost {
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
-/// point, the ground's transformation, Create Units' location and transformation.
+/// point, the ground's transformation, Create Units' location and transformation; the group, found units and held unit.
 struct EeScenarioRunState {
   EeGe3DPoint mPoint;
   EeGe3DPoint mEnd;
@@ -4486,6 +4480,28 @@ struct EeScenarioRunState {
   EeGeTransformation mGround;
   EeGe2DPoint mCreateLocation;
   EeGeTransformation mCreateTransform;
+  /// the run's active group (an `EEActiveGroup*`: the record is its head), the citizen and the naval citizen its
+  /// search found (`EEComplexUnit*`s), the unit a kill holds (an `EEUnit*`); scenario/RTS round 5: their
+  /// statements are host_native.rs's
+  EeUnitsGroup *mGroup;
+  void *mFound[2];
+  void *mHeld;
+  /// the calamity's class (`EECalamityClass*`), the tile and the tile's unit node its walk is at (scenario/RTS round
+  /// 5, fork G: were EESMEffectRun's own members; their statements are host_native.rs's)
+  class EECalamityClass *mCalamity;
+  class EETile *mMapTile;
+  struct EETUnitList *mNode;
+  /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
+  /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
+  /// their statements are host_native.rs's)
+  EeUnitsGoalBase *mGoal;
+  EeUnitsGoalBase *mGroupGoal;
+  EeUnitsGoalBase *mUnitGoal;
+  void *mTown;
+  EeUnitsPatrolGroup *mPatrol;
+  void *mPatrolTarget;
+  /// the run's Rust lists (null until one is used; freed with the run: [`ee_scenario_run_state_free`])
+  EeScenarioRunLists *mLists;
 };
 
 /// SMTE's trigger state before (`EESMCaptureTriggerState`): on, fired, the condition start time.
@@ -4549,7 +4565,8 @@ struct EeScenarioStreamContext {
   unsigned long minor;
 };
 
-/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out.
+/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out (an
+/// [`EeScenarioNames`]).
 struct EeScenarioListContext {
   void *manager;
   void *names;
@@ -4638,6 +4655,12 @@ void ee_scenario_strings_clear(EeScenarioStrings *list);
 /// # Safety
 /// `d` is the manager's live record.
 void ee_scenario_manager_data_free(EeScenarioManagerData *d);
+
+/// `m->GetSection(k)`: the address of the media strings' section `k` (a `UWideString`).
+///
+/// # Safety
+/// `m` is live media strings.
+void *ee_scenario_media_section(EESMMediaStrings *m, unsigned long k);
 
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();
@@ -5274,6 +5297,12 @@ void ee_scenario_object_changed(const EeScenarioListHost *host,
 /// # Safety
 /// `xy` must point to `2 * count` longs (or be anything when `count` is 0).
 uint64_t ee_scenario_tiles_hash(const long *xy, size_t count);
+
+/// Frees a run's lists (`EESMEffectRun`'s destructor).
+///
+/// # Safety
+/// `s` is a live run's record, freed once.
+void ee_scenario_run_state_free(EeScenarioRunState *s);
 
 /// A new run's values (`EESMEffectRun`'s constructor).
 EeScenarioRunState ee_scenario_run_state_new();

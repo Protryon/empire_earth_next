@@ -6,44 +6,26 @@
 // accept. This unit keeps the entry points the game calls and the builder's host's one-statement shims (its ops,
 // the list's too, are Rust's: civ_host.rs). Unit flags: the exe module set.
 #include <windows.h>
-#include <mbstring.h>
-#include <algorithm>
-#include <list>
 #include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GERhombus.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/SESoundManager.h"
 #include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/NEMessage.h"
 #include "lle/NESynchronousCommunications.h"
-#include "lle/UITextLabel.h"
-#include "lle/UIListBox.h"
 #include "lle/GEText.h"
-#include "lle/UResourceFile.h"
-#include "lle/UIEditBox.h"
 #include "lle/UIBlinkingButton.h"
-#include "lle/UIFileListBox.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EECommunications.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWorld.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEMessage.h"
 #include "ee/EECBUIListBox.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEARust.h"
-#include "ee/EEGameSound.h"
-#include "ee/EEScreenEvent.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EECivilizationBuilder.h"
-#include "ee/EEStringIDs.h"
 #include "EEDataText.h"   // QuoteText: the keyed .civ text's name
 #include "rust/game/screens.h"   // the builder (civ_whole.rs)
 #include "ee/EEScreensShims.h"   // the host's shims' text arguments
@@ -53,25 +35,12 @@
 #include "lle/UIControlsTable.h"
 #include <string.h>
 #include <vector>
-#include "ee/EEUnit.h"
-#include "ee/EEUnitSetManager.h"
-#include "ee/EECivPowersManager.h"
 #include "rust/sim/units.h"   // ee_units_lists_len
-#include "platform/PlatMessage.h"
 #include "ee/EEPhysics.h"
-#include "rust/sim/tech.h"
-#include "rust/game/screens.h"   // the host (civ_file_calls.rs)
-#include "ee/EEScreensShims.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EEGameVariant.h"
 #include "ee/EERulesWorld.h"
-#include "ee/EEMedia.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEGraphicEffect.h"
-#include "rust/game/screens.h"   // the host and the premade list (civ_manager_calls.rs)
 #include "ee/EEUnitUtilities.h"   // EEUpgradeHitPoints
-#include "rust/game/civilization.h"
-#include "rust/game/gamecpp.h"
 
 // ---- the entry points (the builder's Rust)
 
@@ -114,13 +83,6 @@ extern "C" void ee_screenscpp_cbh_print_text(EeScreensShimText inText)
 { sprintf(EEScratch<UWideString>(kScratchCBString), EEScratch<UWideString>(kScratchCBFormat), (const char*)EEShimString(inText)); }
 extern "C" void ee_screenscpp_cbh_quote(EeScreensShimText inText, void* inOut)
 { EEShimOutC(inOut, EEDataText::QuoteText(std::string((const char*)inText.ptr, inText.len)).c_str()); }
-extern "C" void ee_screenscpp_cbh_upgrades_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).clear(); }
-extern "C" void ee_screenscpp_cbh_upgrades_push(uint32_t inUpgrade) { EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).push_back((EECivUpgrade)inUpgrade); }
-extern "C" uint32_t ee_screenscpp_cbh_upgrades_count() { return (uint32_t)EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).size(); }
-extern "C" uint32_t ee_screenscpp_cbh_upgrades_at(uint32_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)[inIndex]; }
-extern "C" uintptr_t ee_screenscpp_cbh_request_new(uint8_t inPlayer, EeScreensShimText inName)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesRequested, {inPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades), EEShimText(inName)}); }
-extern "C" bool ee_screenscpp_cbh_campaign_name() { return ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &(EEScratch<UWideString>(kScratchCBString))); }
 extern "C" void ee_screenscpp_cbh_question(EeScreensShimText inText, uintptr_t inForm, uint32_t inAnswer)
 { gUIManager->DisplayQuestion(EEShimText(inText), 1, (UIForm*)inForm, kCBAnswers[inAnswer], NULL); }
 extern "C" void ee_screenscpp_cbh_set_blink_flag(bool inValue)
@@ -130,21 +92,12 @@ extern "C" uintptr_t ee_screenscpp_cbh_main_builder_button(uintptr_t inForm)
 extern "C" void ee_screenscpp_cbh_players_clear() { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).clear(); }
 extern "C" void ee_screenscpp_cbh_players_push(uint32_t inPlayer) { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).push_back(inPlayer); }
 extern "C" uintptr_t ee_screenscpp_cbh_reset_players_new() { return (uintptr_t) new EEAResetAllPlayerInfo(EEScratch<std::vector<unsigned long>>(kScratchCBPlayers)); }
-extern "C" int32_t ee_screenscpp_cbh_load_civilization(EeScreensShimText inName, bool inUser)
-{ return EELoadCivilization(EEShimString(inName), EEGetCivilizationDirectory(inUser), EEScratch<UWideString>(kScratchCBString), EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)); }
 extern "C" void ee_screenscpp_cbl_set_line(uintptr_t inList, uint32_t inLine, EeScreensShimText inText)
 { ((EECBUIListBox*)inList)->mData[inLine] = EEShimText(inText); }
-extern "C" void ee_screenscpp_cbl_draw_base(uintptr_t inList) { ((EECBUIListBox*)inList)->UIControl::DrawTextA(); }
 extern "C" void ee_screenscpp_cbl_copy_line(uintptr_t inList, uint32_t inLine, void* inOut)
 { EEShimOut(inOut, ((EECBUIListBox*)inList)->mCopyLineArray[inLine]); }
 extern "C" void ee_screenscpp_cbl_rect_copy(uintptr_t inList)
 { EEScratch<GERectangle>(kScratchCBRect) = ((EECBUIListBox*)inList)->GetCopyTextRectangle(); }
-extern "C" float ee_screenscpp_cbl_rect_left() { return EEScratch<GERectangle>(kScratchCBRect).GetLeft(); }
-extern "C" float ee_screenscpp_cbl_rect_right() { return EEScratch<GERectangle>(kScratchCBRect).GetRight(); }
-extern "C" void ee_screenscpp_cbl_rect_set_left(float inValue) { EEScratch<GERectangle>(kScratchCBRect).SetLeft(inValue); }
-extern "C" void ee_screenscpp_cbl_rect_set_right(float inValue) { EEScratch<GERectangle>(kScratchCBRect).SetRight(inValue); }
-extern "C" void ee_screenscpp_cbl_rect_set_top(float inValue) { EEScratch<GERectangle>(kScratchCBRect).SetTop(inValue); }
-extern "C" void ee_screenscpp_cbl_rect_set_bottom(float inValue) { EEScratch<GERectangle>(kScratchCBRect).SetBottom(inValue); }
 extern "C" float ee_screenscpp_cbl_copy_top(uintptr_t inList)
 { return ((EECBUIListBox*)inList)->GetCopyTextRectangle().GetTop(); }
 extern "C" uintptr_t ee_screenscpp_cbl_text(uintptr_t inList)
@@ -183,126 +136,22 @@ extern "C" uintptr_t ee_screenscpp_cbb_lines_count(uintptr_t inLines)
 extern "C" void ee_screenscpp_cbb_line(uintptr_t inLines, uintptr_t inIndex, void* inOut)
 { EEShimOut(inOut, (*(std::vector<UWideString>*)inLines)[inIndex]); }
 
-// New (port), TEST ONLY: the civilization builder lane's capture records (tools/sim_capture.py).
-// Reads the manager, the powers, the players and their class upgrades; changes nothing but the capture file (CVMG
-// loads the premade civilizations' files through EELoadCivilization, as the game's choice form does). UI lane round
-// 12: the records are Rust's (ee_game screens civ_capture.rs) over the one-statement shims below.
-#define CP(p) ((EEPlayer*)(p))
-#define CV(c) ((EECivilization*)(c))
-extern "C" int64_t ee_screenscpp_civc_civ_load(EeScreensShimText inFile)
-{ return EELoadCivilization(EEShimString(inFile), EEGetCivilizationDirectory(false), EEScratch<UWideString>(kScratchCivcName), EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)); }
-extern "C" void ee_screenscpp_civc_loaded_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded).clear(); }
-extern "C" uintptr_t ee_screenscpp_civc_loaded_count() { return EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded).size(); }
-extern "C" uint32_t ee_screenscpp_civc_loaded_at(uintptr_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)[inIndex]; }
-extern "C" bool ee_screenscpp_civc_is_user_directory(EeScreensShimText inDirectory)
-{ return EEShimString(inDirectory).Equals(EEGetCivilizationDirectory(true)); }
+// (the civilization builder lane's capture records, CVMG, CVAP, CVLD and CVAF, are Rust's whole: ee_game screens
+// civ_capture.rs)
 
 // C:\EEX\Empire Earth\Civilization Builder\EECBCivilizationFiles.cpp (file name inferred: no __FILE__ or RTTI of its
-// own). 0x27fdfe..0x2813f4, after EECivilizationBuilder.cpp and before EECivilizationManager.cpp. The builder's half
-// (its state, the file being saved, the builder's open and close, buys, returns, deletes, accept: CivBuilder*) is
-// Rust's (ee_screens civ_whole.rs); this unit keeps the simulation's: the civilization timer's limits, the
-// civilizations' directory, a civilization file's load (EELoadCivilization: found and read here, its bytes read by
-// ee_tech civ_file.rs), its application to a player (EEApplyCivilizationFile: the AI's, the campaign's, the player
-// resets') and the server's grant of a player's upgrade request (EECBRequestUpgrades), both Rust's (civ_file.rs)
-// over this unit's host (EECivFileCall). Unit flags: the exe module set.
-
-// Returns the civilization folder: the user's full path (Users\default\Civilizations\) or the relative one
-UString EEGetCivilizationDirectory(bool inX)
-{
-    return inX ? gStartupDirectory + "Users\\default\\" + kCivilizationsKey + "\\" : kCivilizationsKey + "\\";
-}
-
-// Reads a civilization file's name and upgrade ids from the data path or the given directory, then the capture's
-// record: Rust's (civ_load.rs over the shims below; ee_tech civ_file.rs reads the bytes: the legacy binary form or
-// the keyed text)
-long EELoadCivilization(const UString& inName, const UString& inDirectory, UWideString& outName,
-                        std::vector<EECivUpgrade>& outUpgrades)
-{
-    return ee_screens_civl_load((uintptr_t)&inName, (uintptr_t)&inDirectory, (uintptr_t)&outName, (uintptr_t)&outUpgrades);
-}
-
-// The C++ side of a file's application or a request (ee_tech civ_file.rs): the file's or the request's name, the
-// upgrades, the player
-struct EECivFileContext {
-    UString* mFile;
-    EEPlayer* mPlayer;   // the second word: player_direct.rs civf_purchased reads it
-    unsigned char mPlayerIndex;
-    UWideString mName;
-    std::vector<EECivUpgrade> mUpgrades;
-};
-
-// the host: Rust's (civ_file_calls.rs) over the one-statement shims below (UI lane round 11)
-static void EECivFileCall(void* inCtx, const EeTechCivFileCall* c, EeTechCivFileReply* r)
-{
-    ee_screens_civ_file_host(inCtx, c, r);
-}
-
-#define CF(x) static_cast<EECivFileContext*>((void*)(x))
-extern "C" int64_t ee_screenscpp_civf_load(uintptr_t inCtx, bool inUser)
-{ return EELoadCivilization(*CF(inCtx)->mFile, EEGetCivilizationDirectory(inUser), CF(inCtx)->mName, CF(inCtx)->mUpgrades); }
-extern "C" uintptr_t ee_screenscpp_civf_name(uintptr_t inCtx) { return (uintptr_t)(const char*)CF(inCtx)->mName; }
-extern "C" uint32_t ee_screenscpp_civf_name_characters(uintptr_t inCtx)
-{ return (uint32_t)CF(inCtx)->mName.GetLength(); }
-extern "C" uintptr_t ee_screenscpp_civf_upgrades(uintptr_t inCtx) { return (uintptr_t)CF(inCtx)->mUpgrades.data(); }
-extern "C" uintptr_t ee_screenscpp_civf_upgrade_count(uintptr_t inCtx) { return CF(inCtx)->mUpgrades.size(); }
-extern "C" void ee_screenscpp_civf_name_string(uintptr_t inCtx, int64_t inId)
-{ gResource->GetString((long)inId, CF(inCtx)->mName); }
-extern "C" void ee_screenscpp_civf_civ_clear(uintptr_t inCtx)
-{ ee_civ_upgrades_clear(&CF(inCtx)->mPlayer->mCivilization.mPurchasedUpgrades); }
-extern "C" void ee_screenscpp_civf_civ_points_to_max(uintptr_t inCtx)
-{ CF(inCtx)->mPlayer->mCivilization.mAvailablePoints = CF(inCtx)->mPlayer->mCivilization.mMaxPoints; }
-extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint64_t inPoints)
-{ CF(inCtx)->mPlayer->mCivilization.SetPointsAndMax((unsigned long)inPoints); }
-extern "C" void ee_screenscpp_civf_civ_set_name(uintptr_t inCtx)
-{ CF(inCtx)->mPlayer->mCivilization.SetName(CF(inCtx)->mName); }
-extern "C" void ee_screenscpp_civf_civ_can_afford(uintptr_t inCtx, uint32_t inUpgrade)
-{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost)); }
-extern "C" uint64_t ee_screenscpp_civf_cost() { return (uint64_t)EEScratch<unsigned long>(kScratchCFCost); }
-extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
-{ return (uint64_t)CF(inCtx)->mPlayer->mCivilization.GetMaxPoints(); }
-extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
-{ ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
-extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
-extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
-{ return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, CF(inCtx)->mUpgrades.data(), CF(inCtx)->mUpgrades.size()); }
-extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
+// own). 0x27fdfe..0x2813f4, after EECivilizationBuilder.cpp and before EECivilizationManager.cpp. Rust's whole: the
+// builder's half is ee_screens civ_whole.rs; the civilizations' directory and a file's load (EELoadCivilization) are
+// civ_load.rs', its application to a player (EEApplyCivilizationFile: ee_screens_civ_apply_file) civ_whole_ffi.rs'
+// over ee_tech civ_file.rs, the server's grant of an upgrade request gamecpp message.rs'; the upgrade lists are Rust
+// lists (player/tech round 13). What is left here are the request's refusal and grant calls on the communications.
 extern "C" void ee_screenscpp_civf_send(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotNone); }
-extern "C" void ee_screenscpp_civf_refuse_print(uintptr_t inCtx)
-{ sprintf(EEScratch<UWideString>(kScratchCFText), EEScratch<UWideString>(kScratchCFFormat), (const char*)CF(inCtx)->mPlayer->mName, (const char*)CF(inCtx)->mName, (const char*)::gWorld.GetCurrentPlayer()->mName); }
 extern "C" void ee_screenscpp_civf_chat_type()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_chat()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_random() { gPhysics->GetRandom(0L, 1L); }
-
-// Gives a player the civilization from a file (the game's, else the user's), buying its upgrades at no cost;
-// a game file's premade civilization keeps its localized name (ee_tech civ_file.rs apply_file)
-long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer)
-{
-    UString theName = ioName;
-    EECivFileContext theContext{&ioName, inPlayer, 0, UWideString(), {}};
-    EeTechCivFileHost theHost{&theContext, &EECivFileCall};
-    long theResult = ee_tech_civ_apply_file(&theHost, (const char*)ioName);
-    ee_screens_civc_apply_file((const char*)theName, (uintptr_t)inPlayer, theResult);   // TEST ONLY: CVAF
-    return theResult;
-}
-
-// Grants a player's civilization upgrade request when allowed, valid and affordable (broadcast in multiplayer);
-// otherwise posts a chat line naming the refused civilization (ee_tech civ_file.rs request_upgrades)
-void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vector<EECivUpgrade>& inUpgrades)
-{
-    EECivFileContext theContext{NULL, ::gWorld.mPlayers[inPlayer], inPlayer, inName, inUpgrades};
-    EeTechCivFileHost theHost{&theContext, &EECivFileCall};
-    ee_tech_civ_request_upgrades(&theHost);
-}
-
-// EELoadCivilization's file, read and results (civ_load.rs, UI lane round 12)
-extern "C" void ee_screenscpp_civl_upgrade_push(uintptr_t inList, uint32_t inUpgrade)
-{ ((std::vector<EECivUpgrade>*)inList)->push_back(inUpgrade); }
-extern "C" void ee_screenscpp_civl_capture(uintptr_t inName, uintptr_t inDirectory, int64_t inResult, uintptr_t inOutName, uintptr_t inOutUpgrades)
-{ ee_screens_civc_load(*(const UString*)inName, *(const UString*)inDirectory, (long)inResult, *(const UWideString*)inOutName, ((const std::vector<EECivUpgrade>*)inOutUpgrades)->data(), ((const std::vector<EECivUpgrade>*)inOutUpgrades)->size()); }
 
 // C:\EEX\Empire Earth\Civilization Builder\EECivilizationManager.cpp (file name from the class; no __FILE__). The
 // civilization categories, premade civilizations and upgrade ids (RTTI EECivilizationManager, vtable 0x44bfd4). Range
@@ -318,18 +167,12 @@ extern "C" void ee_screenscpp_civl_capture(uintptr_t inName, uintptr_t inDirecto
 // ------------------------------------------------------------------------------------------------ the simulation's host
 
 #define CIVH_P(p) (::gWorld.mPlayers[p])
-#define CIVH_U(u) ((EEUnitClassUpgrade*)(u))
-#define CIVH_K(k) ((EEUnitClass*)(k))
 extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, float inFactor)
 { EEUpgradeHitPoints(CIVH_P(inPlayer)->mUnitClassUpgrades[(long)inKind], (long)inKind, inFactor, CIVH_P(inPlayer)); }
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
 { return CIVH_P(inPlayer)->GetPopulationLimit(0); }
-extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
-{ ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, (uint64_t)(uintptr_t)CIVH_P(inPlayer), 0, 0, 0, 0); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
-extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)
-{ ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EESoundObject*)inSound)); }
 extern "C" uintptr_t ee_screenscpp_civh_effect(int64_t inKind) { return (uintptr_t)EEGraphicEffect::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_effect_load(uintptr_t inEffect) { ((EEGraphicEffect*)inEffect)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffect)

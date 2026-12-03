@@ -125,6 +125,10 @@ pub enum EeWonFrontCall {
     MuaCancel,
     /// EEUIEWNSSCancel::ProcessEvent.
     SsCancel,
+    /// EEUICWonNetStatBox's destructor body (its text; LLE/UI round 11).
+    StatDestruct,
+    /// EELobbyGameDoneEvent::ProcessEvent (the lobby's game form open event; R6 WON round 53: the class gone).
+    LobbyGameDone,
 }
 
 /// The host's ops: one C++ statement each. Controls are `UIControl*` (a form's `GetControl`), texts given are
@@ -161,14 +165,14 @@ pub enum EeWonFrontOp {
     FormSetOpenEvent,
     /// `((UIForm*)a)->GetManager()->Pop()`.
     FormPop,
-    /// `((UIForm*)a)->GetFormManager()` as the game room's manager.
+    /// `((UIForm*)a)->GetFormManager()` (the game room's manager).
     FormManager,
-    /// `((UIForm*)a)->SetFormManager((EEWonNetAvailableGameFormManager*)b)`.
+    /// `((UIForm*)a)->SetFormManager((UIFormManager*)b)` (b the Rust-made game room manager).
     FormSetManager,
-    /// `new EEWonNetAvailableGameFormManager`.
-    FormManagerNew,
-    /// `((EEWonNetAvailableGameFormManager*)a)->GetPoll()`.
-    FormManagerPoll,
+    /// `new TMPoll(3000, 0, false)` (the game room manager's refresh poll; the manager is Rust's, LLE/UI round 13).
+    PollNew,
+    /// `delete (TMPoll*)a`.
+    PollDelete,
     /// `gUIManager->GetCurrentForm()->SetFormUpdateEvent(NULL)`.
     CurrentFormClearUpdateEvent,
     /// `gUIManager->LockUIForCopyData()`.
@@ -433,6 +437,8 @@ pub enum EeWonFrontOp {
     StatLineSetText,
     /// `AppendLine(the refresh's line)`.
     StatAppendLine,
+    /// The games box's three labels destroyed (`a` the box: the destructor's members; LLE/UI round 11).
+    GamesLabelsFree,
 }
 
 use crate::records::{EeWonFrontGamesFields, EeWonFrontRoomsFields, EeWonFrontStatFields};
@@ -597,20 +603,50 @@ fn length(s: &[u8]) -> isize {
     h(Op::TextLength, t.as_ptr() as isize, 0, 0)
 }
 
-/// `EEWonNetAvailableGameFormManager::Get()`: the game room form's manager, made and attached on first use.
+/// `kUIFormManagerWonGames` (lle/UIFormManager.h): the game room form's manager's kind word.
+///
+/// cbindgen:ignore
+pub const GAMES_MANAGER_KIND: usize = 4;
+
+/// `EEWonNetAvailableGameFormManager` (LLE/UI round 13: Rust-made, the C++ class gone): the kind word in the
+/// original's vtable slot, then the game list's refresh poll (a C++ `TMPoll`, 3 s). The form deletes it by its kind
+/// (ee_game screens form_managers.rs: [`games_manager_free`]).
+#[repr(C)]
+pub struct GamesManager {
+    kind: usize,
+    poll: isize,
+}
+
+/// `EEWonNetAvailableGameFormManager::Get()`: the game room form's manager, made and attached on first use (its
+/// constructor's `new TMPoll(3000, 0, false)`).
 fn manager() -> isize {
     let form = h(Op::FormById, WF_FORM_AVAILABLE_GAMES, 0, 0);
     let m = h(Op::FormManager, form, 0, 0);
     if m != 0 {
         return m;
     }
-    let m = h(Op::FormManagerNew, 0, 0, 0);
+    let poll = h(Op::PollNew, 0, 0, 0);
+    let m = Box::into_raw(Box::new(GamesManager { kind: GAMES_MANAGER_KIND, poll })) as isize;
     h(Op::FormSetManager, form, m, 0);
     m
 }
 
+/// `GetPoll()`.
 fn poll() -> isize {
-    h(Op::FormManagerPoll, manager(), 0, 0)
+    // SAFETY: the game room's live manager (made by manager())
+    unsafe { (*(manager() as *const GamesManager)).poll }
+}
+
+/// The game room's manager `m` deleted (`~EEWonNetAvailableGameFormManager`: `delete mPoll`): the form's delete by
+/// its kind (ee_game screens form_managers.rs), and the WON driver's teardown (tests/won/won_wonnet_test.cpp).
+///
+/// # Safety
+/// `m` is a manager [`manager`] made, not used again.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_front_games_manager_free(m: *mut c_void) {
+    // SAFETY: the contract
+    let m = unsafe { Box::from_raw(m as *mut GamesManager) };
+    h(Op::PollDelete, m.poll, 0, 0);
 }
 
 fn wonnet() -> bool {
@@ -1292,6 +1328,18 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
             h(Op::FormPop, obj, 0, 0)
         }
         C::AgCheckPassword => ag_check_password(obj),
+        C::LobbyGameDone => {
+            // SAFETY: the glue's call with the event's count
+            unsafe {
+                crate::eeglue::ee_won_eeglue_call(
+                    crate::eeglue::EeWonEeGlueCall::GameDone,
+                    obj,
+                    GAME_DONE.as_ptr() as isize,
+                    0,
+                )
+            };
+            0
+        }
         C::AgClickGameFilter => {
             if wonnet() {
                 h(Op::UpdateGameList, 0, 0, 0);
@@ -1340,6 +1388,7 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
         C::GamesDestruct => {
             h(Op::TextDelete, h(Op::GamesCopiedOf, obj, 0, 0), 0, 0);
             h(Op::TextDelete, h(Op::GamesTextOf, obj, 0, 0), 0, 0);
+            h(Op::GamesLabelsFree, obj, 0, 0);
             0
         }
         C::GamesCopyData => copy_data(Op::GamesBaseCopyData, Op::GamesCopyText, obj),
@@ -1360,6 +1409,10 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
             h(Op::StatSetText, obj, a, 0);
             0
         }
+        C::StatDestruct => {
+            h(Op::TextDelete, h(Op::StatTextOf, obj, 0, 0), 0, 0);
+            0
+        }
         C::StatCopyData => stat_copy_data(obj),
         C::StatDrawText => stat_draw_text(obj),
         C::StatRefresh => {
@@ -1369,6 +1422,21 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
         C::FormManagerGet => manager(),
         C::ArBack | C::MuaCancel | C::SsCancel => h(Op::FormPop, obj, 0, 0),
     }
+}
+
+/// The lobby's game-done event's count (`EELobbyGameDoneEvent::mCount`: one event lives at a time, the game form's).
+static GAME_DONE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// `new EELobbyGameDoneEvent` (the lobby's, R6 WON round 53): the event that runs [`EeWonFrontCall::LobbyGameDone`],
+/// its count 0.
+pub fn lobby_game_done_event() -> isize {
+    GAME_DONE.store(0, Ordering::Relaxed);
+    h(Op::EventNew, EeWonFrontCall::LobbyGameDone as isize, 0, 0)
+}
+
+/// `((UIEvent*)e)->Dereference()`.
+pub fn event_deref(e: isize) {
+    h(Op::EventDeref, e, 0, 0);
 }
 
 /// One of the C++ functions [`EeWonFrontCall`] names.

@@ -322,3 +322,181 @@ asked); -1,500 lines not met (-1,015).
 - EEMap's mTerrainMesh, mColoredRectangles, mU1955DC and mEffectRegions (an ee_render type) stay C++.
 - The trigger-tab hosts and `ee_screenscpp_shell_new` (family 4): not started.
 - The mock-only op constants (ROUND_EFFECT_NEW/COPY, WK_EFFECT_*, ...) in include/rust.
+
+## Round 5 (branch rust-scen5, 2026-11-30..12-01): the editor's containers and shells, the trigger-tab hosts, EEMap's members, RTSMiniMap folded
+
+Base: rust-scen4 (74e029bc2) with origin/rust 48686e851 merged (5dac23319); origin/rust merged three more times
+(aac337ec8: 5037b4b1d, scenario/RTS 4 and units 20; b6c863875: 74b4a2766, the main merge; 007b497b3: 172fac7e2,
+player/tech 10; 061f9224a: 762d0e099, player/tech 11; 02cf5e427: 249e16b79, game core 25; 200c30f7c: 57c1cc8c0, the second main merge with the issue #8 round 2
+fixes; f050415f7: 191a299a7, LLE/UI 11 and determinism 1; e2b468333: network plumbing 1; 993d79ab5: 512cb0647, game core 26 and dependencies 2; 17b99b4cd: 2f4838e3d, WON 53 and
+player/tech 12; a86c30b83: 3810adf0a, LLE/UI 12 and PR #10; resurrect_check PASS on each). LLE/UI 12 folded the RTSMiniMap
+pair too; the merge kept this round's EEMiniMap.h (every member in EeRtsMiniMapFields, no vtable). Game core 26
+moved gDefaultTerrain and gFirstCliffTerrain to globals.rs as this round did (one copy kept). Two fixes after the forks: c3b6a71db (the effect run's RUN_OBJECT, below) and ca3d8074b (LLE/UI 11 deleted
+`ee_screenscpp_see_of`, which the trigger tab's Rust called: it reads the EESEERust's event from the UIEvent record now). Seven forks in two waves, merged --no-ff and removed; their reports are
+build/scen5/FORK_{A..G}_REPORT.md.
+
+### Families and items
+
+| Item / family | Result | C++ lines (fork) |
+|---|---|---|
+| EESMMediaStrings (A) | a Rust record (rust/sim/records.h); include/ee/EESMMediaStrings.h deleted; GetSection is `ee_scenario_media_section`, Load/Save `ee_scenario_en_media_io` | in -138 |
+| the editor's containers (A) | sSepxIDs and the four sepx tech lists, seinx's kept text/name/export file Rust-owned; seltx NAME_CHANGED/SET_EXPORT_NAME, sefmx SM_SAVE/SM_LOAD, sepx OPTIONS_COLOR/CPU, SET_LOS answered in Rust; EESEInstructionsHost deleted | in -138 |
+| the mock-only op constants (A) | ten Rust-only constants (ROUND_EFFECT_NEW/COPY, WK_EFFECT_*, ROUND_CLEAR_CHAT, ROUND_MEDIA_*, TEXT_OP_CLEAR_ERRORS) no longer exported (scenario.h -27 lines) | 0 |
+| the name lists (C) | Rust-owned (`EeScenarioNames`), LIST_OP_OUT_NAME in Rust; AppendStringArray via `combo_append_lines` / `list_append_lines` | in -214 |
+| the trigger-tab hosts (C, D) | setrx, searx, sets (C) and setsx (D) deleted whole; seetx, seobx, SeetOp partly in Rust (editor_hosts.rs) | -214, in -175 |
+| `ee_screenscpp_shell_new` (D) | one control maker over `EeUiTableMake`; the editor's shells and toolkit controls made in Rust (editor_shells.rs) | in -175 |
+| sefmx / seunx / the others (F) | 70 sefmx and 60 seunx statements, SeetOp, seetx, setnx, sempx, sepx easy cases in Rust (editor_sefmx_direct.rs) | -302 |
+| RTSMiniMap -> EEMiniMap (B) | folded, no vtable; EEMiniMap's members joined EeRtsMiniMapFields, the object is that record | -128 |
+| GETerrainMesh (B) | devirtualized (destructor only): one pointer to the Rust mesh | in -111 |
+| EEMap's members (B) | mTerrainMesh a pointer in EeMapObjects (EEMap makes and frees it); mColoredRectangles and mU1955DC Rust arrays; mEffectRegions an opaque `void*` handle in the sim record (no render-side map record exists, ee_game makes and frees it, ee_sim cannot name the ee_render type) | -111, -22 |
+| EEMap (G) | mRandom deleted (seeded, never drawn, saved or checksummed; the clock read kept); ten one-line shims deleted; FogSeen/ExploreUnseen/PrepareSave one Rust export; EEMapRaiseOps and the terrain edits in Rust | -146 |
+| the scenario manager's hosts (E, G) | ~150 cases on records and exports in Rust (scenario/host_native.rs); the run's group, units, calamity, tile, node and the timed queue in records; EESMObjectRead, EESMManagerIO deleted; kill cases through the `player_kill_unit` hook | -207, -38 |
+| the effect run's RUN_OBJECT (lead, c3b6a71db) | fork E answered it in host_native.rs, but entry.rs's `run_op` (Create Units' own run) called the C++ host, which no longer had it: no Create Units effect made anything. The scenario capture alone caught it (seeds 2-7); bisected to E's first commit; run_op now asks host_native first | 0 |
+| EESEARust.cpp (G) | 78 host cases in Rust (editor_seax_native.rs); gDefaultTerrain/gFirstCliffTerrain Rust globals | -124 |
+
+### Measures
+
+port_metrics origin/rust (3810adf0a) -> de8eea0f7: cpp_lines **-1,549**, cpp_files 0, code -1,304, shim -1,051,
+logic **-253**, classes -9, extern_c +18, rust_hdrs 0, unsafe +170, layout -8, Rust +4,257 (-1,567 against 191a299a7;
+game core 26 and LLE/UI 12 deleted some of the same lines) (against 172fac7e2
+before the last two merges: -1,603, logic -258; game core 25 deleted some of the same EEMap shims). Census
+(vtable_census.py) on the base 5dac23319 -> the tip: classes 606 -> 567, polymorphic 250 -> 204 (all lanes); this
+lane's gone: RTSMiniMap, EEMiniMap, GETerrainMesh (plus the non-polymorphic EEMapRaiseOps, EESEInstructionsHost,
+EESMMediaStrings as a C++ class, RTSColoredRectangle, RTSMapTileRun, EEMapSaveContext). Test lines deleted: 0.
+Targets: -1,500 lines (met), logic <= 0 (met), EESMMediaStrings.h deleted (met), RTSMiniMap off the census (met), six
+of six editor case groups' containers answered except the name lists' AppendStringArray constructors and the
+std::sort'ed vectors (5 of 6 groups).
+
+### Left
+
+- The std::sort'ed vectors (sSeetTechs, sSeobTypes, sSetnxTerrains): MSVC's std::sort is an introsort above 32
+  elements, so tied names come out in the partition's order; either prove no ties or port the sort with a golden.
+- seinx (17 statements: FSPath objects, the file combo), sepx's diplomacy bitmaps and civilization files, sefmx's
+  ~75 class constructors and its key table, seunx's action and selection makers, seobx's makers.
+- The scenario manager's mData/mMessages/media members (the record's Copy/PartialEq derive), sSMEHerds, sWZTiles and
+  the run's other vectors (C++ callees take them).
+- EEMap.h's GetTileAtLocation and GetGroundPoint (many callers), EETile::RemoveUnit/HasUnit, the EECore9OpB2 cases
+  on the terrain tables, doppelganger vectors and mini-map surfaces (other lanes' classes).
+
+### Checks
+
+On 02cf5e427 (build/scen5/check.log), on the merge 200c30f7c (check2.log: builds, rust gate, oracle, the
+oracle/scenario/units captures, sim_editor, scenario_check, won_host_coverage, wontest, the editor tour, gates.sh) and on
+ca3d8074b after the LLE/UI 11 merge (check3.log: the same with the oracle/scenario captures), then on each later merge
+(check4..7.log; the last, a86c30b83: builds, oracle, the oracle/scenario/app captures, sim_editor, scenario_check,
+won_host_coverage, rust gate, wontest, the editor tour, gates.sh):
+
+| Check | Result |
+|---|---|
+| build.py --sim, --test-profile windowed-software | 0 unresolved, 0 duplicates (every tip) |
+| rust_build.py header / gate | current / PASS (a86c30b83's gate failed one test, the globals names count after both sides added globals; de8eea0f7 fixes it, PASS) |
+| resurrect_check | PASS on every merge |
+| oracle seeds 2-7 | PASS (every tip) |
+| captures | oracle, late, scenario, units, app, calamity PASS on 02cf5e427; oracle, scenario, units PASS on 200c30f7c; oracle, scenario PASS on ca3d8074b; oracle, late, scenario, units on 993d79ab5; oracle, scenario on 17b99b4cd; oracle, scenario, app on a86c30b83 |
+| saveload matrix | saveload expect: PASS (02cf5e427, 993d79ab5, 17b99b4cd) |
+| sim_editor, --civbuilder | PASS (14448 / 4062 lines, every tip) |
+| scenario_check | 28/28 on 02cf5e427; on 200c30f7c 26/28 under load (two AOC Asian scenarios timed out waiting for the lobby form), 28/28 alone; 28/28 on ca3d8074b |
+| won_host_coverage | PASS |
+| wontest | base: run 1 won_persistobj_test failed, run 2 (idle) all pass; 02cf5e427 184 drivers exit 0; 200c30f7c won_persistobj_test killed at 1200 s under load, passes alone (4000 sequences, 0 mismatches); ca3d8074b exit 0; from 993d79ab5 on: won_regkey_test and won_regauth_test fail with origin/rust's dependencies 2 (the config writer's new `%YAML 1.2` / `---` header, ee_base yaml.rs dac95ed12; their goldens lack it; no file of this round in those paths), the other 181 pass |
+| editor tour | RESULT PASS editor (EDITOR TEST PASS, sky holes 0), every tip but 993d79ab5's first run (it timed out at the main menu right after the harness rebuilt the open tree for dependencies 2's converters; passed on the next tips) |
+| gates.sh | GATES PASS on every tip (tour, AI game [5, 33, 32] / [5, 36, 37] / [5, 32, 32], LAN game) |
+
+## Round 6 (branch rust-scen6, 2026-12-02..03): the editor's makers, texts and files in Rust; closed early
+
+Base: rust-scen5 (6a3562014). Two forks, merged --no-ff and removed (their reports are build/scen6/FORK_A_REPORT.md
+and FORK_B_REPORT.md): 008c7e84e (fork A, 3dd22e313) and 54d79130f (fork B, c585cd6f7). origin/rust merged once
+(576468316: b198438c3, units round 21; resurrect_check PASS). The round was closed on the owner's word after the
+two forks' first pass: fork C (the scenario manager's data, EEMap.h's shims) was not started, and no second pass ran.
+The checked tip contains origin/rust b198438c3 and nothing later (WON 54, 8c0b876e3, is not merged: the coordinator's
+integration pass merges the remaining rounds).
+
+### What moved
+
+| Item | Result | C++ lines (fork) |
+|---|---|---|
+| seunx, seobx, sepx makers and statements (A) | answered in the new editor_seunx_direct.rs; the click and the lasso through the new C++ export `ee_screenscpp_ga_new(kind)` (`new EEARust(kind)`, EESEARust.cpp), the EESEARust actions through `ee_screenscpp_sea_new`; the diplomacy bitmaps (`sSeplDiplomacy`) and civilization files (`sSepxFiles`) Rust-owned thread_locals; `gSECivilizationExtension` deleted | in -193 |
+| seltx (A) | the load thread's world, player and UI statements in editor_selt_ffi.rs `world()` (posts, locks, player media, pending units, terrain mesh, flush, text export and import, groups); SPEC_NEW, SPEC_VOLUME, SPEC_DIRECTORY through gamecpp's FileSpec ops | in -193 |
+| sepx unit limits, seetx CLASS_COUNT (A) | `option_rules`/`rule_long`; `ClassView::count` | in -193 |
+| sefmx (B) | the poll Rust-owned; textures, bitmaps, screens, actions, the tab group maker, the stretch, panel tiles, dirty rectangle, mouse bounds and cargo statements in editor_sefmx_direct.rs; the key table (`sSefmKeys`) and sSefxKey/sSefxUnit/sSefxTurn in Rust; the trigger-save files and the text file; the `Statement` member gone (plain `ee_screenscpp_sefmx`); SetGameView (unused) deleted | in -262 |
+| the brush group (B) | Rust-owned: EEUIFSEBrushGroup.h's constructor, destructor and SetIsHighlightShown deleted | in -262 |
+| sempx, seupx, setnx (B) | sempx's terrains, generators, elevation path, blank and random map, URandomIntegers Rust-owned; seupx's status box and layout; setnx's terrain reads, colour range, bitmap and texture statements | in -262 |
+| the hosts' texts (B) | gSefxText and sSetnxText Rust-owned (strings, button and music texts, map size names, the radios through the shell maker, the upgrade panel labels through the table maker); `ee_screens_sefx_text` for ASK_EXIT | in -262 |
+| the three sorted lists (item 4) | **stay in C++**: every one has tied keys on the real data (below) | 0 |
+
+**The sorted lists have ties.** `sSeobTypes` (the editor's unit types by name): 11 names tie in English, e.g. "Stone
+Mine" x7, "Gold Mine" x6, "Gate" x7, "Carbon Deposit" x12. `sSeetTechs` (techs by name): ties too, by a rougher check. `sSetnxTerrains`
+(terrain names, compared without case): no tie in English, ties in German ("steinbelag - kopfsteinpflaster"),
+Italian ("erba - alta") and Polish ("moczary", "trawa - wysoka"); build/scen6/terrain_ties.txt. MSVC's `std::sort`
+is not stable above 32 elements, so the order of tied names is the partition's; the sorts stay in C++ until a
+re-baseline window, or until MSVC's algorithm is ported with a golden over the real lists.
+
+**Merging the forks.** Both forks added the same export `ee_screenscpp_ga_new`; EESEARust.cpp's copy stays,
+EEUIFScenarioEditor.cpp's went (the two Rust declarations are identical). After fork B's merge clippy failed on
+`Rast::is_screen_activated` (used only by code not built for the tests): `cfg_attr(test, allow(dead_code))`
+(f1b67a058). **Merging units 21:** it rewrote the seunx gate cases
+(`EEClearGateHighlights`, `EEFindGateWall` -> `ee_units_ucb_gate`) that fork A had already answered in Rust with the
+same call; the cases stay deleted.
+
+### Measures
+
+port_metrics origin/rust (b198438c3) -> 576468316: cpp_lines **-457**, cpp_files 0, code -423, shim -392, logic
+**-31**, classes 0, extern_c +1, rust_hdrs 0, unsafe +72, layout 0, Rust +1,349. EEUIFScenarioEditor.cpp 1,421 ->
+972 lines. Test lines deleted: 0. Targets: -1,500 lines (**not met**: the round was closed after the first pass),
+logic <= 0 (met), the makers of seunx, seobx and sefmx answered in Rust (partly: what is left is below), EEMap.h's
+shims gone (not started).
+
+### Behaviour changes
+
+None intended, none seen by the checks. Two edges:
+- `editor_direct::semp` called the C++ statement host (`ee_screenscpp_sempx`) directly, so the sempx statements
+  fork B answered in Rust were never asked (sim_editor crashed on the first try). It now goes through
+  `tabsx::sempx`: Rust's answers first, then the C++ host. No change in what the editor does.
+- The world lock and unlock statements of the load thread (`sim_host::world_lock`) do nothing on a world with no
+  lock; the C++ dereferenced the null lock. The editor never runs them without a world.
+
+### Edits outside the lane
+
+- rust/crates/ee_game/src/gamecpp/rast.rs: `Rast::is_screen_activated` added.
+- rust/crates/ee_game/src/screens/input_direct.rs: `key()` pub(crate), `mouse_left_just_double_pressed` added.
+- rust/crates/ee_game/src/screens/obj_direct.rs: `texture_size` pub(crate).
+
+### Left
+
+- **Not started (the brief's items 2, 3, 5):** the scenario manager's `mData`, `mMessages` and the run's vectors;
+  EEMap.h's `GetTileAtLocation` and `GetGroundPoint`, `EETile::RemoveUnit` / `HasUnit`; `mEffectRegions`.
+- **seunx:** SELECT_UNITS and COMMAND_UNITS (C++ constructors), MOUSE_TILE, the TILES and PREVIEW_WALL statements
+  (a std::vector), the PANEL_* statements, GATE_FIELDS/WALL_FIELDS, POST_402, GATE_WALL_OF_UNIT, GATE_UPDATE and
+  WALL_UPDATE.
+- **seobx:** NEW_SELECT, the UNIT_SET statements, the TYPES list (tied sort).
+- **sepx:** the events, colours, POST_40x, TT_LAND_BUILDING, CIV_NAME_ID and CIV_FILE, APPLY_CIV, the SETS statements.
+- **seinx:** sSeinDirectories (needs a Rust accessor for gStartupDirectory).
+- **seltx:** the load thread's members (a record), the spec's FOpen/Close/feof/fgets/SetFile, the terrain table
+  statements, messages and questions, GHOST, SET_CLASS_MEDIA, CLASS_LAND_BUILDING.
+- **seetx / SeetOp:** fonts, sprintf formats, the calamity, graphic and behaviour lookups, sSeetTechs (tied sort).
+- **sefmx:** UIFullBackground, EEUIMiniMap, COMBO_SELECTED_BG, CIVILIZATION_POINTS, EESEUnit and EESELoadThread
+  new/delete, EESEAQuickSaveLoad, SCROLL_EDGES, ASK_EXIT, the slider change, OPEN_CIV_BUILDER.
+- **sempx:** NEW_FILE_COMBO, PROCESS_SELECTION. **seupx:** the portrait, bar and attribute makers, FILL.
+- **setnx:** the sort and its vectors (sSetnxTerrains, sSetnxLines, sSetnxColors), the list boxes' C++ members,
+  GELine/GERhombus, POST_408/409, the paints and previews.
+- `ee_screenscpp_shell_new`.
+
+### Checks
+
+Fork A's merge (008c7e84e) and fork B's (54d79130f): header current, both builds 0/0, sim_editor both modes PASS,
+resurrect_check PASS; the rust gate PASS on A's merge, clippy's dead-code error on B's (fixed in the next commit).
+On the merged tip 576468316 (build/scen6/check.log):
+
+| Check | Result |
+|---|---|
+| build.py --sim, --test-profile windowed-software | 0 unresolved, 0 duplicates (EE-AOC, EE-SIM, the test EE-AOC); no `unreachable_patterns` warning |
+| rust_build.py header / gate | 389 headers current / `rust gate: PASS` |
+| resurrect_check | PASS (all three merges) |
+| oracle seeds 2-7 | `oracle: PASS`, every seed identical |
+| captures | oracle PASS (598 digests), late PASS (594), scenario PASS (113), app PASS (38), units PASS (505) |
+| saveload matrix | `saveload expect: PASS` |
+| sim_editor, --civbuilder | PASS (14448 / 4062 lines) |
+| scenario_check | `SCENARIO CHECK PASS: 28/28` |
+| won_host_coverage | PASS |
+| wontest | 183 drivers run; 2 failed: won_regkey_test, won_regauth_test (the known `%YAML 1.2` header failures on origin/rust b198438c3, the WON lane's) |
+| editor tour | `RESULT PASS editor` |
+| gates.sh | `GATES PASS`: tour PASS; ai-game time-cap, units [5, 34, 35], alive_computers [2, 3], engines classic_lua x2; lan-game PASS (PT 2744 both) |

@@ -70,8 +70,6 @@ pub const EE_UNITS_CU_OWNER: i32 = 30;
 pub const EE_UNITS_CU_CLEAR_OWNER: i32 = 31;
 /// `UpdateJITManufacturing()`
 pub const EE_UNITS_CU_UPDATE_JIT: i32 = 32;
-/// `ClearContacts()`
-pub const EE_UNITS_CU_CLEAR_CONTACTS: i32 = 33;
 /// `KillCargo()`
 pub const EE_UNITS_CU_KILL_CARGO: i32 = 34;
 /// `ClearGarrison()`
@@ -82,8 +80,6 @@ pub const EE_UNITS_CU_HOLDER: i32 = 36;
 pub const EE_UNITS_CU_HOLDER_RELEASE: i32 = 37;
 /// `mHolder = NULL`
 pub const EE_UNITS_CU_CLEAR_HOLDER_FIELD: i32 = 38;
-/// `ReleaseHeldUnits()`
-pub const EE_UNITS_CU_RELEASE_HELD_UNITS: i32 = 39;
 /// `gPathManager.CancelPaths(this, true)`
 pub const EE_UNITS_CU_CANCEL_PATHS: i32 = 40;
 /// `DropPath()`
@@ -124,10 +120,6 @@ pub const EE_UNITS_CU_CONTAINER: i32 = 57;
 pub const EE_UNITS_CU_CONTAINER_RELEASE: i32 = 58;
 /// `SetGatheredResource(NULL)`
 pub const EE_UNITS_CU_CLEAR_GATHERED: i32 = 59;
-/// `SetBlockingUnit(NULL)`
-pub const EE_UNITS_CU_CLEAR_BLOCKING: i32 = 60;
-/// `SetLastResource(NULL)`
-pub const EE_UNITS_CU_CLEAR_LAST_RESOURCE: i32 = 61;
 /// `CancelQueuedProduction()`
 pub const EE_UNITS_CU_CANCEL_QUEUED_PRODUCTION: i32 = 62;
 /// `mGoalQueues.size()`
@@ -1029,7 +1021,7 @@ pub mod game {
     use std::os::raw::c_void;
 
     extern "C" {
-        pub(crate) fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
+        pub fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
     }
 
     /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)
@@ -1117,6 +1109,13 @@ pub mod game {
                             _ => e.mParam6,
                         };
                         return i64::from(p.to_bits());
+                    }
+                    // HasSwimAnimation(), IsSwimming() (pm_host.rs; were EEPhysics.cpp's members)
+                    crate::units::cu_world::EE_UNITS_CU_HAS_SWIM_ANIMATION => {
+                        return i64::from(crate::units::pm_host::has_swim_animation(unit))
+                    }
+                    crate::units::cu_world::EE_UNITS_CU_IS_SWIMMING => {
+                        return i64::from(crate::units::pm_host::is_swimming(unit))
                     }
                     _ => {}
                 }

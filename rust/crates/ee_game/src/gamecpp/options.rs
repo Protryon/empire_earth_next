@@ -32,7 +32,7 @@ use crate::app::save_io::{
 use super::global_objects as gobj;
 use super::preferences::set_text;
 use super::wstr::{self, WStr};
-use super::{hp, O, P};
+use super::P;
 
 // ee_app save_io.rs mirrors EESavePrimitive's operations and record (ee_sim units player_save.rs)
 const _: () = assert!(
@@ -70,8 +70,7 @@ fn slot(o: P, i: u32) -> *mut EeAppOptionsPlayerFields {
 /// `EEGetRules().mGameOptions`: gameoptions.yaml's rules (the Rust rules the C++ mirror copies; game core 24, fork
 /// E: were EEGameLog.cpp's `Eo` rule cases).
 pub(crate) fn option_rules() -> &'static ee_data::generated::rules_gen::GameOptionRules {
-    // SAFETY: the game's rules live for the process (EEGetRules' static)
-    unsafe { &(*(hp(O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules().game_options }
+    &ee_data::ffi::game_rules().game_options
 }
 
 /// `EERuleLong` (ee/EERulesWorld.h): a rule number as an unsigned integer, a constant or a dbworld value.
@@ -174,6 +173,38 @@ pub extern "C" fn ee_gamecpp_options_init(options: *mut c_void) {
     let o = options as P;
     construct(o, 304);
     clear_strings_and_slots(o);
+}
+
+/// The options' twenty strings (the sixteen slots' names, then the four names), in member order.
+fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut *mut ee_base::ustring::EeUWideString> {
+    (0..EE_APP_OPTIONS_SLOTS)
+        .map(move |i| gobj::opt_slot_name(o, i))
+        .chain(
+            [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME]
+                .map(|off| o + off),
+        )
+        .map(|a| a as *mut *mut ee_base::ustring::EeUWideString)
+}
+
+/// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
+/// members' strings made, then the constructor.
+pub(crate) fn construct_in_place(o: P) {
+    for s in strings_of(o) {
+        // SAFETY: the zeroed member of the caller's options
+        unsafe { *s = ee_base::ustring::ee_uwstring_new() };
+    }
+    ee_gamecpp_options_init(o as *mut c_void);
+}
+
+/// `~EEGameOptions()` of options [`construct_in_place`] made: the lock freed, then the strings in reverse order.
+pub(crate) fn destruct_in_place(o: P) {
+    // SAFETY: the live options' lock and strings, not used after
+    unsafe {
+        ee_base::ts::ee_ts_lock_free(*((o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock));
+        for s in strings_of(o).rev() {
+            ee_base::ustring::ee_uwstring_delete(*s);
+        }
+    }
 }
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the

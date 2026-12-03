@@ -88,6 +88,18 @@ pub type EeWonCfgLoadHost = Option<
     ) -> isize,
 >;
 
+unsafe extern "C" fn no_host(
+    _: *mut c_void,
+    _: EeWonCfgLoadOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut bool,
+) -> isize {
+    0
+}
+
 struct Host {
     f: unsafe extern "C" fn(*mut c_void, EeWonCfgLoadOp, *mut c_void, isize, isize, isize, *mut bool) -> isize,
     frame: *mut c_void,
@@ -99,13 +111,14 @@ struct Thrown;
 impl Host {
     fn op(&self, op: EeWonCfgLoadOp, c: *mut c_void, a: isize, b: isize, d: isize) -> Result<isize, Thrown> {
         // the game's statics and the parse timer (cfggame.rs, R6 WON round 52)
-        if let Some(r) = crate::cfggame::load_op(op, a) {
-            return Ok(r);
+        if let Some(r) = crate::cfggame::load_op(op, c, a, b, d) {
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
         let r = unsafe { (self.f)(self.frame, op, c, a, b, d, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(Thrown)
@@ -150,9 +163,21 @@ fn body(
         return Ok(false);
     }
     for step in [O::Glue, O::InitComponents] {
-        if h.op(step, cfg, 0, 0, 0)? == EE_WON_CFG_LOAD_CAUGHT {
-            h.call(O::CaughtError, cfg, 0);
-            return Ok(false);
+        match h.op(step, cfg, 0, 0, 0) {
+            // a driver world's frame caught a ConfigObjectException
+            Ok(EE_WON_CFG_LOAD_CAUGHT) => {
+                h.call(O::CaughtError, cfg, 0);
+                return Ok(false);
+            }
+            // the game's: the exception channel holds it (exc.rs); its text is the config's error
+            Err(Thrown) if ee_won_net::exc::kind() == ee_won_net::exc::EeWonExcKind::Config => {
+                let (_, _, text) = ee_won_net::exc::take();
+                crate::cfggame::set_config_error(cfg, &text);
+                return Ok(false);
+            }
+            r => {
+                r?;
+            }
         }
     }
     if h.call(O::ShowParseTime, null, 0) != 0 {
@@ -187,8 +212,8 @@ pub unsafe extern "C" fn ee_won_cfg_load(
     parser: *mut c_void,
 ) -> i32 {
     use EeWonCfgLoadOp as O;
-    let Some(f) = host else { return 2 };
-    let h = Host { f, frame };
+    // (the game hands no host: every op is cfggame.rs's since R6 WON round 55)
+    let h = Host { f: host.unwrap_or(no_host), frame };
     let null = std::ptr::null_mut();
     if h.op(O::SetComponent, cfg, component as isize, 0, 0).is_err() {
         return 2;

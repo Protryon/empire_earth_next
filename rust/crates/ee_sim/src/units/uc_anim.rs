@@ -198,14 +198,8 @@ pub const EE_UNITS_UC_TILE_NODE: i32 = 504;
 pub const EE_UNITS_UC_IS_PATH_MARKER: i32 = 505;
 /// `gWorld.mMap->mUnitRegions`
 pub const EE_UNITS_UC_UNIT_REGIONS: i32 = 506;
-/// the classes vector `a`'s `clear()`
-pub const EE_UNITS_UC_CLASSES_CLEAR: i32 = 507;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_CLASS_COUNT: i32 = 508;
-/// `gUnitSetManager.Contains(b, c) == true`
-pub const EE_UNITS_UC_SET_CONTAINS: i32 = 509;
-/// the classes vector `a`'s `push_back(class b)`
-pub const EE_UNITS_UC_CLASSES_PUSH: i32 = 510;
 
 // ---- the bodies (`ee_units_uc_call`'s `what`, from 40)
 pub const EE_UNITS_UC_DO_ANIMATE: i32 = 40;
@@ -219,7 +213,6 @@ pub const EE_UNITS_UC_DO_HEAL_GARRISON: i32 = 47;
 pub const EE_UNITS_UC_DO_REGENERATE: i32 = 48;
 pub const EE_UNITS_UC_DO_ADD_TO_REGION: i32 = 49;
 pub const EE_UNITS_UC_DO_REMOVE_FROM_REGION: i32 = 50;
-pub const EE_UNITS_UC_DO_CLASSES_IN_SET: i32 = 51;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_ATTACK_GROUND: i64 = 3;
@@ -588,23 +581,6 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
     }
 }
 
-/// `GetClassesInSet(set, classes)`: every unit class whose unit type is in the set, into `classes` (cleared).
-pub fn classes_in_set<H: UcHost + ?Sized>(h: &mut H, set: i64, classes: u64) {
-    let mut s = S { h, class: 0, unit: 0 };
-    s.a(EE_UNITS_UC_CLASSES_CLEAR, classes);
-    let mut i = 0i64;
-    while i < s.s(EE_UNITS_UC_CLASS_COUNT) {
-        let class = s.b(EE_UNITS_UC_CLASS_AT, i) as u64;
-        if class != 0 {
-            let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
-            if s.abc(EE_UNITS_UC_SET_CONTAINS, 0, unit_type, set) != 0 {
-                s.ab(EE_UNITS_UC_CLASSES_PUSH, classes, class as i64);
-            }
-        }
-        i += 1;
-    }
-}
-
 /// Runs body `what` (`a`, `b`, `c` its arguments); `Animate`'s steps, else 0.
 #[allow(clippy::too_many_arguments)]
 pub fn run<H: UcHost + UcRegions + ?Sized>(
@@ -657,10 +633,6 @@ pub fn run<H: UcHost + UcRegions + ?Sized>(
         }
         EE_UNITS_UC_DO_REMOVE_FROM_REGION => {
             region(h, class, a, false);
-            0
-        }
-        EE_UNITS_UC_DO_CLASSES_IN_SET => {
-            classes_in_set(h, b, a);
             0
         }
         _ => return None,

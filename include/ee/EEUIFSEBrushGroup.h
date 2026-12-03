@@ -7,12 +7,9 @@
 
 #include "rust/game/screens.h"
 
+// (made and freed as its Rust record, EeScreensSeBrushGroup, by the form's statements: ee_game editor_sefmx_direct.rs)
 class EEUIFSEBrushGroup {
 public:
-    EEUIFSEBrushGroup(unsigned long& ioIndex, const GE2DPoint& inLocation, UIForm* inForm, GEFont* inFont) { ee_screens_sebr_group_new(reinterpret_cast<EeScreensSeBrushGroup*>(this), &ioIndex, inLocation.GetX(), inLocation.GetY(), inForm, inFont); }
-    // 0x1a074a, five owned buttons plus title
-    ~EEUIFSEBrushGroup() { ee_screens_sebr_group_free(reinterpret_cast<EeScreensSeBrushGroup*>(this)); }
-    void SetIsHighlightShown(bool inValue) { this->mIsHighlightShown = inValue; }
     GERectangle mRectangle;                 // +0x00
     UIControl* mButtons[5];                 // +0x10 (the brush radio buttons: shells, ee_game shells.rs)
     UITextLabel* mTitle;                    // +0x24

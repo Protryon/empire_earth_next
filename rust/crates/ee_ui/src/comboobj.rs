@@ -634,7 +634,6 @@ impl EeUiCombo {
 ///
 /// # Safety
 /// `host` answers the ops for `combo`; `color` is three floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_ui_combo_new(
     combo: *mut c_void,
@@ -671,7 +670,6 @@ pub unsafe extern "C" fn ee_ui_combo_new(
 ///
 /// # Safety
 /// `combo` came from `ee_ui_combo_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_combo_free(combo: *mut EeUiCombo) {
     crate::direct::forget(crate::direct::Kind::Combo, combo as *const core::ffi::c_void);
     if combo.is_null() {
@@ -775,19 +773,16 @@ pub unsafe extern "C" fn ee_ui_combo_ge_text(combo: *const EeUiCombo) -> *mut c_
 }
 
 /// The constructor's drop button ([`combo::drop_rect`]).
-#[no_mangle]
 pub extern "C" fn ee_ui_combo_drop_rect(control: UiRect, given: UiRect) -> UiRect {
     combo::drop_rect(&control, &given)
 }
 
 /// The constructor's text box ([`combo::text_rect`]).
-#[no_mangle]
 pub extern "C" fn ee_ui_combo_text_rect(control: UiRect, given: UiRect, drop_width: c_ulong) -> UiRect {
     combo::text_rect(&control, &given, drop_width)
 }
 
 /// The constructor's list ([`combo::list_rect`]).
-#[no_mangle]
 pub extern "C" fn ee_ui_combo_list_rect(control: UiRect, text_bottom: f32, max_height: c_ulong) -> UiRect {
     combo::list_rect(&control, text_bottom, max_height)
 }

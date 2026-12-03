@@ -278,19 +278,10 @@ pub const EE_UNITS_UPGRADE_OP_SOUND_LOAD: i32 = 1;
 pub const EE_UNITS_UPGRADE_OP_SOUND_UNLOAD: i32 = 2;
 pub const EE_UNITS_UPGRADE_OP_MODEL_LOAD: i32 = 3;
 pub const EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: i32 = 4;
-pub const EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE: i32 = 5;
-pub const EE_UNITS_UPGRADE_OP_BUTTON_RELEASE: i32 = 6;
-pub const EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD: i32 = 7;
-pub const EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD: i32 = 8;
-pub const EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA: i32 = 9;
-pub const EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA: i32 = 10;
-pub const EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS: i32 = 11;
-pub const EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS: i32 = 12;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_ENTER: i32 = 13;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: i32 = 14;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
-pub const EE_UNITS_UPGRADE_OP_SLEEP: i32 = 17;
 
 #[cfg(not(test))]
 mod game {
@@ -299,6 +290,34 @@ mod game {
 
     extern "C" {
         fn ee_units_upgrade_host(op: i32, upgrade: *mut c_void, object: *mut c_void, player: *mut c_void) -> c_long;
+    }
+
+    /// The game's button counts (ee_game gamecpp, declared in its header)
+    /// cbindgen:ignore
+    mod sys {
+        use std::os::raw::{c_long, c_void};
+        extern "C" {
+            #[link_name = "ee_gamecpp_db_button_acquire"]
+            pub(super) fn button_acquire(button: *mut c_void) -> c_long;
+            #[link_name = "ee_gamecpp_db_button_release"]
+            pub(super) fn button_release(button: *mut c_void) -> c_long;
+            #[link_name = "ee_screens_aem_template_media"]
+            pub(super) fn template_media(manager: usize, index: u64, load: bool);
+        }
+    }
+
+    /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
+    fn button(object: u64, acquire: bool) -> c_long {
+        let b = object as usize as *mut c_void;
+        // SAFETY: the live button the media body hands over
+        unsafe {
+            if acquire {
+                sys::button_acquire(b);
+            } else {
+                sys::button_release(b);
+            }
+        }
+        0
     }
 
     struct Game<'a>(&'a EeUnitsUpgradeMedia);
@@ -344,31 +363,64 @@ mod game {
             match kind {
                 Media::Sound => self.op(EE_UNITS_UPGRADE_OP_SOUND_LOAD, object),
                 Media::Model => self.op(EE_UNITS_UPGRADE_OP_MODEL_LOAD, object),
-                Media::Button => self.op(EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE, object),
+                Media::Button => button(object, true),
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
             match kind {
                 Media::Sound => self.op(EE_UNITS_UPGRADE_OP_SOUND_UNLOAD, object),
                 Media::Model => self.op(EE_UNITS_UPGRADE_OP_MODEL_UNLOAD, object),
-                Media::Button => self.op(EE_UNITS_UPGRADE_OP_BUTTON_RELEASE, object),
+                Media::Button => button(object, false),
             };
         }
         fn templates(&mut self, load: bool) {
+            // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
+            let manager = std::ptr::addr_of!(crate::units::host_fwd::sys::AE_MANAGER) as usize;
             let templates = self.fields().mAreaEffectTemplates;
             for t in templates {
-                let op = if load { EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD } else { EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD };
-                self.op(op, t as c_ulong as u64);
+                // SAFETY: the game's manager, as the C++ case passed it
+                unsafe { sys::template_media(manager, t as c_ulong as u64, load) };
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            let op = match (load, buttons) {
-                (true, false) => EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA,
-                (false, false) => EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA,
-                (true, true) => EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS,
-                (false, true) => EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS,
+            // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
+            // player (units round 21: were the host's cases)
+            use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
+            use crate::units::uc_media::{EE_UNITS_UC_DO_LOAD_BUTTONS, EE_UNITS_UC_DO_UNLOAD_BUTTONS};
+            // SAFETY: the live upgrade's class member (the world held by the loader's lock, as the C++ read it)
+            let class = unsafe {
+                let t = crate::world::view::WorldRead::begin();
+                crate::world::view::StatsView::of(&t, self.0.upgrade as usize as u64).map_or(0, |v| v.class_handle())
             };
-            self.op(op, 0);
+            let (class, player) = (class as usize as *mut c_void, self.0.player as usize as u64);
+            let none = std::ptr::null_mut();
+            // SAFETY: the live class and player the entry point was handed
+            unsafe {
+                if buttons {
+                    let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
+                    crate::units::uc_create::game::ee_units_uc_call(
+                        what,
+                        class,
+                        none,
+                        player,
+                        0,
+                        0,
+                        std::ptr::null(),
+                        std::ptr::null(),
+                    );
+                } else {
+                    let row = if load { EE_UNITS_BODY_LOAD_MEDIA } else { EE_UNITS_BODY_UNLOAD_MEDIA };
+                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                        row,
+                        class,
+                        none,
+                        player,
+                        0,
+                        0,
+                        std::ptr::null_mut(),
+                    );
+                }
+            }
         }
         fn enter(&mut self, lock: Lock) {
             let op = if lock == Lock::Database {
@@ -387,7 +439,7 @@ mod game {
             self.op(op, 0);
         }
         fn sleep(&mut self) {
-            self.op(EE_UNITS_UPGRADE_OP_SLEEP, 0);
+            ee_base::plat_core::time::PlatSleep(1);
         }
     }
 

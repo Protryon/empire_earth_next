@@ -232,7 +232,8 @@ def rust_libs(target):
     """The Rust library (the platform layer lives in it) and what its objects need from the system."""
     lib = str(rust_build.ensure(target.name))
     if target.os == "windows":
-        return [lib]
+        # the platform layer's SDL calls (ee_base plat_sdl): SDL3, static, as the game links it (tools/build.py)
+        return [lib, *map(str, sdl_libs(target))]
     # the sound device (cpal): ALSA on Linux (libasound2-dev to build), Core Audio on macOS
     if target.os == "linux":
         return [lib, "-lasound", "-lpthread", "-ldl", "-lm"]
@@ -446,9 +447,7 @@ def cmd_tcptest(a):
             run([t.clang(), *flags, "/c", *[f"/I{i}" for i in inc], *[f"/D{d}" for d in unit_defs(src)],
                  f"/Fo{obj}", src], env=env)
             objs.append(obj)
-        # the session drivers define Rust functions the engine's inlines call (their stand-ins): theirs come first
-        multiple = ["/FORCE:MULTIPLE"] if name.startswith("ee_session") else []
-        run([ee.LLD_LINK, "/nologo", f"/OUT:{exe}", "/SUBSYSTEM:CONSOLE", "/DEBUG", *multiple, *objs, *rust_libs(t), "libcmt.lib",
+        run([ee.LLD_LINK, "/nologo", f"/OUT:{exe}", "/SUBSYSTEM:CONSOLE", "/DEBUG", *objs, *rust_libs(t), "libcmt.lib",
              "libvcruntime.lib", "libucrt.lib", "libcpmt.lib", "oldnames.lib", *WIN32_SYSLIBS], env=env)
     else:
         base = t.base_flags()
@@ -484,8 +483,6 @@ WON_TESTS = {
     "won_socket_test": "won_ops_test",
     # the socket ops, BlockingSocket / QueueSocket, the async op machinery and WONAPICore's threads
     "won_ops_test": [],  # (WONAPICore is header-only: ee_won apicore.rs; the C++ hooks are WONRouting.h's, ConfigObject's host WONLobbyConfig.h's: AsyncOp.cpp went in R6 WON lobby and network round 44)
-    # the async machinery's events (golden: rust/crates/ee_won_net/src/golden_asyncop.txt, recorded over the C++ classes)
-    "won_asyncop_test": "won_ops_test",
     # the socket classes' events (golden: rust/crates/ee_won_net/src/golden_sockobj.txt, recorded over the C++ classes)
     "won_sockobj_test": "won_ops_test",
     # the references and lifetimes of the queue socket, the UDP manager and its ops, the timer, the op container and

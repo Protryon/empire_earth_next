@@ -493,7 +493,23 @@ pub(crate) mod game {
                         )
                         .unwrap_or(0)
                     }
-                    EE_UNITS_CK_DESTROY_EFFECT => CK_HANDLE.store(c as u32, Ordering::Relaxed),
+                    EE_UNITS_CK_DESTROY_EFFECT => {
+                        CK_HANDLE.store(c as u32, Ordering::Relaxed);
+                        return crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]).unwrap_or(0);
+                    }
+                    // `EECanPlace(player a, kUnitTypeSpaceDock, &the point f, c, d, 0, 0)` (uu_adapt.rs)
+                    EE_UNITS_CK_CAN_PLACE_DOCK => {
+                        return i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
+                            crate::units::host_fwd::free_camera() != 0,
+                            a,
+                            crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as c_long,
+                            f.as_ptr().cast(),
+                            c as c_long,
+                            d as c_long,
+                            false,
+                            0,
+                        ))
+                    }
                     EE_UNITS_CK_DOCK_FACING => {
                         return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
                             0,
@@ -504,6 +520,9 @@ pub(crate) mod game {
                     _ => {}
                 }
                 if let Some(v) = crate::units::cu_view::ck_view(op, a, c, d, f) {
+                    return v;
+                }
+                if let Some(v) = crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]) {
                     return v;
                 }
                 ee_units_sight_host(op, 0, a, 0, c, d, f.as_mut_ptr().cast(), std::ptr::null_mut())

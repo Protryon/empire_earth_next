@@ -123,22 +123,22 @@ pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
             checksum = checksum.wrapping_add(time_and_size(file.0));
             continue;
         }
-        if h(O::DxOpen, file.0, &[]) != ENTRY_OK {
+        if super::db_text::file_open_read(file.0) != ENTRY_OK {
             continue;
         }
         let mut length: c_ulong = 0;
-        h(O::DxLength, file.0, &[ptr(&mut length)]);
+        super::db_text::file_length(file.0, &mut length);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as c_ulong);
             let mut read: c_ulong = 0;
-            h(O::DtFileReadRecord, file.0, &[pa(buffer.as_mut_ptr() as P), amount as i64, ptr(&mut read)]);
+            super::db_text::file_read(file.0, buffer.as_mut_ptr(), amount, &mut read);
             if read == 0 || read > amount {
                 break;
             }
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        h(O::FileClose, file.0, &[]);
+        crate::gamecpp::gameops_direct::file_close(file.0, &[], &[]);
     }
     checksum
 }
@@ -244,11 +244,11 @@ pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     set_network_folder(directory.0, NET_EXE);
     let result = h(O::EntryNeInitialize, directory.0, &[]);
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1578]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     h(O::EntryRegisterNeMessages, 0, &[]);
     h(O::EntryRegisterEeMessages, 0, &[]);
     let result = i64::from(ee_base::util::system::ee_util_register_shutdown(empty_shutdown));
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1586]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
@@ -375,7 +375,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
         h(O::EntrySetHostGameName, 0, &[pa(other.as_ptr() as P)]);
     }
     h(O::EntryPushMainMenu, 0, &[]);
-    let event = hp(O::EntryNewMultiPlayerEvent, 0, &[]);
+    let event = super::server_direct::new_screen_event(crate::screens::menus::EE_SCREENS_MAIN_MULTI_PLAYER);
     h(O::EntryProcessOnMainMenu, event, &[]);
     h(O::EntryDereferenceEvent, event, &[]);
     let action = hp(O::EntryNewJoinOrHost, 0, &[kind, pa(player.as_ptr() as P), pa(other.as_ptr() as P)]);
@@ -498,7 +498,7 @@ const ENTRY_S_FALSE: i64 = 1;
 fn com_initialize() -> i64 {
     #[cfg(all(windows, not(test)))]
     // SAFETY: this thread's COM start, as the original's
-    return i64::from(unsafe { windows_sys_059::Win32::System::Com::CoInitialize(std::ptr::null()) });
+    return i64::from(unsafe { windows_sys::Win32::System::Com::CoInitialize(std::ptr::null()) });
     #[allow(unreachable_code)]
     ENTRY_S_OK
 }
@@ -508,7 +508,7 @@ fn com_uninitialize() {
     #[cfg(all(windows, not(test)))]
     // SAFETY: after com_initialize, on the same thread
     unsafe {
-        windows_sys_059::Win32::System::Com::CoUninitialize()
+        windows_sys::Win32::System::Com::CoUninitialize()
     };
 }
 
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         }
         super::window_pump::install();
         let com = com_initialize();
-        h(O::Verify, 0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600]);
+        crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
         ee_base::util::fp::ee_util_fp_set_precision(
             ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as c_ulong,
         );
@@ -581,10 +581,10 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         PlatPathEnterDataRoot();
         h(O::RunFsInitialize, 0, &[]);
         let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
-        h(O::Verify, 0, &[resource, 3632]);
+        crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
         super::preferences::ee_gamecpp_prefs_init_defaults();
         let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
-        h(O::Verify, 0, &[(loaded == ENTRY_OK) as i64, 3637]);
+        crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
         if sim {
             sim_preferences();
         }
@@ -643,7 +643,7 @@ pub unsafe extern "system" fn WinMain(
     #[cfg(feature = "test_profile")]
     // SAFETY: a terminated name; a missing DLL is no error
     unsafe {
-        windows_sys_059::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
     }
     // SAFETY: the caller's contract
     unsafe { ee_gamecpp_entry_run(instance, command_line) }
@@ -685,7 +685,7 @@ pub extern "C" fn EECreateInstanceMutex() -> bool {
     #[cfg(all(windows, not(test)))]
     {
         let name = instance_mutex_name_of_environment();
-        use windows_sys_059::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
+        use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
         // SAFETY: a terminated name; GetLastError right after the call (one `call [__imp_GetLastError]`: the legacy
         // harness finds that instruction, tools/harness/game_session.py mutex_bypass_rva)
         let (handle, error) = unsafe {
@@ -716,7 +716,7 @@ pub(super) extern "C" fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     // SAFETY: the mutex's handle (or null: CloseHandle fails)
     unsafe {
-        windows_sys_059::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
+        windows_sys::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
     }
     super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
 }

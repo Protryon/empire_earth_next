@@ -228,6 +228,53 @@ pub unsafe extern "C" fn ee_combat_conversion_captured(input: *const EeCombatCon
     output
 }
 
+/// `EEToHitTable::GetAttackFactor` (0xdbe44; was EETerrainTable.cpp's): the factor of an attack kind against a unit
+/// class (its family row of the damage table), 0 when the class cannot be attacked or a player is missing; scaled by
+/// the game's difficulty rule (gameoptions.yaml) when exactly one side is human (player 0 aside). With its CBAF record.
+///
+/// # Safety
+/// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
+#[no_mangle]
+#[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
+pub unsafe extern "C" fn ee_combat_attack_factor_of(
+    kind: std::ffi::c_long,
+    class: u64,
+    player: std::ffi::c_ulong,
+    target: std::ffi::c_ulong,
+) -> f32 {
+    let mut input = EeCombatAttackFactorIn::default();
+    // SAFETY: a read of the live class and the world's players (the caller's contract)
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: as above
+    let Some(c) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else {
+        return 0.0;
+    };
+    let fields = c.fields();
+    input.attackable = i32::from(!crate::world_field!(fields, mIsFlare));
+    if input.attackable != 0 {
+        let p = crate::tech::tree_objects::world_player(player as i64) as u64;
+        let q = crate::tech::tree_objects::world_player(target as i64) as u64;
+        input.players_present = i32::from(p != 0 && q != 0);
+        if input.players_present != 0 {
+            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+            input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
+            input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
+            let family = crate::world_field!(c.fields(), mFamily);
+            input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
+            let list = &ee_data::ffi::game_rules().game_options.difficulties;
+            let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
+            if let Some(rule) = list.get(difficulty) {
+                input.has_rule = 1;
+                input.scale_human_target = rule.scale_human_target.as_float();
+                input.scale_human_attacker = rule.scale_human_attacker.as_float();
+            }
+        }
+    }
+    drop(t);
+    // SAFETY: a live record
+    unsafe { ee_combat_attack_factor_captured(&input) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

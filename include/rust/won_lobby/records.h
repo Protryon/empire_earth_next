@@ -435,10 +435,6 @@ enum class EeWonEeGlueOp : uint32_t {
   TextHeld = 500,
   /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
   GfxTextWidthHeld,
-  /// `LobbyGame::SetGameFactory(EELobbyNewGame)`.
-  FactoryGame,
-  /// `LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer)`.
-  FactoryPlayer,
   /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
   ResInit,
   /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
@@ -1860,6 +1856,9 @@ enum class EeWonLobbyCtlOp : uint32_t {
   LinkSetNext,
   /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
   LinkSetPrevious,
+  /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+  /// type, answered in Rust since R6 WON round 54).
+  ReportMissing,
 };
 
 /// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for
@@ -2781,8 +2780,6 @@ enum class EeWonLobbyDlgOp : uint32_t {
   NameLength,
   /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
   FileListInsertName,
-  /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-  NewScrollText,
 };
 
 /// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`
@@ -4175,6 +4172,9 @@ using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
                                          ptrdiff_t a,
                                          ptrdiff_t b,
                                          ptrdiff_t c);
+
+/// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
+using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
 
 /// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
 using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,

@@ -363,21 +363,6 @@ constexpr static const int32_t EE_UNITS_ACT_CONTACT_HERE = 294;
 /// group `a`'s state into `io.group`
 constexpr static const int32_t EE_UNITS_AG_GROUP = 1;
 
-/// group `a`'s `GetUnit(c)`
-constexpr static const int32_t EE_UNITS_AG_GROUP_UNIT = 2;
-
-/// group `a`'s `mMovesTogether = true`
-constexpr static const int32_t EE_UNITS_AG_MOVES_TOGETHER = 5;
-
-/// `gWorld.GetUnit(c)`'s inner collision sphere into `io.f` (0: no unit)
-constexpr static const int32_t EE_UNITS_AG_WORLD_SPHERE = 15;
-
-/// `ee_combat_regions_size(gWorld.mMap->mUnitRegions)`
-constexpr static const int32_t EE_UNITS_AG_REGIONS_SIZE = 16;
-
-/// group `a`'s 17 values `mSpeed .. mCapFactor` from `io.list`
-constexpr static const int32_t EE_UNITS_AG_SET_VALUES = 18;
-
 /// unit `a` into `io.unit`
 constexpr static const int32_t EE_UNITS_AG_UNIT = 20;
 
@@ -396,44 +381,14 @@ constexpr static const int32_t EE_UNITS_AG_ADD_TIME = 27;
 /// unit `a`'s `SetGatheredResource(NULL)`
 constexpr static const int32_t EE_UNITS_AG_CLEAR_GATHERED = 30;
 
-/// unit `a`'s `mIsSpecialAttack = c`
-constexpr static const int32_t EE_UNITS_AG_SET_SPECIAL = 31;
-
-/// unit `a`'s `mFormationSlot = c` (unless -1), `mFormationRank = d`
-constexpr static const int32_t EE_UNITS_AG_SET_PLACE = 32;
-
 /// unit `a`'s `CanTake(b, c)`
 constexpr static const int32_t EE_UNITS_AG_CAN_TAKE = 33;
-
-/// `gWorld.mMap->GetTile(c, d) != NULL`
-constexpr static const int32_t EE_UNITS_AG_HAS_TILE = 35;
 
 /// `gContinentManager.CanGetTo(a, c, d)`
 constexpr static const int32_t EE_UNITS_AG_CAN_GET_TO = 37;
 
 /// class `a`'s `FindAction(c) != NULL`
 constexpr static const int32_t EE_UNITS_AG_HAS_ACTION = 40;
-
-/// unit `a`'s `GetCommandType()`
-constexpr static const int32_t EE_UNITS_AG_COMMAND_TYPE = 41;
-
-/// unit `a`'s `GetComplexUnit()->GetNumCargoUnits()`
-constexpr static const int32_t EE_UNITS_AG_NUM_CARGO = 42;
-
-/// the units of tile (c, d) (pushed)
-constexpr static const int32_t EE_UNITS_AG_TILE_UNITS = 45;
-
-/// goal `a`'s `mKind` (-1: none)
-constexpr static const int32_t EE_UNITS_AG_GOAL_KIND = 60;
-
-/// gather goal `a`'s `GetGatherStorage()`
-constexpr static const int32_t EE_UNITS_AG_GATHER_STORAGE = 72;
-
-/// gather goal `a`'s `GetGatherResource()`
-constexpr static const int32_t EE_UNITS_AG_GATHER_RESOURCE = 73;
-
-/// patrol goal `a`'s `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
-constexpr static const int32_t EE_UNITS_AG_PATROL_POINT = 81;
 
 /// unit `a`'s `RefreshGoals()`
 constexpr static const int32_t EE_UNITS_AG_REFRESH_GOALS = 91;
@@ -635,33 +590,6 @@ constexpr static const uint8_t GOAL_LOAD_TRANSPORT = 7;
 
 /// `kGoalBuildRepair`
 constexpr static const uint8_t GOAL_BUILD_REPAIR = 4;
-
-/// unit `a` into `io.unit`
-constexpr static const int32_t EE_UNITS_CZ_UNIT = 1;
-
-/// `gUnitClassTable[v0]->GetTileSize()`
-constexpr static const int32_t EE_UNITS_CZ_CLASS_TILE_SIZE = 2;
-
-/// `gWorld.mMap->GetTile(v0, v1)`
-constexpr static const int32_t EE_UNITS_CZ_TILE = 12;
-
-/// tile `a`'s units (pushed)
-constexpr static const int32_t EE_UNITS_CZ_TILE_UNITS = 13;
-
-/// tile `a`'s `mTerrainType`
-constexpr static const int32_t EE_UNITS_CZ_TERRAIN = 14;
-
-/// tile `a`'s `GetHeight()` into `f[0]`
-constexpr static const int32_t EE_UNITS_CZ_HEIGHT = 15;
-
-/// unit `a`'s `CanGather(b, v0, v1, false, false)`
-constexpr static const int32_t EE_UNITS_CZ_CAN_GATHER = 16;
-
-/// complex unit `a`'s `CanTake(b, v0)`
-constexpr static const int32_t EE_UNITS_CZ_CAN_TAKE = 27;
-
-/// player `a`'s units from `mFirstUnit` (pushed)
-constexpr static const int32_t EE_UNITS_CZ_PLAYER_UNITS = 31;
 
 /// tag list `d`'s point `c` at plane `b`'s frame in the transformation `io.list` into `io.p`
 constexpr static const int32_t EE_UNITS_CLS_CR_TAG = 73;
@@ -896,29 +824,8 @@ constexpr static const int32_t EE_UNITS_CLS_SHORE_NEXT_TO = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 constexpr static const int32_t EE_UNITS_CLS_ADJACENT_IDS = 4;
 
-/// `EEGetBlockingUnits(player a, unit type c, tile b, 0, ...)`
-constexpr static const int32_t EE_UNITS_CLS_BLOCKED = 5;
-
-/// `EEGetTilesInRadius(c, d, 2, true, list)`
-constexpr static const int32_t EE_UNITS_CLS_TILES_IN_RADIUS = 6;
-
-/// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
-constexpr static const int32_t EE_UNITS_CLS_LINE_TILES = 7;
-
-/// `EEGetPathLengthTo(unit a, tile (io.a, io.b), 0x10, b != 0)` into `io.f`, the tile written back
-constexpr static const int32_t EE_UNITS_CLS_PATH_LENGTH = 8;
-
-/// `gWorld.mMap->GetTileLocation(c, d, io.p)`
-constexpr static const int32_t EE_UNITS_CLS_TILE_LOCATION = 9;
-
 /// unit `a`'s `SetLocation(io.p, false)`
 constexpr static const int32_t EE_UNITS_CLS_SET_LOCATION = 10;
-
-/// unit `a`'s class's `GetSurroundingTiles(a, list, 0, false)`
-constexpr static const int32_t EE_UNITS_CLS_SURROUNDING = 11;
-
-/// unit `a`'s load transport goal's `GetLoadUnitTile()` into `io.a`, `io.b` (0: no such goal)
-constexpr static const int32_t EE_UNITS_CLS_LOAD_GOAL_TILE = 12;
 
 /// unit `a`'s `mCargo[c]`
 constexpr static const int32_t EE_UNITS_CLS_CARGO = 13;
@@ -938,26 +845,11 @@ constexpr static const int32_t EE_UNITS_CLS_QUEUE_GOALS = 17;
 /// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
 constexpr static const int32_t EE_UNITS_CLS_TURN_SPEEDS = 18;
 
-/// `EEGetTilesNearPoint(io.p, io.f, list)`
-constexpr static const int32_t EE_UNITS_CLS_TILES_NEAR_POINT = 19;
-
 /// unit `a`'s `mHomeBase`
 constexpr static const int32_t EE_UNITS_CLS_HOME_BASE = 20;
 
-/// unit `a`'s goal's flight target into `io.p` (0: none; cls_air.rs `FlightHost::flight_target`)
-constexpr static const int32_t EE_UNITS_CLS_FLIGHT_TARGET = 21;
-
 /// unit `a`'s `DropPath()`
 constexpr static const int32_t EE_UNITS_CLS_DROP_PATH = 22;
-
-/// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
-constexpr static const int32_t EE_UNITS_CLS_PATH_TOWARD = 24;
-
-/// class `b`'s `FlyToGoal(io.p, unit a)`
-constexpr static const int32_t EE_UNITS_CLS_FLY_TO_GOAL = 25;
-
-/// unit `a`'s runway move goal at `io.p`
-constexpr static const int32_t EE_UNITS_CLS_RUNWAY_GOAL = 26;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 constexpr static const int32_t EE_UNITS_CLS_IS_SPACE_MAP = 27;
@@ -965,29 +857,14 @@ constexpr static const int32_t EE_UNITS_CLS_IS_SPACE_MAP = 27;
 /// `gWorld.mMap->mSize`
 constexpr static const int32_t EE_UNITS_CLS_MAP_SIZE = 28;
 
-/// continent `a`'s `GetHullCenter()` into `io.a`, `io.b`
-constexpr static const int32_t EE_UNITS_CLS_HULL_CENTER = 29;
-
-/// `EEGetUnitsNear(io.p, io.f, out)`: each unit pushed as its address's low and high halves
-constexpr static const int32_t EE_UNITS_CLS_UNITS_NEAR = 30;
-
 /// unit `a`'s command's type (0: none)
 constexpr static const int32_t EE_UNITS_CLS_COMMAND_TYPE = 31;
-
-/// class `b`'s `GetGroundHeight(io.p, &io.f)`
-constexpr static const int32_t EE_UNITS_CLS_GROUND_HEIGHT = 32;
 
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 constexpr static const int32_t EE_UNITS_CLS_PROJECTILE_CATEGORY = 35;
 
-/// unit `a`'s attack goal has a target with hit points
-constexpr static const int32_t EE_UNITS_CLS_ATTACK_TARGET_ALIVE = 36;
-
 /// `EEGoalHasLocation(unit a's goal)`
 constexpr static const int32_t EE_UNITS_CLS_GOAL_HAS_LOCATION = 37;
-
-/// unit `a`'s air traffic control has it queued (`GetQueuePosition(a, 1)` or `(a, 0)` at least 0)
-constexpr static const int32_t EE_UNITS_CLS_REQUEST_QUEUED = 38;
 
 /// `p = gWorld.mMap->GetTileLocation(c, d)` (untouched when there is no tile)
 constexpr static const int32_t EE_UNITS_CLS_R_TILE_LOCATION = 3400;
@@ -1327,9 +1204,6 @@ constexpr static const int32_t EE_UNITS_CU_CLEAR_OWNER = 31;
 /// `UpdateJITManufacturing()`
 constexpr static const int32_t EE_UNITS_CU_UPDATE_JIT = 32;
 
-/// `ClearContacts()`
-constexpr static const int32_t EE_UNITS_CU_CLEAR_CONTACTS = 33;
-
 /// `KillCargo()`
 constexpr static const int32_t EE_UNITS_CU_KILL_CARGO = 34;
 
@@ -1344,9 +1218,6 @@ constexpr static const int32_t EE_UNITS_CU_HOLDER_RELEASE = 37;
 
 /// `mHolder = NULL`
 constexpr static const int32_t EE_UNITS_CU_CLEAR_HOLDER_FIELD = 38;
-
-/// `ReleaseHeldUnits()`
-constexpr static const int32_t EE_UNITS_CU_RELEASE_HELD_UNITS = 39;
 
 /// `gPathManager.CancelPaths(this, true)`
 constexpr static const int32_t EE_UNITS_CU_CANCEL_PATHS = 40;
@@ -1407,12 +1278,6 @@ constexpr static const int32_t EE_UNITS_CU_CONTAINER_RELEASE = 58;
 
 /// `SetGatheredResource(NULL)`
 constexpr static const int32_t EE_UNITS_CU_CLEAR_GATHERED = 59;
-
-/// `SetBlockingUnit(NULL)`
-constexpr static const int32_t EE_UNITS_CU_CLEAR_BLOCKING = 60;
-
-/// `SetLastResource(NULL)`
-constexpr static const int32_t EE_UNITS_CU_CLEAR_LAST_RESOURCE = 61;
 
 /// `CancelQueuedProduction()`
 constexpr static const int32_t EE_UNITS_CU_CANCEL_QUEUED_PRODUCTION = 62;
@@ -2240,28 +2105,10 @@ constexpr static const int32_t EE_UNITS_CU_DUMP_AREA_EFFECT = 922;
 /// `mGoalState != NULL`
 constexpr static const int32_t EE_UNITS_CU_HAS_GOAL_STATE_NOW = 923;
 
-/// `EEUnit::Describe(the scratch text = UWideString())`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_BASE = 924;
-
-/// the action text (`"act %s:"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_ACTION = 925;
-
-/// the collision state text (`"coll %d"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLLISION = 926;
-
 /// `mCollisionState`
 constexpr static const int32_t EE_UNITS_CU_COLLISION_STATE = 927;
 
-/// the collision tile text (`" / tile(%ld,%ld)"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLLISION_TILE = 928;
-
-/// `*(UWideString*)a += ":"`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLON = 929;
-
-/// the velocity text (`"vel %.4f:"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_VELOCITY = 930;
-
-/// the goal state's `GetDebugLine(the scratch text)`
+/// the goal state's `GetDebugLine(*(UWideString*)a)` (it appends)
 constexpr static const int32_t EE_UNITS_CU_DESCRIBE_GOAL = 931;
 
 /// the goal state's `GetGoalLocation(the location f)`
@@ -2275,12 +2122,6 @@ constexpr static const int32_t EE_UNITS_CU_DUMP_LOCATION_Z = 934;
 
 /// the "is not an auto waypoint" line
 constexpr static const int32_t EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT = 935;
-
-/// `*(UWideString*)a += the scratch text`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_APPEND = 936;
-
-/// the scratch text's `Clear()`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_CLEAR = 937;
 
 /// `mProjectileStart = a->mProjectileStart`
 constexpr static const int32_t EE_UNITS_CU_COPY_PROJECTILE_START = 500;
@@ -2890,8 +2731,6 @@ constexpr static const int32_t EE_UNITS_CU_DO_SWAP_GRAPHIC = 64;
 
 constexpr static const int32_t EE_UNITS_CU_DO_CLEAR_GOALS = 65;
 
-constexpr static const int32_t EE_UNITS_CU_DO_STEP_ASIDE = 66;
-
 constexpr static const int32_t EE_UNITS_CU_DO_IS_NEXT_TO_TILE = 67;
 
 constexpr static const int32_t EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR = 68;
@@ -3117,9 +2956,6 @@ constexpr static const int32_t EE_UNITS_CU_CLASS_TYPE_FIELD = 370;
 
 /// `EERemoveCloakEffect(this)`
 constexpr static const int32_t EE_UNITS_CU_REMOVE_CLOAK_EFFECT = 371;
-
-/// `ClearBuildTargets()`
-constexpr static const int32_t EE_UNITS_CU_CLEAR_BUILD_TARGETS = 372;
 
 /// `ee_units_atc_clear_airport_queue(mPlayer->mAirTraffic[GetUnitClass()->mAirTrafficType - 1], this, b)`
 constexpr static const int32_t EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE = 373;
@@ -3403,31 +3239,8 @@ constexpr static const int32_t EE_UNITS_CU_S_ZERO_REFERENCES = 4029;
 /// `EEComplexUnit::sMemoryPool.Delete(this)`
 constexpr static const int32_t EE_UNITS_CU_S_POOL_DELETE = 4030;
 
-/// `theText = UWideString()`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_TEXT_NEW = 4032;
-
-/// `thePart = UWideString()`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_PART_NEW = 4033;
-
-/// `gResource->GetString(IDS_YOU_HAVE_RECEIVED, theText)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_RECEIVED = 4034;
-
-/// `theText += (const char*)a` (the amount's digits: the body's)
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_AMOUNT = 4035;
-
-/// `theText += " "`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_SPACE = 4036;
-
-/// `gResource->GetString(b + IDS_RESOURCE_NAME_BASE, thePart)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME = 4037;
-
-/// `theText += thePart`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_PART = 4038;
-
-/// `gResource->GetString(IDS_IN_INSURANCE, thePart)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_IN_INSURANCE = 4039;
-
-/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), theText, 5000, 2)`
+/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), UWideString((const char*)b), 5000,
+/// 2)` (units round 22: the text is [`insurance_text`]'s; the C++ statements that built it went)
 constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_CHAT_LINE = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
@@ -3515,10 +3328,6 @@ constexpr static const int32_t EE_UNITS_CU_LINK_PART_TO = 710;
 /// `gWorld.DeactivateUnit(this)`
 constexpr static const int32_t EE_UNITS_CU_DEACTIVATE_THIS = 711;
 
-/// unit `a`'s goal (`mGoalQueues[b].mGoals[c]`) `ReplaceUnit(the pair's old, new, this)`: the pair the replacements at
-/// the scratch's index set by `EE_UNITS_CU_SET_PAIR`
-constexpr static const int32_t EE_UNITS_CU_GOAL_REPLACE_UNIT = 712;
-
 /// the replacements' (the `std::vector<EEPUnitSwap>` at a) size
 constexpr static const int32_t EE_UNITS_CU_PAIRS_SIZE = 713;
 
@@ -3536,9 +3345,6 @@ constexpr static const int32_t EE_UNITS_CU_GOAL_REPLACE = 717;
 
 /// `mCargo.size()`
 constexpr static const int32_t EE_UNITS_CU_CARGO_SIZE = 718;
-
-/// `ReplaceUnit((EEComplexUnit*)a, (EEComplexUnit*)b)`
-constexpr static const int32_t EE_UNITS_CU_REPLACE_UNIT = 719;
 
 /// `AddBuildTarget((EEUnit*)a)`
 constexpr static const int32_t EE_UNITS_CU_ADD_BUILD_TARGET_UNIT = 720;
@@ -5328,41 +5134,11 @@ constexpr static const int32_t EE_UNITS_EU_DO_SET_HIT_POINTS = 4;
 
 constexpr static const int32_t EE_UNITS_EU_DO_DEPLETE_RESOURCE = 5;
 
-/// `theString = UWideString()` (the originals' fresh local)
-constexpr static const int32_t EE_UNITS_EUM_TEXT_NEW = 4000;
-
-/// `RTSUnit::Describe(theString)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RTS_DESCRIBE = 4001;
-
-/// `text a += theString`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_APPEND = 4002;
-
-/// `sprintf(theString, "res %ld / %ld:", mResourceType, mResourceAmount)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RESOURCE = 4003;
-
-/// `sprintf(theString, "obj %ld:", mUnitClass->mUnitType)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_OBJECT = 4004;
-
-/// `sprintf(theString, "hp %ld:", mHitPoints)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_HIT_POINTS = 4005;
-
-/// `sprintf(theString, "\n======] SIMPLE UNIT [======\n")`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_SIMPLE = 4006;
-
-/// `RTSUnit::DescribeLong(theString)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG = 4007;
-
-/// `sprintf(theString, "Object Type and Name: %ld, %s\n", the class's type and name)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_CLASS = 4008;
+/// `(const char*)mUnitClass->mName`
+constexpr static const int32_t EE_UNITS_EUM_CLASS_NAME = 4008;
 
 /// `mResourceType != kResourceNone`
 constexpr static const int32_t EE_UNITS_EUM_HAS_RESOURCE = 4009;
-
-/// `sprintf(theString, "Resource Type/Amount:%ld / %ld\n", mResourceType, mResourceAmount)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RESOURCE_LONG = 4010;
-
-/// `sprintf(theString, "Health: %ld / %ld (%.2f%%)\n", ...)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_HEALTH = 4011;
 
 /// `mComplexUnit`
 constexpr static const int32_t EE_UNITS_EU_COMPLEX = 1;
@@ -6526,15 +6302,6 @@ constexpr static const int32_t EE_ACTION_DROPOFF_RESOURCE = 4011;
 /// `kActionUnloadTransport` (ee/EEUnitAction.h)
 constexpr static const int32_t EE_ACTION_UNLOAD_TRANSPORT = 12001;
 
-/// `EEFormation::Create(c)`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_NEW = 4;
-
-/// formation `a`'s `Reference()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_REFERENCE = 5;
-
-/// formation `a`'s `Dereference()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE = 6;
-
 /// `gContinentManager.GetContinentID(a)`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CONTINENT_OF = 14;
 
@@ -6543,13 +6310,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_POST_SELECTION = 29;
 
 /// player `a`'s `mGroups[c]` (0 past them)
 constexpr static const int32_t EE_UNITS_GROUP_OP_PLAYER_GROUP = 31;
-
-/// `gWorld.mMap->ClearU1955DC()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_CLEAR_AREAS = 34;
-
-/// `gWorld.mMap->BuildAreaOutlines`: the `len` areas at `list` (each a `U2DRectangle<long>`: bottom, left, right,
-/// top), the continents at `list2`
-constexpr static const int32_t EE_UNITS_GROUP_OP_AREA_OUTLINES = 35;
 
 /// `gAEManager.mTemplates[c]->mRadius` into `io.f`
 constexpr static const int32_t EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS = 36;
@@ -6568,9 +6328,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_PLAY_SOUND = 48;
 
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CLASS_COUNT = 51;
-
-/// player `a`'s `GetUpgrade(c)`
-constexpr static const int32_t EE_UNITS_GROUP_OP_UPGRADE = 52;
 
 /// upgrade `a`'s `Init()`
 constexpr static const int32_t EE_UNITS_GROUP_OP_UPGRADE_INIT = 53;
@@ -6599,9 +6356,6 @@ constexpr static const uint32_t EE_UNITS_PLAYER_GROUPS_RUNNING = 0;
 
 /// The pending list (the commands' new groups, started by `AddPendingUnits`)
 constexpr static const uint32_t EE_UNITS_PLAYER_GROUPS_PENDING = 1;
-
-/// The finished list (`EEActiveGroup::Finish` pushes itself; `RemovalsDone` releases them)
-constexpr static const uint32_t EE_UNITS_PLAYER_GROUPS_FINISHED = 2;
 
 /// `kHiddenFlagPhaseMask`, `kHiddenFlagMoved`, `kHiddenFlagHidden` (ee/EEUnitClassIDs.h)
 constexpr static const uint8_t EE_UNITS_HIDDEN_PHASE_MASK = 3;
@@ -6674,25 +6428,7 @@ constexpr static const uint8_t EE_UNITS_RESEARCH_MAKES_UNIT = 8;
 
 constexpr static const uint8_t EE_UNITS_RESEARCH_EPOCH = 16;
 
-/// The improvement kinds (ee/EEImprovementIDs.h): 0 area effect, 1 attack, 2..7 the armours, 8 flight time or power,
-/// 9 hit points, 10 leadership, 11 range, 12 repair, 14 speed, 15 transport; 13 unused.
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_AREA_EFFECT = 0;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_ATTACK = 1;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_FLIGHT_TIME_OR_POWER = 8;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_HIT_POINTS = 9;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_LEADERSHIP = 10;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_RANGE = 11;
-
 constexpr static const int32_t EE_UNITS_IMPROVEMENT_REPAIR = 12;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_SPEED = 14;
-
-constexpr static const int32_t EE_UNITS_IMPROVEMENT_TRANSPORT = 15;
 
 /// The callback's `ChangeLevel(improvement index, delta io.i)` on the record the context names.
 constexpr static const int32_t EE_UNITS_IMPROVEMENT_CHANGE_LEVEL = 200;
@@ -6778,28 +6514,6 @@ constexpr static const int32_t EE_UNITS_MAP_SAVE_FIRST_CLIFF = 124;
 
 /// the region tables made again for `mSize`, then `UpdateCliffs` over the map
 constexpr static const int32_t EE_UNITS_MAP_SAVE_FINISH = 125;
-
-/// The selectors of `ee_units_pg_host_unit` (one unit-side call each).
-constexpr static const int32_t EE_UNITS_PG_SET_GROUP = 0;
-
-constexpr static const int32_t EE_UNITS_PG_GROUP_OF = 1;
-
-constexpr static const int32_t EE_UNITS_PG_KILL = 2;
-
-constexpr static const int32_t EE_UNITS_PG_KILL_UNIT = 3;
-
-constexpr static const int32_t EE_UNITS_PG_REMOVE_GROUP = 4;
-
-constexpr static const int32_t EE_UNITS_PG_FIND_UNIT = 6;
-
-constexpr static const int32_t EE_UNITS_PG_SELECT = 7;
-
-constexpr static const int32_t EE_UNITS_PG_SELECT_FLAG = 8;
-
-/// The selectors of `ee_units_pg_host_write`
-constexpr static const int32_t EE_UNITS_PG_WRITE_U32 = 0;
-
-constexpr static const int32_t EE_UNITS_PG_WRITE_BOOL = 1;
 
 /// The members' operations of [`run`].
 constexpr static const int32_t EE_UNITS_PG_OP_NEW_ID = 0;
@@ -8812,10 +8526,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_ID = 3;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_TILE = 4;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_VALID = 5;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_COMMAND = 6;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS = 7;
 
 /// `i[0]`: the action, `i[1]` 1: without the class's `ActionChanged`
@@ -8877,49 +8587,21 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_FACES_POINT = 58;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_IN_SET = 59;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_STATS_RANGE = 60;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CONTACT_RANGE = 61;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_HEIGHT = 63;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_HIT_POINTS = 64;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNDETECTABLE = 65;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_COMPLEX_UNIT = 66;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_PLAYER_SEES_ALL = 71;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CONTAINER = 72;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_PATH_AREA_BOUNDS = 74;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_LINE_OF_SIGHT = 75;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_TILE_SCREEN = 77;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CELL_TAKEN = 78;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_STAND = 79;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_MAP_DIMENSIONS = 82;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CONTINENT_POINT = 83;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_NOTICE_FOREIGN = 85;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_FAMILY = 86;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_OWNS_LIGHTHOUSE = 87;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNLOAD_RANGE = 90;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CLASS_TYPE = 91;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CARGO_COUNT = 92;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CARGO_CATEGORY = 93;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_UNLOAD_AT = 95;
 
@@ -8929,8 +8611,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES = 96;
 /// `i[0..6]`: the unload, first cargo and destination tiles in and out
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_UNLOAD_NEAR = 97;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_SAME_PLAYER = 98;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_FIRE_CARGO = 99;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_UNLOAD_AT = 100;
@@ -8938,25 +8618,13 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_UNLOAD_AT = 100;
 /// `i[0]`: the space sound
 constexpr static const int32_t EE_UNITS_GOAL_HOST_UNLOAD_SOUND = 101;
 
-/// `i`: the garrison and transport capacities, weight, garrison technology, type, can garrison, tile size; `f`: the
-/// load range, the inner collision sphere (zeros for no unit)
-constexpr static const int32_t EE_UNITS_GOAL_HOST_LOAD_CLASS = 110;
-
 /// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
 constexpr static const int32_t EE_UNITS_GOAL_HOST_LOAD_UNIT = 111;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_LOCATION = 112;
-
-/// `i[0..4]`: the two tiles
-constexpr static const int32_t EE_UNITS_GOAL_HOST_LINE_BLOCKED = 113;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_LOAD = 114;
 
 /// `f[0..3]`: the location, `f[3..6]` the result in and out
 constexpr static const int32_t EE_UNITS_GOAL_HOST_BOARDING = 115;
-
-/// `f[0..3]`: the result in and out
-constexpr static const int32_t EE_UNITS_GOAL_HOST_PICK_TILE_NEAR = 116;
 
 /// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
 constexpr static const int32_t EE_UNITS_GOAL_HOST_RENDEZVOUS = 117;
@@ -8983,8 +8651,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_REPLACE_CLASS = 128;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_GENERATE = 129;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_FIRES_OVER_WALLS = 130;
-
 /// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
 /// complex unit)
 constexpr static const int32_t EE_UNITS_GOAL_HOST_BUILD_UNIT = 400;
@@ -8992,12 +8658,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_BUILD_UNIT = 400;
 constexpr static const int32_t EE_UNITS_GOAL_HOST_TECH_NODE = 401;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_NODE_INFO = 402;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_PLAYER_ID = 403;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CLASS_UNIT_TYPE = 404;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_ATTACK_PART = 406;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_IN_WORK_REACH = 407;
 
@@ -9009,8 +8669,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_PLAY_EFFECT = 410;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_FILL_PARTS = 412;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_NEXT_FREE_TILE = 413;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CANCEL_FOUNDATION = 414;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_LOCATION_GOAL = 415;
@@ -9019,11 +8677,7 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_GATE_SIDE_PART = 419;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_BUILD_EVENT = 420;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_ABANDON_BUILDING = 421;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_FACE_TARGET = 422;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_HALT = 424;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_OTHER_GOAL_QUEUED = 428;
 
@@ -9033,15 +8687,9 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_SET_GOAL = 431;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_NEAREST_SITE = 432;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_CLEAR_SITE = 433;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_PRODUCE = 434;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR = 435;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_FRIENDLY = 436;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_IN_CINEMATIC = 437;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_PAY = 439;
 
@@ -9051,19 +8699,13 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_FOUNDATION_STARTED = 441;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_GOAL_ARG = 442;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_RESOURCE_SPOT = 451;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_NEXT_RESOURCE = 452;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_FIND_STORAGE = 453;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_FREE_TILE = 454;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_STORAGE_SEARCH = 458;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_GATHER_SPOT = 459;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_DEPOSIT_LOAD = 461;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_NEXT_TREE = 462;
 
@@ -9073,8 +8715,6 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_SET_GATHERED = 465;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_LAST_WAYPOINT = 467;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_RESOURCE_REACH = 468;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_SET_ACTIVE = 470;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_FIND_GHOST = 471;
@@ -9083,35 +8723,13 @@ constexpr static const int32_t EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED = 474;
 
 constexpr static const int32_t EE_UNITS_GOAL_HOST_ACCESSIBLE = 475;
 
-constexpr static const int32_t EE_UNITS_GOAL_HOST_PATH_LENGTH = 476;
-
 constexpr static const int32_t EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH = 479;
-
-/// `a`: the unit; its class's `mCategory`
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNIT_CATEGORY = 490;
 
 /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
 constexpr static const int32_t EE_UNITS_GOAL_HOST_GOAL_QUEUE_LEN = 494;
 
 /// `a`: the goal; `b` 0: its saved fields into `i[0..6]` ([`GoalBase`] in order), `b` 1: set from them
 constexpr static const int32_t EE_UNITS_GOAL_HOST_BASE_FIELDS = 495;
-
-/// `f[0..2]` the centre, `f[2]` the radius: `EEGetUnitsInRadius`
-constexpr static const int32_t EE_UNITS_GOAL_HOST_UNITS_IN_RADIUS = 496;
-
-/// `a`: the unit; its footprint's tiles (`sink`: tiles), the units on them (`sink`: units)
-constexpr static const int32_t EE_UNITS_GOAL_HOST_FOOTPRINT_TILES = 497;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_FOOTPRINT_UNITS = 498;
-
-/// `a`: the player, `i[0]` the unit type, `i[1]`, `i[2]` the map tile: `EEGetBlockingUnits` /
-/// `EEGetMovableTileUnits` (not ignoring the owner)
-constexpr static const int32_t EE_UNITS_GOAL_HOST_BLOCKING_UNITS = 499;
-
-constexpr static const int32_t EE_UNITS_GOAL_HOST_MOVABLE_UNITS = 500;
-
-/// `a`: the unit, `b`: the player, `i[0]` the unit type: `EEGetTileUnitStanding(unit, player, type, false)`
-constexpr static const int32_t EE_UNITS_GOAL_HOST_TILE_STANDING = 501;
 
 /// `a`: the unit; its class's `ActionChanged(unit)`
 constexpr static const int32_t EE_UNITS_GOAL_HOST_ACTION_CHANGED = 502;
@@ -9338,65 +8956,20 @@ constexpr static const int32_t EE_UNITS_SCRIPT_H_DELETE = 14108;
 /// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
 constexpr static const int64_t EE_UNIT_TYPE_PATH_POINT = 223;
 
-/// unit `a`'s `GetLineOfSight()` into `f[0]` (the reads of [`EeUnitsSightUnit`], one statement each)
-constexpr static const int32_t EE_UNITS_SIGHT_U_LINE_OF_SIGHT = 4000;
-
-/// unit `a`'s `mPlayer`
-constexpr static const int32_t EE_UNITS_SIGHT_U_PLAYER = 4001;
-
-/// unit `a`'s `mPlayer != NULL && mPlayer->mSaveVisMap`
-constexpr static const int32_t EE_UNITS_SIGHT_U_SAVE_VIS_MAP = 4002;
-
-/// unit `a`'s `mHitPoints`
-constexpr static const int32_t EE_UNITS_SIGHT_U_HIT_POINTS = 4003;
-
-/// unit `a`'s `mIsBuilt`
-constexpr static const int32_t EE_UNITS_SIGHT_U_IS_BUILT = 4004;
-
-/// unit `a`'s `GetUnitClass()->mTileSize`
-constexpr static const int32_t EE_UNITS_SIGHT_U_TILE_SIZE = 4006;
-
-/// unit `a`'s `GetUnitClass()->mWonderBonus`
-constexpr static const int32_t EE_UNITS_SIGHT_U_WONDER_BONUS = 4007;
-
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 constexpr static const int32_t EE_UNITS_SIGHT_U_NODE_KIND = 4008;
 
 /// `gSightUpdatesEnabled`
 constexpr static const int32_t EE_UNITS_SIGHT_ENABLED = 2;
 
-/// unit `a`'s `IsFoundation()`
-constexpr static const int32_t EE_UNITS_SIGHT_FOUNDATION = 3;
-
 /// unit `a`'s `AddCenterOffset(f[0], f[1])`
 constexpr static const int32_t EE_UNITS_SIGHT_CENTER = 4;
-
-/// `gWorld.GetCurrentPlayer()`
-constexpr static const int32_t EE_UNITS_SIGHT_CURRENT = 5;
-
-/// player `a`'s `mSharedLOS`
-constexpr static const int32_t EE_UNITS_SIGHT_SHARED_LOS = 6;
-
-/// player `a`'s `mSightSharers.size()`
-constexpr static const int32_t EE_UNITS_SIGHT_SHARERS = 8;
-
-/// player `a`'s `mSightSharers[c]`
-constexpr static const int32_t EE_UNITS_SIGHT_SHARER = 9;
-
-/// `gWorld.mMap->GetTile(c, d)`
-constexpr static const int32_t EE_UNITS_SIGHT_TILE = 11;
 
 /// `gMiniMap->CountCellOn/Off(c, d)`, the terrain mesh's `ReferenceTile/DereferenceTile(c, d)`
 constexpr static const int32_t EE_UNITS_SIGHT_SHOW = 14;
 
 /// `gWorld.mMap->AddSight/RemoveSight(player a, f[0], f[1], the wonder sight radius, false)`
 constexpr static const int32_t EE_UNITS_SIGHT_WONDER = 15;
-
-/// `gWorld.mNumPlayers`
-constexpr static const int32_t EE_UNITS_SIGHT_NUM_PLAYERS = 16;
-
-/// `gWorld.mPlayers[c]`
-constexpr static const int32_t EE_UNITS_SIGHT_PLAYER = 17;
 
 /// the terrain mesh's `ReferenceTile(c, d)` (`EE_UNITS_SIGHT_SHOW` is the minimap's `CountCellOn`)
 constexpr static const int32_t EE_UNITS_SIGHT_SHOW_TILE = 23;
@@ -9918,6 +9491,9 @@ constexpr static const int32_t EE_UNITS_UAI_RANDOM = 135;
 /// `gUnitAIWaitScale`
 constexpr static const int32_t EE_UNITS_UAI_WAIT_SCALE = 136;
 
+/// `gUnitAIWaitScale` (0x4c2374: 4000, never written; game core round 27: the constant, the game host's answer)
+constexpr static const int64_t UNIT_AI_WAIT_SCALE = 4000;
+
 /// `mActiveGoal`
 constexpr static const int32_t EE_UNITS_UAI_ACTIVE_GOAL = 137;
 
@@ -10292,17 +9868,8 @@ constexpr static const int32_t EE_UNITS_UC_IS_PATH_MARKER = 505;
 /// `gWorld.mMap->mUnitRegions`
 constexpr static const int32_t EE_UNITS_UC_UNIT_REGIONS = 506;
 
-/// the classes vector `a`'s `clear()`
-constexpr static const int32_t EE_UNITS_UC_CLASSES_CLEAR = 507;
-
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_UC_CLASS_COUNT = 508;
-
-/// `gUnitSetManager.Contains(b, c) == true`
-constexpr static const int32_t EE_UNITS_UC_SET_CONTAINS = 509;
-
-/// the classes vector `a`'s `push_back(class b)`
-constexpr static const int32_t EE_UNITS_UC_CLASSES_PUSH = 510;
 
 constexpr static const int32_t EE_UNITS_UC_DO_ANIMATE = 40;
 
@@ -10325,8 +9892,6 @@ constexpr static const int32_t EE_UNITS_UC_DO_REGENERATE = 48;
 constexpr static const int32_t EE_UNITS_UC_DO_ADD_TO_REGION = 49;
 
 constexpr static const int32_t EE_UNITS_UC_DO_REMOVE_FROM_REGION = 50;
-
-constexpr static const int32_t EE_UNITS_UC_DO_CLASSES_IN_SET = 51;
 
 /// `GetGoal()` as a heal goal (`EEHealGoalCast`; 0: none)
 constexpr static const int32_t EE_UNITS_UC_HEAL_GOAL = 1;
@@ -11592,19 +11157,10 @@ constexpr static const int32_t EE_UNITS_UC_R_CAN_REACH = 3155;
 /// `gContinentManager.GetContinentAt(unit a)`
 constexpr static const int32_t EE_UNITS_UC_R_CONTINENT_OF = 3156;
 
-/// `sUcTiles9.clear()` (the surrounding tiles' list, a local of the original)
-constexpr static const int32_t EE_UNITS_UC_R_TILES_CLEAR = 3157;
-
-/// `class->GetSurroundingTiles(unit, sUcTiles9, 1, false)`
-constexpr static const int32_t EE_UNITS_UC_R_SURROUNDING_TILES = 3158;
-
-/// `sUcTiles9.size()`
-constexpr static const int32_t EE_UNITS_UC_R_TILES_SIZE = 3159;
-
-/// `gContinentManager.GetContinentAt(sUcTiles9[b].GetX(), sUcTiles9[b].GetY())`
+/// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
 constexpr static const int32_t EE_UNITS_UC_R_CONTINENT_AT_TILE = 3160;
 
-/// `gWorld.mMap->GetTileAtLocation(sUcTiles9[b])`
+/// `gWorld.mMap->GetTileAtLocation(EETileCoordinate(b, c))`
 constexpr static const int32_t EE_UNITS_UC_R_MAP_TILE_AT_TILE = 3161;
 
 /// continent `a`'s `GetCategory() == kContinentCategoryLand`
@@ -13301,8 +12857,6 @@ constexpr static const int32_t EE_UNITS_UCP_UNITS_LEN = 1482;
 
 constexpr static const int64_t EE_UNITS_UCP_CC_CRUSADER = 0;
 
-constexpr static const int64_t EE_UNITS_UCP_CC_BUILDING_PRIEST = 1;
-
 constexpr static const int64_t EE_UNITS_UCP_CC_ADAPTATION = 2;
 
 constexpr static const int64_t EE_UNITS_UCP_CC_SAME_PLAYER = 3;
@@ -13648,6 +13202,10 @@ constexpr static const int32_t EE_UNITS_UCX_POWER = 1824;
 /// `gFortressUnloadCost`
 constexpr static const int32_t EE_UNITS_UCX_UNLOAD_COST = 1825;
 
+/// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
+/// teleporter spends per full unload
+constexpr static const uint16_t FORTRESS_UNLOAD_COST = 100;
+
 /// `unit->SetPower(b)`
 constexpr static const int32_t EE_UNITS_UCX_SET_POWER = 1826;
 
@@ -13790,18 +13348,6 @@ constexpr static const int32_t EE_UNITS_UH_RESET_RING = 34;
 /// `EEFindFreeFarm(` complex unit `b, 1, &` the ring `)`
 constexpr static const int32_t EE_UNITS_UH_FIND_FREE_FARM = 35;
 
-/// the shared complex unit list's `clear()`, `push_back(ComplexOf(a))`, `size()`, `[c]->mUnitID`
-constexpr static const int32_t EE_UNITS_UH_UNITS_CLEAR = 36;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_PUSH = 37;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_SIZE = 38;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_ID = 39;
-
-/// `EESortFarms(` the list`, c, d, b != 0)`
-constexpr static const int32_t EE_UNITS_UH_SORT_FARMS = 40;
-
 /// `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`
 constexpr static const int32_t EE_UNITS_UH_LOAD_GATHER_GOAL = 42;
 
@@ -13854,9 +13400,6 @@ constexpr static const int32_t EE_UNITS_UH_ATTACKABLE = 58;
 /// `ee_units_atc_clear_airport_queue(` unit `a`'s air traffic`, ComplexOf(a), 0)`
 constexpr static const int32_t EE_UNITS_UH_CLEAR_AIR_TRAFFIC = 59;
 
-/// `EEUGRust::NewLoad(kGoalLoadGarrison, ComplexOf(a), ` the list`, true)`
-constexpr static const int32_t EE_UNITS_UH_NEW_GARRISON_LOAD = 60;
-
 /// goal `b`'s `IsLoadGarrisonValid()`
 constexpr static const int32_t EE_UNITS_UH_LOAD_VALID = 61;
 
@@ -13879,29 +13422,12 @@ constexpr static const int32_t EE_UNITS_UH_LOAD_GOAL = 68;
 
 constexpr static const int32_t EE_UNITS_UH_GOAL_KIND = 69;
 
-/// goal `b`'s `AddLoadUnits(` the list `)`
-constexpr static const int32_t EE_UNITS_UH_ADD_LOAD_UNITS = 70;
-
-/// `EEUGRust::NewLoad(c, ComplexOf(a), ` the list`, d != 0)`
-constexpr static const int32_t EE_UNITS_UH_NEW_LOAD = 71;
-
 /// the tile `= ` goal `b`'s `GetLoadUnitTile()`; its x, y
 constexpr static const int32_t EE_UNITS_UH_LOAD_UNIT_TILE = 72;
 
 constexpr static const int32_t EE_UNITS_UH_TILE_POINT_X = 73;
 
 constexpr static const int32_t EE_UNITS_UH_TILE_POINT_Y = 74;
-
-/// the rejected list's `clear()`
-constexpr static const int32_t EE_UNITS_UH_REJECTED_CLEAR = 75;
-
-/// unit `a`'s transport class's `FilterLoadable(&` the list`, ComplexOf(a), &` the rejected `)`
-constexpr static const int32_t EE_UNITS_UH_FILTER = 76;
-
-/// the rejected list's `size()`, `[c]->mUnitID`
-constexpr static const int32_t EE_UNITS_UH_REJECTED_SIZE = 77;
-
-constexpr static const int32_t EE_UNITS_UH_REJECTED_ID = 78;
 
 /// player `a`'s `GetTechTree()->Get(c)`
 constexpr static const int32_t EE_UNITS_UH_TREE_NODE = 79;
@@ -14042,23 +13568,10 @@ constexpr static const int32_t EE_UNITS_VC_AS_UNIT = 256;
 /// `theState` (the unit variables) in and out
 constexpr static const int32_t EE_UNITS_UNIT_LOAD_SECTION = 110;
 
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_BUILD_QUEUE = 0;
-
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_CITIZEN_QUEUE = 1;
-
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_CARGO = 2;
-
 constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS = 3;
 
 /// the goal queues, then the conversion and heal effects' handles (the original's chain)
 constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES = 4;
-
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_HELD_UNITS = 5;
-
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_UNIT_VARIABLES = 6;
-
-/// the port's live state (0.254) and running state (0.256), put back at the first tick
-constexpr static const uint32_t EE_UNITS_UNIT_LOAD_SECTION_LIVE_STATE = 7;
 
 /// a composite member's read (`index`: `EE_UNITS_UNIT_LOAD_PART_*`), the result
 constexpr static const int32_t EE_UNITS_UNIT_LOAD_PART = 111;
@@ -14318,14 +13831,8 @@ constexpr static const int32_t EE_UNITS_SWEEP_OP_GROUP_NEW = 24;
 /// group `a`'s `AddMember(b, true)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_ADD_MEMBER = 25;
 
-/// `EEFormation::Create(a)` (0: none)
-constexpr static const int32_t EE_UNITS_SWEEP_OP_FORMATION_CREATE = 26;
-
 /// group `a`'s `SetFormation(b)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_SET_FORMATION = 27;
-
-/// formation `a`'s `Dereference()`
-constexpr static const int32_t EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE = 28;
 
 /// group `a`'s `SetGoal(goal b, c != 0)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_GROUP_SET_GOAL = 29;
@@ -14777,22 +14284,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_LOAD = 3;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_UNLOAD = 4;
 
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE = 5;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_BUTTON_RELEASE = 6;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD = 7;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD = 8;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA = 9;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA = 10;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS = 11;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS = 12;
-
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_ENTER = 13;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_LEAVE = 14;
@@ -14800,8 +14291,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_LEAVE = 14;
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_UPGRADE_ENTER = 15;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE = 16;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_SLEEP = 17;
 
 /// `gWorld.mPlayers[b]`
 constexpr static const int32_t EE_UNITS_US_PLAYER = 1;
@@ -15472,9 +14961,6 @@ constexpr static const int32_t EE_UNITS_UB_LEVEL_TEXT = 203;
 /// `sprintf(text a, "%s", the attribute string)`
 constexpr static const int32_t EE_UNITS_UB_POWER_TEXT = 204;
 
-/// the adaptation's name string's address
-constexpr static const int32_t EE_UNITS_UB_NAME_TEXT = 205;
-
 /// the search area's `mTop = c`
 constexpr static const int32_t EE_UNITS_UB_AREA_TOP = 206;
 
@@ -16071,8 +15557,6 @@ constexpr static const int32_t EE_UNITS_WP_REGION_SIZE = 15011;
 /// `EELocationGoalPoint(arg)` into the point; the world map's closest tile to the point (x | y << 32)
 constexpr static const int32_t EE_UNITS_WP_GOAL_POINT = 15012;
 
-constexpr static const int32_t EE_UNITS_WP_CLOSEST_TILE = 15013;
-
 /// `a` = whether the save has the part `HAS_*` (ee/EESaveGameFiles.h's predicates of the file's version)
 constexpr static const int32_t EE_UNITS_WORLD_HAS = 20;
 
@@ -16253,9 +15737,6 @@ constexpr static const int64_t EE_UNITS_WORLD_PART_TILE_TYPES = 11;
 /// The list a host operation fills (pushed one pair at a time).
 struct EeUnitsClsListHandle;
 
-/// The lists a host operation fills.
-struct EeUnitsCzList;
-
 /// `UpdateFanaticismColor`'s function statics: the effect's two colours, the colour, the time last computed
 /// (the original's file static `sU563238`).
 struct FanaticismColors;
@@ -16283,50 +15764,6 @@ using EeUnitsAtcFn = int64_t(*)(void*, int32_t, void*, void*, EeUnitsAtcIo*);
 
 /// A unit's id (`GetUnitID()`).
 using EeUnitsAtcUnitIdFn = unsigned long(*)(void*);
-
-/// A unit as the bodies read it (`ee_units_cz_host`'s `EE_UNITS_CZ_UNIT`).
-struct EeUnitsCzUnit {
-  uint64_t obj;
-  /// `mUnitClass`, `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
-  uint64_t class_obj;
-  uint64_t complex;
-  uint64_t player;
-  uint64_t goal_state;
-  /// the goal's `mKind` (-1: none)
-  int32_t goal_kind;
-  int32_t tile_x;
-  int32_t tile_y;
-  int32_t hit_points;
-  uint32_t resource_type;
-  /// `mTileNode != NULL`; a complex unit's `mIsDisabled`, `mIsBuilt`, `IsFoundation()`
-  uint8_t on_map;
-  uint8_t disabled;
-  uint8_t built;
-  uint8_t foundation;
-  uint32_t category;
-  uint32_t unit_type;
-  uint32_t family;
-  int32_t tile_size;
-  /// `IsDropSite()`
-  uint8_t drop_site;
-};
-
-/// The tile pairs the unit utilities return (`U2DPoint<long>`).
-using CzTile = int32_t[2];
-
-/// One host operation's values.
-struct EeUnitsCzIo {
-  /// up to five integer arguments
-  int64_t v[5];
-  /// a point in or out
-  float f[3];
-  EeUnitsCzUnit unit;
-  /// the tiles an operation starts from (`tiles_len` of them)
-  const CzTile *tiles;
-  size_t tiles_len;
-  /// the list the operation pushes onto (`ee_units_cz_push_tile`, `ee_units_cz_push_unit`)
-  void *list;
-};
 
 /// One host operation's values.
 struct EeUnitsClsIo {
@@ -16599,26 +16036,6 @@ struct EeUnitsCamoEvent {
   uint32_t code;
   uint32_t value;
 };
-
-/// One town as the host reads, writes or makes it.
-struct EeUnitsTownIo {
-  /// the file's primitives (player_save.rs's operations)
-  EeUnitsPlayerSaveIo prim;
-  long id;
-  uint32_t points;
-  /// mValue, mNumWalls, mL80, mNumWonders, mNumDocks, mNumAirports, mNumUnits, mReach
-  long counters[8];
-  uint8_t near_water;
-  uint8_t near_map_edge;
-  long continent;
-  long x;
-  long y;
-  uint8_t *bytes;
-  size_t len;
-};
-
-/// The host: `(ctx, op, player, index, io) -> result`.
-using EeUnitsTownFn = int32_t(*)(void*, int32_t, uint32_t, uint32_t, EeUnitsTownIo*);
 
 /// The unit's numbers for the tick.
 struct EeUnitsTurretsIn {
@@ -17098,8 +16515,11 @@ void ee_units_ag_sweep();
 /// `unit` is a live `EEComplexUnit`, on the simulation thread.
 void ee_units_cu_ai_step(void *unit);
 
-/// A new, empty air traffic control; `f` is the C++ host all controls call (the first one given is kept).
+/// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
 EeUnitsAtc *ee_units_atc_new(EeUnitsAtcFn f);
+
+/// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
+EeUnitsAtc *ee_units_atc_new_game();
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
 /// freed. Null does nothing.
@@ -17250,20 +16670,6 @@ int32_t ee_units_atc_save(const EeUnitsAtc *p,
                           void *ctx,
                           EeUnitsPlayerSaveFn f,
                           EeUnitsAtcUnitIdFn unit_id);
-
-extern int64_t ee_units_cz_host(int32_t op, uint64_t a, uint64_t b, EeUnitsCzIo *io);
-
-/// Pushes a tile onto a host operation's list.
-///
-/// # Safety
-/// `list` is the `EeUnitsCzIo::list` of a running operation.
-void ee_units_cz_push_tile(EeUnitsCzList *list, int32_t x, int32_t y);
-
-/// Pushes a unit onto a host operation's list.
-///
-/// # Safety
-/// As [`ee_units_cz_push_tile`].
-void ee_units_cz_push_unit(EeUnitsCzList *list, uint64_t unit);
 
 /// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the `count` units of
 /// `ioUnits`.
@@ -17417,18 +16823,6 @@ int32_t ee_units_cls_navy_yard_facing(uint32_t x, uint32_t y);
 
 /// `EEGetDockFacing`.
 int32_t ee_units_cls_dock_facing(uint32_t x, uint32_t y);
-
-/// `EEGetWallGateTiles` (appended to `out`, a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `out` is a live vector.
-void ee_units_cls_wall_gate_tiles(int32_t x, int32_t y, int32_t direction, void *out);
-
-/// `EEAreTilesLevel` (`tiles` a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `tiles` is a live vector.
-bool ee_units_cls_tiles_level(const void *tiles);
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
 bool ee_units_cls_gate_near(uint64_t unit, bool passers);
@@ -18123,15 +17517,16 @@ EeUnitsGoalBase *ee_units_goal_new_point(uint8_t kind,
                                          float y,
                                          float z);
 
-/// `EEUGRust::NewLoad(kind, container, units, arg)` after the C++ sorted the units by id and dropped the
-/// duplicates: the goal made, its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
+/// `EEUGRust::NewLoad(kind, container, units, arg)` (units round 22: was EEUnitAI.cpp's): the units sorted by id
+/// as MSVC's `std::sort` did (ties in its order) and the duplicates dropped, in the caller's vector; the goal made,
+/// its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
 ///
 /// # Safety
 /// `units` a live `std::vector<EEComplexUnit*>`; the handles live.
 EeUnitsGoalBase *ee_units_goal_new_load(uint8_t kind,
                                         bool arg,
                                         uint64_t container,
-                                        const void *units);
+                                        void *units);
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
 ///
@@ -18618,6 +18013,17 @@ void ee_units_upgrade_set_range(EeUnitsUnitClassUpgradeFields *upgrade,
                                 const EeUnitsUnitClassFields *projectile,
                                 float value);
 
+/// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
+/// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
+/// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
+///
+/// # Safety
+/// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
+void ee_units_improvement_name(const EeUnitsUnitClassFields *class_,
+                               long improvement,
+                               void (*assign)(void*, const char*),
+                               void *name);
+
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (null: none; its
 /// factors' offsets are the 16 step factors).
 ///
@@ -18722,13 +18128,6 @@ void ee_units_note_action_end();
 /// that differed from the members stops EE-SIM (exit 3).
 void ee_units_note_step_commit(uint32_t ticks);
 
-/// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-/// of the NUL-ended `text` (2) (EEPhysics.cpp)
-extern size_t ee_units_order_log_host(uint8_t op,
-                                      int64_t key,
-                                      uint8_t *text,
-                                      size_t capacity);
-
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` at `record`, or NULL for a message that is not a record) at game time `time`;
@@ -18742,22 +18141,6 @@ void ee_units_order_log(uint64_t player,
                         const uint8_t *record,
                         uint32_t time,
                         uint8_t select);
-
-extern float ee_units_pg_host_distance(uint64_t unit, int32_t x, int32_t y);
-
-extern uint8_t ee_units_pg_host_tile_has(float x, float y, uint64_t probe);
-
-extern uint64_t ee_units_pg_host_create_point(float x, float y, uint32_t player);
-
-extern uint64_t ee_units_pg_host_unit(int32_t which, uint64_t unit, uint64_t other);
-
-extern uint8_t ee_units_pg_host_live_state(uint32_t major, uint32_t minor);
-
-extern int32_t ee_units_pg_host_write(uint64_t file, int32_t which, uint32_t value);
-
-extern int32_t ee_units_pg_host_read_u32(uint64_t file, unsigned long *value);
-
-extern int32_t ee_units_pg_host_read_bool(uint64_t file, bool *value);
 
 /// `SetPatrolPoints`'s tiles (`inPoints`, U2DPoint<long> pairs) for the group of player `player`.
 ///
@@ -18932,6 +18315,18 @@ void ee_units_fill_sweep();
 /// Registers the C++ player host (EEPlayer's constructors).
 void ee_units_player_set_host(EeUnitsPlayerFn host);
 
+/// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
+/// [`refs_of`] of a made player.
+EeUnitsPlayerRefs ee_units_player_refs(const void *player);
+
+/// `EEPlayer::NoticeForeignUnit(unit)`: the player has met another player when it first sees a unit of a non-gaia
+/// player (player/tech round 13: was EEPlayer.cpp's).
+///
+/// # Safety
+/// `player` is a live player; `unit` a live unit with its player.
+void ee_units_player_notice_foreign(void *player,
+                                    void *unit);
+
 /// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
 /// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,
 /// 5 `QueueImprovement(flag front, flag2 paid)`, 6 `RemoveQueuedImprovement(flag)`, 7 `AdvanceImprovement`, 8
@@ -18995,13 +18390,6 @@ bool ee_units_player_areas(const EeUnitsPlayerRefs *refs,
                            uint32_t what,
                            void *unit);
 
-extern int64_t ee_units_player_body_host(int32_t op,
-                                         void *player,
-                                         uint64_t a,
-                                         int64_t b,
-                                         int64_t c,
-                                         void *swaps);
-
 /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game; `swaps`/`n` `UnitsSwapped`'s pairs
 /// (`EEPUnitSwap`: old, new), `vector` their `std::vector`.
 ///
@@ -19042,8 +18430,6 @@ void ee_units_player_diplomacy(const EeUnitsPlayerRefs *refs,
                                void *other,
                                unsigned long stance,
                                bool flag);
-
-extern uint32_t ee_units_player_wide_length(const void *text);
 
 /// The member `kind` (`EE_UNITS_ECON_*`) of the player of `refs` with its arguments (see [`decide`]).
 ///
@@ -19268,8 +18654,6 @@ void ee_units_player_clear(void *player);
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 long ee_units_player_repair_pointers(void *player, unsigned long major, unsigned long minor);
-
-extern uint64_t ee_units_lists_host(int32_t op, uint64_t value);
 
 /// New, empty lists (the constructors').
 EeUnitsPlayerLists *ee_units_lists_new();
@@ -19594,6 +18978,10 @@ void ee_units_pm_step0(int32_t kind, void *obj);
 /// As [`ee_units_pm_step`].
 float ee_units_pm_compute_roll(int32_t kind, void *obj, float value);
 
+/// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
+/// points at one), NULL past the twelve.
+void *ee_units_pm_model(long kind);
+
 /// `EEInitPhysicsModels`: the world table's trample minimum.
 void ee_units_pm_set_trample_min(float value);
 
@@ -19604,99 +18992,17 @@ void ee_units_pm_set_trample_min(float value);
 float ee_units_pm_unit_rate(const void *unit,
                             int32_t which);
 
-extern uint32_t ee_units_pm_host_collision(uint8_t flags);
+/// `IsSwimming()` for the hosts that still ask the C++ (EE_UNITS_CU_IS_SWIMMING, the action's swimming read).
+///
+/// # Safety
+/// `unit` is a live complex unit, on the simulation thread.
+bool ee_units_pm_is_swimming(void *unit);
 
-extern void ee_units_pm_host_set_transformation(uint64_t obj, const float *m);
-
-extern void ee_units_pm_host_refresh_transformation(uint64_t obj);
-
-extern void ee_units_pm_host_set_location(uint64_t obj, const float *m);
-
-extern void ee_units_pm_host_set_location_point(uint64_t obj, float x, float y, float z);
-
-extern void ee_units_pm_host_set_location_xy(uint64_t obj, float x, float y);
-
-extern void ee_units_pm_host_update_tile(uint64_t obj, float *m, long *tile);
-
-extern void ee_units_pm_host_set_scale(uint64_t obj, float s);
-
-extern int32_t ee_units_pm_host_model_parts(uint64_t obj);
-
-extern uint32_t ee_units_pm_host_frame_time(uint64_t obj, uint32_t animation);
-
-extern uint64_t ee_units_pm_host_tile_of(uint64_t obj);
-
-extern uint8_t ee_units_pm_host_flies_over(uint64_t unit);
-
-extern uint8_t ee_units_pm_host_has_arrived(uint64_t obj, float distance);
-
-extern uint8_t ee_units_pm_host_is_swimming(uint64_t obj);
-
-extern void ee_units_pm_host_place_on_ground(uint64_t obj, float x, float y, float z);
-
-extern float ee_units_pm_host_height_at(uint64_t obj, float x, float y, float z);
-
-extern void ee_units_pm_host_set_animation(uint64_t obj, int32_t a, int32_t b, uint8_t paused);
-
-extern void ee_units_pm_host_set_blocking_unit(uint64_t obj, uint64_t blocker);
-
-extern void ee_units_pm_host_clear_goal_queue(uint64_t obj);
-
-extern void ee_units_pm_host_start_action(uint64_t obj, int32_t action);
-
-extern void ee_units_pm_host_action_changed(uint64_t obj);
-
-extern uint8_t ee_units_pm_host_can_stand_on(uint64_t obj, int32_t x, int32_t y);
-
-extern uint8_t ee_units_pm_host_friendly(uint64_t obj, uint64_t other);
-
-extern uint8_t ee_units_pm_host_trample_damage(uint64_t obj, uint64_t other, long *amount);
-
-extern void ee_units_pm_host_take_hit(uint64_t obj, uint64_t attacker, long amount);
-
-extern uint64_t ee_units_pm_host_tile(int32_t x, int32_t y);
-
-extern uint8_t ee_units_pm_host_is_edge_tile(int32_t x, int32_t y);
-
-extern uint8_t ee_units_pm_host_can_move_on_terrain(uint64_t obj, int32_t terrain);
-
-extern uint8_t ee_units_pm_host_passable_by(uint64_t unit, uint64_t obj);
-
-extern uint8_t ee_units_pm_host_unbuilt_land_building(uint64_t unit);
-
-extern void ee_units_pm_host_ground_point(float x, float y, float z, float *out);
-
-extern float ee_units_pm_host_terrain_tilt(const float *m, uint8_t roll);
-
-extern uint64_t ee_units_pm_host_carrier(int32_t which,
-                                         uint64_t carrier,
-                                         int32_t index,
-                                         float *m,
-                                         float *out);
-
-extern void ee_units_pm_host_route_dock_waypoint(uint64_t obj);
-
-extern uint64_t ee_units_pm_host_goal(int32_t which, uint64_t goal, float *out);
-
-extern void ee_units_pm_host_path_start(uint64_t obj, float *out, float *length);
-
-extern uint8_t ee_units_pm_host_is_gate_class(uint64_t obj);
-
-extern const float *ee_units_pm_host_edge_plane(int32_t which);
-
-extern float ee_units_pm_host_mesh(int32_t which, float x, float y);
-
-extern void ee_units_pm_host_effect(int32_t which, uint64_t obj, float *point);
-
-extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
-
-extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
-
-extern void ee_units_pm_host_set_velocity(uint64_t obj, float v);
-
-extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
-
-extern uint32_t ee_units_pm_host_blocking_id(uint64_t obj);
+/// `HasSwimAnimation()` for the hosts that still ask the C++.
+///
+/// # Safety
+/// As [`ee_units_pm_is_swimming`].
+bool ee_units_pm_has_swim_animation(void *unit);
 
 /// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
 /// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
@@ -19928,34 +19234,6 @@ uint32_t *ee_units_map_words_resize(uint64_t map,
                                     uint64_t old_words,
                                     uint64_t new_words);
 
-/// `EESaveTowns` over the C++ host.
-///
-/// # Safety
-/// `f` is callable with `ctx` as [`EeUnitsTownFn`] documents.
-int32_t ee_units_towns_save(void *ctx, EeUnitsTownFn f);
-
-/// `EELoadTowns` over the C++ host: on success the towns are pending (returns the read result; `*pending` 1 when
-/// they are).
-///
-/// # Safety
-/// As [`ee_units_towns_save`]; `pending` writable.
-int32_t ee_units_towns_load(void *ctx,
-                            EeUnitsTownFn f,
-                            bool areas,
-                            uint8_t *pending);
-
-/// The loaded game's own towns from here on (the pending towns dropped).
-void ee_units_towns_clear();
-
-/// `EEMakeSavedTowns` (`apply` false) or `EEApplySavedTowns` (`apply` true) for one player over the C++ host.
-///
-/// # Safety
-/// As [`ee_units_towns_save`].
-bool ee_units_towns_repair(void *ctx,
-                           EeUnitsTownFn f,
-                           uint32_t player,
-                           bool apply);
-
 /// `TurnTurrets` / `TurnTurretsBack` for one unit (see [`turn_turrets`]).
 ///
 /// # Safety
@@ -19974,6 +19252,21 @@ int64_t ee_units_cu_tiny(int32_t what,
                          float x,
                          float y,
                          float z);
+
+/// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
+/// y (its row-major matrix's translation), then its model's transformation.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
+void ee_units_cu_set_transformation(void *unit,
+                                    const void *transformation,
+                                    bool update_tiles);
+
+/// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`; the simulation thread.
+void ee_units_cu_set_location(void *unit, float x, float y, float z, bool update_tiles);
 
 /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
 ///
@@ -20010,14 +19303,14 @@ float ee_units_cu_distance_squared(const float (*from)[4][4],
 /// `from` is a live transformation.
 float ee_units_cu_distance_squared_to_tile(const float (*from)[4][4], long tile_x, long tile_y);
 
-/// the class host (EEUnitClass.cpp; uc_class.rs's too)
-extern int64_t ee_units_uc_host(int32_t op,
-                                void *class_,
-                                void *unit,
-                                uint64_t a,
-                                int64_t b,
-                                int64_t c,
-                                float (*f)[4]);
+/// the class host (EEUnitClass.cpp)
+extern int64_t ee_units_uc_host_cpp(int32_t op,
+                                    void *class_,
+                                    void *unit,
+                                    uint64_t a,
+                                    int64_t b,
+                                    int64_t c,
+                                    float (*f)[4]);
 
 /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*`) of `class` on `unit`.
 ///
@@ -20077,6 +19370,12 @@ bool ee_units_uc_produce(void *class_,
                          void *unit,
                          void *made,
                          bool arg);
+
+/// `EEUnitClass::GetUnitTypes().size()`.
+uint32_t ee_units_unit_type_count();
+
+/// `EEUnitClass::GetUnitTypes()[index]`.
+uint32_t ee_units_unit_type_at(uint32_t index);
 
 /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` (see [`run`]).
 ///
@@ -20356,21 +19655,8 @@ int32_t ee_units_ucn_facing(int32_t which,
 /// `FindNearestTargetBuilding` (note 35).
 uint64_t ee_units_ucn_nearest_target_building(uint64_t class_, uint64_t unit);
 
-/// `EEDoesWallGateFit` (note 25): `units` a live `std::vector<EEUnit*>` (the units in the way, out).
-bool ee_units_ucn_wall_gate_fit(int32_t x,
-                                int32_t y,
-                                int32_t direction,
-                                uint32_t unit_type,
-                                uint64_t units);
-
-/// `EEGetWallGateTiles` (note 33): `tiles` a live `std::vector<U2DPoint<long> >`.
-void ee_units_ucn_wall_gate_tiles(int32_t x, int32_t y, int32_t direction, uint64_t tiles);
-
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
 bool ee_units_ucn_gate_near(uint64_t class_, uint64_t unit, bool passers);
-
-/// `EEAreTilesLevel` (note 26): `tiles` a live `std::vector<U2DPoint<long> >`.
-bool ee_units_ucn_tiles_level(uint64_t tiles);
 
 /// `FacesTarget` within its host-read scope (slot 0); its CBQR record (`EECombatCaptureHostRead`) when outermost.
 bool ee_units_ucn_faces_target(uint64_t class_,
@@ -20565,13 +19851,6 @@ int32_t ee_units_unit_save(void *ctx,
                            const EeUnitsComplexUnitFields *complex,
                            const EeUnitsUnitSaveIn *inp);
 
-extern int64_t ee_units_sweep_host(int32_t op,
-                                   uint64_t a,
-                                   uint64_t b,
-                                   int64_t c,
-                                   int64_t d,
-                                   float *f);
-
 /// `EEPhysicsUnitSweep(call)` (EESim.cpp's every five game minutes).
 void ee_units_unit_sweep(int64_t call);
 
@@ -20728,12 +20007,6 @@ void ee_units_uu_square_ring(int32_t x,
                              uint8_t square,
                              void *out);
 
-/// [`square_ring_tiles`] into `out` (replaced).
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-void ee_units_uu_square_ring_tiles(int32_t x, int32_t y, int32_t radius, void *out);
-
 /// [`tiles_in_radius`] on a C++ tile vector.
 ///
 /// # Safety
@@ -20846,12 +20119,6 @@ int32_t ee_units_uu_units_in_rectangle(float left,
                                        float right,
                                        float bottom,
                                        void *io);
-
-/// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `io`; their number.
-///
-/// # Safety
-/// As [`ee_units_uu_units_on`].
-int32_t ee_units_uu_units_of_type_on_tiles(const void *tiles, int32_t unit_type, void *io);
 
 /// `EEGetTileUnitOfType` (39).
 uint64_t ee_units_uu_tile_unit_of_type(int32_t x, int32_t y, uint32_t unit_type);
@@ -21298,44 +20565,15 @@ extern int64_t ee_units_gt_host(int32_t op,
 /// Both are live units, on the simulation thread.
 uint64_t ee_units_gather_next_tree(uint64_t unit, uint64_t resource);
 
-extern uint8_t ee_units_uu_host_is_edge_tile(int32_t x, int32_t y);
-
-extern int32_t ee_units_uu_host_raised_corners(uint64_t map, int32_t x, int32_t y);
-
-extern float ee_units_uu_host_mesh_z(uint64_t map, int32_t x, int32_t y);
-
-extern float ee_units_uu_host_mesh_ground(float x, float y);
-
-extern uint8_t ee_units_uu_host_passable_by(uint64_t obj, uint64_t by);
-
-extern uint8_t ee_units_uu_host_is_foundation(uint64_t obj);
-
-extern uint8_t ee_units_uu_host_can_move_on_terrain(uint64_t class_obj,
-                                                    uint64_t unit,
-                                                    int32_t terrain);
-
-extern int32_t ee_units_uu_host_passable_flags(uint64_t class_obj, uint64_t unit);
-
 /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
 extern void *ee_units_uu_host_tiles_new();
 
 extern void ee_units_uu_host_tiles_delete(void *v);
 
-extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
+/// a fresh `std::vector<EEUnit*>`, and its end
+extern void *ee_units_uu_host_units_new();
 
-extern void ee_units_uu_host_ground_point(const float *point, float *out);
-
-extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
-
-extern int32_t ee_units_uu_host_player(int32_t which, uint64_t player, int32_t value);
-
-extern int32_t ee_units_uu_host_resource_users(uint64_t unit);
-
-extern int32_t ee_units_uu_host_random_long(int32_t min, int32_t max);
-
-extern float ee_units_uu_host_random_float(float min, float max);
-
-extern void ee_units_uu_host_set_animation(uint64_t complex, int32_t animation);
+extern void ee_units_uu_host_units_delete(void *v);
 
 extern void ee_units_uu_host_set_transformation(uint64_t complex, const float *m);
 
@@ -21346,14 +20584,6 @@ extern uint32_t ee_units_uu_host_units_len(const void *v);
 extern void ee_units_uu_host_units_get(const void *v, uint64_t *out);
 
 extern void ee_units_uu_host_units_set(void *v, const uint64_t *units, uint32_t count);
-
-extern uint8_t ee_units_uu_host_tile_test(int32_t which,
-                                          uint64_t tile,
-                                          uint64_t player,
-                                          int32_t x,
-                                          int32_t y);
-
-extern void ee_units_uu_host_center_offset(uint64_t complex, float *io);
 
 extern uint8_t ee_units_uu_host_tiles_test(int32_t which,
                                            const long (*tiles)[2],

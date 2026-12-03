@@ -1009,28 +1009,6 @@ struct EeTechCivPower {
   int32_t mUnitType;
 };
 
-/// A host call.
-struct EeTechCivFileCall {
-  uint32_t op;
-  int64_t a;
-};
-
-/// The host's answer: a value, and for [`EE_TECH_CIVF_OP_STATE`] the name and the upgrades (the host's, live until
-/// its next step).
-struct EeTechCivFileReply {
-  int64_t value;
-  const char *text;
-  uint32_t characters;
-  const EeTechCivUpgrade *upgrades;
-  size_t count;
-};
-
-/// The C++ host: a callback.
-struct EeTechCivFileHost {
-  void *ctx;
-  void (*call)(void *ctx, const EeTechCivFileCall *call, EeTechCivFileReply *reply);
-};
-
 /// What `Apply` does to a unit ([`apply_damage`]): whether it hits and the damage.
 struct EeContagionFunctorHit {
   /// The unit takes a hit.
@@ -1208,24 +1186,6 @@ struct EeTechTreeRecord {
   int32_t mFirstNodeID;
   /// +0x108 -> mU08->mU40
   int32_t mDefaultUnitClass;
-};
-
-/// A node as the host hands it: the C++ object (for the host's calls) and its two records.
-struct EeTechNodeRef {
-  void *obj;
-  EeTechNodeFields *node;
-  EeTechNodeDataFields *data;
-};
-
-/// One host call's values.
-struct EeTechHostIo {
-  EeTechNodeRef node;
-  /// the researching unit (`EEComplexUnit*`, may be null)
-  void *unit;
-  int32_t v[5];
-  /// a buffer of `count` refs (`EPOCH_NODES`)
-  EeTechNodeRef *nodes;
-  uint32_t count;
 };
 
 /// The host: `(ctx, op, io) -> the operation's result`; `ctx` is the tree (`EETechTree*`).
@@ -1695,18 +1655,6 @@ EeTechCivPower *ee_tech_civ_power_record(int32_t id);
 /// # Safety
 /// `purchased` names `count` upgrades or is null.
 bool ee_tech_civ_has_power(const EeTechCivUpgrade *purchased, size_t count, int32_t id);
-
-/// `EEApplyCivilizationFile` over the C++ host ([`apply_file`]).
-///
-/// # Safety
-/// `host` names a live host; `file` is NUL-terminated.
-int32_t ee_tech_civ_apply_file(EeTechCivFileHost *host, const char *file);
-
-/// `EECBRequestUpgrades` over the C++ host ([`request_upgrades`]).
-///
-/// # Safety
-/// `host` names a live host.
-bool ee_tech_civ_request_upgrades(EeTechCivFileHost *host);
 
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when not null); whether it is affordable (always with
 /// custom civilizations off).

@@ -56,7 +56,6 @@ pub const EE_UNITS_WP_CLEAR_BOUNDED: i32 = 15009;
 pub const EE_UNITS_WP_REGION_SIZE: i32 = 15011;
 /// `EELocationGoalPoint(arg)` into the point; the world map's closest tile to the point (x | y << 32)
 pub const EE_UNITS_WP_GOAL_POINT: i32 = 15012;
-pub const EE_UNITS_WP_CLOSEST_TILE: i32 = 15013;
 
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
@@ -218,8 +217,12 @@ mod game {
     unsafe fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: *mut f32) -> i64 {
         let mut f = [0.0f32; 4];
         let f = if point.is_null() { &mut f as *mut [f32; 4] } else { point.cast::<[f32; 4]>() };
-        // SAFETY: the caller's contract (a live unit; `point` null or the statement's buffer)
+        // SAFETY: the caller's contract (a live unit; `point` null or the statement's buffer; units round 21: the
+        // statements whose callee is Rust first, host_fwd.rs)
         unsafe {
+            if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut *f) {
+                return v;
+            }
             crate::units::cu_body::game::ee_units_cu_host(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
         }
     }
@@ -453,7 +456,7 @@ mod game {
                 }
                 let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
                 // SAFETY: the record's floats and longs
-                unsafe { ee_units_wp_host(EE_UNITS_WP_CLOSEST_TILE, unit, 0, q.p.as_mut_ptr()) };
+                unsafe { crate::units::host_fwd::sys::map_closest_tile(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
                 wx = i64::from(q.xy[0] as u32 as i32);
                 wy = i64::from(q.xy[1] as u32 as i32);
             }

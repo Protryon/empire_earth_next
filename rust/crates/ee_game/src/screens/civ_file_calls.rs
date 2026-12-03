@@ -1,14 +1,37 @@
 //! `EECBCivilizationFiles.cpp`'s host whole in Rust over one-statement shims (UI lane round 11): the old
 //! `EECivFileCall`, the C++ side of a civilization file's application to a player and of the server's grant of an
 //! upgrade request (`ee_sim::tech::civ_file`): the file's load, the name and upgrades read, the player's
-//! civilization reset and free buys, the checks, the grant's message and the refusal's chat lines. `ctx` is the
-//! C++ `EECivFileContext` (the file, the player, the name, the upgrades).
+//! civilization reset and free buys. `ctx` is the [`CivFileContext`] (the file, the player, the name, the
+//! upgrades; was the C++ `EECivFileContext` until player/tech round 13). The request's ops (the checks, the grant's
+//! message, the refusal's chat lines) are gamecpp message.rs' own host's since game core round 26.
 
 use core::ffi::{c_char, c_ulong};
 
+use ee_base::ustring::EeUWideStringObj;
 use ee_sim::tech::civ_file::*;
 
 use crate::screens::game_cpp::Cpp;
+
+/// `EEApplyCivilizationFile`'s context (was the C++ `EECivFileContext`): the player the file is applied to (the
+/// second word: player_direct.rs reads it), the name and the upgrades the load read, the file's name.
+#[repr(C)]
+pub(crate) struct CivFileContext {
+    pub unused: usize,
+    pub player: usize,
+    pub name: EeUWideStringObj,
+    pub upgrades: Vec<u32>,
+    pub file: Vec<u8>,
+}
+
+/// The context at `ctx`.
+///
+/// # Safety
+/// `ctx` is a live [`CivFileContext`], not otherwise borrowed.
+#[allow(clippy::mut_from_ref)]
+pub(crate) unsafe fn context<'a>(ctx: usize) -> &'a mut CivFileContext {
+    // SAFETY: the caller's contract
+    unsafe { &mut *(ctx as *mut CivFileContext) }
+}
 
 /// One call of the civilization file host on the context `ctx`: its reply in `r`.
 pub(crate) fn host<C: Cpp + ?Sized>(c: &mut C, ctx: usize, call: &EeTechCivFileCall, r: &mut EeTechCivFileReply) {
@@ -35,31 +58,7 @@ pub(crate) fn host<C: Cpp + ?Sized>(c: &mut C, ctx: usize, call: &EeTechCivFileC
             c.civf_civ_buy(ctx, call.a as u32);
         }
         EE_TECH_CIVF_OP_CIV_DONE => c.civf_civ_set_points(ctx),
-        EE_TECH_CIVF_OP_CAN_BUY => r.value = c.civf_can_buy() as i64,
-        EE_TECH_CIVF_OP_PURCHASED => r.value = c.civf_purchased(ctx) as i64,
-        EE_TECH_CIVF_OP_ANY_CIV => {
-            r.value = (c.civf_custom_civs() || c.civf_scenario_game() || c.civf_in_scenario_editor()) as i64
-        }
-        EE_TECH_CIVF_OP_CAN_AFFORD_ALL => r.value = c.civf_can_afford_all(ctx) as i64,
-        EE_TECH_CIVF_OP_GRANT => {
-            let message = c.civf_grant_new(ctx, call.a);
-            if c.civf_multiplayer() {
-                c.civf_send(message);
-            } else {
-                c.civf_execute(message);
-                c.civf_release(message);
-            }
-        }
-        // the chat line naming the refused civilization, then the original's random draw
-        EE_TECH_CIVF_OP_REFUSE => {
-            c.civf_strings_clear();
-            c.civf_text_clear();
-            c.civf_refuse_format();
-            c.civf_refuse_print(ctx);
-            c.civf_chat_type();
-            c.civf_chat();
-            c.civf_random();
-        }
+        // (the request's ops: gamecpp message.rs CivRequest)
         _ => {}
     }
 }
@@ -95,24 +94,18 @@ mod tests {
     }
 
     #[test]
-    fn any_civ_and_the_grant_alone() {
+    fn the_load_and_the_reset_are_the_contexts() {
         let mut fake = Fake::default();
-        fake.answer("civf_scenario_game", &[1]).answer("civf_grant_new", &[5]);
+        fake.answer("civf_load", &[3]);
         let mut r = EeTechCivFileReply::default();
-        host(&mut fake, 7, &call(EE_TECH_CIVF_OP_ANY_CIV, 0), &mut r);
-        assert_eq!(r.value, 1);
+        host(&mut fake, 7, &call(EE_TECH_CIVF_OP_LOAD, 1), &mut r);
+        assert_eq!(r.value, 3);
+        host(&mut fake, 7, &call(EE_TECH_CIVF_OP_CIV_RESET, 0), &mut r);
         host(&mut fake, 7, &call(EE_TECH_CIVF_OP_GRANT, 9), &mut r);
         assert_eq!(
             fake.calls(),
-            "civf_custom_civs()\ncivf_scenario_game()\ncivf_grant_new(7, 9)\ncivf_multiplayer()\ncivf_execute(5)\n\
-             civf_release(5)"
+            "civf_load(7, true)\ncivf_civ_clear(7)\ncivf_civ_points_to_max(7)\ncivf_civ_set_points_and_max(7, 0)\n\
+             civf_civ_set_name(7)"
         );
-    }
-
-    #[test]
-    fn the_refusal_chats_then_draws() {
-        let mut fake = Fake::default();
-        host(&mut fake, 7, &call(EE_TECH_CIVF_OP_REFUSE, 0), &mut EeTechCivFileReply::default());
-        assert!(fake.calls().ends_with("civf_chat_type()\ncivf_chat()\ncivf_random()"));
     }
 }

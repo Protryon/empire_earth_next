@@ -26,7 +26,6 @@ public:
         ee_screens_sba_construct((uintptr_t)this, (uintptr_t)&inRectangle, (uintptr_t)inForm, inScenarioEditor, inArg10);
     }
     // Destroys the status bar button and its parts
-    virtual ~EEUIFMGStatusBar() { ee_screens_sba_destroy((uintptr_t)this); }
     // CopyData (+0x14 0x269896: the parts and the queued count), DrawPolygons (+0x18: the face when enabled, the icon,
     // the bar, the labels), DrawTextA (+0x1c) and the presses and drag (+0x34..+0x48: inside an enabled button the icon
     // nudged down-right as pressed, back on the release, following the mouse while captured): the kind's
@@ -34,8 +33,6 @@ public:
     // (SetIconBitmap 0x26c42a is Rust's: ee_screens status_box_calls.rs set_icon_bitmap)
     // inline: the value labels' first lines (out of line after their first user, EEUIFMGStatusBox::Fn26CBE1:
     // 0x26dac9 / 0x26dad8, in this order) (provisional names)
-    const UWideString& GetValueText() const { return static_cast<UITextLabel*>(this->mValue)->GetText(0); }
-    const UWideString& GetValue2Text() const { return static_cast<UITextLabel*>(this->mValue2)->GetText(0); }
 };
 
 #endif

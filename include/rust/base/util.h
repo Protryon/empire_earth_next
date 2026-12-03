@@ -7,6 +7,40 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// The classes counted by `UReferenceCounter` (the word at offset 0).
+enum class EeRefKind : uint32_t {
+  /// `GETexture`
+  GeTexture = 1,
+  /// `GESurface`
+  GeSurface,
+  /// `GEMaterial`
+  GeMaterial,
+  /// `GEModel`
+  GeModel,
+  /// `GEBitmap`
+  GeBitmap,
+  /// `GEFont`
+  GeFont,
+  /// `GEFontBitmap`
+  GeFontBitmap,
+  /// `FSPath`
+  FsPath,
+  /// `UIEvent`
+  UiEvent,
+  /// `EEAction` with no members of its own (the lobby's call, the sim editor's step)
+  Action,
+  /// `EEARust` (every game and editor action)
+  ActionRust,
+  /// `EEUnitClass`
+  UnitClass,
+  /// `EEGraphicEffect`
+  GraphicEffect,
+  /// `EEMusicObject`
+  MusicObject,
+  /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
+  FsPathRust,
+};
+
 /// A `U2DFractal`: `dimension` x `dimension` values, column `x` first as the C++'s `mValues[x][y]`.
 struct EeUtilFractal;
 
@@ -367,6 +401,20 @@ void ee_util_list_clear(EeUtilList *list, EeUtilPool *pool);
 /// # Safety
 /// `list` a live list.
 EeUtilListNode *ee_util_list_find(const EeUtilList *list, void *data);
+
+/// Registers `delete_fn` as the deletion of `kind`'s objects and answers the kind word (`URefKind<T>`, every
+/// constructor of a counted class).
+///
+/// # Safety
+/// `delete_fn` deletes an object of `kind`'s class.
+size_t ee_ref_kind(EeRefKind kind,
+                   void (*delete_fn)(void *object));
+
+/// Deletes a counted object by its kind (its last `Dereference`).
+///
+/// # Safety
+/// `object` is a live counted object no one references any more.
+void ee_ref_delete(void *object);
 
 /// The strings' Windows LANGID, or 0 when the table is empty (the caller then asks the system).
 uint16_t ee_util_resource_strings_language();

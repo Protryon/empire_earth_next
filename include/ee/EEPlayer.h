@@ -14,24 +14,22 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
 
 class EEPlayer;
-// the Rust player's view of a player (ee_units player.rs; EEPlayer.cpp), and its unit bookkeeping and wonders
+// the Rust player's view of a player (ee_units player.rs ee_units_player_refs), and its unit bookkeeping and wonders
 // (ee_units player_units.rs ee_units_player_units)
 struct EEPlayerRefs : EeUnitsPlayerRefs {
-    EEPlayerRefs(const EEPlayer* inPlayer);
+    EEPlayerRefs(const EEPlayer* inPlayer) : EeUnitsPlayerRefs(ee_units_player_refs(inPlayer)) {}
     operator const EeUnitsPlayerRefs*() const { return this; }
 };
-long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false);
+inline long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false)
+{ return ee_units_player_units(EEPlayerRefs(inPlayer), inWhat, inUnit, inFlag, inFlag2); }
 
 class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
-class EEFormation;
 class GERectangle;
 class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-class SESMInstanceNode;                     // lle/SESMInstanceNode.h (EEPPlayerEventList::mSound)
 class EESoundObject;
 class EEUnit;
 class NEMessage;
@@ -40,11 +38,9 @@ typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
 class EETile;
-class EETown;                               // (ee/EETown.h)
 class EETile;
 class EEUnitClass;
 class EEUnitClassUpgrade;                   // (ee/EEUnit.h; was `struct EEUnitStats`)
-struct EEPUnitSwap;                         // (ee/EEPhysics.h)
 typedef EeUnitsOffMapInfo EEWUnitsOffMapInfo;   // (ee/EEWUnitsOffMapInfo.h)
 class EEMedia;
 class EEGraphicObject;
@@ -53,24 +49,6 @@ class EEUnitSet;                            // ee/EEUnitSetManager.h (mHealedUni
 class EEButtonObject;
 class EEMap;
 class UIHotKey;
-
-// A player's event list (RTTI EEPPlayerEventList, vtable 0x442b54): the alerts at a map location (1 under attack, 2 a
-// garrison's message, 3 a flare).
-// port (the player lane, round 1): the events (EEPPlayerEvent's members) and every decision on them are a Rust object
-// (mList: ee_units player_events.rs); the C++ answers the world's parts (Host). Round 7: the members (the events, the
-// alert playing and the one just played, the five alert sounds) are the Rust record EeUnitsPlayerEventList; no vtable
-// (the list is a member of EEPlayer, never deleted through a base)
-class EEPPlayerEventList : public EeUnitsPlayerEventList {
-public:
-    // the alert sounds got and loaded (player_events_split.rs); unloaded, the one playing released
-    EEPPlayerEventList();
-    ~EEPPlayerEventList();
-    // an event at inTile (EEMSendFlare: (tile, 3, the sender, -1, true)); AddPlayerEvent's with inFrom, the location
-    // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
-    void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    static int32_t Host(EeUnitsPlayerEventList* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
-};
 
 // The unit groups (port, the groups lane round 1): Rust objects (ee_units group_obj.rs; were EEGroup.cpp,
 // EESavedGroup.cpp, EESelectedGroup.cpp, EEActiveGroup.cpp 0x1ebc47..0x20a3c0). EEGroup and its kinds (RTTI EEGroup >
@@ -86,7 +64,6 @@ public:
     EEGroup() = delete;
     EEGroup(const EEGroup&) = delete;
     ~EEGroup() = delete;
-    EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
     // (GetUnitPath: Rust's, RefreshPath in waypoints.rs)
 };
@@ -106,7 +83,6 @@ class EETechTreeNode;
 class EEActiveGroup : public EEGroup {
 public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }   // the inline members' handles
-    static EEActiveGroup* New(EEPlayer* inPlayer);
 };
 
 // A player's tech tree (RTTI EETechTree > RTSTechTree, vtable 0x446114, sizeof 0x554, ctor 0x1cbcc2: the player's
@@ -119,8 +95,10 @@ public:
 // UnloadMedia and destructor) dispatch in Rust on whether the node is an epoch (its mLists).
 class EETechTree;
 extern EETechTree gTechTree;                // 0x52fd98 (Empire Earth.cpp: the database's tree)
-// the host of every walk (ctx: the tree; ee_game tech_tree host.rs)
-int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EEPlayer.cpp
+// the host of every walk (ctx: the tree), the node by id, the tree's player (ee_game tech_tree host.rs, objects.rs)
+extern "C" int32_t ee_gamecpp_tech_host(void* tree, int32_t op, EeTechHostIo* io);
+extern "C" void* ee_gamecpp_tech_obj_get(void* tree, long id);
+extern "C" void* ee_gamecpp_tech_tree_player(void* tree);
 
 // What a node's mData points to (sizeof 0x84; most fields copied from the 0x10c-byte database record): the Rust
 // record EeTechNodeDataFields (ee_sim tech nodes.rs: the costs, kind, id, events, prerequisites, unit classes and
@@ -128,7 +106,7 @@ int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EEPlayer.
 typedef EeTechNodeDataFields RTSTechTreeNodeData;
 
 // A tech tree node (an epoch is one too): EeTechNodeFields' flags, epochs, prerequisites, research delay, an epoch's
-// counters, mData, mTree, mButton and an epoch's mLists. The bodies are Rust over EETechHost
+// counters, mData, mTree, mButton and an epoch's mLists. The bodies are Rust over ee_gamecpp_tech_host
 class EETechTreeNode : public EeTechNodeFields {
 public:
     EETechTreeNode() = delete;   // (Rust makes the nodes)
@@ -163,17 +141,16 @@ public:
 // EeTechTreeFields: mCurrentEpoch (+0x538; EEMusicManager 0x132022 passes it to EEMusicObject's pick), mStartEpoch,
 // mEndEpoch (= 14), mEpochsBeforeWonders (= 1), mMediaID, mEpochNameID (30145 + the epoch), mIsLoaded, mPlayerIndex,
 // mPlayer (+0x534), the saved game's research lists (mSaved) and the epochs (mEpochs: the original's member array of
-// 15). The original's base RTSTechTree is folded in. The bodies are Rust over EETechHost
+// 15). The original's base RTSTechTree is folded in. The bodies are Rust over ee_gamecpp_tech_host
 class EETechTree : public EeTechTreeFields {
 public:
-    EETechTree();   // every epoch, the prehistoric one current
-    ~EETechTree();   // 0x1cbd99: the saved game's lists, the epochs
-    EETechTree(const EETechTree&) = delete;
+    EETechTree() = delete;   // (Rust makes the trees: gTechTree at ee_rust_init, the players' in tech_tree objects.rs)
+    ~EETechTree() = delete;
     // an epoch's id is its position; a node is found in its epoch (EETechTreeEpochOf)
-    EETechTreeNode* Get(long inID);
+    EETechTreeNode* Get(long inID) { return (EETechTreeNode*)ee_gamecpp_tech_obj_get(this, inID); }
     RTSTechTreeNodeData* GetData(long inID) { return this->Get(inID)->mData; }   // inline (editor P7)
     static void BuildUnitClassInfo() { gTechTree.Walk(EeTechTreeOp::BuildUnitClassInfo); }   // 0x1cbe4a (gTechTree's events by unit class)
-    EEPlayer* GetPlayer();   // by index when no player pointer is set
+    EEPlayer* GetPlayer() { return (EEPlayer*)ee_gamecpp_tech_tree_player(this); }   // by index when no player pointer is set
     // a loaded tree's state reapplied: editor-obsoleted techs, the epoch range, research, each epoch's counters, then
     // the interface
     void ApplySavedState(bool inApplyObsoleted, bool inApplyResearch) { this->Walk(EeTechTreeOp::ApplySavedState, inApplyObsoleted ? 1 : 0, inApplyResearch ? 1 : 0); }
@@ -184,15 +161,15 @@ public:
     // forward to an epoch (never back), recorded in statistics series 0xc, researching up to it
     void SetEpoch(long inEpoch) { this->Walk(EeTechTreeOp::SetEpoch, inEpoch); }
     void ResetEpochRange(long inStart, long inEnd) { this->Walk(EeTechTreeOp::ResetEpochRange, inStart, inEnd); }   // the current epoch its start, no research
-    int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &EETechHost, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
+    int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &ee_gamecpp_tech_host, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
 };
 inline int32_t EETechTreeNode::Walk(EeTechNodeOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
 {
-    return ee_tech_walk_node(this->mTree, &EETechHost, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
+    return ee_tech_walk_node(this->mTree, &ee_gamecpp_tech_host, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
 }
 inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
 {
-    return ee_tech_walk_epoch(this->mTree, &EETechHost, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
+    return ee_tech_walk_epoch(this->mTree, &ee_gamecpp_tech_host, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
 }
 
 // What the player holds at +0x4a8: RTTI EEPlayerStatistics (vtable 0x442080). Was EEPlayerSavedGroups.
@@ -202,19 +179,14 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 // record); round 8: the name (a UWideString handle) too
 class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
-    EEPlayerStatistics();
-    EEPlayerStatistics(const EEPlayerStatistics& inOther);
-    ~EEPlayerStatistics();
+    EEPlayerStatistics() = delete;   // (made and freed with the player: gamecpp player_alloc.rs)
     // the name, then Rust's (the end time, each series' maximum and points; the load is Rust's: player_save_members.rs)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // the series raised (the hot-key group events: (0x14, true)) or lowered by an amount, or set to a value
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
     void Set(long inIndex, long inValue) { this->Record(0, inIndex, inValue); }
-    void Clear();
-    EEPlayerStatistics& operator=(const EEPlayerStatistics& inStatistics);
-    void SetName(UWideString inName) { this->mName = inName; }
-    void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
+    void Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }   // (player_stats.rs)
 };
 
 // port (R5b.4): the saved numbers (mScenarioVariables, mEnemies, mTributes, mResourceCaps, mPopLimit, ... the 24
@@ -234,33 +206,19 @@ public:
 class EEPlayer : public EeUnitsPlayerKind, public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields,
                  public EeUnitsPlayerObjects, public EeUnitsPlayerNames {
 public:
-    // (NewHuman and EEComputerPlayer's ctors call them; EEPlayer::Delete the dtor): the base player's reset (0x16f464; named: every
-    // player but player 0 keeps a visibility map), then all state reset, the tech tree bound to a named player, the
-    // wonder and construction-site lists made (ee_units player_body.rs construct); the destructor clears and releases
-    // the groups, media, tech tree, air traffic, upgrades, towns, herds, off-map records, patrol groups and lists, then
-    // its list's records leave the unit store (ee/EEUnitStore.h)
-    EEPlayer();
-    EEPlayer(const UWideString& inName, unsigned long inPlayerID);
-    ~EEPlayer();
-    // player/tech round 9: no vtable. The kind (EeUnitsPlayerKind, first) says which of the original's classes the
-    // player is: a human (was EEHumanPlayer: NewHuman), a computer (EEComputerPlayer), or plain while constructed or
-    // destroyed. The 25 calls the original's subclasses overrode are a match on it (ee_sim units player_kind.rs:
-    // ee_units_player_add_resource, _can_produce, _unit_placed, _pay, _clear, ...), which their callers call
-    static EEPlayer* NewHuman();
-    static EEPlayer* NewHuman(const UWideString& inName, unsigned long inPlayerID);
-    static EEPlayer* NewComputer(const UWideString* inName = NULL, unsigned long inPlayerID = 0);   // (EEPlayer.cpp)
-    static void Delete(EEPlayer* inPlayer);   // as its kind's class
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x18 0x165cfa
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x24 0x169c46
+    // player/tech round 12: a Rust allocation (ee_game gamecpp player_alloc.rs new/delete: the records made as the
+    // original's constructors made them, then its body; the destructor's body, the records freed). No vtable since
+    // round 9: the kind (EeUnitsPlayerKind, first) says which of the original's classes the player is, a human (was
+    // EEHumanPlayer), a computer (EEComputerPlayer), or plain while made or freed; the 25 calls the subclasses
+    // overrode are a match on it (ee_sim units player_kind.rs), which their callers call
+    EEPlayer() = delete;
+    ~EEPlayer() = delete;
     void AddPendingUnits(bool inKeepID, bool inReleasePending);  // +0x04 0x16275a (mPendingGroups into mRunningGroups, then RTSPlayer's)
     bool IsActive() { return !this->mObserverMode || this->mGameResult != 0; }                // +0x14 0x164e0c (!mObserverMode || mGameResult)
     // +0x28 0x162ba8: a unit joins the player (RTSPlayer's add plus the counts, tech nodes and statistics)
     void AddUnit(RTSUnit* inUnit, bool inKeepID) { EEPlayerUnits(this, 0, inUnit, inKeepID); }
-    // +0x44 (EEMDisband: the unit's technology, its type, 0.75 of its hit-point fraction: a refund) (provisional name)
-    void RefundTechnology(EETechnology* inTechnology, long inUnitType, float inFraction);
     // +0x48..+0xa8: inline in the real header (their bodies 0xa5486/0xa549a/0xa54a1/0xa54a7 sit in
     // EEHumanPlayer.cpp, the first unit in link order that emits EEPlayer's vtable without overriding them)
-    long ScaleCost(long inCost);  // +0x6c 0xa549a (its own: the cost)
     bool IsHuman() const { return this->mKind == EeUnitsPlayerKindTag::Human; }   // +0x74 (was EEHumanPlayer's `true`)
     // inline: inPlayer is this player or not at war with it (EECPCombatManager::IsValidTarget 0x473684 compares the
     // result as a byte: `cmp al, bl` for `== false`) (provisional name)
@@ -270,7 +228,6 @@ public:
     // GetHeroCount, ScaleCost, GetPopulationLimit, CanAfford: EEComputerPlayer's for a computer player, else (or
     // with inBase: the qualified EEPlayer:: calls) EEPlayer's own (ee_units player_econ.rs ee_units_player_virtual)
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
-    void UpdatePlayer();            // +0x94
 
     // 0x16ae11: with inUnit and inFlag set, calls slot 0x24 of +0x9ac; the hot-key events call it with (0, true)
     // (provisional name)
@@ -292,7 +249,6 @@ public:
         this->mTributes[inDirection * 5 + inResource - 2] += inAmount;
         this->mSavedGroups.Reset((inDirection != 0) + 0x11, inAmount);
     }
-    void NoticeForeignUnit(EEUnit* inUnit);  // 0x16442b (mCombatState = 1 for a unit of a player other than 0)
     // per unit class (mUnitClassUpgrades[inUnitClass] when inUnitClass < EEUnitClassCount(); provisional names)
     EEUnitClassUpgrade* GetUpgrade(long inUnitClass) { return this->mUnitClassUpgrades[inUnitClass]; }  // inline COMDAT 0x1bcae9
 
@@ -340,7 +296,10 @@ public:
     // mGroupLists: the record EeUnitsPlayerObjects
     // +0x884 mUnitClassUpgrades (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders 0x163db9..
     // index it): the record EeUnitsPlayerObjects (a Rust array and its count)
-    EEPPlayerEventList mEvents;             // +0x918 (RTTI EEPPlayerEventList, ctor 0x16e5b9; provisional name)
+    // +0x918: the event list (RTTI EEPPlayerEventList, vtable 0x442b54, ctor 0x16e5b9): the alerts at a map location
+    // (1 under attack, 2 a garrison's message, 3 a flare), a Rust record (ee_units player_events.rs; its world and
+    // AddPlayerEvent: gamecpp player_hosts.rs)
+    EeUnitsPlayerEventList mEvents;
     // +0x954 mGroups[20] (the hot-key groups) .. +0x9d4 mSelectedViewedUnit: the record EeUnitsPlayerObjects (+0x9b4,
     // the third selected group, made and never used, is gone)
     EESelectedGroup* GetSelectedGroup() const { return this->mSelectedGroup; }
@@ -349,8 +308,4 @@ public:
 };
 typedef EEPlayer RTSPlayer;
 
-// EEWorld::ApplyShareBonus (false) and RemoveShareBonus (true): the share bonus of every player by its wonder powers and
-// stances (ee_units player_units.rs; EEPlayer.cpp). The player lane, round 2: EEPlayer's mWonderTypeCounts and
-// mWonderPowers are its Rust wonder state (mWonderState)
-void EEPlayerShareBonus(bool inRemove);
 #endif

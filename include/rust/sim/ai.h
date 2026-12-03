@@ -636,9 +636,6 @@ constexpr static const int64_t MICRO_BUDGET = 300000;
 /// A swap's forwarding entry lives 10 minutes.
 constexpr static const long FORWARD_MS = 600000;
 
-/// A manifest read: its entries and log lines.
-struct EeAiManifest;
-
 /// A names table (names.rs).
 struct EeAiNames;
 
@@ -781,21 +778,6 @@ struct EeAiUnitsLimits {
   /// the event kinds a block may hold (kEvAttacked .. kEvConverted)
   int32_t event_kind_min;
   int32_t event_kind_max;
-};
-
-/// Whether a script module's file exists (`ctx` is the caller's).
-using EeAiScriptExists = bool(*)(void *ctx, const uint8_t *module, size_t len);
-
-/// An AI of a manifest read (the bytes are the manifest's, valid until it is freed).
-struct EeAiManifestEntry {
-  EeAiBytes id;
-  EeAiBytes name;
-  EeAiBytes script;
-  EeAiBytes description;
-  bool random;
-  bool sees_all;
-  bool fills_garrison;
-  bool classic;
 };
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
@@ -975,46 +957,6 @@ const EeAiUnitsSave *ee_ai_units_decoded_view(const EeAiUnitsDecoded *d);
 /// # Safety
 /// `d` is NULL or a live result of `ee_ai_units_save_decode`, not used after.
 void ee_ai_units_decoded_free(EeAiUnitsDecoded *d);
-
-/// Reads the manifest document `text` of the file `path` (manifest.rs) -> the entries and log lines, freed with
-/// `ee_ai_manifest_free`. `exists` is called for each entry that gets that far, inside this call.
-///
-/// # Safety
-/// `text` and `path` point to their lengths of bytes; `exists` is callable with `ctx`.
-EeAiManifest *ee_ai_manifest_read(EeAiBytes text,
-                                  EeAiBytes path,
-                                  EeAiScriptExists exists,
-                                  void *ctx);
-
-/// The entries of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-size_t ee_ai_manifest_count(const EeAiManifest *m);
-
-/// Entry `k` of a manifest read (false: none).
-///
-/// # Safety
-/// `m` is a live manifest; `out` writable.
-bool ee_ai_manifest_entry(const EeAiManifest *m, size_t k, EeAiManifestEntry *out);
-
-/// The log lines of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-size_t ee_ai_manifest_log_count(const EeAiManifest *m);
-
-/// Log line `k` of a manifest read (empty: none).
-///
-/// # Safety
-/// `m` is a live manifest.
-EeAiBytes ee_ai_manifest_log(const EeAiManifest *m, size_t k);
-
-/// Frees a manifest read (NULL: nothing).
-///
-/// # Safety
-/// `m` is NULL or a live manifest, not used after.
-void ee_ai_manifest_free(EeAiManifest *m);
 
 /// `EECPChoiceByName` over the manifest's ids (seat.rs) -> the choice, -1 for none.
 ///

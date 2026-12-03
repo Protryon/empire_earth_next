@@ -598,6 +598,10 @@ const LAN_NAME: i32 = 1;
 const LAN_PORT: i32 = 2;
 const LAN_PASSWORD: i32 = 3;
 const STAGING_CREATE_GAME: i32 = 0;
+/// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
+const STAGING_GAME: i32 = 0;
+const STAGING_MY_CLIENT: i32 = 1;
+const STAGING_JOIN_OP: i32 = 2;
 
 /// InitLogic's slots (WONLobbyLogic.h's kInitSession, kInitAcceptOp, kInitFirewallSocket).
 const INIT_SESSION: i32 = 0;
@@ -797,6 +801,24 @@ pub(crate) fn logic_op(
     // and staging logics (LobbyServiceSupport.cpp's forwards until
     // R6 WON lobby and network round 41; the texts resource rows)
     match op {
+        // AccountLogic's ops (WONLobbyPrv.cpp's until R6 WON round 53): the certificate, the account query and the
+        // password and info e-mails, held
+        O::GetCertNew => return Some(net::new_get_cert(a as *mut c_void) as isize),
+        O::GetAccountNew => {
+            let q = ee_won_net::reqmake::ee_won_reqmake_get_account();
+            return Some(net::new_auth_request(q, a as *mut c_void, b as *mut c_void) as isize);
+        }
+        O::PasswordEmailNew | O::InfoEmailNew => {
+            // SAFETY: the caller's bytes (`b` at `a`)
+            let q = unsafe {
+                if op == O::PasswordEmailNew {
+                    ee_won_net::adminop::ee_won_reqop_password_email(a as *const u8, b as usize)
+                } else {
+                    ee_won_net::adminop::ee_won_reqop_info_email(a as *const u8, b as usize)
+                }
+            };
+            return Some(net::new_request(q, c as *mut c_void) as isize);
+        }
         O::YesNoRes => {
             return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
         }
@@ -1116,6 +1138,62 @@ pub(crate) fn lobby_op(
         }
         // `((AsyncOp*)a)->IsKilled()`
         L::OpIsKilled => Some(net::op_killed(a) as isize),
+        // the staging logic's slots: its game, its own client and the join op (WONLobbyPrv.cpp's cases on mSlot
+        // until R6 WON round 55)
+        L::StGame => Some(slot(logic, STAGING_GAME) as isize),
+        L::StMyClient => Some(slot(logic, STAGING_MY_CLIENT) as isize),
+        L::StSetGame => {
+            set_slot(logic, STAGING_GAME, a);
+            Some(0)
+        }
+        L::StClearMyClient => {
+            set_slot(logic, STAGING_MY_CLIENT, std::ptr::null_mut());
+            Some(0)
+        }
+        // `mJoinOp = new AsyncOp` (the slot's reference; the maker's given back)
+        L::StJoinOpNew => {
+            let op = net::new_op();
+            set_slot(logic, STAGING_JOIN_OP, op);
+            net::ref_release(op);
+            Some(0)
+        }
+        L::StJoinOpIs => Some(!slot(logic, STAGING_JOIN_OP).is_null() as isize),
+        L::StJoinOpGet => Some(slot(logic, STAGING_JOIN_OP) as isize),
+        L::StJoinOpFinishSuccess => {
+            net::op_finish(slot(logic, STAGING_JOIN_OP), 0);
+            Some(0)
+        }
+        L::StJoinOpKillNow => {
+            net::op_kill(slot(logic, STAGING_JOIN_OP), true);
+            Some(0)
+        }
+        L::StJoinOpClear => {
+            set_slot(logic, STAGING_JOIN_OP, std::ptr::null_mut());
+            Some(0)
+        }
+        // the LAN logic's timers' and sockets' completions (WONLobbyPrv.cpp's cases until R6 WON round 53)
+        L::LanTimerSetCompletion => {
+            let done =
+                if c == 0 { EeWonLogicShellDone::LanNetworkTimer } else { EeWonLogicShellDone::LanDiscoveryTimer };
+            net::op_set_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmAcceptCompletion | L::LanArmRecvCompletion | L::LanArmDiscoveryCompletion => {
+            let done = match op {
+                L::LanArmAcceptCompletion => EeWonLogicShellDone::LanAccept,
+                L::LanArmRecvCompletion => EeWonLogicShellDone::LanRecvMsg,
+                _ => EeWonLogicShellDone::LanDiscoveryRecv,
+            };
+            net::queue_set_repeat_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmCloseCompletion => {
+            net::queue_set_close_completion(
+                a,
+                ee_won_logicshell_completion(logic, EeWonLogicShellDone::LanSocketClosed),
+            );
+            Some(0)
+        }
         // `*(IPAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`
         L::DnsOpAddrAssign => {
             let v = net::hostop_addr(b, ee_won_net::dnstest::EE_WON_DNSTEST_ADDR);

@@ -11,7 +11,7 @@
 # (tools/harness/lan_game.py) "RESULT PASS lan-game"; the script ends "GATES PASS".
 #
 # --legacy: the debugger harness (game_session.py: record layouts, mangled names, the time shim on the Win32
-# imports), kept until it is retired, on the same open tree. Pass: "STOP <windowed session complete> reached",
+# imports), retired from the gates on 2026-12-03 (not required; kept until its guards move to the fixture driver), on the same open tree. Pass: "STOP <windowed session complete> reached",
 # outcome time-cap.
 #
 # Tree: EE_GATES_TREE names it (no spaces in the path; EE_GATES_TREE_OPEN, its old name, too); else

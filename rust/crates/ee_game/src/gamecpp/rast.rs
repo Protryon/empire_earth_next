@@ -29,12 +29,13 @@ use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_mesh_z, ee_ge_tm_visible_row_p
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 
-use super::{hp, O};
-
 /// `kZBufferDisabled`.
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
 pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;
+/// `kCompareLess`.
+#[cfg_attr(test, allow(dead_code))] // (the command units' arrow, screens cu_direct.rs, not built for the tests)
+pub(crate) const COMPARE_LESS: u32 = GECompareFunction::kCompareLess as u32;
 /// `kCompareLessEqual`.
 pub(crate) const COMPARE_LESS_EQUAL: u32 = GECompareFunction::kCompareLessEqual as u32;
 /// `kCullNone`.
@@ -101,6 +102,10 @@ impl Rast {
     fn screen_state(self) -> &'static EeGeRastScreen {
         // SAFETY: the live rasterizer's screen record (read before the next state call)
         unsafe { &*ee_ge_rast_screen(self.ge, self.screen) }
+    }
+    /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
+    pub(crate) fn primary_surface(self) -> *mut c_void {
+        self.screen_state().primary_surface
     }
     /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
     #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
@@ -233,9 +238,23 @@ impl Rast {
         // SAFETY: the live rasterizer
         unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::ScreenCount) as c_ulong }
     }
+    /// `GetName()`: the rasterizer's name (its C++ `UString`'s bytes).
+    pub(crate) fn name(self) -> Vec<u8> {
+        // SAFETY: the live rasterizer's name, a UString
+        ustring_bytes(unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::Name) } as *const c_void)
+    }
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.screen_state().screen
+    }
+    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
+    pub(crate) fn render_target(self) -> *mut c_void {
+        self.screen_state().render_target
+    }
+    /// `GetIsScreenActivated(screen)`.
+    #[cfg_attr(test, allow(dead_code))] // (the editor form, screens editor_sefmx_direct.rs, not built for the tests)
+    pub(crate) fn is_screen_activated(self) -> bool {
+        self.screen_state().is_screen_activated
     }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, c_ulong) {
@@ -374,6 +393,46 @@ impl Rast {
         // SAFETY: the live rasterizer and viewport
         unsafe { ee_dx7r_set_viewport(self.dx7, viewport.cast(), self.screen) }
     }
+    /// `GetLighting(screen)`, `GetZBuffer(screen)`, `GetZCompare(screen)`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn lighting(self) -> c_ulong {
+        self.screen_state().lighting
+    }
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn z_buffer(self) -> c_ulong {
+        self.screen_state().z_buffer
+    }
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn z_compare(self) -> c_ulong {
+        self.screen_state().z_compare
+    }
+    /// `GetAmbientColor()` (the set colour, not the computed one).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn ambient_color(self) -> [f32; 3] {
+        // SAFETY: the live rasterizer's colour
+        let c = unsafe { &*ee_render::ge::rastobj::ee_ge_rast_color(self.ge, false) };
+        [c.red, c.green, c.blue]
+    }
+    /// `GetAmbientIntensity()`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn ambient_intensity(self) -> f32 {
+        // SAFETY: the live rasterizer
+        unsafe { ee_render::ge::rastobj::ee_ge_rast_ambient_intensity(self.ge) }
+    }
+    /// `Draw(model, screen, opacity, orthographic)`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn draw_model(self, model: usize, opacity: f32, orthographic: bool) -> c_long {
+        // SAFETY: the live rasterizer and model
+        unsafe {
+            ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
+        }
+    }
+    /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn draw_bitmap(self, bitmap: usize) -> c_long {
+        // SAFETY: the live rasterizer; a live GEBitmap (or NULL)
+        unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(self.dx7, self.screen, cppobj::counted(bitmap)) }
+    }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {
         // SAFETY: the live rasterizer's screen record
@@ -389,8 +448,21 @@ pub(crate) fn game_viewport() -> *mut GeViewport {
 }
 
 /// `&gU4E8F08`: the frame's copy of the game's viewport (the units', the picker's and the command units').
+#[cfg(not(test))]
 pub(crate) fn frame_viewport() -> *mut GeViewport {
-    hp(O::RuMainViewport, 0, &[]) as *mut GeViewport
+    extern "C" {
+        // (EEGraphics.cpp's GEViewport, constructed there)
+        #[allow(non_upper_case_globals)]
+        #[cfg_attr(windows, link_name = "?gU4E8F08@@3VGEViewport@@A")]
+        static mut gU4E8F08: GeViewport;
+    }
+    // (the C++ global lives as long as the program)
+    std::ptr::addr_of_mut!(gU4E8F08)
+}
+
+#[cfg(test)]
+pub(crate) fn frame_viewport() -> *mut GeViewport {
+    unreachable!("gU4E8F08: no C++ in the tests")
 }
 
 /// `viewport.GetViewRectangle()`.
@@ -429,7 +501,8 @@ pub(crate) fn tex_reference(texture: usize) {
 
 /// A map's terrain mesh (`map->mTerrainMesh`'s Rust object).
 pub(crate) fn mesh_of(map: usize) -> *const EeGeTerrainMesh {
-    hp(O::MpMeshRust, map, &[]) as *const EeGeTerrainMesh
+    // SAFETY: a live map's record; its GETerrainMesh (no vtable) is the one pointer to its Rust object
+    unsafe { *((*crate::rts::map::objects_of(map)).mTerrainMesh as *const *const EeGeTerrainMesh) }
 }
 
 /// The world's terrain mesh (`gWorld.mMap->mTerrainMesh`).
@@ -462,6 +535,37 @@ pub(crate) fn mesh_visible_row(mesh: *const EeGeTerrainMesh, row: usize) -> [c_l
 pub(crate) fn mesh_cliff_textures(mesh: *const EeGeTerrainMesh) -> usize {
     // SAFETY: a live map's mesh
     unsafe { ee_ge_tm_get(mesh, EeGeTmVal::SpaceCliffTextureCount) as usize }
+}
+
+/// The bytes of a C++ `UString` (none for NULL).
+pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
+    if s.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a live UString: its record's NUL-terminated buffer (or NULL)
+    let t = unsafe { ee_base::ustring::ee_ustring_text(s as *const ee_base::ustring::EeUString) };
+    if t.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: as above
+    unsafe { std::ffi::CStr::from_ptr(t) }.to_bytes().to_vec()
+}
+
+/// `GEScreen`'s members (lle/GEScreen.h, no vtable): the texture manager, the rasterizer index, `mDX7`.
+#[repr(C)]
+struct GeScreenCxx {
+    texture_manager: *mut c_void,
+    rasterizer_index: c_ulong,
+    dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
+}
+
+/// A `GEScreen*`'s screen object (`mDX7`; NULL for NULL).
+pub(crate) fn screen_dx7(screen: *mut c_void) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
+    if screen.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: a live GEScreen
+    unsafe { (*(screen as *const GeScreenCxx)).dx7 }
 }
 
 #[cfg(test)]

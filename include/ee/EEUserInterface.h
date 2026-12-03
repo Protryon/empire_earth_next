@@ -51,26 +51,13 @@ public:
     long CloseForm(UIForm* inForm) { return this->Post(0x419, inForm); }
     long OpenForm(UIForm* inForm) { return this->Post(0x40d, inForm); }
     long SwitchToForm(UIForm* inForm) { return this->Post(0x414, inForm); }
-    void LeaveScenarioEditor() { this->Post(0x410); }
-    void StartScenarioTest() { this->Post(0x40f); }
-    void StartScenarioTest2() { this->Post(0x415); }
-    void SetLoadPercent(long inPlayer, unsigned long inPercent) { this->Post(0x443, (void*)(intptr_t)inPlayer, (void*)(uintptr_t)inPercent); }
-    void SetLagStatus(unsigned short inLag, unsigned char inStatus) { this->Post(0x442, (void*)(uintptr_t)inLag, (void*)(inStatus == 1)); }
     void UpdateJITManufacturing() { this->Post(0x416); }
-    long PostEnterScenarioEditor(bool inFlag) { return this->Post(0x411, (void*)inFlag); }
     void PostPauseInformation(bool inFlag) { this->Post(0x427, (void*)inFlag); }
     void PostUpdateBackgroundMedia() { this->Post(0x403); }
-    void PostShowEpochName() { this->Post(0x404); }
     void PostSelectEditorTab(long inX, long inY) { this->Post(0x421, (void*)(intptr_t)inX, (void*)(intptr_t)inY); }
-    void PostCancelGame() { this->Post(0x412); }
     void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
-    void PostHostMigrated() { this->Post(0x426); }
     void PostHideMessages() { this->Post(0x432); }
     void PostErrorClosed(UIForm* inForm, EEUIFErrorCallbackData* inData) { this->Post(0x417, inForm, inData); }
-    void PostLobbyUpdatePlayer(long inX, long inY) { this->Post(0x436, (void*)(intptr_t)inX, (void*)(intptr_t)inY); }
-    void PostLobbyUpdateGameOptions() { this->Post(0x437); }
-    void PostLobbyShowTransferProgress(long inX, long inY) { this->Post(0x439, (void*)(intptr_t)inX, (void*)(intptr_t)inY); }
-    void PostLobbyUpdateForm() { this->Post(0x438); }
     void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
     void PostLoginDone() { this->Post(0x441); }   // DEAD-IN-AOC (base exe 0x661aef; only EEWonNet's MOTD callback)
     // the load percentage (0x40a; in multiplayer also EEMLoadPercent at every 20 percent step)

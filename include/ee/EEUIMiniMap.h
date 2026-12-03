@@ -22,8 +22,6 @@ public:
     {
         ee_screens_mm_construct((uintptr_t)this, (uintptr_t)&inRectangle, (uint32_t)inBorderThickness);   // (mini_map_calls.rs)
     }
-    // Destroys the mini map control and its click action
-    virtual ~EEUIMiniMap() { ee_screens_mm_destroy((uintptr_t)this); }
     // CopyData (+0x14), DrawPolygons (+0x18: ee_screens mini_map.rs' plan, the terrain, the units, the flare and the
     // camera outline clipped to the map), SetLocation (+0x6c: the control and its map origin), the left press,
     // release and drag (centring the camera, or the flare) and the right press and release (the mini map action):
@@ -40,9 +38,6 @@ public:
     // ee_screens mini_map.rs)
     // (mini_map_calls.rs)
     static void Update(EEMiniMap* inMiniMap) { ee_screens_mm_update((uintptr_t)inMiniMap); }
-    static GERectangle sBounds;
-    GE2DPoint mOrigin;                      // +0x0a0 the map's top-left (the location plus the border)
-    GELine mLines[4];                       // +0x0a8 the camera view's edges
 };
 
 #endif

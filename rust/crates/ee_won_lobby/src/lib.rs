@@ -30,6 +30,7 @@ pub mod lan;
 pub mod lanlogic;
 pub mod lanobj;
 pub mod lanown;
+pub mod lobbyalloc;
 pub mod lobbycfgrd;
 pub mod lobbyconf;
 pub mod lobbyctl;

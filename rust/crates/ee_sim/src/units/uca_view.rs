@@ -21,10 +21,6 @@ thread_local! {
     static TILE: Cell<[c_long; 2]> = const { Cell::new([0; 2]) };
 }
 
-/// the carrier's fighters, best first: `kTechInf15Watchman`, `kTechInf14Guardian`, `kTechInf13Sentinel`
-/// (rust/sim/tech_tree_ids.h)
-const FIGHTERS: [i64; 3] = [15027, 14101, 13012];
-
 fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
     let p = |h: u64| h as usize as *mut c_void;
     // SAFETY: the C++ host's statement with the live class, unit and objects the body handed over
@@ -103,7 +99,6 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -
                 crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*behavior).mCanTargetEnemies))
             })
         }
-        EE_UNITS_UCA_FIGHTER_USABLE | EE_UNITS_UCA_FIGHTER_CLASS => host(x, op, x.a, b, FIGHTERS[c as usize], f),
         _ => return None,
     })
 }

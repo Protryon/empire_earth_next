@@ -233,12 +233,12 @@ pub fn resolve_path(input: &[u8]) -> Option<Vec<u8>> {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use windows_sys_059::Win32::Foundation::{
+    use windows_sys::Win32::Foundation::{
         SetLastError, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
         MAX_PATH,
     };
-    use windows_sys_059::Win32::System::Environment::{GetEnvironmentVariableA, SetCurrentDirectoryA};
-    use windows_sys_059::Win32::System::LibraryLoader::GetModuleFileNameA;
+    use windows_sys::Win32::System::Environment::{GetEnvironmentVariableA, SetCurrentDirectoryA};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameA;
 
     const MAX: usize = MAX_PATH as usize;
 
@@ -628,7 +628,7 @@ mod tests {
     mod ffi {
         use super::*;
         use crate::plat_core::{test_globals, test_set_env};
-        use windows_sys_059::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::Foundation::GetLastError;
 
         fn to_vec(buffer: &[u8], length: u32) -> Vec<u8> {
             buffer[..length as usize].to_vec()

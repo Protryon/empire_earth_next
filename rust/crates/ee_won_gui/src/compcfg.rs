@@ -265,6 +265,10 @@ pub type EeWonCcHost = Option<
     ) -> isize,
 >;
 
+/// The host's function.
+type CcHostFn =
+    unsafe extern "C" fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, *mut bool) -> isize;
+
 /// Why a call failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CcErr {
@@ -315,9 +319,37 @@ pub struct EeWonCfgAt {
     pub scheme: usize,
     /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
     pub raw_image: usize,
+    /// `ScreenContainer::mCurScreen` (borrowed; R6 WON round 53: the table reader's SCREEN setter)
+    pub cur_screen: usize,
+    /// `ResourceConfigTable::mTable` (its Rust table) and `ComponentConfig::mConfigError` (a GUIString: one counted
+    /// text; R6 WON round 53: the load's ops in Rust)
+    pub table_rust: usize,
+    pub config_error: usize,
+    /// `ConfigObject::mObj` (its Rust group; R6 WON round 54: the group's calls made in Rust)
+    pub cfgo: usize,
+    /// `sizeof(ComponentConfig)` in the game, whose configs Rust makes (R6 WON round 55: checked against
+    /// `EeWonMadeCompCfg`); 0 in a driver's world
+    pub made_size: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
+
+/// The Rust group of the game's config object `c` (its `ConfigObject::mObj`), None outside the game.
+pub(crate) fn group_of(c: *mut c_void) -> Option<*mut ee_won_net::cfgobject::EeWonCfgObject> {
+    if c.is_null() || !crate::compobj::is_real_game() {
+        return None;
+    }
+    let at = cfg_at()?;
+    // SAFETY: a live game config (a ConfigObject), its group pointer at `cfgo`
+    Some(unsafe { *((c as usize + at.cfgo) as *const *mut ee_won_net::cfgobject::EeWonCfgObject) })
+}
+
+/// The table a parse reads (`ComponentConfig::mResourceConfigTable.get()`: R6 WON round 53, ee_won_gui's), NULL for
+/// none.
+#[no_mangle]
+pub extern "C" fn ee_won_cfg_table() -> *mut c_void {
+    crate::cfggame::table() as *mut c_void
+}
 
 /// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
 ///
@@ -325,15 +357,40 @@ static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None
 /// `at` points at the offsets.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_cfg_members_register(at: *const EeWonCfgAt) {
+    // SAFETY: the contract
+    check_made_layout(unsafe { &*at });
     if let Ok(mut s) = CFG_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });
     }
 }
 
+/// A lobby control kind's reader: `(config, named, key bytes, their length, the out int of GetNamedValue)` -> 1, 0
+/// or EE_WON_THROWN (its exception in the channel).
+pub type LobbyReader = fn(*mut c_void, bool, isize, isize, isize) -> isize;
+static LOBBY_READER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The lobby gives its readers (lobbycfgrd.rs, R6 WON round 54: the C++ `LobbyCfgV24` and `LobbyCfgNamed` went).
+pub fn set_lobby_reader(f: LobbyReader) {
+    LOBBY_READER.store(f as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The game's config member offsets, None before the registration (the drivers register none).
 pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
     *CFG_AT.lock().ok()?
+}
+
+/// The game's config `config`'s component (`mComponent`, borrowed); 0 before the registration (R6 WON round 54:
+/// the lobby readers' C++ host went).
+pub fn game_component(config: isize) -> isize {
+    // SAFETY: a live config's pointer member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.component) as *const isize) })
+}
+
+/// The game's config `config`'s kind (`mKind`, an `EeWonCfgKind`); 0 before the registration.
+pub fn game_kind(config: isize) -> isize {
+    // SAFETY: a live config's int member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.kind) as *const i32) } as isize)
 }
 
 /// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
@@ -370,23 +427,135 @@ pub struct Cx {
 }
 
 impl Cx {
-    fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
+    /// `c->CallNamedFunction(...)`, `c->GetPredefinedComponent(...)` and `c->SetComponent(a)` of the game's config
+    /// `c` (ComponentConfig's, the only class: their C++ host cases until R6 WON round 53); None elsewhere.
+    fn game_virtual(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize) -> Option<R<isize>> {
+        if !crate::compobj::is_real_game() {
+            return None;
+        }
+        let o = obj_of(c as isize);
+        if o.is_null() {
+            return None;
+        }
+        // ComponentConfig's Virtual24 and GetNamedValue (their C++ overrides until R6 WON round 54): the kind's walk
+        // and named values; a lobby control kind's are the lobby's readers (ee_won_lobby lobbycfgrd.rs)
+        if matches!(op, EeWonCcOp::V24 | EeWonCcOp::VNamed) {
+            let kind = game_kind(c as isize);
+            let lobby = |named: bool| {
+                let f = LOBBY_READER.load(std::sync::atomic::Ordering::Relaxed);
+                if f == 0 {
+                    return Ok(0);
+                }
+                // SAFETY: the reader the lobby gave (set_lobby_reader); the op's key and out int
+                let f = unsafe { std::mem::transmute::<usize, LobbyReader>(f) };
+                match f(c, named, a, b, d) {
+                    ee_won_net::exc::EE_WON_THROWN => Err(CcErr::Host),
+                    r => Ok(r),
+                }
+            };
+            if op == EeWonCcOp::VNamed && kind == crate::cfgkind::EeWonCfgKind::LobbyServerList as isize {
+                return Some(lobby(true));
+            }
+            let mut w: isize = 0;
+            let call = if op == EeWonCcOp::V24 { EeWonCcCall::Virtual24 } else { EeWonCcCall::GetNamedValue };
+            let (x, y, z) = if op == EeWonCcOp::V24 { (kind, a, b) } else { (a, b, d) };
+            // SAFETY: the config's live Rust object; the op's key and out int
+            let r = unsafe { dispatch(self, o.cast(), call, &mut w as *mut isize as isize, x, y, z) };
+            return Some(r.and_then(|()| match op {
+                EeWonCcOp::V24 if w as i32 == 3 => lobby(false),
+                EeWonCcOp::V24 => Ok(isize::from(w as i32 != 0)),
+                _ => Ok(isize::from(w as u8 != 0)),
+            }));
+        }
+        let mut out = false;
+        let at = &mut out as *mut bool as isize;
+        // SAFETY (each arm): the op's arguments (the call arguments at `a`; the name's `b` bytes at `a` and the two
+        // out pointers at `d`); the config's live Rust object
+        Some(
+            match op {
+                EeWonCcOp::VCall => unsafe { dispatch(self, o.cast(), EeWonCcCall::CallNamedFunction, at, a, 0, 0) },
+                EeWonCcOp::VPredefined => {
+                    let key = EeWonCcKey { key: a as *const u8, len: b as usize };
+                    let k = &key as *const EeWonCcKey as isize;
+                    unsafe {
+                        dispatch(
+                            self,
+                            o.cast(),
+                            EeWonCcCall::Predefined,
+                            at,
+                            k,
+                            d,
+                            d + std::mem::size_of::<isize>() as isize,
+                        )
+                    }
+                }
+                EeWonCcOp::VSetComponent => {
+                    unsafe { ee_won_cfg_set_component(c, a as *mut c_void) };
+                    Ok(())
+                }
+                _ => return None,
+            }
+            .map(|()| isize::from(out)),
+        )
+    }
+    /// `c->ParseGroup(...)`, `ParseChild`, `IncludeGroup`, `ReadGroupStart` and the base `HandleInstruction` and
+    /// `HandleValueInstruction` of a game's config `c`, on its Rust group (their C++ host cases until R6 WON round
+    /// 54); an exception is the channel's (exc.rs). None outside the game.
+    fn group_op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> Option<R<isize>> {
+        use ee_won_net::cfgobject as g;
+        use EeWonCcOp as O;
+        if !matches!(op, O::ParseGroup | O::ParseChild | O::IncludeGroup | O::CoHandleInstruction | O::CoHandleValue) {
+            return None;
+        }
+        let o = group_of(c)?;
+        let p = a as *mut c_void;
+        let null = std::ptr::null_mut();
+        // SAFETY (each): the game's live group and parser; the op's texts and objects
+        let r = unsafe {
+            match op {
+                O::ParseGroup => g::ee_won_cfgo_parse_group(o, p, b & 1 != 0, b & 2 != 0, b & 4 != 0, b & 8 != 0, null),
+                O::ParseChild => g::ee_won_cfgo_parse_child(o, p, b as *mut c_void, d & 1 != 0, d & 2 != 0, null),
+                O::IncludeGroup => g::ee_won_cfgo_include(o, p, true, b as *const u8, d as usize, true, null),
+                O::CoHandleInstruction => g::ee_won_cfgo_handle_instruction(o, p, b as *const u8, d as usize, null),
+                O::CoHandleValue => {
+                    g::ee_won_cfgo_handle_value_instruction(o, p, b as *const u8, d as usize, e as *mut _, null)
+                }
+                _ => return None,
+            }
+        };
+        Some(if r < 0 { Err(CcErr::Host) } else { Ok(r as isize) })
+    }
+    /// The frame of the C++ call (the game's table reader, cfgtabgame.rs).
+    pub(crate) fn frame(&self) -> *mut c_void {
+        self.frame
+    }
+    pub(crate) fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
+        // ComponentConfig's hooks, a config's only class (R6 WON round 53: the C++ host's virtual calls)
+        if let Some(r) = self.game_virtual(op, c, a, b, d) {
+            return r;
+        }
+        // ConfigObject's calls on the game's configs, made on their Rust groups (R6 WON round 54)
+        if let Some(r) = self.group_op(op, c, a, b, d, e) {
+            return r;
+        }
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
         if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
-            return Ok(r);
+            // (a body's exception is the channel's)
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(CcErr::Host) } else { Ok(r) };
         }
         let mut ok = true;
         let f = self.host.expect("compcfg: no host");
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
         let r = unsafe { f(self.frame, op, c, a, b, d, e, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(CcErr::Host)
         }
     }
     /// An op that cannot throw.
-    fn call(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> isize {
+    pub(crate) fn call(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> isize {
         self.op(op, c, a, b, d, e).unwrap_or(0)
     }
     fn hold(&self, kind: EeWonCcKind, p: *mut c_void) {
@@ -439,6 +608,23 @@ impl Cx {
     /// `c->ReadGroupStart(*parser, name, inherited)`: whether a group starts, its name and inherited group (the
     /// host's two string locals given back however the read ends).
     fn read_group_start(&self, c: *mut c_void, parser: isize) -> R<(bool, Vec<u8>, Vec<u8>)> {
+        // the game's config: its Rust group's read (R6 WON round 54)
+        if let Some(o) = group_of(c) {
+            let (mut name, mut inherited) = (Vec::new(), Vec::new());
+            let v = |x: &mut Vec<u8>| x as *mut Vec<u8> as *mut c_void;
+            // SAFETY: the game's live group and parser; the sinks append to the Vecs
+            let r = unsafe {
+                ee_won_net::cfgobject::ee_won_cfgo_read_group_start(
+                    o,
+                    parser as *mut c_void,
+                    ee_won_cc_append,
+                    v(&mut name),
+                    ee_won_cc_append,
+                    v(&mut inherited),
+                )
+            };
+            return Ok((r, name, inherited));
+        }
         let n = self.call(EeWonCcOp::StrNew, std::ptr::null_mut(), 0, 0, 0, 0);
         let i = self.call(EeWonCcOp::StrNew, std::ptr::null_mut(), 0, 0, 0, 0);
         let r = self.op(EeWonCcOp::ReadGroupStart, c, parser, n, i, 0);
@@ -1165,7 +1351,7 @@ static ALLOCATORS: Mutex<NoCaseMap<(Make, Make)>> = Mutex::new(NoCaseMap::new())
 /// none), or for the GUI's own registrations (guireg.rs, R6 WON lobby and network round 39) a config of a kind, a
 /// shell of a kind with its constructor's arguments, a WON tab control on the game's skin, a copy of a skin template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Make {
+pub enum Make {
     Fn(usize),
     Kind(EeWonCfgKind),
     Shell(crate::shell::EeWonShellKind, [isize; 3]),
@@ -1173,6 +1359,9 @@ pub(crate) enum Make {
     Skin(crate::skinobj::EeWonSkinGet),
     /// A component Rust makes (compmade.rs: a plain Component, LayoutPoint or Container; the game's).
     Made(crate::compmade::EeWonMadeClass),
+    /// A component a higher crate makes: its `fn(isize) -> isize` (as a word) and argument (the lobby's controls,
+    /// dialogs and buttons: ee_won_lobby lobbyprv.rs, R6 WON round 54).
+    Ext(usize, isize),
 }
 
 fn control_ids() -> std::sync::MutexGuard<'static, NoCaseMap<i32>> {
@@ -1184,15 +1373,46 @@ fn allocators() -> std::sync::MutexGuard<'static, NoCaseMap<(Make, Make)>> {
 
 /// `ResourceConfigTable::AddAllocator`: the name's config and component factories (the first one with a config
 /// factory stays).
-pub(crate) fn add_allocator(name: &[u8], config: Make, component: Make) {
+pub fn add_allocator(name: &[u8], config: Make, component: Make) {
     let mut m = allocators();
     if m.get(name).is_none_or(|&(cf, _)| cf == Make::Fn(0)) {
         m.set(name, (config, component));
     }
 }
 
+/// A glue function Rust makes: `(the table's Rust object) -> 0 or EE_WON_THROWN` (its exception in the channel).
+pub type RustGlue = fn(*mut c_void) -> isize;
+static RUST_GLUE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+fn rust_glue() -> std::sync::MutexGuard<'static, Vec<usize>> {
+    RUST_GLUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `RegisterGlueResourceFunc` of a Rust glue function on the table's Rust object `table` (the address order kept).
+///
+/// # Safety
+/// `table` is a live table's Rust object (`ResourceConfigTable::mTable`).
+pub unsafe fn register_rust_glue(table: *mut c_void, f: RustGlue) {
+    let f = f as usize;
+    {
+        let mut r = rust_glue();
+        if !r.contains(&f) {
+            r.push(f);
+        }
+    }
+    // SAFETY: the contract
+    let mut g = unsafe { &*(table as *const EeWonResTable) }.glue.borrow_mut();
+    if let Err(i) = g.binary_search(&f) {
+        g.insert(i, f);
+    }
+}
+
+/// A resource group's Rust object (its `ResourceConfig*`'s), NULL for another object.
+pub fn res_of(group: *mut c_void) -> *mut c_void {
+    registered(&GROUPS, group) as *mut c_void
+}
+
 /// `ResourceConfigTable::RegisterControlId`.
-pub(crate) fn register_control_id(name: &[u8], id: i32) {
+pub fn register_control_id(name: &[u8], id: i32) {
     control_ids().set(name, id);
 }
 
@@ -1222,7 +1442,17 @@ impl EeWonResTable {
                 Some(&f) => f,
                 None => return Ok(()),
             };
-            cx.op(EeWonCcOp::Glue, self.this_, f as isize, 0, 0, 0)?;
+            if rust_glue().contains(&f) {
+                // a Rust glue function (R6 WON round 54: the lobby's resources, ee_won_lobby resource.rs); an
+                // exception is the channel's
+                // SAFETY: registered by register_rust_glue as a RustGlue
+                let g = unsafe { std::mem::transmute::<usize, RustGlue>(f) };
+                if g(self as *const EeWonResTable as *mut c_void) == ee_won_net::exc::EE_WON_THROWN {
+                    return Err(CcErr::Host);
+                }
+            } else {
+                cx.op(EeWonCcOp::Glue, self.this_, f as isize, 0, 0, 0)?;
+            }
             i += 1;
         }
     }
@@ -1262,6 +1492,11 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Fn(f) => cx.op(EeWonCcOp::AllocComp, std::ptr::null_mut(), f as isize, 0, 0, 0),
         Make::Shell(k, a) => shell(k, a),
         Make::Made(k) => made(crate::compmade::new_of(k)),
+        Make::Ext(f, x) => {
+            // SAFETY: the maker add_allocator was given (a `fn(isize) -> isize`)
+            let f = unsafe { std::mem::transmute::<usize, fn(isize) -> isize>(f) };
+            made(f(x))
+        }
         Make::SkinTab => {
             shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
         }
@@ -1292,6 +1527,9 @@ pub struct EeWonCompCfg {
     /// a kind's own two words (the lobby game list's header and column count: ServerListCtrlConfig's mHeader and
     /// mNumColumns), zero at first
     slots: std::cell::UnsafeCell<[isize; 2]>,
+    /// the font kind's descriptor's face in the game (`mDescriptor.mFace`: R6 WON round 55; its style and size
+    /// stay C++ members)
+    pub(crate) face: RefCell<Vec<u8>>,
 }
 
 /// The integer expression's source: this config's parser and its operands.
@@ -2219,6 +2457,9 @@ pub enum EeWonCcCall {
     /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
     /// (a container body's base call)
     HandleInstructionBase = 81,
+    /// config: `*(int*)a` = `Virtual24(c, d bytes)` of the kind `b` (`CfgKindV24`): 1 held, 0 not, 3 a lobby
+    /// control's kind (the lobby's reader); the walk and the table reader's frame are cfgtabgame.rs's (R6 WON round 53)
+    Virtual24 = 82,
 }
 
 /// Where a config kind runs its own hook in the game (the original's container and media config classes'
@@ -2301,6 +2542,29 @@ pub extern "C" fn ee_won_cc_record_size(
     }
 }
 
+/// The host of the game's config `this_` with no C++ frame (its ops that cannot throw), None for none.
+pub(crate) fn game_cx(this_: isize) -> Option<Cx> {
+    let o = obj_of(this_);
+    // SAFETY: the config's live Rust object
+    (!o.is_null()).then(|| Cx { host: unsafe { (*o).host }, frame: std::ptr::null_mut() })
+}
+
+/// The Rust object of the C++ config `this_` (its `ConfigObject*`), NULL for none.
+pub fn obj_of(this_: isize) -> *mut EeWonCompCfg {
+    registered(&CONFIGS, this_ as *mut c_void) as *mut EeWonCompCfg
+}
+
+/// `Fn386860` of the game's config `this_` (its `ConfigObject*`): the component of its child config of that name
+/// (borrowed), NULL for none or no config.
+pub fn game_child_component(this_: isize, name: &[u8]) -> *mut c_void {
+    let o = obj_of(this_);
+    match game_cx(this_) {
+        // SAFETY: the config's live Rust object (game_cx found it)
+        Some(cx) => unsafe { (*o).child_component(&cx, name) },
+        None => std::ptr::null_mut(),
+    }
+}
+
 /// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
 pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
     // SAFETY: a live config's Rust object (or none)
@@ -2322,9 +2586,282 @@ pub extern "C" fn ee_won_cc_new(this_: *mut c_void, host: EeWonCcHost) -> *mut E
         parser: Cell::new(0),
         sp: Cell::new(std::ptr::null_mut()),
         slots: std::cell::UnsafeCell::new([0; 2]),
+        face: RefCell::default(),
     }));
     register(&CONFIGS, this_, o as usize);
+    if let Some(h) = host {
+        GAME_CC_HOST.store(h as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+    ee_won_net::cfgobject::add_game_hooks(game_cfgo_hooks);
     o
+}
+
+/// The configs' host (every config hands the same one; a resource group's calls use it).
+static GAME_CC_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The game's host for the configs Rust makes (WindowManager.cpp at static initialisation: R6 WON round 55).
+#[no_mangle]
+pub extern "C" fn ee_won_cc_set_game_host(host: EeWonCcHost) {
+    GAME_CC_HOST.store(host.map_or(0, |h| h as usize), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn game_host() -> EeWonCcHost {
+    let h = GAME_CC_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: a host ee_won_cc_set_game_host or ee_won_cc_new stored
+    (h != 0).then(|| unsafe { std::mem::transmute::<usize, CcHostFn>(h) })
+}
+
+unsafe fn free_res_made(o: *mut c_void) {
+    // SAFETY: the group's object ee_won_cc_res_made made
+    unsafe { ee_won_cc_res_free(o.cast(), game_host()) }
+}
+
+/// `new ResourceConfig` in the game (no reference yet): a Rust-made ConfigObject over its group object, the C++
+/// class a view (R6 WON round 55).
+#[no_mangle]
+pub extern "C" fn ee_won_cc_res_made() -> *mut c_void {
+    ee_won_net::cfgobject::made_new_ext(|this_, _| ee_won_cc_res_new(this_).cast(), free_res_made)
+}
+
+unsafe fn free_table_made(o: *mut c_void) {
+    // SAFETY: the table's object ee_won_cc_table_made made
+    unsafe { ee_won_cc_table_free(o.cast(), game_host()) }
+}
+
+/// `new ResourceConfigTable` in the game (no reference yet): a boxed RefCount over its table object, the C++ class
+/// a view (R6 WON round 55).
+#[no_mangle]
+pub extern "C" fn ee_won_cc_table_made() -> *mut c_void {
+    ee_won_net::rckind::boxed_new(|rc| ee_won_cc_table_new(rc).cast(), free_table_made)
+}
+
+/// A game `ComponentConfig` (R6 WON round 55: Rust-made, the C++ class a view of this record): the ConfigObject
+/// head, then the members as the class declares them (WONLobbyGUI.h; the registered offsets are checked against it).
+#[repr(C)]
+pub struct EeWonMadeCompCfg {
+    head: ee_won_net::cfgobject::EeWonCfgHead,
+    component: *mut c_void,
+    config_error: *mut crate::guistrobj::EeWonGstr,
+    has_set_width: bool,
+    has_set_height: bool,
+    have_inited: bool,
+    kind: i32,
+    cfg: *mut EeWonCompCfg,
+    container: *mut c_void,
+    layout_ref: *mut c_void,
+    layout_instruction: i32,
+    layout_params: [i32; 4],
+    cur_layout_id: i32,
+    image: *mut c_void,
+    stretch: *mut c_void,
+    stretch_center: *mut c_void,
+    raw_image: *mut c_void,
+    raw_is: bool,
+    font: *mut c_void,
+    need_recalc: bool,
+    desc_style: i32,
+    desc_size: i32,
+    target: *mut c_void,
+    refs: [*mut c_void; 4],
+    params: [i32; 8],
+    scheme: *mut c_void,
+}
+
+/// The record's offsets against the class's (the game's registration).
+fn check_made_layout(at: &EeWonCfgAt) {
+    if at.made_size == 0 {
+        return;
+    }
+    use std::mem::offset_of as o;
+    type M = EeWonMadeCompCfg;
+    let pairs = [
+        (at.component, o!(M, component)),
+        (at.flags, o!(M, has_set_width)),
+        (at.kind, o!(M, kind)),
+        (at.container, o!(M, container)),
+        (at.layout_ref, o!(M, layout_ref)),
+        (at.layout_instruction, o!(M, layout_instruction)),
+        (at.layout_params, o!(M, layout_params)),
+        (at.cur_layout_id, o!(M, cur_layout_id)),
+        (at.image, o!(M, image)),
+        (at.stretch, o!(M, stretch)),
+        (at.stretch_center, o!(M, stretch_center)),
+        (at.raw_is, o!(M, raw_is)),
+        (at.font, o!(M, font)),
+        (at.desc_style, o!(M, desc_style)),
+        (at.desc_size, o!(M, desc_size)),
+        (at.need_recalc, o!(M, need_recalc)),
+        (at.refs, o!(M, refs)),
+        (at.params, o!(M, params)),
+        (at.scheme, o!(M, scheme)),
+        (at.raw_image, o!(M, raw_image)),
+        (at.config_error, o!(M, config_error)),
+    ];
+    for (i, (cpp, rust)) in pairs.iter().enumerate() {
+        assert!(cpp == rust, "compcfg.rs EeWonMadeCompCfg: member {i} at {rust}, the C++ view's at {cpp}");
+    }
+    assert!(at.made_size == std::mem::size_of::<M>(), "compcfg.rs EeWonMadeCompCfg: its size");
+}
+
+/// `new ComponentConfig(kind)` in the game (no reference yet): the constructor's values (a stretch image config
+/// makes its empty image, a scheme config its own scheme; the image kinds and the font make no child components).
+#[no_mangle]
+pub extern "C" fn ee_won_cfg_made_new(kind: crate::cfgkind::EeWonCfgKind) -> *mut c_void {
+    use crate::cfgkind::EeWonCfgKind as K;
+    let null = std::ptr::null_mut();
+    let empty = crate::guistrobj::ee_won_gstr_empty();
+    // SAFETY: the shared empty text, held by the config's error text
+    unsafe { crate::guistrobj::gstr_ref(empty) };
+    let p = Box::into_raw(Box::new(EeWonMadeCompCfg {
+        head: ee_won_net::cfgobject::head_new(ee_won_net::rckind::EeWonRcKind::CompCfg.raw()),
+        component: null,
+        config_error: empty,
+        has_set_width: false,
+        has_set_height: false,
+        have_inited: crate::cfgkind::is_a(kind, K::Image) || kind == K::Font,
+        kind: kind as i32,
+        cfg: std::ptr::null_mut(),
+        container: null,
+        layout_ref: null,
+        layout_instruction: 0,
+        layout_params: [0; 4],
+        cur_layout_id: 0,
+        image: null,
+        stretch: null,
+        stretch_center: null,
+        raw_image: null,
+        raw_is: false,
+        font: null,
+        need_recalc: true,
+        desc_style: 0,
+        desc_size: 0,
+        target: null,
+        refs: [null; 4],
+        params: [-1; 8],
+        scheme: null,
+    }));
+    // SAFETY: the new config at its final address: its group, its config object, then its kind's members (an image
+    // handle and a scheme are RefCounts: the member's reference)
+    unsafe {
+        ee_won_net::cfgobject::head_bind(p.cast());
+        (*p).cfg = ee_won_cc_new(p.cast(), game_host());
+        let image = |i: *mut crate::imgobj::EeWonImage| {
+            let h = crate::imgobj::ee_won_image_handle(i);
+            ee_won_net::rc::add(h);
+            h
+        };
+        match kind {
+            K::StretchImage => {
+                let host = crate::gamewin::game_image_host();
+                (*p).image = image(crate::imgobj::ee_won_image_new_stretch(host, 0, 0, 0, 0, 0));
+                (*p).stretch = (*p).image;
+            }
+            K::StretchCenterImage => {
+                let host = crate::gamewin::game_image_host();
+                (*p).image = image(crate::imgobj::ee_won_image_new_stretch_center(host, 0, 0));
+                (*p).stretch_center = (*p).image;
+            }
+            K::ColorScheme => {
+                (*p).scheme = crate::gfxrun::ee_won_scheme_new();
+                ee_won_net::rc::add((*p).scheme);
+            }
+            _ => {}
+        }
+    }
+    p.cast()
+}
+
+/// A Rust-made ComponentConfig freed at its last reference: the destructor's order (the config object, the
+/// members last to first, the group).
+///
+/// # Safety
+/// `p` is from [`ee_won_cfg_made_new`], its last reference gone.
+pub(crate) unsafe fn free_made(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe {
+        let m = p as *mut EeWonMadeCompCfg;
+        ee_won_cc_free((*m).cfg);
+        for r in [(*m).scheme, (*m).font, (*m).raw_image, (*m).image] {
+            ee_won_net::rc::release(r);
+        }
+        crate::guistrobj::gstr_release((*m).config_error);
+        ee_won_net::rc::release((*m).component);
+        ee_won_net::cfgobject::head_free(p);
+        drop(Box::from_raw(m));
+    }
+}
+
+/// ComponentConfig's and ResourceConfig's ConfigObject hooks in the game (R6 WON round 54: ConfigObject's dispatch
+/// by class, their C++ overrides gone): a component config's PreParse, PostParse, HandleInstruction and
+/// HandleValueInstruction, a resource group's PreParse and HandleValueInstruction, as the overrides' calls made them.
+/// A message thrown is a `ConfigObjectException` in the channel.
+fn game_cfgo_hooks(
+    op: ee_won_net::cfgobject::EeWonCfgoOp,
+    owner: *mut c_void,
+    _rust: &dyn Fn() -> *mut ee_won_net::cfgobject::EeWonCfgObject,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+) -> Option<isize> {
+    use ee_won_net::cfgobject::EeWonCfgoOp as Op;
+    use EeWonCcCall as C;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let cfg = obj_of(owner as isize) as *mut c_void;
+    let (o, comp) = if !cfg.is_null() {
+        (cfg, true)
+    } else {
+        let r = registered(&GROUPS, owner);
+        if r == 0 {
+            return None;
+        }
+        (r as *mut c_void, false)
+    };
+    let mut out = false;
+    let at = &mut out as *mut bool as isize;
+    let key = EeWonCcKey { key: b as *const u8, len: c as usize };
+    let k = &key as *const EeWonCcKey as isize;
+    let (call, x, y, z, always) = match (op, comp) {
+        (Op::ObjPreParse, true) => (C::PreParse, a, 0, 0, false),
+        (Op::ObjPostParse, true) => (C::PostParse, 0, 0, 0, true),
+        (Op::ObjHandleInstruction, true) => (C::HandleInstruction, a, b, c, false),
+        (Op::ObjHandleValueInstruction, true) => (C::HandleValueInstruction, a, k, d, false),
+        (Op::ObjPreParse, false) => (C::ResPreParse, 0, 0, 0, true),
+        (Op::ObjHandleValueInstruction, false) => (C::ResHandleValue, a, k, d, false),
+        _ => return None,
+    };
+    let at = if always { 0 } else { at };
+    // SAFETY: the hook's arguments as the overrides passed them; the object's live Rust object
+    match unsafe { game_call(o, call, at, x, y, z) }? {
+        ee_won_net::exc::EE_WON_THROWN => Some(ee_won_net::exc::EE_WON_THROWN),
+        _ => Some(isize::from(out || always)),
+    }
+}
+
+/// One call of the game's Rust object `o` (as `ee_won_cc_call` over the configs' host): 0, or
+/// [`ee_won_net::exc::EE_WON_THROWN`] with its message or a host op's exception in the channel. None before a config
+/// was made.
+///
+/// # Safety
+/// As `ee_won_cc_call`.
+pub unsafe fn game_call(o: *mut c_void, call: EeWonCcCall, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    let h = GAME_CC_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if h == 0 {
+        return None;
+    }
+    // SAFETY: the host ee_won_cc_new was given
+    let cx = Cx { host: Some(unsafe { std::mem::transmute::<usize, CcHostFn>(h) }), frame: std::ptr::null_mut() };
+    // SAFETY: the contract
+    Some(match unsafe { dispatch(&cx, o, call, a, b, c, d) } {
+        Ok(()) => 0,
+        Err(CcErr::Msg(m)) => {
+            ee_won_net::exc::raise_config(&m, true);
+            ee_won_net::exc::EE_WON_THROWN
+        }
+        Err(CcErr::Host) => ee_won_net::exc::EE_WON_THROWN,
+    })
 }
 
 /// The config's two words of its kind's own (see `EeWonCompCfg::slots`).
@@ -2431,11 +2968,21 @@ pub unsafe extern "C" fn ee_won_cc_call(
     match r {
         Ok(()) => 0,
         Err(CcErr::Msg(m)) => {
+            // the message thrown: the game's from the exception channel, a driver world's from its frame
+            ee_won_net::exc::raise_config(&m, true);
             cx.call(EeWonCcOp::SetMessage, std::ptr::null_mut(), m.as_ptr() as isize, m.len() as isize, 0, 0);
             1
         }
         Err(CcErr::Host) => 2,
     }
+}
+
+/// `ComponentConfigMissing(name, file, line)` from Rust: the ConfigObjectException recorded in the exception
+/// channel (the caller stops; its C++ entry throws it again).
+pub fn raise_missing(name: &[u8], file: &std::ffi::CStr, line: i32) {
+    // SAFETY: a NUL-terminated file name
+    let m = unsafe { missing_text(name, file.as_ptr(), line) };
+    ee_won_net::exc::raise_config(&m, true);
 }
 
 /// `ComponentConfigMissing`'s message: `snprintf(512, "InitComponent error: %s (%s:%d)", name, file, line)`.
@@ -2698,6 +3245,7 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
             C::SetDesiredSize => cfg().set_desired_size(cx),
             C::PostParse => cfg().set_desired_size(cx),
             C::HandleInstruction | C::HandleInstructionBase => put(a, cfg().handle_instruction(cx, b, bytes(c, d))?),
+            C::Virtual24 => put(a, crate::cfgtabgame::v24(cx, o, b as i32, bytes(c, d))?),
             C::GetComponentConfig => put(a, cfg().component_config(cx, &text_units(b), c != 0)?),
             C::ChildComponent => put(a, cfg().child_component(cx, txt())),
             C::ReadComponentConfig => put(a, cfg().read_component_config(cx)?),

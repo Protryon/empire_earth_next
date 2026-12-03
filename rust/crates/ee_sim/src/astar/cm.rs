@@ -161,7 +161,7 @@ pub struct EeAStarCmRecord {
 impl EeAStarCmTables {
     /// The serial table's index of `serial` (`Ok`) or where it goes (`Err`).
     fn find_area(&self, serial: c_ulong) -> Result<usize, usize> {
-        self.areas.binary_search_by(|a| a.serial.cmp(&serial))
+        crate::order::search_by(&self.areas, |a| a.serial.cmp(&serial))
     }
 
     /// `mAreas.insert((serial, area))`: a present serial keeps its area.
@@ -189,7 +189,7 @@ impl EeAStarCmTables {
 
     /// `AddSectorTiles`' insert: `tile` appended to sector `id`'s pending tiles (a new entry in id order).
     pub fn add_sector_tile(&mut self, id: u16, tile: EeHullPoint) {
-        match self.sector_tiles.binary_search_by(|s| s.id.cmp(&id)) {
+        match crate::order::search_by(&self.sector_tiles, |s| s.id.cmp(&id)) {
             Ok(at) => self.sector_tiles[at].tiles.push(tile),
             Err(at) => self.sector_tiles.insert(at, SectorTiles { id, tiles: vec![tile] }),
         }
@@ -197,7 +197,7 @@ impl EeAStarCmTables {
 
     /// `RemoveSectorTiles`: drops sector `id`'s pending tiles.
     pub fn remove_sector_tiles(&mut self, id: u16) {
-        if let Ok(at) = self.sector_tiles.binary_search_by(|s| s.id.cmp(&id)) {
+        if let Ok(at) = crate::order::search_by(&self.sector_tiles, |s| s.id.cmp(&id)) {
             self.sector_tiles.remove(at);
         }
     }
@@ -209,7 +209,7 @@ impl EeAStarCmTables {
 
     /// `std::binary_search` of `tile` in the sorted shore list.
     pub fn is_shore(&self, tile: EeHullPoint) -> bool {
-        self.shore[EeAStarCmShore::Shore as usize].binary_search_by(|p| point_cmp(p, &tile)).is_ok()
+        crate::order::search_by(&self.shore[EeAStarCmShore::Shore as usize], |p| point_cmp(p, &tile)).is_ok()
     }
 }
 

@@ -309,6 +309,32 @@ pub fn new_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void) -> *
     cppcore::ref_add(cpp);
     cpp
 }
+/// `new RustServerOp(request, context, auth)`: an authenticated request (`AUTH_TYPE_SESSION`) on the context, held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
+pub fn new_auth_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void, auth: *mut c_void) -> *mut c_void {
+    // SAFETY: the caller's new request op (taken), live context and auth context
+    let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), 1, auth) };
+    cppcore::ref_add(cpp);
+    cpp
+}
+/// `GetCertOp(auth)` (certhost.rs): a server op with the auth context's server context and the context, held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
+pub fn new_get_cert(auth: *mut c_void) -> *mut c_void {
+    let Some(c) = cppcore::auth_ctx_of(auth) else { return null_mut() };
+    // SAFETY: the auth context's live Rust context; a new Rust op, taken; the table is bound (the caller's check)
+    let o = unsafe {
+        let servers = crate::authobj::ee_won_authctx_server_context_borrowed(c);
+        crate::netmade::ee_won_netmade_host_op_init(
+            crate::certhost::ee_won_hostop_getcert(),
+            crate::hostbase::EeWonHostInit::GetCert,
+            servers,
+            auth,
+            0,
+        )
+    };
+    cppcore::ref_add(o);
+    o
+}
 /// A Rust op's setter by number (`RustServerOp::Set`, `SetNum`, `SetBytes`): a number, bytes or an object (the op
 /// takes its own reference).
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // the object reaches only the op's member, as the case passed it
@@ -318,6 +344,18 @@ pub fn hostop_set(o: *mut c_void, which: i32, num: i64, bytes: &[u8], obj: *mut 
         // SAFETY: the op's live Rust op; the bytes; the caller's object or null
         unsafe { crate::hostop::ee_won_hostop_set(h, which, num, data, bytes.len(), std::ptr::null(), obj) }
     }
+}
+/// A Rust op's number by number and element (`RustServerOp::GetNum`; 0 for none or another op).
+pub fn hostop_num(o: *mut c_void, which: i32, index: i64) -> i64 {
+    // SAFETY: the op's live Rust op
+    cppcore::host_op_of(o).map_or(0, |h| unsafe { crate::hostop::ee_won_hostop_num(h, which, index) })
+}
+/// A Rust op's socket (`RustServerOp::GetSocket()`; null for none or another op).
+pub fn hostop_socket(o: *mut c_void) -> *mut c_void {
+    // SAFETY: the op's live Rust op
+    cppcore::host_op_of(o)
+        .map_or(0, |h| unsafe { crate::hostbase::ee_won_hostop_base_get(h, crate::hostbase::EE_WON_HOSTBASE_SOCKET) })
+        as isize as *mut c_void
 }
 /// A Rust op's address by number (`RustServerOp::AddrOf`; an invalid address for none or another op).
 pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
@@ -414,11 +452,44 @@ pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_v
         r.set_completion(ty, completion)
     }
 }
+/// `new QueueSocket(kind)` (no reference yet).
+pub fn new_queue_socket(kind: i32) -> *mut c_void {
+    cppcore::new_socket(kind, false)
+}
+/// `((SocketOp*)o)->SetFilePath(path)`.
+pub fn socketop_set_path(o: *mut c_void, path: &[u8]) {
+    if let Some(s) = socket_op(o) {
+        s.set_path(path)
+    }
+}
+/// `((SocketOp*)o)->SetProgressCompletion(completion, interval)`.
+pub fn socketop_set_progress(o: *mut c_void, completion: *mut c_void, interval: i32) {
+    if let Some(s) = socket_op(o) {
+        s.set_progress(completion as usize, interval)
+    }
+}
 /// `((QueueSocket*)socket)->SetCloseCompletion(completion)`.
 pub fn queue_set_close_completion(socket: *mut c_void, completion: *mut c_void) {
     if let Some(q) = cppcore::queue(socket) {
         q.set_close_completion(completion)
     }
+}
+/// `((QueueSocket*)socket)->SetRepeatCompletion(completion)`.
+pub fn queue_set_repeat_completion(socket: *mut c_void, completion: *mut c_void) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_completion(completion)
+    }
+}
+/// `((QueueSocket*)socket)->SetRepeatOp(new SocketOp(kind, NULL, NULL, NULL, size))`.
+pub fn queue_set_repeat_op(socket: *mut c_void, kind: EeWonCoreSocketOp, size: u32) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_op(new_socket_op(kind, null_mut(), null_mut(), None, size))
+    }
+}
+/// A LAN socket's own state (`LobbyLanSocket`'s: its client and last message time; none for another object).
+pub fn lan_socket<'a>(socket: *mut c_void) -> Option<&'a crate::qsock::EeWonLanSocket> {
+    // SAFETY: a socket's Rust object lives as long as the socket, which the caller holds
+    unsafe { (cppcore::object_of(socket, EeWonCoreObject::LanSocket) as *const crate::qsock::EeWonLanSocket).as_ref() }
 }
 /// `((UDPManager*)manager)->SetDefaultCompletion(completion)`.
 pub fn udp_set_default_completion(manager: *mut c_void, completion: *mut c_void) {

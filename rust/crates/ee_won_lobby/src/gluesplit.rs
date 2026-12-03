@@ -162,8 +162,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             0
         }
         Op::SetFactories => {
-            o(Op::FactoryGame, 0, 0);
-            o(Op::FactoryPlayer, 0, 0);
+            // (the SDK's game and player factories are LobbyGame::CreateGame's and CreatePlayer's own: R6 WON round 55)
             crate::rows::ee_won_lobby_rows_ee_details(); // the game list's rows paint the EE game's details
             0
         }
@@ -184,7 +183,13 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 Op::ResAddLoader,
                 Op::ResDone,
             ] {
-                o(op, 0, 0);
+                // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
+                if op == Op::ResInit {
+                    // (in the game the table's Rust object: its loader registered here, R6 WON round 54)
+                    crate::eeresource::game_init(o(op, 0, 0));
+                } else if !crate::lobbyalloc::glue(op) {
+                    o(op, 0, 0);
+                }
             }
             0
         }
@@ -370,6 +375,38 @@ pub mod game {
     pub fn combo_add(combo: isize, text: isize) -> Option<isize> {
         let c = crate::widgets::combo(combo)?;
         Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
+    }
+
+    /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (nothing without the lobby).
+    pub fn message_box(title: isize, text: isize) {
+        crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::ShowError, title, text, 0);
+    }
+
+    /// `EE_LOBBY_STRING(name)`: the EE lobby string's `GUIString` address.
+    pub fn ee_string(name: &std::ffi::CStr) -> isize {
+        // SAFETY: a NUL-ended name of the table
+        unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) as isize }
+    }
+
+    /// `LOBBY_STRING(row)`: the lobby resource row's `GUIString` address.
+    pub fn lobby_string(row: crate::resource::EeWonLobbyRes) -> isize {
+        crate::resource::string_slot(row as usize)
+    }
+
+    /// `LobbyFormatString(format, EELobbyStr(data))` (`format` a `GUIString`'s address), one reference.
+    pub fn format_held(format: isize, data: isize) -> isize {
+        let arg = if data == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { data };
+        // SAFETY: a live GUIString and a GUIString view of a live text
+        let t = unsafe {
+            ee_won_gui::localize::ee_won_gui_localize(
+                format as *const std::ffi::c_void,
+                &arg as *const isize as *const std::ffi::c_void,
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        crate::lobbytext::held(t)
     }
 
     /// One reference fewer on a text.

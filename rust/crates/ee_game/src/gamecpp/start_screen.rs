@@ -66,12 +66,12 @@ impl StartScreen {
 mod win {
     use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, Ordering};
 
-    use windows_sys_059::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-    use windows_sys_059::Win32::Graphics::Gdi::{
+    use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleDC, DeleteObject, GetDC, GetObjectA, GetStockObject, LoadBitmapA, ReleaseDC,
         SelectObject, BITMAP, HBRUSH, NULL_BRUSH, SRCCOPY,
     };
-    use windows_sys_059::Win32::UI::WindowsAndMessaging::{
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExA, DefWindowProcA, DispatchMessageA, GetDesktopWindow, GetWindowRect, LoadCursorA, PeekMessageA,
         PostQuitMessage, RegisterClassExA, ShowCursor, TranslateMessage, CS_HREDRAW, CS_VREDRAW, MSG, PM_REMOVE,
         WM_ERASEBKGND, WM_PAINT, WM_SETCURSOR, WNDCLASSEXA, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,

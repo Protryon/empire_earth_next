@@ -14,17 +14,9 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_pl_wall_load_media(player: i32, technology: i32);
         pub fn ee_screenscpp_pl_wall_unload_media(player: i32, technology: i32);
-        pub fn ee_screenscpp_pl_unlock_cursor();
-        pub fn ee_screenscpp_pl_gate_highlight(player: i32, wall_type: i32);
-        pub fn ee_screenscpp_pl_gate_unhighlight(player: i32, wall_type: i32);
-        pub fn ee_screenscpp_pl_ghosts_enter();
-        pub fn ee_screenscpp_pl_ghosts_leave();
         pub fn ee_screenscpp_pl_gate_load_media(player: i32, unit_class: *mut c_void);
         pub fn ee_screenscpp_pl_gate_unload_media(player: i32, unit_class: *mut c_void);
         // the main game form's Cancel and Build (EEUIBuildWall.cpp), the scenario editor's (EESEUnit.cpp)
-        pub fn ee_screenscpp_pl_main_cancel();
-        pub fn ee_screenscpp_pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32);
-        pub fn ee_screenscpp_pl_main_build_gate(x: f32, y: f32, direction: i32);
         pub fn ee_screenscpp_se_wall_cancel(wall: *mut c_void);
         pub fn ee_screenscpp_se_wall_build();
         pub fn ee_screenscpp_se_gate_cancel(gate: *mut c_void);
@@ -52,7 +44,7 @@ pub unsafe extern "C" fn ee_screens_wall_cancel(wall: *mut EeScreensBuildWallFie
         if (*wall).editor {
             sys::ee_screenscpp_se_wall_cancel(wall.cast());
         } else {
-            sys::ee_screenscpp_pl_main_cancel();
+            crate::screens::ui14a_direct::pl_main_cancel();
         }
     }
 }
@@ -67,7 +59,7 @@ pub unsafe extern "C" fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFiel
         if w.editor {
             sys::ee_screenscpp_se_wall_build();
         } else {
-            sys::ee_screenscpp_pl_main_build_wall(w.start.x, w.start.y, w.end.x, w.end.y);
+            crate::screens::ui14a_direct::pl_main_build_wall(w.start.x, w.start.y, w.end.x, w.end.y);
         }
     }
 }
@@ -80,7 +72,7 @@ pub unsafe extern "C" fn ee_screens_gate_cancel(gate: *mut EeScreensBuildGateFie
         if (*gate).editor {
             sys::ee_screenscpp_se_gate_cancel(gate.cast());
         } else {
-            sys::ee_screenscpp_pl_main_cancel();
+            crate::screens::ui14a_direct::pl_main_cancel();
         }
     }
 }
@@ -93,7 +85,7 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
         if (*gate).editor {
             sys::ee_screenscpp_se_gate_build();
         } else {
-            sys::ee_screenscpp_pl_main_build_gate(x, y, direction);
+            crate::screens::ui14a_direct::pl_main_build_gate(x, y, direction);
         }
     }
 }
@@ -102,7 +94,6 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
 /// `EEUIBuildWall::Initialize`: starts wall placement for a player: no points yet, the wall class's media loaded.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWallFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
@@ -116,34 +107,31 @@ pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWal
 }
 
 /// `EEUIBuildWall::Terminate`: ends wall placement: unlocks the cursor and unloads the wall class's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_terminate(wall: *mut EeScreensBuildWallFields) {
     // SAFETY: the placement's live record
     unsafe {
-        sys::ee_screenscpp_pl_unlock_cursor();
+        crate::screens::ui14a_direct::pl_unlock_cursor();
         sys::ee_screenscpp_pl_wall_unload_media((*wall).player, (*wall).technology);
     }
 }
 
 /// `EEUIBuildGate::ClearGhostUnits`: restores the player's wall colours and removes the gate ghost.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_clear_ghosts(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {
-        sys::ee_screenscpp_pl_gate_unhighlight((*gate).player, (*gate).wall_type);
-        sys::ee_screenscpp_pl_ghosts_enter();
+        crate::screens::ui14a_direct::pl_gate_unhighlight((*gate).player, (*gate).wall_type);
+        crate::screens::es_direct::ghosts_lock_enter();
         crate::screens::cpp_direct::world_clear_ghosts();
-        sys::ee_screenscpp_pl_ghosts_leave();
+        crate::screens::es_direct::ghosts_lock_leave();
     }
 }
 
 /// `EEUIBuildGate::Initialize`: starts gate placement for a player: highlights the walls a gate can go on and loads
 /// the gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGateFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
-        sys::ee_screenscpp_pl_gate_highlight(player, (*gate).wall_type);
+        crate::screens::ui14a_direct::pl_gate_highlight(player, (*gate).wall_type);
         let g = &mut *gate;
         g.tile_x = -99;
         g.tile_y = -99;
@@ -155,12 +143,11 @@ pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGat
 
 /// `EEUIBuildGate::Terminate`: ends gate placement: removes highlights and ghosts, unlocks the cursor and unloads the
 /// gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_terminate(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {
         ee_screens_gate_clear_ghosts(gate);
-        sys::ee_screenscpp_pl_unlock_cursor();
+        crate::screens::ui14a_direct::pl_unlock_cursor();
         sys::ee_screenscpp_pl_gate_unload_media((*gate).player, (*gate).unit_class);
     }
 }

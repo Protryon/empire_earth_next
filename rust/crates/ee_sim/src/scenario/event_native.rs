@@ -35,7 +35,6 @@ mod sys {
     use std::os::raw::{c_long, c_ulong};
 
     extern "C" {
-        pub fn ee_screenscpp_mg_button_object(index: u32) -> usize;
         pub fn ee_screenscpp_aec_media_at(index: u64) -> usize;
         pub fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32;
         pub fn ee_screenscpp_civl_open(spec: usize) -> i32;
@@ -43,7 +42,6 @@ mod sys {
         pub fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_ulong);
         pub fn ee_screens_ui_post(ui: *const c_void, message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long;
         pub fn ee_units_upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
-        pub fn ee_scenariocpp_world_class(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
         pub fn ee_scenariocpp_world_y(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
         /// `gUserInterface` (ee_game gamecpp globals.rs stores it)
         #[cfg_attr(windows, link_name = "?gUserInterface@@3PEAVEEUserInterface@@EA")]
@@ -152,7 +150,15 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 sys::ee_gamecpp_tech_node_set_button(ptr(a[0]), a[1] as c_ulong);
                 0
             }
-            EE_SCENARIO_EV_BUTTON => sys::ee_screenscpp_mg_button_object(a[0] as c_ulong as u32) as i64,
+            EE_SCENARIO_EV_BUTTON => {
+                // `EEButtonObject::Get(index)` (NULL past the table)
+                let (t, index) = (ee_data::db_tables::buttons(), a[0] as c_ulong as u32 as usize);
+                if index < t.mSize {
+                    *t.mData.add(index) as i64
+                } else {
+                    0
+                }
+            }
             EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], EE_UNITS_MEDIA_BUTTON, a[2]),
             EE_SCENARIO_EV_SET_CLASS_MODEL => set_class_media(a[0], a[1], EE_UNITS_MEDIA_MODEL, a[2]),
             EE_SCENARIO_EV_SET_CREATION => set_class_media(a[0], a[1], EE_UNITS_MEDIA_CREATION, a[2]),
@@ -305,21 +311,11 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             // the upgrade's SetRange and SetMaxVelocity (the class attributes' same statements)
             EE_SCENARIO_EV_SET_RANGE => {
-                let args = [a[0], a[1], 0, 0];
-                sys::ee_scenariocpp_world_class(
-                    core::ptr::null_mut(),
-                    crate::scenario::ca_compose::EE_SCENARIO_WK_SET_RANGE,
-                    args.as_ptr(),
-                );
+                set_range(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
                 0
             }
             EE_SCENARIO_EV_SET_MAX_VELOCITY => {
-                let args = [a[0], a[1], 0, 0];
-                sys::ee_scenariocpp_world_class(
-                    core::ptr::null_mut(),
-                    crate::scenario::ca_compose::EE_SCENARIO_WK_SET_VELOCITY,
-                    args.as_ptr(),
-                );
+                set_max_velocity(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
                 0
             }
             EE_SCENARIO_EV_PATHFINDING => {
@@ -378,4 +374,33 @@ unsafe fn read(file: i64, out: *mut u8, length: c_ulong) -> i64 {
     // SAFETY: the caller's contract
     unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr(), out, (got as usize).min(n)) };
     status as i64
+}
+
+/// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,
+/// upgrade->mUnitClass->mProjectileClass, value)` on the records (the class attribute's and the event's statement).
+pub fn set_range(upgrade: u64, value: f32) {
+    use crate::world::view::{ClassView, StatsView};
+    // SAFETY: a live upgrade (the C++ statement's), its class and projectile class
+    unsafe {
+        let t = crate::world::view::WorldRead::begin();
+        let Some(s) = StatsView::of(&t, upgrade) else { return };
+        let class = s.class();
+        let own = class.map_or(std::ptr::null(), |k| k.fields().ptr());
+        let projectile = class
+            .and_then(|k| ClassView::of(&t, k.projectile_class_handle()))
+            .map_or(std::ptr::null(), |k| k.fields().ptr());
+        crate::units::improve::ee_units_upgrade_set_range(s.fields().ptr() as *mut _, own, projectile, value);
+    }
+}
+
+/// `upgrade->SetMaxVelocity(value)`: `ee_units_upgrade_set_max_velocity(upgrade, upgrade->mUnitClass, value)`.
+pub fn set_max_velocity(upgrade: u64, value: f32) {
+    use crate::world::view::StatsView;
+    // SAFETY: a live upgrade (the C++ statement's) and its class
+    unsafe {
+        let t = crate::world::view::WorldRead::begin();
+        let Some(s) = StatsView::of(&t, upgrade) else { return };
+        let own = s.class().map_or(std::ptr::null(), |k| k.fields().ptr());
+        crate::units::stats::ee_units_upgrade_set_max_velocity(s.fields().ptr() as *mut _, own, value);
+    }
 }

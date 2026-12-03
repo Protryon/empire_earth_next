@@ -16,7 +16,7 @@ use ee_base::ts::{self, EeTsEvent, EeTsThread, EE_TS_OK, EE_TS_WAIT_INFINITE};
 
 use ee_audio::sound::conductorobj::{self, EeSoundConductor};
 
-use super::{hp, O, P};
+use super::P;
 
 /// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn ee_musiccpp_set(manager: *mut c_void, field: u32, value
 /// The local player's current epoch (false with no player or tech tree).
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let tree = if player != 0 { crate::tech_tree::objects::player_tree(player) } else { 0 };
     if tree == 0 {
         return false;
@@ -248,6 +248,13 @@ pub unsafe extern "C" fn ee_musiccpp_set_music(manager: *mut c_void, song: *mut 
 pub unsafe extern "C" fn ee_musiccpp_random(manager: *mut c_void) -> f32 {
     // SAFETY: the manager's generator
     unsafe { ee_base::random::ee_urandom_generate(addr_of_mut!((*members(manager)).mRandom)) }
+}
+
+/// `Start()`: `mStart->Set()` (LLE/UI round 12: was EEScreens.cpp's shim).
+#[cfg(not(test))]
+pub(crate) fn request_start(manager: *mut c_void) {
+    // SAFETY: the live manager's events
+    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP - 1]) };
 }
 
 /// `Stop()`: `mStop->Set()`.

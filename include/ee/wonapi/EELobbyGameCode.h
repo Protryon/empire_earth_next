@@ -13,11 +13,6 @@
 
 namespace WONAPI {
 
-// a GUIStringData from the Rust as a GUIString (0: the shared empty string)
-inline GUIString EELobbyStr(intptr_t inData)
-{
-    return inData == 0 ? GUIString() : GUIString(reinterpret_cast<GUIStringData*>(inData));
-}
 
 // one player slot of a lobby game (0x18 bytes in the original; EELobbyGame +0xc0, eight of them). Its six options:
 // 0 state (0 open, 1 computer, 2 closed, 3 a client's, 4 reserved by name for a human player of a saved game), 1
@@ -25,21 +20,8 @@ inline GUIString EELobbyStr(intptr_t inData)
 // R6 WONLobby round 5: the slot is the Rust game's (ee_won eegame.rs). R6 WON round 34: its C++ view
 // (EELobbyPlayerSlot: the game and the slot's number) is gone; a player names its slot by the two (EELobbyPlayer).
 
-// a saved game's transfer between the host and the clients (EELobbyFileTransfer.cpp 0x291463..; 0x68 bytes;
-// vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the host file's name,
-// local and host file's size and checksum, the listening and clients' sockets, the progress time, every method and
-// completion callback); the host is EELobbyGameHost.cpp. The shell keeps what the lobby game hands it as C++ objects.
-class AsyncSocket;
-class QueueSocket;
-class AsyncOp;
-class EELobbyFileTransfer : public RefCount {
-public:
-    EELobbyFileTransfer();
-    virtual ~EELobbyFileTransfer();
-
-    EeWonEeXfer* mRust;
-    IPAddr mHost;                           // +0x3c (SetHost: fetch it from the host)
-};
+// (EELobbyFileTransfer, a saved game's transfer between the host and the clients, is a Rust-made RefCount over
+// eexfer.rs's object since R6 WON round 54: eegame.rs TransferNew)
 
 // the lobby's game (EELobbyGame, 0x180 bytes; EELobbyGame.cpp 0x29222b..): LobbyGame holding the Rust game
 // (WONLobbyModelObj.h; R6 WON lobby and network round 37) made by the EE factory (EELobbyGameHost.cpp)
@@ -53,11 +35,11 @@ LobbyGame* EELobbyNewGame();
 // chooser popup, 4 x 4 swatches of the colours no other player uses (0x48 bytes; vtable 0x84c140) (provisional names).
 // R6 WONLobby round 6: Rust objects (ee_won eecolor.rs: the colour, the held chooser, the hover, the choice, the taken
 // colours, the sixteen player colours, every method). Since R6 WON round 52 both are Rust-made (a Button and a
-// Component with the object and its layer: eecolor.rs ee_won_eecolor_make; the C++ classes gone); the host is
-// WONLobby/EELobbyGlueHost.cpp's ColorHost.
+// Component with the object and its layer: eecolor.rs ee_won_eecolor_make; the C++ classes gone); every op Rust's
+// (eecolor.rs game_op).
 
 // R6 WON lobby and network round 37: the EE dialogs and controls are plain shells of their Rust kinds (the factories
-// in EELobbyGlueHost.cpp):
+// in WONLobbyPrv.cpp's glue):
 // - EELobbyConnectDialog (EELobbyConnectDialog.cpp; 0xa4 bytes; vtable 0x84c1f0): the players' connection state
 //   before a game starts, lobbydlg.rs's Connect (Run 0x290a8a, End 0x290c85);
 // - EELobbyFileDialog (EELobbyFileDialog.cpp; 0xc8 bytes; vtable 0x84c338): the saved games, lobbydlg.rs's File
@@ -73,8 +55,6 @@ LobbyGame* EELobbyNewGame();
 // the lobby's glue (R6 WONLobby round 6: ee_won eeglue.rs; the entry points are WONLobby/EELobbyGlueHost.cpp's)
 
 // the strings (eeresource.rs's, each one GUIString): by table index, by the original global's name (its row)
-inline WONAPI::GUIString& EELobbyResource_GetString(int inID) { return *static_cast<WONAPI::GUIString*>(ee_won_eeresource_string((size_t)inID)); }
-inline void EELobbyResource_Destroy() { ee_won_eeresource_destroy(); }
 inline WONAPI::GUIString& EELobbyResource_Named(const char* inName) { return *static_cast<WONAPI::GUIString*>(ee_won_eeresource_named(inName)); }
 #define EE_LOBBY_STRING(name) EELobbyResource_Named(#name)
 
@@ -83,7 +63,6 @@ class EEGameOptions;
 class EEGameOptionsPlayer;
 class EEPSaveGameHeader;
 class UWideString;
-const WONAPI::GUIString& EELobbyFn2988E9();                 // 0x2988e9 (a function-local static GUIString)
 // the 0x296aaa unit
 
 // WONAPI lobby functions the init calls (provisional names)
@@ -91,7 +70,6 @@ namespace WONAPI {
 int LobbyDoDialog(Component* inDialog);
 // 0x358f20 (cdecl): a yes/no box
 int LobbyMessageBoxYesNo(const GUIString& inTitle, const GUIString& inText, bool inFlag);
-void LobbyMessageBox(const GUIString& inTitle, const GUIString& inText);
 bool LobbyAddComponentLoader(ResourceConfigTable* inCollection, void (*inFunc)(ComponentConfig* inConfig)); // 0x361fb0 (the init ignores the result)
 }
 

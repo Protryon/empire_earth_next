@@ -3,11 +3,10 @@
 //! here (`UMath.cpp`); the simulation calls them everywhere, so every operation is `f32` (or `f64` where the C++ is
 //! `double`) in the C++'s order (RUST_PLAN 2.1).
 //!
-//! `UMCos` and `UMArcCos` are lookup tables. Rather than carry 49,154 numbers, the tables are recomputed the way the
-//! C++ tables were generated (the `%f` spelling of an `f32` cosine, PORT_LEARNINGS "R3.4"); `tables_digest` pins them
-//! to the C++ tables (`UMTables.h`, deleted with this move).
-
-use std::sync::OnceLock;
+//! `UMCos` and `UMArcCos` are lookup tables. Rather than carry 49,154 numbers, build.rs computes them at compile time
+//! the way the C++ tables were generated (the `%f` spelling of an `f32` cosine, PORT_LEARNINGS "R3.4"), with the
+//! pure-Rust `libm` crate rather than the platform's libm, so every platform has the same bits (MODERNIZATION_PLAN G1);
+//! `tables_digest` pins them to the C++ tables (`UMTables.h`, deleted with that move).
 
 pub const PI: f32 = 3.1415927;
 pub const TWO_PI: f32 = 6.2831855;
@@ -70,30 +69,8 @@ pub fn sqrt_u32(value: u32) -> f32 {
     f64::from(value).sqrt() as f32
 }
 
-struct Tables {
-    cos: Vec<f32>,
-    arccos: Vec<f32>,
-}
-
-/// One table entry: the `%f` text of an `f32` read back as an `f32`, as the C++ compiler read `UMTables.h`.
-fn entry(value: f32) -> f32 {
-    let parsed: f32 = format!("{value:.6}").parse().expect("a formatted float parses");
-    // the table spells cos(pi/2), a tiny negative, as 0.000000: a plus zero
-    if parsed == 0.0 {
-        0.0
-    } else {
-        parsed
-    }
-}
-
-fn tables() -> &'static Tables {
-    static TABLES: OnceLock<Tables> = OnceLock::new();
-    TABLES.get_or_init(|| {
-        let cos = (0..=16384u32).map(|i| entry(f64::from(i as f32 * PI / 16384.0).cos() as f32)).collect();
-        let arccos = (0..=32768u32).map(|i| entry(f64::from(i as f32 / 32768.0).acos() as f32)).collect();
-        Tables { cos, arccos }
-    })
-}
+// UM_COS_BITS (16,385 entries: cos of 0..=pi) and UM_ARCCOS_BITS (32,769: acos of 0..=1), as `f32` bits
+include!(concat!(env!("OUT_DIR"), "/um_tables.rs"));
 
 /// `UMCos`: the table cosine after wrapping the angle into -pi..pi. A NaN angle indexes the C++ table at `INT_MIN`
 /// (an access violation); here it panics.
@@ -108,7 +85,7 @@ pub fn um_cos(angle: f32) -> f32 {
     if angle < 0.0 {
         angle = -angle;
     }
-    tables().cos[lrintf(COS_TABLE_SCALE * angle) as usize]
+    f32::from_bits(UM_COS_BITS[lrintf(COS_TABLE_SCALE * angle) as usize])
 }
 
 /// `UMSin` (an inline of the header): the cosine of pi/2 minus the angle.
@@ -122,7 +99,7 @@ pub fn um_arccos(value: f32) -> f32 {
     let mut value = value;
     if value > 0.0 {
         if value < ARCCOS_TABLE_LIMIT {
-            return tables().arccos[lrintf(value * 32768.0) as usize];
+            return f32::from_bits(UM_ARCCOS_BITS[lrintf(value * 32768.0) as usize]);
         }
         if value < 1.0 {
             // the C++'s shape: one power variable, the sum kept in the argument
@@ -231,9 +208,8 @@ pub fn um_quadratic(a: f32, b: f32, c: f32) -> Option<(f32, f32)> {
 /// FNV-1a of the `f32` bit patterns of both lookup tables, compared with the C++ tables in a test.
 pub fn tables_digest() -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    let t = tables();
-    for value in t.cos.iter().chain(t.arccos.iter()) {
-        for byte in value.to_bits().to_le_bytes() {
+    for bits in UM_COS_BITS.iter().chain(UM_ARCCOS_BITS.iter()) {
+        for byte in bits.to_le_bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }

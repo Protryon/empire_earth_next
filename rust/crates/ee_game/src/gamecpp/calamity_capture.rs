@@ -24,7 +24,7 @@ use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_save::EeContagionHelperFields;
 use ee_sim::tech::contagion_store_ffi as cs;
 
-use super::{h, hd, hp, O, P};
+use super::{h, hp, O, P};
 
 /// A record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
@@ -74,7 +74,7 @@ fn effect(r: &mut Record, e: P) {
     }
     r.i32(ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(e as *const c_void) as i32);
     r.u32(gfx_effect(e).mDuration as u32);
-    r.f32(hd(O::GfxEffectSize, e, &[], &[]));
+    r.f32(crate::gamecpp::gameops_direct::gfx_effect_size_f(e, &[], &[]) as f32);
     r.u32(gfx_effect(e).mTime1 as u32);
 }
 
@@ -417,7 +417,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion_save() {
     if !active() {
         return;
     }
-    let minor = h(O::FwSaveMinor, 0, &[]) as c_ulong;
+    let minor = super::global_objects::kSaveGameMinorVersion;
     let m = super::calamity_objects::contagion_rust();
     let mut r = Record::default();
     // SAFETY: the world's live contagion manager, our copy and memory files
@@ -719,7 +719,7 @@ fn living_unit(pl: P, skip: i64) -> P {
             }
             skip -= 1;
         }
-        u = hp(O::UnNext, u, &[]);
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }
@@ -733,7 +733,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
     if m == 0 {
         return;
     }
-    let world = hp(O::WorldAddr, 0, &[]);
+    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     // SAFETY: the live world's map's record
@@ -1002,7 +1002,7 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     if m == 0 {
         return;
     }
-    let world = hp(O::WorldAddr, 0, &[]);
+    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     let first_living = |pl: P| living_unit(pl, 0);

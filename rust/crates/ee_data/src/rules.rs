@@ -13,7 +13,7 @@ use crate::msg::{At, Part};
 use crate::node::{Kind, Node};
 use crate::spec::table;
 use crate::text::{self, node_bool, node_float, node_int, node_scalar, parse_yaml, Res};
-use std::os::raw::{c_int, c_long};
+use std::os::raw::{c_int, c_long, c_ulong};
 #[cfg(not(test))]
 use std::sync::Mutex;
 
@@ -50,6 +50,20 @@ impl RuleNumber {
     }
     pub fn world(row: i32, value: i32) -> RuleNumber {
         RuleNumber { world_row: row, world_value: value, ..RuleNumber::default() }
+    }
+    /// `EERuleFloat` (ee/EERulesWorld.h): the constant, or the loaded dbworld value (an L value as the original's
+    /// float reads of GetLongValue converted it).
+    pub fn as_float(&self) -> f32 {
+        if self.world_row < 0 {
+            return self.float;
+        }
+        let e = crate::tables::ee_data_world_entry(self.world_row as u32);
+        match self.world_value {
+            0 => e.mFloatValue,
+            1 => e.mFloatValue2,
+            2 => e.mLongValue as c_long as c_ulong as f32,
+            _ => e.mLongValue2 as c_ulong as f32,
+        }
     }
 }
 

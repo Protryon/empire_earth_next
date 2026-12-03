@@ -274,7 +274,53 @@ pub unsafe extern "C" fn ee_won_lobbyconf_new(group: *mut EeWonCfgObject) -> *mu
         key(b"UseLocalIP", cfgval::ee_won_cfgval_bool(&mut r.use_local_ip_key, use_local_ip));
         key(b"EEFileTransferPort", cfgval::ee_won_cfgval_u16(&mut r.file_transfer_port, 8889));
     }
+    GROUPS.lock().unwrap_or_else(|e| e.into_inner()).push((group as usize, c as usize));
+    ee_won_net::cfgobject::add_game_hooks(game_hooks);
     c
+}
+
+/// The records by their group (the game's hooks find a lobby config's record by its Rust group).
+static GROUPS: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// LobbyConfig's ConfigObject hooks in the game (R6 WON round 54: ConfigObject's dispatch by class; its C++
+/// overrides gone): HandleValueInstruction and PostParse on the record.
+fn game_hooks(
+    op: ee_won_net::cfgobject::EeWonCfgoOp,
+    _owner: *mut c_void,
+    rust: &dyn Fn() -> *mut EeWonCfgObject,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+) -> Option<isize> {
+    use ee_won_net::cfgobject::EeWonCfgoOp as Op;
+    if !matches!(op, Op::ObjHandleValueInstruction | Op::ObjPostParse) || !ee_won_gui::compobj::is_real_game() {
+        return None;
+    }
+    let group = rust();
+    let conf = {
+        let g = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+        g.iter().find(|e| e.0 == group as usize)?.1 as *mut EeWonLobbyConf
+    };
+    // SAFETY: the record of a live lobby config; the hook's arguments (the parser, the key's bytes, the parser view)
+    Some(unsafe {
+        if op == Op::ObjPostParse {
+            isize::from(ee_won_lobbyconf_post_parse(conf, a as *mut EeWonCfgParser))
+        } else {
+            match ee_won_lobbyconf_handle_value(
+                conf,
+                group,
+                a as *mut c_void,
+                b as *const u8,
+                c as usize,
+                d as *mut EeWonCfgStringParser,
+                std::ptr::null_mut(),
+            ) {
+                r if r < 0 => ee_won_net::exc::EE_WON_THROWN,
+                r => r as isize,
+            }
+        }
+    })
 }
 
 /// Frees a record (`~LobbyConfig`, after its group); the running lobby's is cleared.
@@ -287,8 +333,22 @@ pub unsafe extern "C" fn ee_won_lobbyconf_free(conf: *mut EeWonLobbyConf) {
         return;
     }
     let _ = CURRENT.compare_exchange(conf, std::ptr::null_mut(), Ordering::AcqRel, Ordering::Acquire);
+    GROUPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.1 != conf as usize);
     // SAFETY: the contract
     drop(unsafe { Box::from_raw(conf) });
+}
+
+unsafe fn free_made(conf: *mut c_void) {
+    // SAFETY: the record ee_won_lobbyconf_made made
+    unsafe { ee_won_lobbyconf_free(conf.cast()) }
+}
+
+/// `new LobbyConfig` in the game (no reference yet): a Rust-made ConfigObject over its record, the C++ class a view
+/// (R6 WON round 55).
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyconf_made() -> *mut c_void {
+    // SAFETY: the new object's group
+    ee_won_net::cfgobject::made_new_ext(|_, group| unsafe { ee_won_lobbyconf_new(group) }.cast(), free_made)
 }
 
 unsafe extern "C" fn sink_vec(context: *mut c_void, data: *const u8, length: usize) {

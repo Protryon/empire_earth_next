@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/won_gui/records.h"
 
 /// What a `Ref` op counts.
 enum class EeWonCcKind : int32_t {
@@ -346,6 +347,9 @@ enum class EeWonCcCall : int32_t {
   /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
   /// (a container body's base call)
   HandleInstructionBase = 81,
+  /// config: `*(int*)a` = `Virtual24(c, d bytes)` of the kind `b` (`CfgKindV24`): 1 held, 0 not, 3 a lobby
+  /// control's kind (the lobby's reader); the walk and the table reader's frame are cfgtabgame.rs's (R6 WON round 53)
+  Virtual24 = 82,
 };
 
 /// A config's members (`mConfigMap`, `mCurResourceConfig`, `mConfigParser`, `mStringParser`).
@@ -391,6 +395,17 @@ struct EeWonCfgAt {
   size_t scheme;
   /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
   size_t raw_image;
+  /// `ScreenContainer::mCurScreen` (borrowed; R6 WON round 53: the table reader's SCREEN setter)
+  size_t cur_screen;
+  /// `ResourceConfigTable::mTable` (its Rust table) and `ComponentConfig::mConfigError` (a GUIString: one counted
+  /// text; R6 WON round 53: the load's ops in Rust)
+  size_t table_rust;
+  size_t config_error;
+  /// `ConfigObject::mObj` (its Rust group; R6 WON round 54: the group's calls made in Rust)
+  size_t cfgo;
+  /// `sizeof(ComponentConfig)` in the game, whose configs Rust makes (R6 WON round 55: checked against
+  /// `EeWonMadeCompCfg`); 0 in a driver's world
+  size_t made_size;
 };
 
 /// `CallNamedFunction`'s arguments.
@@ -450,6 +465,10 @@ using EeWonCcHost = ptrdiff_t(*)(void *frame,
 
 extern "C" {
 
+/// The table a parse reads (`ComponentConfig::mResourceConfigTable.get()`: R6 WON round 53, ee_won_gui's), NULL for
+/// none.
+void *ee_won_cfg_table();
+
 /// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
 ///
 /// # Safety
@@ -484,6 +503,21 @@ size_t ee_won_cc_record_size(EeWonCcKind kind,
 
 /// A new config's Rust object over the C++ config `this_` (its `ConfigObject*`).
 EeWonCompCfg *ee_won_cc_new(void *this_, EeWonCcHost host);
+
+/// The game's host for the configs Rust makes (WindowManager.cpp at static initialisation: R6 WON round 55).
+void ee_won_cc_set_game_host(EeWonCcHost host);
+
+/// `new ResourceConfig` in the game (no reference yet): a Rust-made ConfigObject over its group object, the C++
+/// class a view (R6 WON round 55).
+void *ee_won_cc_res_made();
+
+/// `new ResourceConfigTable` in the game (no reference yet): a boxed RefCount over its table object, the C++ class
+/// a view (R6 WON round 55).
+void *ee_won_cc_table_made();
+
+/// `new ComponentConfig(kind)` in the game (no reference yet): the constructor's values (a stretch image config
+/// makes its empty image, a scheme config its own scheme; the image kinds and the font make no child components).
+void *ee_won_cfg_made_new(EeWonCfgKind kind);
 
 /// The config's two words of its kind's own (see `EeWonCompCfg::slots`).
 ///

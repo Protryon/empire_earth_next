@@ -164,6 +164,24 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | the parked cases (fork C, lead) | 39 of the 59 answered: the player/upgrade/gate forwards, the picker's and tech tree's id vectors, the storms (EEEMStorm.h gone, a Rust list), the ambient sounds' list, the physics server queue (EEPhysics' deque), the civilization upgrades, the human name, ReplaceUnit/PlaceUnit/CanPlace/BuildGate, the formations, TrimAutoSaves, CxQueueGoal | 20 left (Next) |
 | single-class vtables (lead) | dropped: EEToHitTable, EETerrainTable (its record head), EECliffTerrainTable, EETerrainColorTable, EEArtificialIntelligence, EEOrbital, EEWheel, EEAnimal, EEPathManager, EEUnitClassImprovement, UReferenceContainer, UIBackgroundTable, UIFontTable, UIControlsTable, UResourceFile, FSArchive (EeFsArchiveObj lost its vtable word), FSChunk, GETerrainMesh; EEComputerPlayerBehaviorTable deleted with its global; EEEMStorm gone (fork C). Census: 32 hierarchies, 24 of one class -> 12 and 4 | EEButtonObject (3 virtuals), GEVertexArray/GEPolygonArray (LLE/UI), WriteBuffer (WON) |
 | the UI controls' dynamic_casts (lead) | `UIControlAs<T>(control, kind)` (lle/UIControl.h) in EETestFixture.cpp, EEGraphics.cpp, EECivilizationBuilder.cpp; the fixture's FxAsCheck, FxAsStatusButton, ListOf, IsCheck, IsList, IsCivList answered in Rust (ee_ui direct.rs `control_is`) | the screen events' casts (UIEvent has no kind yet) |
+| **Round 26** (branch `rust-core26`; five whole units, EEMRecord Rust-made, the parked cases; forks A-E, D and E resumed by a second lead) | | |
+| measure (port_metrics origin/rust 191a299a7 -> tip) | C++ lines -1,105 (47,403 -> 46,298), compiled files 36 -> 32; code -614, shim -459, logic -155; extern_c -5, unsafe +230, layout +8, Rust +3,288 | short of the brief's -1,500 |
+| EERules.cpp, EETerrainTable.cpp, EEContagionManager.cpp deleted (fork A) | the epoch lookup ee_data_rules_epoch; the db object tables Rust's, GetAttackFactor and the animal lookup Rust; the contagion world's and calamity record's cases Rust | EEDataTextFile.cpp kept: about 70 cases on EETerrainTable's UStrings/vectors/textures, EEAnimal's vectors, EEButtonObject's table and texture, FSFile, gMediaTable |
+| EEMRecord/NEMRecord made in Rust (fork B) | allocation and deletion in Rust; 73 sites call EENewMRecord/EENewNEMRecord; NewStartGameRecord, C11MsgNewRecord, SsNewRecord0 answered | the EEAction family: EEARust is a C++ object behind UReferenceCounter's virtual destructor (LLE/UI 12 owns that slot) |
+| the parked cases (forks B, C) | 17 of round 25's 22 answered (B: the three record `new`s; C: the civilization request without EECBRequestUpgrades, PlAddEvent, MainFormGroup0 in the main form's record, WRemovePlayerFromGame (the legacy hook re-keyed), the saved games, the units' goal cases, VecUnitsNew/Delete); gameops_direct.rs' arms are functions their callers call (131 EeGameCpp variants gone) | 5 left: NewChatAction, SsNewRemovePlayer, SsNewBootClient, SsNewServerMigration (EEAction), NewTimerExpiredEvent (UIEvent still `new`ed in C++) |
+| EEPhysicsSweep.cpp deleted (fork E) | the capture sweeps' host is ee_sim units sweep_game.rs | |
+| EEDataPreLoading's members a record (fork E) | EePreloadFields; its thread, events, game state, world lock and comms in Rust (24 EePreloadCpp cases gone) | 489 -> 441 lines: the media classes' bodies (EEGraphicEffect, EEGraphicObject, EESoundObject, gMediaTable) stay |
+| EEPhysics.cpp (fork D, lead) | 858 -> 486: the air traffic host Rust (EEAirTrafficControl.h gone), 42 EePhysCpp cases, 22 physics model and 8 patrol group host functions, EEComplexUnit::Step, the PMST blocking id | left: mRandom (URandom), mLoadSaveRequests/mUnitSwaps (std::vector), the save and server locks, the UI posts, the physics model host's C++ calls (goals' virtuals, the map and mesh, effects, tag points) |
+| EEButtonObject (lead) | devirtualized: the destructor not virtual, LoadMedia/UnloadMedia gone (callers call the Rust acquire/release) | census: EEButtonObject off the single-class list |
+| **Round 27** (branch `rust-core27`; EEPhysics.cpp and EEDataTextFile.cpp deleted, the media classes, Empire Earth.cpp's cases; forks DTF, PRE, PM, EC) | | |
+| measure (port_metrics origin/rust b198438c3 -> the final tip) | C++ lines -1,160 (40,187 -> 39,027), compiled files 32 -> 30; code -647, shim -495, logic -152; extern_c +17, unsafe +150, layout +6, Rust +1,507 | short of the brief's -1,500 |
+| EEDataTextFile.cpp deleted (fork DTF) | EETerrainTable, EECliffTerrainTable, EEButtonObject, EEAnimal, EETerrainColorTable are views of Rust allocations (gamecpp db_media.rs EeGame*); every EECore10OpB5 case answered (ee_base fs, ee_render's textures and bitmaps, a Rust lock); EEDbFindFile's callers call Rust; EEButtonObject::sTable is ee_data's ee_db_buttons | -250 |
+| the media classes (fork PRE) | gMediaTable and gSoundObjects Rust tables; EESoundObject a Rust-made record; the songs' random pick, ReadNewMusic, the music and effect kinds' loads Rust; 55 EePreloadCpp cases gone | EEDataPreLoading.cpp 441 -> 281: EEGraphicObject's C++ vectors, EEMusicObject/EEGraphicEffect (UReferenceCounter), the player class media; -166 |
+| EEPhysics.cpp deleted (fork PM, lead) | PM: the physics models' host Rust (ee_sim pm_host.rs, ee_game gamecpp pm_host.rs), the twelve singletons a Rust static, EEPhysicsModel::Step and EEPGSetPatrolPoints gone. Lead: EEPhysics a view of physics.rs EePhysicsObject (ee_physics_new/delete), every ee_physcpp case answered in Rust, the rts shims Rust, EEAfterLoad's std::function -> ee_physics_after_load_call, the swaps an EePhysicsSwapList | -252 (PM), about -300 (lead) |
+| Empire Earth.cpp's cases (fork EC) | 60 host cases answered in Rust (gamecpp sim_calls.rs; net.rs is_server); one-line forwarders of EEWorld and free functions deleted; EEE2DBattlefieldAmbient.h gone | -207 |
+| tests and tools | tcp_test's stand-ins dropped (xbuild tcptest builds and passes; its link named an undefined variable); rmap_stubs.cpp's URandom and startup paths dropped (the rmap gate builds); rmap_dump's CSV unit reader spells a quoted name as the golden digests do and reads the tables from the checkout's data/db (the gate is 2088/2088 again: it was 0/2088 since dbobjects went to CSV) | |
+| final tip (origin/rust b198438c3 merged: units round 21) | both builds 0/0, headers, resurrect_check, rust gate, oracle 2-7, units capture 505, saveload matrix, scenario_check 28/28, won_host_coverage, both tours, gates.sh, gates.sh --legacy: all pass (PORT_LEARNINGS "The game core lane, round 27", last paragraph) | wontest: see there |
+| the parked cases | not taken: NewTimerExpiredEvent and the four EEAction `new`s (LLE/UI 12's UReferenceCounter by kind reached origin/rust only at the round's last merge) | next round |
 
 ## Left, and why
 
@@ -254,7 +272,24 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 25's "Left" (PORT_LEARNINGS "The game core lane, round 25"): 22 parked cases in Empire Earth.cpp, each with its
+Round 27's "Left" (PORT_LEARNINGS "The game core lane, round 27"): EEDataPreLoading.cpp's last 281 lines
+(EEGraphicObject's turret, orbital and wheel std::vectors, which EEUnitClass.cpp, EEComplexUnit.cpp and EEGraphics.cpp
+read; EEMusicObject and EEGraphicEffect, C++-made because they derive from UReferenceCounter; the player class media
+through EEUnitClassUpgrade::Media); the 5 parked `new`s (the four EEAction subclasses and NewTimerExpiredEvent:
+now unblocked: LLE/UI 12 made UReferenceCounter a kind, merged at the round's end); Empire Earth.cpp's remaining cases (about 440: the command-line
+client and server `new`s, the storm paths over gPathManager, CreateMiniMap and CreateInfluenceTable, the world and state
+`new`/`delete`s, the media dumps); EEGraphics.cpp's game core chains (the model calls need GEModel's Rust object);
+EETestFixture.cpp. The rmap gate is 2088/2088 again (its CSV unit reader, fixed at the round's end).
+
+Older: Round 26's "Left" (PORT_LEARNINGS "The game core lane, round 26"): 5 parked cases in Empire Earth.cpp, all `new`s of C++
+objects: the EEAction subclasses (NewChatAction, SsNewRemovePlayer, SsNewBootClient, SsNewServerMigration: EEARust's
+delete goes through UReferenceCounter's virtual destructor, which LLE/UI round 12 owns, and its members are C++) and
+NewTimerExpiredEvent (UIEvent has a kind since LLE/UI 11 but is still made by C++ `new`). The whole units left:
+EEDataTextFile.cpp (about 70 cases on EETerrainTable, EECliffTerrainTable, EEAnimal and EEButtonObject's C++ members:
+make them Rust-made records with Rust strings and arrays), EEDataPreLoading.cpp (the media classes' bodies and
+gMediaTable), EEPhysics.cpp (486: URandom, the two std::vectors, the locks, the physics model host's C++ calls).
+
+Older: Round 25's "Left" (PORT_LEARNINGS "The game core lane, round 25"): 22 parked cases in Empire Earth.cpp, each with its
 blocker. The `new`s of EEMRecord/NEMRecord (NewStartGameRecord, C11MsgNewRecord, SsNewRecord0: 77 C++ `new EEMRecord`
 sites, so a Rust-made record needs every site and the registered deleter changed at once), the EEAction subclasses
 (NewChatAction, SsNewRemovePlayer, SsNewBootClient, SsNewServerMigration: EEAction's family), EEScreenEvent

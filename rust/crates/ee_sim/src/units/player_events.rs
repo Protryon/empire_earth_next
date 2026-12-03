@@ -729,6 +729,69 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
     Some(())
 }
 
+/// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;
+/// None before a list was made (game core round 26: was Empire Earth.cpp's PlAddEvent).
+///
+/// # Safety
+/// As [`player_call`].
+pub unsafe fn player_add(
+    p: u64,
+    tile: (c_long, c_long),
+    kind: c_long,
+    player: u64,
+    text: c_long,
+    force: bool,
+) -> Option<()> {
+    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if f == 0 {
+        return None;
+    }
+    // SAFETY: a non-zero value is the host init stored
+    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
+    let player = player as usize as *mut c_void;
+    // SAFETY: the caller's contract: the player's list
+    unsafe { ee_units_events_add(list as *mut _, player, f, tile.0, tile.1, -10000, -10000, kind, text, force) };
+    Some(())
+}
+
+/// `ee_gamecpp_player_add_event(&p->mEvents, p, tile, from, kind, text, false)` on player `p`'s own list (the unit
+/// hosts' events: sim round 1); None before a list was made.
+///
+/// # Safety
+/// As [`player_call`].
+pub unsafe fn player_add_from(
+    p: u64,
+    tile: (c_long, c_long),
+    from: (c_long, c_long),
+    kind: c_long,
+    text: c_long,
+) -> Option<()> {
+    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if f == 0 {
+        return None;
+    }
+    // SAFETY: a non-zero value is the host init stored
+    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
+    // SAFETY: the caller's contract: the player's list
+    unsafe {
+        ee_units_events_add(
+            list as *mut _,
+            p as usize as *mut c_void,
+            f,
+            tile.0,
+            tile.1,
+            from.0,
+            from.1,
+            kind,
+            text,
+            false,
+        )
+    };
+    Some(())
+}
+
 /// `GetNextEvent`'s source into `out_x`/`out_y` (0, 0 without one, as the C++ caller's start values were); false
 /// without an event.
 ///

@@ -39,12 +39,10 @@ public:
     // the picker's lock (the original addressed mLock as a global, gUnitPickerLock 0x529014)
     TSCriticalSection* GetLock() const { return this->mLock; }
 #endif
-private:
-    friend struct EEPickOps;                // the walks' host (EEUnitPicker.cpp)
+    // the members (public: gamecpp gfxops_direct.rs reads them in place and makes the entries)
     // port (R4.4, twenty-sixth round; round 11): PickUnits (with its worker PickUnitsOfType 0x118eaf) and
     // PickUnitsInRectangle's walk, PickUnit's search FindUnit: gamecpp picker.rs over ee_gfx pick_walk.rs. ReferenceCarriers
     // 0x119faa is gone with the references (R5a.3)
-    EEUnit* GetEntryUnit(unsigned long inIndex);   // an entry's unit, or NULL once it has left the world
 #ifdef LLE_GEVIEWPORT_H
     GEViewport mViewport;                   // +0x14 (Reset copies the main viewport 0x4e8f08)
     TSCriticalSection* mLock;               // +0x29c (named by the ctor's assert)

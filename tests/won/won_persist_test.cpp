@@ -20,7 +20,7 @@
 #include "lle/LowLevelEngine.h"
 #include "ee/EEWonNet.h"
 #include "ee/wonapi/WONBuffer.h"
-#include "ee/wonapi/WONCRC16.h"
+#include "won_crc16_frozen.h"
 #include "rust/won_lobby/persist.h"
 #include "rust/won_lobby/prefsobj.h"
 #include "ee/wonapi/WONLobbyPersistence.h"

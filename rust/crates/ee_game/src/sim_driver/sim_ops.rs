@@ -243,7 +243,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             rec::un(p).mUnitClass as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_PRIEST,
         )),
-        O::ComplexPosition => gc::h(gc::O::UnPosition, p, &[a[0]]),
+        O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
             ee_sim::units::goals::ee_units_unit_set_goal(p as u64, a[0] as u64, false, 0);
             0
@@ -253,8 +253,8 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             unsafe { sys::ee_units_sr_search_along_list(p as u64, a[0] as i32, a[1] as i32, f[0]) };
             0
         }
-        O::NewAttackUnit => gc::h(gc::O::NewAttackUnit, p, &[a[0], 0, 0]),
-        O::NewAttackGround => gc::h(gc::O::NewAttackGround, 0, &[f.as_ptr() as i64, 0]),
+        O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
+        O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
         O::CanHeal => {
             // SAFETY: as SearchAlongList (EECanHeal's call)
             unsafe { sys::ee_units_lf_can_heal(p as u64, a[0] as u64) };
@@ -287,7 +287,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             gc::map_more::ee_gamecpp_mx_sight(map, cpp, f[0], f[1], f[2], a[0] != 0, op == O::MapAddSight);
             0
         }
-        O::MapFogSeen => gc::h(gc::O::MapFogSeen, gc::map::world_map(), &[p as i64]),
+        O::MapFogSeen => {
+            gc::map::ee_gamecpp_map_sight_pass(
+                gc::map::world_map() as *mut core::ffi::c_void,
+                0,
+                p as *mut core::ffi::c_void,
+            );
+            0
+        }
         // the state dump's (dump.rs)
         O::DmPhysOos => {
             let physics = gc::globals::get!(gPhysics);
@@ -319,7 +326,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 unsafe { (*rec::pl_rts(pl)).mPlayerID as i64 }
             }
         }
-        O::DmWorldFirstUnit => gc::h(gc::O::WFirstUnit, rec::g_world(), &[]),
+        O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
         O::DmPathDump => {
             // SAFETY: the game's path manager; the dump file the caller holds (gPathManager.DumpSim's call)
             unsafe {
@@ -355,7 +362,7 @@ fn unit_id(u: usize) -> i64 {
 /// The complex unit's physical model's location (`mPhysicalModel.GetLocation()`, copied).
 pub fn location(cx: usize) -> GeTransformation {
     let mut t = GeTransformation::default();
-    gc::h(gc::O::CxLocation, cx, &[&mut t as *mut GeTransformation as i64]);
+    crate::gamecpp::gameops_direct::cx_location(cx, &[&mut t as *mut GeTransformation as i64], &[]);
     t
 }
 

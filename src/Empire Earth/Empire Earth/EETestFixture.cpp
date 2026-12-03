@@ -57,13 +57,13 @@
 #include "ee/EEUGRust.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEAIArea.h"
-#include "ee/EETown.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EEUIFMGStatusButton.h"
 #include "ee/EEUICSelectUnits.h"
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
+#include "rust/game/won_glue.h" // the lobby's open and shown state
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 #include "rust/sim/units.h"
@@ -73,7 +73,7 @@
 #include "lle/UIManager.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EEPhysicsModel.h"
-#include "ee/EEUnitHost.h"
+extern "C" void ee_units_group_command_sweep();   // TEST ONLY (ee_sim units/group_sweep.rs)
 #include "ee/EEMiniMap.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEUIShell.h"
@@ -107,7 +107,6 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 
-bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
 // (the WON lobby (TEST ONLY): its walk, commands and snapshot are the Rust fixture's (lobby.rs), run on the lobby's
 // own message loop by a UserEvent: ee_fixture_lobby_work)
@@ -161,7 +160,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
     case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
     case EeFixtureOp::PatrolAction: return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>(u->mUnitClass->mAIScript), (int32_t)kActionGetNextPatrolPoint))) != NULL ? 1 : 0;
-    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || u->mGoalQueues[0].mGoals.empty() ? 0 : Handle(u->mGoalQueues[0].mGoals.back());
+    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || ee_units_gq_len(u->mGoalQueues[0].mGoals) == 0 ? 0 : (int64_t)ee_units_gq_get(u->mGoalQueues[0].mGoals, ee_units_gq_len(u->mGoalQueues[0].mGoals) - 1);
     case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
     // ---- the compound operations' finer ones (compound.rs)
     case EeFixtureOp::FxMessageType: return As<NEMessage>(c->h)->GetType();
@@ -170,7 +169,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
     case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);   // the game's (logical) pixels: the pointer's
     case EeFixtureOp::FxWindowHeight: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, true);
-    case EeFixtureOp::FxScreenEventOf: return dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent)) != NULL ? (int64_t)dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent))->mEvent : -1;
+    case EeFixtureOp::FxScreenEventOf: return CONTROL->GetTriggerEvent(kTriggerEvent) != NULL && CONTROL->GetTriggerEvent(kTriggerEvent)->mEventKind == EeUiEventKind::Screen ? (int64_t)CONTROL->GetTriggerEvent(kTriggerEvent)->mEventArgs[0] : -1;
     case EeFixtureOp::FxMouseLock: gMouse->mInputLock->Enter();
         return 0;
     case EeFixtureOp::FxMouseUnlock: gMouse->mInputLock->Leave();
@@ -189,14 +188,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
         return 0;
-    case EeFixtureOp::FxMsgSelect: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>(c->ids, c->ids + c->n)})));
-    case EeFixtureOp::FxMsgKill: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageKillUnit, {(unsigned char)0})));   // the first selected unit
-    case EeFixtureOp::FxMsgPath: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessagePathTo, {0.0f, c->f[0], c->f[1], false, true, false, false})));
-    case EeFixtureOp::FxMsgStop: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageStopActiveGroup)));
     case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
     case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
-        return 0;
-    case EeFixtureOp::FxActionDereference: As<EEAction>(c->h)->Dereference();
         return 0;
     case EeFixtureOp::FxStatusButtonShows: return BUTTON->mIsCommand && BUTTON->mButton == (unsigned long)i[0] && BUTTON->GetDisplayMode() == kDisplayModeShown;
     case EeFixtureOp::FxStatusButtonCenter: c->f[0] = i[0] == 0 ? (BUTTON->GetRectangle().GetLeft() + BUTTON->GetRectangle().GetRight()) * 0.5f : (BUTTON->GetRectangle().GetTop() + BUTTON->GetRectangle().GetBottom()) * 0.5f;
@@ -208,33 +201,29 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
-    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
+    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EEAIArea*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
-    case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
+    case EeFixtureOp::FxGoalGatherResource: return (int64_t)ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, GOAL, 0, 0, NULL);
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
-    case EeFixtureOp::FxGoalPatrolTarget: return Handle(GOAL->GetPatrolTarget());
-    case EeFixtureOp::FxGoalPatrolGroup: return Handle(GOAL->GetPatrolGroup());
-    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
+    case EeFixtureOp::FxGoalPatrolTarget: return Handle(EEUnitGoal::Of<EEComplexUnit>(GOAL->Call(EE_UNITS_GOAL_PATROL_TARGET)));
+    case EeFixtureOp::FxGoalPatrolGroup: return Handle(EEUnitGoal::Of<EEPPatrolGroup>(GOAL->Call(EE_UNITS_GOAL_PATROL_GROUP)));
+    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mX : ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mY;
         return 0;
-    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? GOAL->GetGroundTarget().GetX() : GOAL->GetGroundTarget().GetY();
+    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mX : ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mY;
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
-    case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
-    case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
-    case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);
-        return 0;
-    case EeFixtureOp::FxCalamityClassAt: return Handle(CALAMITIES->GetCalamityClass((unsigned long)i[0]));
+    case EeFixtureOp::FxCalamityClassAt: return Handle(((EECalamityClass*)ee_gamecpp_calamity_class_of(CALAMITIES, (unsigned long)i[0])));
     case EeFixtureOp::FxCalamityClassEnum: return (unsigned long)As<EECalamityClass>(c->h)->mClassEnum;
     case EeFixtureOp::FxCalamityClassTarget: return (long)ee_calamity_class_target_kind((int32_t)As<EECalamityClass>(c->h)->mClassEnum);
-    case EeFixtureOp::FxCastAtUnit: return CALAMITIES->CreateUnitCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastAtLocation: return CALAMITIES->CreateLocationCalamity((unsigned long)i[0], (unsigned long)i[1], (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastGlobal: return CALAMITIES->CreateGlobalCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtUnit: return ee_gamecpp_calamity_create(CALAMITIES, 2, (unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], 0, 0, (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtLocation: return ee_gamecpp_calamity_create(CALAMITIES, 1, (unsigned long)i[0], (unsigned long)i[1], 0, (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastGlobal: return ee_gamecpp_calamity_create(CALAMITIES, 0, (unsigned long)i[0], (unsigned long)i[1], 0, 0, 0, (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.mCount;
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
-    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
+    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mTimeAlive;
     // ---- the WON lobby's walk (lobby.rs)
-    case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyOpen: return ee_app_won_lobby_state(0) ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
     case EeFixtureOp::FxLobbyRootWindow: return Handle(WONAPI::LobbyGetRootWindow());
     case EeFixtureOp::FxLobbyPostWork: As<WONAPI::WindowManager>(c->h)->PostEvent(WONAPI::NewUserEvent(ee_fixture_lobby_work, 0));
@@ -271,7 +260,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<void>(c->h2));
     case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
-    case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
+    case EeFixtureOp::FxLobbyShown: return ee_app_won_lobby_state(1) ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
     case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
     case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;
@@ -341,8 +330,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     // the user interface
     case O::EditorForm: return P64(static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
     case O::FormShellOf: return P64(EEUIShell::Of(UF));
-    case O::ScreenEventOf: return P64(dynamic_cast<EEScreenEvent*>((UIEvent*)p));
-    case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
+    case O::ScreenEventOf: return P64(p != NULL && ((UIEvent*)p)->mEventKind == EeUiEventKind::Screen ? p : NULL);
+    case O::ScreenEventCode: return ((UIEvent*)p)->mEventArgs[0];
     // the physics and the world
     case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
         break;
@@ -370,15 +359,15 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmPhysSetLastOos: gPhysics->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
     case O::DmPhysInputs: return gPhysics->mInputMessagesProcessed;
-    case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
-    case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
-    case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
+    case O::DmTownHullCount: return ((EEAIArea*)p)->GetHullPointCount();
+    case O::DmTownHullX: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetX();
+    case O::DmTownHullY: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetY();
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
-    case O::DmCxWpCount: return CX->mWaypoints.size();
+    case O::DmCxWpCount: return ee_units_waypoints_len(CX->mWaypoints);
     case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();
     case O::DmCxQueues: return (long)CX->GetNumGoalQueues();
-    case O::DmCxQueueSize: return CX->GetQueueGoals((long)a[0]).size();
-    case O::DmCxGoal: return P64(CX->GetQueueGoals((long)a[0])[(size_t)a[1]]);
+    case O::DmCxQueueSize: return ee_units_gq_len(CX->mGoalQueues[(long)a[0]].mGoals);
+    case O::DmCxGoal: return (int64_t)ee_units_gq_get(CX->mGoalQueues[(long)a[0]].mGoals, (size_t)a[1]);
     case O::DmGoalDump: ((EEUnitGoal*)p)->DumpOutOfSynch((FILE*)a[0]);
         break;
     case O::DmCxContactHead: return P64(CX->mContacts.mHead);
@@ -417,11 +406,11 @@ extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const in
     typedef EeSimDriverSim O;
     switch (inOp) {
     // the state dump (sim_driver dump.rs)
-    case O::DmCxWpX: return CX->mWaypoints[a[0]].mLocation.GetX();
-    case O::DmCxWpY: return CX->mWaypoints[a[0]].mLocation.GetY();
-    case O::DmCxWpZ: return CX->mWaypoints[a[0]].mLocation.GetZ();
-    case O::DmCxWpDistance: return CX->mWaypoints[a[0]].mDistance;
-    case O::DmCxWpStart: return CX->mWaypoints[a[0]].mStartDistance;
+    case O::DmCxWpX: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[0];
+    case O::DmCxWpY: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[1];
+    case O::DmCxWpZ: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[2];
+    case O::DmCxWpDistance: return ee_units_waypoints_at(CX->mWaypoints, a[0])->distance;
+    case O::DmCxWpStart: return ee_units_waypoints_at(CX->mWaypoints, a[0])->start_distance;
     case O::DmCxAeX: return CX->mAreaEffects.mItems[a[0]]->mLocation.mX;
     case O::DmCxAeY: return CX->mAreaEffects.mItems[a[0]]->mLocation.mY;
     default: break;
@@ -463,12 +452,6 @@ public:
 };
 static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
 
-class EESimEditorDone : public UIEvent {
-public:
-    explicit EESimEditorDone(void* inState) : mState(inState) {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)ee_sim_driver_sed_done(this->mState); }
-    void* mState;
-};
 
 // the protected virtuals a person's mouse reaches: a button's release, a combo box's chosen line, an edit box's Enter
 struct ButtonAccess : UIButton {
@@ -506,12 +489,10 @@ std::string sText;                          // the last text answered (the UI th
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
 #define MF ((FSMemoryFile*)p)
-#define NM ((std::vector<UWideString>*)p)
 #define SU ((EESEUnit*)p)
 #define UF ((UIForm*)p)
 #define CL static_cast<EECBUIListBox*>(CTL)
 #define CV ((EECivilization*)p)
-#define UPG ((std::vector<EECivUpgrade>*)p)
 
 // The steps' C++ calls and members (sed_host.rs EeSimDriverSed): p the object, a and f the arguments, s a text
 extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t* a, const float* f, const char* s)
@@ -585,9 +566,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::UnitBuildGate: return P64(&SU->mBuildGate);
     // the actions and messages
     case O::C12ActionNew: return P64(static_cast<EEAction*>(new EESimEditorAction((void*)p)));
-    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new EESimEditorDone((void*)p)));
-    case O::C12Dereference: a[0] ? ((UIEvent*)p)->Dereference() : ((EEAction*)p)->Dereference();
-        break;
+    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new UIEvent(EeUiEventKind::SimEditorDone, (uintptr_t)p)));
     case O::SeaNew:
         return P64(static_cast<EEAction*>(
             new EESEARust((uint32_t)a[0], (void*)p, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4])));
@@ -607,8 +586,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LassoSelectInRectangle: RUST->SelectInRectangle(GERectangle(f[0], f[1], f[2], f[3]), 0);
         break;
     case O::QuickSaveNew: return P64(static_cast<EEAction*>(new EESEAQuickSaveLoad(UString(s))));
-    case O::MRecord0: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0])));
-    case O::MRecord1: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0], {(unsigned long)a[1]})));
     case O::MouseSetPosition: gMouse->mPosition = GE2DPoint(f[0], f[1]);
         break;
     // the world
@@ -627,7 +604,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::GhostUnitType: return GH->mUnitClass->GetUnitType();
     case O::GhostTileSize: return GH->mUnitClass->GetTileSize();
-    case O::GhostSetFarmSlot: EEGhostUnit::SetFarmSlotTile(GH, (long)a[0]);
+    case O::GhostSetFarmSlot: ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, GH, NULL, (long)a[0], 0);
         break;
     case O::GhostSetPosition: GH->mTransformation.SetPosition(GE3DPoint(f[0], f[1], f[2]));
         break;
@@ -636,10 +613,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostLocationToTile: { GE3DPoint theAt(f[0], f[1], f[2]); ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, GH->mUnitClass, NULL, EEUnitClass::H(&theAt), (int64_t)EEUnitClass::H(&GH->mTileX), (int64_t)EEUnitClass::H(&GH->mTileY), NULL); }
         break;
     // the scenario manager
-    case O::NamesNew: return P64(new std::vector<UWideString>());
-    case O::NamesCount: return NM->size();
-    case O::NamesFree: delete NM;
-        break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
     case O::SpecSetDirectoryStartup: SP->SetDirectory(gStartupDirectory + s);
@@ -681,17 +654,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivTimer: return EEProcessTimerExpired();
     case O::EditorCivilization: return P64(&ED->mC1A0);
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
-    case O::CivLoad:
-        return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],
-                                  *(std::vector<EECivUpgrade>*)a[1]);
-    case O::CivApply: return EEApplyCivilizationFile(*(UString*)a[0], PL);
     case O::WideNew: return P64(new UWideString());
-    case O::UpgradesNew: return P64(new std::vector<EECivUpgrade>());
-    case O::UpgradesCount: return UPG->size();
-    case O::UpgradesAt: return (unsigned long)(*UPG)[a[0]];
-    case O::UpgradesFree: delete UPG;
-        break;
-    case O::NarrowNew: return P64(new UString(s));
     default: break;
     }
     return 0;
@@ -702,8 +665,6 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
 {
     typedef EeSimDriverSed O;
     switch (inOp) {
-    case O::ControlTypeName: return (sText = typeid(*CTL).name()).c_str();
-    case O::EventTypeName: return (sText = typeid(*(UIEvent*)p).name()).c_str();
     case O::ListData: return (sText = (const char*)LBS->GetData((unsigned long)a)).c_str();
     case O::EditText: return (sText = static_cast<UIEditBox*>(CTL)->GetText((unsigned long)a)).c_str();
     case O::LabelText: return (sText = (const char*)static_cast<UITextLabel*>(CTL)->GetText((unsigned long)a)).c_str();
@@ -711,8 +672,7 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::TerrainTypeName: return (sText = (const char*)TTL->GetData((unsigned long)a).mName).c_str();
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
-    case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
+    case O::SmMediaSection: return (sText = (const char*)*(UWideString*)ee_scenario_media_section(&SM->mMediaStrings, (unsigned long)a)).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();

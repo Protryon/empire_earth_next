@@ -308,11 +308,6 @@ mod su_sys {
 
     extern "C" {
         pub fn ee_screenscpp_su_hide(box_: *mut c_void);
-        pub fn ee_screenscpp_su_click_reference(box_: *mut c_void);
-        pub fn ee_screenscpp_su_lasso_reference(box_: *mut c_void);
-        pub fn ee_screenscpp_su_always_dirty(box_: *mut c_void);
-        pub fn ee_screenscpp_su_click_release(box_: *mut c_void);
-        pub fn ee_screenscpp_su_lasso_release(box_: *mut c_void);
     }
 }
 
@@ -325,9 +320,8 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         su_sys::ee_screenscpp_su_hide(box_);
-        su_sys::ee_screenscpp_su_click_reference(box_);
-        su_sys::ee_screenscpp_su_lasso_reference(box_);
-        su_sys::ee_screenscpp_su_always_dirty(box_);
+        su_handlers(box_, crate::screens::obj_direct::ref_reference);
+        crate::screens::uit_sound::su_always_dirty(box_ as usize);
     }
 }
 
@@ -337,11 +331,16 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
 /// `box_` is the box being destroyed.
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
-    // SAFETY: the contract
-    unsafe {
-        su_sys::ee_screenscpp_su_click_release(box_);
-        su_sys::ee_screenscpp_su_lasso_release(box_);
-    }
+    su_handlers(box_, crate::screens::obj_direct::ref_release);
+}
+
+/// The box's click and lasso handlers (counted actions), each handed to `f`.
+fn su_handlers(box_: *mut c_void, f: fn(usize)) {
+    use crate::screens::hud_fields::EeScreensSelectUnitsObjects as SuO;
+    let (click, lasso) =
+        crate::screens::uit_direct::with_rec!(box_ as usize, SelectUnits, SuO, |r| (r.mClick, r.mLasso));
+    f(click as usize);
+    f(lasso as usize);
 }
 
 /// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
@@ -351,8 +350,7 @@ pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
 ///
 /// # Safety
 /// `ctl` is the live control of kind `kind`; `rec` its record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_rc_virtual(
+pub(crate) unsafe fn ee_screens_rc_virtual(
     ctl: *mut c_void,
     rec: *mut c_void,
     kind: u32,

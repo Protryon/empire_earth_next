@@ -11,13 +11,11 @@ use std::sync::{Mutex, OnceLock};
 use ee_base::fs::cppfile::{self, CppFile};
 use ee_base::fs::spec::{self, EeFsSpec};
 use ee_base::ustring::{ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path};
-use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::units::player_objects::objects_of;
 use ee_sim::world::layout::layout;
 use ee_sim::world::{StatsView, WorldRead, WorldView};
 
-use crate::gamecpp::{rec, O};
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
@@ -75,7 +73,7 @@ pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
 /// type, else 0.
 pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
     // SAFETY: the world's game variant record
-    let v = unsafe { &*rec::<EeDataGameVariantFields>(O::TkVariant, 0) };
+    let v = unsafe { &*crate::tech_tree::host::world_variant() };
     for i in 0..10 {
         if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as c_long as u32) {
             return v.mFactors[i];
@@ -485,4 +483,171 @@ pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bo
     let mut name = unsafe { (*ee_sim::units::player_objects::names_of(p)).mCivilizationFile.bytes().to_vec() };
     name.extend_from_slice(b".civ");
     name == text_bytes(file)
+}
+
+// ---- the civilization files' loads and the upgrade lists (player/tech round 13: the lists were
+// `std::vector<EECivUpgrade>` scratch slots and a C++ context's member behind EECivilizationBuilder.cpp's and
+// EEScreens.cpp's shims; they are Rust lists, the messages made from them Rust's)
+
+use crate::screens::civ_load::{load_civilization, upgrades_of};
+
+/// `EEGetCivilizationDirectory(user)`: the user's full path (`gStartupDirectory + "Users\\default\\Civilizations\\"`)
+/// or the relative one (`"Civilizations\\"`).
+pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
+    if user {
+        cbh_startup_directory(o);
+        shim_out(o, b"Users\\default\\");
+    }
+    shim_out(o, b"Civilizations\\");
+}
+
+/// CVLD (TEST ONLY: the capture's record of one load; `out_name` the `UWideString*` as a C string).
+pub(crate) fn civl_capture(
+    name: EeScreensShimText,
+    user: bool,
+    result: i64,
+    out_name: usize,
+    upgrades: EeScreensShimText,
+) {
+    // SAFETY: the load's live out name
+    let civ_name =
+        unsafe { ee_base::ustring::ee_uwstring_text(crate::screens::str_direct::wide_at(out_name as *const c_void)) };
+    let civ_name = if civ_name.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: a NUL-terminated buffer
+        unsafe { core::ffi::CStr::from_ptr(civ_name) }.to_bytes()
+    };
+    crate::screens::civ_capture::load(
+        &mut Ffi,
+        raw_bytes(name),
+        user,
+        result as c_long,
+        civ_name,
+        &upgrades_of(raw_bytes(upgrades)),
+        &mut ee_sim::app::capture::commit,
+    )
+}
+
+/// A shim text's bytes.
+fn raw_bytes<'a>(t: EeScreensShimText) -> &'a [u8] {
+    if t.len == 0 {
+        &[]
+    } else {
+        // SAFETY: a text lives for the call it is handed to
+        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
+    }
+}
+
+/// `new EEMRecord(kind, {player, points, upgrades, name})` (`name` a `UWideString*`): a civilization's upgrades
+/// requested or purchased.
+pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: c_long, upgrades: &[u32], name: usize) -> usize {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+    let list = V {
+        list: upgrades.as_ptr() as *const u8,
+        list_count: upgrades.len(),
+        list_element: core::mem::size_of::<u32>(),
+        ..V::integer(0)
+    };
+    new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
+}
+
+/// `new EEMRecord(kMessageCivUpgradesRequested, {player, 0, the upgrades, UWideString(name)})`.
+pub(crate) fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize {
+    use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
+    let mut text = EeUWideStringObj { rec: ee_uwstring_new() };
+    crate::screens::str_direct::assign_shim_text(text.rec, name);
+    let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
+    let list = upgrades_of(raw_bytes(upgrades));
+    let message = civ_upgrades_message(kind, player, 0, &list, &text as *const EeUWideStringObj as usize);
+    // SAFETY: this call's own string, copied by the record
+    unsafe { text.free() };
+    message
+}
+
+/// The predefined civilizations' form's loaded upgrades (was EEScreens.cpp's sPdcsUpgrades).
+static PDCS_UPGRADES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn pdcs_upgrades() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    PDCS_UPGRADES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn pdcs_upgrades_clear() {
+    pdcs_upgrades().clear();
+}
+
+/// `EELoadCivilization(file, EEGetCivilizationDirectory(false), the form's name, the form's upgrades)`.
+pub(crate) fn pdcs_load(file: EeScreensShimText) -> u32 {
+    let mut list = std::mem::take(&mut *pdcs_upgrades());
+    let name = crate::screens::str_direct::pdcs_name_at();
+    let result = load_civilization(&mut Ffi, raw_bytes(file), false, name, &mut list);
+    *pdcs_upgrades() = list;
+    result as u32
+}
+
+/// `new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, the form's upgrades, the form's name})`.
+pub(crate) fn civ_request_new() -> usize {
+    let list = pdcs_upgrades().clone();
+    let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
+    let player = crate::screens::civ_direct::cbh_player_id();
+    civ_upgrades_message(kind, player, 0, &list, crate::screens::str_direct::pdcs_name_at())
+}
+
+/// `EEScreensPdcsControl(4)->SetCivilizationUpgrades(the form's upgrades)` (the statistics list).
+pub(crate) fn sc_pdcs_set_upgrades() {
+    let list = pdcs_upgrades().clone();
+    let control = Ffi.sc_pdcs_control(4);
+    crate::screens::civ_list::set_civilization_upgrades(&mut crate::screens::civ_whole_ffi::Host, control, &list)
+}
+
+/// `EELoadCivilization(*ctx->mFile, EEGetCivilizationDirectory(user), ctx->mName, ctx->mUpgrades)`.
+pub(crate) fn civf_load(ctx: usize, user: bool) -> i64 {
+    // SAFETY: the civilization file host's live context
+    let x = unsafe { crate::screens::civ_file_calls::context(ctx) };
+    let name = &x.name as *const ee_base::ustring::EeUWideStringObj as usize;
+    load_civilization(&mut Ffi, &x.file, user, name, &mut x.upgrades) as i64
+}
+
+// ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
+// map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
+
+/// `EEScratch<GERectangle>(kScratchCBRect)` (its default is the zeros).
+fn cb_rect<'a>() -> &'a mut ee_ui::rect::UiRect {
+    use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+    use ee_ui::rect::UiRect;
+    // SAFETY: a plain rectangle slot
+    unsafe {
+        let (size, align) = (core::mem::size_of::<UiRect>(), core::mem::align_of::<UiRect>());
+        &mut *(ee_screens_scratch(S::kScratchCBRect, size, align, None) as *mut UiRect)
+    }
+}
+
+pub(crate) fn cbl_rect_left() -> f32 {
+    cb_rect().left
+}
+
+pub(crate) fn cbl_rect_right() -> f32 {
+    cb_rect().right
+}
+
+pub(crate) fn cbl_rect_set_left(value: f32) {
+    cb_rect().left = value;
+}
+
+pub(crate) fn cbl_rect_set_right(value: f32) {
+    cb_rect().right = value;
+}
+
+pub(crate) fn cbl_rect_set_top(value: f32) {
+    cb_rect().top = value;
+}
+
+pub(crate) fn cbl_rect_set_bottom(value: f32) {
+    cb_rect().bottom = value;
+}
+
+/// `ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
+pub(crate) fn cbh_campaign_name() -> bool {
+    let name = crate::screens::str_direct::cbh_string_at() as *mut c_void;
+    crate::gamecpp::options::ee_gamecpp_options_campaign_map_name(crate::screens::civ_direct::game_options(), name)
 }

@@ -8,7 +8,11 @@
 #define EE_EEMEDIA_H
 
 #include <stdint.h>
+#include "rust/data/records.h"           // EeDbPtrTable
 #include "rust/game/preload_media.h"   // ee_media_load, EE_MEDIA_KIND_*
+
+// 0x4e8448: the media table (gMediaTable; Rust's: ee_data db_tables.rs, filled by ee_game preload_media.rs)
+extern "C" EeDbPtrTable ee_db_media;
 
 class EEMedia {
 public:
@@ -18,8 +22,8 @@ public:
     long UnloadMedia() { return ee_media_load(this, false); }
     // 0xd53e2: the media table by index (vector 0x4e8448), 0 past its end (the tech tree's event kind 6; provisional
     // name)
-    static EEMedia* Get(unsigned long inIndex);
-    static unsigned long GetCount();        // 0xd7291 (the media table's size)
+    static EEMedia* Get(unsigned long inIndex) { return inIndex < ee_db_media.mSize ? (EEMedia*)ee_db_media.mData[inIndex] : nullptr; }
+    static unsigned long GetCount() { return (unsigned long)ee_db_media.mSize; }   // 0xd7291 (the media table's size)
 
     uintptr_t mMediaKind;                   // +0x00 (EE_MEDIA_KIND_*)
 };

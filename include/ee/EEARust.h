@@ -24,11 +24,11 @@ class EECalamityClass;
 // the kinds are Rust's EE_SCREENS_GA_* (ee_game screens game_actions.rs)
 class EEARust : public EEAction, public EeScreensGaFields {
 public:
-    explicit EEARust(uint32_t inKind) : EEAction(false), EeScreensGaFields(), mPoll(10, 0, false)
+    explicit EEARust(uint32_t inKind) : EEAction(false, URefKind<EEARust>(EeRefKind::ActionRust)), EeScreensGaFields(), mPoll(10, 0, false)
     {
         ee_screens_ga_init(this, inKind);
     }
-    virtual ~EEARust() { ee_screens_ga_free(this); }
+    ~EEARust() { ee_screens_ga_free(this); }
     // (the run: the queue's Rust, by the record after the action's base: actions_ffi.rs RustAction)
     // the mouse click's order for a right click at a world point (the editor's: a deselection at the mouse)
     void Execute(float inX, float inY, bool inMove, unsigned long inModifiers, bool inIsRotating, float inFacing,
@@ -242,7 +242,5 @@ public:
 extern GETransformation gMiniMapTransformation;
 // a player name is non-empty and free of control, quote, backslash and @ characters (ee_screens single_player.rs)
 bool EEIsValidName(const UWideString& inName);
-// the civilization file applied to a player (EECBCivilizationFiles.cpp)
-long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
 
 #endif

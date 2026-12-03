@@ -103,7 +103,7 @@ mod game {
         // SAFETY: as above (the one-call operations first: upd_calls.rs)
         unsafe {
             crate::units::upd_calls::upd_call(ctx, code, a, b)
-                .or_else(|| crate::units::uai_fwd_view::upd_act_fwd(ctx, code, a))
+                .or_else(|| crate::units::uai_fwd_view::upd_act_fwd(ctx, code, a, b))
                 .unwrap_or_else(|| ee_units_upd_act(ctx, code, a, b))
         }
     }

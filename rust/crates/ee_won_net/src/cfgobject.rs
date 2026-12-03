@@ -102,6 +102,31 @@ pub type EeWonCfgoHost = unsafe extern "C" fn(
     x: *mut c_void,
 ) -> isize;
 
+/// A class's hooks answered in Rust (R6 WON round 54: ConfigObject's dispatch by the object's class, the C++
+/// subclasses' overrides gone): `(op, owner, the owner's Rust group, a, b, c, d)` -> the hook's answer (0/1, or
+/// [`crate::exc::EE_WON_THROWN`] with the exception in the channel), None for an object not of the hooks' classes.
+pub type GameHooks =
+    fn(EeWonCfgoOp, *mut c_void, &dyn Fn() -> *mut EeWonCfgObject, isize, isize, isize, isize) -> Option<isize>;
+
+static GAME_HOOKS: std::sync::Mutex<Vec<GameHooks>> = std::sync::Mutex::new(Vec::new());
+
+/// The game: a group no class's hooks answer has the base's hooks, here (R6 WON round 54: ConfigObject's virtuals
+/// and its host's hook cases are the drivers'); set when the game registers its component host.
+static GAME_BASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The game's plain groups' hooks are the base's (`set_game_base` once at start).
+pub fn set_game_base() {
+    GAME_BASE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Adds a crate's class hooks (once each): ee_won_gui's component and resource configs, ee_won_lobby's lobby config.
+pub fn add_game_hooks(f: GameHooks) {
+    let mut v = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.iter().any(|g| *g as usize == f as usize) {
+        v.push(f);
+    }
+}
+
 /// What a host op or a parse let through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exc {
@@ -109,6 +134,8 @@ pub enum Exc {
     Config,
     /// `FileReaderException`, recorded by the host (or a reader status this module recorded).
     File,
+    /// Any other C++ exception a hook let through (recorded in the exception channel, exc.rs; never caught here).
+    Cpp,
 }
 
 type R<T> = Result<T, Exc>;
@@ -134,6 +161,8 @@ pub struct EeWonCfgObject {
     itr: Itr,
     keys: Vec<(Vec<u8>, *mut c_void)>,
     groups: Vec<(Vec<u8>, Group)>,
+    /// the game's `mName` and `mBaseName` (R6 WON round 55: the C++ members are the drivers')
+    names: [Vec<u8>; 2],
 }
 
 /// One C++ entry's context: the host and its exception record.
@@ -180,8 +209,70 @@ impl Cx {
         if let Some(r) = self.direct(op, o, a, b) {
             return r;
         }
+        // a C++ entry's record is the exception channel (exc.rs, R6 WON round 54: the entries pass no record)
+        if self.x.is_null() {
+            match op {
+                EeWonCfgoOp::ObjPreParse
+                | EeWonCfgoOp::ObjPostParse
+                | EeWonCfgoOp::ObjHandleInstruction
+                | EeWonCfgoOp::ObjHandleValueInstruction => {
+                    let hooks: Vec<GameHooks> = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let rust = || self.rust(o);
+                    for f in hooks {
+                        if let Some(r) = f(op, o, &rust, a, b, c, d) {
+                            return r;
+                        }
+                    }
+                    if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) {
+                        return self.base_hook(op, rust(), a, b, c, d);
+                    }
+                }
+                EeWonCfgoOp::ObjReset if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) => {
+                    reset(cx_of(self.rust(o), std::ptr::null_mut()), self.rust(o), a != 0);
+                    return 0;
+                }
+                EeWonCfgoOp::SetExc => {
+                    let kind = if a == 1 { crate::exc::EeWonExcKind::Config } else { crate::exc::EeWonExcKind::File };
+                    // SAFETY: the op's text (c, d bytes)
+                    crate::exc::raise(kind, b != 0, unsafe { text(c as *const u8, d as usize) });
+                    return 0;
+                }
+                EeWonCfgoOp::TakeExc => {
+                    let (_, flag, t) = crate::exc::take();
+                    // SAFETY: the op's sink and context
+                    unsafe {
+                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(
+                            b as *mut c_void,
+                            t.as_ptr(),
+                            t.len(),
+                        )
+                    };
+                    return flag as isize;
+                }
+                _ => {}
+            }
+        }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
+    }
+    /// ConfigObject's own hooks on the group `g` (the original's base virtuals): PreParse and PostParse true, the
+    /// instructions the base's; 0/1, or EE_WON_THROWN with the exception in the channel.
+    fn base_hook(&self, op: EeWonCfgoOp, g: *mut EeWonCfgObject, a: isize, b: isize, c: isize, d: isize) -> isize {
+        // SAFETY: the op's instruction (b, c bytes)
+        let i = unsafe { text(b as *const u8, c as usize) }.to_vec();
+        let p = a as *mut c_void;
+        let r = match op {
+            EeWonCfgoOp::ObjHandleInstruction => ret(handle_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i)),
+            EeWonCfgoOp::ObjHandleValueInstruction => {
+                ret(handle_value_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i, d as *mut EeWonCfgStringParser))
+            }
+            _ => 1,
+        };
+        if r < 0 {
+            crate::exc::EE_WON_THROWN
+        } else {
+            isize::from(r != 0)
+        }
     }
     /// The game's reference, factory and value ops, answered here rather than by the C++ host that only forwarded
     /// them (R6 WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a factory a
@@ -252,6 +343,12 @@ impl Cx {
         match self.op(op, o, a, b, c, d) {
             -1 => Err(Exc::Config),
             -2 => Err(Exc::File),
+            // the C++ hook's guard recorded what it caught in the exception channel
+            crate::exc::EE_WON_THROWN => Err(match crate::exc::kind() {
+                crate::exc::EeWonExcKind::Config => Exc::Config,
+                crate::exc::EeWonExcKind::File => Exc::File,
+                _ => Exc::Cpp,
+            }),
             r => Ok(r != 0),
         }
     }
@@ -893,6 +990,7 @@ fn ret(r: R<bool>) -> i32 {
         Ok(b) => b as i32,
         Err(Exc::Config) => -1,
         Err(Exc::File) => -2,
+        Err(Exc::Cpp) => -3,
     }
 }
 
@@ -922,7 +1020,174 @@ pub extern "C" fn ee_won_cfgo_new(owner: *mut c_void, host: EeWonCfgoHost) -> *m
         itr: Itr::End,
         keys: Vec::new(),
         groups: Vec::new(),
+        names: [Vec::new(), Vec::new()],
     }))
+}
+
+/// A game ConfigObject's head (R6 WON round 55): RefCount's (the vtable pointer, NULL in a Rust-made one, the count
+/// and the kind), `mParent` and `mObj`. The C++ class and its subclasses are views of it (WONConfigObject.h).
+#[repr(C)]
+pub struct EeWonCfgHead {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    pub parent: *mut c_void,
+    pub obj: *mut EeWonCfgObject,
+}
+const _: () = assert!(std::mem::size_of::<EeWonCfgHead>() == 4 * std::mem::size_of::<usize>());
+
+/// The game's host (ConfigObject::Host until R6 WON round 55): a new plain group, a group's Rust object, parent and
+/// names. The hooks are the classes' game hooks and the base's (`Cx::op`).
+unsafe extern "C" fn game_host(
+    op: EeWonCfgoOp,
+    o: *mut c_void,
+    a: isize,
+    b: isize,
+    c: isize,
+    _: isize,
+    _: *mut c_void,
+) -> isize {
+    let head = o as *mut EeWonCfgHead;
+    // SAFETY (each arm): `o` a live game ConfigObject (its head); the name's `c` bytes at `b`
+    unsafe {
+        match op {
+            EeWonCfgoOp::ObjNew => made_new() as isize,
+            EeWonCfgoOp::ObjRust => (*head).obj as isize,
+            EeWonCfgoOp::ObjSetParent => {
+                (*head).parent = a as *mut c_void;
+                0
+            }
+            EeWonCfgoOp::ObjSetName => {
+                (&mut (*(*head).obj).names)[usize::from(a != 0)] = text(b as *const u8, c as usize).to_vec();
+                0
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// A game ConfigObject's `mName` (or `mBaseName`).
+///
+/// # Safety
+/// `o` is a live game ConfigObject.
+pub unsafe fn game_name<'a>(o: *mut c_void, base: bool) -> &'a [u8] {
+    // SAFETY: the contract
+    unsafe { &(&(*(*(o as *mut EeWonCfgHead)).obj).names)[usize::from(base)] }
+}
+
+/// A game ConfigObject's `mName = text`.
+///
+/// # Safety
+/// `o` is a live game ConfigObject.
+pub unsafe fn set_game_name(o: *mut c_void, name: &[u8]) {
+    // SAFETY: the contract
+    unsafe { (&mut (*(*(o as *mut EeWonCfgHead)).obj).names)[0] = name.to_vec() };
+}
+
+/// The Rust object of the game's ConfigObject `owner` (its constructor's; a subclass's C++ or Rust maker).
+#[no_mangle]
+pub extern "C" fn ee_won_cfgo_new_game(owner: *mut c_void) -> *mut EeWonCfgObject {
+    ee_won_cfgo_new(owner, game_host)
+}
+
+/// `new ConfigObject` in the game: a Rust-made RefCount (no reference yet) freed by its kind
+/// ([`crate::rckind::EeWonRcKind::CfgObject`]).
+fn made_new() -> *mut c_void {
+    let head = Box::into_raw(Box::new(EeWonCfgHead {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: crate::rckind::EeWonRcKind::CfgObject.raw(),
+        parent: std::ptr::null_mut(),
+        obj: std::ptr::null_mut(),
+    }));
+    // SAFETY: the new head, its group set once
+    unsafe { (*head).obj = ee_won_cfgo_new_game(head.cast()) };
+    head.cast()
+}
+
+/// A game ConfigObject subclass whose own state is one Rust object (ResourceConfig's group, LobbyConfig's record:
+/// R6 WON round 55): the head, the object (the C++ view's one member) and its free.
+#[repr(C)]
+struct MadeExt {
+    head: EeWonCfgHead,
+    extra: *mut c_void,
+    free: unsafe fn(*mut c_void),
+}
+
+/// A new game ConfigObject of a subclass (no reference yet): `make(the object, its Rust group)` makes the
+/// subclass's Rust object, `free` frees it before the group at the last reference
+/// ([`crate::rckind::EeWonRcKind::CfgObjectExt`]).
+pub fn made_new_ext(
+    make: impl FnOnce(*mut c_void, *mut EeWonCfgObject) -> *mut c_void,
+    free: unsafe fn(*mut c_void),
+) -> *mut c_void {
+    let p = Box::into_raw(Box::new(MadeExt {
+        head: EeWonCfgHead {
+            vtable: std::ptr::null(),
+            refs: 0,
+            kind: crate::rckind::EeWonRcKind::CfgObjectExt.raw(),
+            parent: std::ptr::null_mut(),
+            obj: std::ptr::null_mut(),
+        },
+        extra: std::ptr::null_mut(),
+        free,
+    }));
+    // SAFETY: the new object, its group then its own object set once
+    unsafe {
+        (*p).head.obj = ee_won_cfgo_new_game(p.cast());
+        (*p).extra = make(p.cast(), (*p).head.obj);
+    }
+    p.cast()
+}
+
+/// A [`made_new_ext`] object freed at its last reference: the subclass's object, then the group (the C++
+/// destructors' order).
+///
+/// # Safety
+/// `p` is from [`made_new_ext`], its last reference gone.
+pub(crate) unsafe fn free_made_ext(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe {
+        let b = Box::from_raw(p as *mut MadeExt);
+        (b.free)(b.extra);
+        ee_won_cfgo_free(b.head.obj);
+    }
+}
+
+/// A new head for a subclass a higher crate lays out itself (ee_won_gui's component config): the head's values with
+/// the kind `kind`, the group made once the object is in place ([`head_bind`]).
+pub fn head_new(kind: u32) -> EeWonCfgHead {
+    EeWonCfgHead { vtable: std::ptr::null(), refs: 0, kind, parent: std::ptr::null_mut(), obj: std::ptr::null_mut() }
+}
+
+/// The group of the object at `p` (whose first member is a [`head_new`] head), made over it.
+///
+/// # Safety
+/// `p` is a new object starting with an `EeWonCfgHead`, at its final address.
+pub unsafe fn head_bind(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { (*(p as *mut EeWonCfgHead)).obj = ee_won_cfgo_new_game(p) };
+}
+
+/// The group of a head's object freed (its destructor's tail).
+///
+/// # Safety
+/// `p` is a [`head_bind`] object being freed.
+pub unsafe fn head_free(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { ee_won_cfgo_free((*(p as *mut EeWonCfgHead)).obj) };
+}
+
+/// A Rust-made plain ConfigObject freed at its last reference.
+///
+/// # Safety
+/// `p` is from [`made_new`], its last reference gone.
+pub(crate) unsafe fn free_made(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe {
+        let head = Box::from_raw(p as *mut EeWonCfgHead);
+        ee_won_cfgo_free(head.obj);
+    }
 }
 
 /// The destructor: the group objects, the values and the children released.

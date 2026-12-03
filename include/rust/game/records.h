@@ -7,7 +7,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/data/records.h"
 #include "rust/render/records.h"
+#include "rust/sim/records.h"
 #include "lle/LowLevelEngineCore.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
@@ -15,7 +17,9 @@
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
+#include "lle/GEColor.h"
 #include "lle/UString.h"
+#include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -24,7 +28,15 @@ static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == 
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
+static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
+static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
+
+/// The C++ main panel group (`class EEUIFMGMainGroup`, ee/EEUIFMGMainGroup.h), opaque here.
+struct EEUIFMGMainGroup;
+
+/// The mini map's Rust half.
+struct EeAppMiniMap;
 
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
@@ -59,6 +71,19 @@ struct EeRtsMiniMapFields {
   /// the battle grid's row length and height (0x40)
   long mBattleFlagsWidth;
   long mBattleFlagsHeight;
+  /// the cells, their dots and pixels (ee_app minimap.rs)
+  EeAppMiniMap *mRust;
+  GE2DPoint mU1215C;
+  GE2DPoint mU12164;
+  GE2DPoint mU1216C;
+  /// SetMap's map (RefreshView refreshes only with one)
+  class EEMap *mL12174;
+  long mL12178;
+  long mL1217C;
+  long mL12180;
+  /// the terrain texture changed
+  bool mB12184;
+  bool mB12185;
 };
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
@@ -720,10 +745,32 @@ struct EeRtsMouseFields {
   class TSCriticalSection *mInputLock;
 };
 
+/// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+struct EePhysicsMembers {
+  /// the save and load requests' lock (an ee_base `EeTsSection`)
+  class TSCriticalSection *mSaveGameLock;
+  /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
+  long mInputMessagesProcessed;
+  /// GetOutOfSynchChecksum's last result (written, never read)
+  unsigned long mLastOutOfSynchChecksum;
+  /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
+  void *mLists;
+};
+
+/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+struct EePhysicsObject {
+  EeRtsPhysicsFields rts;
+  EeUnitsPhysicsSaved saved;
+  EePhysicsMembers members;
+  /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
+  uint32_t random[4];
+};
+
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
-/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
+/// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
 struct EeScreensMainFormObjects {
   /// the background 0x64 (Open)
   void *mUnitInfoBackground;
@@ -747,6 +794,9 @@ struct EeScreensMainFormObjects {
   /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
   EeScreensBuildWallFields mBuildWall;
   EeScreensBuildGateFields mBuildGate;
+  /// the main panel group (`EEUIFMGMainGroup*`, the C++ class; CreateGroup 0x26522b: the panel groups' first, the
+  /// other five Rust's kinds, panel_groups.rs)
+  EEUIFMGMainGroup *mMainGroup;
 };
 
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
@@ -835,8 +885,8 @@ struct EeScreensStatusBarFields {
   bool mEnabled;
 };
 
-/// `EEUIMiniMap`'s members but its origin and lines (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view
-/// edges drawn, the flare.
+/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
+/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
 struct EeScreensMiniMapFields {
   void *mAction;
   bool mDrawLine0;
@@ -847,6 +897,9 @@ struct EeScreensMiniMapFields {
   bool mShowFlare;
   /// toggles the flare colour each CopyData
   bool mFlareBlink;
+  void *mLines[4];
+  /// the map's top-left (the location plus the border)
+  GE2DPoint mOrigin;
 };
 
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
@@ -931,6 +984,8 @@ struct EeScreensCommandUnitsObjects {
   void *mListener;
   void *mModel;
   void *mTexture;
+  /// The editor's rotation action (`EESEARust*`; NULL in the game), dereferenced by the kind's destructor.
+  void *mRotateAction;
 };
 
 /// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
@@ -949,6 +1004,148 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+  /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
+  /// made by `hdr_init`, freed by [`ee_gamecpp_hdr_delete`])
+  void *mChunkTypes;
+};
+
+/// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes,
+/// EEMessage's selection id and send-when-out flag, the record's members (at a pointer boundary), the type's string
+/// (a `UWideString`: its Rust state's handle) and its list (a Rust byte list, NULL until used). The last
+/// `Dereference` frees it (nemsg.rs `release`, by the kind).
+struct EeGamecppMRecord {
+  unsigned long reference_count;
+  uint8_t message_type;
+  uint8_t for_specific_slot;
+  uint8_t originating_slot;
+  uint8_t reserved;
+  uint8_t fast_selection_id;
+  bool can_send_when_out;
+  /// EE_NETMSG_RECORD_BYTES (as `u64`s: the pointer boundary on every ABI)
+  uint64_t record[8];
+  UWideString string;
+  void *list;
+};
+
+/// `EETerrainTable`'s members after its records.
+struct EeGameTerrainMembers {
+  UString mName;
+  /// The lead string: the texture file, numbered _1 .. _n.
+  UString mTextureName;
+  GEColor mColor;
+  /// The terrain list's preview (a `GETexture*`; EELoadTerrainPreviews).
+  void *mPreviewTexture;
+  /// The `GETexture*`s, `[mColumns * row + column]` (a Rust array of mRows * mColumns; NULL while unloaded).
+  void **mTextures;
+  /// The textures numbered over the table.
+  long mFirstTexture;
+  /// The mesh's texture set index.
+  long mTextureSetID;
+  /// The ambient unit classes (gUnitClassTable indices; a Rust array of mUnitClassCount).
+  long *mUnitClasses;
+  unsigned long mUnitClassCount;
+};
+
+/// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
+struct EeGameTerrain {
+  EeDataTerrainFields fields;
+  EeDataMediaUse usage;
+  EeGameTerrainMembers members;
+};
+
+/// `EECliffTerrainTable`'s members after its record.
+struct EeGameCliffMembers {
+  UString mName;
+};
+
+/// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
+struct EeGameCliff {
+  EeDataCliffTerrainFields fields;
+  EeGameCliffMembers members;
+};
+
+/// `EEButtonObject`'s members after its records.
+struct EeGameButtonMembers {
+  /// The texture file's name.
+  UString mName;
+  /// The texture (a `GETexture*`, referenced; NULL while unloaded).
+  void *mTexture;
+  float mCellU;
+  float mCellV;
+};
+
+/// An `EEButtonObject` (db\dbbuttons.dat's row).
+struct EeGameButton {
+  EeDataButtonFields fields;
+  EeDataMediaUse usage;
+  EeGameButtonMembers members;
+};
+
+/// `EEAnimal`'s members after its record.
+struct EeGameAnimalMembers {
+  /// Its media (an `EEMedia*`, loaded; NULL for none).
+  void *mMedia;
+  /// Its sounds and list (Rust's).
+  void *mLists;
+};
+
+/// An `EEAnimal` (db\dbanimals.dat's row).
+struct EeGameAnimal {
+  EeDataAnimalFields fields;
+  EeGameAnimalMembers members;
+};
+
+/// An `EETerrainColorTable` (one colour of the terrain palette).
+struct EeGameTerrainColor {
+  GEColor mColor;
+};
+
+/// `EESoundObject`'s members after its records.
+struct EeGameSoundMembers {
+  /// The sample's file name.
+  UString mName;
+  /// The sound manager's sample (0 while unloaded).
+  unsigned long mSampleID;
+};
+
+/// An `EESoundObject` (db\dbsounds.dat's row): its `EEMedia` kind, the record, the use count, the members.
+struct EeGameSound {
+  size_t kind;
+  EeDataSoundFields fields;
+  EeDataMediaUse usage;
+  EeGameSoundMembers members;
+};
+
+/// `EEUISCIFormManager`, the scenario intro form's manager, whole (LLE/UI round 13: Rust-made, the C++ class gone):
+/// its kind word, its flags and open files, and its copy of the scenario's media strings.
+struct EeScreensSciForm {
+  /// `kUIFormManagerScenarioIntro` (the original's vtable slot)
+  size_t mKind;
+  EeScreensSciFormFields mFields;
+  /// `EESMMediaStrings mMediaStrings`: its seven handles in its order (aftermath, hints, history, movie, sound,
+  /// instructions, map; the C++ reads them as the class)
+  UWideString mMediaStrings[7];
+};
+
+/// `EECampaignFormManager`, the campaign scenario selection form's manager, whole (LLE/UI round 13: Rust-made, the
+/// C++ class gone): its kind word, its campaign (a C++ `EECampaign`, ee/EECampaignFormManager.h, made and deleted by
+/// the game's host; it was the class's member), its four texts and three values.
+struct EeScreensCampaignForm {
+  /// `kUIFormManagerCampaign` (the original's vtable slot)
+  size_t mKind;
+  /// the campaign chosen (`EECampaign*`)
+  void *mCampaign;
+  UWideString mDescription;
+  UWideString mCampaignName;
+  UWideString mScenarioName;
+  UWideString mFirstScenario;
+  /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
+  long mDifficultyLevel;
+  /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
+  unsigned long mChecksum;
+  /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
+  bool mAllScenariosOpen;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

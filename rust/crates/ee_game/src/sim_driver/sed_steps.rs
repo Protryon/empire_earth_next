@@ -98,9 +98,9 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// A tile's height, 0 off the map.
 fn tile_height(tx: c_long, ty: c_long) -> f32 {
-    let tile = h(O::MapTile, 0, &[tx as i64, ty as i64]) as usize;
+    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
     if tile != 0 {
-        gc::hd(gc::O::TileHeight, tile, &[], &[])
+        crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32
     } else {
         0.0
     }
@@ -141,9 +141,9 @@ pub fn unit_ref(word: &str) -> c_ulong {
     if gc::records::g_rts().mMap.is_null() {
         return 0xffff_ffff;
     }
-    let tile = h(O::MapTile, 0, &[tx as i64, ty as i64]) as usize;
+    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
     let mut id: c_ulong = 0xffff_ffff;
-    let mut n = if tile != 0 { gc::h(gc::O::TileUnits, tile, &[]) as usize } else { 0 };
+    let mut n = if tile != 0 { crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize } else { 0 };
     while n != 0 {
         let u = (gc::map::node_unit(n) as i64) as usize;
         if u != 0 {
@@ -248,7 +248,7 @@ fn write_elevation_file(name: &str, width: c_long, height: c_long) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
     let dir = x::spec_in(DIRECTORY);
     gc::h(gc::O::FileSpecCreateDirectory, dir, &[]);
-    gc::h(gc::O::DxDelete, dir, &[]);
+    gc::h(gc::O::FxFileSpecDelete, dir, &[]);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
@@ -258,9 +258,9 @@ fn write_elevation_file(name: &str, width: c_long, height: c_long) {
         let mut written: c_ulong = 0;
         if h(O::SpecOpenWrite, file, &[]) == 0 {
             h(O::SpecWrite, file, &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut c_ulong as i64]);
-            gc::h(gc::O::FileClose, file, &[]);
+            crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
-        gc::h(gc::O::DxDelete, file, &[]);
+        gc::h(gc::O::FxFileSpecDelete, file, &[]);
     }
 }
 
@@ -399,7 +399,7 @@ pub fn step(w: &[String]) -> Step {
                         (crate::gamecpp::records::rts(u).mTileX as i64) as c_long,
                         (crate::gamecpp::records::rts(u).mTileY as i64) as c_long
                     ));
-                    u = gc::h(gc::O::UnNext, u, &[]) as usize;
+                    u = crate::gamecpp::records::unit_next(u);
                 }
             }
         }),

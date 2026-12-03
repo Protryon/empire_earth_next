@@ -123,13 +123,6 @@ EeUiManager *ee_ui_manager_new(void *manager,
                                void *string_table,
                                unsigned long screen);
 
-/// The destructor's work (the C++ then deletes the database tables); the object freed.
-///
-/// # Safety
-/// `manager` came from `ee_ui_manager_new` (or is NULL) and is not used after this returns (it is during: the forms'
-/// destructors may call the manager).
-void ee_ui_manager_free(EeUiManager *manager);
-
 /// `ChangeIMECompositionString(string, attributes, cursor)` -> the top form's result.
 ///
 /// # Safety
@@ -147,9 +140,6 @@ ptrdiff_t ee_ui_manager_call(const EeUiManager *manager,
                              ptrdiff_t b,
                              ptrdiff_t c,
                              float *f);
-
-/// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.
-long ee_ui_manager_wheel_scroll_amount(long value);
 
 }  // extern "C"
 

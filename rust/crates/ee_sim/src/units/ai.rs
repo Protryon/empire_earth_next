@@ -384,9 +384,19 @@ mod game {
                         return 0;
                     }
                     EE_UNITS_AI_H_GOAL_ACTION => return self.1 as i64,
+                    // `theUnit->mGoalState->IsActive(&action)` (goal_calls.rs)
                     EE_UNITS_AI_H_GOAL_ACTIVE => {
-                        let action = &mut self.1 as *mut std::os::raw::c_ulong as usize as u64;
-                        return ee_units_cls_cond_host(op, unit, action, 0, 0, std::ptr::null_mut());
+                        let goal = (*crate::units::rec::complex(unit)).mGoalState as usize as *const _;
+                        return i64::from(crate::units::goal_calls::ee_units_goal_is_active(goal, &mut self.1));
+                    }
+                    // `(long)theUnit->mUnitClass->EvaluateCondition(theUnit, (unsigned long)trigger)`
+                    EE_UNITS_AI_H_CONDITION => {
+                        use std::os::raw::{c_long, c_ulong};
+                        let class = crate::units::uai_fwd_view::class_of(unit) as usize as *mut c_void;
+                        let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_EVALUATE_CONDITION;
+                        let e = b as c_long as c_ulong as i64;
+                        let r = crate::units::uck_kinds::game::ee_units_uck_call(w, class, self.0, 0, e, 0, 0.0);
+                        return r as c_long as i64;
                     }
                     _ => {}
                 }

@@ -113,102 +113,33 @@ private:
 };
 // the empty GUIString (_$E31; GUIStringSingleton.cpp's until R6 WON GUI round 39)
 inline GUIString gEmptyGUIString;
-// the lobby's formatted texts (0x34a100, cdecl; StringLocalize::GetStr: localize.rs): the format with <s1>, <s2> and
-// <s3> replaced by the given strings
-inline GUIString LobbyFormatString(const GUIString& f, const GUIString& a) { return (GUIStringData*)ee_won_gui_localize(&f, &a, NULL, NULL, 1); }
-inline GUIString LobbyFormatString2(const GUIString& f, const GUIString& a, const GUIString& b) { return (GUIStringData*)ee_won_gui_localize(&f, &a, &b, NULL, 2); }
-inline GUIString LobbyFormatString3(const GUIString& f, const GUIString& a, const GUIString& b, const GUIString& c)
-{ return (GUIStringData*)ee_won_gui_localize(&f, &a, &b, &c, 3); }
+#include EE_WON_DRV(Resource_ns) // the lobby's formatted texts (the drivers'; the game's are localize.rs's)
 // a new text with no reference yet (the original's `new GUIStringData(...)`)
 inline GUIStringData* NewGUIStringData(const GUIString& inText) { return (GUIStringData*)ee_won_gstr_new(EeWonGstrOp::NewCopy, inText.mData.mPtr, 0, 0); }
-
-// 0x377f40: static resource string by 32-bit index (borrowed).
 
 // A resource group (a ConfigObject: STRING, IMAGE, SOUND, FONT, COLOR and BACKGROUND lines) and the table of groups.
 // Since R6 WONLobby round 25 both are ee_won_gui compcfg.rs objects (the maps, the handlers, the reads, the look-ups,
 // the glue functions; the control ids and allocators its globals); these are the forwards (WindowManager.cpp).
 class ResourceConfig : public ConfigObject {
-protected:
-    virtual ~ResourceConfig();
 public:
-    ResourceConfig();
-    virtual bool HandleValueInstruction(ConfigParser*,const std::string&,StringParser&);
-    virtual bool PreParse(ConfigParser*); // the parse count
-    GUIString SafeGetString(const std::string&); // these three throw when the group lacks the key
-    Image* SafeGetImage(const std::string&); // borrowed
-    Sound* SafeGetSound(const std::string&); // borrowed
-    void AddSound(const std::string&,Sound*); // added or replaced
+    #include EE_WON_DRV(Resource_ResourceConfig) // the drivers' constructor and destructor (Rust-made: compcfg.rs ee_won_cc_res_made, R6 WON round 55)
+    void AddSound(const std::string&,Sound*); // added or replaced (the reads and the table's glue and ids: Rust's, R6 WON round 54)
     EeWonResCfg* mRes; // owned
 };
 class ResourceConfigTable : public RefCount {
 public:
-    typedef void (*GlueResourceFunc)(ResourceConfigTable*);
-    typedef ComponentConfig* (*ComponentConfigFactory)();
     typedef Component* (*ComponentFactory)();
-    ResourceConfigTable();
+    #include EE_WON_DRV(Resource_ResourceConfigTable) // the drivers' constructor and destructor
     ResourceConfig* AddConfig(const std::string&,bool* = NULL); // made when missing; whether it existed
-    ResourceConfig* SafeGetConfig(const std::string&); // throws when missing
-    void RegisterGlueResourceFunc(GlueResourceFunc);
-    void SafeGlueResources(); // every glue function with the table, in address order
-    void RegisterControlId(const std::string&,int); // (the control ids and allocators are global)
-    void AddAllocator(const std::string&,ComponentConfigFactory,ComponentFactory); // the first one stays
     EeWonResTable* mTable; // owned
-protected:
-    virtual ~ResourceConfigTable();
 };
 typedef SmartPtr<ResourceConfigTable> ResourceConfigTablePtr; // SDK type
+// `new ResourceConfigTable`: a boxed RefCount over the Rust table (no reference yet; compcfg.rs, R6 WON round 55)
+inline ResourceConfigTable* WONNewResourceTable() { return static_cast<ResourceConfigTable*>((RefCount*)ee_won_cc_table_made()); }
 
-// CriticalSection: ee/EEWonNet.h
-
-
-// a file name split into its parts (0x70 bytes: EELobbyFileDialog 0x29136a has it at [ebp-0x80] below a string
-// temporary at [ebp-0x10]; six strings, then the file's details read on demand; class name and
-// members provisional). Its implicit dtor is out of line (0x29141e, a COMDAT of the lobby glue).
-class WONFile {
-public:
-    // the path, its parts, the stat details and the cache flags are ee_won's (wonfile.rs EeWonFile; WONFile.cpp is
-    // deleted: net round 27); the getters return copies
-    WONFile(const std::string& inPath) : mFile(ee_won_file_new(B(inPath), inPath.size())) {}
-    WONFile(const WONFile& inFile) : mFile(ee_won_file_clone(inFile.mFile)) {}
-    WONFile& operator=(const WONFile& inFile) { ee_won_file_assign(this->mFile, inFile.mFile); return *this; }
-    ~WONFile() { ee_won_file_free(this->mFile); }
-#include EE_WON_DRV(Resource_WONFile) // the drivers' members
-    static const char PATH_SEP = '\\';
-    void Reset() { this->Num(EE_WON_FILE_RESET); }
-    bool Exists() { return this->Num(EE_WON_FILE_EXISTS) != 0; }
-    std::string GetFilePath() { return this->Text(EE_WON_FILE_PATH); }
-    void SetFilePath(const std::string& inPath) { ee_won_file_op(this->mFile, EE_WON_FILE_SET_PATH, 0, B(inPath), inPath.size()); }
-    std::string GetFileName() { return this->Text(EE_WON_FILE_NAME); }
-    long GetModifyTime() { return static_cast<long>(this->Num(EE_WON_FILE_MODIFY_TIME)); }
-    unsigned long GetSize() { return static_cast<unsigned long>(this->Num(EE_WON_FILE_SIZE)); }
-    bool Delete(bool inEvenIfReadOnly) { return this->Num(EE_WON_FILE_DELETE, inEvenIfReadOnly) != 0; }
-    EeWonFile* mFile;
-private:
-    explicit WONFile(EeWonFile* inFile) : mFile(inFile) {}
-    static const uint8_t* B(const std::string& inText) { return reinterpret_cast<const uint8_t*>(inText.data()); }
-    static void Sink(void* inText, const uint8_t* inBytes, size_t inLength)
-    { static_cast<std::string*>(inText)->assign(reinterpret_cast<const char*>(inBytes), inLength); }
-    // where the original's substr threw (2: a full path or NormalizePath of ".")
-    static void Check(long long inResult) { if (inResult == 2) throw std::out_of_range("invalid string position"); }
-    long long Num(int inWhich, long long inValue = 0)
-    { long long r = ee_won_file_op(this->mFile, inWhich, inValue, NULL, 0); if (inWhich == EE_WON_FILE_CALC_FULL_PATH || inWhich == EE_WON_FILE_NORMALIZE) Check(r); return r; }
-    std::string Text(int inWhich, const EeWonFile* inOther = NULL)
-    { std::string s; Check(ee_won_file_text(this->mFile, inWhich, inOther, Sink, &s)); return s; }
-};
-
-
-
-
-
-
-
-
-// Server resources.
-
-
-// Popup texts (declarations only).
-
-
+// WONFile (a file name split into its parts; wonfile.rs EeWonFile) is the drivers' since R6 WON round 54: the game
+// reads a file's modify time on the Rust file directly
+#include EE_WON_DRV(Resource_WONFile)
 }
 
 #include "ee/wonapi/WONLobbyResourceGlobals.h"

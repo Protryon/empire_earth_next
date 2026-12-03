@@ -183,6 +183,25 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, u, t, 1, 0, m[0][3], m[1][3], 0.0) };
             0
         }
+        // `*a = the unit's mPhysicalModel.GetLocation()`
+        EE_COMBAT_SHOT_X_LOCATION_MATRIX => {
+            // SAFETY: as above; the plan's transformation buffer
+            unsafe {
+                let m = UnitView::of(&t, unit)?.transform();
+                *(a as usize as *mut ee_base::math::types::GeTransformation) =
+                    ee_base::math::types::GeTransformation { m };
+            }
+            0
+        }
+        // the world map's ground point of f (EEPhysics.cpp)
+        EE_COMBAT_SHOT_X_GROUND_POINT => {
+            use crate::units::pm_host::ee_units_pm_host_ground_point;
+            let mut out = [0.0f32; 3];
+            // SAFETY: the C++ map read into a local
+            unsafe { ee_units_pm_host_ground_point(f[0], f[1], f[2], out.as_mut_ptr()) };
+            f[..3].copy_from_slice(&out);
+            0
+        }
         EE_COMBAT_SHOT_X_LOCATION => {
             // SAFETY: as above
             f[..3].copy_from_slice(&unsafe { UnitView::of(&t, unit) }?.location());

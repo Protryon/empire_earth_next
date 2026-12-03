@@ -40,6 +40,11 @@ pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, 
     if let Some(r) = unsafe { record(op, p as usize, || *i) } {
         return r;
     }
+    #[cfg(not(test))]
+    // SAFETY: the op's operands
+    if let Some(r) = unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, t, i, f) } {
+        return r;
+    }
     if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
         return r;
     }
@@ -60,6 +65,10 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const NEXT_PART: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEXT_PART;
     const CONTAINER: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER;
     #[cfg(not(test))]
+    const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
+    #[cfg(not(test))]
+    const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
+    #[cfg(not(test))]
     let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
@@ -71,6 +80,17 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             sys::ee_screenscpp_seax(EE_SCREENS_SEAX_LONG_GET, n, n, n.cast(), i.as_mut_ptr(), n.cast()) as i32
         };
         Some(match op {
+            // the actions' and events' references (UReferenceCounter's: Rust's)
+            #[cfg(not(test))]
+            REFERENCE => {
+                crate::screens::obj_direct::ref_reference(p);
+                0
+            }
+            #[cfg(not(test))]
+            DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION | EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
+                crate::screens::obj_direct::ref_release(p);
+                0
+            }
             IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
             MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,
@@ -151,21 +171,58 @@ impl SeaxHost for Seax {
         if let Some(r) = unsafe { record(op, a.p, || a.i[0]) } {
             return r;
         }
-        if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
-            return r;
-        }
-        unsafe {
-            sys::ee_screenscpp_seax(
+        #[cfg(not(test))]
+        // SAFETY: the statement's operands
+        if let Some(r) = unsafe {
+            crate::screens::editor_seax_native::native(
                 op,
-                a.p as *mut c_void,
-                a.q as *mut c_void,
+                a.p,
+                a.q,
                 a.t.as_mut_ptr(),
                 a.i.as_mut_ptr(),
                 a.f.as_mut_ptr(),
             )
+        } {
+            return r;
         }
+        if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
+            return r;
+        }
+        // the lasso's picked ids (were EESEARust.cpp's sSeaxIDs): gUnitPicker's box pick of every player's units of
+        // the type in the screen rectangle `p`
+        match op {
+            EE_SCREENS_SEAX_IDS_CLEAR => SEAX_IDS.lock().unwrap().clear(),
+            EE_SCREENS_SEAX_PICK => {
+                let picker = crate::gamecpp::picker::unit_picker();
+                let rectangle = a.p as *const c_void;
+                // SAFETY: the game's picker, the caller's rectangle
+                let ids = unsafe {
+                    crate::gamecpp::picker::pick_ids(picker, rectangle, true, core::ptr::null_mut(), a.i[0] as c_long)
+                };
+                *SEAX_IDS.lock().unwrap() = ids;
+            }
+            EE_SCREENS_SEAX_IDS_COUNT => return SEAX_IDS.lock().unwrap().len() as isize,
+            EE_SCREENS_SEAX_ID => return SEAX_IDS.lock().unwrap()[a.i[0] as usize] as isize,
+            // SAFETY: the statement's operands
+            _ => {
+                return unsafe {
+                    sys::ee_screenscpp_seax(
+                        op,
+                        a.p as *mut c_void,
+                        a.q as *mut c_void,
+                        a.t.as_mut_ptr(),
+                        a.i.as_mut_ptr(),
+                        a.f.as_mut_ptr(),
+                    )
+                }
+            }
+        }
+        0
     }
 }
+
+/// The lasso's picked ids (`EE_SCREENS_SEAX_PICK`'s).
+static SEAX_IDS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {

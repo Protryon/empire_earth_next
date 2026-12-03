@@ -154,19 +154,15 @@ struct Ops {
 
 impl Ops {
     fn op3(&self, op: EeWonCfgBodyOp, x: isize, y: isize, z: isize) -> R<isize> {
-        // the one-statement ops on the game's objects (cfggame.rs, R6 WON GUI round 48), over the host's members
-        let member = |o: EeWonCfgBodyOp, a: isize| {
-            let mut ok = true;
-            // SAFETY: the host's contract (a member read cannot throw)
-            unsafe { (self.f)(self.frame, o, self.k, a, 0, 0, &mut ok) }
-        };
-        if let Some(r) = crate::cfggame::body_op(op, self.k as isize, x, y, member) {
-            return Ok(r);
+        // the one-statement ops on the game's objects (cfggame.rs, R6 WON GUI round 48)
+        if let Some(r) = crate::cfggame::body_op(op, self.k as isize, x, y, z) {
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
         // SAFETY: the host's contract
         let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(Thrown)
@@ -341,6 +337,24 @@ fn run(o: &Ops, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> R<isize> {
             o.call(O::ImagePtr, 0)
         }
     })
+}
+
+/// The game's host: every op is cfggame.rs's (R6 WON round 55: WindowManager.cpp's CfgBodyHost gone).
+unsafe extern "C" fn no_host(
+    _: *mut c_void,
+    _: EeWonCfgBodyOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut bool,
+) -> isize {
+    0
+}
+
+/// The body `which` of the game's config `k`: its answer, None when an op threw (its exception in the channel).
+pub(crate) fn game(k: *mut c_void, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> Option<isize> {
+    run(&Ops { f: no_host, frame: std::ptr::null_mut(), k }, which, a, b, c).ok()
 }
 
 /// The body `which` of config `k` with the forward's arguments: 0 with its answer at `out`, 2 when an op threw

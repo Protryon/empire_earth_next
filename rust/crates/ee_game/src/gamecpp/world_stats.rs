@@ -14,7 +14,7 @@ use ee_sim::units::player_stats::{
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
-use super::{global_objects as gobj, h, hd, pa, ptr, Owned, O, P};
+use super::{global_objects as gobj, h, pa, ptr, Owned, O, P};
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: c_long) -> String {
@@ -27,7 +27,7 @@ pub fn world_stats_suffix(suffix: c_long) -> String {
 
 // the statistics' C++ calls (statistics.rs's host): the physics random draw, a player's statistics Set and resources
 unsafe extern "C" fn random(_: *mut c_void, low: f32, high: f32) -> f32 {
-    hd(O::PhysRandomRange, 0, &[], &[low, high])
+    crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[low, high]) as f32
 }
 
 unsafe extern "C" fn set(_: *mut c_void, slot: u32, series: c_long, value: c_long) {
@@ -119,7 +119,8 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     let world = crate::gamecpp::records::world(w);
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count = h(O::WsTiles, w, &[]) as c_long;
+    let tile_count =
+        crate::gamecpp::map::ee_gamecpp_map_tile_count(crate::gamecpp::records::world_rts(w).mMap.cast()) as c_long;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
         s.tail.start_time = start_time;
@@ -157,8 +158,10 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         ..Default::default()
     };
     for r in 0..5 {
-        stats_world.base[r] = h(O::WsBase, w, &[r as i64]) as c_long;
-        stats_world.level[r] = h(O::WsLevel, w, &[r as i64]) as c_long;
+        // SAFETY: the world's options record
+        let level = unsafe { (*super::records::world_options_at(w)).mResources } as usize;
+        stats_world.base[r] = super::app_direct::resource_level_amount(level, r) as c_long;
+        stats_world.level[r] = stats_world.base[r];
     }
     let host = EeAppStatsHost { ctx: std::ptr::null_mut(), random, set, cap, set_cap };
     let mut order = vec![EeAppStatsRecord::default(); players.len()];

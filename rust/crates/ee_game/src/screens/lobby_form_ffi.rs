@@ -67,35 +67,23 @@ impl LobbyHost for Form {
 }
 
 /// `LobbyUpdatePlayer`: the given parts (`LobbyShowPlayer`'s flags) of one slot's row.
-#[no_mangle]
 pub extern "C" fn ee_screens_lobby_update_player(slot: c_long, flags: c_long) {
     update_player(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), &LOBBY, slot, flags);
 }
 
 /// `LobbyUpdateGameOptions`: the lobby's game options redrawn.
-#[no_mangle]
 pub extern "C" fn ee_screens_lobby_update_game_options() {
     update_game_options(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()));
 }
 
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
-#[no_mangle]
 pub extern "C" fn ee_screens_lobby_update_form() {
     update_form(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), &LOBBY);
 }
 
 /// `LobbyShowTransferProgress`: a client's file transfer on its row.
-#[no_mangle]
 pub extern "C" fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8) {
     show_transfer_progress(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), slot, progress);
-}
-
-/// cbindgen:ignore
-mod options_sys {
-    extern "C" {
-        /// the lobby's options (`gGameOptions`: `EEGameOptions`' Rust base)
-        pub fn ee_screenscpp_lobby_options() -> *mut crate::app::game_options::EeAppOptionsFields;
-    }
 }
 
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
@@ -104,8 +92,7 @@ mod options_sys {
 pub extern "C" fn ee_screens_lobby_set_option(option: u32, value: i64) {
     use crate::screens::lobby_options::*;
     use core::ffi::c_ulong;
-    // SAFETY: the game's live lobby options (the UI thread's)
-    let o = unsafe { &mut *options_sys::ee_screenscpp_lobby_options() };
+    let o = crate::gamecpp::records::lobby_options();
     let v = value as c_long;
     let on = v != 0;
     match option as c_long {

@@ -27,7 +27,6 @@ class EEUICSelectUnits;
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
 // the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
 extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
-extern UWideString gSefxText;     // EE_SCREENS_SEFMX_STRING's (the other editor statement hosts' texts too)
 extern GEFont* gU531930;          // 0x531930 .. 0x531938 (Empire Earth.cpp's fonts)
 extern GEFont* gU531934;
 extern GEFont* gU531938;
@@ -54,20 +53,8 @@ public:
         ee_screens_sefm_construct(this, &this->mRust);
         ee_ui_form_set_kind(this->UIForm::mRust, EeUiFormKind::ScenarioEditor);
     }
-    // (the kind's destructor body: ~UIForm runs it)
-    void Destroy() { ee_screens_sefm_free(this->mRust); }
-    // slot 0x2c 0x19fdc8
-    long UpdateKeyboard() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE, 0, NULL, NULL); }
-    // slot 0x48 0x19f794
-    void Open() { ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_OPEN, 0, NULL, NULL); }
-    long DrawBackground(const GERectangle& inRectangle);   // slot 0x18 0x19f501
-    // slot 0x38 0x19e68a
-    void Close() { ee_screens_sefm_close(this); }
-    // slot 0x3c 0x19e72c
-    long CopyData() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_COPY_DATA_WHOLE, 0, NULL, NULL); }
-    // slot 0x30 0x1a0083
-    long UpdateMouse() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE, 0, NULL, NULL); }
-    // (DrawPolygons, slot 0x40 0x19f5b3, was UIForm's alone: no override)
+    // its once-virtual members (UpdateKeyboard, Open, DrawBackground, Close, CopyData, UpdateMouse, the destructor
+    // body) are its Rust object's by the form's kind (ee_screens editor_form_ffi.rs editor_slot)
     // the form's members (editor_form.rs EE_SCREENS_SEFM_*): one call each
     int32_t Call(uint32_t inWhat, int32_t inA = 0, void* inP = NULL, const float* inR = NULL) const
     {
@@ -85,15 +72,11 @@ public:
     void DeselectUnit(EEUnit* inUnit) { this->Call(EE_SCREENS_SEFM_DESELECT_UNIT, 0, inUnit); }
     // 0x19f615 (EEUIFSEMainButton::Check): full view entered or left, the tab's controls enabled, its group entered
     void SelectTab(unsigned char inFlag, long inTab) { this->Call(EE_SCREENS_SEFM_SELECT_TAB, (int32_t)(inFlag | (inTab << 8))); }
-    // 0x17d597 (the brush group's rectangle; EESEAPaintArea; defined in EESETSArea.cpp)
-    void SetPaintArea(const GERectangle& inRectangle);
     // 0x19fd09 (EESEAChangeLoadText): the top label's text, hidden for an empty one
     void SetLoadText(const UWideString& inText)
     {
         this->Call(EE_SCREENS_SEFM_SET_LOAD_TEXT, inText.GetLength() > 0 ? 1 : 0, const_cast<UWideString*>(&inText));
     }
-    // 0x19fcb4: the game view rectangle, the current group disabled while the UI is hidden (EESETriggerScreen)
-    void SetGameView(const GERectangle& inRectangle, bool inIsUIHidden);
 
     EEUnit* GetSelectedUnit(unsigned long inIndex) const
     {
@@ -138,9 +121,6 @@ public:
     UIComboBox* GetPlayerComboBox() const { return (UIComboBox*)this->GetSlot(EE_SCREENS_SEFM_PLAYER_COMBO); }
     bool GetIsUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_UI_HIDDEN) != 0; }
     bool GetWasUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0; }
-
-    // the single statements of the form's host (ee_screenscpp_sefmx; a member for UIForm's protected calls)
-    static int32_t Statement(uint32_t inOp, void* const* p, int32_t* i, float* f);   // editor_sefmx.rs's statements
 
     EECivilization mC1A0;                   // +0x1a0 (the civilization builder's)
     EeScreensSeForm* mRust;                 // the form (editor_form.rs)

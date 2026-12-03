@@ -68,6 +68,15 @@ ptrdiff_t ee_won_lobbyscreens_call(void *container,
                                    EeWonLobbyScreensCall which,
                                    ptrdiff_t a);
 
+/// `new LobbyContainer` in the game: a Rust-made Container with its current screen and its layer. No reference to
+/// it yet.
+void *ee_won_lobbyscreens_make();
+
+/// One of the game's lobby container's calls (`container` one `ee_won_lobbyscreens_make` made; 0 for any other).
+ptrdiff_t ee_won_lobbyscreens_game_call(void *container,
+                                        EeWonLobbyScreensCall which,
+                                        ptrdiff_t a);
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_LOBBY_LOBBYSCREENS_H

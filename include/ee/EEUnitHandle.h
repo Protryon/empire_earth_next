@@ -58,7 +58,6 @@ public:
 
     // The saved-game swizzle: the id read from a file, kept unresolved until the Restore pass resolves it.
     static EEUnitHandle FromSavedID(uint32_t inUnitID) { return EEUnitHandle(inUnitID, 0); }
-    uint32_t GetSavedID() const { return this->mUnitID; }
 
 private:
     EEUnitHandle(uint32_t inUnitID, int) : mUnitID(inUnitID) {}   // FromSavedID's

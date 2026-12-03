@@ -8,16 +8,6 @@ use crate::screens::editor_effects::EffectTypes;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_subscreens::{ConditionScreen, EffectScreen};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_sect(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 // (the toolkit's ops answered in Rust first: editor_direct.rs; `$cond`: the condition screen's controls)
 macro_rules! host {
     ($name:ident, $f:ident, $cond:expr) => {
@@ -33,8 +23,7 @@ macro_rules! host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, p, i, f) {
                     return r;
                 }
-                let p = p.map(|x| x as *mut c_void);
-                unsafe { sys::$f(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+                crate::screens::editor_hosts::seet($cond, op, p, i, f)
             }
         }
     };
@@ -73,7 +62,6 @@ fn me(s: &EffectScreen) -> usize {
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeConditionScreen {
     let index = unsafe { &mut *index };
     let s = ConditionScreen::new(&mut Sepl, &mut Sect, form as usize, index);
@@ -84,7 +72,6 @@ pub unsafe extern "C" fn ee_screens_secd_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_free(screen: *mut EeScreensSeConditionScreen) {
     if screen.is_null() {
         return;
@@ -97,7 +84,6 @@ pub unsafe extern "C" fn ee_screens_secd_free(screen: *mut EeScreensSeConditionS
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, what: u32, selection: i32) {
     if screen.is_null() {
         return;
@@ -142,7 +128,6 @@ pub unsafe extern "C" fn ee_screens_secd_handle(screen: *const EeScreensSeCondit
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeEffectScreen {
     let index = unsafe { &mut *index };
     let s = EffectScreen::new(&mut Sepl, &mut Seet, form as usize, index);
@@ -153,7 +138,6 @@ pub unsafe extern "C" fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScreen) {
     if screen.is_null() {
         return;
@@ -166,7 +150,6 @@ pub unsafe extern "C" fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScre
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what: u32, selection: i32) {
     if screen.is_null() {
         return;

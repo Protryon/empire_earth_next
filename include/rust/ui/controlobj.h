@@ -8,23 +8,6 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
-/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
-/// game's controls' overrides of toolkit members.
-enum class EeUiControlSlot : uint32_t {
-  /// `UIRadioButton::Check()`.
-  Check = 0,
-  /// `UIRadioButton::UnCheck()`.
-  UnCheck = 1,
-  /// `UIComboBox::ChangeSelection()`.
-  ChangeSelection = 2,
-  /// `UISlider::ChangeRange(a)`.
-  ChangeRange = 3,
-  /// `UIEditBox::ProcessEnterKey()`.
-  ProcessEnterKey = 4,
-  /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
-  SetDirty = 5,
-};
-
 /// The inward calls (the C++ class's methods that forward here).
 enum class EeUiControlCall : uint32_t {
   /// `UIControl::CopyData()` -> 0.
@@ -112,27 +95,6 @@ void ee_ui_control_set_rectangle(EeUiControlFields *fields,
 /// # Safety
 /// `fields` a live control's record or NULL (false).
 bool ee_ui_control_is(const EeUiControlFields *fields, EeUiControlKind class_);
-
-/// The constructor's state of the record `rec` (the C++ control `cpp`'s base; its rhombi already made), the rectangle
-/// at `rect` (`GERectangle`'s four floats).
-///
-/// # Safety
-/// `rec` is the live base of `cpp`; `rect` four live floats.
-void ee_ui_control_init(EeUiControlFields *rec,
-                        void *cpp,
-                        EeUiHostFn host,
-                        unsigned long control_type,
-                        unsigned long id,
-                        const float *rect,
-                        void *form,
-                        unsigned long index,
-                        unsigned long border_thickness);
-
-/// The destructor's part: the trigger events released and the map freed (the C++ deletes the rhombi).
-///
-/// # Safety
-/// `rec` is a live record [`ee_ui_control_init`] set up.
-void ee_ui_control_release(EeUiControlFields *rec);
 
 /// One of UIControl's methods ([`EeUiControlCall`]).
 ///

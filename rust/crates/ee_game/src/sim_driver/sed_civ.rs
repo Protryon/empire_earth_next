@@ -35,7 +35,7 @@ use std::ffi::{c_long, c_ulong};
 
 use ee_render::gx::cformat::strtoul_0;
 
-use super::sed_digest::{colour, strip_class};
+use super::sed_digest::{colour, event_class, strip_class};
 use super::sed_host::{self as x, h, hs, ht, sel, EeSimDriverSed as O};
 
 /// The bytes as lower-case hex.
@@ -121,7 +121,7 @@ fn form_digest(form: usize, out: &mut Vec<String>) {
         }
         let mut line = format!(
             "  c{i} {} id={} m={}",
-            class_of(h(O::ShellOf, c, &[]) as usize, O::ControlTypeName, c),
+            super::sed_digest::type_name(c),
             h(O::ControlId, c, &[]) as c_ulong,
             x::display_mode(c)
         );
@@ -172,15 +172,30 @@ fn form_digest(form: usize, out: &mut Vec<String>) {
         for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_RANGE_CHANGED + 14 {
             let e = x::trigger_event(c, t);
             if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, strip_class(ht(O::EventTypeName, e, 0)));
+                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
             }
         }
         out.push(line);
     }
 }
 
-fn upgrade_list(count: O, at: O, p: usize) -> Vec<c_ulong> {
-    (0..h(count, p, &[])).map(|i| h(at, p, &[i]) as c_ulong).collect()
+#[cfg(not(test))]
+use crate::screens::civ_whole_ffi::apply_civilization_file;
+
+/// The user's civilization file loaded (the game's calls: none in the tests).
+#[cfg(not(test))]
+fn load_user_civilization(file: &[u8], name: usize, list: &mut Vec<u32>) -> c_long {
+    crate::screens::civ_load::load_civilization(&mut crate::screens::game_cpp::Ffi, file, true, name, list)
+}
+
+#[cfg(test)]
+fn load_user_civilization(_: &[u8], _: usize, _: &mut Vec<u32>) -> c_long {
+    unreachable!("no C++ in the tests")
+}
+
+#[cfg(test)]
+fn apply_civilization_file(_: &[u8], _: usize) -> c_long {
+    unreachable!("no C++ in the tests")
 }
 
 fn civ_list(list: &ee_sim::units::player_civ::EeCivUpgradeList) -> Vec<c_ulong> {
@@ -397,7 +412,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 "editor",
                 if editor != 0 { h(O::EditorCivilization, editor, &[]) as usize } else { 0 },
             ));
-            let player = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+            let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             out.push(civ_digest(
                 "player",
                 if player != 0 { ee_sim::units::player_objects::civilization_of(player as u64) as usize } else { 0 },
@@ -419,28 +434,24 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             let spec = user_spec(arg(2));
             let mut line = format!("  file {}", arg(2));
             let mut size: c_ulong = 0;
-            if gc::h(gc::O::DxOpen, spec, &[]) != 0
-                || gc::h(gc::O::DxLength, spec, &[&mut size as *mut c_ulong as i64]) != 0
+            if crate::gamecpp::db_text::file_open_read(spec) != 0
+                || crate::gamecpp::db_text::file_length(spec, &mut size) != 0
             {
                 line += " missing";
             } else {
                 let mut bytes = vec![0u8; size as usize + 1];
                 let mut read: c_ulong = 0;
-                gc::h(
-                    gc::O::DtFileReadRecord,
-                    spec,
-                    &[bytes.as_mut_ptr() as i64, size as i64, &mut read as *mut c_ulong as i64],
-                );
+                crate::gamecpp::db_text::file_read(spec, bytes.as_mut_ptr(), size, &mut read);
                 line += &format!(" {read} {}", hexed(&bytes[..read as usize]));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
             out.push(line);
         }
         "rm" => {
             let spec = user_spec(arg(2));
             gc::h(gc::O::UsgDelete, spec, &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         }
         "put" => {
             let spec = user_spec(arg(2));
@@ -455,8 +466,8 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                     &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut c_ulong as i64],
                 );
             }
-            gc::h(gc::O::FileClose, spec, &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         }
         "save" => {
             let result = x::hsa(O::CivSave, 0, &[(number(arg(3)) != 0) as i64], &word(arg(2)));
@@ -464,23 +475,19 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
         }
         "load" => {
             let name = h(O::WideNew, 0, &[]) as usize;
-            let list = h(O::UpgradesNew, 0, &[]) as usize;
-            let result = x::hsa(O::CivLoad, 0, &[name as i64, list as i64], &word(arg(2)));
-            out.push(format!(
-                "  load -> {} {} {}",
-                result as c_long,
-                quoted(&ht(O::WideText, name, 0)),
-                upgrades(&upgrade_list(O::UpgradesCount, O::UpgradesAt, list))
-            ));
-            h(O::UpgradesFree, list, &[]);
+            // `EELoadCivilization(UString(name), EEGetCivilizationDirectory(true), name, list)`
+            let mut list = Vec::new();
+            let result = load_user_civilization(word(arg(2)).as_bytes(), name, &mut list);
+            let list: Vec<c_ulong> = list.iter().map(|&u| u as c_ulong).collect();
+            out.push(format!("  load -> {} {} {}", result, quoted(&ht(O::WideText, name, 0)), upgrades(&list)));
             gc::h(gc::O::StrFree, name, &[]);
         }
         "apply" => {
             let player = crate::gamecpp::records::g_player(number(arg(2)) as usize);
-            let name = hs(O::NarrowNew, 0, &word(arg(3))) as usize;
-            out.push(format!("  apply -> {}", h(O::CivApply, player, &[name as i64]) as c_long));
+            // `EEApplyCivilizationFile(name, player)`
+            let result = apply_civilization_file(word(arg(3)).as_bytes(), player);
+            out.push(format!("  apply -> {result}"));
             out.push(civ_digest("applied", ee_sim::units::player_objects::civilization_of(player as u64) as usize));
-            gc::h(gc::O::UStrFree, name, &[]);
         }
         "flag" => {
             // cb flag freecam|custom|scenario 0|1: the game's flags the builder reads

@@ -31,8 +31,6 @@ pub enum EeSimDriverSed {
     // the controls
     ShellOp,
     ShellOf,
-    ControlTypeName,
-    EventTypeName,
     DisplayMode,
     ControlId,
     ControlIndex,
@@ -131,8 +129,6 @@ pub enum EeSimDriverSed {
     LassoSetSelect,
     LassoSelectInRectangle,
     QuickSaveNew,
-    MRecord0,
-    MRecord1,
     MouseSetPosition,
     // the world
     MapMesh,
@@ -164,10 +160,6 @@ pub enum EeSimDriverSed {
     SmTimedEffect,
     SmTimedTime,
     SmGetNames,
-    NamesNew,
-    NamesCount,
-    NamesAt,
-    NamesFree,
     SmFindCondition,
     SmFindEffect,
     SmFindObject,
@@ -281,15 +273,8 @@ pub enum EeSimDriverSed {
     CivBlink,
     EditorCivilization,
     CivSave,
-    CivLoad,
-    CivApply,
     WideNew,
     WideText,
-    UpgradesNew,
-    UpgradesCount,
-    UpgradesAt,
-    UpgradesFree,
-    NarrowNew,
     // the steps' action and end (sed_run.rs)
     C12ActionNew,
     C12DoneNew,
@@ -1034,10 +1019,12 @@ pub fn deref(action: usize) {
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
+#[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
 pub fn record(kind: i64, id: Option<c_ulong>) -> usize {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
-        Some(id) => h(O::MRecord1, 0, &[kind, id as i64]) as usize,
-        None => h(O::MRecord0, 0, &[kind]) as usize,
+        Some(id) => new_record(kind as u8, &[V::integer(id as u32 as i64)]),
+        None => new_record(kind as u8, &[]),
     }
 }
 
@@ -1050,11 +1037,9 @@ pub fn sm() -> usize {
 
 /// The scenario manager's name list `which` (GetNames).
 pub fn sm_names(which: i64) -> Vec<String> {
-    let names = h(O::NamesNew, 0, &[]) as usize;
-    h(O::SmGetNames, sm(), &[which, names as i64]);
-    let out = (0..h(O::NamesCount, names, &[])).map(|k| ht(O::NamesAt, names, k)).collect();
-    h(O::NamesFree, names, &[]);
-    out
+    let mut names: ee_sim::scenario::entry::EeScenarioNames = Vec::new();
+    h(O::SmGetNames, sm(), &[which, &mut names as *mut _ as usize as i64]);
+    names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ the files

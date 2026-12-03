@@ -56,12 +56,9 @@ public:
     static long GetLocalHost() { return ee_won_ipaddr_local_host(); }
     static bool SetLocalHost(long inHost, bool inValidate) { return ee_won_ipaddr_set_local_host(inHost, inValidate); }
     // 2b2500: the chosen local interface address, else this machine's host name resolved, else an invalid address
-    static IPAddr GetLocalAddr() { return IPAddr(ee_won_ipaddr_local_addr(), AdoptTag()); }
     static IPAddr GetBroadcastAddr(int inPort) { return IPAddr(-1, static_cast<unsigned short>(inPort)); } //2b2630
     void SetRememberHostString(bool inRemember) { ee_won_ipaddr_set_remember_host(this->mAddr, inRemember); }
     // 2b31e0: the value's (valid until it is set again)
-    const PlatSockAddrIn& GetSockAddrIn() const
-    { return *static_cast<const PlatSockAddrIn*>(ee_won_ipaddr_sockaddr(this->mAddr)); }
     // 2b2b00: from a PlatSockAddrIn, forgetting the host name
     void Fn2B2B00(const PlatSockAddrIn& inAddress) { ee_won_ipaddr_set_sockaddr(this->mAddr, &inAddress); }
     // 2b2660: from a dotted IP or host name (resolved by DNS) and a port; false if it does not resolve
@@ -75,13 +72,9 @@ public:
     { ee_won_ipaddr_set_host_order(this->mAddr, static_cast<uint32_t>(inHost), inPort); }
     #include EE_WON_DRV(IPAddr_IPAddr) // the drivers' members
     // 2b3070: "host:port", as formatted into a 50-byte buffer (a long remembered host name is cut short)
-    std::string GetHostAndPortString(bool inUseOriginal = true) const
-    { std::string aText; ee_won_ipaddr_host_and_port_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
     // the remembered host name if asked and known, else the dotted IP
     std::string GetHostString(bool inUseOriginal) const
     { std::string aText; ee_won_ipaddr_host_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
-    void SetPort(unsigned short inPort) { ee_won_ipaddr_set_port(this->mAddr, inPort); }
-    long GetHost() const { return ee_won_ipaddr_host(this->mAddr); } //2b2fb0, host byte order
     bool IsValid() const { return ee_won_ipaddr_valid(this->mAddr); }
     // 0x2b29c0 / 0x2b29d0: the 6-byte wire form (port then IP, network order); setting it forgets the host name
     const char* GetSixByte() const { return ee_won_ipaddr_six(this->mAddr); }
@@ -90,8 +83,6 @@ public:
     bool operator==(const IPAddr& inOther) const { return ee_won_ipaddr_compare(this->mAddr, inOther.mAddr) == 0; }
     bool operator!=(const IPAddr& inOther) const { return !(*this == inOther); }
     // 2b3260: by host-order IP, then by port
-    int StringCompare(const IPAddr& inOther) const
-    { return ee_won_ipaddr_string_compare_values(this->mAddr, inOther.mAddr); }
     // the Rust value, for the Rust objects that copy it (a socket's destination, an op's address)
     const EeWonIpAddr* GetValue() const { return this->mAddr; }
     // an address taking a value a Rust object made (owned from then on)
@@ -106,7 +97,7 @@ private:
 // _Construct<SmartPtr> 0x2942a1; Release 0xcd775 is called out of line: it deletes the object)
 class RefCount {
 public:
-    RefCount() : mRefCount(0) {}
+    RefCount() : mRefCount(0), mRustKind(0) {}
     RefCount(const RefCount&) = delete; // no counted object is copied (each subclass said so itself before R6 WON round 37)
     RefCount& operator=(const RefCount&) = delete;
     virtual ~RefCount() {}
@@ -116,9 +107,13 @@ public:
     void Release()
     { if (PlatAtomicDecrement(&mRefCount) <= 0) { if (*reinterpret_cast<void**>(this) != NULL) delete this; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(this)); } }
     //: GUIString::CopyOnWrite 0x29121b compares the count unsigned (`jbe`)
-    unsigned long GetRefCount() const { return mRefCount; }
+    #include EE_WON_DRV(EEWonNet_RefCount) // the drivers' members
 
-    mutable volatile int32_t mRefCount;     // +0x04
+    mutable volatile int32_t mRefCount;     // after the vtable pointer
+    // Rust-made objects store their kind here (a null vtable: guistrobj.rs). Keeping the field on the base
+    // makes a subclass's first member start at the same place on Itanium and MSVC. Without it, clang lays a
+    // byte-aligned member in the tail padding, four bytes earlier than Windows.
+    uint32_t mRustKind;
 };
 // the last reference's free when Rust drops it (ee_won rc.rs: the Rust callers' AddRef and Release, R6 WON lobby
 // and network round 44): Release's tail
@@ -136,30 +131,12 @@ class CriticalSection {
 public:
     CriticalSection() : mCrit(PlatMutexCreate()) {}
     ~CriticalSection() { PlatMutexDestroy(this->mCrit); }
-    void Enter() { PlatMutexLock(this->mCrit); }
-    void Leave() { PlatMutexUnlock(this->mCrit); }
+    #include EE_WON_DRV(EEWonNet_CriticalSection) // the drivers' members
 
     PlatMutex* mCrit;                       // was a CRITICAL_SECTION (the platform layer's recursive mutex)
 };
 
-// Actual nonpolymorphic eight-byte lock guard: critical reference0, unsigned count4.
-// Original34B destructor29f2c0 leaves exactly the entered nesting count.
-// It holds the lock's platform mutex: a CriticalSection's, or one a Rust object owns (a socket's GetDataLock()).
-class AutoCrit {
-    PlatMutex* mCrit;
-    unsigned int mEnterCt;
-    AutoCrit();
-    AutoCrit(const AutoCrit&);
-    AutoCrit& operator=(const AutoCrit&);
-public:
-    explicit AutoCrit(CriticalSection& inCrit,bool inEnterNow=true)
-        : mCrit(inCrit.mCrit),mEnterCt(0) { if (inEnterNow) Enter(); }
-    explicit AutoCrit(PlatMutex* inCrit,bool inEnterNow=true)
-        : mCrit(inCrit),mEnterCt(0) { if (inEnterNow) Enter(); }
-    ~AutoCrit() { while (mEnterCt>0) { PlatMutexUnlock(mCrit); --mEnterCt; } }
-    void Enter() { PlatMutexLock(mCrit); ++mEnterCt; }
-    void Leave() { if (mEnterCt>0) { PlatMutexUnlock(mCrit); --mEnterCt; } }
-};
+#include EE_WON_DRV(EEWonNet_AutoCrit) // the drivers' part
 
 
 // WONAPI's reference-counting pointer (only operator-> is needed here; its out-of-line copy is 0x8306a)
@@ -256,13 +233,10 @@ public:
     DirList& operator=(DirList&& inOther) { std::swap(this->mList, inOther.mList); return *this; }
     ~DirList() { ee_won_dirlist_free(this->mList); }
     size_t size() const { return ee_won_dirlist_len(this->mList); }
-    bool empty() const { return this->size() == 0; }
-    void clear() { ee_won_dirlist_clear(this->mList); }
-    void Keep(const DirList& inFrom, size_t inIndex) { ee_won_dirlist_keep(this->mList, inFrom.mList, inIndex); } // push_back
+    #include EE_WON_DRV(EEWonNet_DirList) // the drivers' members
     std::wstring Name(size_t inIndex) const; // mName
     std::wstring DisplayName(size_t inIndex) const; // mDisplayName
     IPAddr Addr(size_t inIndex) const { return IPAddr::FromValue(ee_won_dirlist_addr(this->mList, inIndex)); } // GetNetAddrAsIP()
-    EeWonDirList* get() const { return this->mList; }
 private:
     DirList(const DirList&);
     DirList& operator=(const DirList&);
@@ -279,20 +253,7 @@ typedef RefCount ServerContext; // a server list: a Rust-made RefCount (ee_won s
 class AuthContext; // ee/wonapi/WONAuthContext.h (a shim over ee_won authobj.rs)
 } //namespace WONAPI
 
-// The game room's published game information (provisional names): three strings and counts;
-// implicit ctor/dtor out of line 0xcb3cf/0xcb3ea (EEServer's unit), implicit operator= 0xcd9ba (EEWonNet.cpp; it
-// copies the word at +0x4c: sizeof 0x50, as EEWonNet.cpp's 0x50-byte locals). EEWonNet 0xcebbd/0xcece1 memcpy
-// +0x48 (addressable) and clear it whole, the lobby's Start clears bit 0. A plain word, not a bitfield union: the
-// implicit copy ctor 0x4d2258 copies it as one dword (a bitfield member adds xor/and bit merges).
-// (the numbers, the original's +0x3c..+0x4c, are the record EeWonNetInfoFields, its base: rust/won_lobby/records.h)
-struct EEWonNetGameInfo : EeWonNetInfoFields {
-    UWideString mGameName;                  // +0x00
-    UWideString mAddress;                   // +0x14
-    UWideString mPassword;                  // +0x28
-
-    // 0xcd9ba: the implicit member-wise copy (inline in the original; it returned nothing: no `mov eax, this`)
-    EEWonNetGameInfo& operator=(const EEWonNetGameInfo& inInfo) = default;
-};
+#include EE_WON_DRV(EEWonNet_GameInfo) // the drivers' part
 
 struct EeWonNet; // rust/won_lobby/wonnet.h
 

@@ -16,6 +16,7 @@ pub mod cfgkind;
 pub mod cfgload;
 pub mod cfgset;
 pub mod cfgtab;
+pub(crate) mod cfgtabgame;
 pub mod clipobj;
 pub mod comboobj;
 pub mod compcfg;

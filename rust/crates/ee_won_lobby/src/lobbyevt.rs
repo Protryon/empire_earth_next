@@ -533,6 +533,11 @@ fn read(e: isize, r: Read) -> Option<isize> {
     })
 }
 
+/// A member's value of the event `e` (the C++ shell; `LobbyEvtGet`), 0 when it is not a Rust event.
+pub(crate) fn value(e: isize, f: F) -> isize {
+    read(e, Read::Val(f)).unwrap_or(0)
+}
+
 /// The controls' event ops (lobbyctl.rs; their C++ was LobbyCtrlHost.cpp's and LobbyNetCtrlHost.cpp's member
 /// reads), answered for a game control: `None` for an op that is not one, or an event that is not a Rust event.
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {

@@ -35,6 +35,8 @@ name09 set=1 get=0/6e616d653039
 name10 set=1 get=0/6e616d653130
 name11 set=1 get=0/6e616d653131
 name12 set=1 get=0/6e616d653132
+yaml %YAML 1.2
+yaml ---
 yaml won:
 yaml   SOFTWARE:
 yaml     Sierra:
@@ -43,11 +45,11 @@ yaml         UseLocalIP: name11
 yaml         Big: -1
 yaml         Wide: 591751049
 yaml         Text: hello world
-yaml         HexText: "0a1B"
+yaml         HexText: 0a1B
 yaml         OddText: abc
 yaml         BadHex: zz
 yaml         NumText: "42"
-yaml         Bin: "00017f80ff"
+yaml         Bin: 00017f80ff
 yaml         Empty: ""
 yaml         EmptyText: ""
 yaml         (default): name01
@@ -93,5 +95,7 @@ child open=0 block=776f6e2e574f4e4c6f6262792e537562 path=574f4e4c6f6262795c53756
 deletesub lobby=1
 after delete 5573654c6f63616c4950 dword=1/0 value=1/- binary=1/none
 closed deletesub=0
+yaml %YAML 1.2
+yaml ---
 yaml won:
-yaml   SOFTWARE:
+yaml   SOFTWARE: {}

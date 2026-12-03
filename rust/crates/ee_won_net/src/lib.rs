@@ -45,6 +45,7 @@ pub mod dirlist;
 pub mod dirops;
 pub mod dnstest;
 pub mod elgamal;
+pub mod exc;
 pub mod ffi;
 pub mod ffi_net;
 pub mod ffi_ops;
@@ -75,6 +76,7 @@ pub mod ipobj;
 pub mod md5;
 pub mod miscops;
 pub mod multiping;
+pub mod netmade;
 /// cbindgen:ignore
 pub mod netstats;
 pub mod objreg;

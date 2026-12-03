@@ -23,16 +23,7 @@ namespace WONAPI {
 // net round 27) left this header in R6 WON lobby and network round 37: no game code used them any more (the TOU file
 // InitLogic wrote is ee_won flow.rs's), the drivers' copies are tests/won/won_file37_orig.h. The reads' exception
 // stays: the configuration parser and the image decoders throw it.
-class FileReaderException;
-inline void FileReaderCheck(int inStatus);
-// (std::exception's, as FileWriterException; only the destructor is overridden)
-class FileReaderException : public std::exception {
-public:
-    FileReaderException() : std::exception() {}
-    FileReaderException(const std::string& inDescription) { this->mDescription = inDescription; }
-    // the destructor is implicit (0x6a10e0)
-    std::string mDescription;       // 0x08 (thrown by 0x6a1460)
-};
+// (FileReaderException: WONLobbyGuard.h)
 inline void FileReaderCheck(int inStatus)
 { if (inStatus != 0) throw FileReaderException(ee_won_file_status_text(inStatus)); }
 // ---- the lobby's saved settings (R6 WONLobby round 15): LobbyPersistentData and the Lobby* functions over it are
@@ -72,33 +63,16 @@ inline GUIString LobbyPCText(LobbyPC_ c, int64_t a = 0, const GUIString* t = NUL
 }
 inline intptr_t LobbyPersistAddr(const IPAddr& inAddr) { return (intptr_t)inAddr.GetValue(); }
 
-inline GUIString LobbyGetUserNameAt(size_t inPos) { return LobbyPCText(LobbyPC_::UserNameAt, (int64_t)inPos); }
 // makes the user (NULL: the LAN user) current and loads its preferences
 inline void LobbySetCurrentUser(LobbyUserInfo* inUser) { LobbyPC(LobbyPC_::SetCurrentUser, (int64_t)(intptr_t)inUser); }
 // a record's fields: the id, the terms of use's two times (the original's mValue04 / mValue08), name, password
 inline long LobbyUserTOU(const LobbyUserInfo* inUser, int inWhich) { return (long)ee_won_persist_user_number(inUser, 1 + inWhich); }
 inline void LobbyUserSetTOU(LobbyUserInfo* inUser, long inSys, long inGame) { ee_won_persist_user_set_tou(inUser, inSys, inGame); }
-inline GUIString LobbyUserText(const LobbyUserInfo* inUser, int inWhich)
-{ size_t n = 0; const uint32_t* u = ee_won_persist_user_text(inUser, inWhich, &n); return LobbyPersistString(u, n); }
 
-// the options (defaults without lobby data); a setter marks the settings changed only on a change, the sound and
-// music ones set the global dirty flag to whether they differ from the saved state
-#define EE_LOBBY_PERSIST_FLAG(Name, F) \
-    inline bool LobbyGet##Name() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::F) != 0; } \
-    inline void LobbySet##Name(bool inOn) { LobbyPC(LobbyPC_::ChangeFlag, (int64_t)EeWonPrefsFlag::F, inOn); }
-EE_LOBBY_PERSIST_FLAG(FilterDirtyWords, FilterDirtyWords)
-EE_LOBBY_PERSIST_FLAG(DoAutoAFK, DoAutoAfk)
-EE_LOBBY_PERSIST_FLAG(CrossPromotion, CrossPromotion)
-EE_LOBBY_PERSIST_FLAG(LobbySoundEffects, LobbySoundEffects)
-EE_LOBBY_PERSIST_FLAG(ChatSoundEffects, ChatSoundEffects)
-EE_LOBBY_PERSIST_FLAG(StagingSoundEffects, StagingSoundEffects)
-EE_LOBBY_PERSIST_FLAG(LobbyMusic, LobbyMusic)
-EE_LOBBY_PERSIST_FLAG(ShowConfirmations, ShowConfirmations)
-EE_LOBBY_PERSIST_FLAG(AutoPingGames, AutoPingGames)
-EE_LOBBY_PERSIST_FLAG(ShowGamesInProgress, ShowGamesInProgress)
-EE_LOBBY_PERSIST_FLAG(AnonymousToFriends, AnonymousToFriends)
-#undef EE_LOBBY_PERSIST_FLAG
-inline unsigned short LobbyGetConnectionSpeed() { return (unsigned short)LobbyPC(LobbyPC_::ConnectionSpeed); } // 50
+// the options the game reads (defaults without lobby data; the setters and the other flags are the drivers')
+inline bool LobbyGetCrossPromotion() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::CrossPromotion) != 0; }
+inline bool LobbyGetLobbySoundEffects() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbySoundEffects) != 0; }
+inline bool LobbyGetLobbyMusic() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbyMusic) != 0; }
 // TEST ONLY: the harness slot's port offset (EE_TEST_PORT_OFFSET under EE_TEST_UI, through gPlatSimPortOffset; 0
 // otherwise): added to the LAN broadcast port and the lobby port, so that LAN games in two slots never meet
 inline unsigned short LobbyTestPortOffset()
@@ -115,24 +89,17 @@ inline void LobbySaveGlobalPrefs(bool inForce) { LobbyPC(LobbyPC_::SaveGlobal, i
 inline void LobbySaveUserPrefs(bool inForce) { LobbyPC(LobbyPC_::SaveUser, inForce); }
 inline void LobbyLoadGlobalPrefs() { LobbyPC(LobbyPC_::LoadGlobal); }
 inline GUIString LobbyGetTabSelect() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::TabSelect); }
-inline void LobbySetTabSelect(const GUIString& inTab) { LobbyPC1(LobbyPC_::ChangeTabSelect, inTab); }
 inline GUIString LobbyGetLastServerName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LastServerName); }
 inline GUIString LobbyGetLastRoomName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LastRoomName); }
 inline void LobbySetLastRoom(const GUIString& inServer, const GUIString& inRoom) { LobbyPC2(LobbyPC_::SetLastRoom, inServer, inRoom); }
 
-inline LobbyFriend* LobbyFindFriend(unsigned long inId) { return (LobbyFriend*)LobbyPC(LobbyPC_::FindFriend, (int64_t)inId); }
 // a new friend unless the id is there (the user flag set); the friend
 inline LobbyFriend* LobbyAddFriend(const GUIString& inName, unsigned long inId)
 { return (LobbyFriend*)LobbyPC1(LobbyPC_::AddFriend, inName, (int64_t)inId); }
-inline bool LobbyIsNameIgnored(const GUIString& inName) { return LobbyPC1(LobbyPC_::IsIgnored, inName) != 0; }
 inline void LobbySetNameIgnored(const GUIString& inName, bool inIgnore) { LobbyPC1(LobbyPC_::SetIgnored, inName, inIgnore); }
-// the blocked CD key ids (loaded and saved, never filled by the lobby)
-inline bool LobbyIsCDKeyBlocked(unsigned long inId) { return LobbyPC(LobbyPC_::IsCDKeyBlocked, (int64_t)inId) != 0; }
 
 // the LAN names: the current one, the recent ones (at most 50)
 inline GUIString LobbyGetLanName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LanName); }
-inline GUIString LobbyGetLanNameAt(size_t inPos) { return LobbyPCText(LobbyPC_::LanNameAt, (int64_t)inPos); }
-inline void LobbySetLanName(const GUIString& inName) { LobbyPC1(LobbyPC_::SetLanName, inName); }
 inline IPAddr LobbyGetDirectConnectAddressAt(size_t inPos)
 {
     const EeWonIpAddr* a = (const EeWonIpAddr*)LobbyPC(LobbyPC_::DirectAddrAt, (int64_t)inPos);
@@ -140,17 +107,7 @@ inline IPAddr LobbyGetDirectConnectAddressAt(size_t inPos)
 }
 inline GUIString LobbyGetDirectConnectNameAt(size_t inPos) { return LobbyPCText(LobbyPC_::DirectNameAt, (int64_t)inPos); }
 inline void LobbyRemoveDirectConnect(const IPAddr& inAddr) { LobbyPC(LobbyPC_::RemoveDirect, LobbyPersistAddr(inAddr)); }
-// a server's reconnect id (0 when none); setting one stamps the time and saves the user's file
-inline int LobbyGetReconnectId(const IPAddr& inAddr) { return (int)LobbyPC(LobbyPC_::ReconnectId, LobbyPersistAddr(inAddr)); }
-inline void LobbySetReconnectId(const IPAddr& inAddr, int inId) { LobbyPC(LobbyPC_::SetReconnectId, LobbyPersistAddr(inAddr), inId); }
 
-// the game list's filters: a column's values (unique, in the order added), the defaults the config adds
-inline size_t LobbyGetFilterCount(const GUIString& inColumn) { return (size_t)LobbyPC1(LobbyPC_::FilterCount, inColumn); }
-inline GUIString LobbyGetFilterValueAt(const GUIString& inColumn, size_t inPos)
-{ return LobbyPCText(LobbyPC_::FilterValueAt, (int64_t)inPos, &inColumn); }
-// comma-separated values into a default filter; a column with values is skipped unless appending
-inline void LobbyAddGameOption(const GUIString& inColumn, const GUIString& inValues, bool inAppend)
-{ LobbyPC2(LobbyPC_::AddGameOption, inColumn, inValues, inAppend); }
 #include EE_WON_DRV(Persist_ns) // the drivers' members
 }
 

@@ -2,7 +2,7 @@
 //! saved game and scenario loaded and saved again as "UPDATED <name>", a log written beside the exe, each original
 //! deleted once its conversion succeeded. The C++ calls are EECommandLine.cpp's EECommandLineOp cases.
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, c_ulong, CStr, CString};
 
 use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
 
@@ -50,13 +50,19 @@ fn at(spec: P, directory: &CStr) {
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
 /// first error.
 fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
-    let result = h(O::UsgLoad, 0, &[pa(file.as_ptr() as P), pa(directory.as_ptr() as P)]);
+    // EELoadSavedGameFile(file, true, false, directory, 0)
+    let result = super::wstr::with_ustrings(file.as_ptr(), directory.as_ptr(), |file, directory| {
+        super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false)
+    }) as i64;
     if result != 0 {
         return result;
     }
     super::camera_io::set_changed();
     super::camera_io::update(1.0);
-    h(O::UsgSave, 0, &[pa(new_file.as_ptr() as P), ee_time_get() as i64, pa(directory.as_ptr() as P)])
+    // SaveGame(new_file, TMGetTime(), false, directory)
+    super::wstr::with_ustrings(new_file.as_ptr(), directory.as_ptr(), |file, directory| {
+        super::persist_save::ee_gamecpp_ps_save_game(file, ee_time_get() as c_ulong, false, directory)
+    }) as i64
 }
 
 /// One folder's pass: the files matching `pattern` not made by an earlier pass, each converted and its original
@@ -90,7 +96,7 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
             continue; // keep the original when its conversion failed
         }
         at(file, directory);
-        h(O::FileSpecSetFileC, file, &[pa(name.as_ptr() as P)]);
+        super::spec_set_file(file, name.as_ptr());
         h(O::UsgDelete, file, &[]);
     }
 }
@@ -110,7 +116,7 @@ pub extern "C" fn ee_gamecpp_update_saved_games() {
     let search = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     at(log.0, c"");
-    h(O::FileSpecSetFileC, log.0, &[pa(c"saved game conversion.log".as_ptr() as P)]);
+    super::spec_set_file(log.0, c"saved game conversion.log".as_ptr());
     h(O::UsgDelete, log.0, &[]);
     h(O::UsgCreate, log.0, &[]);
     if h(O::UsgFOpenWrite, log.0, &[]) == 0 {
@@ -118,7 +124,7 @@ pub extern "C" fn ee_gamecpp_update_saved_games() {
         folder(log.0, search.0, file.0, c"Data\\Saved Games\\", c"*.ees");
         folder(log.0, search.0, file.0, c"Data\\Scenarios\\", c"*.scn");
         puts(log.0, b"Conversion completed!\n");
-        h(O::FileClose, log.0, &[]);
+        crate::gamecpp::gameops_direct::file_close(log.0, &[], &[]);
     }
     h(O::WorldWriteUnlock, 0, &[]);
 }

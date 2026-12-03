@@ -198,6 +198,26 @@ long ee_of_surf_attributes(EeOfSurfHostFn host,
                            unsigned long *out_height,
                            unsigned long *out_depth);
 
+/// [`surf_load`], [`surf_save`] and [`surf_attributes`] for C++ (`GESurface`'s members, lle/GESurface.h).
+///
+/// # Safety
+/// As those.
+long ee_of_surf_file_load(void *surface,
+                          void *file,
+                          uint8_t kind);
+
+/// # Safety
+/// As [`surf_save`].
+long ee_of_surf_file_save(void *surface, void *file, uint8_t kind);
+
+/// # Safety
+/// As [`surf_attributes`].
+long ee_of_surf_file_attributes(void *file,
+                                uint8_t kind,
+                                unsigned long *width,
+                                unsigned long *height,
+                                unsigned long *depth);
+
 }  // extern "C"
 
 #endif  // EE_RUST_RENDER_OPENFORMATS_H

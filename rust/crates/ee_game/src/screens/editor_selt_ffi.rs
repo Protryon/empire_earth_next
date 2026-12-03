@@ -2,6 +2,7 @@
 //! statements go to `ee_screenscpp_seltx` (`Scenario Editor/EESELoadThread.cpp`), the `_R_` ones are answered here.
 
 use core::ffi::{c_long, c_ulong, c_void};
+use core::ptr::null_mut;
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -37,6 +38,11 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
         EE_SCREENS_SELTX_R_FP_ROUNDING => fp::ee_util_fp_rounding() as i64,
         EE_SCREENS_SELTX_R_FP_ROUND0 => {
             fp::ee_util_fp_set_rounding(0);
+            0
+        }
+        // a loaded object's release (UReferenceCounter's: Rust's)
+        EE_SCREENS_SELTX_DEREFERENCE => {
+            crate::screens::obj_direct::ref_release(p[1]);
             0
         }
         EE_SCREENS_SELTX_MAP_EXISTS => !crate::gamecpp::records::g_rts().mMap.is_null() as i64,
@@ -88,9 +94,153 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 text.len() as i64
             }
         }
+        // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
+        EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
+            use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
+            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
+            // SAFETY: the statement's live spec p1
+            let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
+            let name = &mut data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void).mExportFileName;
+            let mut w = EeUWideStringObj::from_bytes(file.to_bytes());
+            let r = if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                (w.bytes() != name.bytes()) as i64
+            } else {
+                // SAFETY: both strings live
+                unsafe { ee_uwstring_assign(name.rec, w.rec) };
+                0
+            };
+            // SAFETY: the temporary, freed once
+            unsafe { w.free() };
+            r
+        }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
-        _ => cpp(op, p, a),
+        _ => world(op, p, a)
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a))
+            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a))
+            .unwrap_or_else(|| cpp(op, p, a)),
     }
+}
+
+/// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
+/// the C++ made, on the Rust object it forwarded to); None for the C++'s.
+fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
+    use crate::gamecpp::{h, records, O};
+    /// cbindgen:ignore
+    mod sys {
+        use core::ffi::c_void;
+
+        extern "C" {
+            pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
+            pub fn ee_rts_world_flush_queued_placements(world: *mut c_void);
+            pub fn ee_rts_player_remove_killed_units(player: *mut c_void);
+            pub fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void);
+            pub fn ee_scenario_en_text(
+                m: *mut c_void,
+                file: *mut c_void,
+                export: bool,
+                kind: core::ffi::c_ulong,
+                v: bool,
+            ) -> core::ffi::c_long;
+            pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
+        }
+    }
+    use ee_sim::units::player_rest::{
+        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL, EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE as RELOAD,
+        EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA as UNLOAD_ALL,
+    };
+    let player = p[1] as *mut c_void;
+    let ui = || crate::gamecpp::globals::get!(gUserInterface) as *const c_void;
+    let post = |message: u32| {
+        // SAFETY: the live user interface
+        unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui().cast(), message, null_mut(), null_mut()) };
+    };
+    let mesh = || {
+        // SAFETY: the world's live map's objects
+        unsafe { (*crate::rts::map::objects_of(records::g_rts().mMap as usize)).mTerrainMesh as *mut c_void }
+    };
+    let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
+    // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
+    unsafe {
+        match op {
+            EE_SCREENS_SELTX_LEAVE_EDITOR => post(0x410),
+            EE_SCREENS_SELTX_START_TEST => post(0x40f),
+            EE_SCREENS_SELTX_START_TEST2 => post(0x415),
+            EE_SCREENS_SELTX_POST_EVENT => {
+                crate::screens::ui_objects_ffi::ee_screens_ui_post_event(ui().cast(), p[1] as *mut c_void, null_mut());
+            }
+            EE_SCREENS_SELTX_SHOW_LOADED => {
+                crate::screens::ui_objects_ffi::ee_screens_ui_show_loaded(ui().cast(), player)
+            }
+            EE_SCREENS_SELTX_READ_LOCK => crate::screens::input_direct::world_read_lock(),
+            EE_SCREENS_SELTX_READ_UNLOCK => crate::screens::input_direct::world_read_unlock(),
+            EE_SCREENS_SELTX_WRITE_LOCK => crate::screens::input_direct::world_write_lock(),
+            EE_SCREENS_SELTX_WRITE_UNLOCK => crate::screens::input_direct::world_write_unlock(),
+            EE_SCREENS_SELTX_PLAYER => return Some(records::g_player(a[0] as usize) as i64),
+            EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
+                sys::ee_units_player_rest(player, LOAD_ALL, 0, 0, 0);
+            }
+            EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA => {
+                sys::ee_units_player_rest(player, UNLOAD_ALL, 0, 0, 0);
+            }
+            EE_SCREENS_SELTX_RELOAD_TECH => {
+                sys::ee_units_player_rest(player, RELOAD, 0, (a[0] != 0) as i64, 0);
+            }
+            EE_SCREENS_SELTX_TERRAIN_LOAD => crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), true),
+            EE_SCREENS_SELTX_TERRAIN_UNLOAD => {
+                crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), false)
+            }
+            EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS => {
+                h(O::PlLoadButtons, p[1] as _, &[a[0] as c_long as i64]);
+            }
+            EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA => {
+                h(O::PlUnloadClassMedia, p[1] as _, &[a[0] as c_long as i64]);
+            }
+            EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS => {
+                h(O::PlUnloadClassButtons, p[1] as _, &[a[0] as c_long as i64]);
+            }
+            EE_SCREENS_SELTX_ADD_PENDING => {
+                h(O::PlAddPendingUnits, p[1] as _, &[0, 0]);
+            }
+            EE_SCREENS_SELTX_FLUSH_PLACEMENTS => sys::ee_rts_world_flush_queued_placements(records::g_world() as _),
+            EE_SCREENS_SELTX_REMOVE_KILLED => sys::ee_rts_player_remove_killed_units(player),
+            EE_SCREENS_SELTX_RELEASE_PENDING => {
+                let groups = crate::gamecpp::pobj(p[1] as _).mGroupLists as *mut c_void;
+                sys::ee_rts_eeplayer_release_pending_units(player, groups);
+            }
+            EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
+                let manager = records::g_fields().mScenarioManager as *mut c_void;
+                let spec = p[1] as *mut c_void;
+                return Some(if op == EE_SCREENS_SELTX_EXPORT_TEXT {
+                    sys::ee_scenario_en_text(manager, spec, true, 0, false)
+                } else {
+                    sys::ee_scenario_en_text(manager, spec, false, a[0] as c_ulong, a[1] != 0)
+                } as i64);
+            }
+            EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {
+                use crate::screens::editor_form::{EE_SCREENS_SEFM_RESUME_GROUP, EE_SCREENS_SEFM_STORE_GROUP};
+                let what = if op == EE_SCREENS_SELTX_REFRESH_GROUP {
+                    EE_SCREENS_SEFM_STORE_GROUP
+                } else {
+                    EE_SCREENS_SEFM_RESUME_GROUP
+                };
+                crate::screens::editor_calls::sefm_call(editor(), what, 0, 0, core::ptr::null());
+            }
+            // a new spec, its volume the startup volume, its directory the scenarios'
+            EE_SCREENS_SELTX_SPEC_NEW => return Some(h(O::FileSpecNew, 0, &[])),
+            EE_SCREENS_SELTX_SPEC_VOLUME => {
+                h(O::FileSpecSetVolumeStartup, p[1] as _, &[]);
+            }
+            EE_SCREENS_SELTX_SPEC_DIRECTORY => {
+                h(O::FileSpecSetStartupData, p[1] as _, &[0]);
+            }
+            EE_SCREENS_SELTX_POST_TEXT_ACTION => {
+                let action = sys::ee_screenscpp_sea_new(a[0] as u32, player, [0i32; 4].as_ptr());
+                crate::screens::actions_ffi::ee_screens_actions_post(action);
+            }
+            _ => return None,
+        }
+    }
+    Some(0)
 }
 
 /// One C++ statement.
@@ -115,14 +265,16 @@ fn info_new(spec: usize, validate: bool) -> usize {
 
 /// The text action of `kind` on `info` posted to the user interface.
 fn post_text(kind: u32, info: usize) -> i64 {
-    cpp(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info, 0], [kind as i64, 0, 0, 0])
+    // (Rust's own statement: the C++ host has had no case for it since scenario/RTS round 6, when a direct call here
+    // left the action unposted)
+    world(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info, 0], [kind as i64, 0, 0, 0]).unwrap_or(0)
 }
 
 /// A payload freed with its spec (the action's destructor, the import question's answer).
 pub fn seia_info_free(info: *mut c_void) {
     // SAFETY: `info` comes from `info_new` and is not used after
     let info = unsafe { Box::from_raw(info as *mut EeScreensSeltInfo) };
-    cpp(EE_SCREENS_SELTX_SPEC_DELETE, [0, info.spec, 0], [0; 4]);
+    crate::screens::fs_direct::spec_delete(info.spec);
 }
 
 fn host() -> impl FnMut(u32, [usize; 3], [i64; 4]) -> i64 {
@@ -148,7 +300,6 @@ pub extern "C" fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
 }
 
 /// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
     if import_text {
         import(&mut host(), action as usize);
@@ -158,7 +309,6 @@ pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
 }
 
 /// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     if import_text {
         import_answer(&mut host(), p as usize);
@@ -169,7 +319,6 @@ pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
 
 /// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
 /// false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> c_long {
     (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
         as c_long

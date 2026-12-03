@@ -172,8 +172,15 @@ impl Note {
             return self;
         }
         let units = n.units(v);
+        self.ul(n, &units)
+    }
+    /// `Us` of a Rust list
+    pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &mut N, units: &[u64]) -> &mut Self {
+        if !self.on {
+            return self;
+        }
         self.i(units.len() as i64);
-        for u in units {
+        for &u in units {
             self.u(n, u);
         }
         self

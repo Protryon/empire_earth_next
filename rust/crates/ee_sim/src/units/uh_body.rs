@@ -85,13 +85,7 @@ pub const EE_UNITS_UH_COMPLEX: i32 = 33;
 pub const EE_UNITS_UH_RESET_RING: i32 = 34;
 /// `EEFindFreeFarm(` complex unit `b, 1, &` the ring `)`
 pub const EE_UNITS_UH_FIND_FREE_FARM: i32 = 35;
-/// the shared complex unit list's `clear()`, `push_back(ComplexOf(a))`, `size()`, `[c]->mUnitID`
-pub const EE_UNITS_UH_UNITS_CLEAR: i32 = 36;
-pub const EE_UNITS_UH_UNITS_PUSH: i32 = 37;
-pub const EE_UNITS_UH_UNITS_SIZE: i32 = 38;
-pub const EE_UNITS_UH_UNITS_ID: i32 = 39;
-/// `EESortFarms(` the list`, c, d, b != 0)`
-pub const EE_UNITS_UH_SORT_FARMS: i32 = 40;
+// (36..40, the shared complex unit list and EESortFarms: Rust's lists, units round 22)
 /// `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`
 pub const EE_UNITS_UH_LOAD_GATHER_GOAL: i32 = 42;
 /// goal `b`'s `GetGatherResource()`
@@ -126,8 +120,6 @@ pub const EE_UNITS_UH_UNIT_OF: i32 = 57;
 pub const EE_UNITS_UH_ATTACKABLE: i32 = 58;
 /// `ee_units_atc_clear_airport_queue(` unit `a`'s air traffic`, ComplexOf(a), 0)`
 pub const EE_UNITS_UH_CLEAR_AIR_TRAFFIC: i32 = 59;
-/// `EEUGRust::NewLoad(kGoalLoadGarrison, ComplexOf(a), ` the list`, true)`
-pub const EE_UNITS_UH_NEW_GARRISON_LOAD: i32 = 60;
 /// goal `b`'s `IsLoadGarrisonValid()`
 pub const EE_UNITS_UH_LOAD_VALID: i32 = 61;
 /// `delete` goal `b`
@@ -142,21 +134,10 @@ pub const EE_UNITS_UH_GOAL_CLONE: i32 = 65;
 pub const EE_UNITS_UH_GOAL_STATE: i32 = 67;
 pub const EE_UNITS_UH_LOAD_GOAL: i32 = 68;
 pub const EE_UNITS_UH_GOAL_KIND: i32 = 69;
-/// goal `b`'s `AddLoadUnits(` the list `)`
-pub const EE_UNITS_UH_ADD_LOAD_UNITS: i32 = 70;
-/// `EEUGRust::NewLoad(c, ComplexOf(a), ` the list`, d != 0)`
-pub const EE_UNITS_UH_NEW_LOAD: i32 = 71;
 /// the tile `= ` goal `b`'s `GetLoadUnitTile()`; its x, y
 pub const EE_UNITS_UH_LOAD_UNIT_TILE: i32 = 72;
 pub const EE_UNITS_UH_TILE_POINT_X: i32 = 73;
 pub const EE_UNITS_UH_TILE_POINT_Y: i32 = 74;
-/// the rejected list's `clear()`
-pub const EE_UNITS_UH_REJECTED_CLEAR: i32 = 75;
-/// unit `a`'s transport class's `FilterLoadable(&` the list`, ComplexOf(a), &` the rejected `)`
-pub const EE_UNITS_UH_FILTER: i32 = 76;
-/// the rejected list's `size()`, `[c]->mUnitID`
-pub const EE_UNITS_UH_REJECTED_SIZE: i32 = 77;
-pub const EE_UNITS_UH_REJECTED_ID: i32 = 78;
 /// player `a`'s `GetTechTree()->Get(c)`
 pub const EE_UNITS_UH_TREE_NODE: i32 = 79;
 /// node `b`'s `mData->mKind`
@@ -226,6 +207,51 @@ pub trait UhHost {
     fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64);
     /// `ee_units_uu_farm_drop_sites(farm, sites)`
     fn farm_drop_sites(&mut self, farm: u64, sites: u64) -> bool;
+    /// complex unit `unit`'s farm sort key
+    fn farm_key(&mut self, unit: u64) -> FarmKey;
+    /// `EEUGRust::NewLoad(kind, container, units, arg)` (the units sorted by id, none twice)
+    fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64;
+    /// load goal `goal`'s `AddLoadUnits(units)`
+    fn add_load_units(&mut self, goal: u64, units: &[u64]);
+    /// complex unit `transport`'s transport class's `FilterLoadable(units, transport, rejected)`
+    fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>);
+}
+
+/// A farm's sort key: built, paid for, its tile (units round 22: was ee_game msg_objs.rs's `EeGamecppFarmKey`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarmKey {
+    pub built: bool,
+    pub paid: bool,
+    pub tile_x: c_long,
+    pub tile_y: c_long,
+}
+
+/// EETileDistanceLess::DistanceSquared: the tile's squared distance from the center (the C++'s `long`s).
+pub fn distance_squared(cx: c_long, cy: c_long, k: &FarmKey) -> c_long {
+    let dy = cy.wrapping_sub(k.tile_y);
+    let dx = cx.wrapping_sub(k.tile_x);
+    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+}
+
+/// The farms' order: built before paid-for before the rest, the nearer first in a tier (EEMBuildUnit's sort,
+/// EETileDistanceLess); `greater` the smart farmers' (EEFarmDistanceGreater): unpaid before paid-for before built, the
+/// farther first in a tier.
+pub fn farm_order(cx: c_long, cy: c_long, a: &FarmKey, b: &FarmKey, greater: bool) -> bool {
+    let (da, db) = (distance_squared(cx, cy, a), distance_squared(cx, cy, b));
+    let near = if greater { da > db } else { da < db };
+    if a.built {
+        return b.built && near || !greater && !b.built;
+    }
+    if b.built {
+        return greater;
+    }
+    if a.paid {
+        return b.paid && near || !greater && !b.paid;
+    }
+    if b.paid {
+        return greater;
+    }
+    near
 }
 
 /// A statement over values.
@@ -398,26 +424,32 @@ pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) 
     }
 }
 
-/// `ee_units_host_sort_farms`: the farms sorted by `EESortFarms` (unchanged when one is not known).
+/// `ee_units_host_sort_farms`: the farms sorted by `EESortFarms` (unchanged when one is not known): MSVC's
+/// `std::sort` of the complex units with [`farm_order`] around (x, y), ties in its order.
 pub fn sort_farms<H: UhHost + ?Sized>(h: &mut H, farms: &mut [u32], x: i64, y: i64, greater: bool) {
+    let mut keyed = Vec::with_capacity(farms.len());
     for &farm in farms.iter() {
-        if qa(h, EE_UNITS_UH_COMPLEX, id(farm)) == 0 {
+        let unit = qa(h, EE_UNITS_UH_COMPLEX, id(farm)) as u64;
+        if unit == 0 {
             return;
         }
+        keyed.push((unit, h.farm_key(unit)));
     }
-    units_in(h, farms);
-    q(h, EE_UNITS_UH_SORT_FARMS, 0, u64::from(greater), x, y);
-    for (k, farm) in farms.iter_mut().enumerate() {
-        *farm = q(h, EE_UNITS_UH_UNITS_ID, 0, 0, k as i64, 0) as u32;
+    let (cx, cy) = (x as c_long, y as c_long);
+    crate::units::msvc_sort::sort_by(&mut keyed, |a, b| farm_order(cx, cy, &a.1, &b.1, greater));
+    for (farm, (unit, _)) in farms.iter_mut().zip(keyed) {
+        *farm = qb(h, EE_UNITS_UH_OBJECT_ID, unit) as u32;
     }
 }
 
-/// The shared complex unit list from ids.
-fn units_in<H: UhHost + ?Sized>(h: &mut H, units: &[u32]) {
-    q(h, EE_UNITS_UH_UNITS_CLEAR, 0, 0, 0, 0);
-    for &unit in units {
-        qa(h, EE_UNITS_UH_UNITS_PUSH, id(unit));
-    }
+/// The complex units of ids (`ComplexOf`).
+fn units_in<H: UhHost + ?Sized>(h: &mut H, units: &[u32]) -> Vec<u64> {
+    units.iter().map(|&unit| qa(h, EE_UNITS_UH_COMPLEX, id(unit)) as u64).collect()
+}
+
+/// The ids of complex units.
+fn ids_of<H: UhHost + ?Sized>(h: &mut H, units: &[u64]) -> Vec<u32> {
+    units.iter().map(|&unit| qb(h, EE_UNITS_UH_OBJECT_ID, unit) as u32).collect()
 }
 
 /// `ee_units_host_unit_load_farm`: the farm of the unit's gather goal (none: not a farm).
@@ -498,8 +530,8 @@ pub fn unit_ghost_seen<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> bool {
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
 /// valid; its clone (none when not valid).
 pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 {
-    q(h, EE_UNITS_UH_UNITS_CLEAR, 0, 0, 0, 0);
-    let load = qa(h, EE_UNITS_UH_NEW_GARRISON_LOAD, id(garrison)) as u64;
+    let container = qa(h, EE_UNITS_UH_COMPLEX, id(garrison)) as u64;
+    let load = h.new_load(GOAL_LOAD_GARRISON, container, &mut Vec::new(), true);
     if qb(h, EE_UNITS_UH_LOAD_VALID, load) == 0 {
         qb(h, EE_UNITS_UH_DELETE_GOAL, load);
         return 0;
@@ -537,14 +569,15 @@ pub fn unit_load_goal<H: UhHost + ?Sized>(h: &mut H, unit: u32, kind: u8) -> u64
 
 /// `ee_units_host_load_goal_add_units`
 pub fn load_goal_add_units<H: UhHost + ?Sized>(h: &mut H, goal: u64, units: &[u32]) {
-    units_in(h, units);
-    qb(h, EE_UNITS_UH_ADD_LOAD_UNITS, goal);
+    let units = units_in(h, units);
+    h.add_load_units(goal, &units);
 }
 
 /// `ee_units_host_load_goal_new`: `EEUGRust::NewLoad` (the ids sorted, none twice).
 pub fn load_goal_new<H: UhHost + ?Sized>(h: &mut H, kind: u8, carrier: u32, units: &[u32], flag: bool) -> u64 {
-    units_in(h, units);
-    q(h, EE_UNITS_UH_NEW_LOAD, id(carrier), 0, i64::from(kind), i64::from(flag)) as u64
+    let mut units = units_in(h, units);
+    let container = qa(h, EE_UNITS_UH_COMPLEX, id(carrier)) as u64;
+    h.new_load(kind, container, &mut units, flag)
 }
 
 /// `ee_units_host_load_goal_fields`: `IsLoadGarrisonValid`, `GetLoadUnitTile`.
@@ -557,14 +590,11 @@ pub fn load_goal_fields<H: UhHost + ?Sized>(h: &mut H, goal: u64) -> (bool, i64,
 
 /// `ee_units_host_transport_filter`: `FilterLoadable`; (the units kept, the rejected).
 pub fn transport_filter<H: UhHost + ?Sized>(h: &mut H, transport: u32, units: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    units_in(h, units);
-    q(h, EE_UNITS_UH_REJECTED_CLEAR, 0, 0, 0, 0);
-    qa(h, EE_UNITS_UH_FILTER, id(transport));
-    let kept = q(h, EE_UNITS_UH_UNITS_SIZE, 0, 0, 0, 0);
-    let kept: Vec<u32> = (0..kept).map(|k| q(h, EE_UNITS_UH_UNITS_ID, 0, 0, k, 0) as u32).collect();
-    let n = q(h, EE_UNITS_UH_REJECTED_SIZE, 0, 0, 0, 0);
-    let rejected: Vec<u32> = (0..n).map(|k| q(h, EE_UNITS_UH_REJECTED_ID, 0, 0, k, 0) as u32).collect();
-    (kept, rejected)
+    let mut kept = units_in(h, units);
+    let mut rejected = Vec::new();
+    let transport = qa(h, EE_UNITS_UH_COMPLEX, id(transport)) as u64;
+    h.filter_loadable(transport, &mut kept, &mut rejected);
+    (ids_of(h, &kept), ids_of(h, &rejected))
 }
 
 /// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
@@ -650,6 +680,9 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::grp_fwd_view::uh_fwd(op, a, b, c, d) {
                     return v;
                 }
+                if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
+                    return v;
+                }
                 ee_units_uh_host(op, a, b, c, d, f.as_mut_ptr())
             }
         }
@@ -687,6 +720,59 @@ pub(crate) mod game {
         fn farm_drop_sites(&mut self, farm: u64, sites: u64) -> bool {
             // SAFETY: a live farm, the host's new list
             unsafe { crate::units::uu_ffi::ee_units_uu_farm_drop_sites(farm, sites as usize as *mut c_void) != 0 }
+        }
+        fn farm_key(&mut self, unit: u64) -> FarmKey {
+            use crate::units::rec;
+            use crate::world::unit_fields::bool_byte;
+            // SAFETY: a live complex unit's records
+            unsafe {
+                let (cx, rts) = (&*rec::complex(unit), &*rec::rts(unit));
+                FarmKey {
+                    built: bool_byte(&cx.mIsBuilt) != 0,
+                    paid: bool_byte(&cx.mIsPaidFor) != 0,
+                    tile_x: rts.mTileX,
+                    tile_y: rts.mTileY,
+                }
+            }
+        }
+        fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
+            // SAFETY: live units (goal_calls.rs)
+            unsafe {
+                crate::units::goal_calls::sort_load_units(units);
+                crate::units::goal_calls::new_load(kind, arg, container, units) as usize as u64
+            }
+        }
+        fn add_load_units(&mut self, goal: u64, units: &[u64]) {
+            use crate::units::goal_obj::{ee_units_goal_call, EeUnitsGoalBase};
+            for &unit in units {
+                // SAFETY: a live load goal, live units
+                unsafe {
+                    ee_units_goal_call(
+                        crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
+                        goal as usize as *const EeUnitsGoalBase,
+                        unit,
+                        0,
+                        std::ptr::null_mut(),
+                    )
+                };
+            }
+        }
+        fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
+            use crate::units::cls_transport::Cls;
+            // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
+            // SAFETY: a live complex unit and its class
+            let class = unsafe {
+                let class = (*crate::units::rec::unit(transport)).mUnitClass as usize as u64;
+                let transporting = class != 0
+                    && Cls(crate::units::rec::class(transport)).kinds() & crate::units::kinds::EE_CLASS_KIND_TRANSPORT
+                        != 0;
+                if transporting {
+                    class
+                } else {
+                    0
+                }
+            };
+            crate::units::ucn_noted::filter_loadable_list(class, units, transport, rejected);
         }
     }
 }

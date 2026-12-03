@@ -46,32 +46,14 @@ public:
     // 0xadcd9 (every number 0, no effect, sound or functor)
     EECalamityClass() : EeCalamityClassFields() {  }
     // +0x0c (base 0x1ad67e: none)
-    EEContagionFunctor* GetContagionFunctor() { return this->mFunctor; }
     // +0x10 (0xadceb: mCost)
     long GetCost() { return this->mCost; }
     // +0x14: what the class is cast at (EE_CALAMITY_TARGET_*: 1 nothing, 2 a location, 3 a unit; its base's)
-    // +0x18: a unit class's (0xb712a): the id of the unit under the mouse, -1 if none; -1 for the others (0xadcef)
-    long GetDefaultTarget(GE3DPoint&, unsigned long, unsigned long, bool);
+    // +0x18 GetDefaultTarget: gamecpp ee_gamecpp_calamity_class_default_target
     // +0x1c (0xadcf5: mUnitSet)
     unsigned long GetUnitSet() { return this->mUnitSet; }
-    // +0x30 (0x2907a3: empty): the volcano's (0xb5137) makes units step aside from its site
-    void Place(EEUnit* inUnit, unsigned long inX, unsigned long inY);
-    // +0x3c: 1 = refused, 2 = protected by an area effect, 0 = fine (tile (inX, inY), when inCheck): the rules of the
-    // class's base (a location's, a unit's or the special attack's; the global classes': 0)
-    long CanCastAt(EEComplexUnit* inUnit, GE3DPoint& inLocation, unsigned long inX, unsigned long inY, bool inCheck, EEUnit* inTargetUnit);
-#ifdef __clang__
-    // VC6 bound temporaries to the non-const reference parameters above; clang does not. These const overloads
-    // forward to them (clang build only; remove once the parameters themselves are const).
-    long CanCastAt(EEComplexUnit* inUnit, const GE3DPoint& inLocation, unsigned long inX, unsigned long inY,
-                   bool inCheck, EEUnit* inTargetUnit)
-        { return CanCastAt(inUnit, const_cast<GE3DPoint&>(inLocation), inX, inY, inCheck, inTargetUnit); }
-#endif
-
-    // a location class's (+0x4c): the shared rule over the class's radius, water flag, map area, space terrain and
-    // placed unit class
-    // the volcano's (0xb4e74; EEUCBuilding calls it): a random location of a map tile between mMinimumRadius and
-    // mMaximumRadius around inCenter, at the tile's height
-    void GetRandomLocation(const GE3DPoint& inCenter, GE3DPoint& outLocation);
+    // +0x30 Place (the volcano's 0xb5137), +0x3c CanCastAt, the volcano's GetRandomLocation (0xb4e74): gamecpp
+    // ee_gamecpp_calamity_class_place, _can_cast, _random_location
     // (the class's effects, sounds and contagion functor: EeCalamityClassFields' last members, units round 15)
 };
 

@@ -9,7 +9,6 @@
 #include <memory>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/UIFormManager.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EECampaignFormManager.h"
 #include "lle/GERhombus.h"
@@ -24,23 +23,11 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EEPersistentTemplates.h"
 #include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
 // ==== EECampaignFormManager.cpp ===================================================================================
-// C:\EEX\Empire Earth\Campaign\EECampaignFormManager.cpp (file name inferred: no __FILE__). The
-// campaign selection form's manager (RTTI EECampaignFormManager > UIFormManager, vtable 0x44c060): 0x28f0cb..0x28f39a.
-// Unit flags: the exe's module set.
-// Creates the campaign selection form's manager at the current difficulty, with no campaign chosen
-EECampaignFormManager::EECampaignFormManager()
-    : UIFormManager(kUIFormManagerCampaign), mAllScenariosOpen(false)
-{
-    this->mDifficultyLevel = gDifficultyLevel;
-    this->mCampaignName = "";
-    this->mScenarioName = "";
-    this->mFirstScenario = "";
-    this->mChecksum = 0;
-}
+// (0x28f0cb..0x28f39a: the campaign selection form's manager is Rust-made since LLE/UI round 13, ee_game screens
+// form_managers.rs and campaign.rs)
 
 // (was EECampaign.cpp, 0x28befc..0x28d82d: a campaign, the archive "Campaigns\<name><gCampaignExtension>" with seven
 // tags and the scenario list, plus the scenario files and their media; its other members are Rust's)
@@ -62,8 +49,7 @@ EECampaign::EECampaign()
 extern UString gU5656B8; // original UString("Civilizations")
 extern UString gU5656C8; // original UString(".civ")
 extern UString gU530B88; // existing Empire Earth.cpp archive extension object
-// Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
-long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
+#include "rust/game/screens.h"   // ee_screens_civ_apply_file (the scenario-civilization loader, 0x2806e7)
 
 // A text into the Rust side's sink
 static void EECampaignText(int64_t inSink, const char* inText)
@@ -97,12 +83,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         break;
     case O::PathNew: return (int64_t)(intptr_t)new FSPath;
     case O::SelectForm: return (int64_t)(intptr_t)gUIManager->GetFormByID(kFormCampaignScenarioSelect);
-    case O::FormManager: return (int64_t)(intptr_t)((UIForm*)p)->GetFormManager();
-    case O::SetFormManager: ((UIForm*)p)->SetFormManager((UIFormManager*)a[0]);
-        break;
-    case O::NewFormManager: return (int64_t)(intptr_t)static_cast<UIFormManager*>(new EECampaignFormManager);
-    case O::PathDereference: ((FSPath*)p)->Dereference();
-        break;
     case O::PathAddDirectory: ((FSPath*)p)->AddDirectory(*(FSFileSpec*)a[0], true);
         break;
     case O::PathFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
@@ -129,7 +109,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         break;
     case O::WideClear: ((std::vector<UWideString>*)p)->clear();
         break;
-    case O::BuiltInCampaign: return EECampaignFormManager::GetBuiltInCampaign(UWideString((const char*)a[0]));
     case O::AvailablePoints: return gWorld.GetCurrentPlayer()->mCivilization.GetAvailablePoints();
     case O::AddPoints: gWorld.GetCurrentPlayer()->mCivilization.AddPoints((unsigned long)a[0]);
         break;
@@ -138,7 +117,7 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::CivBuilderSave: return CivBuilderSaveCivilization(UString((const char*)a[0]), true);
     case O::CivBuilderFree: ee_screens_cb_free_civilization();   // the edited civilization deleted (ee_screens civ_whole.rs)
         break;
-    case O::ApplyCivilization: return EEApplyCivilizationFile(*(UString*)p, gWorld.GetCurrentPlayer());
+    case O::ApplyCivilization: return ee_screens_civ_apply_file((const char*)*(UString*)p, gWorld.GetCurrentPlayer());
     // EECampaign::Load (p: the campaign, or the UWideString / file named)
     case O::MemberRequiredCiv: return (int64_t)(intptr_t)&((EECampaign*)p)->mRequiredCiv;
     case O::MemberBackgroundImage: return (int64_t)(intptr_t)&((EECampaign*)p)->mBackgroundImage;
@@ -220,12 +199,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         const UString theFile((const char*)a[0]);
         return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
     }
-    case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
-        break;
-    // EECampaignFormManager (p: the manager)
-    case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;
-    case O::FormSetChecksum: ((EECampaignFormManager*)p)->mChecksum = (unsigned long)a[0];
-        break;
     case O::FileChecksum: { const UString thePattern((const char*)a[0]); return ee_gamecpp_entry_file_checksum((FSFileSpec*)p, &thePattern, 0); }
     case O::BuiltInName: EECampaignText(a[0], (const char*)*kEECampaignBuiltIns[a[1]]);
         break;

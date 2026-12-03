@@ -148,7 +148,9 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             };
             0
         }
-        EE_UNITS_GHOST_CAN_PLACE_AT => host(op, ghost, addr(&FILL), b, c),
+        // Rust's answer first (host_fwd.rs; its C++ case went in sim round 1, fork B), with the cell's address
+        EE_UNITS_GHOST_CAN_PLACE_AT => crate::units::host_fwd::ghost(op, ghost, addr(&FILL), b, c)
+            .unwrap_or_else(|| host(op, ghost, addr(&FILL), b, c)),
         EE_UNITS_GHOST_POSITION_RESET => {
             POSITION.set([0.0; 3]);
             0

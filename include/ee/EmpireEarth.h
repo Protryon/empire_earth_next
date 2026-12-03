@@ -43,7 +43,6 @@ class EESoundObject;
 extern unsigned long gCollisionDetectionUnit;   // 0x4c2378 (unsigned: EEPhysics 0x15401e's fidiv) (initialised .data; EEMToggleCollisionDetection sets it)
 class UWideString;
 // 0x280a05 (Civilization Builder; EEMCivUpgradesRequested): requires <vector>
-void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vector<EECivUpgrade>& inUpgrades);
 
 class UString;
 // the saved-game / scenario file extensions and the files the lobby's load screens picked (provisional names; init
@@ -83,8 +82,6 @@ class EEComplexUnit;
 // (provisional name)
 class EEUIFMainGame;
 extern UString gMultiplayerString;         // 0x562fd8 (EEGlobals.cpp; constructed by UI Events/EEScreens.cpp, ""; provisional name)
-bool EEIsMultiplayerGame(bool inFlag);     // 0x2989a9 (inFlag ? byte 0x531664 : true; provisional name)
-void EEStartExternalLobby();               // 0x297276 (the main screen's MultiPlayer when the check passes; provisional name)
 // the built-in campaigns' names (Empire Earth.cpp init chains 0x13eef8..; provisional names)
 extern UWideString gCampaignAOCRoman;      // 0x52a2f8 "AOCRoman"
 extern UWideString gCampaignAOCPacific;    // 0x52a2e0 "AOCPacific"
@@ -115,7 +112,6 @@ extern GEModelManager* gModelManager;
 // 0x21080d (cdecl): EEMBuildGate::Execute's work (the tile of the gate's point, then the message's three longs)
 // (provisional name and argument names)
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
-void EEBuildGate(EETileCoordinate& inTile, long inL20, long inL18, long inL1C);
 class GERectangle;
 // (0x140251 EESetGameViewRectangle, the game view rectangle scaled to the game window unless the free camera is on:
 // ee_game gamecpp startup.rs ee_gamecpp_startup_game_view, called directly)
@@ -136,11 +132,6 @@ class FSPath;
 extern FSPath* gDataPath;
 extern UWideString gU52A280;               // 0x52a280 "een1ve1s_" (prefixed to campaign scenario and media file names)
 extern UWideString gU530BC8;               // 0x530bc8 (Empire Earth.cpp; EEUIESSEOpen appends it to label 0's text)
-
-// 0x4e8708 gDamageTable: a float table indexed [unit class +0x1c8][other unit class +0x1cc]. The rows are
-// ee_combat's (damage_table.rs); EEDamageFactor is the checked read (0 off the table, where an index of -1 read before
-// the array)
-float EEDamageFactor(long inRow, long inColumn);
 
 // (provisional name for the window; the font names are Empire Earth.cpp's assert strings, e.g. "gFontTahoma12"): the
 // game window (EEUIFError: GetWidth +0xc, GetHeight +0x10 scale its layout) and the Tahoma fonts

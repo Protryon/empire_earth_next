@@ -28,7 +28,6 @@ template <class In, class Out> inline void EECombatCapture(unsigned int inTag, c
 
 // The formula and its record are one Rust call (ee_sim combat captured.rs). The formulas only Rust calls (the heal
 // step, the ballistic pitch, the arc, the range and reach tests) have no C++ name any more.
-inline int32_t EECombatDamageEffect(const EeCombatDamageEffectIn& in) { return ee_combat_damage_effect_captured(&in); }
 inline int32_t EECombatConversionCost(const EeCombatConversionCostIn& in) { return ee_combat_conversion_cost_captured(&in); }
 
 // ---- the weapon point's other users, the flight steps, the screens (round 4)

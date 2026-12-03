@@ -431,6 +431,8 @@ pub struct Process {
     pub tick_dumps: Vec<(c_long, String)>,
     /// `--rng-trace MS=FILE`
     pub rng_trace: Option<(c_long, String)>,
+    /// `--assert-finite` (G3): stop at the first physics tick that leaves a non-finite float in the sim state
+    pub assert_finite: bool,
 }
 
 /// What the command line asks for.
@@ -519,6 +521,7 @@ pub fn parse_command_line(
             "--config" => p.config = absolute(&v),
             "--games" => p.games = if v == "-" { v } else { absolute(&v) },
             "--ai-trace" => p.ai_trace = true,
+            "--assert-finite" => p.assert_finite = true,
             "--checksum-trace" => o.checksum_trace = absolute(&v),
             "--quiet" => o.quiet = true,
             "--calamities" => o.calamities = true,
@@ -618,6 +621,8 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
                          the single-player scenarios the lobby refuses, the Learning Campaign's)
   --scenario-index K     with --campaign: the scenario list line (default: the screen's preselection; every
                          Learning Campaign scenario is open, of the others only the first)
+  --assert-finite        after every physics tick, check that the sim's float state (units, players) is finite;
+                         stop at the first value that is not (MODERNIZATION_PLAN G3; on by itself in a debug build)
   --dump-at MS=FILE      write the units' and players' state at the first tick at or after game ms MS (repeatable)
   --dump-load FILE       with --load-save: the same of the loaded state (at its first tick, before it runs)
   --dump-tick MS=FILE    the same after the first physics tick at or after game ms MS (repeatable; --dump-at

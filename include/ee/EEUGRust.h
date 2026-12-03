@@ -14,70 +14,14 @@ typedef EEUnitGoal EEUGRust;
 
 // the goal of kind inKind (the old EEGoalCast<EEUGPatrol>, <EEUGCastCalamity>, <EEUGExplore>,
 // <EEUGUnloadTransport>), NULL for another or none
-inline EEUGRust* EERustGoalCast(EEUnitGoal* inGoal, unsigned char inKind)
-{
-    return inGoal != NULL && inGoal->mKind == inKind ? static_cast<EEUGRust*>(inGoal) : NULL;
-}
-inline EEUGRust* EEPatrolGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalPatrol);
-}
-inline EEUGRust* EECastCalamityGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalCastCalamity);
-}
-inline EEUGRust* EEExploreGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalExplore);
-}
-inline EEUGRust* EEUnloadGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalUnloadTransport);
-}
-// the old EEGoalCast<EEUGBuildRepair>
-inline EEUGRust* EEBuildRepairGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalBuildRepair);
-}
-// the old EEGoalCast<EEUGGather> and dynamic_cast<EEUGGather*>
-inline EEUGRust* EEGatherGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalGather);
-}
+inline EEUGRust* EERustGoalCast(EEUnitGoal* inGoal, unsigned char inKind) { return inGoal != NULL && inGoal->mKind == inKind ? static_cast<EEUGRust*>(inGoal) : NULL; }
 // the attack-ground and attack-unit goals (the old EEGoalCast<EEUGAttackGround>, <EEUGAttackUnit>)
-inline EEUGRust* EEAttackGroundCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalAttackGround);
-}
-inline EEUGRust* EEAttackUnitCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalAttackUnit);
-}
-// the heal goal (the old EEGoalCast<EEUGHealUnit>)
-inline EEUGRust* EEHealGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalHealUnit);
-}
+inline EEUGRust* EEAttackUnitCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalAttackUnit); }
 // the location goal (the old EEGoalCast<EEUGLocation> and dynamic_cast to EEUGLocation once the heal goal no longer
 // derived from it), NULL for another kind or none
-inline EEUGRust* EELocationGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalLocation);
-}
-// the location goal's class as its callers saw it (the old EEGoalCast<EEUGLocation> != NULL): a location goal or a
-// heal goal, which derived from it until it moved to Rust (R5b.2, the fourteenth round)
-inline bool EEGoalHasLocation(const EEUnitGoal* inGoal)
-{
-    return inGoal != NULL && (inGoal->mKind == kGoalLocation || inGoal->mKind == kGoalHealUnit);
-}
+inline EEUGRust* EELocationGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalLocation); }
 // the old dynamic_cast<EEUGLoadTransport*>, <EEUGLoadGarrison*> and <EEUGLoadContainer*> (either)
-inline EEUGRust* EELoadTransportGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalLoadTransport);
-}
-inline EEUGRust* EELoadGarrisonGoalCast(EEUnitGoal* inGoal)
-{
-    return EERustGoalCast(inGoal, kGoalLoadGarrison);
-}
+inline EEUGRust* EELoadTransportGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalLoadTransport); }
+inline EEUGRust* EELoadGarrisonGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalLoadGarrison); }
 
 #endif

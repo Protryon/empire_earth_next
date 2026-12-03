@@ -18,14 +18,44 @@ impl CbHost for Host {
     }
 }
 
-/// The civilization file host (`EeTechCivFileHost`'s call: `ctx` the `EECivFileContext*`, `call` an
-/// `EeTechCivFileCall*`, `reply` an `EeTechCivFileReply*`; `civ_file_calls.rs`).
+/// The civilization file host of one application (`civ_file_calls.rs` on its context).
+struct CivFileHost(crate::screens::civ_file_calls::CivFileContext);
+
+impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
+    fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
+        let mut reply = ee_sim::tech::civ_file::EeTechCivFileReply::default();
+        let ctx = &mut self.0 as *mut crate::screens::civ_file_calls::CivFileContext as usize;
+        let call = ee_sim::tech::civ_file::EeTechCivFileCall { op, a };
+        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx, &call, &mut reply);
+        reply
+    }
+}
+
+/// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
+/// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
+/// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
+pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> c_long {
+    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext {
+        unused: 0,
+        player,
+        name: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        upgrades: Vec::new(),
+        file: name.to_vec(),
+    });
+    let result = ee_sim::tech::civ_file::apply_file(&mut host, name) as c_long;
+    // SAFETY: the context's own string, not used again
+    unsafe { host.0.name.free() };
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
+    result
+}
+
+/// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
 #[no_mangle]
-pub unsafe extern "C" fn ee_screens_civ_file_host(ctx: *mut c_void, call: *const c_void, reply: *mut c_void) {
-    use ee_sim::tech::civ_file::{EeTechCivFileCall, EeTechCivFileReply};
-    // SAFETY: the simulation's call and reply, live for the call
-    let (call, reply) = unsafe { (&*(call as *const EeTechCivFileCall), &mut *(reply as *mut EeTechCivFileReply)) };
-    crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx as usize, call, reply)
+pub unsafe extern "C" fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
+    // SAFETY: the caller's string
+    let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
+    apply_civilization_file(name, player as usize)
 }
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
@@ -120,7 +150,6 @@ pub extern "C" fn ee_screens_aes_load(file: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `state` is a live `EeAreaEffectRunning`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_aes_restore(state: *const c_void) {
     let state = state as *const ee_sim::tech::area_effect_save::EeAreaEffectRunning;
     // SAFETY: the caller's record
@@ -142,29 +171,17 @@ pub extern "C" fn ee_screens_ael_apply_modifiers(
 }
 
 /// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool {
     crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
 }
 
-/// `EEUnitAreaEffectList::MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` on the list.
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_ael_move_and_update(list: *mut c_void, x: f32, y: f32, value: f32) {
-    crate::screens::area_effect_lists::move_and_update(&mut crate::screens::game_cpp::Ffi, list as usize, x, y, value)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_screens_ael_tick(list: *mut c_void, unit: *mut c_void, elapsed: f32) {
-    crate::screens::area_effect_lists::tick(&mut crate::screens::game_cpp::Ffi, list as usize, unit as usize, elapsed)
-}
-
 /// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).
-#[no_mangle]
 pub extern "C" fn ee_screens_civ_fill_list(list: *mut c_void) {
     crate::screens::civ_manager_calls::fill_civilization_list(
         &mut crate::screens::game_cpp::Ffi,
@@ -284,31 +301,26 @@ pub unsafe extern "C" fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) 
 // ---- the list box's overrides (`list` the `EECBUIListBox*`)
 
 /// `AddLine`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_cbl_add_line(list: *mut c_void, text: *const u8, length: usize) {
     civ_list::add_line(&mut Host, list as usize, unsafe { bytes(text, length) })
 }
 
 /// `ChangeSelectionIndex`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_change_selection(list: *mut c_void, index: u32, fire: bool, scroll: bool) {
     civ_list::change_selection(&mut Host, list as usize, index, fire, scroll)
 }
 
 /// `DeleteLine`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_delete_line(list: *mut c_void, index: u32) {
     civ_list::delete_line(&mut Host, list as usize, index)
 }
 
 /// `DrawTextA` -> its result.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> c_long {
     civ_list::draw_text(&mut Host, list as usize) as c_long
 }
 
 /// `TabbedTo`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
     civ_list::tabbed_to(&mut Host, list as usize)
 }

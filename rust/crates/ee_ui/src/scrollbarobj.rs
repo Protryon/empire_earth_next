@@ -290,7 +290,6 @@ pub unsafe extern "C" fn ee_ui_scroll_bar_new(
 ///
 /// # Safety
 /// `bar` came from `ee_ui_scroll_bar_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_scroll_bar_free(bar: *mut EeUiScrollBar) {
     if bar.is_null() {
         return;

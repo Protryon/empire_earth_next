@@ -5,6 +5,7 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
+use std::os::raw::c_long;
 
 // ---- the statements (`op`; `a` the FILE* or the UWideString*)
 // the dump's input record (`EeUnitsComplexDumpIn`, the host's `sCuDumpIn`) filled from the unit by [`dump_fill`],
@@ -71,22 +72,10 @@ pub const EE_UNITS_CU_DUMP_GENERATED_HEADER: i32 = 921;
 pub const EE_UNITS_CU_DUMP_AREA_EFFECT: i32 = 922;
 /// `mGoalState != NULL`
 pub const EE_UNITS_CU_HAS_GOAL_STATE_NOW: i32 = 923;
-// Describe's (`a` the caller's UWideString)
-/// `EEUnit::Describe(the scratch text = UWideString())`
-pub const EE_UNITS_CU_DESCRIBE_BASE: i32 = 924;
-/// the action text (`"act %s:"`) into the scratch text
-pub const EE_UNITS_CU_DESCRIBE_ACTION: i32 = 925;
-/// the collision state text (`"coll %d"`) into the scratch text
-pub const EE_UNITS_CU_DESCRIBE_COLLISION: i32 = 926;
+// Describe's (`a` the caller's UWideString; units round 22: its texts are describe_text's)
 /// `mCollisionState`
 pub const EE_UNITS_CU_COLLISION_STATE: i32 = 927;
-/// the collision tile text (`" / tile(%ld,%ld)"`) into the scratch text
-pub const EE_UNITS_CU_DESCRIBE_COLLISION_TILE: i32 = 928;
-/// `*(UWideString*)a += ":"`
-pub const EE_UNITS_CU_DESCRIBE_COLON: i32 = 929;
-/// the velocity text (`"vel %.4f:"`) into the scratch text
-pub const EE_UNITS_CU_DESCRIBE_VELOCITY: i32 = 930;
-/// the goal state's `GetDebugLine(the scratch text)`
+/// the goal state's `GetDebugLine(*(UWideString*)a)` (it appends)
 pub const EE_UNITS_CU_DESCRIBE_GOAL: i32 = 931;
 /// the goal state's `GetGoalLocation(the location f)`
 pub const EE_UNITS_CU_DUMP_STATE_LOCATION: i32 = 932;
@@ -96,10 +85,6 @@ pub const EE_UNITS_CU_DUMP_LOCATION_Y: i32 = 933;
 pub const EE_UNITS_CU_DUMP_LOCATION_Z: i32 = 934;
 /// the "is not an auto waypoint" line
 pub const EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT: i32 = 935;
-/// `*(UWideString*)a += the scratch text`
-pub const EE_UNITS_CU_DESCRIBE_APPEND: i32 = 936;
-/// the scratch text's `Clear()`
-pub const EE_UNITS_CU_DESCRIBE_CLEAR: i32 = 937;
 
 /// `kGoalLocation`
 const GOAL_LOCATION: i64 = 1;
@@ -211,31 +196,16 @@ pub fn out_of_synch_dump<H: CuHost + ?Sized>(h: &mut H, unit: u64, file: u64) {
     }
 }
 
-/// `Describe(text)`: the debug text appended to `text` (a `UWideString*`): the base unit's, the action, the
-/// collision state and tile, the velocity and the current goal's line.
-pub fn describe<H: CuHost + ?Sized>(h: &mut H, unit: u64, text: u64) {
-    let q = |h: &mut H, op: i32| h.cu(op, unit, text, 0, 0, &mut [0.0; 4]);
-    q(h, EE_UNITS_CU_DESCRIBE_BASE);
-    q(h, EE_UNITS_CU_DESCRIBE_APPEND);
-    if q(h, EE_UNITS_CU_HAS_COMMAND) != 0 {
-        q(h, EE_UNITS_CU_DESCRIBE_ACTION);
-        q(h, EE_UNITS_CU_DESCRIBE_APPEND);
+/// `Describe(text)`'s own text after the base unit's: the action (`"act %s:"`, with a command), the collision state
+/// (`"coll %d"`) and tile (`" / tile(%ld,%ld)"`, when colliding), `":"` and the velocity (`"vel %.4f:"`).
+pub fn describe_text(action: Option<&str>, collision: u16, tile: (c_long, c_long), velocity: f32) -> String {
+    let mut s = action.map_or(String::new(), |a| format!("act {a}:"));
+    s.push_str(&format!("coll {collision}"));
+    if collision != 0 {
+        s.push_str(&format!(" / tile({},{})", tile.0, tile.1));
     }
-    q(h, EE_UNITS_CU_DESCRIBE_COLLISION);
-    q(h, EE_UNITS_CU_DESCRIBE_APPEND);
-    if q(h, EE_UNITS_CU_COLLISION_STATE) != 0 {
-        q(h, EE_UNITS_CU_DESCRIBE_COLLISION_TILE);
-        q(h, EE_UNITS_CU_DESCRIBE_APPEND);
-    }
-    q(h, EE_UNITS_CU_DESCRIBE_COLON);
-    q(h, EE_UNITS_CU_DESCRIBE_VELOCITY);
-    q(h, EE_UNITS_CU_DESCRIBE_APPEND);
-    if q(h, EE_UNITS_CU_HAS_GOAL_STATE_NOW) == 0 {
-        return;
-    }
-    q(h, EE_UNITS_CU_DESCRIBE_CLEAR);
-    q(h, EE_UNITS_CU_DESCRIBE_GOAL);
-    q(h, EE_UNITS_CU_DESCRIBE_APPEND);
+    s.push_str(&format!(":vel {:.4}:", f64::from(velocity)));
+    s
 }
 
 #[cfg(not(test))]
@@ -259,7 +229,25 @@ pub(crate) mod game {
     /// `unit` is a live `EEComplexUnit`, `text` a live `UWideString`.
     #[no_mangle]
     pub unsafe extern "C" fn ee_units_cu_describe(unit: *mut c_void, text: *mut c_void) {
-        describe(&mut Game, unit as usize as u64, text as usize as u64);
+        use crate::units::eu_describe::game::{append, ee_units_eu_describe};
+        let (u, t) = (unit as usize as u64, text as usize as u64);
+        // SAFETY: the caller's contract: a live complex unit's records, its live action
+        unsafe {
+            ee_units_eu_describe(unit, text, false);
+            let cx = &*crate::units::rec::complex(u);
+            let action = (!cx.mCommand.is_null()).then(|| {
+                let name =
+                    crate::units::script::action_name(
+                        Game.cu(EE_UNITS_CU_COMMAND_TYPE, u, 0, 0, 0, &mut [0.0; 4]) as u32
+                    );
+                String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
+            });
+            let tile = (cx.mCollisionTile.mX, cx.mCollisionTile.mY);
+            append(t, &describe_text(action.as_deref(), cx.mCollisionState, tile, cx.mVelocity));
+            if !cx.mGoalState.is_null() {
+                Game.cu(EE_UNITS_CU_DESCRIBE_GOAL, u, t, 0, 0, &mut [0.0; 4]);
+            }
+        }
     }
 }
 
@@ -316,30 +304,9 @@ mod tests {
     }
 
     #[test]
-    fn describe_appends_its_parts_in_order() {
-        let mut h = Mock::default();
-        let mut h2 = Wrap(&mut h);
-        describe(&mut h2, 1, 9);
-        let ops: Vec<i32> = h.log.iter().map(|e| e.0).collect();
-        assert_eq!(
-            ops,
-            [
-                EE_UNITS_CU_DESCRIBE_BASE,
-                EE_UNITS_CU_DESCRIBE_APPEND,
-                EE_UNITS_CU_HAS_COMMAND,
-                EE_UNITS_CU_DESCRIBE_ACTION,
-                EE_UNITS_CU_DESCRIBE_APPEND,
-                EE_UNITS_CU_DESCRIBE_COLLISION,
-                EE_UNITS_CU_DESCRIBE_APPEND,
-                EE_UNITS_CU_COLLISION_STATE,
-                EE_UNITS_CU_DESCRIBE_COLLISION_TILE,
-                EE_UNITS_CU_DESCRIBE_APPEND,
-                EE_UNITS_CU_DESCRIBE_COLON,
-                EE_UNITS_CU_DESCRIBE_VELOCITY,
-                EE_UNITS_CU_DESCRIBE_APPEND,
-                EE_UNITS_CU_HAS_GOAL_STATE_NOW
-            ]
-        );
+    fn describe_text_is_the_sprintfs() {
+        assert_eq!(describe_text(Some("Idle"), 0, (3, 4), 1.5), "act Idle:coll 0:vel 1.5000:");
+        assert_eq!(describe_text(None, 2, (3, -4), 0.25), "coll 2 / tile(3,-4):vel 0.2500:");
     }
 
     #[test]

@@ -45,7 +45,7 @@ pub struct EeScreensMainFormFields {
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
-/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
+/// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
@@ -71,6 +71,15 @@ pub struct EeScreensMainFormObjects {
     /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
     pub mBuildWall: crate::screens::mouse_modes::EeScreensBuildWallFields,
     pub mBuildGate: crate::screens::mouse_modes::EeScreensBuildGateFields,
+    /// the main panel group (`EEUIFMGMainGroup*`, the C++ class; CreateGroup 0x26522b: the panel groups' first, the
+    /// other five Rust's kinds, panel_groups.rs)
+    pub mMainGroup: *mut EEUIFMGMainGroup,
+}
+
+/// The C++ main panel group (`class EEUIFMGMainGroup`, ee/EEUIFMGMainGroup.h), opaque here.
+#[allow(clippy::upper_case_acronyms)]
+pub struct EEUIFMGMainGroup {
+    _opaque: [u8; 0],
 }
 
 /// `EEUIFMGStatusButton`'s plain members (ee/EEUIFMGStatusButton.h), in the class's order (the UI cluster lane,
@@ -225,7 +234,6 @@ pub(crate) fn button_record(button: *mut c_void) -> Option<*mut EeScreensStatusB
 static OFFSET: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// `EEUIFMainGame`'s constructor: the form `form` and its record `fields` (the record's offset is the class's).
-#[no_mangle]
 pub extern "C" fn ee_screens_main_form_fields(form: *mut c_void, fields: *mut EeScreensMainFormFields) {
     OFFSET.store(fields as usize - form as usize, Ordering::Relaxed);
 }

@@ -2,6 +2,7 @@
 // objects; NetLogic, LAN or internet play, is its name for the two network kinds)
 #ifndef EE_WONAPI_WONLOBBYLOGIC_H
 #define EE_WONAPI_WONLOBBYLOGIC_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/logicmgr.h"
@@ -29,8 +30,7 @@ public:
     void AddLogic(LobbyLogic* l) { this->Call(EeWonLogicMgrCall::AddLogic, (intptr_t)l); } // 0x7e5c10
     void Init(ComponentConfig* c) { this->Call(EeWonLogicMgrCall::Init, (intptr_t)c); }
     void Kill() { this->Call(EeWonLogicMgrCall::Kill); }
-    void DispatchControlEvent(int i) { this->Call(EeWonLogicMgrCall::DispatchControlEvent, i); }
-    void DispatchComponentEvent(ComponentEvent* e) { this->Call(EeWonLogicMgrCall::DispatchComponentEvent, (intptr_t)e); }
+    #include EE_WON_DRV(Logic_LobbyLogicMgr) // the drivers' members
     void DispatchTimerEvent() { this->Call(EeWonLogicMgrCall::DispatchTimerEvent); } // 0x7e5e30; Reset (slot 0x0c)
     void HandleComponentEvent(ComponentEvent* e); // the event's type passed with it (LobbyLogicMgr.cpp)
     EeWonLogicMgr* mRust; // owned

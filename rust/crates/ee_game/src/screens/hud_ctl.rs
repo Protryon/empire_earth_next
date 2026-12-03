@@ -161,7 +161,8 @@ pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::Ee
     match kind {
         EE_SCREENS_RC_PING => C::Ping,
         EE_SCREENS_RC_PORTRAIT => C::Portrait,
-        EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::TriggerSelectUnits,
         EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,
         EE_SCREENS_RC_MINI_MAP => C::MiniMap,
         _ => C::RustControl,
@@ -178,12 +179,6 @@ pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::E
         EE_SCREENS_UPK_STATUS_BAR => C::MgStatusBar,
         _ => C::Upgrade,
     }
-}
-
-/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
-#[no_mangle]
-pub extern "C" fn ee_screens_rc_mask(kind: u32) -> u32 {
-    rc_mask(kind)
 }
 
 pub const EE_SCREENS_HC_HIDDEN: i64 = 0;
@@ -322,6 +317,9 @@ mod sys {
 impl HudHost for Cpp {
     fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
         if let Some(r) = crate::screens::hud_direct::control(self.0, op, a, f) {
+            return r;
+        }
+        if let Some(r) = crate::screens::tk_direct::hud_op(self.0, op, a, f) {
             return r;
         }
         // SAFETY: the control is live while its member runs; f's length covers the op's floats

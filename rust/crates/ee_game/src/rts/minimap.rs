@@ -1,8 +1,8 @@
 //! `RTSMiniMap`'s bodies (LLE round 8, from `src/RTS Engine/Map/RTSMiniMap.cpp`): the mini map's textures, unit
 //! layer, locks and battle-flag grid, their release, and `Ping`.
 //!
-//! The class stays C++ (`ee/EEMiniMap.h`: EEMiniMap derives from it); its members are the record
-//! [`EeRtsMiniMapFields`], a base of the class, which Rust reads and writes directly (the bodies are handed the
+//! The class stays C++ (`ee/EEMiniMap.h`: EEMiniMap, RTSMiniMap folded in with no vtable, is the record and its
+//! constructors); its members are the record [`EeRtsMiniMapFields`], the class's only base at offset 0, which Rust reads and writes directly (the bodies are handed the
 //! record; RTSMiniMap.cpp is gone). The surfaces, textures and the screen's texture manager are Rust objects
 //! (ee_render dx7, ge: [`MiniMapGe`]), the locks too (ee_base ts); the one C++ call left is a surface's release
 //! (`EEGraphics`' shim: `UReferenceCounter::Dereference`'s `delete this`).
@@ -12,6 +12,9 @@ use core::ffi::{c_long, c_ulong, c_void};
 use ee_base::math::types::{Ge2DPoint, GeTransformation};
 
 use ee_sim::units::obj_fields::EeCxxPlayer;
+use ee_sim::world::cxx::EeCxxMap;
+
+use crate::app::minimap::EeAppMiniMap;
 
 use super::{EeCxxGeSurface, EeCxxGeTexture, EeCxxTsSection};
 
@@ -44,6 +47,20 @@ pub struct EeRtsMiniMapFields {
     /// the battle grid's row length and height (0x40)
     pub mBattleFlagsWidth: c_long,
     pub mBattleFlagsHeight: c_long,
+    // EEMiniMap's own members (scenario/RTS round 5: RTSMiniMap folded in, no vtable; the original's +0x1215c ..)
+    /// the cells, their dots and pixels (ee_app minimap.rs)
+    pub mRust: *mut EeAppMiniMap,
+    pub mU1215C: Ge2DPoint,
+    pub mU12164: Ge2DPoint,
+    pub mU1216C: Ge2DPoint,
+    /// SetMap's map (RefreshView refreshes only with one)
+    pub mL12174: *mut EeCxxMap,
+    pub mL12178: c_long,
+    pub mL1217C: c_long,
+    pub mL12180: c_long,
+    /// the terrain texture changed
+    pub mB12184: bool,
+    pub mB12185: bool,
 }
 
 /// A live (or constructing) record.
@@ -72,7 +89,7 @@ pub trait MiniMapGe {
 // `inSurface->Dereference()` (EEGraphics.cpp)
 ee_base::cpp_shims! {
     trait MiniMapCpp;
-    fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
+    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
 }
 
 const OK: c_long = 0;
@@ -362,6 +379,16 @@ mod tests {
             mPixelsPerRow: 0,
             mBattleFlagsWidth: 0,
             mBattleFlagsHeight: 0,
+            mRust: core::ptr::null_mut(),
+            mU1215C: p,
+            mU12164: p,
+            mU1216C: p,
+            mL12174: core::ptr::null_mut(),
+            mL12178: 0,
+            mL1217C: 0,
+            mL12180: 0,
+            mB12184: false,
+            mB12185: false,
         }
     }
 

@@ -26,9 +26,5 @@ public:
     static EEStartingResources* Get(unsigned long inIndex) { return EEStartingResources::sTable[inIndex]; }  // inline (lobby 0x5dde02) (provisional name)
 };
 
-// EEGameState.cpp 0x1318e6: sTable[inIndex] (inline operator[] expanded; provisional name)
-EEStartingResources* EEGetResourceLevel(long inIndex);
-// EEGameOptions.cpp 0x1304cc: sTable.size()
-unsigned long EEGetNumberOfResourceLevels();
 
 #endif

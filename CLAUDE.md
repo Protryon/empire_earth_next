@@ -4,7 +4,8 @@
 `EE-AOC.exe` (Windows), plus Linux and macOS builds. The game may diverge from the original. Long-term goals: Rust and
 deep, data-driven modding. There are no compatibility goals with the retail data, saves or multiplayer.
 
-Read first: `README.md` (what builds and how), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its
+Read first: `README.md` (what builds and how), `docs/PORTING.md` (porting C++ to Rust: the flow, the patterns, the
+checks, the lessons; start there for any port work), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its
 fix; keep it current), `docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/DATA_FORMATS.md`,
 `docs/MODEL_FORMATS.md`, `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
 
@@ -162,8 +163,9 @@ Before merging or pushing any code change, all of these are required:
      finds and joins it, both play 60 s). Pass: `RESULT PASS lan-game`.
    - The PT at the cap is the driver's poll (once a real second, about 1,300 PTs at 32 x), not the game: compare it
      only against the same build's spread. GX errors are in `summary.json` (`gx_errors`).
-   - `bash tools/gates.sh --legacy` still runs the debugger harness (`game_session.py`, on the same open tree; pass:
-     `STOP <windowed session complete> reached`, outcome `time-cap`) until it is retired.
+   - `bash tools/gates.sh --legacy` (the debugger harness, `game_session.py`) is retired from the gates (2026-12-03):
+     it is not required for a push or a `main` merge. Its guards (registry writes, files outside the stage,
+     non-loopback sockets) are still to move into the fixture driver; until then the code stays, unused.
 
 - Harness self test, no game, about 1 minute: `python -I tools/harness/selftest/selftest.py`. Run it after any
   change under `tools/harness/`.
@@ -196,8 +198,10 @@ Before merging or pushing any code change, all of these are required:
 
 ## Git
 
-- Work on `main`. For parallel agents, create worktrees by hand
-  (`git worktree add -b <name> ../empire_earth_next-<name> main`), merge them back with `--no-ff`, then remove them.
+- Port work happens on `rust`, the staging branch; `main` only takes a `rust` tip after the full check (gates
+  included) passes on it, and is then merged back into `rust` (docs/PORTING.md, "Branches and the flow of work").
+- For parallel agents, create worktrees by hand (`git worktree add -b <name> ../empire_earth_next-<name> origin/rust`;
+  `main` for work that targets main directly), merge them back with `--no-ff`, then remove them.
 - Merge, never rebase: both for upstream (see PORT.md "Upstream sync") and for `origin/main` when a push is
   rejected. The owner also pushes from other machines (e.g. macOS), so fetch before pushing.
 - Never push to the `upstream` remote (its push URL is disabled on purpose). Nothing about this repository goes to

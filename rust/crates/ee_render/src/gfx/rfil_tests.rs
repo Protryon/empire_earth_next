@@ -67,13 +67,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
     let ids: [c_ulong; 2] = [5, 9];
     let empty = EeGfxRfilSpan { data: std::ptr::null(), count: 0 };
     let none = EeGfxRfilPairs { data: std::ptr::null(), count: 0 };
-    let layout = EeGfxRfilLayout {
-        size: std::mem::size_of::<EeGfxRfilLayout>() as u64,
-        unit_stride: 0x200,
-        ..Default::default()
-    };
     let frame = EeGfxRfilFrame {
-        layout: &layout,
         frame: 11,
         ticks: 22,
         sway: 33,

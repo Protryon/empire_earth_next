@@ -23,8 +23,8 @@ pub const EE_SCREENS_SEMPX_TERRAIN_EXISTS: u32 = 0;
 pub const EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR: u32 = 1;
 pub const EE_SCREENS_SEMPX_TERRAIN_ID: u32 = 2;
 pub const EE_SCREENS_SEMPX_TERRAIN_NAME: u32 = 3;
-/// `EERMGetNumberOfGenerators()`, `SeplLinePush(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
-/// i0's name into `gSefxText`; `SeplLinePush(gSefxText)`.
+/// `EERMGetNumberOfGenerators()`, `ee_screens_sepl_line_push(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
+/// i0's name into `gSefxText`; `ee_screens_sepl_line_push(gSefxText)`.
 pub const EE_SCREENS_SEMPX_GENERATORS: u32 = 4;
 pub const EE_SCREENS_SEMPX_PUSH_GENERATOR: u32 = 5;
 pub const EE_SCREENS_SEMPX_MAP_SIZES: u32 = 6;
@@ -930,11 +930,7 @@ mod sys {
         pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         #[cfg(not(test))]
-        pub fn ee_screenscpp_ui_object_reference(object: *mut c_void);
-        #[cfg(not(test))]
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        #[cfg(not(test))]
-        pub fn ee_screenscpp_see_of(event: *mut c_void) -> *mut c_void;
         #[cfg(not(test))]
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
@@ -969,8 +965,31 @@ macro_rules! statements {
         }
     };
 }
-statements!(sempx, ee_screenscpp_sempx, sempx_record);
-statements!(seupx, ee_screenscpp_seupx);
+statements!(sempx_cpp, ee_screenscpp_sempx, sempx_record);
+statements!(seupx_cpp, ee_screenscpp_seupx);
+
+/// The upgrade panel's statements: Rust's own (its status box and layout, the deletes; editor_sefmx_direct.rs), else
+/// the C++ host's.
+pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f) {
+        return r;
+    }
+    seupx_cpp(op, p, i, f)
+}
+
+/// The map tab's statements: the controls made in Rust (editor_shells.rs), else the C++ host's.
+pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_shells::sempx(op, p, i, f) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::sempx(op, p, i, f) {
+        return r;
+    }
+    sempx_cpp(op, p, i, f)
+}
 
 /// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and
 /// y, the tile's.
@@ -1155,7 +1174,7 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     unsafe {
         match op {
             EE_SCREENS_SEEX_REFERENCE => {
-                sys::ee_screenscpp_ui_object_reference(p[0] as *mut c_void);
+                crate::screens::obj_direct::ref_reference(p[0] as usize);
                 0
             }
             EE_SCREENS_SEEX_NEW_VIEWPORT => {
@@ -1166,7 +1185,11 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 );
                 out(i, sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize)
             }
-            EE_SCREENS_SEEX_EVENT_RUST => out(i, sys::ee_screenscpp_see_of(p[0] as *mut c_void) as usize),
+            // the editor event's Rust event (its record's first argument, ee_ui eventobj.rs)
+            EE_SCREENS_SEEX_EVENT_RUST => {
+                // (p[0] a live editor event)
+                out(i, (*ee_ui::eventobj::fields_of(p[0] as *mut c_void)).mEventArgs[0])
+            }
             EE_SCREENS_SEEX_POST_EVENT => match crate::screens::ui_objects::ui() {
                 Some(ui) => crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
                     ui,
