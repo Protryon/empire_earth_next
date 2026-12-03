@@ -46,7 +46,6 @@ public:
     // 0xadcd9 (every number 0, no effect, sound or functor)
     EECalamityClass() : EeCalamityClassFields() {  }
     // +0x0c (base 0x1ad67e: none)
-    EEContagionFunctor* GetContagionFunctor() { return this->mFunctor; }
     // +0x10 (0xadceb: mCost)
     long GetCost() { return this->mCost; }
     // +0x14: what the class is cast at (EE_CALAMITY_TARGET_*: 1 nothing, 2 a location, 3 a unit; its base's)

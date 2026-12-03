@@ -27,31 +27,8 @@ class UWideString;
 // the utilities' handles (ee_units uu.rs): an object's address (a complex unit's EEUnit base is at its address)
 inline uint64_t EEUUHandle(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 inline EEUnit* EEUUUnit(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
-// Actual global23cd32 definition in EEWheel.cpp; no new helper body or credit.
-bool EEGetRandomPointAhead(EEComplexUnit* inUnit, GE2DPoint* outPoint);
 
 // (EEUUTileNearerToUnit, the firing ring's sort order: ee_sim combat cg_world.rs over uu.rs distance_squared_to_tile)
-
-// 0x241bc9 (before the range): inUnit's attack goal moves to inTarget (provisional name)
-// Points a unit's attack goal at a new target and restarts its attack
-// inUnit's attack goal (inGoal is an EEUGAttackUnit: 0x241c2d's dynamic_cast) moves on to inTarget, and the unit starts
-// its attack action (0x7dd) over
-inline void EERetargetAttack(EEComplexUnit* inUnit, EEUnitGoal* inGoal, EEComplexUnit* inTarget)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_RETARGET_ATTACK, EEUUHandle(inUnit), EEUUHandle(inGoal), (int64_t)EEUUHandle(inTarget), 0, 0);   // uu_body.rs
-}
-// 0x241c2d: inUnit looks for a new target near inTarget (EEFOFindNewTargetNearOldTarget, 25 squared tiles)
-// Finds a unit a new target near its old one: another piece of a linked (wall/gate) target, else the
-// nearest living enemy within 5 tiles
-inline void EEFindNewTargetNearOld(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD, EEUUHandle(inUnit), EEUUHandle(inTarget), 0, 0, 0);   // uu_body.rs
-}
-// Tells whether a unit can hit a target from its attach point (a clear line to the drop location)
-inline bool EECanBallisticHit(EEComplexUnit* inUnit, EEUnit* inTarget)
-{
-    return ee_units_ub_body(EE_UNITS_UB_DO_CAN_BALLISTIC_HIT, EEUUHandle(inUnit), EEUUHandle(inTarget), 0, 0, 0) != 0;   // uu_body.rs
-}
 
 // Returns the tile of a unit's footprint nearest to a tile's centre and that squared distance
 inline float EEGetFootprintDistance(EEComplexUnit* inUnit, long inX, long inY, long* outX, long* outY)  // 0x246ea2 (names.txt binds it)
@@ -68,13 +45,6 @@ inline EEUnit* EESearchTarget(EEComplexUnit* inUnit, U2DRectangle<long>* inArea,
 }
 // Returns a target near a unit (along the unit list for anti-air ammunition 0x3c)
 EEUnit* EEFindNearbyTarget(EEComplexUnit* inUnit);
-// Returns the best target for a unit around a tile along the x-sorted unit list, scored by its targeting table
-// The best target for inUnit around (inX, inY) along the x-sorted unit list (both ways), scored by the targeting
-// table row of its mode (the unit-list twin of EEUUTargetSearch) (uu_search.rs over ee_combat's search_along_list)
-inline EEUnit* EESearchTargetAlongList(EEComplexUnit* inUnit, long inX, long inY, float inScale)
-{
-    return EEUUUnit(ee_units_sr_search_along_list(EEUUHandle(inUnit), inX, inY, inScale));   // uu_search.rs
-}
 // Returns the best target for a unit around a tile when the influence table shows enemies within its reach
 EEUnit* EEFindTargetNear(EEComplexUnit* inUnit, long inX, long inY, float inScale);
 // Replaces a queued technology on every living unit of a player whose class makes it
@@ -93,10 +63,6 @@ inline void EECreateSpaceGateEnergyWall(EEComplexUnit* inUnit) { ee_units_ub_bod
 // Returns the nearest unit that attacks or gathers from the unit
 // (uu_search.rs over ee_combat's pursuer_of)
 inline EEComplexUnit* EEGetPursuerOf(EEComplexUnit* inUnit) { return (EEComplexUnit*)(uintptr_t)ee_units_sr_pursuer_of(EEUUHandle(inUnit)); }  // uu_search.rs
-// Returns the world position of a unit's current attach point; false (half a tile up) without one
-// The world position of inUnit's current tag point (its model part's list, the unit's frame), scaled by its size;
-// false (and the point half a tile up) when the part has no tag points (new: ee_combat's attach_point)
-inline bool EEApproachAttachPoint(EEComplexUnit* inUnit, GE3DPoint& outPoint) { return ee_units_lf_attach_point(EEUUHandle(inUnit), (float(*)[3])&outPoint) != 0; }  // uu_fill.rs
 // (PermuteValues, the generic permutation at 0x4eef9: ee_sim combat search.rs permute)
 // Computes the launch pitch for a shot at its speed under gravity (low or high arc); false (45 degrees) when
 // out of reach
@@ -144,6 +110,4 @@ inline void EEMovePassengers(EEComplexUnit* inUnit, EEComplexUnit* inContainer, 
 {
     ee_units_ub_body(EE_UNITS_UB_DO_MOVE_PASSENGERS, EEUUHandle(inUnit), EEUUHandle(inContainer), inIsConversion, 0, 0);   // uu_body.rs
 }
-// Gives a unit another unit's load (as much as its class allows), emptying the other
-inline void EETakeOverLoad(EEComplexUnit* inUnit, EEComplexUnit* inOther) { ee_units_ub_body(EE_UNITS_UB_DO_TAKE_OVER_LOAD, EEUUHandle(inUnit), EEUUHandle(inOther), 0, 0, 0); }  // uu_body.rs
 #endif

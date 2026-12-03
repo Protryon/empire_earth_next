@@ -34,9 +34,6 @@ public:
     // +0x08 0x2049c0 / +0x0c 0x204a48: the class's type and the player's id (ids between Load and the repair)
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_ghost_more(EE_UNITS_GHOST_M_DO_LOAD, this, &inFile, 0, 0); }
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SAVE, this, &outFile, 0, 0); }
-    // 0x2049fc (cdecl: a static member; the tile next to inGhost's in direction inDirection, 0x24cbd7) (provisional
-    // name)
-    static void SetFarmSlotTile(EEGhostUnit* inGhost, long inDirection) { ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, inGhost, NULL, inDirection, 0); }
     static void PreviewGate(const GE2DPoint& inLocation, long& ioDirection) { ee_units_ghost_body(EE_UNITS_GHOST_DO_PREVIEW_GATE, NULL, &inLocation, &ioDirection); }
     // inline in the real header (out-of-line COMDAT 0x10cb62, first emitted elsewhere): the player's model of the
     // class (mPlayer->mU884[type]->mModel); declared out of line here (provisional name)
@@ -49,6 +46,6 @@ public:
 };
 
 // 0x563240: cleared by EEGhostUnit::Create once the new ghosts are in the world (provisional name)
-extern bool gGhostUnitsChanged;
+extern bool gGhostUnitsChanged;   // (its storage: ee_game gamecpp globals.rs)
 
 #endif

@@ -133,15 +133,9 @@ pub const EE_UNITS_UC_R_CAN_HEAL: i32 = 3154;
 pub const EE_UNITS_UC_R_CAN_REACH: i32 = 3155;
 /// `gContinentManager.GetContinentAt(unit a)`
 pub const EE_UNITS_UC_R_CONTINENT_OF: i32 = 3156;
-/// `sUcTiles9.clear()` (the surrounding tiles' list, a local of the original)
-pub const EE_UNITS_UC_R_TILES_CLEAR: i32 = 3157;
-/// `class->GetSurroundingTiles(unit, sUcTiles9, 1, false)`
-pub const EE_UNITS_UC_R_SURROUNDING_TILES: i32 = 3158;
-/// `sUcTiles9.size()`
-pub const EE_UNITS_UC_R_TILES_SIZE: i32 = 3159;
-/// `gContinentManager.GetContinentAt(sUcTiles9[b].GetX(), sUcTiles9[b].GetY())`
+/// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
 pub const EE_UNITS_UC_R_CONTINENT_AT_TILE: i32 = 3160;
-/// `gWorld.mMap->GetTileAtLocation(sUcTiles9[b])`
+/// `gWorld.mMap->GetTileAtLocation(EETileCoordinate(b, c))`
 pub const EE_UNITS_UC_R_MAP_TILE_AT_TILE: i32 = 3161;
 /// continent `a`'s `GetCategory() == kContinentCategoryLand`
 pub const EE_UNITS_UC_R_CONTINENT_IS_LAND: i32 = 3162;
@@ -243,6 +237,9 @@ pub trait UcRestRust {
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool);
+    /// `class->GetSurroundingTiles(unit, tiles, 1, false)` into a fresh list: the tiles (units round 21: was three
+    /// statements on the C++'s `sUcTiles9`)
+    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
 fn location<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) -> GeTransformation {
@@ -649,18 +646,18 @@ pub unsafe fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
 
 /// `GetContainerContinent(unit, target)`: the continent of the last surrounding tile (asked from the end) that is
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
-pub fn container_continent<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
-    let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UC_R_TILES_CLEAR);
+pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
     let mut found = false;
     let mut continent = 0u64;
-    let target_continent = if target != 0 { s.a(EE_UNITS_UC_R_CONTINENT_OF, target) as u64 } else { 0 };
-    s.s(EE_UNITS_UC_R_SURROUNDING_TILES);
-    let size = s.s(EE_UNITS_UC_R_TILES_SIZE);
-    let mut i = size - 1;
+    let target_continent =
+        if target != 0 { S { h: &mut *h, class, unit }.a(EE_UNITS_UC_R_CONTINENT_OF, target) as u64 } else { 0 };
+    let tiles = h.surrounding_tiles(class, unit);
+    let mut s = S { h, class, unit };
+    let mut i = tiles.len() as i64 - 1;
     while i >= 0 && !found {
-        continent = s.b(EE_UNITS_UC_R_CONTINENT_AT_TILE, i) as u64;
-        let tile = s.b(EE_UNITS_UC_R_MAP_TILE_AT_TILE, i) as u64;
+        let [x, y] = tiles[i as usize];
+        continent = s.abc(EE_UNITS_UC_R_CONTINENT_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
+        let tile = s.abc(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
         found = continent != 0
             && tile != 0
             && s.a(EE_UNITS_UC_R_CONTINENT_IS_LAND, continent) != 0
@@ -873,6 +870,9 @@ pub(crate) mod game {
         }
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near(center, radius)
+        }
+        fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+            crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
             // SAFETY: the caller's live tile vector

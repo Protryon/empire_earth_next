@@ -156,8 +156,6 @@ pub struct EeWorldLayout {
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
     /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
     pub world_units_first: u64,
-    /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
-    pub formation_fields: u64,
     // ---- units round 16: the graphic object's record (cu_view.rs: the frames of a model's states)
     /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
     pub graphic_object_fields: u64,
