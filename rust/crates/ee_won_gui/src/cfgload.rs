@@ -88,7 +88,15 @@ pub type EeWonCfgLoadHost = Option<
     ) -> isize,
 >;
 
-unsafe extern "C" fn no_host(_: *mut c_void, _: EeWonCfgLoadOp, _: *mut c_void, _: isize, _: isize, _: isize, _: *mut bool) -> isize {
+unsafe extern "C" fn no_host(
+    _: *mut c_void,
+    _: EeWonCfgLoadOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut bool,
+) -> isize {
     0
 }
 

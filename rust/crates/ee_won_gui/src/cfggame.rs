@@ -419,9 +419,7 @@ pub(crate) fn cc_op(
         // (cfgobject.rs's since R6 WON round 55)
         O::Name | O::BaseName => {
             // SAFETY: a live game config; the reader's Vec
-            unsafe {
-                (*(a as *mut Vec<u8>)).extend_from_slice(ee_won_net::cfgobject::game_name(c, op == O::BaseName))
-            };
+            unsafe { (*(a as *mut Vec<u8>)).extend_from_slice(ee_won_net::cfgobject::game_name(c, op == O::BaseName)) };
             0
         }
         O::SetName => {

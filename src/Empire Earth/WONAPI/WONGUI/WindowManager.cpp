@@ -90,11 +90,11 @@ static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Dire
 }
 
 // ---- ComponentConfigHost.cpp until R6 WON GUI round 43
-// The component configs: ComponentConfig's readers, look-ups, config map and instructions, ResourceConfig and
-// ResourceConfigTable are ee_won_gui's compcfg.rs objects (the table reader's frame cfgtabgame.rs's, the load
-// cfgload.rs, the bodies cfgbody.rs, the game's one-statement answers cfggame.rs); below are their forwards and the
-// hosts of what the Rust still asks of the C++ objects (the hooks that can throw, the names, the C++ constructors).
-// Every config pointer that crosses is its ConfigObject*.
+// The component configs: ComponentConfig, ResourceConfig and ResourceConfigTable are ee_won_gui's compcfg.rs objects,
+// Rust-made since R6 WON round 55 (the table reader's frame cfgtabgame.rs's, the load cfgload.rs, the bodies
+// cfgbody.rs, the game's one-statement answers cfggame.rs); below are their forwards and the host of what the Rust
+// still asks of the C++ (a component's InitComponent, the raw decode and a C++ component factory, each under the
+// guard). Every config pointer that crosses is its ConfigObject*.
 namespace WONAPI {
 static std::string CcStr(intptr_t p, intptr_t n) { return n > 0 ? std::string((const char*)p, (size_t)n) : std::string(); }
 static ComponentConfig* CcCfg(void* c) { return static_cast<ComponentConfig*>((ConfigObject*)c); }
@@ -121,7 +121,6 @@ template<class T> static T CcGet(void* o, EeWonCcCall inCall, intptr_t b = 0, in
     return v;
 }
 typedef EeWonCcCall CcK;
-#define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
 
@@ -131,7 +130,6 @@ Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)
 void ComponentConfig::SetResourceFolder(const std::string& f) { CcRun(NULL, CcK::SetResourceFolder, 0, CC_P(f)); }
 // Throws a configuration error naming the missing component and the source file and line that wanted it
 void ComponentConfigMissing(const std::string& n, const char* f, int l) { CcRun(NULL, CcK::Missing, (intptr_t)f, CC_P(n), l); }
-#undef CC
 #undef CC_GET
 
 void ResourceConfig::AddSound(const std::string& k, Sound* s) { CcRun(this->mRes, CcK::ResAddSound, 0, CC_P(k), (intptr_t)s); }
@@ -139,7 +137,8 @@ void ResourceConfig::AddSound(const std::string& k, Sound* s) { CcRun(this->mRes
 ResourceConfig* ResourceConfigTable::AddConfig(const std::string& n, bool* outExists)
 { return static_cast<ResourceConfig*>((ConfigObject*)CcGet<void*>(this->mTable, CcK::TableAddConfig, CC_P(n), (intptr_t)outExists)); }
 #undef CC_P
-// (a config of a kind is Rust-made: compcfg.rs ee_won_cfg_made_new, its constructor's statements; R6 WON round 55)
+// a config of a kind (no reference yet): Rust-made, compcfg.rs EeWonMadeCompCfg (R6 WON round 55)
+ComponentConfig* CfgNewOfKind(EeWonCfgKind k) { return static_cast<ComponentConfig*>((ConfigObject*)ee_won_cfg_made_new(k)); }
 // where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"

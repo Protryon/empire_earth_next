@@ -1038,7 +1038,15 @@ const _: () = assert!(std::mem::size_of::<EeWonCfgHead>() == 4 * std::mem::size_
 
 /// The game's host (ConfigObject::Host until R6 WON round 55): a new plain group, a group's Rust object, parent and
 /// names. The hooks are the classes' game hooks and the base's (`Cx::op`).
-unsafe extern "C" fn game_host(op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, _: isize, _: *mut c_void) -> isize {
+unsafe extern "C" fn game_host(
+    op: EeWonCfgoOp,
+    o: *mut c_void,
+    a: isize,
+    b: isize,
+    c: isize,
+    _: isize,
+    _: *mut c_void,
+) -> isize {
     let head = o as *mut EeWonCfgHead;
     // SAFETY (each arm): `o` a live game ConfigObject (its head); the name's `c` bytes at `b`
     unsafe {

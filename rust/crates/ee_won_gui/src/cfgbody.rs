@@ -340,7 +340,15 @@ fn run(o: &Ops, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> R<isize> {
 }
 
 /// The game's host: every op is cfggame.rs's (R6 WON round 55: WindowManager.cpp's CfgBodyHost gone).
-unsafe extern "C" fn no_host(_: *mut c_void, _: EeWonCfgBodyOp, _: *mut c_void, _: isize, _: isize, _: isize, _: *mut bool) -> isize {
+unsafe extern "C" fn no_host(
+    _: *mut c_void,
+    _: EeWonCfgBodyOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut bool,
+) -> isize {
     0
 }
 

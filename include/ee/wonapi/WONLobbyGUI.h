@@ -530,8 +530,7 @@ public:
     SmartPtr<ColorScheme> mColorScheme;
     #include EE_WON_DRV(GUI_ComponentConfig) // the drivers' members (its constructor, the media kinds' calls)
 };
-// a config of a kind (Rust-made, no reference yet: compcfg.rs EeWonMadeCompCfg, R6 WON round 55)
-inline ComponentConfig* CfgNewOfKind(EeWonCfgKind k) { return static_cast<ComponentConfig*>((ConfigObject*)ee_won_cfg_made_new(k)); }
+ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (Rust-made in the game: WindowManager.cpp)
 // a component of a type for the resource table's allocators (the original's one-line CompFactory statics)
 template<class T> Component* NewComponentOf() { return new T; }
 
