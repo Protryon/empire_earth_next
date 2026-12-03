@@ -210,6 +210,7 @@ fn class_table() -> (usize, usize) {
 ///
 /// # Safety
 /// `index` is inside the table, on the thread that holds the world.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) unsafe fn class_table_set(index: usize, class: u64) {
     let (begin, _) = class_table();
     // SAFETY: the caller's contract

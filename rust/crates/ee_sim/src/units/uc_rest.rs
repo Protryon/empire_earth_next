@@ -119,12 +119,14 @@ fn unit_types() -> std::sync::MutexGuard<'static, Vec<u32>> {
 }
 
 /// `sUnitTypes.push_back(unit_type)`.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_types_push(unit_type: u32) {
     unit_types().push(unit_type);
 }
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over `name(type)` in byte order (the names'
 /// `UWideString` `<`: `PlatMbsCmp`).
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_types_sort(name: impl Fn(u32) -> Vec<u8>) {
     let mut types = unit_types();
     crate::units::msvc_sort::sort_by(&mut types, |a, b| name(*a) < name(*b));
