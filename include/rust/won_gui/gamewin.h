@@ -54,6 +54,12 @@ void *ee_won_wm_default_font_mod(int32_t style,
 /// `CreateNativeWindow()` for the C++ (no reference yet).
 void *ee_won_win_made_new();
 
+/// The game's image host, which a new manager binds (WindowManager.cpp registers it at start-up).
+void ee_won_wm_set_image_host(EeWonImageHostFn host);
+
+/// `WindowManager::GetDefaultWindowManager()`: the last manager made (NULL before one).
+void *ee_won_wm_default();
+
 /// The game's window manager's Rust parts (`plat` NULL: freed, as the destructor does; `wm` NULL: gone) and the
 /// game's image host.
 ///

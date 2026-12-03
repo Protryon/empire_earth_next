@@ -47,73 +47,14 @@ static_assert(sizeof(WONRectangle) == sizeof(EeWonRect4) && sizeof(PopupParams) 
               offsetof(PopupParams, mAvoidRect) == offsetof(EeWonWmPopup, avoid) && offsetof(WindowEventBase, mRec) == EE_WON_WM_EVENT_REC_AT,
               "wmobj.rs reads a WONRectangle as EeWonRect4 and PopupParams as EeWonWmPopup (DoPopup, AdjustPopupPosition)");
 #pragma clang diagnostic pop
-// R6 WON rounds 33-34: the Rust manager's calls out (EeWonGuiOp's Wm* ops; rust/crates/ee_won_gui/src/wmobj.rs,
-// wmloop.rs)
-typedef EeWonGuiOp Op;
-
-extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    WindowManager* t = (WindowManager*)inWm;
-    switch (op) {
-    case Op::WmNextEvent: t->GetNextEvent(); return 0;
-    default: return 0;
-    }
-}
-
-// R6 WON GUI round 35: the platform manager (the port's PlatWindowManager.cpp, folded into WindowManager; its calls
-// on the windows and the platform are gamewin.rs plat_wm_op's since round 48)
+// R6 WON round 54: the manager is Rust-made (gamewin.rs new_manager: its constructor, destructor, event pass,
+// cursors' and loop's platform calls); the platform's events are read as platwm.rs's EeWonPlatEvent
 static_assert(sizeof(PlatInputEvent) == sizeof(EeWonPlatEvent), "platwm.rs reads PlatInputEvent as EeWonPlatEvent");
-
-// the platform's cursor calls (cursorobj.rs's platform cursors)
-static const EeWonPlatCursorFns kCursorFns = {(void (*)(uint32_t))PlatCursorSetSystem, PlatCursorCreate, PlatCursorSet,
-                                              PlatCursorDestroy};
-
-// Creates the window manager: becomes the default manager, sets standard colours. The original registered BMP and
-// WIM decoders here; the port reads PNG and JPEG pictures only (D9; the lobby's game code registers both), so they
-// went (round 18)
-WindowManager::WindowManager() {
-    this->mWmObj.p = ee_won_wm_new(this, ee_won_gui_wm_game);
-    WindowManager::mThreadId=PlatCurrentThreadId();
-    WindowManager::mDefaultWindowManager=this;
-    this->WmSet(EeWonWmField::LastTimerTick, (intptr_t)(uint32_t)WONTickCount());
-    this->mColorScheme=(ColorScheme*)ee_won_scheme_new();
-    ee_won_wm_standard_colors((uint32_t*)this->mColorScheme->mColors); // InitColorScheme (0x32c230): wmobj.rs's table
-    // the platform manager and the standard cursors: the WON hand from its bits, the others the system's
-    this->mRust = ee_won_plat_wm_new(this, NULL);
-    ee_won_wm_bind(this, this->mWmObj.p, this->mRust, WONImageHost); // the windows' Rust parts call it directly (gamewin.rs)
-    this->mEventForward = NULL;
-    ee_won_cursor_install_standard(ee_won_cursor_game_host, &kCursorFns);
-    // The window set, the events, the timers, the broadcasts and the screen state start empty in the Rust manager
-    // (wmloop.rs); the original left the image cache count and the full-screen size unset
-}
-
-// Destroys the window manager after closing every open window
-WindowManager::~WindowManager()
-{
-    this->CloseAllWindows();
-    this->Call(EeWonPlatWmCall::UnregisterAll);
-    ee_won_plat_wm_free(this->mRust);
-    this->mRust = NULL;
-    ee_won_wm_bind(this, this->mWmObj.p, NULL, WONImageHost);
-}
-
-// Decodes an image file for the default window's display context; NULL when there is no window
-SmartPtr<NativeImage> WindowManager::DecodeImage(const char *theFilePath)
-{
-    Window* aWindow = this->GetDefaultWindow();
-    return aWindow == NULL ? SmartPtr<NativeImage>() : this->DecodeImage(aWindow->mDisplayContext.get(), theFilePath);
-}
-
-// Class statics: the default window manager and the GUI thread id (constant-initialised)
-WindowManager* WindowManager::mDefaultWindowManager = NULL;
-DWORD WindowManager::mThreadId = 0;
-
-// the host behind the game's (guisplit.rs ee_won_gui_wm_game)
-[[maybe_unused]] static const bool sSplitWmHost = (ee_won_gui_split_register(EeWonGuiSplitHost::Wm, ee_won_guicpp_wm_call), true);
-
-// the platform's calls of an event pass (platloop.rs ee_won_plat_wm_next_event)
-const EeWonPlatLoopFns WindowManager::kLoopFns = {(int32_t (*)(void*, uint32_t))PlatWindowWaitEvent, PlatTimeMilliseconds64,
-                                                 PlatSleep};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(WindowManager, mRust) == 16 && offsetof(WindowManager, mEventForward) == 24 &&
+              offsetof(WindowManager, mWmObj) == 32, "gamewin.rs MadeManager");
+#pragma clang diagnostic pop
 
 // ---- PlatNativeImage.cpp until R6 WON GUI round 39
 // The WONAPI GUI's images on the platform layer (WONLobbyPlatform.h): the images' host, icons, cursors and
@@ -146,6 +87,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
     }
     return 0;
 }
+// the image host a new manager binds (gamewin.rs new_manager)
+[[maybe_unused]] static const bool sWmImageHost = (ee_won_wm_set_image_host(WONImageHost), true);
 
 } // namespace WONAPI
 

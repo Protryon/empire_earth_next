@@ -2139,7 +2139,6 @@ static EEGameOptionsPlayer sEELobbyPlayer; // the game player being made (EELobb
 static EEGameOptionsPlayer sEELobbyHostMe; // the host's player
 static UWideString sEELocalAddress; // the local address handed out
 static ResourceConfigTablePtr sEELobbyResources;
-static SmartPtr<PlatWindowManager> gEELobbyRootWindow; // the lobby's window manager (eewindow.rs)
 static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
 {
     SmartPtr<Component> aPtr;
@@ -2147,25 +2146,14 @@ static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKi
     if (aPtr.get() != NULL) aPtr->AddRef();
     return (intptr_t)aPtr.get();
 }
-// port: the game window's events the lobby passes on while it owns the event loop: the game window's own
-static void EELobbyForwardEvent(const PlatInputEvent& e) { ee_screens_ui_event(e.mType, e.mKey.mVirtualKey, e.mText.mText, e.mText.mCursor, e.mText.mLength); }
 
 static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
 {
     typedef EeWonEeGlueOp Op;
     switch (inOp) {
     case Op::SetProductName: if (gLobbyData.get() != NULL) gLobbyData->InitAuth(L"EEAOC", NULL); return 0;
-    case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
-    case Op::RootNew: gEELobbyRootWindow = new PlatWindowManager;
-        return (intptr_t)gEELobbyRootWindow->mRust; // (won_glue.rs keeps it for the renderer)
-    case Op::RootNoPopupWindows: gEELobbyRootWindow->SetPopupsInOwnWindow(false); return 0;
-    case Op::RootAddJpg: JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder); return 0;
-    case Op::RootAddPng: PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder); return 0;
-    case Op::RootSetEventForward: gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent); return 0;
     case Op::ScreenHold: return (intptr_t)LobbyGetContainer()->CreateRef();
-    case Op::RootCloseAll: gEELobbyRootWindow->CloseAllWindows(); return 0;
     case Op::GlueLobbyShutdown: LobbyShutdown(); return 0;
-    case Op::RootClear: gEELobbyRootWindow = NULL; return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false); return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
