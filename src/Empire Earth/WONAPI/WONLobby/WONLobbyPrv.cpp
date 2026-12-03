@@ -257,14 +257,6 @@ void LobbySetNetworkAdapter(long address)
 
 // ---- LobbyClientFlags.cpp (merged into this unit, R6 WON lobby and network round 38)
 // Blocks or ignores players in the lobby lists
-// Blocks or unblocks a player and refreshes the player lists; does nothing unless the config's mCDKeyCheck is set
-void LobbySetClientBlocked(LobbyClient* client,bool inBlocked,unsigned int roomSpec)
-{
-    if(gLobbyData.get()==NULL || !ee_won_lobbyconf_num(ee_won_lobbyconf_current(),EeWonLobbyConfNum::CdKeyCheck)) return;
-    if(client->IsBlocked()==inBlocked) return;
-    client->SetBlocked(inBlocked);
-    LobbyBroadcastEvent(ClientChangedEvent(client,roomSpec,2),true);
-}
 // Ignores or unignores a player, remembers the name in the settings and refreshes the player lists
 void LobbySetClientIgnored(LobbyClient* client,bool inIgnored,unsigned int roomSpec)
 {
@@ -859,11 +851,6 @@ const std::string& LobbyGetSysTOUPath() { return gLobbyData.get()!=NULL?gLobbyDa
 const std::string& LobbyGetGameTOUPath() { return gLobbyData.get()!=NULL?gLobbyData->mGameTOUPath:GetEmptyStr(); }
 // (SDK LobbyDialog::DoDialog) Shows the dialog modally and returns its result; -1 without a lobby
 int LobbyDoDialog(Component* inDialog) { return gLobbyData.get()!=NULL ? (int)gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::DoDialog, (intptr_t)inDialog) : -1; }
-// (SDK LobbyDialog::DoErrorDialog) Shows an error dialog with the given title and text
-void LobbyMessageBox(const GUIString& inTitle,const GUIString& inText)
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowError, (intptr_t)&inTitle, (intptr_t)&inText);
-}
 // (SDK LobbyDialog::DoYesNoDialog) Shows a Yes/No dialog and returns the button pressed; 100002 (cancel) without a lobby
 int LobbyMessageBoxYesNo(const GUIString& inTitle,const GUIString& inText,bool inWarningSound)
 {
@@ -966,7 +953,11 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         }
         return 0;
     case O::HandleStaging: { ByteBufferPtr aData; ee_won_routeop_data(RtOp(a), WonByteBufferSink, &aData); if (gLobbyData.get() != NULL && aData.get() != NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(aData->data(), aData->length()), C(b)); return 0; }
-    case O::SetBlocked: LobbySetClientBlocked(C(a), b != 0, 4); return 0;
+    case O::SetBlocked: // blocks or unblocks a player and refreshes the player lists; nothing unless the config's mCDKeyCheck is set
+        if (gLobbyData.get() == NULL || !ee_won_lobbyconf_num(ee_won_lobbyconf_current(), EeWonLobbyConfNum::CdKeyCheck) || C(a)->IsBlocked() == (b != 0)) return 0;
+        C(a)->SetBlocked(b != 0);
+        LobbyBroadcastEvent(ClientChangedEvent(C(a), 4, 2), true);
+        return 0;
     case O::SetIgnored: LobbySetClientIgnored(C(a), b != 0, 4); return 0;
     case O::SetLastRoom: LobbySetLastRoom(S(a)->GetName(), G(b)->GetName()); return 0;
     case O::ClientOptions: {
@@ -1342,9 +1333,11 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::StSendToClientBuf: st->CallMessage(EeWonStagingCall::SendToClient, static_cast<const ByteBuffer*>(inA), clB); return 0;
     case EeWonLobbyOp::GameHandleJoinReply: return LobbyReadGuard([&] { return g->HandleJoinReply(*buf); });
     case EeWonLobbyOp::GameHandleGameMessage: return LobbyReadGuard([&] { g->HandleGameMessage((unsigned char)inC, *buf, reinterpret_cast<LobbyClient*>(inD)); return 0; });
-    case EeWonLobbyOp::GameShowStatus:
-        LobbyMessageBox(LOBBY_STRING(GameStagingLogic_JoinGameErrorTitle_String), g->GetStatusString((short)inC));
+    case EeWonLobbyOp::GameShowStatus: { // (SDK LobbyDialog::DoErrorDialog: an error dialog with the title and text)
+        GUIString aText = g->GetStatusString((short)inC);
+        if (gLobbyData.get() != NULL) gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowError, (intptr_t)&LOBBY_STRING(GameStagingLogic_JoinGameErrorTitle_String), (intptr_t)&aText);
         return 0;
+    }
     case EeWonLobbyOp::GameDirectConnect: LobbyDispatchEvent(ChangeDirectConnectEvent(1, g)); return 0;
     case EeWonLobbyOp::GameShowOptions: {
         LobbyOpenRustPopup(EeWonLobbyPopupKind::Game, (intptr_t)g);

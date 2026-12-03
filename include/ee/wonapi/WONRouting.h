@@ -55,7 +55,6 @@ inline const EeWonAsyncOpHooks* AsyncOpHooks() { return ee_won_netmade_ops(); }
 inline RefCount* WonRc(void* inObj) { return static_cast<RefCount*>(inObj); } // a made object as its RefCount
 template <class T> inline T* WonPart(const void* inObj, EeWonCoreObject inKind)
 { return static_cast<T*>(ee_won_netmade_part(const_cast<void*>(inObj), inKind)); }
-inline EeWonAsyncOp* WonOpOf(const void* inOp) { return WonPart<EeWonAsyncOp>(inOp, EeWonCoreObject::Op); }
 inline EeWonQueueSocket* WonQueueOf(const void* inSocket) { return WonPart<EeWonQueueSocket>(inSocket, EeWonCoreObject::Queue); }
 inline EeWonHostOp* WonHostOf(const void* inOp) { return WonPart<EeWonHostOp>(inOp, EeWonCoreObject::HostOp); }
 

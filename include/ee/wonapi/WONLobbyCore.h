@@ -30,7 +30,6 @@ bool LobbyOnLanScreen();
 class ComponentEvent;
 void LobbySendEventTo(ComponentEvent* inEvent, Component* inTarget);
 ChatCommandParser* LobbyGetRoomChatParser(int inRoomSpec);
-void LobbySetClientBlocked(LobbyClient* inClient, bool inBlocked, unsigned int inRoomSpec);
 void LobbySetClientIgnored(LobbyClient* inClient, bool inIgnored, unsigned int inRoomSpec);
 int LobbyGetGameScreenType();
 class Window;

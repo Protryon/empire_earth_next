@@ -154,7 +154,6 @@ public:
     // the game code's details read, the details marked received
     bool ReadDetails(ReadBuffer& inBuffer) { return LobbyModelBuf(this, EeWonModelBufCall::ReadDetails, (intptr_t)&inBuffer) != 0; }
 
-    long GetGameType() { return (long)this->MGet(LobbyMF::GameType); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::GamePing, inPing); }
     static LobbyGame* CreateGame(LobbyGameType inType); // the EE game (EELobbyNewGame) of the type
 
