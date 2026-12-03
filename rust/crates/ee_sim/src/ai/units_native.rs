@@ -266,15 +266,11 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as c_long) as i64
             }
             EE_AI_UNITS_HOST_T_BEHAVIORS => std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as usize as i64,
-            // EEAreTilesLevel over the record's tiles (a read-only vector's begin, end and capacity words)
+            // EEAreTilesLevel over the record's tiles
             EE_AI_UNITS_HOST_TILES_LEVEL => {
                 let r = &*(out as *const EeAiUnitsTiles);
-                let tiles: Vec<[c_long; 2]> =
-                    (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as c_long, *r.xy.add(2 * i + 1) as c_long]).collect();
-                let range = tiles.as_ptr_range();
-                let vector: [*const [c_long; 2]; 3] =
-                    if tiles.is_empty() { [std::ptr::null(); 3] } else { [range.start, range.end, range.end] };
-                i64::from(crate::units::ucn_noted::ee_units_ucn_tiles_level(vector.as_ptr() as usize as u64))
+                let tiles: Vec<[i32; 2]> = (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
+                i64::from(crate::units::ucn_noted::tiles_level(&tiles))
             }
             EE_AI_UNITS_HOST_EVENT_EFFECTS => {
                 let e = crate::scenario::event::ee_scenario_ev_event(a as c_long);

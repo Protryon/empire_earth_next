@@ -77,8 +77,6 @@ inline void EEGetHelicopterPriestDestination(EEComplexUnit* inUnit, GE3DPoint& o
 {
     ee_units_ub_body(EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION, EEUUHandle(inUnit), EEUUHandle(&outPoint), 0, 0, 0);
 }
-// the sort-and-unique template (0x211ebc; defined in EEUCGate.cpp's range) (provisional name)
-template <class V, class L, class E> void EESortUnique(V& ioValues, L inLess, E inEqual);
 // Collects the tiles of a line, walking in from both ends (optionally the end tiles and 4-connected)
 // The tiles of the line (inX1, inY1)-(inX2, inY2): a symmetric double-step rasteriser that walks in from both ends
 // (inEnds: the two end tiles too; !inThin: the extra tiles that make the line 4-connected), in order from (inX1, inY1)

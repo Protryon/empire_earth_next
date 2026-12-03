@@ -148,8 +148,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
 extern GEViewport gViewport;
 extern bool& gOrthographicView;
 
-// ProduceUnit's tile line (EE_UNITS_UC_LINE_RESET, EE_UNITS_UC_TILE_LINE and its reads)
-static std::vector<EETileCoordinate> sUcLine;
 
 // the goal points uc_produce.rs hands in place (three floats)
 static_assert(sizeof(GE3DPoint) == 3 * sizeof(float), "a GE3DPoint is three floats");
@@ -164,20 +162,9 @@ static std::vector<float> sUcChain;
 template <class T> static T* EEUcObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
 // the constructor's effects: the record's ids and the class's members, in the original's order (uc_class.rs)
-// the gate bodies' vectors (ucb_gate.rs: one per local of the originals) and EEFindGateWall's direction
-static std::vector<EEUnit*> sUcbUnits[9];   // [8]: the AI host's wall gate test (ai_host.rs)
-static std::vector<U2DPoint<long> > sUcbTiles[3];
 
 // ReleaseUnit's yaw is the orientation's first float
 static_assert(offsetof(GEOrientation, mYaw) == 0, "a GEOrientation starts with its yaw");
-// EESortUnique: std::sort then unique (the gates' tile lists)
-template <class V, class L, class E> void EESortUnique(V& ioValues, L inLess, E inEqual)
-{
-    std::sort(ioValues.begin(), ioValues.end(), inLess);
-    ioValues.erase(std::unique(ioValues.begin(), ioValues.end(), inEqual), ioValues.end());
-}
-// the Bundeswehr power (ucp_people.rs: GET_BUNDESWEHR, then POWER_IS_PREREQUISITE)
-static EECivPower sUcpPower;
 
 // The C++ of EEUnitClass's Rust bodies (ee_units uc_body.rs; EE_UNITS_UC_*): one statement of the original bodies
 // each, in their order; inClass the class the body runs on, inUnit its unit, inA an object, inB and inC values, ioF
@@ -258,8 +245,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_R_SET_GONE_TIME: theClass->mLastUnitGoneTime = TMGetTime(); return 0;
     case EE_UNITS_UC_R_CAN_HEAL: return EECanHeal(theUnit, theOther);
     case EE_UNITS_UC_R_CONTINENT_IS_LAND: return EEUcObject<EEAIContinent>(inA)->GetCategory() == kContinentCategoryLand;
-    case EE_UNITS_UC_R_VEC_TILES_SIZE: return EEUcObject<std::vector<EETileCoordinate> >(inA)->size();
-    case EE_UNITS_UC_R_VEC_TILES_CLEAR: EEUcObject<std::vector<EETileCoordinate> >(inA)->clear(); return 0;
     case EE_UNITS_UC_R_UPGRADE_MODEL: EEUcObject<EEUnitClassUpgrade>(inA)->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mModel); return 0;
     case EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mAcknowledgeSounds[inB])); return 0;
     case EE_UNITS_UC_R_UPGRADE_CREATION: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_CREATION, NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mCreationSound)); return 0;
@@ -269,11 +254,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_AREA_EFFECT_AT: return (uint64_t)(uintptr_t)static_cast<EEAreaEffect*>(ee_screens_aem_find(&gAEManager, 8, (float)(theOther->GetTileX()), (float)(theOther->GetTileY()), theOther->GetPlayer()->GetPlayerID(), false, NULL));
     case EE_UNITS_UC_EFFECT_OWNER: return (uint64_t)(uintptr_t)EEUcObject<EEAreaEffect>(inA)->mUnit;
     case EE_UNITS_UC_EFFECT_COVERS: return EEUcObject<EEAreaEffect>(inA)->Covers((unsigned long)inC, EEUcObject<EEComplexUnit>((uint64_t)inB), GE2DPoint(f[0], f[1]));   // (the owner's player id and x, y: Rust's)
-    case EE_UNITS_UC_LINE_RESET: sUcLine.clear(); return 0;
-    case EE_UNITS_UC_TILE_LINE: EEGetTileLine(theOther->GetTileX(), theOther->GetTileY(), (long)inB, (long)inC, &sUcLine, 1, 1); return 0;
-    case EE_UNITS_UC_LINE_LEN: return (long)sUcLine.size();
-    case EE_UNITS_UC_LINE_X: return sUcLine[(size_t)inB].mX;
-    case EE_UNITS_UC_LINE_Y: return sUcLine[(size_t)inB].mY;
     case EE_UNITS_UC_GATHER_BEHAVIOR: theOther->SetBehavior(EEUnitBehavior::sTable[5]); return 0;
     case EE_UNITS_UC_QUEUE_GOAL_ON: ee_units_unit_queue_goal((uint64_t)(uintptr_t)theOther, (uint64_t)(uintptr_t)(EEUcObject<EEUnitGoal>((uint64_t)inB)), (uint32_t)(0)); return 0;
     case EE_UNITS_UC_PLAY_SAMPLE: gSoundManager->Play(EEUcObject<EESoundObject>(inA)->mSampleID, EEUcObject<EESoundObject>(inA)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
@@ -415,8 +395,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_SOUND_PLAY: EEUcObject<EESoundObject>(inA)->Play(f[0], f[1], f[2]); return 0;
     case EE_UNITS_UCP_THUNDER_EVERY: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunderEvery;
     case EE_UNITS_UCP_THUNDER_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunder));
-    case EE_UNITS_UCP_GET_BUNDESWEHR: return gCivPowersManager.GetPower(kCivPowerBundeswehr, sUcpPower);
-    case EE_UNITS_UCP_POWER_IS_PREREQUISITE: return sUcpPower.mTechnology == EEUcObject<EETechTreeNode>(inA)->mData->mPrerequisite1;
     case EE_UNITS_UCP_CONVERSION_EVENT: theOther->mPlayer->mEvents.AddPlayerEvent(EETileLocation(theOther->mTileX, theOther->mTileY), EETileLocation(theUnit->mTileX, theUnit->mTileY), 1, theOther->GetPlayer(), -1, false); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
     case EE_UNITS_UCP_CONVERT_UNIT: return EEObj(EEConvertUnit(theOther, theUnit->mPlayer->GetPlayerID(), 1));
@@ -432,16 +410,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCB_R_VOLCANO_CLASS: return ((*EEUcObject<EECalamityClass*>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 9)) != NULL);   // uc_rest.rs EruptVolcano
     case EE_UNITS_UCB_R_VOLCANO_VERIFY: ESVerify(__FILE__, 261, "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)"); return 0; // the original assert text (provisional names here)
     case EE_UNITS_UCB_R_RANDOM_LOCATION: { const float theCenter[3] = {f[0], f[1], f[2]}; ee_gamecpp_calamity_class_random_location(EEUcObject<EECalamityClass>(inA), &theCenter, (float(*)[3])f); } return 0;
-    // the gates' (ucb_gate.rs)
-    case EE_UNITS_UCB_UNITS_VEC: return EEObj(&sUcbUnits[inB]);
-    case EE_UNITS_UCB_TILES_VEC: return EEObj(&sUcbTiles[inB]);
-    case EE_UNITS_UCB_UNITS_SIZE: return EEUcObject<std::vector<EEUnit*> >(inA)->size();
-    case EE_UNITS_UCB_UNITS_AT: return EEObj((*EEUcObject<std::vector<EEUnit*> >(inA))[(size_t)inB]);
-    case EE_UNITS_UCB_UNITS_CLEAR: EEUcObject<std::vector<EEUnit*> >(inA)->clear(); return 0;
-    case EE_UNITS_UCB_GATE_TILES_CLEAR: EEUcObject<std::vector<U2DPoint<long> > >(inA)->clear(); return 0;
-    case EE_UNITS_UCB_TILES_SIZE: return EEUcObject<std::vector<U2DPoint<long> > >(inA)->size();
-    case EE_UNITS_UCB_TILE_X: return (*EEUcObject<std::vector<U2DPoint<long> > >(inA))[(size_t)inB].mX;
-    case EE_UNITS_UCB_TILE_Y: return (*EEUcObject<std::vector<U2DPoint<long> > >(inA))[(size_t)inB].mY;
     case EE_UNITS_UCB_REPLACE_UNIT: return EEObj(EEReplaceUnit(theOther, (long)inB, EEUcObject<EEUnitClass>((uint64_t)inC)));
     case EE_UNITS_UCB_MESH_Z: f[0] = ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(f[0], f[1]); return 0;
     case EE_UNITS_UCB_IN_EDITOR: return gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive;
@@ -451,7 +419,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCB_ENERGY_WALL: EECreateSpaceGateEnergyWall(EEUnitCast<EEComplexUnit>(EEUcObject<EEUnit>(inA))); return 0;
     case EE_UNITS_UCB_LOCATION_MATRIX_OF: *EEUcObject<GETransformation>((uint64_t)inB) = theOther->mPhysicalModel.GetLocation(); return 0;
     case EE_UNITS_UCB_SET_COLOR: theOther->SetColor(inB != 0 ? GEColor(0.0f, 1.0f, 0.0f) : GEColor(1.0f, 1.0f, 1.0f)); return 0;
-    case EE_UNITS_UCB_SORT_UNIQUE: EESortUnique(*EEUcObject<std::vector<U2DPoint<long> > >(inA), std::less<U2DPoint<long> >(), std::equal_to<U2DPoint<long> >()); return 0;
     case EE_UNITS_UCB_LOCATION_YAW: theUnit->mPhysicalModel.GetLocation().ConvertToOrientation(*reinterpret_cast<GEOrientation*>(f)); return 0;
     case EE_UNITS_UCB_TAGS_EMPTY: return EEUcObject<EETagPointList>(inA)->mPoints.empty();
     case EE_UNITS_UCB_TAGS_SCALE_STATS: EEUcObject<EETagPointList>(inA)->Scale(*EEUcObject<GETransformation>((uint64_t)inB), theUnit->mStats->GetScale()); return 0;
@@ -461,7 +428,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         if (theUnit->GetModel()->GetNumParts() != 0)
             ee_units_uc_call(EE_UNITS_UC_DO_TURN_TURRETS, theUnit->mUnitClass, theUnit, 0, 0, 0, NULL, NULL);
         return 0;
-    case EE_UNITS_UCB_TILES_CLEAR: EEUcObject<std::vector<EETileCoordinate>>(inA)->clear(); return 0;
     // the air classes' bodies' (ee_units uca_air.rs, uca_view.rs; EE_UNITS_UCA_*: EEUnitClassAir.cpp's host until units round 14; the closest tile is Rust's cell, its address in inA; the fighters' technologies in inC)
     case EE_UNITS_UCA_CLOSEST_TILE: return EEObj(::gWorld.mMap->GetClosestTile(&(*reinterpret_cast<GE3DPoint*>(f)), EEUcObject<long>(inA), EEUcObject<long>(inA) + 1));
     case EE_UNITS_UCA_TILE_HEIGHT_OF: f[0] = EEUcObject<EEMapTile>(inA)->GetHeight(); return 0;

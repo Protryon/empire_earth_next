@@ -18,7 +18,7 @@ use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::{set_tiles, set_units, tiles_of, units_of, Game};
+use crate::units::uu_host::{set_units, units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
@@ -892,29 +892,9 @@ pub extern "C" fn ee_units_cls_dock_facing(x: u32, y: u32) -> i32 {
     bld::dock_facing(&mut ClsGame(Game), x, y)
 }
 
-/// `EEGetWallGateTiles` (appended to `out`, a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `out` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_wall_gate_tiles(x: i32, y: i32, direction: i32, out: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(out);
-        tiles.extend(bld::wall_gate_tiles([x, y], direction));
-        set_tiles(out, &tiles);
-    }
-}
-
-/// `EEAreTilesLevel` (`tiles` a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `tiles` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_tiles_level(tiles: *const c_void) -> bool {
-    // SAFETY: the caller's contract
-    let list = unsafe { tiles_of(tiles) };
-    bld::tiles_level(&mut ClsGame(Game), &list)
+/// `EEAreTilesLevel`.
+pub fn tiles_level(tiles: &[Tile]) -> bool {
+    bld::tiles_level(&mut ClsGame(Game), tiles)
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.

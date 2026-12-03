@@ -165,7 +165,7 @@ fn a_gate_lists_the_tiles_of_its_pieces_not_left_out() {
         .sequence(EE_UNITS_UCB_NEXT_PART_OF, &[3, 0])
         .sequence(EE_UNITS_UCB_PART_LEFT_OUT, &[0, 1]);
     gate_surrounding(&mut h, 1, 3, 77, 1, false);
-    assert_eq!(h.args(EE_UNITS_UCB_GATE_TILES_CLEAR), [(77, 0, 0)]);
+    assert_eq!(h.args(EE_UNITS_UCB_TILES_CLEAR), [(77, 0, 0)]);
     assert_eq!(h.args(EE_UNITS_UCB_GATE_BASE_SURROUNDING), [(2, 77, 1)]);
     assert!(h.at(EE_UNITS_UCB_GATE_BASE_SURROUNDING) < h.at(EE_UNITS_UCB_SORT_UNIQUE));
 }
