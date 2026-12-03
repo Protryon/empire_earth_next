@@ -45954,5 +45954,5 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   EEFormation; GraphicEffect, MusicObject and FsPathRust moved down by one. That is safe only because every user
   names the variant (C++ through the generated header) and no golden records the kind word.
 - **Rust-made objects and their lock.** EEGameState's lock used to be made by the TSLockable constructor. It is now
-  made at the first `state_init`, when `mLock` is null, and freed by `ee_gamecpp_state_destroy`. Nothing takes the
-  lock before the first Init.
+  made at the first `state_init`, when `mLock` is null, and freed by `ee_gamecpp_state_destroy`. The oracle and
+  the gates pass with it; a lock taken before the first Init would find it null.
