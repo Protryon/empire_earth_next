@@ -269,7 +269,8 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             // EEAreTilesLevel over the record's tiles
             EE_AI_UNITS_HOST_TILES_LEVEL => {
                 let r = &*(out as *const EeAiUnitsTiles);
-                let tiles: Vec<[i32; 2]> = (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
+                let tiles: Vec<[i32; 2]> =
+                    (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
                 i64::from(crate::units::ucn_noted::tiles_level(&tiles))
             }
             EE_AI_UNITS_HOST_EVENT_EFFECTS => {

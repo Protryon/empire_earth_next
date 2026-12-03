@@ -1229,7 +1229,6 @@ static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = EEUIFMGStatusBox::L
 // ??_G, dtor, the overrides and members, the EEM* inline ctors after their first users, EEUIManager's two main-group
 // setters, EEUIEndCinematicModeEvent::ProcessEvent, the main game form's button tests 0x26fc22..0x27115c and its
 // UpdateKeyboard/UpdateMouse). Unit flags: the exe module set.
-extern unsigned short gFortressUnloadCost;   // 0x4c8fa4 (= 100, a word: EEUCFortress.cpp defines it)
 // 0x20d571 / 0x20da86: EEGetConversionCost / EECanConvert (ee/EEAreaUtilities.h; EEUCBasicPriest.cpp)
 
 // Creates a main game command button with its icon, dither and queue count text
@@ -1273,7 +1272,6 @@ extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(in
 extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((SBU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_PRIEST); }
 extern "C" int64_t ee_screenscpp_sbt_conversion_cost(uintptr_t inUnit)
 { return EEGetConversionCost(SBU(inUnit)->mComplexUnit); }
-extern "C" int64_t ee_screenscpp_sbt_unload_cost() { return gFortressUnloadCost; }
 extern "C" int64_t ee_screenscpp_sbt_first_category(uintptr_t inRec)
 { return static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetUnitClass()->mCategory; }
 extern "C" int64_t ee_screenscpp_sbt_first_type(uintptr_t inRec)

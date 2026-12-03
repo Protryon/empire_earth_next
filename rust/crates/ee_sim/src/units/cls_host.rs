@@ -98,8 +98,6 @@ pub const EE_UNITS_CLS_SHORE_IN_REGION: i32 = 2;
 pub const EE_UNITS_CLS_SHORE_NEXT_TO: i32 = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 pub const EE_UNITS_CLS_ADJACENT_IDS: i32 = 4;
-/// `EEGetTilesInRadius(c, d, 2, true, list)`
-pub const EE_UNITS_CLS_TILES_IN_RADIUS: i32 = 6;
 /// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
 pub const EE_UNITS_CLS_LINE_TILES: i32 = 7;
 /// unit `a`'s `SetLocation(io.p, false)`
@@ -116,8 +114,6 @@ pub const EE_UNITS_CLS_NEXT_WAYPOINT: i32 = 16;
 pub const EE_UNITS_CLS_QUEUE_GOALS: i32 = 17;
 /// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
 pub const EE_UNITS_CLS_TURN_SPEEDS: i32 = 18;
-/// `EEGetTilesNearPoint(io.p, io.f, list)`
-pub const EE_UNITS_CLS_TILES_NEAR_POINT: i32 = 19;
 /// unit `a`'s `mHomeBase`
 pub const EE_UNITS_CLS_HOME_BASE: i32 = 20;
 /// unit `a`'s `DropPath()`
@@ -370,7 +366,9 @@ impl TrHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_TILES_IN_RADIUS, 0, 0, at[0] as i64, at[1] as i64, [0, 0])
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_in_radius(at[0], at[1], 2, true, &mut tiles);
+        tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
         self.list(EE_UNITS_CLS_LINE_TILES, 0, 0, from[0] as i64, from[1] as i64, to)
@@ -455,15 +453,9 @@ impl AirHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
-        let mut handle = EeUnitsClsListHandle::default();
-        let mut io = EeUnitsClsIo {
-            f: distance,
-            p: [point.x, point.y, point.z],
-            list: std::ptr::addr_of_mut!(handle).cast(),
-            ..Default::default()
-        };
-        self.call(EE_UNITS_CLS_TILES_NEAR_POINT, 0, 0, 0, 0, &mut io);
-        handle.tiles
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_near_point([point.x, point.y, point.z], distance, &mut tiles);
+        tiles
     }
 }
 

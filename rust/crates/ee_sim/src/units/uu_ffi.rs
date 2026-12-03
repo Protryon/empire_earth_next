@@ -108,16 +108,20 @@ pub unsafe extern "C" fn ee_units_uu_tiles_in_radius(x: i32, y: i32, radius: u32
 /// As [`ee_units_uu_square_ring`]; `point` holds three floats.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
-    let n = Note::begin(34);
     // SAFETY: the caller's contract
     unsafe {
-        let p = *point;
         let mut tiles = tiles_of(io);
-        n.p(p).f(distance).t(&tiles);
-        uu_tiles::tiles_near_point(p[0], p[1], distance, &mut tiles);
+        tiles_near_point(*point, distance, &mut tiles);
         set_tiles(io, &tiles);
-        n.t(&tiles);
     }
+}
+
+/// `EEGetTilesNearPoint` (34): appended to `tiles`.
+pub(crate) fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(34);
+    n.p(p).f(distance).t(tiles);
+    uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
+    n.t(tiles);
 }
 
 /// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on `io`.

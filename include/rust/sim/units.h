@@ -824,9 +824,6 @@ constexpr static const int32_t EE_UNITS_CLS_SHORE_NEXT_TO = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 constexpr static const int32_t EE_UNITS_CLS_ADJACENT_IDS = 4;
 
-/// `EEGetTilesInRadius(c, d, 2, true, list)`
-constexpr static const int32_t EE_UNITS_CLS_TILES_IN_RADIUS = 6;
-
 /// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
 constexpr static const int32_t EE_UNITS_CLS_LINE_TILES = 7;
 
@@ -850,9 +847,6 @@ constexpr static const int32_t EE_UNITS_CLS_QUEUE_GOALS = 17;
 
 /// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
 constexpr static const int32_t EE_UNITS_CLS_TURN_SPEEDS = 18;
-
-/// `EEGetTilesNearPoint(io.p, io.f, list)`
-constexpr static const int32_t EE_UNITS_CLS_TILES_NEAR_POINT = 19;
 
 /// unit `a`'s `mHomeBase`
 constexpr static const int32_t EE_UNITS_CLS_HOME_BASE = 20;
@@ -13291,6 +13285,10 @@ constexpr static const int32_t EE_UNITS_UCX_POWER = 1824;
 
 /// `gFortressUnloadCost`
 constexpr static const int32_t EE_UNITS_UCX_UNLOAD_COST = 1825;
+
+/// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
+/// teleporter spends per full unload
+constexpr static const uint16_t FORTRESS_UNLOAD_COST = 100;
 
 /// `unit->SetPower(b)`
 constexpr static const int32_t EE_UNITS_UCX_SET_POWER = 1826;

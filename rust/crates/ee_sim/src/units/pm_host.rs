@@ -44,13 +44,13 @@ extern "C" {
     fn ee_units_pm_host_is_swimming(obj: u64) -> u8;
     fn ee_units_pm_host_trample_damage(obj: u64, other: u64, amount: *mut std::ffi::c_long) -> u8;
     fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8;
-    fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
-    fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
+    pub(crate) fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
+    pub(crate) fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_pm_host_carrier(which: i32, carrier: u64, index: i32, m: *mut f32, out: *mut f32) -> u64;
     fn ee_units_pm_host_goal(which: i32, goal: u64, out: *mut f32) -> u64;
     fn ee_units_pm_host_is_gate_class(obj: u64) -> u8;
     fn ee_units_pm_host_edge_plane(which: i32) -> *const f32;
-    fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
+    pub(crate) fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
     fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32);
     fn ee_units_pm_host_gate_link(which: i32, obj: u64) -> u64;
     fn ee_units_pm_host_launch_speed(obj: u64, launcher: u8) -> f32;
