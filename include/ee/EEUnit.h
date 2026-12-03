@@ -73,7 +73,6 @@ public:
     EEUnitClass* GetUnitClass() { return this->mUnitClass; }  // 0x1f1f81 (mUnitClass; ICF-shared; EEScenarioManager::Prepare's trace) (provisional name)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);   // 0x23be43 (EEPlayer::Save; provisional name)
     // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
-    void GetImprovementName(UWideString& outName, long inImprovement) { this->mImprovement.GetName(this->mUnitClass, inImprovement, outName); }
     // inline: EEUGAttackUnit::EvaluateCondition keeps it in a temporary across the GetLineOfSight call (0x21dce8)
     float GetRange() const { return this->mRange; }
     float GetScale() const { return this->mScale; }  // inline (EESGUnitSorter::Compare loads both operands)
@@ -438,8 +437,6 @@ public:
     long GetNumResearchTechnologies() { return this->mResearchTechnologies.size(); }      // 0x196dff (EECPDefenseCommander 0x78dc8: mResearchTechnologies's count) (provisional name)
     // 0x564448: the unit types registered in gUnitClassTable (RegisterUnitClass push_backs them; the vector right after
     // the table; guarded dtor: a class static) (provisional name)
-    static std::vector<unsigned long> sUnitTypes;
-    static std::vector<unsigned long> GetUnitTypes() { return EEUnitClass::sUnitTypes; }  // by value (EESETSETSetFavoriteUnit 0x18d608 reads the copy's size from the frame)
     void UpdateDone(EEComplexUnit*) {}   // 0x157269 (empty, `ret 4`; ICF-folded; the last call of EEUCSpaceship::Update)
     // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
     // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers

@@ -98,8 +98,6 @@ pub const EE_UNITS_CLS_SHORE_IN_REGION: i32 = 2;
 pub const EE_UNITS_CLS_SHORE_NEXT_TO: i32 = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 pub const EE_UNITS_CLS_ADJACENT_IDS: i32 = 4;
-/// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
-pub const EE_UNITS_CLS_LINE_TILES: i32 = 7;
 /// unit `a`'s `SetLocation(io.p, false)`
 pub const EE_UNITS_CLS_SET_LOCATION: i32 = 10;
 /// unit `a`'s `mCargo[c]`
@@ -371,7 +369,9 @@ impl TrHost for ClsGame {
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_LINE_TILES, 0, 0, from[0] as i64, from[1] as i64, to)
+        // `U2DPoint(from).GetLineTiles(U2DPoint(to), 1.0f, list)` (ee_base u2d.rs)
+        let (from, to) = ([from[0] as c_long, from[1] as c_long], [to[0] as c_long, to[1] as c_long]);
+        ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls): ee_units_uu_path_length_to (its note included)

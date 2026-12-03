@@ -93,6 +93,22 @@ unsafe fn tile_list<'a>(handle: u64) -> &'a mut Vec<Tile> {
     unsafe { &mut *(handle as usize as *mut Vec<Tile>) }
 }
 
+/// `theUnit->GetModel()`: a complex foundation's is its player's foundation graphic (uu_body.rs), else its upgrade's
+/// model.
+fn unit_model(x: &Ctx<'_>) -> Option<u64> {
+    let u = x.u()?;
+    if u.is_complex() && world_field!(u.complex(), mIsFoundation) {
+        let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
+        // SAFETY: the live unit's player and class; EEGetPlayerClassGraphic's body
+        return Some(unsafe {
+            let (player, class) =
+                ((*crate::units::rec::rts(x.unit)).mPlayer, (*crate::units::rec::unit(x.unit)).mUnitClass);
+            crate::units::uu_body::game::ee_units_ub_body(w, player as u64, class as u64, 0, 0, 0) as u64
+        });
+    }
+    Some(world_field!(crate::units::uc_view::stats_links(&u.stats()?), mModel) as u64)
+}
+
 /// The Bundeswehr power's record, if any.
 fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
     let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
@@ -367,6 +383,94 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             };
             // SAFETY: the live first part
             i64::from(unsafe { UnitView::of(x.t, first as u64) }?.command_type())
+        }
+        // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
+        crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
+            i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
+        }
+        // the registered unit types (uc_rest.rs): `sUnitTypes.push_back(b)`; sorted by their classes' names (the
+        // language strings of `mNameStringID`, missing ones empty)
+        crate::units::uc_rest::EE_UNITS_UC_R_TYPES_PUSH => {
+            crate::units::uc_rest::unit_types_push(b as c_ulong as u32);
+            0
+        }
+        EE_UNITS_UC_SORT_TYPES => {
+            crate::units::uc_rest::unit_types_sort(|t| {
+                let id = crate::world::ClassView::by_index(x.t, t as usize)
+                    .map_or(0, |c| world_field!(c.fields(), mNameStringID));
+                ee_base::util::strings::resource_string(id as u16).unwrap_or("").as_bytes().to_vec()
+            });
+            0
+        }
+        // the unit's model's animation state b (its record's arrays: `GetModel()->mLoops[b]` ..)
+        EE_UNITS_UC_MODEL_LOOPS
+        | EE_UNITS_UC_MODEL_SPEED_SCALED
+        | EE_UNITS_UC_MODEL_SHARES_FRAMES
+        | EE_UNITS_UC_MODEL_HOLD_TIME
+        | EE_UNITS_UC_MODEL_START_FRAME
+        | EE_UNITS_UC_MODEL_LAST_FRAME
+        | EE_UNITS_UC_MODEL_FRAME_COUNT
+        | EE_UNITS_UC_MODEL_FRAME_TIME
+        | EE_UNITS_UC_MODEL_SOUND1_FRAME
+        | EE_UNITS_UC_MODEL_SOUND2_FRAME => {
+            use std::ptr::addr_of;
+            let g = crate::units::rec::graphic(unit_model(x)?);
+            // SAFETY: the unit's live model's record; the C++ subscripts had no check either
+            unsafe {
+                match op {
+                    EE_UNITS_UC_MODEL_LOOPS => i64::from(crate::units::rec::item(addr_of!((*g).mLoops), b)),
+                    EE_UNITS_UC_MODEL_SPEED_SCALED => {
+                        i64::from(crate::units::rec::item(addr_of!((*g).mIsSpeedScaled), b))
+                    }
+                    EE_UNITS_UC_MODEL_SHARES_FRAMES => {
+                        i64::from(crate::units::rec::item(addr_of!((*g).mSharesFrames), b))
+                    }
+                    EE_UNITS_UC_MODEL_HOLD_TIME => crate::units::rec::item(addr_of!((*g).mHoldTimes), b) as u64 as i64,
+                    EE_UNITS_UC_MODEL_START_FRAME => {
+                        crate::units::rec::item(addr_of!((*g).mStartFrames), b) as u64 as i64
+                    }
+                    EE_UNITS_UC_MODEL_LAST_FRAME => {
+                        crate::units::rec::item(addr_of!((*g).mLastFrames), b) as u64 as i64
+                    }
+                    EE_UNITS_UC_MODEL_FRAME_COUNT => {
+                        crate::units::rec::item(addr_of!((*g).mFrameCounts), b) as u64 as i64
+                    }
+                    EE_UNITS_UC_MODEL_FRAME_TIME => {
+                        crate::units::rec::item(addr_of!((*g).mFrameTimes), b) as u64 as i64
+                    }
+                    EE_UNITS_UC_MODEL_SOUND1_FRAME => {
+                        crate::units::rec::item(addr_of!((*g).mSound1Frames), b) as u64 as i64
+                    }
+                    _ => crate::units::rec::item(addr_of!((*g).mSound2Frames), b) as u64 as i64,
+                }
+            }
+        }
+        // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
+        EE_UNITS_UC_EFFECT_KIND => {
+            let at = x.a as usize + crate::world::layout::layout().graphic_effect_fields as usize;
+            // SAFETY: the live effect's record
+            unsafe { (*(at as *const ee_data::tables::EeDataGraphicEffectFields)).mKind as c_ulong as u64 as i64 }
+        }
+        EE_UNITS_UC_SAMPLE_ID => {
+            let at = x.a as usize + crate::world::layout::layout().sound_sample_id as usize;
+            // SAFETY: the live sound object's member
+            unsafe { *(at as *const c_ulong) as u64 as i64 }
+        }
+        // tile a's `GetHeight()`
+        crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
+            // SAFETY: the live tile the body found
+            f[0] = unsafe { crate::world::TileView::of(x.t, x.a) }?.height();
+            0
+        }
+        // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
+        crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
+            extern "C" {
+                // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
+                #[link_name = "ee_screens_ui_in_scenario_editor"]
+                fn g_in_scenario_editor() -> bool;
+            }
+            // SAFETY: ee_game's read of the UI manager's record (false without one)
+            i64::from(unsafe { g_in_scenario_editor() } && !x.world()?.game_screen_active())
         }
         // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
         EE_UNITS_UC_LINE_RESET => {

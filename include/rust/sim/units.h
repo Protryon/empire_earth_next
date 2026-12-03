@@ -824,9 +824,6 @@ constexpr static const int32_t EE_UNITS_CLS_SHORE_NEXT_TO = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 constexpr static const int32_t EE_UNITS_CLS_ADJACENT_IDS = 4;
 
-/// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
-constexpr static const int32_t EE_UNITS_CLS_LINE_TILES = 7;
-
 /// unit `a`'s `SetLocation(io.p, false)`
 constexpr static const int32_t EE_UNITS_CLS_SET_LOCATION = 10;
 
@@ -14408,8 +14405,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_UPGRADE_ENTER = 15;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE = 16;
 
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_SLEEP = 17;
-
 /// `gWorld.mPlayers[b]`
 constexpr static const int32_t EE_UNITS_US_PLAYER = 1;
 
@@ -18132,6 +18127,17 @@ void ee_units_upgrade_set_range(EeUnitsUnitClassUpgradeFields *upgrade,
                                 const EeUnitsUnitClassFields *projectile,
                                 float value);
 
+/// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
+/// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
+/// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
+///
+/// # Safety
+/// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
+void ee_units_improvement_name(const EeUnitsUnitClassFields *class_,
+                               long improvement,
+                               void (*assign)(void*, const char*),
+                               void *name);
+
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (null: none; its
 /// factors' offsets are the 16 step factors).
 ///
@@ -19514,6 +19520,12 @@ bool ee_units_uc_produce(void *class_,
                          void *unit,
                          void *made,
                          bool arg);
+
+/// `EEUnitClass::GetUnitTypes().size()`.
+uint32_t ee_units_unit_type_count();
+
+/// `EEUnitClass::GetUnitTypes()[index]`.
+uint32_t ee_units_unit_type_at(uint32_t index);
 
 /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` (see [`run`]).
 ///

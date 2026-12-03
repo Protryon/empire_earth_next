@@ -109,8 +109,6 @@ constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitClassTable = 24;
 
-constexpr static const size_t EE_GAME_SIZE_EEUnitClassUnitTypes = 24;
-
 constexpr static const size_t EE_GAME_SIZE_gGameVariants = 1;
 
 /// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).

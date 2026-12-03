@@ -109,6 +109,38 @@ pub const EE_UNITS_UC_R_TABLE_SET: i32 = 3142;
 pub const EE_UNITS_UC_R_TYPES_PUSH: i32 = 3143;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_R_CLASS_COUNT: i32 = 3144;
+
+/// The registered unit types (`EEUnitClass::sUnitTypes`, 0x564448: units round 22, was a C++ vector), in the order
+/// CreateUnitClasses sorts them (by name).
+static UNIT_TYPES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+fn unit_types() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    UNIT_TYPES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `sUnitTypes.push_back(unit_type)`.
+pub(crate) fn unit_types_push(unit_type: u32) {
+    unit_types().push(unit_type);
+}
+
+/// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over `name(type)` in byte order (the names'
+/// `UWideString` `<`: `PlatMbsCmp`).
+pub(crate) fn unit_types_sort(name: impl Fn(u32) -> Vec<u8>) {
+    let mut types = unit_types();
+    crate::units::msvc_sort::sort_by(&mut types, |a, b| name(*a) < name(*b));
+}
+
+/// `EEUnitClass::GetUnitTypes().size()`.
+#[no_mangle]
+pub extern "C" fn ee_units_unit_type_count() -> u32 {
+    unit_types().len() as u32
+}
+
+/// `EEUnitClass::GetUnitTypes()[index]`.
+#[no_mangle]
+pub extern "C" fn ee_units_unit_type_at(index: u32) -> u32 {
+    unit_types()[index as usize]
+}
 /// `--class->mNumUnits` (its new value)
 pub const EE_UNITS_UC_R_UNIT_REMOVED: i32 = 3145;
 /// `class->mLastUnitGoneTime = TMGetTime()`
