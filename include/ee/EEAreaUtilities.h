@@ -36,7 +36,6 @@ template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
 bool EEIsEnemyWithinRange(EEComplexUnit* inUnit);
 class GERectangle;
-long EEGetAttackFrameSet(EEComplexUnit* inUnit);
 
 class EEComplexUnit;
 class FSFile;

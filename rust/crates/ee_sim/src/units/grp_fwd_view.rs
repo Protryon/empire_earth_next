@@ -11,10 +11,12 @@
 
 use std::ffi::c_void;
 use std::os::raw::c_long;
+use std::ptr::null_mut;
 
 use crate::tech::calamity_class::EeCalamityClassFields;
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
-use crate::units::group_host::EE_UNITS_GROUP_OP_CONTINENT_OF;
+use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP_UPGRADE_INIT};
+use crate::units::rust_goal;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
 use crate::world::heads::UNIT_FIELDS;
@@ -58,6 +60,14 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
             // SAFETY: the registered manager's record; the group's live unit
             i64::from(unsafe { crate::astar::cm_inline::ee_astar_cm_unit_continent_id(r, a) })
         }
+        // `ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, a, 0, 0, NULL)` (units round 21)
+        EE_UNITS_GROUP_OP_UPGRADE_INIT => {
+            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT;
+            let n = null_mut();
+            // SAFETY: the player's live upgrades (the C++ case's call)
+            unsafe { crate::units::uc_rest::game::ee_units_uc_rest(w, n, n, a, 0, 0, null_mut()) };
+            0
+        }
         _ => return None,
     })
 }
@@ -84,6 +94,12 @@ pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
             _ => return None,
         })
     }
+}
+
+thread_local! {
+    /// The unit bodies' shared locals (EEUnitAI.cpp's `sUhTile`, `sUhRing` until units round 21).
+    static UH_TILE: std::cell::Cell<[c_long; 2]> = const { std::cell::Cell::new([0; 2]) };
+    static UH_RING: std::cell::Cell<c_long> = const { std::cell::Cell::new(0) };
 }
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -186,6 +202,20 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             ),
             // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
             EE_UNITS_UH_LOAD_GOAL => (*crate::units::rec::complex(id()?)).mActiveGoal as usize as i64,
+            // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
+            EE_UNITS_UH_TOWN_PATROL_GROUP => {
+                let at = b as usize + crate::world::layout::layout().town_fields as usize;
+                (*(at as *const crate::cp::town::EeTownFields)).mPatrolGroup as usize as i64
+            }
+            EE_UNITS_UH_ADD_PATROL_GROUP => {
+                let lists = (*crate::world::player_fields::objects_of(a)).mLists;
+                crate::units::player_lists::ee_units_lists_add(
+                    lists,
+                    crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                    b,
+                );
+                0
+            }
             // `EEPatrolGoalCast(ComplexOf(a)->GetGoal())`, `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`: the goal when
             // it is of the kind (kGoalPatrol 9, kGoalGather 6), else NULL
             EE_UNITS_UH_PATROL_GOAL | EE_UNITS_UH_LOAD_GATHER_GOAL => {
@@ -201,6 +231,75 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                     0
                 }
             }
+            // units round 21 (fork B): `UnitOf(b)->mComplexUnit`'s `mReloadTimer = 0`, `SetPower(mStats->mPower)`
+            EE_UNITS_UH_CLEAR_RELOAD => {
+                (*crate::units::rec::complex(complex_of(b))).mReloadTimer = 0;
+                0
+            }
+            EE_UNITS_UH_FULL_POWER => {
+                let cx = complex_of(b);
+                let power = (*crate::units::rec::stats(cx)).mPower;
+                let c = crate::units::rec::complex(cx);
+                if (*c).mPower != power {
+                    (*c).mPower = power;
+                }
+                0
+            }
+            // `delete goal b` (its destructor's call, then the Rust object freed)
+            EE_UNITS_UH_DELETE_GOAL => {
+                if b != 0 {
+                    let g = b as usize as *mut crate::units::goal_obj::EeUnitsGoalBase;
+                    crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_DESTROY, g, 0, 0, null_mut());
+                    crate::units::goal_obj::ee_units_goal_dealloc(g);
+                }
+                0
+            }
+            // goal `b`'s `Clone()`
+            EE_UNITS_UH_GOAL_CLONE => {
+                let g = b as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let arg = u64::from((*g).b1c);
+                crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_CLONE, g, 0, arg, null_mut())
+            }
+            // goal `b`'s `GetLoadUnitTile()` into the shared tile, read by TILE_POINT_X and _Y
+            EE_UNITS_UH_LOAD_UNIT_TILE => {
+                let field = |i| {
+                    crate::units::goal_calls::ee_units_goal_field(
+                        rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
+                        b as usize as *const _,
+                        i,
+                    )
+                };
+                UH_TILE.set([field(2) as c_long, field(3) as c_long]);
+                0
+            }
+            EE_UNITS_UH_TILE_POINT_X => UH_TILE.get()[0] as i64,
+            EE_UNITS_UH_TILE_POINT_Y => UH_TILE.get()[1] as i64,
+            // `EEFindFreeFarm(b, 1, &ring)` from ring 1
+            EE_UNITS_UH_RESET_RING => {
+                UH_RING.set(1);
+                0
+            }
+            EE_UNITS_UH_FIND_FREE_FARM => {
+                let mut ring = UH_RING.get();
+                let farm = crate::units::uu_adapt::ee_units_uu_find_free_farm_at(b, true, &mut ring);
+                UH_RING.set(ring);
+                farm as i64
+            }
+            // `EEMakeBuilding(player a, type b, c, d)`
+            EE_UNITS_UH_MAKE_BUILDING => {
+                let w = crate::units::uu_body::EE_UNITS_UB_DO_MAKE_BUILDING;
+                crate::units::uu_body::game::ee_units_ub_body(w, a, 0, long(b as i64), long(c), long(d))
+            }
+            // `ComplexOf(a)->CanTake(ComplexOf(b), ComplexOf(b)->mResourceType)`
+            EE_UNITS_UH_CAN_TAKE => {
+                let other = crate::units::goal_spec::resolve(b as u32);
+                if other == 0 {
+                    return None;
+                }
+                let have = (*crate::units::rec::unit(id()?)).mResourceType as u64;
+                let want = (*crate::units::rec::unit(other)).mResourceType as u64;
+                i64::from(have == 1 || have == want)
+            }
             // goal `b`'s `GetPatrolGroup()`, `GetGatherResource()` (goal_obj.rs)
             EE_UNITS_UH_GOAL_PATROL_GROUP | EE_UNITS_UH_GATHER_RESOURCE => {
                 use crate::units::rust_goal::{EE_UNITS_GOAL_GATHER_FIELDS, EE_UNITS_GOAL_PATROL_GROUP};
@@ -210,6 +309,28 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                     EE_UNITS_GOAL_GATHER_FIELDS
                 };
                 crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
+            }
+            // units round 21 (fork E): node `b`'s unit blocks unit `a`: wider than a tile and not passable by it
+            EE_UNITS_UH_NODE_BLOCKS => {
+                let unit = crate::units::uc_view::word(b, layout().unit_node_unit);
+                if (*crate::units::rec::class(unit)).mTileSize <= 1 {
+                    0
+                } else {
+                    let complex = (*crate::units::rec::unit(id()?)).mComplexUnit as usize as i64;
+                    let w = crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
+                    i64::from(crate::units::unit_calls::game::ee_units_unit_call(w, p(unit), complex, 0, 0, 0) == 0)
+                }
+            }
+            // units round 21 (fork E): the wall pieces' and farm drop sites' list (a fresh `std::vector<EEUnit*>`)
+            EE_UNITS_UH_NEW_PIECES => crate::units::uu_host::units_vector_new() as i64,
+            EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of(p(b)).len() as i64,
+            EE_UNITS_UH_PIECE_ID => {
+                let unit = crate::units::uu_host::units_of(p(b))[c as usize];
+                (*crate::units::rec::rts(unit)).mUnitID as u32 as i64
+            }
+            EE_UNITS_UH_DELETE_PIECES => {
+                crate::units::uu_host::units_vector_delete(b);
+                0
             }
             _ => return None,
         })

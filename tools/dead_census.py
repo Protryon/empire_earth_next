@@ -4,7 +4,7 @@ lld-link /OPT:REF drops every function that no live code reaches (clang-cl /O1 i
 function), and its /MAP lists every symbol it kept (ICF-folded copies included, at their leader's address). A text
 symbol a first-party object defines that none of the given link maps lists is dead in every one of those builds.
 
-    python -I tools/dead_census.py [--build build/clang --map exe/EE-AOC.map ...] [--out docs/dead_census]
+    python -I tools/dead_census.py [--build build/clang --map exe/EE-AOC.map ...] [--out build/dead_census]
 
 The default maps are the three Windows links: build/clang/exe/EE-AOC.map, build/clang/exe/EE-SIM.map (build.py
 --sim) and build/clang-test/exe/EE-AOC.map (--test-profile windowed-software); the objects are build/clang/obj's.
@@ -295,7 +295,7 @@ def main():
     ap.add_argument("--build", type=pathlib.Path, default=ROOT / "build" / "clang")
     ap.add_argument("--map", type=pathlib.Path, action="append",
                     help="a link map (default: EE-AOC and EE-SIM of --build, the test profile's EE-AOC)")
-    ap.add_argument("--out", type=pathlib.Path, default=ROOT / "docs" / "dead_census")
+    ap.add_argument("--out", type=pathlib.Path, default=ROOT / "build" / "dead_census")
     ap.add_argument("--module", action="append", choices=MODULES)
     ap.add_argument("--lines", action="store_true", help="print the first-party C++ line count and stop")
     a = ap.parse_args()

@@ -83,10 +83,11 @@ impl Sweep<'_> {
                 self.h.op(op::EE_UNITS_SWEEP_OP_ADD_MEMBER, g, u, 0, 0);
             }
         }
-        let f = self.h.op(op::EE_UNITS_SWEEP_OP_FORMATION_CREATE, formation as u64, 0, 0, 0) as u64;
+        let f = crate::formations::units::formation_new(formation as std::os::raw::c_long);
         if f != 0 {
             self.h.op(op::EE_UNITS_SWEEP_OP_SET_FORMATION, g, f, 0, 0);
-            self.h.op(op::EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE, f, 0, 0, 0);
+            // SAFETY: the formation just made (the group holds its own reference)
+            unsafe { crate::formations::units::formation_dereference(f) };
         }
         g
     }
