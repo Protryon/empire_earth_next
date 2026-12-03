@@ -107,8 +107,14 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,
             _ => {}
         }
+        let slot = q[0];
         let q = q.map(|v| v as *mut c_void);
-        sys::ee_screenscpp_setnx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+        let r = sys::ee_screenscpp_setnx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
+        if op == crate::screens::editor_setnx::EE_SCREENS_SETNX_TYPE_LIST_NEW {
+            // the made type list's own parts (its texts, its bitmap)
+            crate::screens::editor_setlb_direct::type_list_made(*(slot as *const usize));
+        }
+        r
     }
 }
 

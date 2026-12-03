@@ -16077,6 +16077,30 @@ struct EeScreensShellSlots {
   void *mSlots[4];
 };
 
+/// One line of the terrain type list (`EESEUITTData`, ee/EEUIFSETerrain.h: the layout asserted there).
+struct EeScreensSeTerrainLine {
+  /// The terrain's name (a `UWideString`).
+  EeUWideStringObj name;
+  /// Its preview texture (a counted `GETexture*`, or NULL).
+  size_t texture;
+  /// The colour list's line for this terrain.
+  long color_set;
+};
+
+/// `EESELoadThread` (ee/EESELoadThread.h is its C++ view: the layout asserted there).
+struct EeScreensSeLoadThread {
+  /// The editor (the ghost statement reads its mouse location and unit tab).
+  size_t mEditor;
+  EeTsThread *mThread;
+  EeTsEvent *mThreadCreated;
+  EeTsEvent *mThreadDone;
+  EeTsEvent *mMessageQueueDone;
+  /// The text action (an `EESEAChangeLoadText*`: made in the constructor, released by the destructor).
+  size_t mChangeLoadText;
+  /// The quit flag (Main loops until it is set).
+  bool mIsDone;
+};
+
 /// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,
 /// `DuplicateButton`, `DeleteButton`: what the always-true type hides while shown.
 constexpr static const int32_t EE_SCREENS_SECT_ALWAYS_TRUE_CONTROLS[6] = { 2300, 2301, 2011, 2012, 2006, 2007, };

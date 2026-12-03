@@ -697,7 +697,10 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
                 let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
                 ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr());
             }
-            _ => return None,
+            _ => {
+                return crate::screens::editor_sorted::seetx(op, i)
+                    .or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
+            }
         }
     }
     Some(0)
@@ -744,10 +747,12 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
                 calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
             }
-            _ => seet_op(condition, op, p, i).unwrap_or_else(|| {
-                let h = if condition { sys::ee_screenscpp_sect } else { sys::ee_screenscpp_seet };
-                cpp(h, op, p, i, f)
-            }),
+            _ => seet_op(condition, op, p, i)
+                .or_else(|| crate::screens::editor_more_direct::seet(condition, op, p, i, f))
+                .unwrap_or_else(|| {
+                    let h = if condition { sys::ee_screenscpp_sect } else { sys::ee_screenscpp_seet };
+                    cpp(h, op, p, i, f)
+                }),
         }
     }
 }

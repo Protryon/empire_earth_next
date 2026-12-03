@@ -260,7 +260,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as c_ulong as i32);
             }
-            _ => return None,
+            _ => return crate::screens::editor_more_direct::seunx(op, i),
         }
     }
     Some(0)
@@ -284,7 +284,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             // SAFETY: the selected unit and its class are live
             return Some(unsafe { (*uc_fields(un(unit as _).mUnitClass as usize as _)).mNameStringID } as i32);
         }
-        _ => return None,
+        _ => return crate::screens::editor_sorted::seobx(op, i),
     }
     Some(0)
 }

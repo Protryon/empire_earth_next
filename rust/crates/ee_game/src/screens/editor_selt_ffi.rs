@@ -114,7 +114,10 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             r
         }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
-        _ => world(op, p, a).unwrap_or_else(|| cpp(op, p, a)),
+        _ => world(op, p, a)
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a))
+            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a))
+            .unwrap_or_else(|| cpp(op, p, a)),
     }
 }
 

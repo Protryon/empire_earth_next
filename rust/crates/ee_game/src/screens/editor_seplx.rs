@@ -725,6 +725,9 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
     if let Some(r) = lists(op, p, i).or_else(|| crate::screens::editor_shells::sepx(op, p, i, f)) {
         return r;
     }
+    if let Some(r) = crate::screens::editor_more_direct::sepx(op, p, i) {
+        return r;
+    }
     let p = p.map(|v| v as *mut core::ffi::c_void);
     // SAFETY: the statement's live handles
     unsafe { sys::ee_screenscpp_sepx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
