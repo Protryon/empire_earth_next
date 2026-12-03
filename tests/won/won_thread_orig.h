@@ -1,7 +1,7 @@
 // The WON thread shims as they were before R6 WON lobby and network round 35 (WONRouting.h's ThreadBase, WONDebug,
 // Thread, SocketThread, SocketThreadSimple; AsyncOp.cpp's ThreadBase bodies and WONAPICore's socket thread table):
 // the game's socket thread is Rust's since (ee_won sockthread.rs EeWonApiSocketThread). The drivers that run C++
-// threads over the Rust thread object (won_asyncop_test, won_apicore_test, won_net33_test, won_net34_test) build
+// threads over the Rust thread object (won_apicore_test, won_net33_test, won_net34_test) build
 // these. Include after ee/wonapi/WONRouting.h and ee/wonapi/WONAPICore.h, in one unit of a program.
 #ifndef EE_TESTS_WON_THREAD_ORIG_H
 #define EE_TESTS_WON_THREAD_ORIG_H

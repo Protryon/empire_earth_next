@@ -402,7 +402,7 @@ inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of
 
 // an op tracker (AsyncOpWithTracker's, a logic's): the Rust object opobj.rs EeWonOpTracker (the ops tracked by id, a
 // reference each, in id order; an op tracked once; its lock) owned by its holder; its calls are ee_won_op_tracker_*
-// (the forwarding class AsyncOpTracker went in R6 WON round 52; the drivers' copy is won_tracker_orig.h's)
+// (the forwarding class AsyncOpTracker went in R6 WON round 52)
 struct WonOpTracker {
     WonOpTracker() : p(ee_won_op_tracker_new(AsyncOpHooks())) {}
     ~WonOpTracker() { ee_won_op_tracker_free(this->p); }

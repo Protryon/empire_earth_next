@@ -14,3 +14,5 @@
     void SetMemberFlags(unsigned char inFlags, bool inGame) { this->M(LobbyMC::ClientSetMemberFlags, inFlags, inGame); }
     void SetClientId(unsigned short inId) { this->MSet(LobbyMF::ClientId, inId); }
     void SetClientFlags(unsigned long inFlags) { this->MSet(LobbyMF::ClientFlags, (intptr_t)inFlags); }
+    unsigned short GetPing() { return (unsigned short)this->M(LobbyMC::ClientPing); }
+    unsigned short GetClientId() { return (unsigned short)this->MGet(LobbyMF::ClientId); }

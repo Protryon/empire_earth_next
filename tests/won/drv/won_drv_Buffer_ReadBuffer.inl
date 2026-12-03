@@ -8,3 +8,4 @@ ByteBufferPtr ReadBuf(unsigned char inLengthSize)
     unsigned long aLength=this->ReadLength(inLengthSize);
     return new ByteBuffer(this->Take(aLength),aLength,false);
 }
+    int Available() { return static_cast<int>(this->length())-this->pos(); }

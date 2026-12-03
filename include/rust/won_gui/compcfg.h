@@ -400,6 +400,8 @@ struct EeWonCfgAt {
   /// text; R6 WON round 53: the load's ops in Rust)
   size_t table_rust;
   size_t config_error;
+  /// `ConfigObject::mObj` (its Rust group; R6 WON round 54: the group's calls made in Rust)
+  size_t cfgo;
 };
 
 /// `CallNamedFunction`'s arguments.

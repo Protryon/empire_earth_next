@@ -184,7 +184,13 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 Op::ResAddLoader,
                 Op::ResDone,
             ] {
-                o(op, 0, 0);
+                // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
+                if op == Op::ResInit {
+                    // (in the game the table's Rust object: its loader registered here, R6 WON round 54)
+                    crate::eeresource::game_init(o(op, 0, 0));
+                } else if !crate::lobbyalloc::glue(op) {
+                    o(op, 0, 0);
+                }
             }
             0
         }

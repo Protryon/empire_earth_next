@@ -4,3 +4,4 @@
     bool IsPasswordProtected() { return (this->M(LobbyMC::GroupKind) & 1) != 0; }
     bool IsGameGroup() { return (this->M(LobbyMC::GroupKind) & 8) == 0; }
     unsigned long GetNumClients() const { return (unsigned long)this->MGet(LobbyMF::GroupNumClients); }
+    unsigned long GetFlags() const { return (unsigned long)this->MGet(LobbyMF::GroupFlags); }

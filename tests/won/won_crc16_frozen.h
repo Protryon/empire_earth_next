@@ -1,4 +1,5 @@
-// CRC16 (WON SDK WONCommon/CRC.h).
+// CRC16 (WON SDK WONCommon/CRC.h): include/ee/wonapi/WONCRC16.h frozen for won_crypto_test and won_persist_test
+// (R6 WON round 54: the game never used it).
 // 2a0c70 writes the ushorts at offsets 0/2/4; Put 2a0c90 reads the ushort at 0.
 // The SDK defaults/Get/Reset agree with the product-ID code.
 #ifndef EE_WONAPI_WONCRC16_H

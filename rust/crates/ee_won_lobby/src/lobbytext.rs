@@ -118,6 +118,15 @@ unsafe fn append(slot: *mut *mut EeWonGstr, text: isize) {
     unsafe { ee_won_gstr_edit(GOp::Append, slot, (&other as *const *const EeWonGstr).cast(), 0, len(text) as i32, 0) };
 }
 
+/// [`append`] for the lobby's other modules (errscreen.rs).
+///
+/// # Safety
+/// As [`append`].
+pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
+    // SAFETY: the contract
+    unsafe { append(slot, text) }
+}
+
 /// `slot->append(ch)`.
 ///
 /// # Safety
@@ -260,6 +269,25 @@ fn ev(e: isize) -> Option<EeWonCompEventRec> {
 /// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
 pub(crate) fn event_control_id(e: isize) -> Option<isize> {
     Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)
+}
+
+/// The logic manager's reads of a click and its item (WONLobbyPrv.cpp's LogicMgrHost until R6 WON round 54; `None`:
+/// the host's): the clicked item and button, whether the item is a menu item (its kind: a Rust-made item has no
+/// vtable) and its menu id, the event's control id.
+pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
+    use crate::logicmgr::EeWonLogicMgrOp as M;
+    if !is_game() {
+        return None;
+    }
+    Some(match op {
+        M::ClickItem => ev(a)?.item,
+        M::ClickButton => ev(a)?.button as isize,
+        M::IsMenuItem => (a != 0 && item_rec(a).mKind == ee_won_gui::records::EeWonListItemKind::Menu) as isize,
+        // SAFETY: a live menu item (the op's contract)
+        M::MenuId => (unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId }) as isize,
+        M::ControlId => event_control_id(a)?,
+        _ => return None,
+    })
 }
 
 // ---- the list items (TextListItem's text and colour, ListItem's members: read in place)
@@ -568,6 +596,14 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         D::TitleAppendSpace => {
             // SAFETY: a GUIString TitleNew made
             unsafe { append_str(a as *mut *mut EeWonGstr, " ") };
+            0
+        }
+        // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
+        D::TitleAppendName => {
+            let n = crate::modelobj::name_of(b, true, false);
+            let n = if n == 0 { gs::ee_won_gstr_empty() as isize } else { n };
+            // SAFETY: a GUIString TitleNew made; the client's live name
+            unsafe { append(a as *mut *mut EeWonGstr, n) };
             0
         }
         D::TitleFree => {

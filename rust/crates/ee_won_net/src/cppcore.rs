@@ -220,7 +220,7 @@ pub fn bind(core: *const EeWonCoreHooks) {
     }
 }
 
-pub(crate) fn core() -> Option<&'static EeWonCoreHooks> {
+pub fn core() -> Option<&'static EeWonCoreHooks> {
     // SAFETY: a bound table lives for the program
     unsafe { CORE.load(Ordering::Acquire).as_ref() }
 }

@@ -574,6 +574,8 @@ pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
     // the game's C++ members' offsets (R6 WON GUI round 46: no registration of their own)
     if host.is_some() {
         crate::gamehost::register_game_layouts();
+        // a plain ConfigObject's hooks are the base's in Rust (R6 WON round 54: ConfigObject's virtuals the drivers')
+        ee_won_net::cfgobject::set_game_base();
     }
 }
 

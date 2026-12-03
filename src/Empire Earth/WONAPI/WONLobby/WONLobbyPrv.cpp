@@ -11,157 +11,99 @@
 #include <set>
 #include <vector>
 #include "lle/LowLevelEngine.h"
+#include "lle/NEMessage.h"
+#include "lle/NEProtocol.h"
+#include "lle/NESynchronousCommunications.h"
+#include "lle/NESynchronousServer.h"
+#include "ee/EECommunications.h"
+#include "ee/EEGamePreferences.h"
+#include "ee/EEPSaveGameHeader.h"
+#include "ee/EEServer.h"
+#include "rust/game/screens.h" // ee_screens_ui_event
+#include "ee/EEAction.h"
 #include "ee/EEWonNet.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
-#include "ee/wonapi/WONLobbyParser.h"
-#include "ee/wonapi/WONLobbyLogic.h"
-#include "ee/wonapi/WONLobbyScreens.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/WONLobbyRustCtrl.h"
-#include "ee/wonapi/WONLobbyDialogs.h"
 #include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_lobby/imgtext.h"
-#include "rust/won_net/status_codes.h"
-#include "ee/wonapi/WONLobbyGuard.h"
+#include "rust/won_lobby/lobbyalloc.h"
 #include "rust/won_lobby/lobbyprv.h"
-#include "rust/won_lobby/statusstr.h"
 #include "rust/won_lobby/netdisp.h"
 #include "rust/won_lobby/lobbyconf.h"
-#include "ee/wonapi/WONLobbyPersistence.h"
-#include "rust/won_net/udpmgr.h"
-#include "ee/wonapi/WONLobbyEvents.h"
 #include "rust/won_gui/soundobj.h" // the lobby's sounds
 #include "rust/won_gui/listenobj.h"
 #include "platform/PlatThread.h"
-#include "ee/wonapi/WONRouting.h"
-#include "ee/wonapi/WONLobbyModel.h"
 #include "rust/won_lobby/errscreen.h"
 #include "rust/won_lobby/lobbyrun.h"
 #include "platform/PlatString.h"
 #include "rust/won_lobby/flow.h"
-#include "rust/won_lobby/logics.h"
-#include "rust/won_net/hostop.h"
-#include "rust/won_net/httpdoc.h"
-#include "rust/won_net/httpget.h"
 #include "rust/won_net/reqdir.h"
-#include "rust/won_net/reqops.h"
 #include "ee/wonapi/WONLobbyPlatform.h" // CreateNativeWindow
 #include "ee/wonapi/EELobbyGameCode.h"
-#include "ee/wonapi/WONLobbyChatCommands.h"
-#include "rust/won_net/routeop_types.h"
-#include "rust/won_net/adminop.h"
-#include "rust/won_lobby/lobbytext.h"
-#include "rust/won_lobby/staging.h"
-#include "ee/wonapi/WONBuffer.h"
-#include "ee/wonapi/WONLobbyEventTypes.h"
-#include "rust/won_lobby/lanlogic.h"
-#include "rust/won_lobby/lanobj.h"
-#include "rust/won_lobby/lobbyhost.h"
-#include "rust/won_net/ipobj.h"
 #include "rust/won_net/peerobj.h"
-#include "rust/won_net/qsock.h"
+#include "rust/won_lobby/eeglue.h"
+#include "rust/game/won_glue.h"
+#include "rust/won_lobby/eesound.h"
 using namespace WONAPI;
 
 
 // ---- WONLobbyResource.cpp (merged here in R6 WON lobby and network round 41): the lobby's 469 resources, the rows
 // of ee_won's table (resource.rs: each one's section, key and kind in the original's load order, EeWonLobbyRes their
 // names); the original's named globals (0x5663f4..0x566a9c) are one slot per row (LOBBY_STRING(name) etc.)
-LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT];
+LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT]; // (loaded by resource.rs's glue, R6 WON round 54)
 
-// Loads every lobby string, image and sound from its section of the resource table (the rows in order: a section is
-// looked up again where it changes, as the original's statements did)
-static void LobbyResource_SafeGlueResources(ResourceConfigTable* theTable)
-{
-    ResourceConfig* aConfig = NULL;
-    EeWonResource aRow;
-    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT && ee_won_resource_row(i, &aRow); ++i) {
-        LobbyResourceSlot& aSlot = gLobbyResources[i];
-        if (aRow.new_section)
-            aConfig = theTable->SafeGetConfig(aRow.section);
-        switch (aRow.kind) {
-        case EeWonResKind::String: aSlot.mString = aConfig->SafeGetString(aRow.key); break;
-        case EeWonResKind::Image: aSlot.mImage = aConfig->SafeGetImage(aRow.key); break;
-        case EeWonResKind::Sound: aSlot.mSound = aConfig->SafeGetSound(aRow.key); break;
-        }
-    }
-}
-
-// Registers the lobby's resource loader and control ids (lobbyids.rs's rows, in the original's order) on the given
-// (or a new) resource table and returns it
-static ResourceConfigTablePtr LobbyResource_Init(ResourceConfigTable* theTable)
-{
-    ResourceConfigTablePtr aTable = theTable != NULL ? theTable : new ResourceConfigTable;
-    aTable->RegisterGlueResourceFunc(LobbyResource_SafeGlueResources);
-    int anId = 0;
-    for (size_t i = 0; const char* aName = ee_won_lobbyids_control(i, &anId); ++i)
-        aTable->RegisterControlId(aName, anId);
-    return aTable;
-}
-
-// The resource table's factories: a lobby control kind (the one-line subclasses LoginStatusCtrl, CreateAccountCtrl,
-// ... were these shells made with their kinds), a root screen, a dialog class
+// the lobby controls' host (the resource table's factories are lobbyalloc.rs's, R6 WON round 54)
 namespace WONAPI { static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c); }
 // a control of the kind: a Rust-made Container with its Rust control and layer (lobbyctl.rs, R6 WON round 52)
 Component* WONAPI::LobbyNewCtrl(EeWonLobbyCtlKind inKind) { return static_cast<Component*>(ee_won_lobbyctl_make(inKind, LobbyCtrlHost)); }
-template <EeWonLobbyCtlKind K> static Component* CtlFactory() { return LobbyNewCtrl(K); }
-template <EeWonLobbyCtlKind K> static Component* DlgCtlFactory() { return static_cast<Component*>(ee_won_lobbyctl_make_dialog(K, LobbyCtrlHost)); }
-template <bool Lan> static Component* ScreenFactory() { return new RootScreen(Lan); }
-typedef EeWonLobbyCtlKind Ck;
 typedef EeWonLobbyPrvField PF;
 
 namespace WONAPI {
 
 // the methods' statements (lobbyprv.rs composes them, R6 WON round 33); Init's locals are these statics
-static ConfigParser* sPrvParser;
+static EeWonCfgParser* sPrvParser; // (the Rust parser: cfgparser.rs)
 static SmartPtr<ComponentConfig> sPrvComponentConfig;
 static ResourceConfigTablePtr sPrvTable;
 // a text the Rust gives (its bytes and length)
 static std::string PrvText(intptr_t a) { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); return std::string((const char*)t[0], (size_t)t[1]); }
-// Init's try: a config error is the init error (0); 1 when f returned
-template <class F> static intptr_t PrvConfigTry(WONLobbyPrv* p, F f)
-{
-    try {
-        f();
-        return 1;
-    } catch (ConfigObjectException& error) {
-        p->mInitError = GUIString(error.mText);
-        return 0;
-    }
-}
+// opens the file on the lobby's parser (the original's ConfigParser::OpenFile: its reader's failure thrown)
+static bool PrvOpen(const std::string& f) { int32_t st = 0; bool r = ee_won_cfgp_open_file(sPrvParser, (const uint8_t*)f.data(), f.size(), &st); FileReaderCheck(st); return r; }
 // the caption and cross-promotion buttons (Rust-made image buttons with imgtext.rs's object, R6 WON round 52); their
 // link opened by the system's handler (MiscUtil 0x006a30e0's Browse: its pre-browse callback was never set)
 static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
-template <EeWonImgTextKind K> static Component* NewImgText() { return (Component*)ee_won_imgtext_make(K, ImgTextBrowse); }
+// the makers lobbyalloc.rs's allocators call (R6 WON round 54: their AddAllocator cases went)
+static const EeWonLobbyAllocHosts kAllocHosts = {LobbyCtrlHost, [](EeWonLobbyDlgKind k) -> void* { return LobbyNewDialog(k); }, ImgTextBrowse,
+    [](int32_t lan) -> void* { return static_cast<Component*>(new RootScreen(lan != 0)); }};
+[[maybe_unused]] static const bool sAllocHosts = (ee_won_lobby_alloc_hosts(&kAllocHosts), true);
 static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
 {
     typedef EeWonLobbyPrvOp Op;
     WONLobbyPrv* p = static_cast<WONLobbyPrv*>(inPrv);
     switch (inOp) {
     case Op::InitErrorClear: p->mInitError = GetEmptyGUIStringData(); return 0;
-    case Op::ParserNew: sPrvParser = ConfigParser::New(); return 0;
-    case Op::ParserWarningsAsErrors: sPrvParser->SetWarningsAsErrors(true); return 0;
-    case Op::ParserOpenDefault: return WON_GUARDED(sPrvParser->OpenFile(WONAPICore::GetDefaultFileDirectory() + LobbyConfig::mDefaultFileName));
+    case Op::ParserNew: sPrvParser = ee_won_cfgp_new(); return 0;
+    case Op::ParserWarningsAsErrors: ee_won_cfgp_set_field(sPrvParser, EeWonCfgpField::WarningsAsErrors, true); return 0;
+    case Op::ParserOpenDefault: return WON_GUARDED(PrvOpen(WONAPICore::GetDefaultFileDirectory() + LobbyConfig::mDefaultFileName));
     case Op::ErrorNotFound: p->mInitError = GUIString("Couldn't find " + LobbyConfig::mDefaultFileName); return 0;
-    case Op::ParseTopLevel: return WON_GUARDED(p->mConfig->ParseTopLevel(*sPrvParser, NULL));
+    case Op::ParseTopLevel: return WON_GUARDED(p->mConfig->ParseTopLevel(*reinterpret_cast<ConfigParser*>(sPrvParser), NULL));
     case Op::ErrorParseHead: p->mInitError = GUIString(LobbyConfig::mDefaultFileName + " error: "); return 0;
-    case Op::ErrorParseReason: p->mInitError.append(GUIString(sPrvParser->GetAbortReason())); return 0;
+    case Op::ErrorParseReason: { std::string r; ee_won_cfgp_abort_reason(sPrvParser, ConfigObject::Sink, &r); p->mInitError.append(GUIString(r)); } return 0;
     case Op::ComponentConfigNew: sPrvComponentConfig = CfgNewOfKind(EeWonCfgKind::Container); return 0;
     case Op::LobbyContainerNew: p->mLobbyContainer = new LobbyContainer; return 0;
     case Op::SetResourceFolder: ComponentConfig::SetResourceFolder(WONAPICore::GetDefaultFileDirectory() + PrvText(a)); return 0;
-    case Op::DefineAdd: sPrvParser->AddDefine(PrvText(a), PrvText(a + 2 * sizeof(uintptr_t)), false); return 0;
-    case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), sPrvParser));
+    case Op::DefineAdd: { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); ee_won_cfgp_add_define(sPrvParser, (const uint8_t*)t[0], t[1], (const uint8_t*)t[2], t[3], false); } return 0;
+    case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), reinterpret_cast<ConfigParser*>(sPrvParser)));
     case Op::ErrorFromConfig: p->mInitError = sPrvComponentConfig->mConfigError; return 0;
-    case Op::LogicMgrInit: return WON_GUARDED(PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }));
-    case Op::InitFuncRun: return WON_GUARDED(PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }));
+    case Op::LogicMgrInit: return WON_GUARDED((p->mLogicMgr.Init(sPrvComponentConfig.get()), 1)); // (a config error: lobbyprv.rs config_try)
+    case Op::InitFuncRun: return WON_GUARDED((reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()), 1));
+    case Op::InitErrorSet: p->mInitError = GUIString(PrvText(a)); return 0;
     case Op::ChatParserInitCommands: p->mChatCommandParser->InitCommands(); return 0;
     case Op::ResDone: sPrvTable = NULL; return 0;
     case Op::ComponentConfigDone: sPrvComponentConfig = NULL; return 0;
-    case Op::ParserFree: ConfigParser::Free(sPrvParser); return 0;
+    case Op::ParserFree: ee_won_cfgp_free(sPrvParser); return 0;
     case Op::LogicMgrKill: p->mLogicMgr.Kill(); return 0;
     case Op::UdpIs: return (p->mUDPManager.get() != NULL) ? 1 : 0;
     case Op::UdpClose: ee_won_udpmanager_close(WonPart<EeWonUdpManager>(p->mUDPManager.get(), EeWonCoreObject::UdpManager)); return 0;
@@ -203,54 +145,8 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::AddLanLogic: p->mLogicMgr.AddLogic(p->mLanLogic.get()); return 0;
     case Op::AddRoutingLogic: p->mLogicMgr.AddLogic(p->mRoutingLogic.get()); return 0;
     case Op::AddPingLogic: p->mLogicMgr.AddLogic(p->mPingLogic.get()); return 0;
-    case Op::ResInit: sPrvTable = LobbyResource_Init(reinterpret_cast<ResourceConfigTable*>(a)); return 0;
+    case Op::ResInit: sPrvTable = a != 0 ? reinterpret_cast<ResourceConfigTable*>(a) : new ResourceConfigTable; return (intptr_t)sPrvTable->mTable; // (resource.rs game_init)
     case Op::ResGuiInit: WONGUIConfig_Init(sPrvTable.get()); return 0;
-    case Op::AllocBrowserComponent: sPrvTable->AddAllocator("BrowserComponent",NewConfigOf<EeWonCfgKind::Browser>,NewMadeOf<EeWonMadeClass::Browser>); return 0;
-    case Op::AllocChatCtrl: sPrvTable->AddAllocator("ChatCtrl",NewConfigOf<EeWonCfgKind::LobbyChat>,CtlFactory<EeWonLobbyCtlKind::Chat>); return 0;
-    case Op::AllocCreateAccountCtrl: sPrvTable->AddAllocator("CreateAccountCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::CreateAccount>); return 0;
-    case Op::AllocDirectConnectCtrl: sPrvTable->AddAllocator("DirectConnectCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::DirectConnect>); return 0;
-    case Op::AllocFriendsListCtrl: sPrvTable->AddAllocator("FriendsListCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::Friends>); return 0;
-    case Op::AllocGameBrowserCtrl: sPrvTable->AddAllocator("GameBrowserCtrl",NewConfigOf<EeWonCfgKind::LobbyGameBrowser>,CtlFactory<EeWonLobbyCtlKind::Browser>); return 0;
-    case Op::AllocGameStagingCtrl: sPrvTable->AddAllocator("GameStagingCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::Staging>); return 0;
-    case Op::AllocGameUserListCtrl: sPrvTable->AddAllocator("GameUserListCtrl",NewConfigOf<EeWonCfgKind::LobbyGameUserList>,CtlFactory<Ck::UserList>); return 0;
-    case Op::AllocInitFailedCtrl: sPrvTable->AddAllocator("InitFailedCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::InitFailed>); return 0;
-    case Op::AllocInternetOptionsCtrl: sPrvTable->AddAllocator("InternetOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::NetOptions>); return 0;
-    case Op::AllocInternetScreen: sPrvTable->AddAllocator("InternetScreen",NewConfigOf<EeWonCfgKind::Container>,ScreenFactory<false>); return 0;
-    case Op::AllocLanOptionsCtrl: sPrvTable->AddAllocator("LanOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::LanOptions>); return 0;
-    case Op::AllocLanScreen: sPrvTable->AddAllocator("LanScreen",NewConfigOf<EeWonCfgKind::Container>,ScreenFactory<true>); return 0;
-    case Op::AllocLoginCtrl: sPrvTable->AddAllocator("LoginCtrl",NewConfigOf<EeWonCfgKind::Dialog>,DlgCtlFactory<Ck::Login>); return 0;
-    case Op::AllocLoginHelpCtrl: sPrvTable->AddAllocator("LoginHelpCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<EeWonLobbyCtlKind::LoginHelp>); return 0;
-    case Op::AllocLoginScreen: sPrvTable->AddAllocator("LoginScreen",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<EeWonLobbyCtlKind::LoginScreen>); return 0;
-    case Op::AllocLoginStatusCtrl: sPrvTable->AddAllocator("LoginStatusCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::LoginStatus>); return 0;
-    case Op::AllocLostPasswordCtrl: sPrvTable->AddAllocator("LostPasswordCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::LostPassword>); return 0;
-    case Op::AllocLostUserNameCtrl: sPrvTable->AddAllocator("LostUserNameCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::LostUserName>); return 0;
-    case Op::AllocMOTDCtrl: sPrvTable->AddAllocator("MOTDCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<EeWonLobbyCtlKind::Motd>); return 0;
-    case Op::AllocQuickPlayCtrl: sPrvTable->AddAllocator("QuickPlayCtrl",NewConfigOf<EeWonCfgKind::Dialog>,DlgCtlFactory<Ck::QuickPlay>); return 0;
-    case Op::AllocRoomCtrl: sPrvTable->AddAllocator("RoomCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::Room>); return 0;
-    case Op::AllocRoomLabelCtrl: sPrvTable->AddAllocator("RoomLabelCtrl",NewConfigOf<EeWonCfgKind::LobbyRoomLabel>,CtlFactory<EeWonLobbyCtlKind::RoomLabel>); return 0;
-    case Op::AllocServerListCtrl: sPrvTable->AddAllocator("ServerListCtrl",NewConfigOf<EeWonCfgKind::LobbyServerList>,CtlFactory<EeWonLobbyCtlKind::ServerList>); return 0;
-    case Op::AllocUpdateAccountCtrl: sPrvTable->AddAllocator("UpdateAccountCtrl",NewConfigOf<EeWonCfgKind::Container>,CtlFactory<Ck::UpdateAccount>); return 0;
-    case Op::AllocUserListCtrl: sPrvTable->AddAllocator("UserListCtrl",NewConfigOf<EeWonCfgKind::LobbyUserList>,CtlFactory<Ck::Users>); return 0;
-    case Op::AllocAddFriendDialog: sPrvTable->AddAllocator("AddFriendDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::AddFriend>); return 0;
-    case Op::AllocAdminActionDialog: sPrvTable->AddAllocator("AdminActionDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::AdminAction>); return 0;
-    case Op::AllocBadUserDialog: sPrvTable->AddAllocator("BadUserDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::BadUser>); return 0;
-    case Op::AllocChooseNetworkAdapterDialog: sPrvTable->AddAllocator("ChooseNetworkAdapterDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::ChooseAdapter>); return 0;
-    case Op::AllocCreditsDialog: sPrvTable->AddAllocator("CreditsDialog",NewConfigOf<EeWonCfgKind::LobbyCredits>,NewLobbyDialog<EeWonLobbyDlgKind::Credits>); return 0;
-    case Op::AllocCreateGameDialog: sPrvTable->AddAllocator("CreateGameDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::CreateGame>); return 0;
-    case Op::AllocCreateRoomDialog: sPrvTable->AddAllocator("CreateRoomDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::CreateRoom>); return 0;
-    case Op::AllocDirectConnectDialog: sPrvTable->AddAllocator("DirectConnectDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::DirectConnect>); return 0;
-    case Op::AllocLanNameDialog: sPrvTable->AddAllocator("LanNameDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::LanName>); return 0;
-    case Op::AllocLanPortDialog: sPrvTable->AddAllocator("LanPortDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::LanPort>); return 0;
-    case Op::AllocOkCancelDialog: sPrvTable->AddAllocator("OkCancelDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::OkCancel>); return 0;
-    case Op::AllocPasswordDialog: sPrvTable->AddAllocator("PasswordDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Password>); return 0;
-    case Op::AllocRoomDialog: sPrvTable->AddAllocator("RoomDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Room>); return 0;
-    case Op::AllocStatusDialog: sPrvTable->AddAllocator("StatusDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Status>); return 0;
-    case Op::AllocTOUDialog: sPrvTable->AddAllocator("TOUDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Tou>); return 0;
-    case Op::AllocCrossPromotionButton: sPrvTable->AddAllocator("CrossPromotionButton",NewConfigOf<EeWonCfgKind::LobbyCrossPromotion>,NewImgText<EeWonImgTextKind::CrossPromotion>); return 0;
-    case Op::AllocImageTextButton: sPrvTable->AddAllocator("ImageTextButton",NewConfigOf<EeWonCfgKind::LobbyImageText>,NewImgText<EeWonImgTextKind::Text>); return 0;
-    case Op::AllocMaxSplitterButton: sPrvTable->AddAllocator("MaxSplitterButton",NewConfigOf<EeWonCfgKind::MsArrowButton>,NewShellOf<EeWonShellKind::MaxSplitterButton,Direction_Up>); return 0;
-    case Op::AllocGameOptionsCtrl: sPrvTable->AddAllocator("GameOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,NewComponentOf<Container>); return 0;
-    case Op::AllocPlayerOptionsCtrl: sPrvTable->AddAllocator("PlayerOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,NewComponentOf<Container>); return 0;
     }
     return 0;
 }
@@ -599,14 +495,8 @@ WONLobbyPrv::~WONLobbyPrv() { ee_won_lobbyprv_drop(this); }
 
 // ---- LobbyErrorScreen.cpp (merged into this unit, R6 WON lobby and network round 38)
 // The lobby's top container, or the "Lobby Error" dialog shown when the lobby failed to start
-// the error dialog's locals (errscreen.rs builds it over these statements)
-static SmartPtr<Container> sErrDialog; // (a Rust-made Dialog)
-static SmartPtr<Component> sErrBackground;
-static SmartPtr<Component> sErrLabel;
-static GUIString sErrText;
-static GUIString sErrOkText;
-static SmartPtr<Component> sErrButton;
-static CenterLayout* sErrVertical;
+// the lobby's state the error dialog reads and sets (errscreen.rs builds the dialog in Rust in the game: R6 WON round
+// 54)
 static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
 {
     typedef EeWonErrScreenOp Op;
@@ -616,40 +506,10 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::InitFailed: return gLobbyInitFailed ? 1 : 0;
     case Op::FailureExists: return gLobbyFailureDialog.get() != NULL ? 1 : 0;
     case Op::FailureGet: return (intptr_t)static_cast<Container*>(gLobbyFailureDialog.get());
-    case Op::DialogNew: sErrDialog = static_cast<Container*>((Component*)ee_won_comp_made_new(EeWonMadeClass::Dialog, 0)); return 0;
-    case Op::DialogNoEscape: ee_won_dlg_call(ee_won_dlg_made(sErrDialog.get()), EeWonDlgCall::SetEndOnEscape, 0, 0, 0); return 0;
-    case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = (Component*)ee_won_label_made_new(); return 0;
-    case Op::LabelWrap: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetWrap, 1); return 0;
-    case Op::LabelCenter: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetHorzAlign, HorzAlign_Center); return 0;
-    case Op::LabelFit: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetAdjustHeightToFitText, 1); return 0;
-    case Op::TextNew: sErrText = GUIString("Lobby Error\n\n"); return 0;
-    case Op::TextAppendError: sErrText.append(gLobbyInitError); return 0;
-    case Op::LabelSetText: WONLabelSetText(sErrLabel.get(), sErrText, true); return 0;
-    case Op::OkTextNew: sErrOkText = GUIString("Ok"); return 0;
-    case Op::ButtonNew: sErrButton = WONShellNew(EeWonShellKind::MsButton, (intptr_t)&sErrOkText); return 0;
-    case Op::ButtonFlags: WONBtnCall(sErrButton.get(), EeWonBtnCall::SetButtonFlags, 0x100, 1); return 0;
-    case Op::ButtonSize: sErrButton->SetSizeAtLeast(100, 0); return 0;
-    case Op::ButtonFocus: sErrButton->RequestFocus(); return 0;
-    case Op::LayoutBackground: sErrDialog->Fn2F6140(sErrBackground.get(), 3, sErrDialog.get(), 0, 0, 0, 0, 0); return 0;
-    case Op::LayoutLabel: sErrDialog->Fn2F6140(sErrLabel.get(), 0x1001, sErrDialog.get(), 10, 0, -20, 0, 0); return 0;
-    case Op::CenterButton: sErrDialog->AddChildLayout(WONNewCenterLayout(sErrDialog.get(), sErrButton.get(), true, false), 0); return 0;
-    case Op::LayoutButton: sErrDialog->Fn2F6140(sErrButton.get(), 0x200, sErrLabel.get(), 0, 20, 0, 0, 0); return 0;
-    case Op::VerticalNew: sErrVertical = WONNewCenterLayout(sErrDialog.get(), sErrLabel.get(), false, true); return 0;
-    case Op::VerticalAdd: sErrVertical->Add(sErrButton.get()); return 0;
-    case Op::VerticalLayout: sErrDialog->AddChildLayout(sErrVertical, 0); return 0;
-    case Op::AddBackground: sErrDialog->AddChild(sErrBackground.get()); return 0;
-    case Op::AddLabel: sErrDialog->AddChild(sErrLabel.get()); return 0;
-    case Op::AddButton: sErrDialog->AddChild(sErrButton.get()); return 0;
-    case Op::FailureSet: gLobbyFailureDialog = sErrDialog; return 0;
-    case Op::ButtonDrop: sErrButton = NULL; return 0;
-    case Op::OkTextDrop: sErrOkText = GUIString(); return 0;
-    case Op::TextDrop: sErrText = GUIString(); return 0;
-    case Op::LabelDrop: sErrLabel = NULL; return 0;
-    case Op::BackgroundDrop: sErrBackground = NULL; return 0;
-    case Op::DialogDrop: sErrDialog = NULL; return 0;
+    case Op::InitError: return (intptr_t)gLobbyInitError.mData.get();
+    case Op::FailureSet: gLobbyFailureDialog = static_cast<Container*>((Component*)ee_won_lobby_error_dialog()); return 0;
+    default: return 0;
     }
-    return 0;
 }
 // Returns the lobby container; after a failed start builds once and returns a dialog showing the error and Ok (the
 // choices and the order are ee_won_lobby errscreen.rs's, R6 WON lobby and network round 35)
@@ -668,12 +528,8 @@ static intptr_t RunHost(EeWonRunOp inOp, intptr_t a)
     switch (inOp) {
     case Op::InitFailedWithDialog: return gLobbyInitFailed && gLobbyFailureDialog.get() != NULL;
     case Op::FailureWindow: return (intptr_t)gLobbyFailureDialog->GetRootWindow();
-    case Op::WindowVisible: return reinterpret_cast<Window*>(a)->PlatformIsVisible() ? 1 : 0;
     case Op::WindowRunFailureDialog: reinterpret_cast<Window*>(a)->RunDialog(gLobbyFailureDialog.get()); return 0;
     case Op::HasData: return gLobbyData.get() != NULL;
-    case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
-    case Op::MessageLoop: reinterpret_cast<WindowManager*>(a)->MessageLoop(); return 0;
-    case Op::ExitMessageLoop: reinterpret_cast<WindowManager*>(a)->ExitMessageLoop(); return 0;
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case Op::NetSuspend: LobbyNetSuspend(); return 0;
     case Op::MusicOn: return LobbyGetLobbyMusic() ? 1 : 0;
@@ -696,19 +552,13 @@ static intptr_t LogicMgrHost(EeWonLogicMgrOp inOp, intptr_t a, intptr_t b)
 {
     typedef EeWonLogicMgrOp Op;
     LobbyLogic* aLogic = reinterpret_cast<LobbyLogic*>(a);
-    ComponentEvent* aClick = reinterpret_cast<ComponentEvent*>(a);
     switch (inOp) {
     case Op::InitComponent: return WON_GUARDED_V(aLogic->InitComponent(reinterpret_cast<ComponentConfig*>(b)));
     case Op::Kill: return WON_GUARDED_V(aLogic->Kill());
     case Op::HandleControlEvent: return WON_GUARDED_V(aLogic->HandleControlEvent((int)b));
     case Op::HandleComponentEvent: return WON_GUARDED_V(aLogic->HandleComponentEvent(reinterpret_cast<ComponentEvent*>(b)));
     case Op::Reset: return WON_GUARDED_V(aLogic->Reset());
-    case Op::ClickItem: return aClick->mEv.item;
-    case Op::ClickButton: return aClick->mEv.button;
-    // (a list item's class is its kind: a Rust-made item has no vtable, R6 WON GUI round 46)
-    case Op::IsMenuItem: return a != 0 && reinterpret_cast<EeWonListItemRec*>(a + EE_WON_LIST_ITEM_AT)->mKind == EeWonListItemKind::Menu ? 1 : 0;
-    case Op::MenuId: return reinterpret_cast<EeWonMenuItemRec*>(a + EE_WON_MENU_ITEM_AT)->mMenuId;
-    case Op::ControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
+    // (the click's reads, its item's kind and menu id and the control id are lobbytext.rs logicmgr_op's)
     }
     return 0;
 }
@@ -772,9 +622,6 @@ void LobbyContainer::InitComponent(ComponentInit& inInit)
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
 LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
-bool LobbyConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ CfgExc x; return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, &x), x); }
-bool LobbyConfig::PostParse(ConfigParser* p) { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
 
 // ---- LobbyAuthContextAccess.cpp (merged into this unit, R6 WON lobby/net round 40)
 // Returns the login context; with CRC checks on, first gives it the files to hash for the community (once)
@@ -811,6 +658,8 @@ static const uint8_t* B(const std::string& inText) { return reinterpret_cast<con
 static bool InitSaveTOU(const std::string& inPath, const std::string& inDocument)
 { return ee_won_init_save_tou(inPath.c_str(), B(inDocument), inDocument.size()); }
 
+// a file's modify time (the original's WONFile(path).GetModifyTime(); wonfile.rs)
+static intptr_t FileModifyTime(const std::string& p) { EeWonFile* f = ee_won_file_new((const uint8_t*)p.data(), p.size()); long long t = ee_won_file_op(f, EE_WON_FILE_MODIFY_TIME, 0, NULL, 0); ee_won_file_free(f); return (intptr_t)(long)t; }
 // The host: each case one statement; the decisions and the order are the Rust's (logics.rs, and netlogicops.rs
 // for the cases R6 WON round 32 split; the private state's setters are its own since round 39: prv_op).
 static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
@@ -825,8 +674,8 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::InitStatusRes: LobbyBroadcastEvent(LoginInitStatusEvent(gLobbyResources[a].mString, gLobbyResources[c].mString, (d & 1) != 0, (int)(d >> 8)), true); return 0;
     case O::InitStatusEmpty: LobbyBroadcastEvent(LoginInitStatusEvent(gLobbyResources[a].mString, gEmptyGUIString, (d & 1) != 0, (int)(d >> 8)), true); return 0;
     case O::LoadPrefs: LobbyLoadGlobalPrefs(); IPAddr::SetLocalHost(LobbyGetNetworkAdapter(), true); return 0;
-    case O::SysTouModifyTime: return (intptr_t)WONFile(LobbyGetSysTOUPath()).GetModifyTime();
-    case O::GameTouModifyTime: return (intptr_t)WONFile(LobbyGetGameTOUPath()).GetModifyTime();
+    case O::SysTouModifyTime: return FileModifyTime(LobbyGetSysTOUPath());
+    case O::GameTouModifyTime: return FileModifyTime(LobbyGetGameTOUPath());
     case O::BindUdp: LobbyBindUDPPort(); return 0;
     // the three controls the login screen disables while it initialises
     case O::EnableLogin: { static const int32_t k[] = {200001, 200002, 200003, 0}; reinterpret_cast<Container*>(a)->EnableControlsById(k, b != 0); } return 0;
@@ -1780,52 +1629,13 @@ LobbyPlayer::LobbyPlayerFactory LobbyPlayer::mPlayerFactory = LobbyPlayer::Defau
 // saved game dialogs) are lobbydlg.rs objects and the options popups (ClientOptionsPopup, GameOptionsPopup,
 // FriendOptionsPopup) lobbypopup.rs objects; their C++ shells and hosts and the credits' scrolling text component are
 // at the end of this unit (LobbyDialogHost.cpp's until R6 WON lobby/net round 44).
-#include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include <string>
-#include <list>
-#include <map>
-#include <vector>
-#include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyDialogs.h"
-#include "ee/wonapi/WONLobbyGUI.h"
-#include "ee/wonapi/WONLobbyEvents.h"
-#include "ee/wonapi/WONLobbyModel.h"
-#include "ee/wonapi/WONLobbyPersistence.h"
-#include "ee/wonapi/WONLobbyCore.h"
-#include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/EELobbyGameCode.h"
-#include "ee/wonapi/WONLobbyParser.h"
-#include "ee/wonapi/WONLobbyRichText.h"
-#include "ee/wonapi/WONLobbyChatCommands.h"
-#include "ee/wonapi/WONLobbyScreens.h"
-#include "ee/wonapi/WONAuthContext.h"
-#include "rust/won_net/httpdoc.h"
 #include "rust/won_gui/guiconf.h"
-#include "rust/won_lobby/eeglue.h"
-#include "rust/won_lobby/lobbyctl.h"
 #include "rust/won_lobby/chatlink.h"
-#include "rust/won_lobby/srvlistctl.h"
-#include "rust/won_lobby/chatctl.h"
 #include "rust/won_lobby/rows.h"
-#include "rust/won_net/ipobj.h"
-#include "ee/wonapi/WONLobbyGuard.h"
-#include "rust/won_lobby/lobbycfgrd.h"
-#include "rust/won_gui/compcfg.h"
 #include "rust/won_net/http.h"
-#include <set>
-#include "rust/won_lobby/lobbyids.h"
-#include "rust/won_lobby/resource.h"
-#include "ee/wonapi/WONLobbyResourceGlobals.h"
-#include "ee/wonapi/WONGUIShell.h"
 #include "platform/PlatFile.h"
-#include "ee/wonapi/WONLobbyTextAreaConfig.h"
-#include "rust/won_lobby/dialogs.h"
-#include "ee/wonapi/WONComponentFlags.h"
-#include "rust/won_lobby/scrolltext.h"
 using namespace WONAPI;
 
 namespace WONAPI {
@@ -1963,72 +1773,8 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
 }
 
 // ---- the config readers: the lobby controls' config kinds (R6 WON lobby/net round 40: ChatCtrlConfig ..
-// CreditsDialogConfig, once nine classes in four units); their bodies are lobbycfgrd.rs's (R6 WON round 33) over
-// these statements. The game list's header and column count are the config's two slots (compcfg.rs).
-
-struct LobbyListCfg { Component* mHeader; int mNumColumns; }; // ServerListCtrlConfig's members
-static LobbyListCfg* LobbyListCfgOf(ComponentConfig* c) { return reinterpret_cast<LobbyListCfg*>(ee_won_cc_slots(c->mCfg)); }
-template<class T> static T* LobbyCfgComp(ComponentConfig* inConfig) { return static_cast<T*>(inConfig->mComponent.get()); }
-bool CfgKindV24(ComponentConfig* c, EeWonCfgKind k, const std::string& key); // the base kind's walk (WONCfgTable.inl)
-bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v);           // the base's named values (WONCompCfg.inl)
-static intptr_t CfgAddColumn(Component* inList, const std::string& inName) { return LobbyCtlCall(inList, EeWonLobbyCtlCall::Cfg, (intptr_t)EeWonLobbyCtlCfg::AddColumn, (intptr_t)inName.data(), (intptr_t)inName.size()); }
-static intptr_t CreditsAddLine(Component* inCredits, const GUIString& inLine, Component* inComponent, intptr_t inColor) { return LobbyDlgCall(inCredits, EeWonLobbyDlgCall::AddLine, (intptr_t)&inLine, (intptr_t)inComponent, (intptr_t)(uint32_t)inColor); }
-static std::string sCfgRdPath; // HOMELOCATION's path
-// a member of the config's caption button (imgtext.rs: the value held there)
-static void ImgTextSet(ComponentConfig* c, EeWonImgTextField f, void* v) { ee_won_imgtext_set(c->mComponent.get(), f, v); }
-static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intptr_t b, intptr_t cc)
-{
-    typedef EeWonLobbyCfgRdOp Op;
-    ComponentConfig* c = static_cast<ComponentConfig*>(inCfg);
-    LobbyListCfg* sl = LobbyListCfgOf(c);
-    Component* aList = c->mComponent.get(); // the config's control
-    switch (inOp) {
-    case Op::ReadString: return WON_GUARDED(Held(c->ReadString(false)));
-    case Op::ReadColor: return WON_GUARDED(c->ReadColor());
-    case Op::ReadInt: return WON_GUARDED(c->ReadInt());
-    case Op::EnsureComma: return WON_GUARDED_V(c->EnsureComma());
-    case Op::EndOfString: return WON_GUARDED(c->EndOfString());
-    case Op::FindNamed: return WON_GUARDED(c->Fn386860(std::string((const char*)a)));
-    case Op::FindNamedText: return WON_GUARDED(c->Fn386860((std::string)Txt(a)));
-    case Op::TextNameIndex: return (intptr_t)(ee_won_gui_cfg_name((int)b, ((GUIStringData*)a)->mText, ((GUIStringData*)a)->mLength, sizeof(wchar_t)));
-    case Op::TextIsNoCase: return (Txt(a).CompareNoCase((const char*)b, 0) == 0) ? 1 : 0;
-    case Op::Throw: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a)));
-    case Op::ThrowWithText: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a) + (std::string)Txt(b)));
-    case Op::Base: return WON_GUARDED(CfgKindV24(c, (EeWonCfgKind)b, *(const std::string*)a));
-    case Op::ChatSetField: LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, b); return 0;
-    case Op::RoomSetPrefixRead: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, 0, Dat(c->ReadString(false))));
-    case Op::RoomSetField: LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, b); return 0;
-    case Op::RoomSetFieldBoolRead: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, c->ReadBool()));
-    case Op::ServerNamedBase: return WON_GUARDED(CfgOwnNamed(c, *(const std::string*)a, *(int*)b));
-    case Op::ServerCfg: return LobbyCtlCall(aList, EeWonLobbyCtlCall::Cfg, a, b);
-    case Op::ServerPushColumn: return LobbyCtlCall(aList, EeWonLobbyCtlCall::Cfg, (intptr_t)EeWonLobbyCtlCfg::PushColumn, a, b);
-    case Op::ServerAddColumnText: return (intptr_t)(CfgAddColumn(aList, (std::string)Txt(a)));
-    case Op::ServerAddGameOption: LobbyAddGameOption(Txt(a), Txt(b), false); return 0;
-    case Op::AsMultiList: return (intptr_t)(WONMadeCast((Component*)a, EeWonMadeClass::MultiListArea));
-    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONMadeCast((Component*)a, EeWonMadeClass::MultiListHeader));
-    case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
-    case Op::ReadCombo: return WON_GUARDED(SafeConfigGetMade(c->ReadComponent(), EeWonMadeClass::ComboBox, "ComboBox"));
-    case Op::ServerColumnsInc: WONMultiCall((Component*)a, EeWonMultiCall::SetNumColumns, ++sl->mNumColumns); return 0;
-    case Op::ServerNumColumns: return (intptr_t)(sl->mNumColumns);
-    case Op::ListDynamicColumn: WONMultiCall((Component*)a, EeWonMultiCall::SetDynamicSizeColumn, (int)b); return 0;
-    case Op::ListColumnWidth: WONMultiCall((Component*)a, EeWonMultiCall::SetColumnWidth, (int)b, (int)cc, false); return 0;
-    case Op::ServerHeaderSetColumnItem: WONHeaderCall(sl->mHeader, EeWonMHeadCall::SetColumnItem, sl->mNumColumns - 1, a); return 0;
-    case Op::BrowserPathRead: return WON_GUARDED_V(sCfgRdPath = (std::string)c->ReadString(false));
-    case Op::BrowserPathIsFile: return WON_GUARDED(ee_won_url_kind(reinterpret_cast<const uint8_t*>(sCfgRdPath.data()), sCfgRdPath.size()) == EE_WON_URL_FILE); // URL(path).GetType()
-    case Op::BrowserPathResolve: return WON_GUARDED_V(sCfgRdPath = ComponentConfig::GetResourceFile(sCfgRdPath));
-    case Op::BrowserSetHome: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetHome, (intptr_t)GUIString(sCfgRdPath).mData.get()));
-    case Op::CrossDefaultImageRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultImage, c->ReadImage(false).get()));
-    case Op::CrossDefaultBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultBrowse, c->ReadString(false).mData.get()));
-    case Op::ImageTextFontRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Font, c->ReadFont().get()));
-    case Op::ImageTextTextRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Text, c->ReadString(false).mData.get()));
-    case Op::ImageTextBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Browse, c->ReadString(false).mData.get()));
-    case Op::CreditsAddLine: return WON_GUARDED(CreditsAddLine(c->mComponent.get(), GUIString((GUIStringData*)a), c->Fn386860(std::string("DialogComponent")), b));
-    }
-    return 0;
-}
-// a lobby control kind's Virtual24 (WONCfgTable.inl) and the game list kind's GetNamedValue (WONCompCfg.inl)
-bool LobbyCfgV24(ComponentConfig* c, const std::string& k) { return WonRethrow(ee_won_lobbycfgrd_call(c, CfgRdHost, EeWonLobbyCfgRdCall::OfKind, (intptr_t)k.data(), (intptr_t)k.size(), (intptr_t)&k, (intptr_t)c->mKind)) != 0; }
-bool LobbyCfgNamed(ComponentConfig* c, const std::string& k, int& v) { return WonRethrow(ee_won_lobbycfgrd_call(c, CfgRdHost, EeWonLobbyCfgRdCall::ServerListNamed, (intptr_t)k.data(), (intptr_t)k.size(), (intptr_t)&k, (intptr_t)&v)) != 0; }
+// CreditsDialogConfig, once nine classes in four units) are lobbycfgrd.rs's whole since R6 WON round 54 (its C++
+// host gone: the game's configs ask it through compcfg.rs set_lobby_reader)
 
 
 // a control's slot looked up in its config as its type (the original's lookups)
@@ -2037,17 +1783,6 @@ template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeW
     T* aComponent = WONCompCast<T>(ComponentConfigGet(inConfig, inSlot->name));
     if (aComponent == NULL)
         ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
-    return aComponent;
-}
-
-// the slot as a colour button (a Rust-made button with its colour object: eecolor.rs)
-static Component* FindColorButton(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
-{
-    Component* aComponent = ComponentConfigGet(inConfig, inSlot->name);
-    if (ee_won_eecolor_of(aComponent, EeWonEeColorKind::Button) == NULL) {
-        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
-        aComponent = NULL;
-    }
     return aComponent;
 }
 
@@ -2060,27 +1795,17 @@ template <class S> static Component* FindMade(ComponentConfig* inConfig, const S
     return aComponent;
 }
 
+// the slot as one of the C++ classes (the Rust-made types and the colour button: lobbyctl.rs game_find, R6 WON round 54)
 static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
 {
     typedef EeWonLobbyCtlType T;
     switch (inSlot->ty) {
-    case T::Button: return FindMade(inConfig, inSlot, EeWonMadeClass::Button);
-    case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
-    case T::Combo: return FindMade(inConfig, inSlot, EeWonMadeClass::ComboBox);
-    case T::Input: return FindMade(inConfig, inSlot, EeWonMadeClass::InputBox);
-    case T::Browser: return FindMade(inConfig, inSlot, EeWonMadeClass::Browser);
-    case T::MultiList: return FindMade(inConfig, inSlot, EeWonMadeClass::MultiListArea);
-    case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
-    case T::ColorButton: return FindColorButton(inConfig, inSlot);
-    case T::TextArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TextArea);
-    case T::TreeArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TreeArea);
-    case T::ListArea: return FindMade(inConfig, inSlot, EeWonMadeClass::ListArea);
     case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
     case T::ServerListCtrl: return LobbyCtlFind(inConfig, EeWonLobbyCtlKind::ServerList, inSlot->name, inSlot->file, inSlot->line);
+    default: return NULL;
     }
-    return NULL;
 }
 
 // the lobby controls' host (LobbyCtrlHost.cpp's and this unit's until WON lobby/net 43): each op the original's
@@ -2096,11 +1821,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     switch (inOp) {
     case Op::Find:
         return (intptr_t)FindSlot(reinterpret_cast<ComponentConfig*>(a), ee_won_lobbyctl_slot((uint32_t)b));
-    case Op::FindOptional: {
-        const EeWonLobbyCtlSlot* aSlot = ee_won_lobbyctl_slot((uint32_t)b);
-        Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
-        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONMadeCast(aFound, EeWonMadeClass::Button);
-    }
+    case Op::ReportMissing: ComponentConfigMissing(ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, ee_won_lobbyctl_slot((uint32_t)a)->line); return 0;
     case Op::BrowserGoHome: WONBrowserGo(aComp, GUIString((GUIStringData*)LobbyCtlCall(inCtl, EeWonLobbyCtlCall::Home))); return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, below)
@@ -2195,7 +1916,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
     Component* aLabel = reinterpret_cast<Component*>(a);
-    Component* aMulti = reinterpret_cast<Component*>(a);
     switch (inOp) {
     case Op::Find: {
         ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
@@ -2228,23 +1948,9 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     // as text (WON's HTML rendering is not ported)
     case Op::BrowserShowTou: WONBrowserShowFiles(reinterpret_cast<Component*>(a), LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
-    case Op::BrowserTop: ee_won_text_area_op(ee_won_browser_made_view(reinterpret_cast<Component*>(a)), EeWonTextAreaOp::SetOffsets, 0, 0, 0); return 0;
     case Op::HttpDocType: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))), EE_WON_HTTPDOC_TYPE, 0);
     case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
     case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;
-    case Op::AdaptersGet: {
-        std::list<LobbyNetAddress> anAddresses;
-        LobbyGetNetAddresses(anAddresses, true);
-        return (intptr_t)new std::vector<LobbyNetAddress>(anAddresses.begin(), anAddresses.end());
-    }
-    case Op::AdaptersCount: return (intptr_t)reinterpret_cast<std::vector<LobbyNetAddress>*>(a)->size();
-    case Op::AdapterHandle: return (intptr_t)(*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mHandle;
-    case Op::AdapterNameLength: return (intptr_t)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mName).length();
-    case Op::AdapterInsertRow: WONListCall(aMulti, EeWonListCall::InsertItem, (intptr_t)ee_won_adapter_row_new((int32_t)b), -1); return 0;
-    case Op::AdapterSetName: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 0, &(const GUIString&)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(b))[c].mName), NULL); return 0;
-    case Op::AdapterSetUnknownName: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 0, &(const GUIString&)LOBBY_STRING(ChooseNetworkAdapterDialog_Unknown_String), NULL); return 0;
-    case Op::AdapterSetAddress: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 1, &(const GUIString&)IPAddr((long)b, 0).GetHostString(true), NULL); return 0;
-    case Op::AdaptersFree: delete reinterpret_cast<std::vector<LobbyNetAddress>*>(a); return 0;
     // round 3: CreditsDialog
     case Op::CreditsPlace: aDialog->Fn2F6140(reinterpret_cast<Component*>(a), 0x5003, reinterpret_cast<Component*>(b), reinterpret_cast<Component*>(b)->mParent->Left(), reinterpret_cast<Component*>(b)->mParent->Top(), 0, 0, 0); return 0;
     case Op::DefaultFontStringWidth: return aDialog->GetDefaultFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(a), 0, reinterpret_cast<const GUIString*>(a)->length());
@@ -2255,43 +1961,19 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::FileAskDelete: return LobbyMessageBoxYesNo(EE_LOBBY_STRING(gEELobbyFileDialog_DeleteTitle), EE_LOBBY_STRING(gEELobbyFileDialog_DeleteDetails), true);
     // R6 WON round 34: the statements of the compound cases dlgsplit.rs composes (the bad user rows, the admin title,
     // the default adapter row, the file search) and of the constructors
-    case Op::TitleAppendName: reinterpret_cast<GUIString*>(a)->append(reinterpret_cast<LobbyClient*>(b)->GetName()); return 0;
-    case Op::AdapterSetDefaultName: ee_won_multi_made_set_string(aMulti, 0, 0, &(const GUIString&)LOBBY_STRING(ChooseNetworkAdapterDialog_Default_String), NULL); return 0;
     case Op::NewScrollText: return (intptr_t) new ScrollingTextComponent;
     }
     return 0;
 }
 
-// ---- the options popups (R6 WONLobby round 3): the shell and its host (each op the original's statements on the
-// menu, the popup, its subject, a font, the lobby's config or an event)
-
-static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c);
+// ---- the options popups (R6 WONLobby round 3): their makers, rows and close are lobbypopup.rs's and ctlgame.rs's
+// (LobbyPopupHost's until R6 WON round 54)
 
 void LobbyOpenRustPopup(EeWonLobbyPopupKind k, intptr_t a, intptr_t b, intptr_t c)
 {
-    SmartPtr<Component> aPopup = static_cast<Component*>(ee_won_lobbypopup_make(k, LobbyPopupHost));
+    SmartPtr<Component> aPopup = static_cast<Component*>(ee_won_lobbypopup_make(k, NULL));
     ee_won_lobbypopup_call(ee_won_lobbypopup_of(aPopup.get()), EeWonLobbyPopupCall::Init, a, b, c);
     LobbyOpenPopup(aPopup.get(), PopupFlag_StandardPopup, -1, -1);
-}
-
-static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyPopupOp Op;
-    Component* aPopup = static_cast<Component*>(inPopup);
-    Component* aMenu = reinterpret_cast<Component*>(a);
-    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
-    switch (inOp) {
-    case Op::MenuNew: return (intptr_t)ee_won_popup_menu_new();
-    case Op::MenuSetFont: ee_won_list_made_set(aMenu, EeWonListSet::Font, b); return 0;
-    case Op::MenuTitleClient: { GUIString t = reinterpret_cast<LobbyClient*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleGame: { GUIString t = reinterpret_cast<LobbyGame*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleFriend: { GUIString t = reinterpret_cast<LobbyFriend*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleNumber: { GUIString t(std::to_string((int)b).c_str()); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuAddRes: ee_won_popup_menu_add_item(aMenu, &gLobbyResources[b].mString, 0, (int)c, true); return 0;
-    case Op::MenuAddSeparator: ee_won_popup_menu_add_separator(aMenu); return 0;
-    case Op::ClosePopup: aPopup->GetRoot()->ClosePopup(aPopup); return 0;
-    }
-    return 0;
 }
 
 // ---- the credits' scrolling text (CreditsDialog.cpp's until R6 WON GUI round 41; its lines, clock and paint are
@@ -2316,4 +1998,95 @@ ScrollingTextComponent::ScrollingTextComponent() : mScroll(ee_won_scrolltext_new
 }
 // Destroys the scrolling text box: its lines front to back, then the component
 ScrollingTextComponent::~ScrollingTextComponent() { ee_won_scrolltext_free(this->mScroll); }
+// ---- the EE lobby glue (EELobbyGlueHost.cpp's until R6 WON round 54; ee_game won_glue.rs answers the rest first):
+// the lobby's root window manager, the resource table's factories, the
+// game's statics, the server and the lobby action; the EE lobby game's host (the game and its slots are eegame.rs's)
+// the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4; the queue's Rust
+// calls it, actions_ffi.rs LobbyAction)
+class EEALobbyAction : public EEAction {
+public:
+    EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) { this->mClass = kEEActionLobbyCall; }
+    void (*mFunc)();                        // +0x0c
+};
+static_assert(offsetof(EEALobbyAction, mFunc) == sizeof(EEAction), "screens actions_ffi.rs LobbyAction");
+// a saved game's options (won_glue.rs reads them in its header)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(EEPSaveGameHeader, mGameOptions) == (sizeof(EeGameSaveHeaderFields) + 7) / 8 * 8, "won_glue.rs SAVE_HEADER_OPTIONS_AT");
+#pragma clang diagnostic pop
+
+static EEGameOptionsPlayer sEELobbyPlayer; // the game player being made (EELobbyFillPlayers' local)
+static EEGameOptionsPlayer sEELobbyHostMe; // the host's player
+static UWideString sEELocalAddress; // the local address handed out
+static ResourceConfigTablePtr sEELobbyResources;
+static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
+{
+    SmartPtr<Component> aPtr;
+    SafeGetDialog(inConfig, aPtr, inKind, inName, "EELobbyInit.cpp", inLine);
+    if (aPtr.get() != NULL) aPtr->AddRef();
+    return (intptr_t)aPtr.get();
+}
+
+static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
+{
+    typedef EeWonEeGlueOp Op;
+    switch (inOp) {
+    case Op::SetProductName: if (gLobbyData.get() != NULL) gLobbyData->InitAuth(L"EEAOC", NULL); return 0;
+    case Op::ScreenHold: return (intptr_t)LobbyGetContainer()->CreateRef();
+    case Op::GlueLobbyShutdown: LobbyShutdown(); return 0;
+    case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
+    case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false); return 0;
+    case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
+    case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str(); return 0;
+    case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
+    case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
+    case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory([]() { return new LobbyPlayer(EeWonModelKind::EePlayer); }); return 0;
+    case Op::ResInit: sEELobbyResources = new ResourceConfigTable; return (intptr_t)sEELobbyResources->mTable; // (eeresource.rs game_init)
+    // EELobbyAddResources: the LobbyGlobal section with the lobby music
+    case Op::ResAddMusic: sEELobbyResources->AddConfig("LobbyGlobal", NULL)->AddSound("LobbyMusic", (Sound*)ee_won_eesound_music()); return 0;
+    case Op::ResAddLoader: LobbyAddComponentLoader(sEELobbyResources.mPtr, [](ComponentConfig* c) { ee_won_eeglue_call(EeWonEeGlueCall::GetComponents, (intptr_t)c, 0, 0); }); return 0;
+    case Op::ResDone: sEELobbyResources = NULL; return 0;
+    case Op::FindConnectDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", 329);
+    case Op::FindFileDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", 328);
+    case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
+    case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
+    case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)
+    }
+    return 0;
+}
+// the host from the start (EELobbyOpen's statements run before the glue's init)
+[[maybe_unused]] static const bool sGlueHostSet = (ee_app_won_glue_set_game_host(GlueHost), true);
+// a slot (100063) or option (100062) changed, its number the event's Value (lobbyevt.rs's events)
+static LobbyEvent* EELobbySyncEvent(int inType, LobbyEvtKind inKind, int inValue)
+{
+    const intptr_t aArgs[] = {inValue};
+    return LobbyEvtNew(inType, inKind, aArgs);
+}
+// a message's text as a new GUIStringData with one reference (ReadWString's; a short buffer throws)
+static GUIStringData* ReadText(ReadBuffer* inBuffer)
+{
+    std::wstring aText;
+    inBuffer->ReadWString(aText, 2);
+    GUIStringData* aData = NewGUIStringData(aText);
+    aData->AddRef();
+    return aData;
+}
+static intptr_t EELobbyGameHost(void*, EeWonEeGameOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t)
+{
+    typedef EeWonEeGameOp Op;
+    switch (inOp) {
+    case Op::ReadByte: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadByte());
+    case Op::ReadShort: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadShort());
+    case Op::ReadBool: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadBool() ? 1 : 0);
+    case Op::ReadLong: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadLong());
+    case Op::ReadWString: return WON_GUARDED(ReadText(reinterpret_cast<ReadBuffer*>(a)));
+    case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
+    case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;
+    case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(reinterpret_cast<LobbyClient*>(a), b != 0), true); return 0;
+    case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
+    }
+    return 0;
+}
+// the EE factory's game (the Rust game's options and slots)
+LobbyGame* EELobbyNewGame() { return new LobbyGame(EELobbyGameHost); }
 }

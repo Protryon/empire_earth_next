@@ -18,10 +18,7 @@ inline int StringCompareNoCase(const std::string& inLeft, const std::string& inR
                                   reinterpret_cast<const uint8_t*>(inRight.data()), inRight.length());
 }
 #include EE_WON_DRV(StringCompare_ns) // the drivers' functions
-struct StringLessNoCase {
-    bool operator()(const std::string& inLeft, const std::string& inRight) const
-    { return StringCompareNoCase(inLeft, inRight) < 0; }
-};
+#include EE_WON_DRV(StringCompare_Less) // the drivers' part
 inline void StringUtilWideSink(void* ioText, const void* inText, size_t inCount)
 {
     static_cast<std::wstring*>(ioText)->assign(static_cast<const wchar_t*>(inText), inCount);

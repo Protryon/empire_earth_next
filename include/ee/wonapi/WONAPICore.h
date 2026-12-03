@@ -12,10 +12,6 @@ namespace WONAPI {
 // core's table (ee_won_api_socket_hooks, sockthread.rs; a driver may hand another table).
 class WONAPICore {
 public:
-    static void QueueOp(AsyncOp* op) { ee_won_api_queue_op(static_cast<void*>(op)); } //2f2e60, SDK QueueInContainer
-    static void AddTimerOp(AsyncOp* op,unsigned long t) //2f2ea0, SDK AddToTimerThread
-    { ee_won_api_add_timer_op(static_cast<void*>(op),static_cast<uint32_t>(t)); }
-    static void RemoveTimerOp(AsyncOp* op) { ee_won_api_remove_timer_op(static_cast<void*>(op)); } //2f2ed0
     // 2f2da0: the directory set on the core, else the data root (a copy per thread, valid until its next call)
     static const std::string& GetDefaultFileDirectory()
     {
@@ -26,12 +22,10 @@ public:
     virtual ~WONAPICore() { ee_won_api_free(this->mCore); } //slot 0, 2f2980
     virtual void Startup() { ee_won_api_startup(this->mCore); }   //slot 4, 2f2b50
     virtual void Shutdown() { ee_won_api_shutdown(this->mCore); }  //slot 8, 2f2c80
-    void Pump(unsigned long ms,int maxOps=0) { ee_won_api_pump(this->mCore,static_cast<uint32_t>(ms),maxOps); } //2f2d20
-    static WONAPICore* GetInstance() { return static_cast<WONAPICore*>(ee_won_api_instance()); }
     #include EE_WON_DRV(ApiCore_WONAPICore) // the drivers' members
 protected:
     friend class SocketOp;
-    static void AddToSocketThread(SocketOp* op) { ee_won_api_socket_op(static_cast<void*>(op),true); } //2f2ef0
+    #include EE_WON_DRV(APICore_WONAPICore_protected) // the drivers' members
     // 2f28d0 (Init 2f2750): version "wonapi121401", socket and timer threads on, no pump thread; Winsock started
     WONAPICore(const char*,const EeWonApiHooks* inHooks=ee_won_api_socket_hooks())
         : mCore(ee_won_api_new(static_cast<void*>(this),WonCore(),inHooks)) {}
@@ -44,7 +38,6 @@ class WONAPICoreEx : public WONAPICore {
 public:
     WONAPICoreEx(const EeWonApiHooks* inHooks=ee_won_api_socket_hooks()) : WONAPICore("",inHooks) {} //2f2f40, implicit dtor 2f2f80
     #include EE_WON_DRV(ApiCore_WONAPICoreEx) // the drivers' members
-    void SetDoPumpThread(bool inOn) { ee_won_api_set(this->mCore,0,inOn); } //setter 2f2f90
 };
 }
 #endif

@@ -24,9 +24,6 @@ PLATFORM_UNITS = [
                   "Platform/Common/PlatFontData.c"]
 EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                "exe": ["Empire Earth/Database/EEDataTextFile.cpp",
-                       # the EE lobby glue's shells and hosts (R6 WONLobby round 6; ee_won eecolor.rs, eeglue.rs): the
-                       # game's code, built as the GameCode units it replaced were
-                       "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
                        # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
@@ -51,7 +48,7 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
 
 def _won_extra_units():
     """The WON library's units that no unit list names (link/won/units.txt lists the ones with an original address;
-    the lobby glue, WONLobby/GameCode and EELobbyGlueHost.cpp, is the exe's): every other .cpp under src/Empire Earth/WONAPI."""
+    the lobby glue is WONLobbyPrv.cpp's since R6 WON round 54): every other .cpp under src/Empire Earth/WONAPI."""
     listed = {p.resolve() for mod in ("won", "exe") for _, _, p in module_units(mod)}
     # the exe's own units under WONAPI (the lobby glue's hosts)
     listed |= {(ROOT / "src" / rel).resolve() for rel in EXTRA_UNITS["exe"]}
