@@ -939,10 +939,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     // the game state
     case O::LobbyCampaignNameLength: return gWorld.mLobbyOptions.mCampaignName.GetLength();
         break;
-    case O::StReadLock: ST->ReadLock();
-        break;
-    case O::StReadUnlock: ST->ReadUnlock();
-        break;
     case O::StPlayerIsLocalName: return PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)PL->mName), reinterpret_cast<const unsigned char*>((const char*)(a[0] ? gWonPlayerName : gPlayerName))) == 0;
     case O::ReportGameLoaded: ee_gamecpp_report_load_failure("Game loaded.", false, &ST->mChecksum);
         break;
@@ -1317,6 +1313,7 @@ struct EEFileNameSorter {
 EEGameState::EEGameState()
     : mChecksum(true)
 {
+    ESVERIFY_AT(TSScheduler::CreateReadWriteLock(reinterpret_cast<TSReadWriteLock*&>(this->mLock)) == keseOK, 30);
     ee_gamecpp_state_init(this);
 }
 
@@ -1324,6 +1321,7 @@ EEGameState::EEGameState()
 EEGameState::~EEGameState()
 {
     ee_gamecpp_state_clear(this);
+    TSScheduler::DestroyReadWriteLock(reinterpret_cast<TSReadWriteLock*>(this->mLock));
 }
 
 // the game view in 1600 x 1200 layout units -> the window (reloaded at each use: named consts; 0x44217c, 0x4413bc)

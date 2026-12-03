@@ -55,7 +55,7 @@ pub const EE_GAME_SIZE_gWorldTable: usize = 32;
 pub const EE_GAME_SIZE_gTerrainTable: usize = 176;
 pub const EE_GAME_SIZE_gTerrainColorTable: usize = 12;
 pub const EE_GAME_SIZE_gTerrainTypeTable: usize = 28;
-pub const EE_GAME_SIZE_gGameState: usize = 1688;
+pub const EE_GAME_SIZE_gGameState: usize = 1680;
 pub const EE_GAME_SIZE_gUnitSetManager: usize = 32;
 pub const EE_GAME_SIZE_gAEManager: usize = 64;
 pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
@@ -271,11 +271,9 @@ struct ContinentManagerM {
     mRecord: EeAStarCmRecord,
 }
 
-/// `EEGameState`'s first members: the vtable pointer, the lock, its record (`EeGameStateFields`), the options.
+/// `EEGameState`'s first members: its record (`EeGameStateFields`), the options.
 #[repr(C)]
 struct GameStateM {
-    vptr: *const c_void,
-    mLock: *mut c_void,
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
 }

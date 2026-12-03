@@ -69,7 +69,7 @@ constexpr static const size_t EE_GAME_SIZE_gTerrainColorTable = 12;
 
 constexpr static const size_t EE_GAME_SIZE_gTerrainTypeTable = 28;
 
-constexpr static const size_t EE_GAME_SIZE_gGameState = 1688;
+constexpr static const size_t EE_GAME_SIZE_gGameState = 1680;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitSetManager = 32;
 
@@ -199,8 +199,6 @@ enum class EeGameCpp : uint32_t {
   SoundObjectUnload,
   SoundSetMuted,
   StPlayerIsLocalName,
-  StReadLock,
-  StReadUnlock,
   StrComputerName,
   StrFree,
   StrNew,
@@ -820,8 +818,6 @@ enum class EeGameCpp : uint32_t {
   PsShowSplash,
   PsOpenMainGameForm,
   PsWaitRenderNow,
-  PsStWriteLock,
-  PsStWriteUnlock,
   PsStOptionsFromHeader,
   PsStSetChecksum,
   PsStSetEffectManager,
