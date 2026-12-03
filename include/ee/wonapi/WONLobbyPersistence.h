@@ -73,7 +73,6 @@ inline void LobbyUserSetTOU(LobbyUserInfo* inUser, long inSys, long inGame) { ee
 inline bool LobbyGetCrossPromotion() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::CrossPromotion) != 0; }
 inline bool LobbyGetLobbySoundEffects() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbySoundEffects) != 0; }
 inline bool LobbyGetLobbyMusic() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbyMusic) != 0; }
-inline unsigned short LobbyGetConnectionSpeed() { return (unsigned short)LobbyPC(LobbyPC_::ConnectionSpeed); } // 50
 // TEST ONLY: the harness slot's port offset (EE_TEST_PORT_OFFSET under EE_TEST_UI, through gPlatSimPortOffset; 0
 // otherwise): added to the LAN broadcast port and the lobby port, so that LAN games in two slots never meet
 inline unsigned short LobbyTestPortOffset()

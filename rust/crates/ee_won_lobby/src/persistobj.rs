@@ -1368,6 +1368,10 @@ pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, 
         None
     }
 }
+/// `LobbyGetConnectionSpeed()` on the lobby's object (50 without lobby data).
+pub(crate) fn game_connection_speed() -> isize {
+    num_call(lobby(), EeWonPersistCall::ConnectionSpeed, 0, 0) as u16 as isize
+}
 /// [`lobby_op`] on the lobby's object, in the game only.
 pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as O;
