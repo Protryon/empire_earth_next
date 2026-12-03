@@ -3095,6 +3095,98 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: isize, 
     })
 }
 
+/// The logics' ops on a game, a client, a player or a client iterator that were C++ statements over the shells
+/// (WONLobbyPrv.cpp's `ee_won_lobbycpp_call` cases until R6 WON round 55); in the game only (lobbyops.rs
+/// `game_lobby_op`: the model-mode tests' scripted hosts keep seeing them).
+pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: isize, c: isize) -> Option<isize> {
+    use crate::eegame::EeWonEeGameCall as H;
+    use crate::lobbyhost::EeWonLobbyOp as O;
+    use EeWonModelField as F;
+    let m = || must(a);
+    let call = |call: EeWonModelCall, x: isize| {
+        let empty = EMPTY_TEXT.load(std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: a live shell and the call's argument
+        unsafe { dispatch(m(), call, x, 0, 0, empty) }
+    };
+    // SAFETY: a live shell and the member's value
+    let set = |f: F, v: isize| unsafe { m().set(f, v) };
+    // a plain game's hooks (no Rust game) allow everything
+    let allows = |hook: H| ee_hook(a, hook, 0, 0).is_none_or(|r| r != 0);
+    Some(match op {
+        // `Held(g)`
+        O::GameHold => {
+            if a != 0 {
+                crate::hostops::rc(true, a);
+            }
+            a
+        }
+        O::GameCanReady => b(allows(H::CanReadyHook)),
+        O::GameCanStartAndTry => b(call(EeWonModelCall::GameCanStart, 0) != 0 && allows(H::TryStartGameHook)),
+        // the SDK's pre/post hooks: no game class overrode them (the leave's did nothing)
+        O::GamePreNetCreate | O::GamePostNetCreate | O::GamePreNetJoin | O::GamePostNetJoin => 1,
+        O::GamePreNetLeave => 0,
+        O::GamePostNetLeave => {
+            ee_hook(a, H::PostNetLeaveGameHook, 0, 0);
+            0
+        }
+        O::GameHandlePlayerJoined => {
+            ee_hook(a, H::HandlePlayerJoinedHook, bb, 0);
+            0
+        }
+        O::GameClearPlayers => {
+            call(EeWonModelCall::GameClearPlayers, 0);
+            0
+        }
+        O::GameCopyFrom => {
+            call(EeWonModelCall::GameCopyFrom, bb);
+            0
+        }
+        O::GameSetInProgress => {
+            set(F::GameInProgress, (c != 0) as isize);
+            0
+        }
+        O::GameSetShowDetails => {
+            set(F::GameShowDetails, (c != 0) as isize);
+            0
+        }
+        // `Held(LobbyGame::CreateGame(g->GetGameType()))`: the model host's factory, held
+        // SAFETY: the host's contract
+        O::GameCreateHeld => unsafe { (m().host)(EeWonModelOp::NewGame, m().game().game_type.get() as isize, 0, 0) },
+        O::PlayerSetReady => {
+            set(F::PlayerReady, (c != 0) as isize);
+            0
+        }
+        O::ClientSetPlayer => {
+            set(F::ClientPlayer, bb);
+            0
+        }
+        // a LobbyClientSetIterator over the game's clients (the clients that have players)
+        O::GameClientsIterNew => {
+            Box::into_raw(Box::new((m().game().clients.get(), EeWonModelCursor::default()))) as isize
+        }
+        O::ClientsIterHasMore | O::ClientsIterNext => {
+            // SAFETY: an iterator GameClientsIterNew made
+            let it = unsafe { &mut *(a as *mut (isize, EeWonModelCursor)) };
+            // SAFETY: a live list (none: nothing more, no player)
+            let Some(l) = (unsafe { of(it.0) }) else {
+                return Some(0);
+            };
+            if op == O::ClientsIterHasMore {
+                b(l.set_has_more(&mut it.1))
+            } else {
+                // the player; the client into `*b`
+                l.set_next(&mut it.1, bb as *mut isize)
+            }
+        }
+        O::ClientsIterFree => {
+            // SAFETY: an iterator GameClientsIterNew made, freed once
+            drop(unsafe { Box::from_raw(a as *mut (isize, EeWonModelCursor)) });
+            0
+        }
+        _ => return None,
+    })
+}
+
 /// The options popups' ops on their client and game (lobbypopup.rs `EeWonLobbyPopupOp`; LobbyDialogHost.cpp's).
 pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: isize) -> Option<isize> {
     use crate::lobbypopup::EeWonLobbyPopupOp as O;

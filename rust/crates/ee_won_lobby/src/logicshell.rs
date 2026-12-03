@@ -598,6 +598,10 @@ const LAN_NAME: i32 = 1;
 const LAN_PORT: i32 = 2;
 const LAN_PASSWORD: i32 = 3;
 const STAGING_CREATE_GAME: i32 = 0;
+/// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
+const STAGING_GAME: i32 = 0;
+const STAGING_MY_CLIENT: i32 = 1;
+const STAGING_JOIN_OP: i32 = 2;
 
 /// InitLogic's slots (WONLobbyLogic.h's kInitSession, kInitAcceptOp, kInitFirewallSocket).
 const INIT_SESSION: i32 = 0;
@@ -1134,6 +1138,39 @@ pub(crate) fn lobby_op(
         }
         // `((AsyncOp*)a)->IsKilled()`
         L::OpIsKilled => Some(net::op_killed(a) as isize),
+        // the staging logic's slots: its game, its own client and the join op (WONLobbyPrv.cpp's cases on mSlot
+        // until R6 WON round 55)
+        L::StGame => Some(slot(logic, STAGING_GAME) as isize),
+        L::StMyClient => Some(slot(logic, STAGING_MY_CLIENT) as isize),
+        L::StSetGame => {
+            set_slot(logic, STAGING_GAME, a);
+            Some(0)
+        }
+        L::StClearMyClient => {
+            set_slot(logic, STAGING_MY_CLIENT, std::ptr::null_mut());
+            Some(0)
+        }
+        // `mJoinOp = new AsyncOp` (the slot's reference; the maker's given back)
+        L::StJoinOpNew => {
+            let op = net::new_op();
+            set_slot(logic, STAGING_JOIN_OP, op);
+            net::ref_release(op);
+            Some(0)
+        }
+        L::StJoinOpIs => Some(!slot(logic, STAGING_JOIN_OP).is_null() as isize),
+        L::StJoinOpGet => Some(slot(logic, STAGING_JOIN_OP) as isize),
+        L::StJoinOpFinishSuccess => {
+            net::op_finish(slot(logic, STAGING_JOIN_OP), 0);
+            Some(0)
+        }
+        L::StJoinOpKillNow => {
+            net::op_kill(slot(logic, STAGING_JOIN_OP), true);
+            Some(0)
+        }
+        L::StJoinOpClear => {
+            set_slot(logic, STAGING_JOIN_OP, std::ptr::null_mut());
+            Some(0)
+        }
         // the LAN logic's timers' and sockets' completions (WONLobbyPrv.cpp's cases until R6 WON round 53)
         L::LanTimerSetCompletion => {
             let done =

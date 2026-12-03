@@ -75,6 +75,9 @@ pub(crate) fn game_model_op(op: Op, a: isize, b: isize) -> Option<isize> {
             set(a, F::GamePingReplied, 1);
             0
         }
+        // `GM(a)->IsPinging()`, `IsQueryingDetails()` (PingLogicHost's cases until R6 WON round 55)
+        Op::GameIsPinging => crate::modelobj::call(a, crate::modelobj::EeWonModelCall::GamePinging, 0, 0, 0),
+        Op::GameQueryingDetails => crate::modelobj::call(a, crate::modelobj::EeWonModelCall::GameQuerying, 0, 0, 0),
         _ => return None,
     })
 }

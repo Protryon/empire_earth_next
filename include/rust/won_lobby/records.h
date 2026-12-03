@@ -435,10 +435,6 @@ enum class EeWonEeGlueOp : uint32_t {
   TextHeld = 500,
   /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
   GfxTextWidthHeld,
-  /// `LobbyGame::SetGameFactory(EELobbyNewGame)`.
-  FactoryGame,
-  /// `LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer)`.
-  FactoryPlayer,
   /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
   ResInit,
   /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
