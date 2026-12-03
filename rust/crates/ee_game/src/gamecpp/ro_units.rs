@@ -17,7 +17,7 @@ use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{
     ee_gfx_ro_units_line_texture, ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene,
 };
-use ee_render::gfx::units_lists::ee_gfx_ro_units_draw_lists;
+use ee_render::gfx::units_lists::draw_lists;
 
 use super::{cptr, h, hd, hf, hp, pa, Owned, O, P};
 
@@ -171,7 +171,7 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
         draw_effects: ru_units_effects,
     };
     // SAFETY: the raster table, the view and the scene live through the call
-    unsafe { ee_gfx_ro_units_draw_lists(raster(), &frame, &scene, labels) };
+    unsafe { draw_lists(raster(), &frame, scene, labels) };
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.

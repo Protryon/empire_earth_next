@@ -22,7 +22,7 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{ee_gfx_rfil_active, ee_gfx_rfil_write, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{self, EeGfxRfilPairs};
 use ee_render::gfx::ro_terrain::{
     ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
@@ -360,9 +360,7 @@ extern "C" fn te_grid_lines(_: *mut c_void) {
 
 /// The frame's textured 3D lines (`gU529050`).
 extern "C" fn te_lines(_: *mut c_void) {
-    for i in 0..h(O::RoLinesCount, 0, &[]) {
-        h(O::TeDraw3DLine, 0, &[i]);
-    }
+    super::ro_lists::draw_lines();
 }
 
 extern "C" fn te_effects(_: *mut c_void) {
@@ -578,7 +576,7 @@ pub extern "C" fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: bool, sway: u32, unit_count: f32) {
-    if !ee_gfx_rfil_active() {
+    if !rfil::active() {
         return;
     }
     let mut f = lists_view();
@@ -599,7 +597,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.fighting = fighting;
     f.unit_count = unit_count;
     // SAFETY: the record lives through the call
-    unsafe { ee_gfx_rfil_write(&f) };
+    unsafe { rfil::write(&f) };
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::capture;
 use ee_render::gfx::effects::EeGfxColor;
@@ -22,6 +22,8 @@ use ee_render::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
     EeGfxFillUnit, FillHost,
 };
+use ee_render::gfx::effect_reads::{orbital_at, Gobj};
+use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
@@ -38,7 +40,29 @@ use super::rast::{
     frame_viewport, game_viewport, mesh_cliff_textures, mesh_visible_row, mesh_visible_rows, rast, rear_clipping,
     tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, TexStage,
 };
+use super::music_io::EeGamecppMusicMembers;
+use super::ro_lists::{object_at, pools, unit_at};
 use super::{cptr, h, hd, hf, hp, pa, ptr, set_position, O, P};
+
+/// A render unit of the pool by its head (the fill's `out`).
+fn list_unit<'a>(out: *mut EeGfxFillUnit) -> &'a mut EeGfxListUnit {
+    // SAFETY: the head of a pooled render unit (the record's first member)
+    unsafe { &mut *(out as *mut EeGfxListUnit) }
+}
+
+/// `EEWheel`'s members (ee/EEWheel.h: no vtable; the model, its radius, the angle).
+#[repr(C)]
+struct Wheel {
+    model: usize,
+    radius: f32,
+    angle: f32,
+}
+
+/// `gMusicFollowsBattle` (a reference into the preferences).
+fn music_follows_battle() -> bool {
+    // SAFETY: the reference's constant address in the live preferences
+    unsafe { *(super::global_objects::gMusicFollowsBattle.0 as *const bool) }
+}
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
 const RO_TYPE_ROBOTIC_FARM: c_ulong = 0x33a;
@@ -206,11 +230,22 @@ fn orthographic() -> bool {
 
 /// The render pools' counts (`mRenderUnitCount`, `mRenderShadowCount`).
 fn unit_count() -> *mut c_ulong {
-    hp(O::RoUnitCount, 0, &[]) as *mut c_ulong
+    &mut pools().unit_count
 }
 
 fn object_count() -> *mut c_ulong {
-    hp(O::RoObjectCount, 0, &[]) as *mut c_ulong
+    &mut pools().object_count
+}
+
+/// `gUnitPicker`.
+fn picker() -> *mut c_void {
+    super::picker::unit_picker() as *mut c_void
+}
+
+/// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
+fn picker_add(unit: P, t: &GeTransformation, size: f32) {
+    // SAFETY: the game's picker, a live unit and its transformation
+    unsafe { super::picker::ee_gamecpp_picker_add_unit(picker(), unit as *mut c_void, t.m.as_ptr().cast(), size) };
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -273,8 +308,8 @@ pub extern "C" fn ee_gamecpp_ro_initialise_scene() {
     unsafe { *std::ptr::addr_of_mut!(super::globals::gF4BE374) = 1.0 };
     // SAFETY: the effects' render queues (ee_gfx effect_obj.rs)
     unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(false) };
-    for j in 0..RO_UNIT_POOL {
-        h(O::RoUnitBarsResize, hp(O::RoRenderUnit, 0, &[j as i64]), &[1]);
+    for u in pools().units.iter_mut() {
+        u.health_bars.resize(1, 0.0);
     }
     SCENE_INITIALISED.store(true, Relaxed);
     SCENE_BITMAP.store(hp(O::RoNewBitmap, 0, &[]), Relaxed);
@@ -315,7 +350,8 @@ fn unload_render_objects() {
     let count = object_count();
     // SAFETY: the pool's count
     for i in 0..unsafe { *count } {
-        h(O::RoObjectUnloadMedia, hp(O::RoRenderObject, 0, &[i as i64]), &[]);
+        let object = pools().objects[i as usize].object as P;
+        h(O::GobjUnloadMedia, object, &[]);
     }
     // SAFETY: as above
     unsafe { *count = 0 };
@@ -327,19 +363,19 @@ fn unload_render_units() {
     let count = unit_count();
     // SAFETY: the pool's count
     for i in 0..unsafe { *count } {
-        let ru = hp(O::RoRenderUnit, 0, &[i as i64]);
-        let head = ru as *const EeGfxFillUnit;
-        // SAFETY: the render unit's head
-        h(O::GobjUnloadMedia, unsafe { (*head).source } as P, &[]);
-        // SAFETY: as above
-        let source2 = unsafe { (*head).source2 } as P;
-        if source2 != 0 {
-            h(O::GobjUnloadMedia, source2, &[]);
+        let head = pools().units[i as usize].head;
+        h(O::GobjUnloadMedia, head.source as P, &[]);
+        if head.source2 != 0 {
+            h(O::GobjUnloadMedia, head.source2 as P, &[]);
         }
-        if h(O::RoUnitBarsCount, ru, &[]) != 1 {
-            h(O::RoUnitBarsResize, ru, &[1]);
-        }
-        h(O::RoUnitPartsClear, ru, &[]);
+        let u = &mut pools().units[i as usize];
+        u.health_bars.resize(1, 0.0);
+        u.turret_angles.clear();
+        u.turret_models.clear();
+        u.orbital_angles.clear();
+        u.orbital_models.clear();
+        u.wheel_angles.clear();
+        u.wheel_models.clear();
     }
     super::ro_lists::clear_selected();
     // SAFETY: as above
@@ -348,10 +384,8 @@ fn unload_render_units() {
 
 /// UnloadGhostRecords: the ghost records emptied from the back, each one's media unloaded.
 fn unload_ghost_records() {
-    while h(O::RoGhostRecordsCount, 0, &[]) > 0 {
-        let source = hp(O::RoGhostRecordsBackSource, 0, &[]);
-        h(O::RoGhostRecordsPop, 0, &[]);
-        h(O::GobjUnloadMedia, source, &[]);
+    while let Some(g) = pools().ghosts.pop() {
+        h(O::GobjUnloadMedia, g.unit.head.source as P, &[]);
     }
 }
 
@@ -804,39 +838,51 @@ impl FillHost for GameFill {
         h(O::RoGroupContains, player as P, &[unit as i64]) != 0
     }
     fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        let (ru, un) = (out as P, unit as i64);
-        let turrets = h(O::RoTurretPartCount, unit as P, &[]);
-        h(O::RoUnitTurretsResize, ru, &[turrets]);
+        let ru = list_unit(out);
+        let complex = crate::gamecpp::records::un(unit as P).mComplexUnit as usize;
+        let cx = crate::gamecpp::records::cx(complex);
+        let object = Gobj(ru.head.source as usize);
+        let turrets = Gobj(crate::gamecpp::gameops_direct::un_get_model(complex, &[], &[]) as usize).num_parts();
+        ru.turret_angles.resize(turrets, 0.0);
+        ru.turret_models.resize(turrets, 0);
         for i in 0..turrets {
-            h(O::RoUnitTurretSet, ru, &[un, i]);
+            // SAFETY: the complex unit's turret angles (one a part)
+            ru.turret_angles[i] = unsafe { *cx.mTurretAngles.add(i) };
+            ru.turret_models[i] = object.turret_model(i);
         }
-        let orbitals = crate::gamecpp::records::cx(crate::gamecpp::records::un(unit as P).mComplexUnit as usize)
-            .mNumOrbitals as i64;
-        h(O::RoUnitOrbitalsResize, ru, &[orbitals]);
+        let orbitals = cx.mNumOrbitals as usize;
+        ru.orbital_angles.resize(orbitals, 0.0);
+        ru.orbital_models.resize(orbitals, 0);
         for i in 0..orbitals {
-            h(O::RoUnitOrbitalSet, ru, &[un, i]);
+            // SAFETY: the complex unit's live orbitals
+            let o = unsafe { orbital_at(*cx.mOrbitals.add(i) as usize) };
+            ru.orbital_angles[i] = o.angle;
+            ru.orbital_models[i] = o.model as usize;
         }
-        let wheels =
-            crate::gamecpp::records::cx(crate::gamecpp::records::un(unit as P).mComplexUnit as usize).mNumWheels as i64;
-        h(O::RoUnitWheelsResize, ru, &[wheels]);
+        let wheels = cx.mNumWheels as usize;
+        ru.wheel_angles.resize(wheels, 0.0);
+        ru.wheel_models.resize(wheels, 0);
         for i in 0..wheels {
-            h(O::RoUnitWheelSet, ru, &[un, i]);
+            // SAFETY: the complex unit's live wheels
+            let w = unsafe { &*(*cx.mWheels.add(i) as *const Wheel) };
+            ru.wheel_angles[i] = w.angle;
+            ru.wheel_models[i] = w.model;
         }
     }
     fn bars_resize(&mut self, out: *mut EeGfxFillUnit, count: usize) {
-        h(O::RoUnitBarsResize, out as P, &[count as i64]);
+        list_unit(out).health_bars.resize(count, 0.0);
     }
     fn bars_set(&mut self, out: *mut EeGfxFillUnit, index: usize, value: f32) {
-        hf(O::RoUnitBarSet, out as P, &[index as i64], &[value]);
+        list_unit(out).health_bars[index] = value;
     }
     fn bars_clear(&mut self, out: *mut EeGfxFillUnit) {
-        h(O::RoUnitBarsClear, out as P, &[]);
+        list_unit(out).health_bars.clear();
     }
     fn name_clear(&mut self, out: *mut EeGfxFillUnit) {
-        h(O::RoUnitNameClear, out as P, &[]);
+        list_unit(out).set_name(&[]);
     }
     fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        h(O::RoUnitNameFromStats, out as P, &[unit as i64]);
+        list_unit(out).set_name(&super::wstr::bytes(hp(O::RoStatsName, unit as P, &[])));
     }
     fn select(&mut self, out: *mut EeGfxFillUnit) {
         super::ro_lists::select_unit(out as usize);
@@ -846,12 +892,13 @@ impl FillHost for GameFill {
     }
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
         let player = player as P;
-        h(O::RoSetLabelUnit, out as P, &[]);
-        if h(O::PlIsHuman, player, &[]) == 0 && h(O::RoCivilizationUnchanged, player, &[]) == 0 {
-            h(O::RoLabelCivilizationName, player, &[]);
+        let civ = ee_sim::units::player_objects::civilization_of(player as u64) as P;
+        let name = if h(O::PlIsHuman, player, &[]) == 0 && !crate::civilization::fields(civ).mUnchanged {
+            std::ptr::addr_of!(crate::civilization::fields(civ).mName) as P
         } else {
-            h(O::RoLabelPlayerName, player, &[]);
-        }
+            super::player_name(player)
+        };
+        super::ro_lists::set_label(out as usize, &super::wstr::bytes(name));
     }
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
         let unit = unit as P;
@@ -892,8 +939,7 @@ fn ground_z(point: [f32; 3]) -> f32 {
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
 fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
-    let mut picked: *const c_ulong = std::ptr::null();
-    let picked_count = h(O::RoPickedIds, 0, &[ptr(&mut picked)]) as usize;
+    let (picked, picked_count) = (pools().picked.as_ptr(), pools().picked.len());
     // SAFETY: gRenderEnvironment
     let sea_level = unsafe { (*env()).sea_level };
     EeGfxFillFrame {
@@ -906,7 +952,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         picked_count,
         world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
-        music_follows_battle: h(O::RoMusicFollowsBattle, 0, &[]) != 0,
+        music_follows_battle: music_follows_battle(),
         collision_spheres: h(O::RoCollisionSphereMode, 0, &[]) != 0,
         sea_level,
         space_turret_height: hd(O::RoSpaceTurretHeight, 0, &[], &[]),
@@ -933,10 +979,10 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     if complex != 0 {
         if info.ambient {
-            h(O::RoAmbientCountUnit, complex, &[]);
+            super::ambient_io::game_count_unit(complex);
         }
     } else if info.ambient {
-        h(O::RoAmbientCountTree, unit, &[]);
+        super::ambient_io::game_count_tree(unit);
     }
     let head = out as *mut EeGfxFillUnit;
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
@@ -966,7 +1012,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         h(O::GobjLoadMedia, source2, &[]);
     }
     // SAFETY: as above
-    hf(O::RoPickerAdd, unit, &[cptr(unsafe { &(*head).transformation })], &[opacity]);
+    picker_add(unit, unsafe { &(*head).transformation }, opacity);
     insert(false, map, hp(O::RoGobjTexture, source, &[animation as i64]), out);
     if complex != 0 && h(O::RoComplexIsFoundation, complex, &[]) == 0 {
         insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
@@ -978,7 +1024,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
 fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     let mut transformation = GeTransformation::default();
     if info.ambient {
-        h(O::RoAmbientCountTree, unit, &[]);
+        super::ambient_io::game_count_tree(unit);
     }
     let head = out as *mut EeGfxFillObject;
     let object = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
@@ -998,7 +1044,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     // SAFETY: the render object (filled)
     let (index, opacity) = unsafe { ((*head).model_index, (*head).opacity) };
     insert(true, map, hp(O::RoGobjTexture, object, &[index as i64]), out);
-    hf(O::RoPickerAdd, unit, &[cptr(&transformation)], &[opacity]);
+    picker_add(unit, &transformation, opacity);
     insert(true, 2, hp(O::RoGobjShadowTexture, object, &[]), out);
 }
 
@@ -1073,10 +1119,10 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
         }
     }
     if info.ambient {
-        h(O::RoAmbientCountTree, unit, &[]);
+        super::ambient_io::game_count_tree(unit);
     }
     insert(true, 0, hp(O::RoGobjTexture, object, &[0]), out);
-    hf(O::RoPickerAdd, unit, &[cptr(&t)], &[1.0]);
+    picker_add(unit, &t, 1.0);
     insert(true, 2, hp(O::RoGobjShadowTexture, object, &[]), out);
     // SAFETY: the pool's count
     unsafe { *count += 1 };
@@ -1126,7 +1172,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         (*head).shadow_scale = shadow_scale;
         (*head).ff4 = ff4;
     }
-    h(O::RoUnitNameClear, out, &[]);
+    list_unit(head).set_name(&[]);
     let mut player_color = [0.0f32; 3];
     h(O::RoDoppelPlayerColor, d, &[ptr(&mut player_color)]);
     let source = hp(O::RoDoppelModel, d, &[]);
@@ -1174,7 +1220,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         (*head).command_type = 0;
     }
     // SAFETY: as above
-    hf(O::RoPickerAdd, unit, &[cptr(unsafe { &(*head).transformation })], &[1.0]);
+    picker_add(unit, unsafe { &(*head).transformation }, 1.0);
     insert(false, map, hp(O::RoGobjTexture, source, &[0]), out);
     insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
     // SAFETY: the pool's count
@@ -1183,8 +1229,8 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records() {
-    let record = super::Owned::new(O::RoGhostRecordNew, O::RoGhostRecordDelete);
-    let head = record.0 as *mut EeGfxFillUnit;
+    let mut record = EeGfxListGhost::default();
+    let head: *mut EeGfxFillUnit = &mut record.unit.head;
     h(O::RoGhostLock, 0, &[]);
     if h(O::RoGhostUnitsChanged, 0, &[]) != 0 {
         for i in 0..ee_sim::app::ghosts::count() {
@@ -1224,8 +1270,15 @@ fn fill_ghost_records() {
                 (*head).has_sub_model_offset = false;
                 (*head).transformation = t;
             }
-            h(O::RoGhostRecordCopy, record.0, &[pa(ghost)]);
-            h(O::RoGhostRecordsPush, record.0, &[]);
+            let g = crate::gamecpp::records::ghost(ghost);
+            (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
+            for (x, row) in g.mFootprint.iter().enumerate() {
+                for (y, &cell) in row.iter().enumerate() {
+                    record.cells[x][y] = cell as u8;
+                    record.heights[x][y] = g.mHeights[x * 12 + y];
+                }
+            }
+            pools().ghosts.push(record.clone());
         }
     }
     h(O::RoGhostUnlock, 0, &[]);
@@ -1307,29 +1360,36 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     ee_gamecpp_ro_fn10e8d1(ro);
     unload_render_objects();
     unload_render_units();
-    for i in 0..h(O::RoLinesCount, 0, &[]) {
-        h(O::RoLineDereference, 0, &[i]);
+    for line in std::mem::take(&mut pools().lines) {
+        // SAFETY: the line's referenced texture
+        unsafe { ee_base::util::refcount::release(line.texture as *mut c_void) };
     }
-    h(O::RoLinesClear, 0, &[]);
     clear_lists();
     unload_ghost_records();
-    h(O::RoSetLabelUnit, 0, &[]);
+    pools().label_unit = 0;
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
+    // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
+    let pick = |selection: P, player: P| {
+        let rectangle = hp(O::RoSelectionRectangle, selection, &[]) as *const c_void;
+        // SAFETY: the game's picker, the box's rectangle, a live player or none
+        let ids = unsafe { super::picker::pick_ids(picker() as P, rectangle, player == 0, player as *mut c_void, 0) };
+        pools().picked = ids.into_iter().map(|id| id as c_ulong).collect();
+    };
     if !free_camera {
         if h(O::RoSelectionIsDrawn, selection, &[]) != 0 {
-            h(O::RoPickUnits, selection, &[pa(player)]);
+            pick(selection, player);
         } else {
-            h(O::RoPickedClear, 0, &[]);
+            pools().picked.clear();
         }
     } else {
         let editor = hp(O::RoEditorSelectUnits, 0, &[]);
         let trigger = hp(O::RoTriggerSelectUnits, 0, &[]);
         if editor != 0 && h(O::RoSelectionIsDrawn, editor, &[]) != 0 {
-            h(O::RoPickUnitsInRectangle, editor, &[]);
-        } else if trigger != 0 && h(O::RoTriggerSelectionIsDrawn, trigger, &[]) != 0 {
-            h(O::RoPickTriggerUnitsInRectangle, trigger, &[]);
+            pick(editor, 0);
+        } else if trigger != 0 && h(O::RoSelectionIsDrawn, trigger, &[]) != 0 {
+            pick(trigger, 0);
         } else {
-            h(O::RoPickedClear, 0, &[]);
+            pools().picked.clear();
         }
     }
     info.fighting = 0.0;
@@ -1351,7 +1411,14 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         info.frame = *counter;
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
-    info.picked_unit = if !free_camera { hp(O::RoPickUnitUnreferenced, 0, &[]) } else { 0 };
+    info.picked_unit = if !free_camera {
+        let mut at = Ge2DPoint::default();
+        crate::rts::ge_direct::mouse_position(super::globals::get!(gMouse) as usize, &mut at);
+        // SAFETY: the game's picker, the pointer's position
+        unsafe { super::picker::ee_gamecpp_picker_pick(picker(), &at.x, 1, false) as P }
+    } else {
+        0
+    };
     if info.picked_unit != 0 && h(O::RoUnitHitPoints, info.picked_unit, &[]) as c_long <= 0 {
         info.picked_unit = 0;
     }
@@ -1377,14 +1444,14 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                 }
                 loop {
                     if is_unit_drawn(unit, tile, &mut drawn, player, free_camera)
-                        && h(O::RoPickerContains, unit, &[]) == 0
+                        && !super::picker::ee_gamecpp_picker_contains(picker(), unit as *mut c_void)
                     {
                         if h(O::RoUnitIsTree, unit, &[]) == 0 {
                             if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
                                 count += 1.0;
                             }
                             // SAFETY: the pool's count
-                            let out = hp(O::RoRenderUnit, 0, &[unsafe { *units } as i64]);
+                            let out = unit_at(unsafe { *units } as usize) as P;
                             // SAFETY: the render unit's head
                             let translucent =
                                 unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
@@ -1393,7 +1460,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             unsafe { *units += 1 };
                         } else {
                             // SAFETY: the pool's count
-                            let out = hp(O::RoRenderObject, 0, &[unsafe { *objects } as i64]);
+                            let out = object_at(unsafe { *objects } as usize) as P;
                             // SAFETY: the render object
                             let translucent =
                                 unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillObject)).opacity });
@@ -1431,12 +1498,12 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                     }
                     if h(O::RoUnitIsTree, unit, &[]) == 0 {
                         // SAFETY: the pool's count
-                        let out = hp(O::RoRenderUnit, 0, &[unsafe { *units } as i64]);
+                        let out = unit_at(unsafe { *units } as usize) as P;
                         let map = (h(O::RoUnitIsObstacle, unit, &[]) != 0) as i64;
                         fill_doppelganger_unit(d, out, units, map, x, y, &info);
                     } else {
                         // SAFETY: the pool's count
-                        let out = hp(O::RoRenderObject, 0, &[unsafe { *objects } as i64]);
+                        let out = object_at(unsafe { *objects } as usize) as P;
                         fill_doppelganger_object(d, out, objects, x, y, &info);
                     }
                 }
@@ -1450,7 +1517,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // slot had, as before
     // SAFETY: the pool's count
     for i in 0..unsafe { *units } {
-        let head = hp(O::RoRenderUnit, 0, &[i as i64]) as *mut EeGfxFillUnit;
+        let head = unit_at(i as usize) as *mut EeGfxFillUnit;
         // SAFETY: the render unit's head
         let (class_index, id) = unsafe { ((*head).unit_class_index, (*head).unit_id) };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
@@ -1473,11 +1540,13 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     super::globals::set!(gB529068, true);
     let music_due = {
         let last = *MUSIC_LAST.lock().unwrap();
-        h(O::RoMusicFollowsBattle, 0, &[]) != 0 && time.wrapping_sub(last) >= RO_MUSIC_PERIOD
+        music_follows_battle() && time.wrapping_sub(last) >= RO_MUSIC_PERIOD
     };
     if music_due {
         *MUSIC_LAST.lock().unwrap() = time;
-        let current = h(O::RoMusicIntensity, 0, &[]) as u32;
+        let manager = super::globals::get!(gMusicManager) as *const EeGamecppMusicMembers;
+        // SAFETY: the live music manager's record
+        let current = unsafe { (*manager).mIntensity } as u32;
         h(O::MusicSetIntensity, 0, &[ee_render::gfx::walk::music_intensity(current, info.fighting, count) as i64]);
     }
     if info.ambient {
@@ -1491,11 +1560,7 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: c_long) {
     if mode == 1 || mode != 2 {
         return;
     }
-    h(O::RoLinesPushBack, 0, &[]);
-    let line = hp(O::RoLinesBack, 0, &[]);
-    h(O::RoLineSetWidth, line, &[]);
     let texture = super::ro_views::area_effect_texture();
-    h(O::RoLineSetTexture, line, &[pa(texture)]);
     super::rast::tex_reference(texture);
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let mut points = [Ge3DPoint::default(); RO_RING_POINTS];
@@ -1510,10 +1575,12 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: c_long) {
             points.as_mut_ptr(),
         )
     };
-    h(O::RoLinePointsResize, line, &[RO_RING_POINTS as i64]);
-    for (i, p) in points.iter().enumerate() {
-        hf(O::RoLinePointSet, line, &[i as i64, cptr(p)], &[width]);
-    }
+    pools().lines.push(EeGfxListLine {
+        points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
+        texture,
+        // SAFETY: the grid's phase (a plain float global)
+        width: unsafe { *std::ptr::addr_of!(super::globals::gU4E9330) },
+    });
 }
 
 /// RFIL's world key (TEST ONLY; EERenderCapture.cpp's WorldKey): the fill's world as far as two runs can differ in it,

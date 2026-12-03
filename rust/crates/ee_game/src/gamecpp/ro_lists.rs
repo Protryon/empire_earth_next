@@ -1,18 +1,21 @@
-//! The render lists' texture maps and selections in Rust (game core lane, round 11; were EERenderLists' six
-//! `std::multimap<GETexture*, ...>`, `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`, `mSelectedObject`) and
-//! the lists' view ee_gfx reads (was EEROUnits.cpp's `EERenderListsView` and `MakeLayout`): the fill
-//! (render_object.rs) files each render unit and object here; the view hands the maps in the multimaps' order (by
-//! texture address, equal keys in insertion order) with the C++ pools, ghosts and lines (each read one case of
-//! EEROUnits.cpp's `EECore11OpA4`). Only a game with a window fills and draws them (the tour; RFIL compares the
+//! The render lists in Rust: the texture maps and selections (game core lane, round 11; were EERenderLists' six
+//! `std::multimap<GETexture*, ...>`, `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`, `mSelectedObject`), the
+//! pools (LLE/UI round 13; were ee/EERenderLists.h's `EERenderLists::sInstance` and EERenderObject.cpp's 3D lines
+//! `gU529050`, labelled unit `gU529044`, its owner's name `gU529030` and picked ids `gU4E9230`) and the lists' view
+//! ee_gfx reads (was EEROUnits.cpp's `EERenderListsView`): the fill (render_object.rs) files each render unit and
+//! object here; the view hands the maps in the multimaps' order (by texture address, equal keys in insertion order)
+//! with the pools, ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the
 //! fills).
 
+use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_ulong, c_void};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
+use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
 use ee_render::gfx::fill::EeGfxFillObject;
-use ee_render::gfx::rfil::{EeGfxRfilFrame, EeGfxRfilLayout, EeGfxRfilPair, EeGfxRfilPairs, EeGfxRfilSpan};
-
-use super::{h, hp, O};
+use ee_render::gfx::rfil::{
+    EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, EeGfxRfilSpan,
+};
 
 /// One entry of a texture map (`EeGfxRfilPair`'s layout: the texture, the render unit or object).
 #[repr(C)]
@@ -103,27 +106,107 @@ fn span(data: usize, count: usize) -> EeGfxRfilSpan {
     EeGfxRfilSpan { data: data as *const c_void, count }
 }
 
-/// Where the render lists' C++ members sit (the C++ fills it: EEROUnits.cpp's RlLayout case).
-fn layout() -> &'static EeGfxRfilLayout {
-    static LAYOUT: OnceLock<EeGfxRfilLayout> = OnceLock::new();
-    LAYOUT.get_or_init(|| {
-        let mut l = EeGfxRfilLayout::default();
-        h(O::RlLayout, 0, &[super::ptr(&mut l)]);
-        assert_eq!(l.size, std::mem::size_of::<EeGfxRfilLayout>() as u64, "ee_gfx: a stale EeGfxRfilLayout header");
-        l
+// ---- the pools
+
+/// The render units' and objects' pool sizes.
+const UNIT_POOL: usize = 0x200;
+const OBJECT_POOL: usize = 0x600;
+
+/// The frame's pools and lists: the render units and objects with their counts, the ghost records, the 3D lines,
+/// the labelled unit and its owner's name (its bytes and a NUL), the rectangle's picked unit ids.
+pub struct Pools {
+    pub units: Vec<EeGfxListUnit>,
+    pub objects: Vec<EeGfxFillObject>,
+    pub unit_count: c_ulong,
+    pub object_count: c_ulong,
+    pub ghosts: Vec<EeGfxListGhost>,
+    pub lines: Vec<EeGfxListLine>,
+    pub label_unit: usize,
+    pub label_name: Vec<u8>,
+    pub picked: Vec<c_ulong>,
+}
+
+struct PoolsCell(UnsafeCell<Option<Pools>>);
+
+// SAFETY: the graphics thread's alone, as the C++ statics were (the fill, the draws, the scene's set-up and release)
+unsafe impl Sync for PoolsCell {}
+
+static POOLS: PoolsCell = PoolsCell(UnsafeCell::new(None));
+
+/// The pools (made at the first use; the units' and objects' never move). A borrow is held only within one call of
+/// the fill or a draw, never across a call that takes the pools again.
+#[allow(clippy::mut_from_ref)]
+pub fn pools() -> &'static mut Pools {
+    // SAFETY: as PoolsCell
+    unsafe { &mut *POOLS.0.get() }.get_or_insert_with(|| Pools {
+        units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
+        // SAFETY: an object is numbers and flags, all valid as zero (the C++ static's)
+        objects: vec![unsafe { std::mem::zeroed::<EeGfxFillObject>() }; OBJECT_POOL],
+        unit_count: 0,
+        object_count: 0,
+        ghosts: Vec::new(),
+        lines: Vec::new(),
+        label_unit: 0,
+        label_name: vec![0],
+        picked: Vec::new(),
     })
+}
+
+/// The render unit `i` of the pool (its address, the fill's `out`).
+pub fn unit_at(i: usize) -> *mut EeGfxListUnit {
+    &mut pools().units[i]
+}
+
+/// The render object `i` of the pool.
+pub fn object_at(i: usize) -> *mut EeGfxFillObject {
+    &mut pools().objects[i]
+}
+
+/// The labelled unit and its owner's name.
+pub fn set_label(unit: usize, name: &[u8]) {
+    let p = pools();
+    p.label_unit = unit;
+    p.label_name.clear();
+    p.label_name.extend_from_slice(name);
+    p.label_name.push(0);
+}
+
+/// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
+pub fn draw_lines() {
+    let rasterizer = super::globals::get!(gRasterizer) as usize;
+    // SAFETY: gScreenIndex's constant address in the live preferences
+    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const c_ulong) };
+    for line in &pools().lines {
+        // SAFETY: the live rasterizer, the line's points
+        unsafe {
+            ee_dx7r_draw_3d_line(
+                crate::rts::ge_direct::dx7r(rasterizer),
+                screen,
+                line.points.as_ptr(),
+                line.points.len(),
+                line.texture as *mut c_void,
+                line.width,
+                false,
+            )
+        };
+    }
 }
 
 /// The render lists as ee_gfx reads them in place (rfil.rs, units_lists.rs): the pools and vectors, the maps in
 /// their order (valid until the next fill).
 pub fn view(f: &mut EeGfxRfilFrame) {
-    f.layout = layout();
-    f.units = hp(O::RlUnits, 0, &[]) as *const c_void;
-    // SAFETY: the pools' counts
-    f.units_used = unsafe { *(hp(O::RoUnitCount, 0, &[]) as *const c_ulong) } as usize;
-    f.shadows = hp(O::RlShadows, 0, &[]) as *const EeGfxFillObject;
-    // SAFETY: as above
-    f.shadows_used = unsafe { *(hp(O::RoObjectCount, 0, &[]) as *const c_ulong) } as usize;
+    {
+        let p = pools();
+        f.units = p.units.as_ptr();
+        f.units_used = p.unit_count as usize;
+        f.shadows = p.objects.as_ptr();
+        f.shadows_used = p.object_count as usize;
+        f.label_unit = p.label_unit as *const c_void;
+        f.label_name = p.label_name.as_ptr() as *const c_char;
+        f.picked_ids = span(p.picked.as_ptr() as usize, p.picked.len());
+        f.ghosts = span(p.ghosts.as_ptr() as usize, p.ghosts.len());
+        f.lines = span(p.lines.as_ptr() as usize, p.lines.len());
+    }
     {
         let mut l = lists();
         let l = &mut *l;
@@ -139,11 +222,6 @@ pub fn view(f: &mut EeGfxRfilFrame) {
         f.selected_unit = l.selected_unit as *const c_void;
         f.selected_object = l.selected_object as *const c_void;
     }
-    f.label_unit = hp(O::RlLabelUnit, 0, &[]) as *const c_void;
-    f.label_name = hp(O::RlLabelName, 0, &[]) as *const c_char;
-    f.picked_ids = span(hp(O::RlPickedIds, 0, &[]), h(O::RlPickedCount, 0, &[]) as usize);
-    f.ghosts = span(hp(O::RlGhosts, 0, &[]), h(O::RoGhostRecordsCount, 0, &[]) as usize);
-    f.lines = span(hp(O::RlLines, 0, &[]), h(O::RlLinesCount, 0, &[]) as usize);
 }
 
 #[cfg(test)]

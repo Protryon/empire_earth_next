@@ -283,8 +283,7 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
 
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
 /// enemy bomber over one of the local player's towns (from the atomic epochs on) as an air raider.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
+fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, copied
     let k = unsafe { *crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) };
@@ -329,8 +328,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
+fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, read at once
     let resource =
@@ -384,6 +382,15 @@ fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
     // SAFETY: in the storage
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
+}
+
+/// The game's analyzer's count of a complex unit (its class's kind) and of a tree (FillRenderLists' ambient frame).
+pub fn game_count_unit(unit: P) {
+    ee_gamecpp_ambient_count_unit(game().1, unit as *mut c_void);
+}
+
+pub fn game_count_tree(unit: P) {
+    ee_gamecpp_ambient_count_tree(game().1, unit as *mut c_void);
 }
 
 /// `gAmbientSoundManager.ClearSounds()`.
