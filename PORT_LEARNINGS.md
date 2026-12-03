@@ -45955,8 +45955,22 @@ Short of -2,000.
   constructor, FontOf/ImageOf and DecodeRaw cases.
 
 ### Checks
-On 1a241db2b (before the last origin/rust merge): CHECKS_1A.
-CHECKS_MERGED
+On 1a241db2b (before the last origin/rust merge): headers current (391), the `--sim` and test-profile builds 0/0 with no
+Rust errors, rust gate PASS, oracle seeds 2-7 identical, won_host_coverage PASS, scenario_check 28/28, the oracle capture
+PASS (598 digests) and the late capture PASS (594), saveload matrix `saveload expect: PASS`.
+
+On 6379e00a6 (origin/rust 4bcb9b52d merged; PORT_LEARNINGS.md the only conflict, no WON code came in): resurrect_check
+PASS; headers current (391); EE-AOC.exe, EE-SIM.exe and the test profile's EE-AOC.exe `0 unresolved, 0 duplicates`, no
+Rust errors; `rust gate: PASS`; oracle seeds 2-7 identical to the shared reference; won_host_coverage PASS; wontest all
+182 programs exit 0 (183 less won_asyncop_test) with no rerun; the LAN game `RESULT PASS lan-game PT host=2750
+joiner=2750` (slot 0); gates.sh `GATES PASS` (tour PASS; ai-game `outcome time-cap`, units [5, 32, 32],
+alive_computers [2, 3], engines classic_lua twice; lan-game PASS, PT 2861/2860); lan_capture_compare against the
+step-0 base (8bb91195e, slot 0): the lobby identical but the two known 15-pixel input carets (host-create-dialog
+x 644, joiner-staging-joiner x 190) and the four game frames.
+
+The stopped run's chain was still alive at the resume: killing won_auth_test had only failed wontest, and full.sh went
+on to the LAN game in slot 0. A stopped check chain must be killed from its top bash down, then its slot released
+(`slot.py release K`).
 
 ## Scenario/RTS round 5: the editor's containers and shells, the trigger-tab hosts, EEMap's members, RTSMiniMap folded (branch rust-scen5, 2026-12-01)
 
