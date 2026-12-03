@@ -272,13 +272,8 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_FORM_QUESTION: M(p)->DisplayQuestion(Text(p, a), 1, reinterpret_cast<UIForm*>(p[1]), Answer(a), NULL);
         return 0;
-    case EE_SCREENS_SELTX_SPEC_NEW: return H(new FSFileSpec);
     case EE_SCREENS_SELTX_SPEC_COPY: return H(new FSFileSpec(*S(p)));
     case EE_SCREENS_SELTX_SPEC_DELETE: FSDeleteFile(S(p));
-        return 0;
-    case EE_SCREENS_SELTX_SPEC_VOLUME: S(p)->SetVolume(gStartupVolume);
-        return 0;
-    case EE_SCREENS_SELTX_SPEC_DIRECTORY: S(p)->SetDirectory(gStartupDirectory + "data\\" + "Scenarios\\");
         return 0;
     case EE_SCREENS_SELTX_SPEC_FILE: S(p)->SetFile((const char*)Text(p, a));
         return 0;
@@ -356,9 +351,6 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     switch (inOp) {
     case EE_SCREENS_SEPX_EVENT_SLIDER: return EESEOut(i, static_cast<UIEvent*>(UISliderChangeNew(p[1], 1.0f, 0)));
     case EE_SCREENS_SEPX_EVENT_UNIT_LIMIT: return EESEOut(i, static_cast<UIEvent*>(EESEENewUnitLimit(static_cast<UITextLabel*>(p[1]), 1.0f, 0)));
-    case EE_SCREENS_SEPX_UNIT_LIMIT_MIN: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMinimum);
-    case EE_SCREENS_SEPX_UNIT_LIMIT_MAX: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMaximum);
-    case EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitDefault);
     case EE_SCREENS_SEPX_COLOR_DIFFERS: return gWorld.mPlayers[i[0]]->mColor != EEGetPlayerColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR));
     case EE_SCREENS_SEPX_SET_PLAYER_COLOR: gWorld.mPlayers[i[0]]->SetColor(EEGetPlayerColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR))); return 0;
     case EE_SCREENS_SEPX_POST_406:
@@ -548,7 +540,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_TECHS_AT: return (int32_t)sSeetTechs[(size_t)i[0]];
     case EE_SCREENS_SEETX_TECHS_ERASE: sSeetTechs.erase(sSeetTechs.begin() + i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_SORT: std::sort(sSeetTechs.begin(), sSeetTechs.end(), SeetTechNameLess()); return 0;
-    case EE_SCREENS_SEETX_CLASS_COUNT: return (int32_t)EEUnitClassCount();
     }
     return 0;
 }
