@@ -1113,7 +1113,6 @@ shims! {
     fn sbt_unit_cloaked(unit: usize) -> bool = ee_screenscpp_sbt_unit_cloaked;
     fn sbt_unit_is_priest(unit: usize) -> bool = ee_screenscpp_sbt_unit_is_priest;
     fn sbt_conversion_cost(unit: usize) -> i64 = ee_screenscpp_sbt_conversion_cost;
-    fn sbt_unload_cost() -> i64 = ee_screenscpp_sbt_unload_cost;
     fn sbt_first_category(rec: usize) -> i64 = ee_screenscpp_sbt_first_category;
     fn sbt_first_type(rec: usize) -> i64 = ee_screenscpp_sbt_first_type;
     fn sbt_send_unload(rec: usize) = ee_screenscpp_sbt_send_unload;

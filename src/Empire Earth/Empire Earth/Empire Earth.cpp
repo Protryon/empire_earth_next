@@ -59,7 +59,6 @@
 #include "ee/EEColorTable.h"
 #include "ee/EECampaignFormManager.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EEPCalamityHelper.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "ee/EERandomMapClass.h"
@@ -872,7 +871,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
     case O::PlEffectMedia: return P64(static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)a[0])));
-    case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p))));
+    case O::PlNewPatrolGoal: return P64((EEUnitGoal*)ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p), NULL));
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
         break;
     case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);

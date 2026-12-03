@@ -43,10 +43,6 @@ inline EEUnit* EESearchTarget(EEComplexUnit* inUnit, U2DRectangle<long>* inArea,
 {
     return EEUUUnit(ee_units_sr_search_target(EEUUHandle(inUnit), inArea->mLeft, inArea->mTop, inArea->mRight, inArea->mBottom, inX, inY, inScale));
 }
-// Returns a target near a unit (along the unit list for anti-air ammunition 0x3c)
-EEUnit* EEFindNearbyTarget(EEComplexUnit* inUnit);
-// Returns the best target for a unit around a tile when the influence table shows enemies within its reach
-EEUnit* EEFindTargetNear(EEComplexUnit* inUnit, long inX, long inY, float inScale);
 // Replaces a queued technology on every living unit of a player whose class makes it
 inline void EEReplaceQueuedTechnology(EEPlayer* inPlayer, EEUnitClass* inClass, long inNewTechnology)
 {
@@ -60,9 +56,6 @@ void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFact
 inline void EECreateSpaceWallEnergyWall(EEComplexUnit* inUnit) { ee_units_ub_body(EE_UNITS_UB_DO_SPACE_ENERGY_WALL, EEUUHandle(inUnit), 0, 0, 0, 0); }  // 0x24f8c0 (after the range); uu_body.rs
 // Gives a space gate its energy wall effect
 inline void EECreateSpaceGateEnergyWall(EEComplexUnit* inUnit) { ee_units_ub_body(EE_UNITS_UB_DO_SPACE_ENERGY_WALL, EEUUHandle(inUnit), 0, 1, 0, 0); }  // 0x24f8f9 (after the range); uu_body.rs
-// Returns the nearest unit that attacks or gathers from the unit
-// (uu_search.rs over ee_combat's pursuer_of)
-inline EEComplexUnit* EEGetPursuerOf(EEComplexUnit* inUnit) { return (EEComplexUnit*)(uintptr_t)ee_units_sr_pursuer_of(EEUUHandle(inUnit)); }  // uu_search.rs
 // (PermuteValues, the generic permutation at 0x4eef9: ee_sim combat search.rs permute)
 // Computes the launch pitch for a shot at its speed under gravity (low or high arc); false (45 degrees) when
 // out of reach
@@ -72,22 +65,6 @@ bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, con
                 float* outAngle);  // 0x241a6a (before the range)
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
 // (0x249201, EEFOFindLocation, and its tile screen EEFOLocationScreenEnsureContinentAndPathOverlay had no caller left)
-// Returns where a unit casts its calamity from: 90% of the calamity's range from the target
-inline void EEGetHelicopterPriestDestination(EEComplexUnit* inUnit, GE3DPoint& outPoint)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION, EEUUHandle(inUnit), EEUUHandle(&outPoint), 0, 0, 0);
-}
-// the sort-and-unique template (0x211ebc; defined in EEUCGate.cpp's range) (provisional name)
-template <class V, class L, class E> void EESortUnique(V& ioValues, L inLess, E inEqual);
-// Collects the tiles of a line, walking in from both ends (optionally the end tiles and 4-connected)
-// The tiles of the line (inX1, inY1)-(inX2, inY2): a symmetric double-step rasteriser that walks in from both ends
-// (inEnds: the two end tiles too; !inThin: the extra tiles that make the line 4-connected), in order from (inX1, inY1)
-// (new: the rasteriser is ee_combat's tile_line)
-inline void EEGetTileLine(long inX1, long inY1, long inX2, long inY2, std::vector<U2DPoint<long> >* outTiles, bool inEnds,
-                bool inThin)  // the same body over EETileCoordinate (0x24b794)
-{
-    ee_units_lf_tile_line((int32_t)inX1, (int32_t)inY1, (int32_t)inX2, (int32_t)inY2, inEnds, inThin, outTiles);   // uu_line.rs
-}
 // (0x24b8ac EEGetPathLengthTo: ee/EEAreaUtilities.h)
 // 0x2046fc (EEGhostUnit.cpp defines it): the wall ghosts of inTiles/inCorners for inPlayer
 void EEBuildWallGhosts(std::vector<EETileCoordinate>& inTiles, std::vector<long>& inCorners, long inTechnology, EEPlayer* inPlayer,
@@ -104,10 +81,5 @@ class EECivilization;
 inline bool EEHasCivilizationUpgrade(EECivilization* inCivilization, EECivUpgrade inValue)
 {
     return ee_units_ub_body(EE_UNITS_UB_DO_HAS_CIVILIZATION_UPGRADE, EEUUHandle(inCivilization), 0, (int64_t)inValue, 0, 0) != 0;
-}
-// Moves a container's cargo into the unit's care (also placing it on the map for a conversion)
-inline void EEMovePassengers(EEComplexUnit* inUnit, EEComplexUnit* inContainer, bool inIsConversion)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_MOVE_PASSENGERS, EEUUHandle(inUnit), EEUUHandle(inContainer), inIsConversion, 0, 0);   // uu_body.rs
 }
 #endif

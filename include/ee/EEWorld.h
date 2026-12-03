@@ -34,7 +34,6 @@ class EEComplexUnit;
 #include "ee/EEGameOptions.h"          // held by value (+0x110, +0x51c)
 #include "ee/EEVoting.h"               // held by value (+0xb5c)
 
-class EEContagionManager;
 class EEEffectManager;
 class EEEnvironmentManager;
 class EEGameState;
@@ -81,6 +80,7 @@ public:
     RTSDummyUnit mUnits;                    // RTSWorld +0x14 (provisional name)
     // RTSWorld +0x1c mTransformation, +0x5c mLine (the camera): the record's (EeRtsWorldFields)
 
+    // (0x139528 GetContagionManager, mCalamityHelper's +0xc: Rust's, ee_game persist_parts.rs PchRecord)
     EEUnit* GetUnit(unsigned long inUnitID);    // 0x14804f (RTSWorld's): by id (its top byte is the player); 0 if none
     // inline: the chat log evaluates it before the entry it is compared with (0x1d3608)
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }

@@ -36,11 +36,11 @@ use crate::world_field;
 extern "C" {
     fn ee_units_pm_host_collision(flags: u8) -> u32;
     fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8;
-    fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
+    pub(crate) fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
     fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_pm_host_carrier(which: i32, carrier: u64, index: i32, m: *mut f32, out: *mut f32) -> u64;
     fn ee_units_pm_host_edge_plane(which: i32) -> *const f32;
-    fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
+    pub(crate) fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
     fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32);
 }
 

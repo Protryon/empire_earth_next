@@ -89,21 +89,47 @@ pub extern "C" fn ee_units_goal_new_point(
     unsafe { ee_units_goal_new_io(kind, arg, op, 0, 0, &mut io) }
 }
 
-/// `EEUGRust::NewLoad(kind, container, units, arg)` after the C++ sorted the units by id and dropped the
-/// duplicates: the goal made, its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
+/// `EEUGRust::NewLoad(kind, container, units, arg)` (units round 22: was EEUnitAI.cpp's): the units sorted by id
+/// as MSVC's `std::sort` did (ties in its order) and the duplicates dropped, in the caller's vector; the goal made,
+/// its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
 ///
 /// # Safety
 /// `units` a live `std::vector<EEComplexUnit*>`; the handles live.
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_goal_new_load(
     kind: u8,
     arg: bool,
     container: u64,
-    units: *const core::ffi::c_void,
+    units: *mut core::ffi::c_void,
 ) -> *mut EeUnitsGoalBase {
-    let goal = ee_units_goal_new(kind, arg);
     // SAFETY: the caller's contract
-    let handles = unsafe { vector_pointers(units) };
+    let mut handles = unsafe { vector_pointers(units) };
+    // SAFETY: live units
+    unsafe { sort_load_units(&mut handles) };
+    // SAFETY: the caller's vector
+    unsafe { crate::units::uu_host::set_units(units, &handles) };
+    // SAFETY: live handles
+    unsafe { new_load(kind, arg, container, &handles) }
+}
+
+/// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
+///
+/// # Safety
+/// The handles are live units.
+pub unsafe fn sort_load_units(handles: &mut Vec<u64>) {
+    // SAFETY: the caller's contract
+    let id = |u: &u64| unsafe { (*crate::units::rec::rts(*u)).mUnitID };
+    crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
+    handles.dedup();
+}
+
+/// A new load goal of the sorted `handles`.
+///
+/// # Safety
+/// The handles are live.
+pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> *mut EeUnitsGoalBase {
+    let goal = ee_units_goal_new(kind, arg);
     let mut io = EeUnitsGoalIo { list: handles.as_ptr(), list_len: handles.len(), ..Default::default() };
     // SAFETY: the new goal; the list lives through the call
     unsafe { ee_units_goal_call(crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD, goal, container, 0, &mut io) };

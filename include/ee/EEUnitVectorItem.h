@@ -5,7 +5,6 @@
 #ifndef EE_EEUNITVECTORITEM_H
 #define EE_EEUNITVECTORITEM_H
 
-#include <deque>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,29 +13,6 @@
 class EEUnitGoal;
 
 class EEComplexUnit;
-
-// New (units behaviour, round 3): the goal queue is a Rust object (ee_units goals.rs EeUnitsGoalQueue: its unit, its
-// goals, its timer); this is its deque's interface over it (size, the elements, push_back: what
-// its users call). No writable reference leaves it.
-class EEGoalDeque {
-public:
-    EEGoalDeque() : mQueue(NULL) {}
-    EEGoalDeque(const EEGoalDeque&) = delete;
-    EEGoalDeque& operator=(const EEGoalDeque&) = delete;
-
-    static EEUnitGoal* Goal(uint64_t inGoal) { return reinterpret_cast<EEUnitGoal*>(static_cast<uintptr_t>(inGoal)); }
-    static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
-
-    size_t size() const;
-    bool empty() const { return this->size() == 0; }
-    EEUnitGoal* operator[](size_t inIndex) const;
-    EEUnitGoal* front() const { return (*this)[0]; }
-    EEUnitGoal* back() const { return (*this)[this->size() - 1]; }
-
-    void push_back(EEUnitGoal* inGoal);
-
-    EeUnitsGoalQueue* mQueue;
-};
 
 // RTTI EEGoalQueueContainer (vtable 0x446f0c; EEGoalQueueContainer.cpp 0x20560c..0x205eda, key
 // "EEGoalQueueContainer-Data"): this is that class (the provisional name EEUnitVectorItem stays until its
@@ -49,15 +25,9 @@ public:
     EEUnitVectorItem(const EEUnitVectorItem& inItem);
     ~EEUnitVectorItem();   // +0x00 0x205768 (its goals deleted)
     EEUnitVectorItem& operator=(const EEUnitVectorItem& inItem);
-    // 0x205843: inserts a goal at a position (appending past the end), the unit its owner
-    void Insert(unsigned long inIndex, EEUnitGoal* inGoal) { this->GoalOp(2, inIndex, inGoal); }
-    void Add(EEUnitGoal* inGoal) { this->GoalOp(0, 0, inGoal); }       // 0x1ed61b: appended, the unit its owner
-    EEUnitGoal* GetFront() { return this->mGoals.front(); }             // 0x1f8a26 (EEUICUnitIconBar 0x25ad15)
-    EEUnitGoal* GetGoalAt(unsigned long inIndex) { return this->mGoals[inIndex]; }
-
-    void GoalOp(int32_t inOp, unsigned long inIndex, EEUnitGoal* inGoal);
-
-    EEGoalDeque mGoals;                     // the Rust queue (+0x04 of the original: its goals' deque)
+    // the Rust queue (+0x04 of the original: its goals' deque; ee_units goals.rs: its unit, goals and timer; read
+    // through ee_units_gq_len / ee_units_gq_get, units round 22: was the EEGoalDeque interface)
+    EeUnitsGoalQueue* mGoals;
 };
 
 #endif

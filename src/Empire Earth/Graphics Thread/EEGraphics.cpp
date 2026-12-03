@@ -424,9 +424,9 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxPlayAnimationSound: return P64(PlayAnimationSound(FXPT(0), (EEGraphicObject*)a[1], 0, (SESMInstanceNode*)a[2], (unsigned long)a[3], a[4] != 0));
     // the units, their classes, players and goals
-    case O::FxQueueGoalCount: return (int64_t)FXCX->mGoalQueues[a[0]].mGoals.size();
-    case O::FxQueueGoalAt: return P64(FXCX->mGoalQueues[a[0]].mGoals[a[1]]);
-    case O::FxQueueGoalGetAt: return P64(FXCX->mGoalQueues[a[0]].GetGoalAt((unsigned long)a[1]));
+    case O::FxQueueGoalCount: return (int64_t)ee_units_gq_len(FXCX->mGoalQueues[a[0]].mGoals);
+    case O::FxQueueGoalAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, a[1]);
+    case O::FxQueueGoalGetAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, (unsigned long)a[1]);
     case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
     case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
     case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));

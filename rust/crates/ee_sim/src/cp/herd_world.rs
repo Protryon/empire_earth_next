@@ -111,7 +111,7 @@ pub(crate) fn herd_filter(
 pub(crate) use game::*;
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use std::ffi::c_void;
     use std::os::raw::{c_long, c_ulong};
 

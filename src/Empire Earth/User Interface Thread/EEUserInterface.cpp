@@ -197,7 +197,7 @@ extern "C" int64_t ee_screenscpp_upx_editor_unit(uintptr_t inCall, int64_t inA, 
 extern "C" int64_t ee_screenscpp_upx_can_raise(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(ee_units_improve_can_upgrade_class(UPX_UNIT->mStats->mUnitClass, (int32_t)UPX_BUTTON->mAttribute) == true); }
 extern "C" int64_t ee_screenscpp_upx_maxed(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(ee_units_player_econ(EEPlayerRefs(UPX_UNIT->mPlayer), EE_UNITS_ECON_IS_IMPROVEMENT_MAXED, NULL, (int32_t)(unsigned long)UPX_UNIT->mUnitClass->GetUnitType(), (long)UPX_BUTTON->mAttribute, 0, 0, 0, 0.0f, NULL) != 0); }
 extern "C" int64_t ee_screenscpp_upx_level(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)((long)ee_units_player_econ(EEPlayerRefs(UPX_UNIT->GetPlayer()), EE_UNITS_ECON_IMPROVEMENT_LEVEL, NULL, (int32_t)(unsigned long)UPX_UNIT->mUnitClass->GetUnitType(), (long)UPX_BUTTON->mAttribute, 0, 0, 0, 0.0f, NULL)); }
-extern "C" void ee_screenscpp_upx_text_name(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->GetImprovementName(UPX_CALL.mText, UPX_BUTTON->mAttribute); }
+extern "C" void ee_screenscpp_upx_text_name(uintptr_t inCall, int64_t inA, int64_t inB) { ee_units_improvement_name(UPX_UNIT->GetStats()->mUnitClass, UPX_BUTTON->mAttribute, UResourceFile::Assign, &UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_text_gain(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_CALL.mText = (" + " + std::to_string(ee_units_improve_gain_records(UPX_UNIT->GetStats()->mUnitClass, UPX_UNIT->GetStats()->mUnitClass->mImprovements, UPX_UNIT->GetStats(), UPX_UNIT->GetStats()->mImprovement.mLevels, (int32_t)inB, (int32_t)UPX_BUTTON->mAttribute))).c_str(); }
 extern "C" void ee_screenscpp_upx_text_string(uintptr_t inCall, int64_t inA, int64_t inB) { gResource->GetString((long)inA, UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_upgrade(uintptr_t inCall, int64_t inA, int64_t inB) { (new EEAUpgradeImprovement(UPX_UNIT, UPX_BUTTON->mAttribute, inB != 0, !UPX_BUTTON->mScenarioEditor))->Dereference(); }
@@ -307,7 +307,7 @@ extern "C" void ee_screenscpp_pt_name_unit_class(uintptr_t inNode)
 extern "C" void ee_screenscpp_pt_name_node(uintptr_t inNode)
 { gResource->GetString(PT_N(inNode)->mData->mNameID, EEScratch<UWideString>(kScratchPTName)); }
 extern "C" void ee_screenscpp_pt_name_improvement(uintptr_t inP)
-{ PT_UNIT(inP)->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), (long)ee_units_queued_op(PT_UNIT(inP)->GetPlayer()->mQueued, 2, PT_UNIT(inP)->GetUnitClass()->GetUnitType(), 0)); }
+{ ee_units_improvement_name(PT_UNIT(inP)->mStats->mUnitClass, (long)ee_units_queued_op(PT_UNIT(inP)->GetPlayer()->mQueued, 2, PT_UNIT(inP)->GetUnitClass()->GetUnitType(), 0), UResourceFile::Assign, &EEScratch<UWideString>(kScratchPTName)); }
 #undef PT
 #undef PT_CU
 #undef PT_N
@@ -834,7 +834,7 @@ extern "C" uintptr_t ee_screenscpp_mg_player_unit(uint32_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetUnit((unsigned long)inId); }
 extern "C" void ee_screenscpp_mg_verify(int64_t inLine) { ESVERIFY_AT(false, (long)inLine); }
 extern "C" int64_t ee_screenscpp_mg_time_left(uintptr_t inUnit, int64_t inQueue)
-{ return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals.mQueue, 0, 0); }
+{ return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals, 0, 0); }
 extern "C" int64_t ee_screenscpp_mg_queue_size(uintptr_t inUnit)
 { return (int64_t)MGU(inUnit)->GetComplexUnit()->mCitizenBuildQueue.mCount; }
 extern "C" int64_t ee_screenscpp_mg_queue_key(uintptr_t inUnit, uint32_t inIndex)
@@ -961,7 +961,6 @@ static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = EEUIFMGStatusBox::L
 // ??_G, dtor, the overrides and members, the EEM* inline ctors after their first users, EEUIManager's two main-group
 // setters, EEUIEndCinematicModeEvent::ProcessEvent, the main game form's button tests 0x26fc22..0x27115c and its
 // UpdateKeyboard/UpdateMouse). Unit flags: the exe module set.
-extern unsigned short gFortressUnloadCost;   // 0x4c8fa4 (= 100, a word: EEUCFortress.cpp defines it)
 // 0x20d571 / 0x20da86: EEGetConversionCost / EECanConvert (ee/EEAreaUtilities.h; EEUCBasicPriest.cpp)
 
 // Creates a main game command button with its icon, dither and queue count text
@@ -1002,7 +1001,6 @@ extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(in
 extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((SBU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_PRIEST); }
 extern "C" int64_t ee_screenscpp_sbt_conversion_cost(uintptr_t inUnit)
 { return EEGetConversionCost(SBU(inUnit)->mComplexUnit); }
-extern "C" int64_t ee_screenscpp_sbt_unload_cost() { return gFortressUnloadCost; }
 extern "C" int64_t ee_screenscpp_sbt_first_category(uintptr_t inRec)
 { return static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetUnitClass()->mCategory; }
 extern "C" int64_t ee_screenscpp_sbt_first_type(uintptr_t inRec)
@@ -1567,9 +1565,9 @@ extern "C" int64_t ee_screenscpp_ib_class_family(uintptr_t inUnit)
 { return (int64_t)IB_CU(inUnit)->GetUnitClass()->mFamily; }
 extern "C" bool ee_screenscpp_ib_queued_goal(uintptr_t inUnit, uint64_t inGoal)
 { return IB_CU(inUnit)->GetQueuedGoal((unsigned long)inGoal) != NULL; }
-extern "C" bool ee_screenscpp_ib_goals_empty(uintptr_t inUnit) { return IB_CU(inUnit)->GetQueueGoals(1).size() == 0; }
+extern "C" bool ee_screenscpp_ib_goals_empty(uintptr_t inUnit) { return ee_units_gq_len(IB_CU(inUnit)->mGoalQueues[1].mGoals) == 0; }
 extern "C" bool ee_screenscpp_ib_goal_front_none(uintptr_t inUnit)
-{ return IB_CU(inUnit)->mGoalQueues[1].GetFront() == NULL; }
+{ return ee_units_gq_get(IB_CU(inUnit)->mGoalQueues[1].mGoals, 0) == 0; }
 extern "C" uintptr_t ee_screenscpp_ib_select_these(uintptr_t inIds, uint64_t inCount)
 { return (uintptr_t) EENewMRecord(kMessageSelectTheseUnits, {std::vector<long>((const int32_t*)inIds, (const int32_t*)inIds + inCount)}); }
 extern "C" void ee_screenscpp_ib_send(uintptr_t inMessage)

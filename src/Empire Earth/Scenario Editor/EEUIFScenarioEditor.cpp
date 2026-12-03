@@ -607,7 +607,7 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     case EE_SCREENS_SEET_OP_CALAMITY_COUNT: return (int32_t)EECalamityManager::GetInstance()->GetCalamityClassCount();
     case EE_SCREENS_SEET_OP_GRAPHIC_COUNT: return (int32_t)EEGraphicEffect::GetCount();
     case EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: return (int32_t)(sizeof(gCPBehaviors) / sizeof(EECPBehavior));
-    case EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: return (int32_t)EEUnitClass::GetUnitTypes().size();
+    case EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: return (int32_t)ee_units_unit_type_count();
     case EE_SCREENS_SEET_OP_TECH: return (int32_t)sSeetTechs[(size_t)i[2]];
     }
     return 0;
@@ -653,7 +653,7 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_MIN: return gCPBehaviors[i[0]].mFloatSliderMin;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_MAX: return gCPBehaviors[i[0]].mFloatSliderMax;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE: return gCPBehaviors[i[0]].mFloatSliderScale;
-    case EE_SCREENS_SEETX_UNIT_TYPE_CLASS: *theOut = gUnitClassTable[EEUnitClass::GetUnitTypes()[(size_t)i[0]]]; return 0;
+    case EE_SCREENS_SEETX_UNIT_TYPE_CLASS: *theOut = gUnitClassTable[ee_units_unit_type_at((uint32_t)i[0])]; return 0;
     case EE_SCREENS_SEETX_TECHS_CLEAR: sSeetTechs.clear(); return 0;
     case EE_SCREENS_SEETX_TECHS_NODE_IDS: { size_t n = sSeetTechs.size(); sSeetTechs.resize(n + ee_gamecpp_tech_node_ids(&gTechTree, true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(&gTechTree, true, 0, sSeetTechs.data() + n, sSeetTechs.size() - n); } return 0;
     case EE_SCREENS_SEETX_TECHS_PUSH: sSeetTechs.push_back((long)(unsigned long)(uint32_t)i[0]); return 0;

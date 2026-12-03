@@ -73,7 +73,6 @@ pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
 pub const EE_GAME_SIZE_gScenarioEditorThreadName: usize = 8;
 pub const EE_GAME_SIZE_gMultiplayerString: usize = 8;
 pub const EE_GAME_SIZE_gUnitClassTable: usize = 24;
-pub const EE_GAME_SIZE_EEUnitClassUnitTypes: usize = 24;
 pub const EE_GAME_SIZE_gGameVariants: usize = 1;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
@@ -154,8 +153,6 @@ ee_objects! {
     gUnitClassTable: EE_GAME_SIZE_gUnitClassTable
         => "?gUnitClassTable@@3V?$vector@PEAVEEUnitClass@@V?$allocator@PEAVEEUnitClass@@@std@@@std@@A",
            "gUnitClassTable";
-    EEUnitClassUnitTypes: EE_GAME_SIZE_EEUnitClassUnitTypes
-        => "?sUnitTypes@EEUnitClass@@2V?$vector@KV?$allocator@K@std@@@std@@A", "_ZN11EEUnitClass10sUnitTypesE";
     // the game variants: ee_data's list, an empty class (ee/EEDbList.h), never constructed
     gGameVariants: EE_GAME_SIZE_gGameVariants => "?gGameVariants@@3U?$EEDbList@VEEGameVariant@@$00@@A", "gGameVariants";
 }
@@ -485,11 +482,10 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 39);
+        assert_eq!(OBJECTS.len(), 38);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
-            let plain = name.strip_prefix("EEUnitClassUnitTypes").map(|_| "sUnitTypes").unwrap_or(name);
-            assert!(msvc.starts_with(&format!("?{plain}@")), "{name}: {msvc}");
+            assert!(msvc.starts_with(&format!("?{name}@")), "{name}: {msvc}");
         }
         for (name, _, _, _, msvc) in REFS {
             assert!(msvc.starts_with(&format!("?{name}@@3AEA")), "{name}: {msvc}");

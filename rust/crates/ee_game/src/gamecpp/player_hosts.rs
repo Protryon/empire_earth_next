@@ -220,7 +220,6 @@ mod hosts {
             pub fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64);
         }
     }
-    use ee_sim::units::cu_body::game::ee_units_cu_host;
     use sys::*;
 
     /// `ee_units_upgrade_call`'s operations (EEUnitClass.cpp).
@@ -234,7 +233,6 @@ mod hosts {
     /// `kSoundSlavery`, `kCivPowerCamouflage`.
     const SOUND_SLAVERY: c_ulong = 1058;
     const CIV_POWER_CAMOUFLAGE: i32 = 0x31;
-    use ee_sim::units::cu_world::{EE_UNITS_CU_PAIRS_SIZE, EE_UNITS_CU_PAIR_UNIT};
     use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_CLEAR, EE_UNITS_VC_REPAIR_POINTERS};
 
@@ -436,18 +434,10 @@ mod hosts {
             match op {
                 EE_UNITS_PLAYER_BODY_EXECUTE => crate::lle::nemsg::ee_ne_msg_execute(ptr(ua)),
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
-                    let mut f = [0.0f32; 4];
-                    let none = std::ptr::null_mut();
-                    let n = ee_units_cu_host(EE_UNITS_CU_PAIRS_SIZE, none, swaps as u64, 0, 0, &mut f);
-                    let mut pairs: Vec<*mut c_void> = Vec::new();
-                    for k in 0..n {
-                        for w in 0..2 {
-                            pairs.push(ee_units_cu_host(EE_UNITS_CU_PAIR_UNIT, none, swaps as u64, k, w, &mut f) as P
-                                as *mut c_void);
-                        }
-                    }
+                    // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
+                    let list = &*(swaps as *const crate::physics::EePhysicsSwapList);
                     let atc = (*objects_of(p as u64)).mAirTraffic[b as usize];
-                    ee_sim::units::atc::ee_units_atc_replace(atc, pairs.as_ptr(), n as usize);
+                    ee_sim::units::atc::ee_units_atc_replace(atc, list.data as *const *mut c_void, list.len);
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);

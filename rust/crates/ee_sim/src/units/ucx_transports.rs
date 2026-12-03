@@ -71,6 +71,9 @@ pub const EE_UNITS_UCX_TYPE_OF: i32 = 1823;
 pub const EE_UNITS_UCX_POWER: i32 = 1824;
 /// `gFortressUnloadCost`
 pub const EE_UNITS_UCX_UNLOAD_COST: i32 = 1825;
+/// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
+/// teleporter spends per full unload
+pub const FORTRESS_UNLOAD_COST: u16 = 100;
 /// `unit->SetPower(b)`
 pub const EE_UNITS_UCX_SET_POWER: i32 = 1826;
 /// `unit->mPlayer->mEvents.AddEvent(U2DPoint<long>(b, c), 2, unit->GetPlayer(), 0x274e, false)`

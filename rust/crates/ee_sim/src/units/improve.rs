@@ -440,6 +440,58 @@ unsafe fn step_factors(table: *const ee_data::tables::EeDataUpgradeFields) -> Op
     unsafe { table.as_ref() }.map(|t| t.mFactors.map(|f| f.mOffset))
 }
 
+/// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
+/// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
+/// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
+///
+/// # Safety
+/// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_improvement_name(
+    class: *const EeUnitsUnitClassFields,
+    improvement: std::ffi::c_long,
+    assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char),
+    name: *mut std::ffi::c_void,
+) {
+    use ee_base::string_ids::*;
+    const NAMES: [u32; 16] = [
+        IDS_AREA_EFFECT,
+        IDS_IMPROVEMENT_ATTACK,
+        IDS_ARROW,
+        IDS_GUN,
+        IDS_LASER,
+        IDS_MISSILE,
+        IDS_PIERCE,
+        IDS_SHOCK,
+        0,
+        IDS_IMPROVEMENT_HIT_POINTS,
+        IDS_LEADERSHIP,
+        IDS_IMPROVEMENT_RANGE,
+        IDS_IMPROVEMENT_REPAIR,
+        0,
+        IDS_IMPROVEMENT_SPEED,
+        IDS_TRANSPORT,
+    ];
+    let id = if improvement == 8 {
+        // SAFETY: the caller's contract
+        if unsafe { (*class).mFlightTime } > 0 {
+            IDS_IMPROVEMENT_FLIGHT_TIME
+        } else {
+            IDS_IMPROVEMENT_POWER
+        }
+    } else {
+        NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
+    };
+    // SAFETY: the caller's contract
+    unsafe {
+        if id == 0 {
+            assign(name, c"".as_ptr());
+        } else {
+            ee_base::util::strings::ee_util_resource_string_get(id as u16, assign, name);
+        }
+    }
+}
+
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (null: none; its
 /// factors' offsets are the 16 step factors).
 ///

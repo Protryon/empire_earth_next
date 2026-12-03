@@ -17,7 +17,7 @@ use crate::world::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView
 extern "C" {
     fn ee_units_uu_host_is_edge_tile(x: i32, y: i32) -> u8;
     fn ee_units_uu_host_raised_corners(map: u64, x: i32, y: i32) -> i32;
-    fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32;
+    pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32;
     fn ee_units_uu_host_mesh_ground(x: f32, y: f32) -> f32;
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
     fn ee_units_uu_host_tiles_new() -> *mut c_void;

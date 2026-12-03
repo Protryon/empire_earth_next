@@ -27,6 +27,23 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            // `EEGetPursuerOf(inUnit)` (uu_search.rs)
+            EE_UNITS_CLS_MV_PURSUER => crate::units::uu_search::game::ee_units_sr_pursuer_of(a) as i64,
+            // `io->p[0] = inUnit's maximum (c 0) or maximum angular (c 1) velocity` (pm_flight.rs)
+            EE_UNITS_CLS_MV_MAX_VELOCITY => {
+                use crate::units::pm_flight::{EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY, EE_UNITS_PM_RATE_MAX_VELOCITY};
+                let which = if c != 0 { EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY } else { EE_UNITS_PM_RATE_MAX_VELOCITY };
+                io.p[0] = crate::units::pm_flight::ee_units_pm_unit_rate(a as usize as *const std::ffi::c_void, which);
+                0
+            }
+            // `inUnit->mLastAttacker->Dereference()`
+            EE_UNITS_CLS_MV_DEREFERENCE_LAST_ATTACKER => {
+                let t = crate::world::WorldRead::begin();
+                let attacker = crate::world::UnitView::of(&t, a)?.last_attacker_handle();
+                drop(t);
+                crate::units::cu_fwd_view::unit_dereference(attacker);
+                0
+            }
             // `(unsigned char)theGoal->Location().group_path_state`
             EE_UNITS_CLS_MV_GROUP_PATH_STATE => {
                 i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).group_path_state)

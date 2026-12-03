@@ -622,10 +622,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UC_SEEN_BY_CURRENT => {
                 i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, current_player()?, true))
             }
-            // the unit sets (app unit_sets.rs) and the class's flags (CreateUnitClasses')
-            EE_UNITS_UC_SET_CONTAINS => {
-                i64::from(crate::app::unit_sets::ee_unit_sets_contains(c as c_ulong as usize, b as c_ulong as u32))
-            }
+            // the class's flags (CreateUnitClasses')
             EE_UNITS_UC_SET_IS_WALL
             | EE_UNITS_UC_SET_IS_CYBER
             | EE_UNITS_UC_SET_IS_HORSE

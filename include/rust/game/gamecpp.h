@@ -105,8 +105,6 @@ constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitClassTable = 24;
 
-constexpr static const size_t EE_GAME_SIZE_EEUnitClassUnitTypes = 24;
-
 constexpr static const size_t EE_GAME_SIZE_gGameVariants = 1;
 
 /// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
@@ -916,14 +914,6 @@ struct EeGamecppMrValue {
   const uint8_t *list;
   size_t list_count;
   size_t list_element;
-};
-
-/// A farm's sort key: built, paid for, its tile (EEMessage.cpp's `C11FarmKey` fills it in one statement).
-struct EeGamecppFarmKey {
-  bool built;
-  bool paid;
-  long tile_x;
-  long tile_y;
 };
 
 extern "C" {
@@ -3374,19 +3364,6 @@ void *ee_gamecpp_msg_build(void *memory);
 void *ee_gamecpp_msg_select_units(const void *rectangle,
                                   long unit_type,
                                   uint8_t kind);
-
-/// The farm sorts' comparison of two complex units (the comparators' bodies).
-///
-/// # Safety
-/// `first` and `second` are live complex units.
-bool ee_gamecpp_farm_order(long cx, long cy, void *first, void *second, bool greater);
-
-/// The farm order of two keys (exported: the header declares the key).
-bool ee_gamecpp_farm_key_order(long cx,
-                               long cy,
-                               const EeGamecppFarmKey *a,
-                               const EeGamecppFarmKey *b,
-                               bool greater);
 
 /// GetSaveTextName: the answer as a C string (the thread's buffer, valid until its next call).
 ///

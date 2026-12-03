@@ -955,7 +955,59 @@ golden; ai-game units [5, 32, 32]) but for xbuild wontest: won_regkey_test and w
 `%YAML 1.2` / `---` header the config writer emits since deps2 (origin/rust 512cb0647), not this round's code.
 aebf9ddf7 (origin/rust 3810adf0a, LLE/UI 12 merged; the sweep's formation release dropped again): both builds 0/0.
 
+## Round 22 (branch `rust-units22`, from round 21's tip 6621b075f, 2026-12-02 .. 2026-12-03)
+
+The brief: EEUnitClass.cpp's vectors Rust-owned (under 450), EEUnitGoal's locations and the goal queues, EEPCalamityHelper,
+the host cases whose callee is Rust (EEComplexUnit.cpp under 550), the G2 sorts with today's order, -1,500 C++ lines.
+Two forks (A: EEUnitClass.cpp; B: EEComplexUnit.cpp and EEUnitAI.cpp). The owner closed the round early for the lanes'
+restructuring, so it stops at what the two forks and the lead had: no third fork, no G2 side branch.
+
+| Commit | What |
+|---|---|
+| 6bf33ce5c .. f40fef593 (A) | EEUnitClass.cpp 755 -> 615: the tile line, the gate lists (sUcbUnits, sUcbTiles) and the Bundeswehr power as Rust thread cells (uc_scratch_view.rs); `sUnitTypes` a Rust list (uc_rest.rs; the scenario editor reads `ee_units_unit_type_count/at`); its name sort and EESortUnique in Rust; `EEUnitClassImprovement::GetName` -> `ee_units_improvement_name`; the unit utilities' bodies (EEMovePassengers, EEGetHelicopterPriestDestination, EEFindTargetNear, EEConvertUnit), the cargo slot, the epoch's removal rules; the class hosts' cases whose callee is Rust; `gFortressUnloadCost` a Rust constant |
+| 37cc21ae2 (B) | EEComplexUnit.cpp 782 -> 694, EEUnitAI.cpp 466 -> 404: the load sort, the held-units sort and UH_SORT_FARMS in Rust; sUhUnits/sUhRejected Rust-owned; EEGoalDeque and EEWaypointList gone (the goal queues and waypoints are Rust handles: `ee_units_gq_len/get`); EEUnitGoal's New, NewLocation, NewGather, GetLocation, SetLocation, Field and GetGatherResource gone (callers call `ee_units_goal_new_io`); the insurance notice's text, the response ranges, the animal test, the node kind (fork I's stash of round 21, done by hand) in Rust; nine dead unit headers deleted |
+| 99a525151 | EEPCalamityHelper.h and `EEWorld::GetContagionManager` deleted (no C++ reader left; the record is Rust's `PchRecord`) |
+| d057ebf95 | seven dead declarations |
+| df2b283f8, 3857fb985 | merges of rust-units21's final tips (e559d64e4: the globals count 98 and origin/rust a9807e487, scenario/RTS 5; 604bc9659: origin/rust 4bcb9b52d, docs). Conflicts: the units hosts (scenario 5's `mTerrainMesh` pointer and `ee_gamecpp_map_*` calls against this round's deleted cases), EEScenarioManager.cpp, EEPlayer.cpp (line endings only), the globals count |
+
+Measures (port_metrics, rust-units21 604bc9659 .. 3857fb985): **cpp_lines -669** (40,187 -> 39,518), compiled files
+32 -> 32, code -385, shim -269, logic -116, classes -8, extern_c -6, rust_hdrs 389 (0), unsafe +77, layout +4, Rust
+lines +719. Per file: EEUnitClass.cpp 755 -> 615, EEComplexUnit.cpp 782 -> 694, EEUnitAI.cpp 466 -> 404, EEUnitGoal.h
+104 -> 73, EEUGRust.h 41 -> 35, EEUnit.h 423. No test driver deleted.
+Targets: -1,500 not met (-669); logic <= 0 met (-116); EEUnitClass.cpp under 450 not met (615); EEComplexUnit.cpp
+under 550 not met (694); the G2 side branch not made (the round was closed first).
+Class families: EEGoalDeque, EEWaypointList and EEPCalamityHelper deleted.
+
+The G2 sorts: no `std::sort` is left in the units' C++. Each moved sort calls `units::msvc_sort::sort_by`, which gives
+MSVC `std::sort`'s order, ties included, so the oracle and the captures did not move. The ones this round moved, for
+the stable sort and id tie-break of MODERNIZATION_PLAN G2 in a re-baseline window: the held units (cu_view.rs), the
+load goal's units (goal_calls.rs `sort_load_units`), the farms (uh_body.rs `farm_order`), the unit types by name
+(uc_rest.rs) and the gate tiles (uc_scratch_view.rs).
+
+Gates on 3857fb985 (contains origin/rust 4bcb9b52d and the staged round 21 tip e559d64e4): `--sim` and the test profile
+0/0 on all three exes; headers current (389); resurrect_check PASS on both merges; oracle seeds 2-7 identical to the
+shared ref; scenario_check 28/28; won_host_coverage PASS; saveload matrix `saveload expect: PASS`; captures transport
+(185 digests equal to the golden), oracle (598), late (594), units (505), groups (6) and calamity (623) PASS; gates.sh
+GATES PASS (tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game);
+`rust_build.py gate` PASS, no `unreachable_patterns` warning; xbuild wontest: 2 failed, won_regkey_test and won_regauth_test (the config writer's `%YAML 1.2` header on this base; WON 54 re-baselined them on origin/rust 8c0b876e3, which this tip does not contain), every other driver exits 0. Not run (lane check set):
+effects, space, app, scenario, placement, missile captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 22's measure** (left): -669 C++ lines, not -1,500; EEUnitClass.cpp 615 (not under 450), EEComplexUnit.cpp 694
+  (not under 550). Scenario/RTS 5 made the map and the terrain mesh Rust exports (`ee_gamecpp_map_*`, `ee_ge_tm_*`), so
+  the hosts' map and mesh cases can now be answered in Rust: about 34 uses in EEComplexUnit.cpp, EEUnitAI.cpp,
+  EEUnitClass.cpp and EEFOFindNewTargetNearOldTarget.cpp (CreateUnit's ground point and tilt take the map being
+  generated, not gWorld's: pass the map). Still blocked, by callee: the physical model (`mPhysicalModel`),
+  GEModel/EEGraphicObject members outside the graphic record (sounds, turret parts, tags, tag point lists, orbitals,
+  wheels: no layout offsets), `EECombatTagPointChain`, the sound manager and EESoundObject, the memory pools and
+  sCuLeaked, gUserInterface, gPathManager, gCommunications, gAEManager, the player's media and buttons, EEAIArea,
+  gUnitPicker, gViewport, the continent manager's forests and shores, the calamity manager, EEUnitClassUpgrade::Media
+  (`mIsLoadingMedia` and its locks), `mResearchTechnologies`, gUnitClassTable.assign, gDatabaseObjects,
+  `new EEUnitClass`, the UString names, EEGraphicEffect::Get/Load, the tiles' unit node pool.
+  EEFOFindNewTargetNearOldTarget.cpp (625 lines) still has one-statement forwarders to inline at their call sites.
+  `EeRefKind::Formation` (ee_base util/refcount.rs, LLE/UI's file) has no user. The G2 stable sorts wait for a
+  re-baseline window (above). Fork I's stash is superseded (fork B did it by hand) and can be dropped.
 
 - **Round 21's measure** (left): the hosts' cases whose callee is still C++: the physical model, GEModel/EEGraphicObject
   (model, orbitals, wheels, turrets, tag points), the sound manager, UWideString texts (describe, insurance), the memory

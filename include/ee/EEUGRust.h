@@ -15,16 +15,10 @@ typedef EEUnitGoal EEUGRust;
 // the goal of kind inKind (the old EEGoalCast<EEUGPatrol>, <EEUGCastCalamity>, <EEUGExplore>,
 // <EEUGUnloadTransport>), NULL for another or none
 inline EEUGRust* EERustGoalCast(EEUnitGoal* inGoal, unsigned char inKind) { return inGoal != NULL && inGoal->mKind == inKind ? static_cast<EEUGRust*>(inGoal) : NULL; }
-inline EEUGRust* EEPatrolGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalPatrol); }
 inline EEUGRust* EECastCalamityGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalCastCalamity); }
-inline EEUGRust* EEExploreGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalExplore); }
-inline EEUGRust* EEUnloadGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalUnloadTransport); }
-// the old EEGoalCast<EEUGBuildRepair>
-inline EEUGRust* EEBuildRepairGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalBuildRepair); }
 // the old EEGoalCast<EEUGGather> and dynamic_cast<EEUGGather*>
 inline EEUGRust* EEGatherGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalGather); }
 // the attack-ground and attack-unit goals (the old EEGoalCast<EEUGAttackGround>, <EEUGAttackUnit>)
-inline EEUGRust* EEAttackGroundCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalAttackGround); }
 inline EEUGRust* EEAttackUnitCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalAttackUnit); }
 // the heal goal (the old EEGoalCast<EEUGHealUnit>)
 inline EEUGRust* EEHealGoalCast(EEUnitGoal* inGoal) { return EERustGoalCast(inGoal, kGoalHealUnit); }
