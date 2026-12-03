@@ -86,7 +86,6 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEFormation.h"
 #include "ee/EEMessage.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEUGRust.h"
@@ -711,7 +710,7 @@ extern float gViewportYCenter;
 extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
-void EEDumpLeakedUnits(FSFileSpec& inFile);
+void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
 // Creates the game world: the engine's part first (the lock, no players or map, normal game speed and view, a
@@ -1119,8 +1118,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::DumpModels: ee_ge_modman_dump(gModelManager->mRust, &FILE_SPEC);
         break;
-    case O::DumpLeakedUnits: EEDumpLeakedUnits(FILE_SPEC);
-        break;
     case O::DumpLeakTitle: fprintf(FILE_SPEC, "REFERENCE COUNTED MEMORY LEAKS\n\n");   // the reference-leak report: its title (nothing tracks references)
         break;
     // RecordStatistics' C++ calls and members (gamecpp world_stats.rs; p the world)
@@ -1354,7 +1351,6 @@ extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
 
 // Cleanup routines defined in other units
-void EEReportLeakingUnits();
 
 // ------------------------------------------------------------------------- the start-up's C++ (gamecpp startup.rs)
 
@@ -1626,15 +1622,13 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::TileReleaseUnitListPool: EETile::ReleaseUnitListPool();
         break;
-    case O::DoppelgangerSetPool: gDoppelgangerManager.SetPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
-    case O::DoppelgangerSetComplexPool: gDoppelgangerManager.SetComplexPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
     case O::DoppelgangerRelease: gDoppelgangerManager.Release();
         break;
     case O::PathManagerClear: gPathManager.Clear();
-        break;
-    case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
     case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;

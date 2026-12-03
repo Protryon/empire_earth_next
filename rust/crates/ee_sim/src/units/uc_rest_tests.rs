@@ -16,6 +16,10 @@ impl UcRestRust for Mock {
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
         self.rings.push((corners, ring, tiles, append));
     }
+    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+        self.log.push((-6, class, unit as i64, 0));
+        vec![[4, 5], [6, 7], [8, 9]]
+    }
 }
 
 #[test]
@@ -184,15 +188,14 @@ fn the_target_near_is_the_last_healable_reachable_unit() {
 #[test]
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_TILES_SIZE, 3)
         .answer(EE_UNITS_UC_R_CONTINENT_AT_TILE, 7)
         .answer(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 8)
         .sequence(EE_UNITS_UC_R_CONTINENT_IS_LAND, &[0, 1]);
     assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
-    let tiles: Vec<i64> = h.args(EE_UNITS_UC_R_CONTINENT_AT_TILE).iter().map(|e| e.1).collect();
-    assert_eq!(tiles, [2, 1]);
+    let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_R_CONTINENT_AT_TILE).iter().map(|e| (e.1, e.2)).collect();
+    assert_eq!(tiles, [(8, 9), (6, 7)]);
     assert!(!h.has(EE_UNITS_UC_R_CONTINENT_OF));
-    assert_eq!(h.ops()[0], EE_UNITS_UC_R_TILES_CLEAR);
+    assert_eq!(h.ops()[0], -6);
 }
 
 #[test]

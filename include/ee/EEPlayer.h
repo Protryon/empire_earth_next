@@ -27,7 +27,6 @@ long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NUL
 
 class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
-class EEFormation;
 class GERectangle;
 class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
@@ -82,7 +81,6 @@ public:
     EEGroup() = delete;
     EEGroup(const EEGroup&) = delete;
     ~EEGroup() = delete;
-    EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
     // (GetUnitPath: Rust's, RefreshPath in waypoints.rs)
 };
