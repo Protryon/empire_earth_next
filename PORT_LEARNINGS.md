@@ -45928,3 +45928,22 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   scenario_check and the fork's checks all passed; only the scenario capture (campaign scenarios with triggers)
   showed it. Run the scenario capture on any scenario manager host change; a capture diff bisects by seed 2 alone on
   each merge (about 20 minutes a step), and `capdiff.py`-style first-differing-record dumps name the effect.
+
+## Units round 22: a line-ending-only conflict, a merge of the lane's own previous round, and a round closed early (branch rust-units22, 2026-12-03)
+
+- **A whole-file conflict that is only line endings.** Scenario/RTS 5 converted EEPlayer.cpp from CRLF to LF; round 22
+  changed two lines of it. Git reported one conflict of 1,708 lines. `git show` each of base, ours and theirs, replace
+  CRLF by LF in all three, run `git merge-file -p --diff3 ours base theirs`, and write the result in the line endings
+  origin/rust has (LF here), so the next merge doesn't conflict again. The same normalized merge on the other
+  conflicted files gave small hunks with the base shown, which is what makes "one side deleted the case, the other
+  edited it" readable.
+- **Deleted cases against edited cases.** Scenario 5 changed `mTerrainMesh.` to `mTerrainMesh->` and EEMap calls to
+  `ee_gamecpp_map_*` inside host cases that round 22 had deleted or answered in Rust. A deleted case stays deleted; a
+  case round 22 kept takes the other side's new form. After such a merge, grep the tree for the old form
+  (`mTerrainMesh\.`): the auto-merged files can hold it too, and only the compile says so.
+- **The names test again.** `gamecpp::globals::tests::symbols_are_msvc_names` counted 96, then 97 on two branches
+  for the same global, then 98 with another lane's. Count the `ptr`/`val` entries after the merge
+  (`grep -cE "^\s+(ptr|val) \w+"`) and write that number, rather than picking a side.
+- **A gate left running survives its agent.** The previous lead's `rust_build.py gate` was still running, from a
+  script, when the new lead started. Look at the running processes' parents before starting a second one: two gates
+  in one worktree fight over `build/rust`.
