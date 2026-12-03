@@ -306,7 +306,13 @@ static ROOT: AtomicUsize = AtomicUsize::new(0);
 mod ui_sys {
     // ee_game screens (ui_thread_ffi.rs): the game window's event
     extern "C" {
-        pub fn ee_screens_ui_event(kind: u32, virtual_key: u32, text: *const std::ffi::c_char, cursor: i32, length: i32);
+        pub fn ee_screens_ui_event(
+            kind: u32,
+            virtual_key: u32,
+            text: *const std::ffi::c_char,
+            cursor: i32,
+            length: i32,
+        );
     }
 }
 

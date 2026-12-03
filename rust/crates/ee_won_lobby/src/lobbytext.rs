@@ -118,6 +118,15 @@ unsafe fn append(slot: *mut *mut EeWonGstr, text: isize) {
     unsafe { ee_won_gstr_edit(GOp::Append, slot, (&other as *const *const EeWonGstr).cast(), 0, len(text) as i32, 0) };
 }
 
+/// [`append`] for the lobby's other modules (errscreen.rs).
+///
+/// # Safety
+/// As [`append`].
+pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
+    // SAFETY: the contract
+    unsafe { append(slot, text) }
+}
+
 /// `slot->append(ch)`.
 ///
 /// # Safety

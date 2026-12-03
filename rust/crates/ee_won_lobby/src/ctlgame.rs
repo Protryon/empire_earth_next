@@ -99,7 +99,13 @@ fn last_row_text(multi: isize, column: i32, text: isize) {
 fn menu_title(menu: isize, t: isize) {
     let t = if t == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { t };
     crate::hostops::rc(true, t);
-    ee_won_gui::compmade::ee_won_popup_menu_add_item(menu as *const std::ffi::c_void, (&t as *const isize).cast(), 0, 0, false);
+    ee_won_gui::compmade::ee_won_popup_menu_add_item(
+        menu as *const std::ffi::c_void,
+        (&t as *const isize).cast(),
+        0,
+        0,
+        false,
+    );
     crate::hostops::rc(false, t);
 }
 
@@ -696,7 +702,9 @@ pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> O
         DOp::BrowserTop => {
             let v = ee_won_gui::compmade::ee_won_browser_made_view(a as *const std::ffi::c_void);
             // SAFETY: the browser's live view
-            unsafe { ee_won_gui::compmade::ee_won_text_area_op(v, ee_won_gui::compmade::EeWonTextAreaOp::SetOffsets, 0, 0, 0) };
+            unsafe {
+                ee_won_gui::compmade::ee_won_text_area_op(v, ee_won_gui::compmade::EeWonTextAreaOp::SetOffsets, 0, 0, 0)
+            };
             0
         }
         // `WONFile((const char*)a).Delete(true)`
@@ -741,7 +749,13 @@ pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize, c: isize) -> O
         POp::MenuNew => ee_won_gui::compmade::ee_won_popup_menu_new() as isize,
         POp::MenuSetFont => {
             // SAFETY: the popup's live menu, a font (or NULL)
-            unsafe { ee_won_gui::compmade::ee_won_list_made_set(a as *mut std::ffi::c_void, ee_won_gui::compmade::EeWonListSet::Font, b) };
+            unsafe {
+                ee_won_gui::compmade::ee_won_list_made_set(
+                    a as *mut std::ffi::c_void,
+                    ee_won_gui::compmade::EeWonListSet::Font,
+                    b,
+                )
+            };
             0
         }
         POp::MenuTitleClient | POp::MenuTitleGame | POp::MenuTitleFriend => {
@@ -757,7 +771,13 @@ pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize, c: isize) -> O
         }
         POp::MenuAddRes => {
             let row = crate::resource::string_slot(b as usize);
-            ee_won_gui::compmade::ee_won_popup_menu_add_item(a as *const std::ffi::c_void, row as *const std::ffi::c_void, 0, c as i32, true);
+            ee_won_gui::compmade::ee_won_popup_menu_add_item(
+                a as *const std::ffi::c_void,
+                row as *const std::ffi::c_void,
+                0,
+                c as i32,
+                true,
+            );
             0
         }
         POp::MenuAddSeparator => {

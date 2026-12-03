@@ -607,7 +607,9 @@ pub fn new_manager() -> isize {
     DEFAULT_MANAGER.store(m as isize, std::sync::atomic::Ordering::Release);
     let tick = ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize;
     // SAFETY: its own Rust manager
-    unsafe { crate::wmobj::ee_won_wm_call(s.wm, EeWonWmCall::SetField, EeWonWmField::LastTimerTick as isize, tick, 0, 0) };
+    unsafe {
+        crate::wmobj::ee_won_wm_call(s.wm, EeWonWmCall::SetField, EeWonWmField::LastTimerTick as isize, tick, 0, 0)
+    };
     s.scheme = crate::gfxrun::ee_won_scheme_new() as isize;
     rf(s.scheme, true);
     // SAFETY: the new scheme's 17 colours (its record after RefCount's head)
@@ -616,7 +618,9 @@ pub fn new_manager() -> isize {
     // SAFETY: the new manager's own parts
     unsafe { ee_won_wm_bind(me, s.wm, s.plat, images) };
     // SAFETY: the game's cursor host and the platform's calls
-    unsafe { crate::cursorobj::ee_won_cursor_install_standard(Some(crate::cursorobj::ee_won_cursor_game_host), &CURSOR_FNS) };
+    unsafe {
+        crate::cursorobj::ee_won_cursor_install_standard(Some(crate::cursorobj::ee_won_cursor_game_host), &CURSOR_FNS)
+    };
     s.decoder = crate::imgobj::ee_won_img_decoder_new(images);
     m as isize
 }
@@ -661,7 +665,9 @@ pub mod made {
     pub fn set_popups_in_own_window(m: isize, own: bool) {
         let w = of(m).wm;
         // SAFETY: its own Rust manager
-        unsafe { crate::wmobj::ee_won_wm_call(w, EeWonWmCall::SetField, EeWonWmField::OwnWindow as isize, own as isize, 0, 0) };
+        unsafe {
+            crate::wmobj::ee_won_wm_call(w, EeWonWmCall::SetField, EeWonWmField::OwnWindow as isize, own as isize, 0, 0)
+        };
     }
     /// `JPGDecoder::Add(&mImageDecoder)` (its four extensions) or `PNGDecoder::Add(&mImageDecoder)`.
     pub fn add_decoder(m: isize, jpg: bool) {
