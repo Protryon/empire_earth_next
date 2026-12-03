@@ -454,22 +454,18 @@ unsafe fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: is
     }
 }
 
-/// `UIObjHost::Media`'s text extent: the text's width and height in `f[0]`, `f[1]`.
+/// `UIObjHost::Media`'s text extent: the text `a`'s width and height in `f[0]`, `f[1]` (LLE/UI round 13: the
+/// Rust text's extent, no C++ shim).
 ///
 /// # Safety
-/// The host contract: `f` four live floats.
+/// The host contract: `a` a live `GEText`, `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn media_text_extent(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_obj_text_extent(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-    }
-    // the extent rectangle (bottom, left, right, top)
-    let mut r = [0.0f32; 4];
-    // SAFETY: the contract; r is the shim's four floats
+unsafe fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
+    // SAFETY: the contract (a GEText is its Rust text's pointer)
     unsafe {
-        ee_uicpp_obj_text_extent(o, a, b, c, d, r.as_mut_ptr());
-        *f = r[2] - r[1];
-        *f.add(1) = r[0] - r[3];
+        let r = *ee_render::ge::smallobj::ee_ge_text_extent_of(*(a as *const *const ee_render::ge::smallobj::EeGeText));
+        *f = r.right - r.left;
+        *f.add(1) = r.bottom - r.top;
     }
     0
 }
@@ -1442,6 +1438,14 @@ mod own {
         // SAFETY: the contract (the class's one member)
         unsafe { *(a as *const *mut EeGeText) }
     }
+    /// `((GEFont*)font)->GetHeight()`.
+    ///
+    /// # Safety
+    /// `font` is a live `GEFont`.
+    unsafe fn height(font: usize) -> isize {
+        // SAFETY: the contract
+        unsafe { ge::ee_ge_font_value(ee_render::ge::cppobj::counted(font), ge::EeGeFontValue::Height) as isize }
+    }
     /// # Safety
     /// `f` holds three floats; `t` a live text.
     unsafe fn set_color(t: isize, foreground: bool, f: *const f32) -> isize {
@@ -1490,6 +1494,25 @@ mod own {
         text_set_bg_color => |a, b, f| set_color(a, false, f);
         /// `a->SetIsTransparent(b != 0)`.
         text_set_transparent => |a, b, f| { ge::ee_ge_text_set_transparent(text(a), b != 0); 0 };
+        /// `a->GetText().GetLength()` (LLE/UI round 13: the shims below were C++ one-statement cases).
+        text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
+        /// `a->SetText(*(const UWideString*)b)`.
+        text_set_text => |a, b, f| { ge::ee_ge_text_set_text(text(a), b as *const c_void); 0 };
+        /// `a->SetText(UWideString((const char*)b))` (the edit box's and the graph's).
+        text_set_bytes => |a, b, f| {
+            let w = ee_base::ustring::ee_uwstring_new_text(b as *const core::ffi::c_char);
+            ge::ee_ge_text_set_text(text(a), &w as *const _ as *const c_void);
+            ee_base::ustring::ee_uwstring_delete(w);
+            0
+        };
+        /// `a->GetFont()->GetHeight()`.
+        text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
+        /// `((GEFont*)a)->GetHeight()`.
+        font_height => |a, b, f| height(a as usize);
+        /// `((GEFont*)a)`'s bitmap font is not NULL.
+        font_has_bitmap => |a, b, f| !ge::ee_ge_font_bitmap(ee_render::ge::cppobj::counted(a as usize)).is_null() as isize;
+        /// `GEBitmap::Make()`.
+        bitmap_new => |a, b, f| ee_render::ge::cppobj::made::ee_ge_bitmap_make() as isize;
         /// The controls table's string's `GetLength()` (a `UWideString*`).
         tbl_string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
         /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).
@@ -1551,6 +1574,13 @@ mod fields {
         border_opacity => |o, a, f| { *f = f32::from_bits(get(o, |r| r.mBorderOpacity.to_bits() as isize) as u32); 0 };
         /// `SetBorderOpacity(f[0])`.
         set_border_opacity => |o, a, f| { let v = *f; set(o, |r| r.mBorderOpacity = v); 0 };
+        /// `f[0]` = the background rhombus's first opacity (LLE/UI round 13: was a C++ shim).
+        bg_rhombus_opacity => |o, a, f| {
+            let rhombus = get(o, |r| r.mBgRhombus as isize) as usize;
+            let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus);
+            ee_render::ge::prim::ee_ge_prim_opacities(prim, f, f, f, f);
+            0
+        };
         /// The form's control in slot `a`: its left button down (`GetForm()->GetControl(a)->mLeftButtonDown`).
         slot_left_down => |o, a, f| slot(o, a, |r| r.mLeftButtonDown as isize);
         /// The same, its right button.

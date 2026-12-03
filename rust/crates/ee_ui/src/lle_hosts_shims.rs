@@ -1,7 +1,6 @@
 // The shims' declarations (lle_hosts.rs): r a number, v nothing.
 shims! {
     r ee_uicpp_combo_q_window_height;
-    r ee_uicpp_bg_bitmap_new;
     v ee_uicpp_bg_bitmap_set_texture;
     r ee_uicpp_bg_bitmap_texture;
     r ee_uicpp_bg_window;
@@ -19,12 +18,9 @@ shims! {
     r ee_uicpp_button_sound_load;
     v ee_uicpp_button_sound_play;
     v ee_uicpp_button_sound_unload;
-    v ee_uicpp_ctl_bg_rhombus_opacity;
     v ee_uicpp_ctl_draw_copied_bg;
     v ee_uicpp_ctl_help_string;
-    r ee_uicpp_edit_text_font_height;
     v ee_uicpp_edit_text_input_cancel;
-    v ee_uicpp_edit_text_set_bytes;
     v ee_uicpp_event_bgt_file_close;
     v ee_uicpp_event_bgt_file_open;
     r ee_uicpp_event_bgt_file_read;
@@ -54,7 +50,6 @@ shims! {
     r ee_uicpp_form_wheel_event_new;
     r ee_uicpp_form_window_height;
     r ee_uicpp_form_window_width;
-    v ee_uicpp_graph_text_set_bytes;
     r ee_uicpp_group_is_button;
     v ee_uicpp_hk_delete;
     r ee_uicpp_hk_new;
@@ -78,15 +73,10 @@ shims! {
     r ee_uicpp_mgr_virt_update_mouse;
     r ee_uicpp_obj_bitmap_texture_width;
     v ee_uicpp_obj_delete_part;
-    r ee_uicpp_obj_string_length;
-    r ee_uicpp_obj_text_length;
-    v ee_uicpp_obj_text_set_text;
     v ee_uicpp_slider_drag_bar_scale;
     r ee_uicpp_tbl_window_width;
     r ee_uicpp_tbl_window_height;
     r ee_uicpp_tbl_form_by_id;
-    r ee_uicpp_tbl_font_height;
-    r ee_uicpp_tbl_font_has_bitmap;
     v ee_uicpp_tbl_file_open;
     v ee_uicpp_tbl_file_close;
     r ee_uicpp_tbl_wrap;
