@@ -652,6 +652,9 @@ struct GEText {
     std::string mText;
     explicit GEText(GEFont* f) : mId(++sTextIds), mFont(f) { Log("text" + N(mId) + " new font " + N(f->mStyle)); }
     GEText(const GEText&) = delete;
+    // the game's are Rust-made (lle/GEText.h, LLE/UI round 13): the same calls here
+    static GEText* Make(GEFont* f) { return new GEText(f); }
+    static void Free(GEText* t) { delete t; }
     ~GEText() { Log("text" + N(mId) + " delete"); }
     GEText& operator=(const GEText& o) { Log("text" + N(mId) + " = text" + N(o.mId)); mFont = o.mFont; mText = o.mText; return *this; }
     void SetText(const UWideString& t) { mText = (const char*)t; Log("text" + N(mId) + " set " + T(t)); }

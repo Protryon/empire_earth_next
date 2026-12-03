@@ -414,6 +414,63 @@ pub mod owned {
     }
 }
 
+/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
+/// destructor). A bitmap is a [`CppCounted`] of kind `GeBitmap` over its Rust bitmap (its last `Dereference` frees it
+/// through [`bitmap_free`], registered with the kind); a text is its Rust text's pointer in a box. The owner the
+/// game's hosts are handed is unused by them, so it is the C++ object.
+pub mod made {
+    use super::*;
+    use crate::ge::bmpobj::{ee_ge_bmp_destroy, EeGeBitmap};
+    use crate::ge::game_hosts::{ee_ge_game_bmp_new, ee_ge_game_text_new};
+    use crate::ge::smallobj::{ee_ge_text_destroy, EeGeText};
+    use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
+
+    /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
+    unsafe extern "C" fn bitmap_free(object: *mut c_void) {
+        // SAFETY: a bitmap of [`ee_ge_bitmap_make`] whose last reference went
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            ee_ge_bmp_destroy(b.rust as *mut EeGeBitmap);
+        }
+    }
+
+    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
+    #[no_mangle]
+    pub extern "C" fn ee_ge_bitmap_make() -> *mut c_void {
+        // SAFETY: the deletion frees exactly what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: the box is live until its last reference
+        unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
+        b.cast()
+    }
+
+    /// `new GEText(font)`.
+    ///
+    /// # Safety
+    /// `font` is NULL or a live `GEFont`.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
+        let b = Box::into_raw(Box::new(core::ptr::null_mut::<EeGeText>()));
+        // SAFETY: the caller's contract; the box is live until [`ee_ge_text_free`]
+        unsafe { *b = ee_ge_game_text_new(b.cast(), font) };
+        b.cast()
+    }
+
+    /// `delete text` (NULL: nothing).
+    ///
+    /// # Safety
+    /// `text` is NULL or from [`ee_ge_text_make`], not used again.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_free(text: *mut c_void) {
+        if text.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe { ee_ge_text_destroy(*Box::from_raw(text as *mut *mut EeGeText)) }
+    }
+}
+
 /// A C++-layout `UString` made and freed by Rust (the unit tests' hosts).
 pub mod testing {
     use super::*;

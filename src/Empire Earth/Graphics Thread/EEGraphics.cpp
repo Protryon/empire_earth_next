@@ -258,7 +258,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     // the render globals
-    case O::RoNewBitmap: return RO_P64(new GEBitmap);
+    case O::RoNewBitmap: return RO_P64(GEBitmap::Make());
     case O::RoStatsName: return RO_P64(&RO_UN->mStats->mName);
     // the units, classes, players, tiles and graphic objects
     case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
