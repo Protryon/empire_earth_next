@@ -1878,7 +1878,9 @@ impl EeWonLobbyCtl {
         }
         let color = |call: CC, v: isize| {
             // SAFETY: the op's live colour button
-            unsafe { ee_won_eecolor_call(ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button), call, v, 0, 0) }
+            unsafe {
+                ee_won_eecolor_call(ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button), call, v, 0, 0)
+            }
         };
         Some(match op {
             // `((ScreenContainer*)a)->ShowScreen((Component*)b, c != 0)`: its `mCurScreen` after the container

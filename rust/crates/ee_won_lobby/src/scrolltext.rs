@@ -220,7 +220,10 @@ impl EeWonScrollText {
             Op::SetDefaultFont => {
                 // SAFETY: the game's Graphics (its record first)
                 unsafe {
-                    ee_won_gui::gfxrun::ee_won_graphics_set_font(a as *mut _, ee_won_gui::gamewin::default_font() as *mut c_void)
+                    ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                        a as *mut _,
+                        ee_won_gui::gamewin::default_font() as *mut c_void,
+                    )
                 };
                 0
             }

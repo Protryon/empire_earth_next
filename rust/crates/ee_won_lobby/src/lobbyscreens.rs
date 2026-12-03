@@ -283,7 +283,11 @@ pub extern "C" fn ee_won_lobbyscreens_make() -> *mut c_void {
 
 /// One of the game's lobby container's calls (`container` one `ee_won_lobbyscreens_make` made; 0 for any other).
 #[no_mangle]
-pub extern "C" fn ee_won_lobbyscreens_game_call(container: *mut c_void, which: EeWonLobbyScreensCall, a: isize) -> isize {
+pub extern "C" fn ee_won_lobbyscreens_game_call(
+    container: *mut c_void,
+    which: EeWonLobbyScreensCall,
+    a: isize,
+) -> isize {
     let g = ee_won_gui::compmade::sub_of(container as isize, screens_sub_free) as *const GameScreens;
     // SAFETY: the container's live object
     match unsafe { g.as_ref() } {

@@ -86,9 +86,6 @@ typedef EeWonGuiScrollbarCondition ScrollbarCondition;
 typedef EeWonGuiListSortType ListSortType;
 typedef EeWonGuiHTMLFontSize HTMLFontSize;
 
-// Control id set; its members are the game's set<long> COMDATs (insert, _Erase, erase).
-
-
 class WONRectangle;
 class Window;
 class Component;
@@ -357,21 +354,10 @@ public:
     #include EE_WON_DRV(GUI_WrappedText) // the drivers' members
     const GUIString& GetText() { return *(const GUIString*)this->W(EeWonWbText::Text); }
 };
-// MSButtonBase (R6 WON round 35): its colours, alignments, focus style, text pads, transparency, fit to text and
-// the text's paint are the Rust MSButtonBase (rust/crates/ee_won_gui/src/msbtnobj.rs); since R6 WON round 52 it is
-// Rust-made (compmade.rs new_ms_button: the button, its wrapped text `mText` and its Rust MS button) and has no view.
-// (MSGraphicsUtil, the SDK's static drawing class: its check box and radio circle are mspaint.rs plans the MS button
-// base's host asks for, MSButtonBase.cpp; the frames, arrows, tabs and close X the MS kinds draw too.)
-// The concrete MS controls (MSButton, MSCheckbox, MSRadioButton, MSArrowButton, MaxSplitterButton, MSTabButton,
-// MS3DFrame, ...) are shell kinds (ee/wonapi/WONGUIShell.h, ee_won_gui shell_ms.rs).
-
 // Label (R6 WON round 22): its colour, alignments, padding, fit to text and paint are the Rust Label
 // (rust/crates/ee_won_gui/src/labelobj.rs); a label is Rust-made (compmade.rs new_label, 0x006f9d80; R6 WON GUI round
 // 49) with its wrapped text and background, and has no view (round 50): SetText (the wrapped text set, then refit),
 // its Rust label's calls and its wrapped text by its handle.
-
-
-
 
 // SelectionColor (0x0c bytes; constructors 0x3494a0, 0x3494c0, 0x3494e0): guidraw.rs's record (the background, the
 // foreground and the mode a selected text's colour is chosen by) since R6 WON GUI round 36; SelectionColor.cpp gone
@@ -405,12 +391,6 @@ public:
     WONFrame& operator=(const WONFrame& f) { this->Copy(f); return *this; }
     inline void Copy(const WONFrame& f);
 };
-
-// Scrollbar and Scroller (R6 WON GUI round 51: no view) are Rust-made (compmade.rs: a scroller is a ScrollbarScroller;
-// a shell kind's over either, ee_won_shell_made_new); their Rust bar and scroller are the registry's by the component.
-// ComboBox (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_combo_box; a shell kind's over it,
-// ee_won_shell_made_new): its parts in the made component (records.rs EE_WON_COMBO_PARTS_AT), its Rust combo box
-// (comboobj.rs) the registry's by the component.
 
 // one local network address (a std::list element, 0x14 bytes; provisional names)
 struct LobbyNetAddress {
@@ -521,8 +501,6 @@ public:
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base
 // Container)
-// BackgroundGrabber (0x38 bytes in the original; R6 WON round 37 the Rust grabber, grabobj.rs): since R6 WON round 52
-// a Rust record (the background image, the debug window, the Rust grabber) a component's extra data owns; no C++ class.
 // RootContainer (R6 WON round 29): the Rust RootContainer (rust/crates/ee_won_gui/src/rootobj.rs) holds the invalid
 // rectangle, the queued backgrounds (their images held), the cursor's component and the window drag; the virtuals are
 // forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
@@ -553,10 +531,6 @@ struct PopupParams {
     int mx,my; //14/18
     WONRectangle mAvoidRect; // at +0x1c..0x2b; the struct is 0x2c bytes
 };
-// ComponentExtra (0x1c bytes; RTTI 0x4d5eb8, vtable 0x44d714; allocated by Component::AllocateExtraStuff, 0x2f4ac0):
-// the colour scheme, the listener, the default cursor (held), the background grabber (owned), the tool tip and its
-// flag are compobj.rs's EeWonCompExtraData since R6 WON GUI round 36; Component's destructor frees it.
-
 // WONAPI's drawing context (provisional method names; the original's was 0x38 bytes, vtable 0x450fe8). R6 WON GUI
 // round 35: the one Graphics is the platform's (MSGraphics and PlatGraphics folded in): the drawing answered on the
 // surface in Rust (gfxplat.rs over platgfx.rs at the surface's pixel scale). Round 39: it is gfxrun.rs's record
@@ -577,18 +551,10 @@ private:
 
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
-// 0x361350: the game the local player is in (NULL when none)
-
-// WONAPI's message buffers (provisional names)
-
-
-
 // 0x361b60 / 0x361b80 (cdecl): a game message to the lobby
 void LobbySendToCaptain(const ByteBuffer* inMessage);
 void LobbyBroadcastToGame(const ByteBuffer* inMessage);
 void LobbySendToClient(LobbyClient* inClient, const ByteBuffer* inMessage);
-
-// a rectangle
 
 // The lobby's core, window manager and window (EELobbyInterface.cpp's globals 0x565898, 0x565894, 0x565890). Class
 // names and bases from RTTI: WONAPICoreEx : WONAPICore; MSWindowManager : WindowManager : RefCount;
@@ -611,11 +577,6 @@ public:
     // draws with is logical; the backend scales it to the surface's pixels
     float mPixelScale;
 };
-
-// The decoder classes are in WONLobbyImageDecoder.h.
-// 0x3d2a20 / 0x3d24e0 (cdecl): add the JPG decoder (4 extensions) / the PNG decoder to a multi-decoder (provisional names)
-
-// The core API is in WONAPICore.h.
 
 // R6 WON round 54: Rust-made (gamewin.rs new_manager, the lobby glue's RootNew; freed by its kind ~WindowManager
 // 0x32bff0); this is its view. The one manager is the platform's (the original's MSWindowManager, the port's
@@ -678,11 +639,6 @@ public:
 // 0x361250: the default window manager, out of line (EELobbyInit 0x295ce3 calls it; a 6-byte body that reads
 // gDefaultWindowManager; its WON-side source is not written yet)
 WindowManager* GetLobbyWindow();
-
-
-// (NativeIcon, a window's icon, is gone with PlatNativeIcon: R6 WON GUI round 35. Nothing ever made one: the lobby
-// surface has no window icons. winobj.rs keeps Window::Create's default-icon step and IconChanged.)
-
 
 
 // Window (0xb8 bytes): constructor and destructor out of line;
@@ -811,16 +767,10 @@ public:
 class LobbyServer;
 
 
-// 0x361370 (cdecl): the local client
-// 0x361b20 (cdecl): EELobbyInterface 0x296d1e passes it as the connection request's flag
-
 // 0x359120 (cdecl): fires a component event of inType
 void LobbyBroadcastLobbyEvent(int inType, bool inFlag);
 // 0x359100 (cdecl): delivers inEvent to the lobby's components
 void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
-
-// 0x361250: default GUI manager (global 0x566270, assigned by WindowManager constructor).
-
 
 // a font's descriptor as the Rust font holds it (the face's bytes, the style, the size): read as a FontDescriptor
 struct FontDescriptorView {

@@ -569,7 +569,11 @@ fn find(config: isize, name: &std::ffi::CStr, line: i32, fits: impl Fn(*mut c_vo
     if !c.is_null() && fits(c) {
         return c as isize;
     }
-    ee_won_gui::compcfg::raise_missing(name.to_bytes(), c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RootScreen.cpp", line);
+    ee_won_gui::compcfg::raise_missing(
+        name.to_bytes(),
+        c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RootScreen.cpp",
+        line,
+    );
     0
 }
 
