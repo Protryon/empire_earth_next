@@ -23,7 +23,6 @@ struct EECPASGFlags;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 class EEAutoPathRequest;                    // ee/EEAutoPathRequest.h
 class EEComplexUnit;
-struct EEComplexUnitWaypoint;                // ee/EEUnit.h
 class EEMap;
 template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAreaUtilities.h

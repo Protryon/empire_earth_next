@@ -379,8 +379,8 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
     case O::RoUnitAreaEffectStrength: return (long)ee_screens_ae_strength((uintptr_t)RO_CX->mAffectingAreaEffects.mItems[a[0]]);
     case O::RoComplexInView: return RO_UN->mComplexUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
-    case O::RoFindWaypoint: return ee_units_waypoints_at_tile((uint64_t)(uintptr_t)((EEComplexUnit*)p), (long)a[0], (long)a[1], reinterpret_cast<const EeUnitsWaypoint**>(&(*(const EEComplexUnitWaypoint**)a[2])));
-    case O::RoWaypointLocation: *(GE3DPoint*)a[0] = ((const EEComplexUnitWaypoint*)p)->mLocation;
+    case O::RoFindWaypoint: return ee_units_waypoints_at_tile((uint64_t)(uintptr_t)((EEComplexUnit*)p), (long)a[0], (long)a[1], (const EeUnitsWaypoint**)a[2]);
+    case O::RoWaypointLocation: *(GE3DPoint*)a[0] = GE3DPoint(((const EeUnitsWaypoint*)p)->location[0], ((const EeUnitsWaypoint*)p)->location[1], ((const EeUnitsWaypoint*)p)->location[2]);
         break;
     case O::RoScaffoldingModel: return RO_UC->mScaffoldingClass == NULL ? 0 : RO_P64(gWorld.mPlayers[a[0]]->GetUpgrade(RO_UC->mScaffoldingClass->GetUnitType())->mModel);
     case O::RoCivilizationUnchanged: return ((EEPlayer*)p)->mCivilization.GetUnchanged();
@@ -857,9 +857,9 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
     case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
     case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
-    case O::FxQueueGoalCount: return (int64_t)FXCX->mGoalQueues[a[0]].mGoals.size();
-    case O::FxQueueGoalAt: return P64(FXCX->mGoalQueues[a[0]].mGoals[a[1]]);
-    case O::FxQueueGoalGetAt: return P64(FXCX->mGoalQueues[a[0]].GetGoalAt((unsigned long)a[1]));
+    case O::FxQueueGoalCount: return (int64_t)ee_units_gq_len(FXCX->mGoalQueues[a[0]].mGoals);
+    case O::FxQueueGoalAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, a[1]);
+    case O::FxQueueGoalGetAt: return (int64_t)ee_units_gq_get(FXCX->mGoalQueues[a[0]].mGoals, (unsigned long)a[1]);
     case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
     case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
     case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));

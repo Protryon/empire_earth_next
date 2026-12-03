@@ -271,14 +271,6 @@ void ee_rts_unit_registry(const EeUnitsRtsUnitFields *fields,
 /// `fields` is the live unit's record.
 uint32_t ee_rts_unit_handle_id(const EeUnitsRtsUnitFields *fields);
 
-/// `RTSUnit::Describe` (`long` false: "uid N, at X,Y:") and `DescribeLong` ("UnitID:N\nTile:(X,Y)\n"): the text
-/// appended, the id's low 24 bits. The text lives until the thread's next call.
-///
-/// # Safety
-/// `fields` is the live unit's record.
-const char *ee_rts_unit_describe(const EeUnitsRtsUnitFields *fields,
-                                 bool long_);
-
 /// `RTSUnit::RTSUnit`'s body.
 void ee_rts_unit_construct(void *unit);
 

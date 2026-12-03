@@ -26,7 +26,9 @@ use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUni
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{
+    EeCxxOrbital, EeCxxWheel, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields,
+};
 use std::os::raw::{c_long, c_ulong};
 use std::ptr::{addr_of, addr_of_mut};
 
@@ -94,6 +96,32 @@ fn low32(v: c_ulong) -> u32 {
 fn float(b: i64) -> f32 {
     f32::from_bits(b as u32)
 }
+
+/// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
+/// `IsSeenBy`: 1; false for no tile).
+pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
+    // SAFETY: as above; a live tile and player
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: as above
+    let views = unsafe { (crate::world::view::TileView::of(&t, tile), crate::world::view::PlayerView::of(&t, player)) };
+    match views {
+        (Some(tile), Some(p)) => tile.visibility(p.id() as usize) > above || p.sees_all(),
+        _ => false,
+    }
+}
+
+/// An `EEOrbital`'s or `EEWheel`'s `mAngle` (ee/EEGraphicObject.h, ee/EEWheel.h: both a model pointer and two
+/// floats, the angle last; no vtable).
+fn part_angle<T>(part: *mut T) -> *mut f32 {
+    (part as usize + std::mem::size_of::<usize>() + std::mem::size_of::<f32>()) as *mut f32
+}
+
+thread_local! {
+    /// RepairPointers' new turret angles (the C++'s `sRepairTurrets`)
+    static REPAIR_TURRETS: std::cell::Cell<*mut f32> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+use crate::world::unit_arrays::{turret_angles_free, turret_angles_new};
 
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
@@ -312,7 +340,7 @@ unsafe fn disabled_unprotected(u: U) -> bool {
 }
 
 /// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
-fn map_tile(x: i64, y: i64) -> i64 {
+pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     // SAFETY: the statements run on the simulation thread inside the C++ caller's hold of the world
     let t = unsafe { crate::world::view::WorldRead::begin() };
     let ux = x as c_long as c_ulong as u64 as i64;
@@ -801,6 +829,22 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (*u.cx()).mTurretAngles = std::ptr::null_mut();
                 0
             }
+            // units round 22: the turret angles are Rust's allocations (world unit_arrays.rs)
+            EE_UNITS_CUM_TURRETS_DELETE | EE_UNITS_CU_DELETE_TURRET_ANGLES => {
+                turret_angles_free((*u.cx()).mTurretAngles);
+                0
+            }
+            EE_UNITS_CUM_TURRETS_NEW => {
+                (*u.cx()).mTurretAngles = turret_angles_new(b as c_ulong as usize);
+                0
+            }
+            EE_UNITS_CU_SCRATCH_ANGLES_NEW => turret_angles_new(b as usize) as usize as i64,
+            EE_UNITS_CU_SCRATCH_ANGLE_COPY => {
+                let keep = (b as c_ulong) < (c as c_ulong);
+                *(a as usize as *mut f32).add(b as usize) =
+                    if keep { *(*u.cx()).mTurretAngles.add(b as usize) } else { 0.0 };
+                0
+            }
             EE_UNITS_CUM_TURRET_ZERO => {
                 *(*u.cx()).mTurretAngles.add(b as c_ulong as usize) = 0.0;
                 0
@@ -1129,6 +1173,14 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (*u.cx()).mHeldUnits.push(a as usize as _);
                 0
             }
+            // units round 22 (G2: was the C++'s std::sort): MSVC's order of the held units by growth, ties included
+            EE_UNITS_CU_S_HELD_SORT => {
+                let growth = |h: u64| (*U(h, l).cx()).mGrowth;
+                crate::units::msvc_sort::sort_by((*u.cx()).mHeldUnits.as_mut_slice(), |x, y| {
+                    growth(*x as usize as u64) < growth(*y as usize as u64)
+                });
+                0
+            }
             EE_UNITS_CU_HELD_ERASE => {
                 (*u.cx()).mHeldUnits.remove(b as usize);
                 0
@@ -1446,6 +1498,37 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (*u.cx()).mCommand = (*o.cx()).mCommand;
                 0
             }
+            // units round 22 (were the C++ host's): the orbitals' and wheels' angles, the swap pairs' units
+            EE_UNITS_CU_WHEEL_ANGLE_ZERO => {
+                *part_angle(*(*u.cx()).mWheels.add(b as usize)) = 0.0;
+                0
+            }
+            EE_UNITS_CU_COPY_ORBITAL_ANGLE => {
+                *part_angle(*(*u.cx()).mOrbitals.add(b as usize)) = *part_angle(*(*o.cx()).mOrbitals.add(b as usize));
+                0
+            }
+            EE_UNITS_CU_COPY_WHEEL_ANGLE => {
+                *part_angle(*(*u.cx()).mWheels.add(b as usize)) = *part_angle(*(*o.cx()).mWheels.add(b as usize));
+                0
+            }
+            EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE => {
+                let new = *(a as usize as *const *mut EeCxxOrbital).add(b as usize);
+                *part_angle(new) = *part_angle(*(*u.cx()).mOrbitals.add(b as usize));
+                0
+            }
+            EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE => {
+                let new = *(a as usize as *const *mut EeCxxWheel).add(b as usize);
+                *part_angle(new) = *part_angle(*(*u.cx()).mWheels.add(b as usize));
+                0
+            }
+            // a std::vector<EEPUnitSwap> (mOld, mNew): its begin and end words
+            EE_UNITS_CU_PAIRS_SIZE => {
+                let w = a as usize as *const usize;
+                ((*w.add(1) - *w) / (2 * std::mem::size_of::<usize>())) as i64
+            }
+            EE_UNITS_CU_PAIR_UNIT => {
+                *(*(a as usize as *const *const u64)).add(2 * b as usize + (c != 0) as usize) as i64
+            }
             EE_UNITS_CU_COPY_TURRET_ANGLE => {
                 *(*u.cx()).mTurretAngles.add(b as usize) = *(*o.cx()).mTurretAngles.add(b as usize);
                 0
@@ -1547,6 +1630,11 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 22 (was the C++ host's): gWorld.mMap->GetTile(b, c)->IsVisibleTo(unit's player)
+            EE_UNITS_EU_TILE_VISIBLE => {
+                let player = (*u.rts()).mPlayer as usize as u64;
+                i64::from(tile_seen(map_tile(b, c) as u64, player, 0))
+            }
             // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
             // (player/tech round 8; was EECPNextUnits.cpp's)
             EE_UNITS_EU_ON_DEALT => {
@@ -1911,6 +1999,20 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 h((*at::<EeUnitsUnitClassUpgradeLinks>((*o.uf()).mStats as u64, l.stats_links)).mCreationSound)
             }
             EE_UNITS_UH_CAN_GARRISON => i64::from(flag!(id().class(), mCanGarrison)),
+            // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
+            // first prerequisite
+            EE_UNITS_UH_NODE_BUNDESWEHR => {
+                let mut power = crate::tech::civ::EeTechCivPower::default();
+                let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+                let t = crate::world::WorldRead::begin();
+                let first = crate::world::tech_view::NodeView::of(&t, b)
+                    .and_then(|n| n.data())
+                    .map(|d| (*d.ptr()).mPrerequisite1 as i64);
+                i64::from(
+                    crate::tech::civ::ee_tech_civ_power(bundeswehr, &mut power)
+                        && first == Some(i64::from(power.mTechnology)),
+                )
+            }
             EE_UNITS_UH_CURRENT_PLAYER_ID => {
                 let current = (*world_fields()).mCurrentPlayer;
                 if !(0..17).contains(&current) {
@@ -2956,6 +3058,37 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_NUM_TURRET_ANGLES => long((*u.cx()).mNumTurretAngles),
             EE_UNITS_DOP_TURRET_ANGLE => bits(*(*u.cx()).mTurretAngles.add(b as usize)),
             EE_UNITS_DOP_HAS_TURRET_ANGLES => i64::from(!(*u.cx()).mTurretAngles.is_null()),
+            // units round 22: RepairPointers' new angles (were the C++'s sRepairTurrets, new float[] and delete[])
+            // units round 22 (were the C++ host's): a build goal's technology, the behaviours' table (ee_data's)
+            EE_UNITS_DOP_BUILD_TECH => {
+                use crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS;
+                let goal = a as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                crate::units::goal_calls::ee_units_goal_field(EE_UNITS_GOAL_BUILD_FIELDS, goal, 1) as c_long as i64
+            }
+            EE_UNITS_DOP_BEHAVIOR_GET => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b as c_ulong as usize)
+                    as usize as i64
+            }
+            EE_UNITS_DOP_DEFAULT_BEHAVIOR => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, 5) as usize as i64
+            }
+            EE_UNITS_DOP_SCRATCH_TURRETS_NEW => {
+                let angles = if b == 0 { std::ptr::null_mut() } else { turret_angles_new(b as usize) };
+                REPAIR_TURRETS.with(|r| r.set(angles));
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_TURRET_SET => {
+                *REPAIR_TURRETS.with(|r| r.get()).add(b as usize) = f32::from_bits(c as u32);
+                0
+            }
+            EE_UNITS_DOP_TURRETS_DELETE => {
+                turret_angles_free((*u.cx()).mTurretAngles);
+                0
+            }
+            EE_UNITS_DOP_TURRETS_ASSIGN => {
+                (*u.cx()).mTurretAngles = REPAIR_TURRETS.with(|r| r.get());
+                0
+            }
             EE_UNITS_DOP_SET_TURRET_ANGLE => {
                 *(*u.cx()).mTurretAngles.add(b as usize) = f32::from_bits(c as u32);
                 0

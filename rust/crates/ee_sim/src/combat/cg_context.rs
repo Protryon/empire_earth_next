@@ -115,6 +115,12 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
             unit(object, |u| Some(u32::from(unsafe { (*crate::units::rec::goal(u.goal_handle())).b1c })))
         }
         EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
+        // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
+        crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
+            use crate::units::pm_flight::{ee_units_pm_unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
+            // SAFETY: a live complex unit
+            Some(unsafe { ee_units_pm_unit_rate(p(object), EE_UNITS_PM_RATE_MAX_VELOCITY) }.to_bits())
+        }
         _ => None,
     };
     // SAFETY: the C++ statements on the live handles
@@ -262,6 +268,31 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                     true,
                 );
                 0
+            }
+            // units round 22 (were the C++ host's)
+            EE_COMBAT_W_CAN_ATTACK_CLASS => {
+                let class = (*crate::units::rec::unit(other)).mUnitClass as usize as u64;
+                u64::from(crate::units::ag_host::can_attack_class(object, class))
+            }
+            EE_COMBAT_W_DI_ATTACK_FACTOR => {
+                let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as std::os::raw::c_ulong;
+                let class = (*crate::units::rec::unit(other)).mUnitClass as usize as u64;
+                let factor = crate::combat::captured::ee_combat_attack_factor_of(
+                    a[0] as c_long,
+                    class,
+                    player(object),
+                    player(other),
+                );
+                bits(factor)
+            }
+            // (unsigned long)(long) and (unsigned long) of the int64s: the same low bits
+            EE_COMBAT_W_TS_TILE_AT_LOCATION | EE_COMBAT_W_TS_TILE => crate::units::cu_view::map_tile(a[0], a[1]) as u64,
+            EE_COMBAT_W_TS_SEEN => u64::from(crate::units::cu_view::tile_seen(a[0] as u64, object, 1)),
+            EE_COMBAT_W_TS_VISIBLE => {
+                let t = WorldRead::begin();
+                let player = crate::world::view::PlayerView::of(&t, object).map_or(0, |p| p.id() as usize);
+                let tile = crate::world::view::TileView::of(&t, a[0] as u64);
+                u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
             }
             _ => ee_units_cgq_host(code, false, c.fields.mUnit as u64, object, other, a),
         }

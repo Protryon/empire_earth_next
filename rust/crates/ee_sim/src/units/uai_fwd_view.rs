@@ -178,6 +178,21 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 io.f = distance_3d(a, io.p);
                 0
             }
+            // units round 22 (were the C++ host's): the computer player's and the default attack response range
+            crate::units::uai_cond::EE_UNITS_UAI_CP_RESPONSE_RANGE => {
+                let t = crate::world::WorldRead::begin();
+                let player = (*crate::units::rec::rts(a)).mPlayer as usize as u64;
+                let cp = crate::world::view::PlayerView::of(&t, player)?.computer_player_handle();
+                io.as_mut()?.f = (*crate::cp::player_game::ee_cp_pl_fields(cp)).mMaxAttackResponseRange;
+                0
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE => {
+                let behaviors =
+                    std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const crate::cp::init::EeCpBehavior;
+                // gCPBehaviors' 129 records (cp/init.rs's layout)
+                io.as_mut()?.f = (*behaviors.add(48)).fv;
+                0
+            }
             // units round 21 (fork E): `mBehavior->CanMoveFreely(a)`; `gPhysics->GetRandom(p[0], p[1])` (floats)
             crate::units::cls_condition::EE_UNITS_COND_MOVE_FREELY => {
                 i64::from(crate::combat::cg_context::moves_freely(a)?)

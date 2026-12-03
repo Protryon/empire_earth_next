@@ -366,7 +366,7 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 1: return PMObject(static_cast<EEUGRust*>(theGoal)->GetAttackTarget());
     case 2: return PMObject(EEHealGoalCast(theGoal));
     case 3: return ee_combat_heal_target(EEUnitGoal::H(theGoal));
-    case 4: return PMObject(static_cast<EEUGRust*>(theGoal)->GetGatherResource());
+    case 4: return (int64_t)ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, static_cast<EEUGRust*>(theGoal), 0, 0, NULL);
     case 5: return (uint64_t)theGoal->Call(EE_UNITS_GOAL_BUILD_FIELDS);
     case 6: return PMObject(EECastCalamityGoalCast(theGoal));
     case 7: ee_units_goal_point(EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, theGoal->Base(), 0, reinterpret_cast<float(*)[3]>(outPoint), false); return 0;
@@ -477,9 +477,3 @@ void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)thi
 
 // ==== EEPPatrolGroup.cpp ==========================================================================================
 // (0x16066d..0x16100f: a patrol group is Rust's object, ee_units patrol_group.rs; its holders call ee_units_pg_*)
-// Replaces the patrol route with the given tiles: kills points on no listed tile, adds missing ones and orders the
-// points as listed, as a closed loop
-void EEPGSetPatrolPoints(EEPPatrolGroup* inGroup, const std::vector<U2DPoint<long> >& inPoints, unsigned long inPlayerID)
-{
-    ee_units_pg_set_points(inGroup, inPoints.empty() ? NULL : &inPoints[0].mX, (uint32_t)inPoints.size(), (uint32_t)inPlayerID);
-}

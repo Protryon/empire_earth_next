@@ -73,7 +73,7 @@
 #include "lle/UIManager.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EEPhysicsModel.h"
-#include "ee/EEUnitHost.h"
+extern "C" void ee_units_group_command_sweep();   // TEST ONLY (ee_sim units/group_sweep.rs)
 #include "ee/EEMiniMap.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEUIShell.h"
@@ -160,7 +160,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
     case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
     case EeFixtureOp::PatrolAction: return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>(u->mUnitClass->mAIScript), (int32_t)kActionGetNextPatrolPoint))) != NULL ? 1 : 0;
-    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || u->mGoalQueues[0].mGoals.empty() ? 0 : Handle(u->mGoalQueues[0].mGoals.back());
+    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || ee_units_gq_len(u->mGoalQueues[0].mGoals) == 0 ? 0 : (int64_t)ee_units_gq_get(u->mGoalQueues[0].mGoals, ee_units_gq_len(u->mGoalQueues[0].mGoals) - 1);
     case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
     // ---- the compound operations' finer ones (compound.rs)
     case EeFixtureOp::FxMessageType: return As<NEMessage>(c->h)->GetType();
@@ -203,11 +203,11 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
     case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EEAIArea*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
-    case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
+    case EeFixtureOp::FxGoalGatherResource: return (int64_t)ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, GOAL, 0, 0, NULL);
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
     case EeFixtureOp::FxGoalPatrolTarget: return Handle(EEUnitGoal::Of<EEComplexUnit>(GOAL->Call(EE_UNITS_GOAL_PATROL_TARGET)));
     case EeFixtureOp::FxGoalPatrolGroup: return Handle(EEUnitGoal::Of<EEPPatrolGroup>(GOAL->Call(EE_UNITS_GOAL_PATROL_GROUP)));
-    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
+    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mX : ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mY;
         return 0;
     case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mX : ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mY;
         return 0;
@@ -363,11 +363,11 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmTownHullX: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetY();
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
-    case O::DmCxWpCount: return CX->mWaypoints.size();
+    case O::DmCxWpCount: return ee_units_waypoints_len(CX->mWaypoints);
     case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();
     case O::DmCxQueues: return (long)CX->GetNumGoalQueues();
-    case O::DmCxQueueSize: return CX->GetQueueGoals((long)a[0]).size();
-    case O::DmCxGoal: return P64(CX->GetQueueGoals((long)a[0])[(size_t)a[1]]);
+    case O::DmCxQueueSize: return ee_units_gq_len(CX->mGoalQueues[(long)a[0]].mGoals);
+    case O::DmCxGoal: return (int64_t)ee_units_gq_get(CX->mGoalQueues[(long)a[0]].mGoals, (size_t)a[1]);
     case O::DmGoalDump: ((EEUnitGoal*)p)->DumpOutOfSynch((FILE*)a[0]);
         break;
     case O::DmCxContactHead: return P64(CX->mContacts.mHead);
@@ -406,11 +406,11 @@ extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const in
     typedef EeSimDriverSim O;
     switch (inOp) {
     // the state dump (sim_driver dump.rs)
-    case O::DmCxWpX: return CX->mWaypoints[a[0]].mLocation.GetX();
-    case O::DmCxWpY: return CX->mWaypoints[a[0]].mLocation.GetY();
-    case O::DmCxWpZ: return CX->mWaypoints[a[0]].mLocation.GetZ();
-    case O::DmCxWpDistance: return CX->mWaypoints[a[0]].mDistance;
-    case O::DmCxWpStart: return CX->mWaypoints[a[0]].mStartDistance;
+    case O::DmCxWpX: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[0];
+    case O::DmCxWpY: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[1];
+    case O::DmCxWpZ: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[2];
+    case O::DmCxWpDistance: return ee_units_waypoints_at(CX->mWaypoints, a[0])->distance;
+    case O::DmCxWpStart: return ee_units_waypoints_at(CX->mWaypoints, a[0])->start_distance;
     case O::DmCxAeX: return CX->mAreaEffects.mItems[a[0]]->mLocation.mX;
     case O::DmCxAeY: return CX->mAreaEffects.mItems[a[0]]->mLocation.mY;
     default: break;

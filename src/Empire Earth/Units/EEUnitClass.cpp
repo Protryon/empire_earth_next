@@ -55,7 +55,6 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFMGMainGroup.h"
 #include "ee/EEMapDimensions.h"
-#include "ee/EEUnitUpdate.h"
 #include "ee/EEUnitGoal.h"
 #include "ee/EEMedia.h"
 #include "EEDatabase.h"
