@@ -102,6 +102,109 @@ The other files in docs/progress are finished steps. [progress/README.md](progre
 
 Stay off other lanes' files, except for the few lines a move needs, and list those edits in your report.
 
+## Running the port with several agents
+
+This is how the port has run since November 2026: one coordinator and six or seven lane agents at once, each lane
+in its own worktree. It works as well for one agent working alone. Skip the coordinator parts.
+
+### The roles
+
+- **The owner** decides scope, approves any change to a rule, behaviour or format, and opens re-baseline windows.
+- **The coordinator** writes each round's brief and starts the lane. When a lane reports, the coordinator stages
+  its tip onto `rust` and starts its next round at once, so no area sits idle. It also runs the full check and the
+  `main` merges, and passes messages between lanes. It doesn't write lane code, and it doesn't resolve a lane's code
+  conflicts.
+- **A lane lead** runs one round: it plans the round, runs forks, merges `origin/rust`, runs the check set and
+  reports.
+- **A fork** does one narrow piece of a round in its own worktree and hands back to its lead.
+
+### A round's brief
+
+Every round starts from a short brief. A lane resumed after a stop gets the same brief back. It has these parts:
+1. **Where you work:** the worktree, and the new branch `rust-<lane><N+1>` made from the previous round's tip. Merge
+   the current `origin/rust` first, then run `resurrect_check` on that merge.
+2. **The last round in one line:** its lines against target, and the file sizes that matter.
+3. **How it is scored:** the line target, logic ≤ 0, moves between C++ files scoring zero (above).
+4. **The order of work:** the previous round's "what's left", sorted and with one target each. Typical targets:
+   "X.cpp deleted", "under N lines", "family F off the census".
+5. **Targets:** the line target plus one to three file or family targets.
+6. **Checks:** the lane set from "The checks", plus anything particular to the round. Name known failures that
+   come from elsewhere, so the lane reports them instead of chasing them.
+7. **Before you report:** merge the current `origin/rust`, relink, and rerun the checks that merge touches.
+
+**Step 0.** When a lane's tip can't be staged because it conflicts with a round staged since, the coordinator aborts
+the merge and gives the conflict to that lane's next round as step 0:
+- merge `origin/rust` and resolve the conflict, keeping both sides' intent;
+- run `resurrect_check`, the builds, the rust gate, the oracle and `gates.sh`;
+- write the merged sha to `build/<lane><N>/STAGE_ME.txt`.
+
+The coordinator watches for that file and stages the sha while the lane carries on with the rest of its round.
+
+### Forks
+
+- A lead runs up to three forks at once, in the background, each in its own worktree on a branch
+  `rust-<lane><N>-<letter>`.
+- Give a fork a narrow list of steps, about two hours of work. Fork sessions end after about three hours.
+- Tell each fork what the other forks are deleting, so two forks don't edit the same lines.
+- **Commit often.** A usage stop or a session restart loses uncommitted work.
+- A fork writes its report to `<its worktree>/build/FORK_<X>_REPORT.md`, ending with `FORK <X> DONE`, before its
+  final message. A lead that has to hand back early can then point at the reports still to come.
+- The lead merges each fork with `--no-ff`, one at a time. After each merge: build, then the rust gate. Then the lead
+  removes the fork's worktree.
+
+### Resuming after a stop
+
+Sessions stop: usage limits, restarts, context. Nothing is lost, as long as the work was committed or is still in
+the worktree. To resume:
+1. In the lead worktree and every fork worktree, run `git status`, `git log --oneline <base>..HEAD` and
+   `git diff --stat`.
+2. Uncommitted edits: finish them if the intent is clear and they build. Otherwise
+   `git stash push -m "<lane> stopped work"` and say so. Never discard work silently.
+3. Keep `build/<lane><N>/NOTES.md` in the lead worktree: the brief's key points and progress so far. A resumed lead
+   reads it first.
+
+### Staging a reported round (the coordinator)
+
+In the main checkout, on `rust`:
+1. Fetch, then fast-forward to `origin/rust`.
+2. `git merge --no-ff <tip>`. A conflict in `PORT_LEARNINGS.md` alone: resolve it with `tools/port/pl_union.py` and
+   commit. Any other conflict: `git merge --abort`, and the conflict goes back to the lane (step 0 above).
+3. Run `resurrect_check`, the headers check and `cargo fmt --check`.
+4. Build `--sim` and the test profile. All three exes must link `0 unresolved, 0 duplicates`.
+5. Fetch again and confirm `origin/rust` is still an ancestor, then push.
+
+A docs-only change can be fast-forwarded onto `origin/rust` without the builds.
+
+Stage one round at a time. Each staging moves `origin/rust`, and the lanes merge it.
+
+### Between lanes
+
+- **When one lane's change breaks another lane's test,** tell the lane that owns the test. Fix it there, not in the
+  other lane's files.
+- **When two lanes need the same class,** one lane owns it for the round and the brief says so. The other lane
+  touches only the lines it needs, such as a kind or deleter line, and lists them.
+- **A sim-visible change** goes on a side branch together with its oracle difference, and waits for a re-baseline
+  window. An example is a sort's tie order. A lane never re-baselines the shared oracle reference itself.
+
+### The full check and a `main` merge
+
+Every few rounds, the coordinator does the following on a `rust` tip:
+1. Run the full check set (see "The checks"): every capture profile, both saveload runs, every tour,
+   `gates.sh --legacy`, the data gate.
+2. If it passes, merge that tip into `main`.
+3. Merge `main` back into `rust`, and take a new oracle reference on that tip.
+
+Media releases are published only at a `main` merge (CLAUDE.md, "Data and release rules").
+
+### Disk
+
+Every worktree's `build/` grows to 10–30 GB, and capture runs reach 18 GB. Seven lanes share one disk.
+- Delete each capture run as soon as its result is read.
+- Delete `build/rust/debug/incremental` after a rust gate.
+- Remove each fork's worktree after its merge, and each merged lane worktree.
+- Check `df -h` before captures, wontest or `gates.sh`. Under about 15 GB free, wait or clean rather than start one.
+- Never delete outside your own worktrees. Use literal absolute paths in `rm -rf`.
+
 ## The patterns
 
 ### 1. Data as Rust records

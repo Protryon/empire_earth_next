@@ -14,69 +14,11 @@ Companion documents: PORT.md (the port, the platform layer, GX), docs/MODDING_PL
 several items there are deferred "to the Rust rewrite"), docs/AI_RESEARCH.md (the AI and its scripting runtime: mlua is
 the chosen Rust path), PORT_LEARNINGS.md.
 
-## Progress (the `rust` branch, 2026-11-09)
+## Progress
 
-> **History.** This table stopped being kept on 2026-11-09, and several crate names in it no longer exist (the nine
-> crates are in CLAUDE.md). For where the port stands now, run `tools/port_metrics.py` and read
-> [PORTING.md](PORTING.md) and the lane files listed in [progress/README.md](progress/README.md).
-
-| Step | State (details: docs/progress/, one file per lane) |
-|---|---|
-| R0 Rust library | Done |
-| R1.1-R1.3 platform leaves, files, threads, sockets | Done (`ee_plat_core`): [progress/r1-1-r1-3-platform-leaves-files-threads-sockets.md](progress/r1-1-r1-3-platform-leaves-files-threads-sockets.md) |
-| R1.4-R1.5 window, fonts | Done (`ee_plat_ui`, `ee_plat_sdl`): SDL3 kept (D4), stb_truetype ported line by line, 51,520 glyphs byte-equal |
-| R2.1-R2.3 rules schema, rustgen, text compiler | Done (`ee_data`) |
-| R2.4 glTF and PNG | Done (`ee_openformats`), 7,150 of 7,150 gate cases equal to the C++ digests |
-| D9 models and textures at run time | Done: [progress/d9-models-and-textures-at-run-time.md](progress/d9-models-and-textures-at-run-time.md) |
-| D9 open formats only, the data side | Done: [progress/d9-open-formats-only-the-data-side.md](progress/d9-open-formats-only-the-data-side.md) |
-| R3.1-R3.3 mixer logic, compression, encryption, TCP | Done (`ee_mixer`, `ee_codec`, `ee_net_tcp`). miniaudio stays; no audio has been listened to through the Rust mixer |
-| R3.4 random maps | Done (`ee_rmap`), 2,088 of 2,088 maps equal to the C++ digests. The `.rmv` reader (`Unit10.cpp`) stays C++ |
-| R3.5 File System | Done (`ee_fs`) behind the C++ facades |
-| R3.6 Sound Engine | Logic done (`ee_sound`): [progress/r3-6-sound-engine.md](progress/r3-6-sound-engine.md) |
-| R4.1 GX on the `wgpu` crate | Done (`ee_gx`); wgpu-native is gone |
-| R4.2 DX7 plug-in | Done (`ee_dx7`), a faithful port (D5) with C++ trampolines. C++ keeps the classes, object lifetimes, `Set3DMode`'s matrix composition, the PIM table and pl_mpeg |
-| R5b.1 formations | Done (`ee_formations`): the C++ classes keep their members and call Rust for the geometry. 14,068 `Place` calls captured from the C++ in the six oracle games (`tools/sim_capture.py`: real games plus a sweep of every formation type over real units) equal bit for bit |
-| **R5b.1 A* pathfinding, continents, choke points** | **In progress** (`ee_astar`): [progress/r5b1-a-pathfinding-continents-choke-points.md](progress/r5b1-a-pathfinding-continents-choke-points.md) |
-| **R5b.2 tech tree, events, calamities** | **In progress** (`ee_tech`): [progress/r5b2-tech-tree-events-calamities.md](progress/r5b2-tech-tree-events-calamities.md) |
-| **R4.3 Graphics Engine (17k)** | **In progress** (`ee_ge`): [progress/r4-3-graphics-engine-17k.md](progress/r4-3-graphics-engine-17k.md) |
-| **R4.4 Graphics Thread (27.8k)** | **Started** (`ee_gfx`): [progress/r4-4-graphics-thread-27-8k.md](progress/r4-4-graphics-thread-27-8k.md) |
-| **R6 LLE User Interface toolkit (14.4k)** | **Started** (`ee_ui`): [progress/r6-lle-user-interface-toolkit-14-4k.md](progress/r6-lle-user-interface-toolkit-14-4k.md) |
-| **R5b.2 combat and unit formulas** | **Done, second part** (`ee_combat`): [progress/r5b2-combat-and-unit-formulas.md](progress/r5b2-combat-and-unit-formulas.md) |
-| **LLE whole classes (NE, FS, Utilities, Sound, TS/TM/ES, Input)** | **Started**: [progress/lle-whole-classes-ne-fs-utilities-sound-ts-tm-es-input.md](progress/lle-whole-classes-ne-fs-utilities-sound-ts-tm-es-input.md) |
-| **R6 game screens (≈60k lines on the toolkit)** | **Started** (`ee_screens`): [progress/r6-game-screens-60k-lines-on-the-toolkit.md](progress/r6-game-screens-60k-lines-on-the-toolkit.md) |
-| R5a.1 per-CT checksum trace | Done: `EE-SIM --checksum-trace`, `sim_oracle.py run --checksums` and `ticks` (the first divergent tick). The option leaves the traces of seeds 2-7 equal to the reference |
-| R5a.2 side-effect-free save | Done: [progress/r5a2-side-effect-free-save.md](progress/r5a2-side-effect-free-save.md) |
-| R6 WON leaves (D8) | Done (`ee_won`): [progress/r6-won-leaves-d8.md](progress/r6-won-leaves-d8.md) |
-| R6 WON HTML (D8) | Removed: the HTML parser, documents and the segment layout engine; the lobby's pages (MOTD, terms of use, help, news) are plain text in a `TextArea` (`ee_won` plaintext) |
-| **R6 WON, the rest** | **In progress** (`ee_won`): [progress/r6-won-the-rest.md](progress/r6-won-the-rest.md) |
-| **R6 WON, Internet code** | **In progress** (`ee_won`): [progress/r6-won-internet-code.md](progress/r6-won-internet-code.md) |
-| **R6 WON, the lobby screens** | **Started** (`ee_won`): [progress/r6-won-the-lobby-screens.md](progress/r6-won-the-lobby-screens.md) |
-| **R5a.7 gates on layout-independent observation** | **Done, gate runs pending**: [progress/r5a7-gates-on-layout-independent-observation.md](progress/r5a7-gates-on-layout-independent-observation.md) |
-| **R5a.4-R5a.6 handles, names, the RTS layer** | **Started**: [progress/r5a4-r5a6-handles-names-the-rts-layer.md](progress/r5a4-r5a6-handles-names-the-rts-layer.md) |
-| D6 game text is UTF-8 | Done: [progress/d6-game-text-is-utf-8.md](progress/d6-game-text-is-utf-8.md) |
-| Fix: dead fishing boats in the AI's gatherer lists | Done: [progress/fix-dead-fishing-boats-in-the-ai-s-gatherer-lists.md](progress/fix-dead-fishing-boats-in-the-ai-s-gatherer-lists.md) |
-| **R5b.4 world and units** | **Started**: [progress/r5b4-world-and-units.md](progress/r5b4-world-and-units.md) |
-| **R5b physics models** | **Started** (`ee_units`): [progress/r5b-physics-models.md](progress/r5b-physics-models.md) |
-| **R5b calamities** | **Started** (`ee_tech`): [progress/r5b-calamities.md](progress/r5b-calamities.md) |
-| **R5b unit utilities** | **Started** (`ee_units`): [progress/r5b-unit-utilities.md](progress/r5b-unit-utilities.md) |
-| **R5b.4 game messages** | **Started** (`ee_netmsg`): [progress/r5b4-game-messages.md](progress/r5b4-game-messages.md) |
-| **R5b.5 scenario manager and triggers** | **Started** (`ee_scenario`): [progress/r5b5-scenario-manager-and-triggers.md](progress/r5b5-scenario-manager-and-triggers.md) |
-| **R6 scenario editor screens** | **Started** (`ee_screens`): [progress/r6-scenario-editor-screens.md](progress/r6-scenario-editor-screens.md) |
-| **R6 civilization builder** | **Started** (`ee_screens`): [progress/r6-civilization-builder.md](progress/r6-civilization-builder.md) |
-| **R6 game screens B** | **Started** (`ee_screens`): [progress/r6-game-screens-b.md](progress/r6-game-screens-b.md) |
-| **R6 actions** | **Started**: [progress/r6-actions.md](progress/r6-actions.md) |
-| **R6 app and world** | **Started**: [progress/r6-app-and-world.md](progress/r6-app-and-world.md) |
-| **R5a.3 the renderer reads a snapshot** | **Done for units, players, the map and the camera**: [progress/r5a3-the-renderer-reads-a-snapshot.md](progress/r5a3-the-renderer-reads-a-snapshot.md) |
-| Merge of main 79be8619 (the Lua AI) | Done: [progress/merge-of-main-79be8619-the-lua-ai.md](progress/merge-of-main-79be8619-the-lua-ai.md) |
-| **R5a.8 the AI host (Lua) and bindings** | **Started** (`ee_ai`): [progress/r5a8-the-ai-host-lua-and-bindings.md](progress/r5a8-the-ai-host-lua-and-bindings.md) |
-| **LLE Network Engine whole classes** | **Started** (`ee_net`): [progress/lle-network-engine-whole-classes.md](progress/lle-network-engine-whole-classes.md) |
-
-Checked on Windows at the end: link 0/0, the Rust gate, `eedata check` and `cppgate`, `gx_test`, `gates.sh` (tours and AI games on both
-trees), six seeded 45-minute sim traces equal to the pre-Rust reference, menu captures pixel-equal, a saved game loaded and
-played on. Linux: the game cross-compiles and links, but has not been run. macOS: Rust type-checks only; nothing was
-built or run.
-
----
+Where the port stands: run `tools/port_metrics.py` and read [PORTING.md](PORTING.md) and the lane files in
+[progress/README.md](progress/README.md). The step-by-step plan below is the original research plan; most of it is
+carried out, and its invariants (section 2) and interop mechanics (section 4) still hold.
 
 ## 0. Summary
 
