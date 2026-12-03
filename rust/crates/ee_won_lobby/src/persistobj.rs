@@ -1373,12 +1373,24 @@ pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, 
         None
     }
 }
+/// `LobbyGetConnectionSpeed()` on the lobby's object (50 without lobby data).
+pub(crate) fn game_connection_speed() -> isize {
+    num_call(lobby(), EeWonPersistCall::ConnectionSpeed, 0, 0) as u16 as isize
+}
 /// [`lobby_op`] on the lobby's object, in the game only.
 pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize> {
-    if in_game() {
-        lobby_op(lobby(), op)
-    } else {
-        None
+    use crate::lobbyhost::EeWonLobbyOp as O;
+    if !in_game() {
+        return None;
+    }
+    match op {
+        // `LobbySaveGlobalPrefs(false)`, `LobbySaveUserPrefs(false)` (WONLobbyPrv.cpp's cases until R6 WON round 55)
+        O::SaveGlobalPrefs | O::SaveUserPrefs => {
+            let call = if op == O::SaveGlobalPrefs { EeWonPersistCall::SaveGlobal } else { EeWonPersistCall::SaveUser };
+            num_call(lobby(), call, 0, 0);
+            Some(0)
+        }
+        _ => lobby_op(lobby(), op),
     }
 }
 

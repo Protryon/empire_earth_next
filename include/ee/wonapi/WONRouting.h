@@ -44,13 +44,7 @@ inline std::wstring DirList::Name(size_t inIndex) const
 inline std::wstring DirList::DisplayName(size_t inIndex) const
 { std::wstring s; ee_won_dirlist_text(this->mList, inIndex, EeWonDirText::DisplayName, WonWideSink, &s); return s; }
 
-// the status text (ee_won's status table; WONStatus.cpp, 0x29deb0, is deleted): a WS_ name, or a number valid until
-// this thread's next unnamed status
-inline const char* WONStatusToString(WONStatus inStatus) { return ee_won_status_text(inStatus); }
 
-// WON's millisecond tick (was GetTickCount): real time, wraps every 2^32 ms like GetTickCount; compare by unsigned
-// 32-bit difference
-inline uint32_t WONTickCount() { return (uint32_t)PlatTimeMilliseconds64(); }
 
 class AsyncOp;      // (names only: WONAPICore's static calls take them)
 class SocketOp;
@@ -61,7 +55,6 @@ inline const EeWonAsyncOpHooks* AsyncOpHooks() { return ee_won_netmade_ops(); }
 inline RefCount* WonRc(void* inObj) { return static_cast<RefCount*>(inObj); } // a made object as its RefCount
 template <class T> inline T* WonPart(const void* inObj, EeWonCoreObject inKind)
 { return static_cast<T*>(ee_won_netmade_part(const_cast<void*>(inObj), inKind)); }
-inline EeWonAsyncOp* WonOpOf(const void* inOp) { return WonPart<EeWonAsyncOp>(inOp, EeWonCoreObject::Op); }
 inline EeWonQueueSocket* WonQueueOf(const void* inSocket) { return WonPart<EeWonQueueSocket>(inSocket, EeWonCoreObject::Queue); }
 inline EeWonHostOp* WonHostOf(const void* inOp) { return WonPart<EeWonHostOp>(inOp, EeWonCoreObject::HostOp); }
 

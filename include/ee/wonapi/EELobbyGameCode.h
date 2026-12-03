@@ -13,11 +13,6 @@
 
 namespace WONAPI {
 
-// a GUIStringData from the Rust as a GUIString (0: the shared empty string)
-inline GUIString EELobbyStr(intptr_t inData)
-{
-    return inData == 0 ? GUIString() : GUIString(reinterpret_cast<GUIStringData*>(inData));
-}
 
 // one player slot of a lobby game (0x18 bytes in the original; EELobbyGame +0xc0, eight of them). Its six options:
 // 0 state (0 open, 1 computer, 2 closed, 3 a client's, 4 reserved by name for a human player of a saved game), 1
@@ -75,7 +70,6 @@ namespace WONAPI {
 int LobbyDoDialog(Component* inDialog);
 // 0x358f20 (cdecl): a yes/no box
 int LobbyMessageBoxYesNo(const GUIString& inTitle, const GUIString& inText, bool inFlag);
-void LobbyMessageBox(const GUIString& inTitle, const GUIString& inText);
 bool LobbyAddComponentLoader(ResourceConfigTable* inCollection, void (*inFunc)(ComponentConfig* inConfig)); // 0x361fb0 (the init ignores the result)
 }
 

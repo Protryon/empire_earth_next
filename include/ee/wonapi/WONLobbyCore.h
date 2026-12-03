@@ -10,11 +10,6 @@ void LobbyExit(int inScreen);
 void LobbyShowCreateAccount();
 void LobbyShowLostPassword();
 void LobbyShowLostUsername();
-ServerContext* LobbyGetAccountServers();
-ServerContext* LobbyGetAuthServers();
-ServerContext* LobbyGetFirewallDetectServers();
-ServerContext* LobbyGetPatchServers();
-void LobbyResetRoomDirServers();
 class Container;
 class ChatCommandParser;
 class LobbyGame;
@@ -30,43 +25,30 @@ const std::string& LobbyGetGameTOUPath();
 // GUI round 40): the text adopted from its one reference
 inline GUIString GetWONStatusString(WONStatus inStatus)
 { GUIStringData* d = (GUIStringData*)ee_won_lobby_status_string((int32_t)inStatus); GUIString s(d); d->Release(); return s; }
-IPAddr LobbyGetPublicAddress();
 bool LobbyOnLoginScreen();
 bool LobbyOnLanScreen();
 class ComponentEvent;
 void LobbySendEventTo(ComponentEvent* inEvent, Component* inTarget);
 ChatCommandParser* LobbyGetRoomChatParser(int inRoomSpec);
-void LobbySetClientBlocked(LobbyClient* inClient, bool inBlocked, unsigned int inRoomSpec);
 void LobbySetClientIgnored(LobbyClient* inClient, bool inIgnored, unsigned int inRoomSpec);
 int LobbyGetGameScreenType();
 class Window;
 void LobbyDoErrorDialog(const GUIString& inTitle, WONStatus inStatus);
 void LobbyDispatchEvent(ComponentEvent* inEvent);
 bool LobbyIsCDKeyValid(); // 0x75b560 (a flag of the lobby's private state)
-bool LobbyIsTOUNewer(long,long); // 0x75b670 (signed compare of the terms-of-use timestamps)
 void LobbyShowLanScreen();
 Window* LobbyGetRootWindow();
-LobbyClient* LobbyGetNetMyClient();
-IPAddr LobbyGetMyAddress(int inRoomSpec);
-void LobbyHandleStagingMessage(const ByteBuffer* inData, LobbyClient* inClient);
 void LobbyShowLobbyTab();
 bool LobbyOnInternetScreen();
-bool LobbyIsSuspended(); // the private state's byte at 0x54; false without a lobby
 class ColorScheme;
 ColorScheme* LobbyGetColorScheme(); // Component::GetColorScheme 0x6f5970
 void LobbyAddLogicListener(Component* inComponent); // wraps AddListener 0x6f4b10
-void LobbyHandleStagingReadBuffer(ReadBuffer& inData, LobbyClient* inClient); // staging logic 0x7efb50
-unsigned short LobbyGetLobbyPort(); // the private state's 0xb8; 0 without a lobby
 Component* LobbyGetCurrentScreen();
 void LobbySetNetworkAdapter(long inAddress); // 0x75b9c0 (a numeric IPv4 address)
-ServerContext* LobbyGetDirServers(); // 0x75b2b0 (not owned; the private state's 0x60)
-ServerContext* LobbyGetRoomDirServers(); // 0x75b310 (not owned; the private state's 0x64)
 void LobbyBindUDPPort(); // sets up the UDP port from the config
-void LobbySetLobbyPort(unsigned short inPort); // 0x761420 (stores the private state's 0xb8; nothing without a lobby)
 void LobbyShowInternetScreen();
 void LobbyRemoveEventHooks(); // 0x759040 (removes the lobby's event and timer hooks)
 
 class LobbyServerList;
-void LobbySetPublicAddress(const IPAddr& inAddress);
 }
 #endif

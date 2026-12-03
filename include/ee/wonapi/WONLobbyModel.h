@@ -76,7 +76,6 @@ public:
     LobbyGameList(int inType) : LobbyModelObject(EeWonModelKind::GameList) { this->MSet(LobbyMF::GameListType, inType); }
     void Clear() { this->M(LobbyMC::GameListClear); }
     void Rewind() { this->M(LobbyMC::GameListRewind); }
-    bool HasMore() { return this->M(LobbyMC::GameListHasMore) != 0; }
     bool IsEmpty() { return this->M(LobbyMC::GameListIsEmpty) != 0; }
     long GetType() const { return (long)this->MGet(LobbyMF::GameListType); }
 #include EE_WON_DRV(Model_LobbyGameList) // the drivers' members

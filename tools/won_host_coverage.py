@@ -207,6 +207,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "lobby_op"),
                # the lobby config's reads from its record (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "game_lobby_op"),
+               # the logics' ops on the model shells and the saves of the settings (R6 WON round 55)
+               (RS / "ee_won_lobby" / "src" / "modelobj.rs", "game_lobby_op"),
+               (RS / "ee_won_lobby" / "src" / "persistobj.rs", "game_lobby_op"),
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "lobby_op")],
          allowed={v: "R6 WON lobby and network round 42: the game answers LanSummaryTake whole (lobbyops.rs game_lobby_op "
                      "over modelbuf.rs summary_bytes); lobbyops.rs's composition of it reaches the drivers' hosts only"

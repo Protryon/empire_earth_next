@@ -61,21 +61,12 @@ public:
     // the game's player (EELobbyPlayer, folded in R6 WON lobby and network round 38) is the kind EePlayer: its slot,
     // read and written after the ready flag and deciding IsSameTeam, is the Rust object's (modelobj.rs)
     explicit LobbyPlayer(EeWonModelKind inKind = EeWonModelKind::Player) : LobbyModelObject(inKind) {}
-    virtual bool ReadData(ReadBuffer& inBuffer) { return true; } // returns true (shared body at 0x387ff0)
-    virtual void WriteData(WriteBuffer& outBuffer) {} // empty (shared body at 0x30a800)
-    virtual bool IsTeammate(LobbyPlayer* inOther) { return false; } // 0x3a90d0: the base player has no teams
     // the ping, the ready state and the game data (false on a short buffer)
     bool ReadFromBuffer(ReadBuffer& inBuffer) { return LobbyModelBuf(this, EeWonModelBufCall::PlayerReadFrom, (intptr_t)&inBuffer) != 0; }
     void WriteToBuffer(WriteBuffer& outBuffer) { LobbyModelBuf(this, EeWonModelBufCall::PlayerWriteTo, (intptr_t)&outBuffer); }
-protected:
-    typedef LobbyPlayer* (*LobbyPlayerFactory)();
-    static LobbyPlayerFactory mPlayerFactory;
-    static LobbyPlayer* DefaultPlayerFactory() { return new LobbyPlayer; }
-public:
-    static LobbyPlayer* CreatePlayer() { return LobbyPlayer::mPlayerFactory(); }
-    static void SetPlayerFactory(LobbyPlayerFactory factory) { LobbyPlayer::mPlayerFactory=factory; }
+    // the game room's player (the SDK's player factory was set once, to this, by the EE glue's SetFactories)
+    static LobbyPlayer* CreatePlayer() { return new LobbyPlayer(EeWonModelKind::EePlayer); }
     bool GetReady() const { return this->MGet(LobbyMF::PlayerReady) != 0; }
-    void SetReady(bool inReady) { this->MSet(LobbyMF::PlayerReady, inReady); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::PlayerPing, inPing); }
 #include EE_WON_DRV(Model_LobbyPlayer) // the drivers' members
 };
@@ -85,7 +76,6 @@ class LobbyClient : public LobbyModelObject {
 public:
     LobbyClient() : LobbyModelObject(EeWonModelKind::Client) {}
     void SetCaptain(bool inCaptain, bool inGame) { this->M(LobbyMC::ClientSetCaptain, inCaptain, inGame); }
-    void SetPlayer(LobbyPlayer* inPlayer) { this->MSet(LobbyMF::ClientPlayer, (intptr_t)inPlayer); }
     bool IsReady() { return this->M(LobbyMC::ClientIsReady) != 0; }
 
     unsigned long GetWONUserId() const { return (unsigned long)this->MGet(LobbyMF::ClientWonUserId); }
@@ -115,29 +105,12 @@ public:
 
 #include EE_WON_DRV(Model_LobbyClientIterator) // the drivers' part
 
-// Iterator over the clients that have players (provisional name)
-class LobbyClientSetIterator {
-public:
-    LobbyClientSetIterator(LobbyClientList* inList) : mList(inList) { this->Rewind(); }
-    bool HasMore() { return this->mList != NULL && this->mList->M(LobbyMC::ListSetHasMore, (intptr_t)&this->mItr) != 0; }
-    LobbyPlayer* Next(LobbyClient** outClient)
-    {
-        return this->mList != NULL ? (LobbyPlayer*)this->mList->M(LobbyMC::ListSetNext, (intptr_t)&this->mItr, (intptr_t)outClient) : NULL;
-    }
-    void Rewind() { ee_won_model_cursor_reset(&this->mItr); }
-private:
-    LobbyClientList* mList;
-    EeWonModelCursor mItr;
-};
-
 // a game of the lobby (0x68 bytes: original factory 0x3a6730; vtable 26 slots, the game's overrides named by offset)
 class LobbyGame : public LobbyModelObject {
 public:
-    void ClearPlayers() { this->M(LobbyMC::GameClearPlayers); }
     // message 1, the local ping and the game code's data
     ConstSmartPtr<ByteBuffer> GetJoinRequest() { return LobbyAdoptBuffer(LobbyModelBuf(this, EeWonModelBufCall::JoinRequest)); }
     bool AreAllReady() { return this->M(LobbyMC::GameAllReady) != 0; }
-    bool CanStartGame() { return this->M(LobbyMC::GameCanStart) != 0; }
     // a join request admitted (the player count and every player written) or refused: the status
     // message 2, the join status and the players
     ConstSmartPtr<ByteBuffer> GetJoinReply(ReadBuffer& inBuffer, LobbyClient* inClient)
@@ -159,61 +132,20 @@ public:
     // overrides forwards to the Rust game) folded in: a game the EE factory made (EELobbyGameHost.cpp's
     // EELobbyNewGame) holds the Rust game (ee_won_lobby eegame.rs: the options, the slots, the file transfer, every
     // hook), and its hooks below are the Rust game's; a plain game's (mEE NULL) are the base's
-    virtual ~LobbyGame() { ee_won_eegame_free(this->mEE); }
+    ~LobbyGame() { ee_won_eegame_free(this->mEE); }
     EeWonEeGame* mEE;                       // owned
     intptr_t EE(EeWonEeGameCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0, intptr_t d = 0)
     { return ee_won_eegame_call(this->mEE, inCall, a, b, c, d); }
-    virtual void PostNetLeaveGameHook() { if (this->mEE) this->EE(EeWonEeGameCall::PostNetLeaveGameHook); } // EE +0x18 0x292797
-    virtual void NotifyStartGameHook() { if (this->mEE) this->EE(EeWonEeGameCall::NotifyStartGameHook); }
-    virtual bool TryStartGameHook() { return !this->mEE || this->EE(EeWonEeGameCall::TryStartGameHook) != 0; } // EE 0x292719 (false: everyone is on one team)
-    virtual bool CanStartGameHook() { return !this->mEE || this->EE(EeWonEeGameCall::CanStartGameHook) != 0; }
-    virtual bool CanReadyHook() { return !this->mEE || this->EE(EeWonEeGameCall::CanReadyHook) != 0; } // EE 0x2926df
-    virtual short GetJoinStatusHook() { return 0; } // 0x7a7a80: joinable
-    // (EELobbyGame's overrides): +0x30 a new game hosted by inClient, +0x34 the game's version
-    virtual void HandleHostGameHook(LobbyClient* inClient) { if (this->mEE) this->EE(EeWonEeGameCall::HandleHostGameHook, (intptr_t)inClient); }
-    virtual void GetJoinGameRequestHook(WriteBuffer& outBuffer) { if (this->mEE) this->EE(EeWonEeGameCall::GetJoinGameRequestHook, (intptr_t)&outBuffer); }
-    // +0x38 a join request's check
-    virtual short HandleJoinGameRequestHook(ReadBuffer& inBuffer, LobbyClient* inClient) // the base's 0
-    { return this->mEE ? (short)WonRethrow(this->EE(EeWonEeGameCall::HandleJoinGameRequestHook, (intptr_t)&inBuffer, (intptr_t)inClient)) : 0; }
-    // +0x3c the game's state for a joining client
-    virtual void GetJoinGameReplyHook(LobbyClient* inClient, WriteBuffer& outBuffer)
-    { if (this->mEE) this->EE(EeWonEeGameCall::GetJoinGameReplyHook, (intptr_t)inClient, (intptr_t)&outBuffer); }
-    virtual void CopyFromHook(LobbyGame* inGame) {}
-    virtual void HandleJoinGameReplyHook(ReadBuffer& inBuffer) // +0x44 a joined game's state read
-    { if (this->mEE) WonRethrow(this->EE(EeWonEeGameCall::HandleJoinGameReplyHook, (intptr_t)&inBuffer)); }
-    //: +0x48 a client left (inPlayer: its player), +0x4c a client joined
-    virtual void HandlePlayerLeftHook(LobbyClient* inClient, LobbyPlayer* inPlayer)
-    { if (this->mEE) this->EE(EeWonEeGameCall::HandlePlayerLeftHook, (intptr_t)inClient, (intptr_t)inPlayer); }
-    virtual void HandlePlayerJoinedHook(LobbyClient* inClient) { if (this->mEE) this->EE(EeWonEeGameCall::HandlePlayerJoinedHook, (intptr_t)inClient); }
-    //: +0x50 the summary (three options), +0x54 the details (options and the slots' clients), +0x58 the summary
-    // read back, +0x64 a join status' text
-    virtual void WriteSummaryHook(WriteBuffer& outBuffer) { if (this->mEE) this->EE(EeWonEeGameCall::WriteSummaryHook, (intptr_t)&outBuffer); }
-    virtual void WriteDetailsHook(WriteBuffer& outBuffer) { if (this->mEE) this->EE(EeWonEeGameCall::WriteDetailsHook, (intptr_t)&outBuffer); }
-    virtual bool ReadSummaryHook(ReadBuffer& inBuffer) { return !this->mEE || WonRethrow(this->EE(EeWonEeGameCall::ReadSummaryHook, (intptr_t)&inBuffer)) != 0; }
-    virtual bool ReadDetailsHook(ReadBuffer& inBuffer) { return !this->mEE || WonRethrow(this->EE(EeWonEeGameCall::ReadDetailsHook, (intptr_t)&inBuffer)) != 0; } // +0x5c
-    // +0x60 a game message (inType 0x64..0x6a) from inFrom
-    virtual void HandleGameMessageHook(unsigned char inType, ReadBuffer& inBuffer, LobbyClient* inFrom)
-    { if (this->mEE) WonRethrow(this->EE(EeWonEeGameCall::HandleGameMessageHook, inType, (intptr_t)&inBuffer, (intptr_t)inFrom)); }
-    void CopyFrom(LobbyGame* inGame) { this->M(LobbyMC::GameCopyFrom, (intptr_t)inGame); }
     void SetName(const GUIString& inName) { this->MSetText(LobbyMF::GameName, inName); }
     void SetAddress(const IPAddr& inAddress) { this->MSetAddr(LobbyMF::GameAddress, inAddress); }
     LobbyClient* FindClient(unsigned short inId) { return (LobbyClient*)this->M(LobbyMC::GameFindClient, inId); }
     bool MatchesRoomSpec(long inFlags) { return this->M(LobbyMC::GameMatchesRoomSpec, inFlags) != 0; }
-    bool IsPinging() { return this->M(LobbyMC::GamePinging) != 0; }
-    bool IsQueryingDetails() { return this->M(LobbyMC::GameQuerying) != 0; }
-    // the SDK's pre/post join, create and leave hooks: neither the base's nor the EE game's do anything (no game
-    // class overrides them since EELobbyGame's fold, R6 WON lobby and network round 37)
-    bool PreNetJoinGame() { return true; }
-    bool PostNetJoinGame() { return true; }
-    bool PreNetCreateGame() { return true; }
-    bool PostNetCreateGame() { return true; }
-    void PreNetLeaveGame() {}
-    void PostNetLeaveGame() { this->PostNetLeaveGameHook(); }
-    void WriteDetails(WriteBuffer& outBuffer) { this->WriteDetailsHook(outBuffer); }
-    bool CanReady() { return this->CanReadyHook(); }
-    bool TryStartGame() { return this->TryStartGameHook(); }
-    void HandlePlayerJoined(LobbyClient* inClient) { this->HandlePlayerJoinedHook(inClient); }
-    void HandleGameMessage(unsigned char inType, ReadBuffer& inBuffer, LobbyClient* inFrom) { this->HandleGameMessageHook(inType, inBuffer, inFrom); }
+    // the game code's hooks a C++ caller still runs (EELobbyGame's overrides until its fold, R6 WON lobby and network
+    // round 37: the Rust game's calls; a plain game's, mEE NULL, do nothing). The others are modelobj.rs
+    // game_lobby_op's.
+    void WriteDetails(WriteBuffer& outBuffer) { if (this->mEE) this->EE(EeWonEeGameCall::WriteDetailsHook, (intptr_t)&outBuffer); }
+    void HandleGameMessage(unsigned char inType, ReadBuffer& inBuffer, LobbyClient* inFrom) // inType 0x64..0x6a
+    { if (this->mEE) WonRethrow(this->EE(EeWonEeGameCall::HandleGameMessageHook, inType, (intptr_t)&inBuffer, (intptr_t)inFrom)); }
     // the listing summary (address or product id, name, skill, join flags, players, slots); read: false for another
     // product or a short buffer (the fields read before the cut kept)
     void WriteSummary(WriteBuffer& outBuffer) { LobbyModelBuf(this, EeWonModelBufCall::WriteSummary, (intptr_t)&outBuffer); }
@@ -222,15 +154,8 @@ public:
     // the game code's details read, the details marked received
     bool ReadDetails(ReadBuffer& inBuffer) { return LobbyModelBuf(this, EeWonModelBufCall::ReadDetails, (intptr_t)&inBuffer) != 0; }
 
-    long GetGameType() { return (long)this->MGet(LobbyMF::GameType); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::GamePing, inPing); }
-protected:
-    typedef LobbyGame* (*LobbyGameFactory)();
-    static LobbyGameFactory mGameFactory;
-    static LobbyGame* DefaultGameFactory() { return new LobbyGame; }
-public:
-    static LobbyGame* CreateGame(LobbyGameType inType);
-    static void SetGameFactory(LobbyGameFactory factory) { LobbyGame::mGameFactory=factory; }
+    static LobbyGame* CreateGame(LobbyGameType inType); // the EE game (EELobbyNewGame) of the type
 
     unsigned short GetGroupId() const { return (unsigned short)this->MGet(LobbyMF::GameGroupId); }
     GUIString GetName() const { return this->MText(LobbyMF::GameName); }
@@ -240,9 +165,7 @@ public:
     unsigned short GetCaptainId() const { return (unsigned short)this->MGet(LobbyMF::GameCaptainId); }
     void SetGameType(long inType) { this->MSet(LobbyMF::GameType, inType); }
     void SetGroupId(unsigned short inId) { this->MSet(LobbyMF::GameGroupId, inId); }
-    void SetInProgress(bool inValue) { this->MSet(LobbyMF::GameInProgress, inValue); }
     bool GetIsHost() const { return this->MGet(LobbyMF::GameIsHost) != 0; }
-    void SetShowDetails(bool inValue) { this->MSet(LobbyMF::GameShowDetails, inValue); }
 #include EE_WON_DRV(Model_LobbyGame) // the drivers' members
 };
 // modelobj.rs reads a shell's model and a game's Rust game at these offsets; modelbuf.rs a buffer's state

@@ -162,8 +162,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             0
         }
         Op::SetFactories => {
-            o(Op::FactoryGame, 0, 0);
-            o(Op::FactoryPlayer, 0, 0);
+            // (the SDK's game and player factories are LobbyGame::CreateGame's and CreatePlayer's own: R6 WON round 55)
             crate::rows::ee_won_lobby_rows_ee_details(); // the game list's rows paint the EE game's details
             0
         }
