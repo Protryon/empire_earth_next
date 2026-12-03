@@ -183,10 +183,8 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // members forward to the Rust object, which calls out through UIComboBox::Rust::Op (UIControl's members, the focus
 // highlight, the parts by address, and the combo box's questions and actions, EeUiComboQuery / EeUiComboAct). The
 // constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
-// the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
-#define COMBO(x) reinterpret_cast<UIComboBox*>(x)
-extern "C" void ee_uicpp_combo_set_rust(uintptr_t inCombo, uintptr_t inRust)
-{ COMBO(inCombo)->mRust = reinterpret_cast<EeUiCombo*>(inRust); }
+// Rust sets mRust, right after the control's record (LLE/UI round 13: ee_ui lle_chains.rs combo_set_rust)
+static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
 
 // The Rust combo box's calls out (ee_ui lle_hosts.rs combo: ComboQuery's and ComboAct's one shim each, by its
 // number; a the query's argument, or b, c, d, f the action's)
