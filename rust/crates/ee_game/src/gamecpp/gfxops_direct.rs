@@ -94,6 +94,10 @@ mod imp {
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
     use ee_sim::units::group_host::ee_units_group_unit;
+    use ee_sim::units::goal_calls::{ee_units_goal_point, ee_units_location_goal_of};
+    use ee_sim::units::goal_obj::ee_units_goal_call;
+    use ee_sim::units::goals::{ee_units_gq_get, ee_units_gq_len};
+    use ee_sim::units::rust_goal::{EE_UNITS_GOAL_LOAD_FIELDS, EE_UNITS_GOAL_LOCATION};
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
 
@@ -383,6 +387,20 @@ mod imp {
 
     fn group(g: P) -> *mut ee_sim::units::group_obj::EeUnitsGroup {
         g as *mut _
+    }
+
+    /// `cx->mGoalQueues[index].mGoals` (the C++ indexed the vector unchecked).
+    fn goal_queue(cx: P, index: i64) -> *const ee_sim::units::goals::EeUnitsGoalQueue {
+        ee_sim::units::goals::unit_queues(cx as u64)[index as usize]
+    }
+
+    /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0.
+    fn goal_cast(goal: P, kind: u8) -> i64 {
+        if goal != 0 && rec::goal(goal).kind as i64 == kind as i64 {
+            goal as i64
+        } else {
+            0
+        }
     }
 
     fn current_player() -> P {
@@ -1147,6 +1165,79 @@ mod imp {
                     0
                 }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
+                // the selection boxes (the main game's and the editor's) and the editor's brush
+                O::RoEditorSelectUnits => crate::screens::ui_objects::editor_select_units() as i64,
+                O::RoSelectionIsDrawn => (*crate::screens::ui_objects::select_units_fields(p)).mD1 as i64,
+                O::RoSelectionRectangle => {
+                    std::ptr::addr_of!((*crate::screens::ui_objects::select_units_fields(p)).mRA0) as i64
+                }
+                O::SnBrushRectangle => {
+                    let g = &*crate::screens::ui_objects::editor_brush_group();
+                    *(a[0] as usize as *mut GeRectangle) =
+                        GeRectangle { bottom: g.bottom, left: g.left, right: g.right, top: g.top };
+                    0
+                }
+                O::SnBrushHighlightShown => (*crate::screens::ui_objects::editor_brush_group()).highlight_shown as i64,
+                // the terrain's colour under a volcano and a farm
+                O::FxTerrainColor => {
+                    let tile = ee_ge_tm_tile(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong);
+                    *(a[2] as usize as *mut GeColor) =
+                        super::super::db_media::terrain_color((*tile).texture_set_id as c_ulong as c_long);
+                    0
+                }
+                // the sounds
+                O::FxComputeSound => {
+                    ee_sim::units::uu_ffi::ee_units_uu_compute_sound(
+                        f[0],
+                        a[0] as usize as *const [f32; 3],
+                        a[1] as usize as *mut f32,
+                        a[2] as usize as *mut f32,
+                        a[3] as usize as *mut f32,
+                    );
+                    0
+                }
+                O::FxPlayAnimationSound => super::super::utilities::ee_gamecpp_play_animation_sound(
+                    a[0] as usize as *const c_void,
+                    a[1] as usize as *mut c_void,
+                    0,
+                    a[2] as usize as *mut c_void,
+                    a[3] as c_ulong,
+                    a[4] != 0,
+                ) as i64,
+                // the units' goal queues and goals
+                O::FxQueueGoalCount => ee_units_gq_len(goal_queue(p, a[0])) as i64,
+                O::FxQueueGoalAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as usize) as i64,
+                O::FxQueueGoalGetAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as c_ulong as usize) as i64,
+                O::FxLocationGoalCast => goal_cast(p, 1),  // kGoalLocation
+                O::FxAttackUnitCast => goal_cast(p, 2),    // kGoalAttackUnit
+                O::FxLoadGarrisonCast => goal_cast(p, 12), // kGoalLoadGarrison
+                O::FxGoalForcedMove => ee_units_location_goal_of(p as u64).forced_move as i64,
+                O::FxGoalAutoWaypoint => ee_units_location_goal_of(goal_cast(p, 1) as u64).auto_waypoint as i64,
+                O::FxGoalLocation => {
+                    ee_units_goal_point(EE_UNITS_GOAL_LOCATION, p as *const _, 0, a[0] as usize as *mut [f32; 3], true);
+                    0
+                }
+                O::FxGoalLoadContainer => {
+                    ee_units_goal_call(EE_UNITS_GOAL_LOAD_FIELDS, p as *const _, 0, 0, std::ptr::null_mut())
+                }
+                O::FxGoalAttackTarget => ee_sim::combat::goal_attack::ee_combat_attack_of(p as u64).target as i64,
+                // the graphic effects' media
+                O::FwGeffLoad => {
+                    crate::preload_media::ee_preload_effect_load(p as *mut c_void, a[0] != 0);
+                    0
+                }
+                O::FwGeffUnload => {
+                    crate::preload_media::ee_preload_effect_unload(p as *mut c_void);
+                    0
+                }
+                // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)
+                O::FwMemoryNew => ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64,
+                O::FwMemoryDelete | O::FxFileSpecDelete => {
+                    if p != 0 {
+                        ee_base::fs::path_obj::delete_found_file(p as *mut c_void);
+                    }
+                    0
+                }
                 _ => return None,
             }
         })

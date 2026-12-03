@@ -676,7 +676,6 @@ pub enum EeGameCpp {
     FxGoalLocation,
     FxGoalLoadContainer,
     FxGoalAttackTarget,
-    FxCxFnE123D,
     FxCxGetAnimation,
     FxCxIsCloaked,
     FxCxGetPlayer,

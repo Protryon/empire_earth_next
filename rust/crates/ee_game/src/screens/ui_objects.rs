@@ -197,6 +197,22 @@ pub(crate) fn editor_form() -> *mut c_void {
     manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mScenarioEditorForm })
 }
 
+/// `gUIManager->GetScenarioEditorForm()->GetSelectUnits()` (0 without an editor) and `->GetBrushGroup()`.
+#[cfg(not(test))]
+pub(crate) fn editor_select_units() -> usize {
+    super::editor_form_ffi::manager_editor_select_units()
+}
+#[cfg(not(test))]
+pub(crate) fn editor_brush_group() -> *const super::editor_seplx::EeScreensSeBrushGroup {
+    super::editor_form_ffi::manager_editor_brush_group()
+}
+
+/// A selection box's record (`EEUICSelectUnits`' fields: the control's kind record).
+#[cfg(not(test))]
+pub(crate) fn select_units_fields(control: usize) -> *const super::select_units::EeScreensSelectUnitsFields {
+    ee_ui::direct::with_fields(control as _, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut()) as *const _
+}
+
 /// `gUIManager->mInScenarioEditor` (false without a manager).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn in_scenario_editor() -> bool {
