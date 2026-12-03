@@ -769,3 +769,175 @@ pub(crate) fn sba_font_has_bitmap(f: usize) -> bool {
     // SAFETY: the live font
     !unsafe { ee_render::ge::smallobj::ee_ge_font_bitmap(font(f)) }.is_null()
 }
+
+// ---- the main game form's (its call record's form), the upgrade and status buttons' and the main group's toolkit
+// calls
+
+use ee_ui::formobj::EeUiFormCall as F;
+
+fn form_call(rec: usize, call: F, a: isize, b: isize) -> isize {
+    direct::form_call(rec_form(rec), call, a, b)
+}
+pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
+    form_call(rec, F::DrawToolTipShadow, 0, 0) != 0
+}
+pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
+    form_call(rec, F::SetDrawToolTipShadow, value as isize, 0);
+}
+pub(crate) fn md_captured(rec: usize) -> bool {
+    form_call(rec, F::MouseCaptured, 0, 0) != 0
+}
+/// `GetEntityGroup(group)->GetIsEnabled()`.
+pub(crate) fn md_entity_enabled(rec: usize, group: i64) -> bool {
+    let g = form_call(rec, F::EntityGroup, group as c_ulong as isize, 0) as Cpp;
+    direct::group_call(g, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) != 0
+}
+/// The form's mouse event `which` set to its record's event (`SetMouseWheelMoveEvent(mWheelZoom)`, the middle
+/// button's pressed and unpressed `mGrabScroll`).
+fn set_form_event(rec: usize, which: isize, grab: bool) {
+    let form = rec_form(rec) as usize;
+    let event = with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| {
+        if grab {
+            r.mGrabScroll
+        } else {
+            r.mWheelZoom
+        }
+    });
+    form_call(rec, F::SetEvent, which, event as isize);
+}
+pub(crate) fn mf_set_wheel_event(rec: usize) {
+    set_form_event(rec, 12, false);
+}
+pub(crate) fn mf_set_middle_pressed_event(rec: usize) {
+    set_form_event(rec, 5, true);
+}
+pub(crate) fn mf_set_middle_unpressed_event(rec: usize) {
+    set_form_event(rec, 6, true);
+}
+/// `AddHotKey(key, modifiers, the four events, group, always fire)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mf_add_hot_key(
+    rec: usize,
+    key: u32,
+    m1: u32,
+    m2: u32,
+    m3: u32,
+    e1: usize,
+    e2: usize,
+    e3: usize,
+    e4: usize,
+    group: u32,
+    always: bool,
+) {
+    let f = direct::find(direct::Kind::Form, rec_form(rec)) as *const ee_ui::formobj::EeUiForm;
+    if f.is_null() {
+        return;
+    }
+    let e = |e: usize| e as *mut c_void;
+    let u = |v: u32| v as c_ulong;
+    // SAFETY: the live form
+    unsafe {
+        ee_ui::formobj::ee_ui_form_add_hot_key(f, u(key), u(m1), u(m2), u(m3), e(e1), e(e2), e(e3), e(e4), u(group), always)
+    };
+}
+
+/// The upgrade call's button (`UPB(call)`).
+fn up_button(call: usize) -> Cpp {
+    up_call(call).o.mButton as Cpp
+}
+fn button_form(b: Cpp) -> Cpp {
+    direct::with_fields(b, |r| r.mForm).unwrap_or(core::ptr::null_mut())
+}
+pub(crate) fn upx_update_help(call: usize, _a: i64, _b: i64) {
+    direct::form_call(button_form(up_button(call)), F::UpdateHelpString, 0, 0);
+}
+pub(crate) fn up_help_label(call: usize) -> usize {
+    direct::form_call(button_form(up_button(call)), F::HelpTextLabel, 0, 0) as usize
+}
+/// `GetState() == kButtonStatePressed`.
+pub(crate) fn upx_pressed(call: usize, _a: i64, _b: i64) -> i64 {
+    (direct::button_call(up_button(call), B::State, 0, 0).unwrap_or(0) as c_ulong == 2) as i64
+}
+pub(crate) fn upx_release_mouse(call: usize, _a: i64, _b: i64) {
+    direct::control_call(up_button(call), C::ReleaseMouse, 0, 0);
+}
+pub(crate) fn upx_border_thickness(call: usize, a: i64, _b: i64) {
+    direct::control_call(up_button(call), C::SetBorderThickness, a as c_ulong as isize, 0);
+}
+pub(crate) fn up_border_opacity(call: usize, opacity: f32) {
+    direct::with_fields(up_button(call), |r| r.mBorderOpacity = opacity);
+}
+pub(crate) fn up_has_capture(call: usize) -> bool {
+    direct::control_call(up_button(call), C::HasMouseCapture, 0, 0) != 0
+}
+/// The status bar's icon's `SetLocation(GE2DPoint(x, y))`.
+pub(crate) fn up_icon_set_location(call: usize, x: f32, y: f32) {
+    let icon = with_rec!(up_button(call) as usize, StatusBar, SbaF, |r| r.mIcon) as Cpp;
+    ee_ui::ctlslots::slot_point(icon, Slot::SetLocation, x, y);
+}
+/// `UIButton::ButtonDown()` (the base's body), `UIButton::MouseOver()`, `UIButton::TabbedFrom()`.
+pub(crate) fn upb_base_button_down(b: usize) {
+    direct::button_call(ui(b), B::VirtButtonDown, 0, 0);
+}
+pub(crate) fn upb_base_mouse_over(b: usize) {
+    direct::button_call(ui(b), B::MouseOver, 0, 0);
+}
+pub(crate) fn upb_capture(b: usize) {
+    direct::control_call(ui(b), C::CaptureMouse, 0, 0);
+}
+/// `ButtonDown()` (the kind's).
+pub(crate) fn upb_button_down(b: usize) {
+    slot_long(ui(b), Slot::ButtonDown);
+}
+pub(crate) fn sbm_capture_mouse(b: usize) {
+    upb_capture(b);
+}
+pub(crate) fn sbm_base_button_down(b: usize) {
+    upb_base_button_down(b);
+}
+pub(crate) fn sbm_base_tabbed_from(b: usize) {
+    direct::button_call(ui(b), B::TabbedFrom, 0, 0);
+}
+/// The call's status button's `IsMouseInside()`: its rectangle holds its form's mouse (edges included).
+pub(crate) fn sbt_mouse_inside(rec: usize) -> bool {
+    // SAFETY: the host's live call record
+    let b = unsafe { (*(rec as *const FormCallHead)).o.mButton } as Cpp;
+    let Some(r) = direct::with_fields(b, |r| r.mRectangle) else { return false };
+    let p = direct::form_call(button_form(b), F::MouseLocation, 0, 0) as *const f32;
+    if p.is_null() {
+        return false;
+    }
+    // SAFETY: the form's GE2DPoint
+    let (x, y) = unsafe { (*p, *p.add(1)) };
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+}
+
+/// The main group's owner's (the main game form's) control `control`.
+fn mg_control_of(group: usize, control: u32) -> Cpp {
+    extern "C" {
+        // the main group's owner (a C++ member)
+        fn ee_screenscpp_mg_owner(group: usize) -> usize;
+    }
+    // SAFETY: the live group
+    direct::control(unsafe { ee_screenscpp_mg_owner(group) } as Cpp, control as c_ulong)
+}
+fn display_mode(c: Cpp, mode: i64) {
+    direct::control_call(c, C::SetDisplayMode, mode as isize, 0);
+}
+pub(crate) fn mg_hide(group: usize, control: u32) {
+    display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
+}
+pub(crate) fn mg_show(group: usize, control: u32) {
+    display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
+}
+pub(crate) fn mg_control(group: usize, control: u32) -> usize {
+    mg_control_of(group, control) as usize
+}
+/// The control as a status button (its first base the control).
+pub(crate) fn mg_button(group: usize, control: u32) -> usize {
+    mg_control(group, control)
+}
+pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
+    let c = mg_control_of(group, crate::screens::ui_ids::EEMainGameControl::kMainGameCancelUIMode as u32);
+    direct::with_fields(c, |r| r.mDisplayMode as i64).unwrap_or(0) == crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN
+}
