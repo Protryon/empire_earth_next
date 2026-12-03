@@ -16,6 +16,10 @@ the chosen Rust path), PORT_LEARNINGS.md.
 
 ## Progress (the `rust` branch, 2026-11-09)
 
+> **History.** This table stopped being kept on 2026-11-09, and several crate names in it no longer exist (the nine
+> crates are in CLAUDE.md). For where the port stands now, run `tools/port_metrics.py` and read
+> [PORTING.md](PORTING.md) and the lane files listed in [progress/README.md](progress/README.md).
+
 | Step | State (details: docs/progress/, one file per lane) |
 |---|---|
 | R0 Rust library | Done |

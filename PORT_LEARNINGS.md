@@ -4,6 +4,11 @@ These notes record what it took to move the reconstruction from VC6 to clang-cl 
 and the fix that was kept. Use them as the checklist for code that is ported later (the WON library: "The WON library from
 source").
 
+**How to read this file:** it is one `##` section per problem or round, far too long to read whole. Search the headings
+for your area or symptom (`grep -n "^## " PORT_LEARNINGS.md | grep -i <word>`) and read the latest matching
+sections. The lessons that recur are digested in [docs/PORTING.md](docs/PORTING.md), "Lessons that cost the most".
+New sections are appended at the end.
+
 Order that worked: compile census → STL headers → stock-header patches → mechanical source passes → header bridges →
 one-off sources → DLL links → exe link → stub audit against VC6.
 
