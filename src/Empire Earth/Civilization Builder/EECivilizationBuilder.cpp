@@ -6,44 +6,26 @@
 // accept. This unit keeps the entry points the game calls and the builder's host's one-statement shims (its ops,
 // the list's too, are Rust's: civ_host.rs). Unit flags: the exe module set.
 #include <windows.h>
-#include <mbstring.h>
-#include <algorithm>
-#include <list>
 #include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GERhombus.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/SESoundManager.h"
 #include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/NEMessage.h"
 #include "lle/NESynchronousCommunications.h"
-#include "lle/UITextLabel.h"
-#include "lle/UIListBox.h"
 #include "lle/GEText.h"
-#include "lle/UResourceFile.h"
-#include "lle/UIEditBox.h"
 #include "lle/UIBlinkingButton.h"
-#include "lle/UIFileListBox.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EECommunications.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWorld.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEMessage.h"
 #include "ee/EECBUIListBox.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEARust.h"
-#include "ee/EEGameSound.h"
-#include "ee/EEScreenEvent.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EECivilizationBuilder.h"
-#include "ee/EEStringIDs.h"
 #include "EEDataText.h"   // QuoteText: the keyed .civ text's name
 #include "rust/game/screens.h"   // the builder (civ_whole.rs)
 #include "ee/EEScreensShims.h"   // the host's shims' text arguments
@@ -53,22 +35,12 @@
 #include "lle/UIControlsTable.h"
 #include <string.h>
 #include <vector>
-#include "ee/EEUnit.h"
-#include "ee/EEUnitSetManager.h"
-#include "ee/EECivPowersManager.h"
 #include "rust/sim/units.h"   // ee_units_lists_len
-#include "platform/PlatMessage.h"
 #include "ee/EEPhysics.h"
-#include "rust/sim/tech.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EEGameVariant.h"
 #include "ee/EERulesWorld.h"
-#include "ee/EEMedia.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUnitUtilities.h"   // EEUpgradeHitPoints
-#include "rust/game/civilization.h"
-#include "rust/game/gamecpp.h"
 
 // ---- the entry points (the builder's Rust)
 
@@ -195,8 +167,6 @@ extern "C" void ee_screenscpp_civf_random() { gPhysics->GetRandom(0L, 1L); }
 // ------------------------------------------------------------------------------------------------ the simulation's host
 
 #define CIVH_P(p) (::gWorld.mPlayers[p])
-#define CIVH_U(u) ((EEUnitClassUpgrade*)(u))
-#define CIVH_K(k) ((EEUnitClass*)(k))
 extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, float inFactor)
 { EEUpgradeHitPoints(CIVH_P(inPlayer)->mUnitClassUpgrades[(long)inKind], (long)inKind, inFactor, CIVH_P(inPlayer)); }
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
