@@ -195,6 +195,8 @@ pub(crate) enum Rec {
     /// `EEUnitClassUpgrade::mName`
     #[allow(dead_code)]
     UpgradeName = 22,
+    /// `EEUIFMainGame::mStrings`
+    MainFormStrings = 23,
 }
 
 extern "C" {

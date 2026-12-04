@@ -105,6 +105,41 @@ mod sys {
         pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, out_shielded: *mut bool) -> bool;
         /// `ee_units_lf_can_heal` (`ee_sim::units::uu_fill`).
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
+        /// `ee_units_ghost_body` (`ee_sim::units::ghost_body`).
+        pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
+        /// `ee_units_ghost_create` (`ee_sim::units::ghost_make`).
+        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
+        /// `ee_units_ucb_gate` (`ee_sim::units::ucb_gate`).
+        pub fn ee_units_ucb_gate(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: f32,
+        ) -> i64;
+        /// `ee_units_uc_rest_f` (`ee_sim::units::uc_rest`).
+        pub fn ee_units_uc_rest_f(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: i64,
+            f0: f32,
+            f1: f32,
+            f2: f32,
+        ) -> f32;
+        /// `ee_units_player_virtual` (`ee_sim::units::player_econ`).
+        pub fn ee_units_player_virtual(
+            refs: *const c_void,
+            op: i32,
+            object: *mut c_void,
+            a: i64,
+            b: i64,
+            base: bool,
+        ) -> i64;
+        /// `ee_rts_player_unit` (`ee_game::rts::units`).
+        pub fn ee_rts_player_unit(player: *mut c_void, id: c_ulong) -> *mut c_void;
     }
 }
 
@@ -1804,7 +1839,7 @@ pub(crate) fn pt_name_improvement(p: usize) {
             r::uc(stats_uc),
             kind,
             assign_wide_rec,
-            str_direct::scratch_handle(S::kScratchPTName).cast(),
+            str_direct::scratch(S::kScratchPTName).cast(),
         );
     }
 }
@@ -1979,4 +2014,597 @@ pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
         let tc = r::un(cr.target as usize).mUnitClass as usize;
         can_attack_class(cargo_u, tc)
     }
+}
+
+// ---- Batch 2: MainGame shims (mf_*, mff_*, md_*, mfb_*, gate/mouse/bitmap)
+
+fn fc<'a>(call: usize) -> &'a mut FormCallHead {
+    // SAFETY: live `EEUIFMGFormCall`
+    unsafe { &mut *(call as *mut FormCallHead) }
+}
+
+fn mf_objects<'a>(form: *mut c_void) -> &'a mut MfO {
+    // SAFETY: live `EEUIFMainGame`
+    unsafe { &mut *rec::<MfO>(form as usize, Rec::MainFormObjects) }
+}
+
+fn with_form_call(form: *mut c_void, init: impl FnOnce(&mut EeScreensFormCallObjects), f: impl FnOnce(*mut c_void)) {
+    // SAFETY: zeroed pointer record + three fresh UWideString handles freed before return
+    unsafe {
+        let mut o: EeScreensFormCallObjects = core::mem::zeroed();
+        o.mForm = form;
+        init(&mut o);
+        let mut head = FormCallHead {
+            o,
+            text: EeUWideStringObj { rec: ee_uwstring_new() },
+            name: EeUWideStringObj { rec: ee_uwstring_new() },
+            chat: EeUWideStringObj { rec: ee_uwstring_new() },
+        };
+        f((&mut head as *mut FormCallHead).cast());
+        ee_uwstring_delete(head.chat.rec);
+        ee_uwstring_delete(head.name.rec);
+        ee_uwstring_delete(head.text.rec);
+    }
+}
+
+pub(crate) fn picked_seen_by_current(call: usize) -> bool {
+    let picked = fc(call).o.mPicked as usize as u64;
+    let player = es_direct::current_player() as u64;
+    // SAFETY: live picked unit and current player
+    unsafe { ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(picked, player, true) }
+}
+
+pub(crate) fn mf_first_selected(call: usize) -> bool {
+    crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(&mut fc(call).o.mFirst)
+}
+
+pub(crate) fn first_distance_squared(call: usize, x: f32, y: f32, z: f32) -> f32 {
+    let cx = r::un(fc(call).o.mFirst as usize).mComplexUnit;
+    // SAFETY: live complex unit
+    unsafe {
+        sys::ee_units_uc_rest_f(
+            ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D,
+            core::ptr::null_mut(),
+            cx.cast(),
+            0,
+            x,
+            y,
+            z,
+        )
+    }
+}
+
+pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
+    let pl = es_direct::current_player();
+    let events_off = core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events);
+    // SAFETY: live current player and its `mEvents`
+    unsafe {
+        crate::gamecpp::player_hosts::ee_gamecpp_player_add_event(
+            (pl + events_off) as *mut c_void,
+            pl as *mut c_void,
+            x as c_long,
+            y as c_long,
+            -10000,
+            -10000,
+            2,
+            kind as c_long,
+            false,
+        );
+    }
+}
+
+pub(crate) fn cinematic_ending() -> bool {
+    // SAFETY: live scenario manager
+    unsafe { (*ee_sim::scenario::entry::manager_fields()).mIsEndingCinematic }
+}
+
+pub(crate) fn mf_start_selection(call: usize) {
+    let form = fc(call).o.mForm;
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameSelectUnits as c_ulong);
+    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
+    // SAFETY: live `EEUICSelectUnits` control and its record
+    unsafe {
+        crate::screens::hud_ctl_ffi::ee_screens_select_units(
+            fields.cast(),
+            ctl,
+            crate::screens::select_units::EE_SCREENS_SU_DO_START,
+            x,
+            y,
+        );
+    }
+}
+
+pub(crate) fn mf_start_command(call: usize) {
+    let form = fc(call).o.mForm;
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameCommandUnits as c_ulong);
+    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
+    // SAFETY: live `EEUICCommandUnits` control and its record
+    unsafe {
+        crate::screens::hud_ctl_ffi::ee_screens_command_units(
+            fields.cast(),
+            ctl,
+            crate::screens::command_units::EE_SCREENS_CU_DO_START,
+            x,
+            y,
+        );
+    }
+}
+
+pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
+    let p = Ge2DPoint { x, y };
+    // SAFETY: live out direction
+    unsafe {
+        sys::ee_units_ghost_body(
+            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
+            core::ptr::null_mut(),
+            (&p as *const Ge2DPoint).cast(),
+            direction.0,
+        );
+    }
+}
+
+pub(crate) fn mf_wall_update(call: usize) {
+    let form = fc(call).o.mForm;
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields = &mut mf_objects(form).mBuildWall;
+    with_form_call(
+        r::ui_manager().mMainGameForm,
+        |o| o.mWall = wall.cast(),
+        |c| {
+            // SAFETY: live call record and wall placement
+            unsafe { main_form_ffi::ee_screens_wall_update(c, wall, x, y) };
+        },
+    );
+}
+
+pub(crate) fn mf_gate_update(call: usize) {
+    let form = fc(call).o.mForm;
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields = &mut mf_objects(form).mBuildGate;
+    with_form_call(
+        r::ui_manager().mMainGameForm,
+        |o| o.mGate = gate.cast(),
+        |c| {
+            // SAFETY: live call record and gate placement
+            unsafe { main_form_ffi::ee_screens_gate_update(c, gate, x, y) };
+        },
+    );
+}
+
+pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
+    let pos = r::g_mouse_rts().mPosition;
+    crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
+        (&pos as *const Ge2DPoint).cast(),
+        plain::<*mut c_void>(S::kScratchShimTile),
+        x.0,
+        y.0,
+        true,
+    );
+}
+
+pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
+    let pos = r::g_mouse_rts().mPosition;
+    // SAFETY: live mouse position and out direction
+    unsafe {
+        sys::ee_units_ghost_body(
+            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
+            core::ptr::null_mut(),
+            (&pos as *const Ge2DPoint).cast(),
+            direction.0,
+        );
+    }
+}
+
+pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
+    let msg = fc(call).o.mMessage as *const ee_sim::scenario::elements::EESMDialogMessage;
+    // SAFETY: live `EESMDialogMessage`
+    let unit_type = unsafe { (*msg).mFields.mUnitType as c_ulong };
+    let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
+    let button = r::stats_links(upgrade).mButton;
+    let rect = direct::with_fields(portrait as Cpp, |f| f.mRectangle).unwrap_or_default();
+    let scr = crate::screens::obj_direct::sh_screen_index(portrait);
+    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
+        button.cast(),
+        true,
+        bitmap as *mut c_void,
+        (&rect as *const ee_ui::rect::UiRect).cast(),
+        scr,
+    );
+}
+
+pub(crate) fn ui_bitmap_set_bitmap(control: usize, bitmap: usize) {
+    let fields = direct::with_fields(control as Cpp, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut())
+        as *mut ee_ui::mediaobj::EeUiBitmapFields;
+    if !fields.is_null() {
+        // SAFETY: live `UIBitmap` record
+        unsafe {
+            ee_ui::mediaobj::bitmap_call(
+                fields,
+                (*fields).mBitmapHost,
+                ee_ui::mediaobj::EeUiBitmapCall::SetBitmap,
+                bitmap as isize,
+            );
+        }
+    }
+}
+
+pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
+    let msg = fc(call).o.mMessage as *const ee_sim::scenario::elements::EESMDialogMessage;
+    let mut joined = Vec::from(&b"Sounds\\"[..]);
+    // SAFETY: live `EESMDialogMessage::mSound`
+    unsafe {
+        let s = ee_uwstring_text((*msg).mSound.rec);
+        if !s.is_null() {
+            joined.extend_from_slice(core::ffi::CStr::from_ptr(s).to_bytes());
+        }
+    }
+    let name = TempStr::of(&joined);
+    // SAFETY: temporary `UString` and caller's out pointers
+    unsafe {
+        startup::ee_gamecpp_startup_load_sound((&name.0 as *const EeFsString).cast(), 0x31, sample.0, length.0, 1);
+    }
+}
+
+pub(crate) fn mf_scroll_set_edges(call: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    let scroll = mf_objects(fc(call).o.mForm).mScroll as usize;
+    ga_set_edges(scroll, left, top, right, bottom);
+}
+
+pub(crate) fn mf_wheel_zoom_new(call: usize, code: u32) {
+    let ev = crate::screens::cpp_direct::screen_event_new(code);
+    mf_objects(fc(call).o.mForm).mWheelZoom = ev as *mut c_void;
+}
+
+pub(crate) fn mf_grab_scroll_new(call: usize, code: u32) {
+    crate::screens::camera_ffi::ee_screens_camera_grab_reset(code);
+    let ev_code = if code != 0 {
+        crate::screens::camera::EE_SCREENS_CAM_GRAB_EDITOR
+    } else {
+        crate::screens::camera::EE_SCREENS_CAM_GRAB_MAIN
+    };
+    let ev = crate::screens::cpp_direct::screen_event_new(ev_code);
+    mf_objects(fc(call).o.mForm).mGrabScroll = ev as *mut c_void;
+}
+
+pub(crate) fn mf_unit_load(call: usize, unit: u32) {
+    let pl = es_direct::current_player() as *mut c_void;
+    // SAFETY: live current player
+    fc(call).o.mUnit = unsafe { sys::ee_rts_player_unit(pl, unit as c_ulong) };
+}
+
+pub(crate) fn mf_ghost_of_node(call: usize) {
+    let node = fc(call).o.mNode as usize;
+    // SAFETY: live tech node
+    let unit_class = unsafe { (*crate::tech_tree::objects::node_data(node)).mUnitClass as i64 };
+    let pl = es_direct::current_player() as *mut c_void;
+    // SAFETY: live tech node and current player
+    unsafe { sys::ee_units_ghost_create(unit_class, pl, 0.0, 0) };
+}
+
+pub(crate) fn mf_ghost_of_calamity(call: usize) {
+    let kl = fc(call).o.mCalamity as usize;
+    // SAFETY: live calamity class
+    let unit_class = unsafe { (*r::kl_fields(kl)).mUnitClassIndex as i64 };
+    let pl = es_direct::current_player() as *mut c_void;
+    // SAFETY: live current player
+    unsafe { sys::ee_units_ghost_create(unit_class, pl, 0.0, 0) };
+}
+
+pub(crate) fn mf_fps(call: usize) -> f32 {
+    let mgr = direct::manager_of(fc(call).o.mForm);
+    let scr = direct::manager_call(mgr, M::Screen, 0, 0, 0) as c_ulong;
+    let rast = rast_rust(get!(gRasterizer) as usize);
+    // SAFETY: live rasterizer and screen index
+    unsafe { (*ee_ge_rast_screen(rast, scr)).frames_per_second }
+}
+
+pub(crate) fn mff_read_bool(file: usize, field: usize) -> i64 {
+    // SAFETY: live `FSFile` (`EeFsSpec`) and writable bool field
+    unsafe {
+        ee_base::fs::cppfile::ee_fs_file_read(file as *mut EeFsSpec, field as *mut u8, 1, core::ptr::null_mut()) as i64
+    }
+}
+
+pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
+    let b = u8::from(value);
+    // SAFETY: live `FSFile` (`EeFsSpec`)
+    unsafe { ee_base::fs::cppfile::ee_fs_file_write(file as *mut EeFsSpec, &b, 1, core::ptr::null_mut()) as i64 }
+}
+
+pub(crate) fn mff_error_set(form: usize, index: u32, text: usize) {
+    let strings = rec::<EeUWideStringObj>(form, Rec::MainFormStrings);
+    // SAFETY: live `EEUIFMainGame::mStrings[index]` and `const UWideString*`
+    unsafe {
+        ee_uwstring_assign((*strings.add(index as usize)).rec, (*(text as *const EeUWideStringObj)).rec);
+    }
+}
+
+pub(crate) fn mf_log_line(call: usize, index: i64) {
+    let form = fc(call).o.mForm;
+    let ctl = direct::control(form, crate::screens::main_form::EE_SCREENS_MF_CTL_ERROR_LOG as c_ulong);
+    let list = direct::find(direct::Kind::List, ctl) as *const ee_ui::listobj::EeUiList;
+    if !list.is_null() {
+        let strings = rec::<EeUWideStringObj>(form as usize, Rec::MainFormStrings);
+        // SAFETY: live error log list box and form error strings
+        unsafe {
+            let dst = ee_ui::listobj::ee_ui_list_line(list, 0, index as c_ulong as usize) as *mut EeUWideStringObj;
+            if !dst.is_null() {
+                ee_uwstring_assign((*dst).rec, (*strings.add(index as usize)).rec);
+            }
+        }
+        direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::SetDirty, 1, 0);
+    }
+}
+
+pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
+    let tile = plain::<[c_long; 2]>(S::kScratchMFTile);
+    // SAFETY: live scratch tile coordinate and out direction
+    unsafe {
+        let packed = ((*tile)[0] as u32 as i64) | (((*tile)[1] as u32 as u64) << 32) as i64;
+        sys::ee_units_ucb_gate(
+            ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_FIND_GATE_WALL,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            direction.0 as usize as u64,
+            packed,
+            0,
+            0.0,
+        ) != 0
+    }
+}
+
+pub(crate) fn mf_preview_placement_mouse() {
+    let pos = r::g_mouse_rts().mPosition;
+    // SAFETY: live mouse position
+    unsafe {
+        sys::ee_units_ghost_body(
+            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
+            core::ptr::null_mut(),
+            (&pos as *const Ge2DPoint).cast(),
+            core::ptr::null_mut(),
+        );
+    }
+}
+
+pub(crate) fn mf_population_limit() -> i64 {
+    let pl = es_direct::current_player() as *const c_void;
+    let refs = ee_sim::units::player::ee_units_player_refs(pl);
+    // SAFETY: live current player
+    unsafe {
+        sys::ee_units_player_virtual(
+            (&refs as *const ee_sim::units::player::EeUnitsPlayerRefs).cast(),
+            ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+            core::ptr::null_mut(),
+            0,
+            0,
+            false,
+        ) as c_long as i64
+    }
+}
+
+pub(crate) fn mf_label_player_color(call: usize, control: i64, player: i64) {
+    let ctl = direct::control(fc(call).o.mForm, control as c_ulong);
+    let txt_cpp = direct::label_call(ctl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
+    if txt_cpp == 0 {
+        return;
+    }
+    let col = crate::gamecpp::pcolor(player as usize);
+    // SAFETY: live `GEText` (sole member `*mut EeGeText`)
+    unsafe {
+        let t = *(txt_cpp as *const *mut ee_render::ge::smallobj::EeGeText);
+        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
+        *c = col[0];
+        *c.add(1) = col[1];
+        *c.add(2) = col[2];
+    }
+}
+
+/// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
+fn format_str_ulong(fmt: &[u8], name: &[u8], time: c_ulong) -> Vec<u8> {
+    let mut out = Vec::with_capacity(fmt.len() + name.len() + 16);
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] == b'%' && i + 1 < fmt.len() {
+            i += 1;
+            if fmt[i] == b'%' {
+                out.push(b'%');
+                i += 1;
+                continue;
+            }
+            while i < fmt.len() && matches!(fmt[i], b'-' | b'+' | b' ' | b'#' | b'0'..=b'9' | b'.' | b'l' | b'h') {
+                i += 1;
+            }
+            if i < fmt.len() {
+                match fmt[i] {
+                    b's' => out.extend_from_slice(name),
+                    b'u' => out.extend_from_slice(time.to_string().as_bytes()),
+                    b'd' | b'i' => out.extend_from_slice((time as c_long).to_string().as_bytes()),
+                    other => out.push(other),
+                }
+                i += 1;
+            }
+        } else {
+            out.push(fmt[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+pub(crate) fn mf_wonder_print(call: usize, player: i64, time: i64) {
+    let fmt_rec = str_direct::scratch(S::kScratchMFFormat);
+    let name_ptr = crate::gamecpp::player_name(player as usize);
+    // SAFETY: live format string and player name
+    let (fmt, name) = unsafe {
+        let f = ee_uwstring_text(fmt_rec);
+        let fb = if f.is_null() { &[][..] } else { core::ffi::CStr::from_ptr(f).to_bytes() };
+        let nb = wstr::bytes(name_ptr);
+        (fb.to_vec(), nb)
+    };
+    let text = format_str_ulong(&fmt, &name, time as c_ulong);
+    // SAFETY: live call text
+    unsafe { crate::screens::hud_direct::wide_assign(&mut fc(call).text, &text) };
+}
+
+pub(crate) fn mf_text_time(call: usize) {
+    let mut buf = [0u8; 64];
+    let phys = get!(gPhysics) as *mut c_void;
+    // SAFETY: live `gPhysics` and stack buffer
+    unsafe {
+        crate::physics::ee_physics_time_string(phys, buf.as_mut_ptr() as *mut c_char, buf.len());
+        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        crate::screens::hud_direct::wide_assign(&mut fc(call).text, &buf[..len]);
+    }
+}
+
+pub(crate) fn mf_lag_color(call: usize, control: i64, player: i64) {
+    let ctl = direct::control(fc(call).o.mForm, control as c_ulong);
+    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut())
+        as *const ee_ui::mediaobj::EeUiBitmapFields;
+    if fields.is_null() {
+        return;
+    }
+    let pl = r::world_player(r::g_world(), player as usize);
+    let col = crate::gamecpp::pcolor(pl);
+    // SAFETY: live `UIBitmap` and `GEBitmap` (`mRust` at offset 0)
+    unsafe {
+        let bmp = (*fields).mBitmap;
+        if !bmp.is_null() {
+            let bmp_rust = *(bmp as *const *mut ee_render::ge::bmpobj::EeGeBitmap);
+            let cp = col.as_ptr().cast::<c_void>();
+            ee_render::ge::bmpobj::ee_ge_bmp_quad(
+                bmp_rust,
+                ee_render::ge::bmpobj::EeGeBmpQuadCall::SetColors,
+                cp,
+                cp,
+                cp,
+                cp,
+            );
+        }
+    }
+}
+
+pub(crate) fn mf_has_instructions() -> bool {
+    let scenario = r::g_fields().mScenarioManager.cast();
+    let media = ee_sim::scenario::entry::manager_media(scenario) as *const EeUWideStringObj;
+    // SAFETY: live `EEScenarioManager::mMediaStrings` (`mInstructions` is field 5)
+    unsafe {
+        let s = ee_uwstring_text((*media.add(5)).rec);
+        !s.is_null() && *s != 0
+    }
+}
+
+pub(crate) fn mf_create_error_lock(call: usize) {
+    mf_objects(fc(call).o.mForm).mErrorCriticalSection = ee_base::ts::ee_ts_section_new().cast();
+}
+
+pub(crate) fn mf_calamity_load(call: usize, calamity: i64) {
+    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
+    fc(call).o.mCalamity = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as c_ulong);
+}
+
+pub(crate) fn mf_bg_texture(call: usize, background: i64, texture: i64) {
+    let bg = direct::form_call(
+        fc(call).o.mForm,
+        ee_ui::formobj::EeUiFormCall::BackgroundById,
+        background as c_ulong as isize,
+        0,
+    ) as Cpp;
+    let media = fc(call).o.mMedia as usize;
+    let off = ee_render::gfx::effect_reads::layout().gobj_textures as usize;
+    // SAFETY: live `EEGraphicObject::mTextures[texture]`
+    let tex = unsafe { *((media + off) as *const usize).add(texture as usize) };
+    direct::background_call(bg, ee_ui::bgobj::EeUiBgCall::BitmapSetTexture, tex as isize, 0);
+}
+
+pub(crate) fn md_point(call: usize, x: f32, y: f32) -> bool {
+    let p = Ge2DPoint { x, y };
+    crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+        (&p as *const Ge2DPoint).cast(),
+        &mut fc(call).o.mTile,
+        plain::<Ge3DPoint>(S::kScratchMFPoint).cast(),
+        true,
+    )
+}
+
+pub(crate) fn md_point_xy(
+    call: usize,
+    x: f32,
+    y: f32,
+    tile_x: EeScreensShimLongOut,
+    tile_y: EeScreensShimLongOut,
+) -> bool {
+    let p = Ge2DPoint { x, y };
+    crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
+        (&p as *const Ge2DPoint).cast(),
+        &mut fc(call).o.mTile,
+        tile_x.0,
+        tile_y.0,
+        true,
+    )
+}
+
+pub(crate) fn md_tile_seen(call: usize) -> bool {
+    let tile = fc(call).o.mTile as usize;
+    let pl = es_direct::current_player();
+    // SAFETY: live tile and current player
+    unsafe {
+        if (*r::pl_rts(pl)).mSeesAll {
+            return true;
+        }
+        let pid = (*r::pl_rts(pl)).mPlayerID as usize;
+        let vis_ptr = *((tile + ee_sim::world::layout::layout().tile_visibility as usize) as *const *const u32);
+        let word = *vis_ptr.add(pid >> 1);
+        ((word >> ((pid & 1) << 4)) & 0xff) > 1
+    }
+}
+
+pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
+    let pl = es_direct::current_player();
+    // SAFETY: live current player's selected group and picked unit
+    unsafe {
+        let sg = (*ee_sim::units::player_objects::objects_of(pl as u64)).mSelectedGroup as usize;
+        let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
+        let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as c_ulong as c_long);
+        let picked_cx = r::un(fc(call).o.mPicked as usize).mComplexUnit;
+        sys::ee_units_ucp_can_convert(u, picked_cx.cast(), plain::<bool>(S::kScratchMFInRange))
+    }
+}
+
+pub(crate) fn md_order_at_picked(call: usize, x: f32, y: f32) {
+    let p = Ge2DPoint { x, y };
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor((&p as *const Ge2DPoint).cast(), fc(call).o.mPicked);
+}
+
+pub(crate) fn md_order_at_complex(call: usize, x: f32, y: f32) {
+    let p = Ge2DPoint { x, y };
+    let cx = r::un(fc(call).o.mPicked as usize).mComplexUnit;
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor((&p as *const Ge2DPoint).cast(), cx.cast());
+}
+
+pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
+    let p = Ge3DPoint { x, y, z };
+    crate::gamecpp::utilities::ee_gamecpp_make_click_effect((&p as *const Ge3DPoint).cast(), fc(call).o.mPicked);
+}
+
+pub(crate) fn md_preview(call: usize) {
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(fc(call).o.mForm as usize);
+    let p = Ge2DPoint { x, y };
+    // SAFETY: live mouse point
+    unsafe {
+        sys::ee_units_ghost_body(
+            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
+            core::ptr::null_mut(),
+            (&p as *const Ge2DPoint).cast(),
+            core::ptr::null_mut(),
+        );
+    }
+}
+
+pub(crate) fn mfb_destroy_error_section(form: usize) {
+    let sec = mf_objects(form as *mut c_void).mErrorCriticalSection as *mut ee_base::ts::EeTsSection;
+    // SAFETY: live critical section from `mf_create_error_lock`
+    unsafe { ee_base::ts::ee_ts_section_free(sec) };
 }
