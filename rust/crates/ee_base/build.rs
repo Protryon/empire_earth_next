@@ -149,7 +149,7 @@ fn game_icon(root: &Path, out_dir: &Path) {
     for y in 0..w {
         let row = &pixels[(w - 1 - y) * w * 4..(w - y) * w * 4];
         for &b in row {
-            if col % 32 == 0 {
+            if col.is_multiple_of(32) {
                 out.push('\n');
             }
             let _ = write!(out, "{b},");
