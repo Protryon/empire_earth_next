@@ -3681,16 +3681,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
 pub(crate) fn ug_save_error() {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?gLoadSaveErrorMessage@@3VUWideString@@A")]
-        #[cfg_attr(not(windows), link_name = "gLoadSaveErrorMessage")]
-        static mut gLoadSaveErrorMessage: u8;
-    }
-    crate::gamecpp::server_direct::display_message(
-        core::ptr::addr_of_mut!(gLoadSaveErrorMessage) as usize,
-        false,
-        true,
-    );
+    crate::gamecpp::server_direct::display_message(crate::gamecpp::persist_save::error_message(), false, true);
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.

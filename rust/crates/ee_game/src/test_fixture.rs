@@ -87,11 +87,11 @@ mod sys {
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
             other: *mut c_void,
-            x: c_long,
-            y: c_long,
-            visible: bool,
-            ignore_amount: bool,
-        ) -> i32;
+            x: i64,
+            y: i64,
+            visible: u8,
+            ignore_amount: u8,
+        ) -> u8;
         pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
         #[cfg(not(test))]
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
@@ -383,10 +383,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     sys::ee_units_eu_can_gather(
                         c.h as *mut c_void,
                         c.h2 as *mut c_void,
-                        i[0] as c_long,
-                        i[1] as c_long,
-                        i[2] != 0,
-                        i[3] != 0,
+                        i[0],
+                        i[1],
+                        u8::from(i[2] != 0),
+                        u8::from(i[3] != 0),
                     )
                 } != 0,
             )
