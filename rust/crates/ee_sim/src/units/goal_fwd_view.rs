@@ -75,6 +75,130 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 crate::units::cu_fwd_view::unit_reference(a);
                 0
             }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_CALAMITY_PLACE => {
+                crate::units::host_fwd::sys::gamecpp_calamity_class_place(
+                    p(a),
+                    p(b),
+                    io.i[0] as c_ulong,
+                    io.i[1] as c_ulong,
+                );
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => {
+                i64::from(crate::units::host_fwd::sys::g_calamity_create(
+                    2,
+                    io.i[0] as c_ulong,
+                    io.i[1] as c_ulong,
+                    io.i[2] as c_ulong,
+                    0,
+                    0,
+                    io.i[3] as c_ulong,
+                ))
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => {
+                i64::from(crate::units::host_fwd::sys::g_calamity_create(
+                    1,
+                    io.i[0] as c_ulong,
+                    io.i[1] as c_ulong,
+                    0,
+                    io.i[2] as c_long,
+                    io.i[3] as c_long,
+                    io.i[4] as c_ulong,
+                ))
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => {
+                i64::from(crate::units::host_fwd::sys::g_calamity_create(
+                    0,
+                    io.i[0] as c_ulong,
+                    io.i[1] as c_ulong,
+                    0,
+                    0,
+                    0,
+                    io.i[3] as c_ulong,
+                ))
+            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
+                crate::units::player_stats::player_record((*rec::rts(a)).mPlayer as u64, 1, 6, 1);
+                0
+            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_CAN_CAST_AT => i64::from(
+                crate::units::host_fwd::sys::gamecpp_calamity_class_can_cast(
+                    p(a),
+                    p(b),
+                    io.i[7] as usize as *const [f32; 3],
+                    io.i[0] as c_ulong,
+                    io.i[1] as c_ulong,
+                    true,
+                    null_mut(),
+                ) == 0,
+            ),
+            crate::units::goal_more::EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT => {
+                crate::units::host_fwd::create_unit_to_point_effect(
+                    a,
+                    [io.f[0], io.f[1], io.f[2]],
+                    crate::units::host_fwd::graphic_effect(
+                        crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
+                    ),
+                    io.i[7] as u64,
+                    0,
+                );
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SPACE_WALL => {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
+                    a,
+                    0,
+                    0,
+                    0,
+                    0,
+                );
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
+                let player = (*rec::rts(a)).mPlayer as u64;
+                let cost =
+                    crate::units::host_fwd::sys::gamecpp_tech_obj_cost(p(b), io.i[0] as c_ulong as c_long, 0x20, 1.0);
+                if !(*crate::units::player_objects::objects_of(player)).mComputerPlayer.is_null() {
+                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(player) as *const _, cost) as i64
+                } else {
+                    cost as i64
+                }
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP => {
+                (*crate::units::player_objects::objects_of(a)).mActiveGroup as usize as i64
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_WORK_TIME_FACTOR => {
+                io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
+                0
+            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS => {
+                let epoch = crate::units::host_fwd::player_epoch((*rec::rts(a)).mPlayer as u64);
+                crate::units::host_fwd::epoch_high_tech_tools(epoch)
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
+                crate::units::host_fwd::preload_post(
+                    0x409,
+                    (*rec::rts(a)).mPlayer as u64,
+                    (*rec::class(a)).mUnitType as c_long,
+                );
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
+                crate::units::host_fwd::sys::snd_get(io.i[0] as c_long as c_ulong) as usize as i64
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
+                crate::units::host_fwd::sys::snd_play(p(a), io.f[0], io.f[1], io.f[2]);
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
+                crate::units::host_fwd::sys::snd_play(p(a), 1.0, 0.0, 1.0);
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), 0.0, 0.0, 1.0, true, false);
+                0
+            }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
                 let unit = (a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
                     as *const crate::world::unit_fields::EeUnitsComplexUnitFields;

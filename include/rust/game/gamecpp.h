@@ -2999,6 +2999,95 @@ void ee_gamecpp_ov_orbital_init(void *orbital,
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
 const EeGfxRaster *ee_gamecpp_ro_raster();
 
+/// `EEGraphicObject::mModels[anim]`.
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
+void *ee_units_gobj_model(const void *gobj, size_t anim);
+
+/// `EEGraphicObject::mModel`.
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`.
+void *ee_units_gobj_main_model(const void *gobj);
+
+/// `EEGraphicObject::mSounds1[anim]` (`which == 0`) / `mSounds2[anim]` (`which != 0`).
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
+void *ee_units_gobj_sound(const void *gobj, int32_t which, size_t anim);
+
+/// `EEGraphicObject::mTagPoints[anim]`.
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
+void *ee_units_gobj_tag_points(const void *gobj, size_t anim);
+
+/// `EEGraphicObject::GetTagPoints(part, kind)`: `ee_gfx_tags_find(mTags, mModels[part], kind)`.
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `part < 14`.
+void *ee_units_gobj_find_tags(const void *gobj, size_t part, long kind);
+
+/// `EEGraphicObject::mTopPoint` (`top`) / `mDefaultPoint` (`!top`).
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `out` is writable.
+void ee_units_gobj_point(const void *gobj, bool top, float (*out)[3]);
+
+/// `EEGraphicObject::mTurretParts.size()` (`which == 0`) / `mOrbitals.size()` (`which == 1`).
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`.
+size_t ee_units_gobj_vec_len(const void *gobj, int32_t which);
+
+/// `EEGraphicObject::mTurretParts[idx]` position and/or transformation.
+///
+/// # Safety
+/// `gobj` is a live `EEGraphicObject*`, `idx < mTurretParts.size()`.
+void ee_units_gobj_turret_part(const void *gobj, size_t idx, float (*pos)[3], float (*xform)[4][4]);
+
+/// `GEModel::GetBoundingBox(frame).GetTopRightBack()`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`, `out` is writable.
+void ee_units_gemod_box_top(const void *model, unsigned long frame, float (*out)[3]);
+
+/// `GEModel::GetBoundingBox(frame).Transform(t).GetTopRightBack().GetZ()`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`, `t` is a valid 4x4 transformation.
+float ee_units_gemod_box_transform_top_z(const void *model,
+                                         unsigned long frame,
+                                         const float (*t)[4][4]);
+
+/// `GEModel::GetInternalTransform(frame)`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`, `out` is writable.
+void ee_units_gemod_internal_transform(const void *model, unsigned long frame, float (*out)[4][4]);
+
+/// `GEModel::GetParentModel()`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`.
+void *ee_units_gemod_parent(const void *model);
+
+/// `GEModel::GetFrameCount()`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`.
+unsigned long ee_units_gemod_frame_count(const void *model);
+
+/// `GEModel::GetTagPoint(idx, frame)`.
+///
+/// # Safety
+/// `model` is a live `GEModel*`, `out` is writable.
+void ee_units_gemod_tag_point(const void *model,
+                              unsigned long idx,
+                              unsigned long frame,
+                              float (*out)[3]);
+
 /// One of the mesh's inline members (`EE_UNITS_MAP_Q_*`), as GETerrainMesh.h forwards it.
 int64_t ee_units_map_mesh_q(uint64_t map, uint32_t what, unsigned long x, unsigned long y);
 
@@ -3044,8 +3133,89 @@ void ee_units_g_calamity_media(void *player,
                                unsigned long class_enum,
                                bool load);
 
+/// `EECalamityManager::GetInstance()->CreateCalamity(...)`.
+bool ee_units_g_calamity_create(int32_t kind,
+                                unsigned long class_enum,
+                                unsigned long caster_id,
+                                unsigned long target_id,
+                                long x,
+                                long y,
+                                unsigned long player);
+
 /// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
 bool ee_units_g_in_storm(long x, long y);
+
+/// `EESoundObject::Get(index)`.
+void *ee_units_snd_get(unsigned long index);
+
+/// `EESoundObject::LoadMedia` (`load`) / `UnloadMedia` (`!load`).
+///
+/// # Safety
+/// `sound` is a live `EESoundObject*`.
+long ee_units_snd_media(void *sound, bool load);
+
+/// `EESoundObject::Play(vol, pan, pitch)`.
+///
+/// # Safety
+/// `sound` is a live `EESoundObject*`.
+long ee_units_snd_play(void *sound, float vol, float pan, float pitch);
+
+/// `EESoundObject::mVolume`.
+///
+/// # Safety
+/// `sound` is a live `EESoundObject*`.
+float ee_units_snd_volume(const void *sound);
+
+/// `gSoundManager->Play(sound->mSampleID, vol, pan, pitch, looping, NULL)`.
+/// If `use_sound_vol` is true, `vol` is replaced by `sound->mVolume`.
+/// If `use_sound_looping` is true, `looping` is `sound->mLooping`, else `false`.
+///
+/// # Safety
+/// `sound` is a live `EESoundObject*`.
+void ee_units_snd_play_sample(const void *sound,
+                              float vol,
+                              float pan,
+                              float pitch,
+                              bool use_sound_vol,
+                              bool use_sound_looping);
+
+/// `gSoundManager->PlayAndReturnReferencedNode(sound->mSampleID, vol, pan, pitch, sound->mLooping, name)`.
+///
+/// # Safety
+/// `sound` is a live `EESoundObject*`.
+void *ee_units_snd_play_node(const void *sound,
+                             float vol,
+                             float pan,
+                             float pitch);
+
+/// `SESMInstanceNode` / `gSoundManager` node operations:
+/// 0=Reference, 1=Dereference, 2=Stop(false), 3=Stop(!GetIsLooping), 4=GetIsLooping,
+/// 5=UIsNone32(GetInstanceID), 6=GetSampleID, 7=SetSoundParameters(f0, f1, f2).
+///
+/// # Safety
+/// `node` is a live `SESMInstanceNode*` (or null where the sound manager accepts null).
+int64_t ee_units_snd_node_op(void *node, int32_t op, float f0, float f1, float f2);
+
+/// `EEGraphicEffect::Load(false)` (`load`) / `Unload()` (`!load`).
+///
+/// # Safety
+/// `effect` is a live `EEGraphicEffect*`.
+void ee_units_fx_media(void *effect, bool load);
+
+/// `EEMedia::Get(index)` (`ee_db_media`).
+void *ee_units_media_get(unsigned long index);
+
+/// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
+///
+/// # Safety
+/// `media` is a live `EEModel*` / `EEMedia*`.
+long ee_units_media_load(void *media, bool load);
+
+/// `EEButtonObject::Get(index)` (`ee_db_buttons`).
+void *ee_units_btn_get(long index);
+
+/// `ee_gamecpp_db_button_acquire(EEButtonObject::Get(index))` (`acquire`) / `release` (`!acquire`).
+void ee_units_btn_acquire(long index, bool acquire);
 
 /// `ClearSounds()` (the manager's destructor): every sound dropped, the vector freed.
 void ee_gamecpp_ambient_clear(void *manager);

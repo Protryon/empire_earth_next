@@ -1990,9 +1990,6 @@ struct EeCombatConversionIn {
   float factor;
 };
 
-/// The argument block of an operation.
-using EeCombatWorldArgs = int64_t[12];
-
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 struct EeCombatDamageCall {
   /// `DAMAGE_DIRECT`, `DAMAGE_SPLASH` or `DAMAGE_TRAMPLE`
@@ -2024,6 +2021,9 @@ struct EeCombatQueryHost {
                         float scale);
   void (*footprint_tile)(void *ctx, uint64_t object, int32_t (*out)[2]);
 };
+
+/// The argument block of an operation.
+using EeCombatWorldArgs = int64_t[12];
 
 /// The C++ host of the bodies here: the reads' table and the operations (`ctx`: the reads' context).
 struct EeCombatWorldHost {
@@ -2660,15 +2660,6 @@ float ee_combat_attack_factor_of(long kind,
                                  unsigned long player,
                                  unsigned long target);
 
-/// EEComplexUnit.cpp: the statements of the query host (`read` true: an `EE_COMBAT_Q_*` read of `object`) and
-/// of the world host (`EE_COMBAT_W_*`) that call other lanes' C++
-extern uint64_t ee_units_cgq_host(int32_t code,
-                                  bool read,
-                                  uint64_t unit,
-                                  uint64_t object,
-                                  uint64_t other,
-                                  EeCombatWorldArgs *args);
-
 /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
 extern int32_t ee_units_cgq_intersects(void *ctx,
                                        uint64_t candidate,
@@ -2676,13 +2667,6 @@ extern int32_t ee_units_cgq_intersects(void *ctx,
                                        int32_t segment,
                                        uint32_t lod,
                                        float scale);
-
-extern int64_t ee_units_cg_host(int32_t op,
-                                uint64_t unit,
-                                uint64_t a,
-                                int64_t b,
-                                int64_t c,
-                                float (*f)[4]);
 
 /// `EECombatCondition`
 int32_t ee_units_cg_condition(int32_t kind,

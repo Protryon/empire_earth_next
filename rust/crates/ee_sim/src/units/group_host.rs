@@ -138,7 +138,42 @@ impl GameGroups {
             return v;
         }
         // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe { ee_units_group_host(op, a, b, c, d, io) }
+        unsafe {
+            match op {
+                EE_UNITS_GROUP_OP_POST_SELECTION => {
+                    crate::units::host_fwd::sys::screens_ui_post_icon_bar_once(crate::units::host_fwd::user_interface());
+                    return 0;
+                }
+                EE_UNITS_GROUP_OP_PLAYER_UNIT => {
+                    return crate::units::host_fwd::sys::rts_player_unit(
+                        a as usize as *mut c_void,
+                        c as c_long as c_ulong,
+                    ) as usize as i64;
+                }
+                EE_UNITS_GROUP_OP_PLAY_SOUND => {
+                    let stats = (*crate::units::rec::unit(b)).mStats as usize;
+                    let slots = std::ptr::addr_of!(
+                        (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
+                    ) as *const *mut c_void;
+                    let sound = *slots.add(crate::units::upgrade_media::sound_slot(c == 0, -1));
+                    crate::units::host_fwd::sys::gamecpp_play_for_local(a as usize as *mut c_void, sound);
+                    return 0;
+                }
+                EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
+                    let civ = crate::units::player_objects::civilization_of(a);
+                    crate::units::host_fwd::sys::gamecpp_civ_add_upgrades(
+                        civ.cast(),
+                        (*civ).mPurchasedUpgrades.mItems.cast(),
+                        (*civ).mPurchasedUpgrades.mCount,
+                        crate::units::host_fwd::player_id_of(a) as c_long,
+                        false,
+                    );
+                    return 0;
+                }
+                _ => {}
+            }
+            ee_units_group_host(op, a, b, c, d, io)
+        }
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         let mut io = EeUnitsGroupIo::default();
