@@ -23,13 +23,9 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/FSChunk.h"
-#include "lle/GETextureManager.h"
 #include "lle/GETextureSet.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GEModelManager.h"
-#include "lle/Graphics Engine.h"
-#include "lle/UIFontTable.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
 #include "lle/UITextLabel.h"
@@ -40,7 +36,6 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
-#include "ee/EEGhostUnit.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EECommunications.h"
@@ -55,11 +50,8 @@
 #include "ee/EEPlayer.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
-#include "ee/EEEnvironmentManager.h"
 #include "ee/EEGameState.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/EEScenarioManager.h"
-#include "ee/EEMiniMap.h"
 #include "ee/EEUIMiniMap.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESELoadThread.h"
@@ -84,7 +76,7 @@ struct EEAmbientManagerMirror { EeAppAmbientFields mFields; EeAppAmbientCounts m
 static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused), "ambient_io.rs");
 static_assert(offsetof(EEAmbientSoundManager, mRandom) == offsetof(EEAmbientManagerMirror, mRandom) && sizeof(URandom) == 16 && offsetof(EEAmbientSoundManager, mSounds) == offsetof(EEAmbientManagerMirror, mSounds), "ambient_io.rs");
 static_assert(kUnitCategoryResource == 1 && kTechEpochPrehistoric == 0, "cheats.rs");
-static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && sizeof(EECameraKey) == sizeof(EeAppCameraKey) && offsetof(EECameraKey, mChanged) == offsetof(EeAppCameraKey, mChanged), "GE mirrors");
+static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion), "GE mirrors");
 static_assert(kActionAttackEnemyUnit == 2001 && kActionCalamityPreCast == 2030 && kActionSpecialLocation == 2032 && kActionIdle == 5000 && kActionOpen == 15000 && kMovementAir == 1 && kMovementSea == 4 && kUnitTypeCapitol == 0x29 && kUnitCategoryGate == 0x19 && kGoalCastCalamity == 11 && kTechConscriptionSpell == 1920 && kEffect2DLightning == 0x8 && kEffect3DDisease == 0x23 && kEffect3DTracerBeam == 0x40 && kCalamityStartSound == 2, "calamity.rs");
 static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry && sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord && sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "EEDT record layouts");
 static_assert(IDS_ARIAL == 1 && IDS_TIMES_NEW_ROMAN == 2 && IDS_COURIER_NEW == 3 && IDS_TAHOMA == 4 && IDS_CIVILIZATIONS == 29783 && IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND == 5865 && IDS_ERROR_CANT_RUN_16EA == 5866 && kSoundHotKeyAlarm == 0x3c2 && kPixelFormatZPrefer16 == 12, "startup.rs");
@@ -92,6 +84,7 @@ static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoi
 static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
 extern long gDefaultTerrain;
+extern EEMiniMap* gMiniMap;
 extern HINSTANCE gInstance;
 extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThreadName, gMousePointerThreadName, gScenarioEditorThreadName;
 extern EEEvent gEvent;
@@ -144,8 +137,6 @@ GETransformation gMiniMapTransformation;
 EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1) { ee_app_ambient_default(this); }
 EEAmbientSoundManager::~EEAmbientSoundManager() { ee_app_ambient_stop_sounds(this, &this->mAnalyzer, this, ee_gamecpp_ambient_host, false); ee_gamecpp_ambient_clear(this); }
 EECameraControl::EECameraControl() { ee_gamecpp_camera_new(this, this); }
-EEEnvironmentManager::EEEnvironmentManager() { ee_gamecpp_env_init(this); }
-EEEnvironmentManager::~EEEnvironmentManager() { ee_gamecpp_env_delete_storms(this); }
 EEGameOptionsPlayer::EEGameOptionsPlayer() { ee_app_options_player_default(this); this->mName = gEmptyString; }
 EEGameOptions::EEGameOptions() { ee_gamecpp_options_init(this); }
 EEGameOptions::EEGameOptions(const EEGameOptions& inOther) { ee_gamecpp_options_copy(this, &inOther); }
@@ -156,18 +147,10 @@ EEGameState::EEGameState() : mChecksum(true) { ee_gamecpp_state_init(this); }
 EEGameState::~EEGameState() { ee_gamecpp_state_destroy(this); }
 EEWorld::EEWorld() { ee_rts_world_construct(this); ee_gamecpp_world_init(this); }
 EEWorld::~EEWorld() { ee_gamecpp_world_destroy(this); ee_rts_world_destruct(this); }
-void EEWorld::CreateMiniMap(EEGameState* inState)
-{
-    delete gMiniMap;
-    gMiniMap = new EEMiniMap((static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
-    ee_gamecpp_minimap_set_map(gMiniMap, this->mMap);
-    gEEGameUI.mMiniMapUpdate(gMiniMap);
-}
 EECampaign::EECampaign() { this->mDirectory = (const char*)(gStartupDirectory + "data\\"); this->mRequiredCiv = ""; this->mBackgroundImage = ""; }
 EEMap::EEMap() { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct_empty(this); }
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain) { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain); }
 EEMap::~EEMap() { ee_gamecpp_map_destroy(this); ee_rts_map_destruct(this); delete this->mTerrainMesh; }
-EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer) { ee_rts_minimap_construct(this, inPlayer, inScreen); ee_gamecpp_minimap_construct(this, inMap); }
 
 // Kept out of line for tools/build.py HARNESS_HOOKS.
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)
@@ -204,23 +187,12 @@ void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE
 int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
-static FSFileSpec& EEStartupDirectorySpec()
-{
-    static FSFileSpec theDirectory;
-    theDirectory.SetDirectory(gStartupDirectory);
-    return theDirectory;
-}
-
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define SCREEN_ID gGamePreferences.mSettings.GetScreenID()
 extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::WDeleteEnvironment: delete ((EEWorld*)p)->mEnvironmentManager; break;
-    case O::WDeleteScenario: delete ((EEWorld*)p)->mScenarioManager; break;
-    case O::GhostDelete: delete (EEGhostUnit*)p; break;
-    case O::WCreateMiniMap: ((EEWorld*)p)->CreateMiniMap((EEGameState*)a[0]); break;
     case O::WorldLayoutRegister: EEWorldLayoutRegister(); break;
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0); break;
     case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false); break;
@@ -229,25 +201,15 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
     case O::MemFileDelete: delete (FSMemoryFile*)p; break;
     case O::StDeleteMap: delete (EEMap*)p; break;
-    case O::StDeleteScenario: delete (EEScenarioManager*)p; break;
-    case O::StDeleteEnvironment: delete (EEEnvironmentManager*)p; break;
     case O::StNewMap: return P64(new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain));
     case O::StNewEmptyMap: return P64(new EEMap);
     case O::PwUnitCreate: return P64(EEUnit::Create());
-    case O::StNewScenarioManager: return P64(new EEScenarioManager);
-    case O::StNewEnvironmentManager: return P64(new EEEnvironmentManager);
     case O::FileSpecNew: return P64(new FSFileSpec);
     case O::CampaignNew: return P64(new EECampaign);
     case O::CampaignDelete: delete (EECampaign*)p; break;
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
-    case O::GeInitialize: return GEInitialize(EEStartupDirectorySpec(), gInstance);
-    case O::NewTextureManager: gTextureManager = new GETextureManager(gDataPath); break;
-    case O::NewModelManager: gModelManager = new GEModelManager(gDataPath); break;
     case O::CreateGameWindow: return gRasterizer->GetScreen(SCREEN_ID)->CreateAWindow(GE2DPoint(f[0], f[1]), (unsigned long)a[0], (unsigned long)a[1], UString("Empire Earth Expansion"), UString("Empire Earth: The Art of Conquest"), gGameWindow, (long)a[2], NULL);
     case O::DeleteGameWindow: delete std::exchange(gGameWindow, nullptr); break;
-    case O::DeleteTextureManager: delete std::exchange(gTextureManager, nullptr); break;
-    case O::DeleteModelManager: delete std::exchange(gModelManager, nullptr); break;
-    case O::FontCreate: return P64(UIFontTable::FindOrCreateFont(*(UString*)p, (unsigned long)a[0], 2, (unsigned long)a[1]));
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p); break;
     case O::NewFsPath: return P64(new FSPath);
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0); break;
@@ -257,13 +219,8 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false); break;
-    case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
-    case O::MouseRelease: gMouse->Release(); break;
-    case O::NewUIManager: gUIManager = gEEGameUI.mNewManager(gRasterizer, gGamePreferences.mSettings.GetScreenMode() + 1, SCREEN_ID, "db\\"); break;
     case O::DeleteUIManager: delete std::exchange(gUIManager, nullptr); break;
-    case O::EntryNeInitialize: return NEInitialize(*(FSFileSpec*)p);
     case O::EntryRegisterNeMessages: NEMessage::RegisterKnownMessages(); break;
-    case O::EntryRegisterEeMessages: NEMessage::RegisterBuilder(0x41, 0xfd, [](unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); }); break;
     default: return EECore9OpA(inOp, p, a, f);
     }
     return 0;
@@ -321,7 +278,6 @@ extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void
     ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, u, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer);
     return (uint64_t)(uintptr_t)u;
 }
-extern "C" uint64_t ee_units_ghost_new(uint64_t inClass, uint64_t inPlayer, bool inNoMedia) { return (uint64_t)(uintptr_t)new EEGhostUnit(reinterpret_cast<EEUnitClass*>((uintptr_t)inClass)->GetUnitType(), reinterpret_cast<EEPlayer*>((uintptr_t)inPlayer), inNoMedia); }
 extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale) { return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale); }
 extern "C" void ee_units_cu_leaked_push(uintptr_t inUnit);
 extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)

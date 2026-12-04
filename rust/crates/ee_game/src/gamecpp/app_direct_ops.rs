@@ -4,7 +4,7 @@
 #![allow(clippy::too_many_lines)]
 
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
-use core::ptr::addr_of;
+use core::ptr::{addr_of, addr_of_mut};
 
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppfile;
@@ -52,7 +52,25 @@ mod sys {
         pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_ui_construct(rec: *mut c_void);
         pub fn ee_screens_ui_destroy(rec: *mut c_void);
+        pub fn ee_rts_minimap_construct(map: *mut c_void, player: *mut c_void, screen: *mut c_void);
         pub fn ee_rts_minimap_destruct(map: *mut c_void);
+        pub fn ee_scenario_en_manager(m: *mut c_void, op: u32);
+        pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long);
+        pub fn ee_ui_font_table_host(
+            obj: *mut c_void,
+            op: ee_ui::obj::EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_net_initialize() -> i32;
+        pub fn ee_netmsg_register_builder(
+            first: u8,
+            last: u8,
+            builder: Option<unsafe extern "C" fn(*mut u8) -> *mut c_void>,
+        );
         pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
@@ -2222,6 +2240,146 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::RegisterShutdownPersistents => {
                 ee_base::util::system::ee_util_register_shutdown(shutdown_persistents) as i64
             }
+            // ---- Sim Round 7: remaining EeGameCpp ops from Empire Earth.cpp
+            O::StNewEnvironmentManager => {
+                let obj = Box::into_raw(Box::new(core::mem::zeroed::<ee_sim::records::EeEnvironmentFields>()));
+                super::weather::ee_gamecpp_env_init(obj.cast());
+                obj as usize as i64
+            }
+            O::StDeleteEnvironment => {
+                if p != 0 {
+                    super::weather::ee_gamecpp_env_delete_storms(p as *mut c_void);
+                    drop(Box::from_raw(p as *mut ee_sim::records::EeEnvironmentFields));
+                }
+                0
+            }
+            O::WDeleteEnvironment => {
+                let env = (*rec::world(p)).mEnvironmentManager;
+                if !env.is_null() {
+                    super::weather::ee_gamecpp_env_delete_storms(env.cast());
+                    drop(Box::from_raw(env as *mut ee_sim::records::EeEnvironmentFields));
+                }
+                0
+            }
+            O::StNewScenarioManager => scenario_manager_new() as usize as i64,
+            O::StDeleteScenario => {
+                scenario_manager_delete(p as *mut ScenarioManagerObj);
+                0
+            }
+            O::WDeleteScenario => {
+                scenario_manager_delete((*rec::world(p)).mScenarioManager as *mut ScenarioManagerObj);
+                0
+            }
+            O::GhostDelete => {
+                #[cfg(not(test))]
+                if p != 0 {
+                    let obj = p as *mut super::unit_ai_host::EeGhostUnitObj;
+                    ee_sim::units::ghost_more::ee_units_ghost_more(
+                        ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_DESTROY,
+                        obj.cast(),
+                        core::ptr::null_mut(),
+                        0,
+                        0,
+                    );
+                    drop(Box::from_raw(obj));
+                }
+                0
+            }
+            O::WCreateMiniMap => {
+                let old = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
+                if !old.is_null() {
+                    crate::app::minimap_ffi::ee_app_minimap_free((*old).mRust);
+                    sys::ee_rts_minimap_destruct(old.cast());
+                    drop(Box::from_raw(old));
+                }
+                let mm = Box::into_raw(Box::new(core::mem::zeroed::<EeRtsMiniMapFields>()));
+                let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
+                let screen_idx = *(gobj::gScreenIndex.0 as *const c_ulong);
+                let screen = ge::rs(rast, screen_idx).screen;
+                let state = a[0] as usize as *const ee_sim::records::EeGameStateFields;
+                let player = super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
+                sys::ee_rts_minimap_construct(mm.cast(), player, screen);
+                super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
+                *addr_of_mut!(g::gMiniMap) = mm.cast();
+                let map = (*(p as *const ee_sim::records::EeRtsWorldFields)).mMap;
+                super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
+                let f = (*addr_of!(g::gEEGameUI))[7];
+                if !f.is_null() {
+                    let update: unsafe extern "C" fn(*mut c_void) = core::mem::transmute(f);
+                    update(mm.cast());
+                }
+                0
+            }
+            O::GeInitialize => ee_render::ge::startup::ee_ge_initialize(*addr_of!(g::gInstance)) as i64,
+            O::NewTextureManager => {
+                let slot = Box::into_raw(Box::new(core::ptr::null_mut::<ee_render::ge::texobj::EeGeTextureManager>()));
+                *slot = ee_render::ge::game_hosts::ee_ge_game_texman_new(slot.cast(), *addr_of!(g::gDataPath));
+                *addr_of_mut!(g::gTextureManager) = slot.cast();
+                0
+            }
+            O::DeleteTextureManager => {
+                let old = core::mem::replace(&mut *addr_of_mut!(g::gTextureManager), core::ptr::null_mut());
+                if !old.is_null() {
+                    let slot = old as *mut *mut ee_render::ge::texobj::EeGeTextureManager;
+                    ee_render::ge::texobj::ee_ge_texman_free(*slot);
+                    drop(Box::from_raw(slot));
+                }
+                0
+            }
+            O::NewModelManager => {
+                let slot = Box::into_raw(Box::new(core::ptr::null_mut::<ee_render::ge::manobj::EeGeModelManager>()));
+                *slot = ee_render::ge::game_hosts::ee_ge_game_modman_new(slot.cast(), *addr_of!(g::gDataPath));
+                *addr_of_mut!(g::gModelManager) = slot.cast();
+                0
+            }
+            O::DeleteModelManager => {
+                let old = core::mem::replace(&mut *addr_of_mut!(g::gModelManager), core::ptr::null_mut());
+                if !old.is_null() {
+                    let slot = old as *mut *mut ee_render::ge::manobj::EeGeModelManager;
+                    ee_render::ge::manobj::ee_ge_modman_free(*slot);
+                    drop(Box::from_raw(slot));
+                }
+                0
+            }
+            O::MouseLoad => {
+                let pr = gobj::pref();
+                let rast = *addr_of!(g::gRasterizer) as usize;
+                let screen = ge::rs(rast, pr.mScreenID as c_ulong).screen;
+                super::ro_views::ee_gamecpp_mo_load(*addr_of!(g::gMouse), screen) as i64
+            }
+            O::MouseRelease => {
+                super::ro_views::ee_gamecpp_mo_release(*addr_of!(g::gMouse));
+                0
+            }
+            O::NewUIManager => {
+                let pr = gobj::pref();
+                let f = (*addr_of!(g::gEEGameUI))[8];
+                if !f.is_null() {
+                    let db = TempUStr::from_bytes(b"db\\");
+                    let make: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *const c_void) -> *mut c_void =
+                        core::mem::transmute(f);
+                    *addr_of_mut!(g::gUIManager) = make(
+                        *addr_of!(g::gRasterizer),
+                        (pr.mScreenMode + 1) as c_ulong,
+                        pr.mScreenID as c_ulong,
+                        core::ptr::from_ref(&db.0).cast(),
+                    );
+                }
+                0
+            }
+            O::FontCreate => ee_ui::fonttableobj::ee_ui_font_tables(
+                ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
+                p as isize,
+                a[0] as isize,
+                2,
+                a[1] as isize,
+                Some(sys::ee_ui_font_table_host),
+            ) as i64,
+            O::EntryNeInitialize => sys::ee_net_initialize() as i64,
+            O::EntryRegisterEeMessages => {
+                sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
+                0
+            }
             _ => return None,
         })
     }
@@ -2232,6 +2390,57 @@ struct ResourceFileObj {
     module: *mut c_void,
     language: u16,
     owns_module: bool,
+}
+
+#[repr(C)]
+struct ScenarioManagerObj {
+    fields: ee_sim::scenario::manager::EeScenarioManagerFields,
+    k008: crate::app::camera::EeAppCameraKey,
+    data: ee_sim::scenario::elements::EeScenarioManagerData,
+    messages: ee_sim::scenario::elements::EeScenarioMessages,
+    media_strings: [EeUWideStringObj; 7],
+}
+
+unsafe fn scenario_manager_new() -> *mut ScenarioManagerObj {
+    let mut obj: ScenarioManagerObj = core::mem::zeroed();
+    obj.k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
+    obj.k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
+    obj.data.mExportFileName.rec = ee_base::ustring::ee_uwstring_new();
+    obj.data.mLastChatText.rec = ee_base::ustring::ee_uwstring_new();
+    for s in &mut obj.media_strings {
+        s.rec = ee_base::ustring::ee_uwstring_new();
+    }
+    let ptr = Box::into_raw(Box::new(obj));
+    (*ptr).fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
+    (*ptr).fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
+    sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
+    ptr
+}
+
+unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
+    if ptr.is_null() {
+        return;
+    }
+    sys::ee_scenario_en_round(
+        ptr.cast(),
+        ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY,
+        core::ptr::null(),
+        0,
+        0,
+    );
+    ee_sim::scenario::manager::ee_scenario_lists_free((*ptr).fields.mLists.cast());
+    ee_sim::scenario::elements::ee_scenario_messages_free(&mut (*ptr).messages);
+    ee_sim::scenario::elements::ee_scenario_manager_data_free(&mut (*ptr).data);
+    ee_base::ustring::ee_uwstring_delete((*ptr).data.mExportFileName.rec);
+    ee_base::ustring::ee_uwstring_delete((*ptr).data.mLastChatText.rec);
+    for s in &(*ptr).media_strings {
+        ee_base::ustring::ee_uwstring_delete(s.rec);
+    }
+    drop(Box::from_raw(ptr));
+}
+
+unsafe extern "C" fn build_ee_msg(memory: *mut u8) -> *mut c_void {
+    super::msg_objs::ee_gamecpp_msg_build(memory.cast())
 }
 
 unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
