@@ -2156,8 +2156,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::WsPlayer => {
                 let pl = rec::g_player(a[0] as usize);
-                let pl_name_obj = (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, names))
-                    as *const EeUWideStringObj;
+                let pl_name_obj =
+                    (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, names)) as *const EeUWideStringObj;
                 let cmp_name_obj = a[1] as usize as *const EeUWideStringObj;
                 let pl_text = ee_uwstring_text((*pl_name_obj).rec);
                 let cmp_text = ee_uwstring_text((*cmp_name_obj).rec);
@@ -2185,7 +2185,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                 let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
                     as *const EeUStringObj;
-                let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
+                let dst =
+                    (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
                 ee_ustring_assign_text((*dst).rec, ee_ustring_text((*rname).rec));
                 0
             }
@@ -2193,7 +2194,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                 let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
                     as *const EeUStringObj;
-                let pref = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
+                let pref =
+                    (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
                 let a_ptr = ee_ustring_text((*rname).rec);
                 let b_ptr = ee_ustring_text((*pref).rec);
                 let eq = if a_ptr.is_null() || b_ptr.is_null() {
@@ -2434,13 +2436,7 @@ unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
     if ptr.is_null() {
         return;
     }
-    sys::ee_scenario_en_round(
-        ptr.cast(),
-        ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY,
-        core::ptr::null(),
-        0,
-        0,
-    );
+    sys::ee_scenario_en_round(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY, core::ptr::null(), 0, 0);
     ee_sim::scenario::manager::ee_scenario_lists_free((*ptr).fields.mLists.cast());
     ee_sim::scenario::elements::ee_scenario_messages_free(&mut (*ptr).messages);
     ee_sim::scenario::elements::ee_scenario_manager_data_free(&mut (*ptr).data);
@@ -2595,10 +2591,7 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     let b = &*((candidate as usize + pm_off) as *const GePhysicalModelObj);
     let l = if segment != 0 {
         let f = *line;
-        Ge3DLine {
-            start: Ge3DPoint { x: f[0], y: f[1], z: f[2] },
-            direction: GeVector { x: f[3], y: f[4], z: f[5] },
-        }
+        Ge3DLine { start: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, direction: GeVector { x: f[3], y: f[4], z: f[5] } }
     } else {
         core::mem::zeroed()
     };
@@ -2709,7 +2702,10 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
         EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
         EE_UNITS_GAME_OVER_IS_HUMAN => {
             let pl = rec::g_player(a as usize);
-            i64::from(*(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
+            i64::from(
+                *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                    == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
+            )
         }
         EE_UNITS_GAME_OVER_REMOVE => {
             crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as c_ulong);
