@@ -1087,7 +1087,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
         EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_SCROLL_EDGES, EE_SCREENS_SH_TERRAIN_RUST,
     };
-    use crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_POST;
+    use crate::screens::shells_seditor::{EE_SCREENS_SH_SE_ACTION_POST, EE_SCREENS_SH_SE_DIPLOMACY};
     use crate::screens::shells_unit::{
         EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_EDITOR_TEXTURE, EE_SCREENS_SH_ENTER_KEY,
         EE_SCREENS_SH_UNIT_SELECT_TYPE,
@@ -1152,6 +1152,10 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         }
         EE_SCREENS_SH_CAPTURE_MOUSE => {
             direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CaptureMouse, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_SE_DIPLOMACY => {
+            crate::screens::editor_seplx::ee_screens_sepl_diplomacy_show(ctl, a as c_ulong, b != 0);
             0
         }
         EE_SCREENS_SH_ACTION_POST | EE_SCREENS_SH_SE_ACTION_POST => {

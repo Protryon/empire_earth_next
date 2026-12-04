@@ -1022,7 +1022,7 @@ shims! {
     fn um_strings_clear() = ui15a_direct::um_strings_clear;
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ee_screenscpp_ct_new_status_button;
-    fn ct_new_error_log(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_error_log;
+    fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
     fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
     fn ct_new_status_bar(table: usize, form: usize) -> usize = ui_make::ct_new_status_bar;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ee_screenscpp_ct_new_select_units;
@@ -1033,7 +1033,7 @@ shims! {
     fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
     fn ct_new_games_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_games_box;
     fn ct_new_stat_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_stat_box;
-    fn ct_new_saved_group(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_saved_group;
+    fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
     fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
     fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
@@ -2373,7 +2373,7 @@ shims! {
     fn dlg_button_font(button: usize) = obj_direct::dlg_button_font;
     fn dlg_new_label(dialog: usize) -> usize = obj_direct::dlg_new_label;
     fn dlg_new_edit(dialog: usize) -> usize = obj_direct::dlg_new_edit;
-    fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize = ee_screenscpp_dlg_new_button;
+    fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize = ui_make::dlg_new_button;
     fn dlg_edit_selected_color(edit: usize) = tk_direct::dlg_edit_selected_color;
     fn dlg_edit_bg_color(edit: usize) = tk_direct::dlg_edit_bg_color;
     fn dlg_edit_cursor_color(edit: usize) = tk_direct::dlg_edit_cursor_color;
@@ -3048,8 +3048,8 @@ shims! {
     fn bars_line_height(control: usize) -> u64 = ui15a_direct::bars_line_height;
     fn bars_rhombus_rect(rhombus: usize, left: f32, top: f32, right: f32, bottom: f32) = tk_direct::bars_rhombus_rect;
     fn bars_draw(control: usize, rhombus: usize) -> i64 = tk_direct::bars_draw;
-    fn sf_icon_bar_new(table: usize, form: usize) -> usize = ee_screenscpp_sf_icon_bar_new;
-    fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ee_screenscpp_sf_chat_line_new;
+    fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
+    fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ee_screenscpp_mfb_group_main;
     fn mfb_unit_info(form: usize) -> usize = uit_direct::mfb_unit_info;

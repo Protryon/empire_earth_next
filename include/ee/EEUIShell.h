@@ -1,45 +1,32 @@
-// New (port; UI cluster round 3): the generic C++ shells of the game's control classes whose logic is Rust
-// (ee_game screens shells.rs). One shell per toolkit base (a button, a radio button, a check box, a combo box, a
-// string list box, an edit box, a slider): the control's members ask the Rust kind (EE_SCREENS_SK_*) when the kind
-// overrides them (its mask, EE_SCREENS_SV_* bits), else run the base's (ee_screens ctl_slots.rs). The
-// kind's own state and methods are Rust (EEUIShell::Op); the game's C++ it needs is ee_screenscpp_shell
-// (EEUIShell.cpp). KindName is the class the kind replaces (the editor and civilization gates print it).
-// Requires lle/GEColor.h, lle/GERhombus.h (the toolkit headers' own).
+// New (port; UI cluster round 3, Rust-allocated control shells in UI round 16): the generic shell base
+// (`EEUIShell`) and form shell (`EEUIShellForm`). Control shells are allocated in Rust (`ee_game::screens::ui_make`);
+// `EEUIShell::Of(UIControl*)` resolves the shell subobject via `ee_screens_shell_of_control`.
 #ifndef EE_EEUISHELL_H
 #define EE_EEUISHELL_H
 
 #include <vector>
+#include "lle/UIForm.h"
 #include "lle/UIRadioButton.h"
 #include "lle/UICheckBox.h"
-#include "lle/UILBString.h"
-#include "lle/UIEditBox.h"
 #include "lle/UIComboBox.h"
-#include "ee/EEUIRustControl.h"
-
-// the scenario editor's diplomacy button state (EESEDiplomacyShow, ee/EESERBUnitTypes.h: its bitmaps and help text),
-// which the shells' op EE_SCREENS_SH_SE_DIPLOMACY sets; EESERBUnitTypes.cpp sets the pointer at static
-// initialization, so the shells' unit names no editor unit (tools/cpp_deps.py; PORT_LEARNINGS "Cycle cuts, round 3")
-inline void (*gEEUIShellDiplomacyShow)(UIButton* inButton, unsigned long inState, bool inHelp) = nullptr;
+#include "lle/UIEditBox.h"
+#include "lle/UITextLabel.h"
+#include "rust/game/screens.h"
 
 class EEUIShell {
 public:
-    // the shell of inControl (inForm), NULL for another control (form)
-    static EEUIShell* Of(UIControl* inControl);   // (by the control's kind: below)
-    static EEUIShell* Of(UIForm* inForm);   // (by the form's kind: below)
-    // the kind's op on inControl (0 for a control that is not a shell: Rust finds the shell by the control's address,
-    // the one each shell registered at its Make)
+    static EEUIShell* Of(UIControl* inControl)
+    {
+        return reinterpret_cast<EEUIShell*>(ee_screens_shell_of_control(inControl));
+    }
+    static EEUIShell* Of(UIForm* inForm);
     static int64_t Op(UIControl* inControl, uint32_t inOp, int64_t inA = 0, int64_t inB = 0, float* ioF = NULL)
     {
         return ee_screens_shell_op_at(inControl, inOp, inA, inB, ioF);
     }
-    // the toolkit base a shell is over (Make sets the control's kind by it: EEUIShellAs casts a control shell to its
-    // class by the kind). No vtable of its own: Text (the control's text: inWhich 0 its own GEText, 1 its label's) and
-    // a form shell's BaseCall and SelfCall are each concrete shell's plain members
     enum Base : uint32_t { kButton, kRadio, kCheck, kCombo, kList, kEdit, kSlider, kControl, kForm };
-    // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
     void Make(uint32_t inKind, Base inBase, void* inControl, const std::vector<int64_t>& inArgs)
     {
-        if (inBase != kForm) static_cast<UIControl*>(inControl)->mControlKind = (EeUiControlKind)((uint32_t)EeUiControlKind::ShellButton + inBase);
         ee_screens_shell_make(&this->mState, &this->mOver, inKind, inControl, inArgs.data(), (uint32_t)inArgs.size());
     }
 
@@ -47,120 +34,6 @@ public:
     uint64_t mOver = 0;
 };
 
-// The shell over the toolkit control B (D the most derived shell, whose constructor makes the kind). No member of
-// its own: the control's once-virtual members ask the kind in Rust (LLE/UI round 11: ee_screens ctl_slots.rs, the
-// kind's override when its mask has it, else the base's body), and so do the base calls a kind makes.
-template <class B, class D> class EEUIShellOf : public B, public EEUIShell {
-public:
-    using B::B;
-    GEText* Text(int64_t) { return NULL; }
-};
-
-class EEUIShellButton : public EEUIShellOf<UIButton, EEUIShellButton> {
-public:
-    EEUIShellButton(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId, GEBitmap* inNormal,
-                    GEBitmap* inFocused, GEBitmap* inPressed, const GERectangle& inRectangle, UIForm* inForm,
-                    unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inNormal, inFocused, inPressed, inRectangle, inForm, inIndex, inBorderThickness)
-    {
-        this->Make(inKind, kButton, static_cast<UIButton*>(this), inArgs);
-    }
-    GEText* Text(int64_t) { return this->GetGEText(); }
-};
-
-class EEUIShellRadio : public EEUIShellOf<UIRadioButton, EEUIShellRadio> {
-public:
-    EEUIShellRadio(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId, const UWideString& inText,
-                   GEFont* inFont, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
-                   unsigned long inBorderThickness, bool inIsPushButton, bool inIsChecked, bool inScaleBitmap)
-        : EEUIShellOf(inId, inText, inFont, inRectangle, inForm, inIndex, inBorderThickness, inIsPushButton,
-                            inIsChecked, inScaleBitmap)
-    {
-        this->Make(inKind, kRadio, static_cast<UIRadioButton*>(this), inArgs);
-    }
-    GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
-};
-
-class EEUIShellCheck : public EEUIShellOf<UICheckBox, EEUIShellCheck> {
-public:
-    EEUIShellCheck(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId, const UWideString& inText,
-                   GEFont* inFont, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
-                   unsigned long inBorderThickness, bool inScaleBitmap)
-        : EEUIShellOf(inId, inText, inFont, inRectangle, inForm, inIndex, inBorderThickness, inScaleBitmap)
-    {
-        this->Make(inKind, kCheck, static_cast<UICheckBox*>(this), inArgs);
-    }
-    GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
-};
-
-class EEUIShellCombo : public EEUIShellOf<UIComboBox, EEUIShellCombo> {
-public:
-    EEUIShellCombo(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId, unsigned long inTextBoxType,
-                   const std::vector<UWideString>& inData, GEFont* inFont, const GERectangle& inRectangle,
-                   unsigned long inMaxListBoxHeight, UIForm* inForm, unsigned long inIndex, unsigned long inMaxChars,
-                   unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inTextBoxType, inData, inFont, inRectangle, inMaxListBoxHeight, inForm, inIndex, inMaxChars,
-                      inBorderThickness)
-    {
-        this->Make(inKind, kCombo, static_cast<UIComboBox*>(this), inArgs);
-    }
-    GEText* Text(int64_t) { return this->GetGEText(); }
-};
-
-class EEUIShellList : public EEUIShellOf<UILBString, EEUIShellList> {
-public:
-    EEUIShellList(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
-                  const std::vector<UWideString>& inData, GEFont* inFont, bool inAutoSelect,
-                  const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inData, inFont, inAutoSelect, inRectangle, inForm, inIndex, inBorderThickness,
-                      EeUiListKind::ShellList)
-    {
-        this->Make(inKind, kList, static_cast<UILBString*>(this), inArgs);
-    }
-    // (ButtonUp and ChangeSelectionIndex: the kind's when its mask has them, EeUiListKind::ShellList)
-    GEText* Text(int64_t) { return this->GetGEText(); }
-};
-
-class EEUIShellEdit : public EEUIShellOf<UIEditBox, EEUIShellEdit> {
-public:
-    EEUIShellEdit(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId, GEFont* inFont,
-                  unsigned long inMaxChars, bool inNumbersOnly, const GERectangle& inRectangle, UIForm* inForm,
-                  unsigned long inIndex, unsigned long inBorderThickness, bool inMultiLine, bool inPasswordBox)
-        : EEUIShellOf(inId, inFont, inMaxChars, inNumbersOnly, inRectangle, inForm, inIndex, inBorderThickness,
-                      inMultiLine, inPasswordBox)
-    {
-        this->Make(inKind, kEdit, static_cast<UIEditBox*>(this), inArgs);
-    }
-    GEText* Text(int64_t) { return this->GetGEText(); }
-};
-
-class EEUIShellSlider : public EEUIShellOf<UISlider, EEUIShellSlider> {
-public:
-    EEUIShellSlider(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
-                    const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex,
-                    unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inRectangle, inSliderStyle, inForm, inIndex, inBorderThickness)
-    {
-        this->Make(inKind, kSlider, static_cast<UISlider*>(this), inArgs);
-    }
-};
-
-// a plain control (UIControl, its pure virtuals EEUIRustControl's: nothing, 0): the paint areas, the icon bar. Its
-// slots hold the C++ objects a kind's host cases need (the icon bar's bitmaps and sounds); EEUIRustControl's class
-// ops are Rust's (the icon bar's: icon_bar_ops.rs over EEUIShell.cpp's shims). The slots (mSlots) are the Rust
-// record EeScreensShellSlots (hud_fields.rs)
-class EEUIShellControl : public EEUIShellOf<EEUIRustControl, EEUIShellControl>, public EeScreensShellSlots {
-public:
-    EEUIShellControl(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
-                     const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inRectangle, inForm, inIndex, inBorderThickness), EeScreensShellSlots()
-    {
-        this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
-    }
-};
-
-// a form (UIForm): its once-virtual members the kind's when it overrides them, else UIForm's (ee_screens list_kinds.rs
-// shell_form_slot); a kind's base and own calls are EE_SCREENS_SH_FORM_BASE + v and EE_SCREENS_SH_FORM_SELF (Rust)
 class EEUIShellForm : public UIForm, public EEUIShell {
 public:
     EEUIShellForm(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inControlCount,
@@ -172,39 +45,14 @@ public:
     }
 };
 
-
 inline EEUIShell* EEUIShell::Of(UIForm* inForm)
 {
     return inForm != NULL && inForm->GetKind() == EeUiFormKind::Shell ? static_cast<EEUIShellForm*>(inForm) : NULL;
 }
 
-// the file combo box (EEUIFileComboBox, shells_files.rs): "none", then inPath's files matching inPattern without their
-// extensions; CreateEntries refills it, SelectFile selects the line of a name (else "none": kErrorNotFound)
-UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsigned long inId, GEFont* inFont,
-                                  const GE2DPoint& inLocation, unsigned long inWidth, UIForm* inForm, unsigned long inIndex);
 inline long EEUIFileComboSelect(UIControl* inList, const UWideString& inName)
 {
     return (long)EEUIShell::Op(inList, EE_SCREENS_SKOP_FILE_SELECT, (int64_t)&inName);
-}
-
-// f(the control shell inControl as its class), by its kind (UIControl::GetKind); 0 for another control
-template <class F> int64_t EEUIShellAs(UIControl* inControl, F&& f)
-{
-    switch (inControl->GetKind()) {
-    case EeUiControlKind::ShellButton: return (int64_t)f(static_cast<EEUIShellButton*>(inControl));
-    case EeUiControlKind::ShellRadio: return (int64_t)f(static_cast<EEUIShellRadio*>(inControl));
-    case EeUiControlKind::ShellCheck: return (int64_t)f(static_cast<EEUIShellCheck*>(inControl));
-    case EeUiControlKind::ShellCombo: return (int64_t)f(static_cast<EEUIShellCombo*>(inControl));
-    case EeUiControlKind::ShellList: return (int64_t)f(static_cast<EEUIShellList*>(inControl));
-    case EeUiControlKind::ShellEdit: return (int64_t)f(static_cast<EEUIShellEdit*>(inControl));
-    case EeUiControlKind::ShellSlider: return (int64_t)f(static_cast<EEUIShellSlider*>(inControl));
-    case EeUiControlKind::ShellControl: return (int64_t)f(static_cast<EEUIShellControl*>(inControl));
-    default: return 0;
-    }
-}
-inline EEUIShell* EEUIShell::Of(UIControl* inControl)
-{
-    return inControl ? (EEUIShell*)EEUIShellAs(inControl, [](auto* inShell) { return static_cast<EEUIShell*>(inShell); }) : NULL;
 }
 
 #endif

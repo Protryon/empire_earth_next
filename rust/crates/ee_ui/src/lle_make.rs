@@ -78,20 +78,20 @@ struct RustFileComboBox {
 
 /// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
 #[repr(C)]
-struct RustLinesView {
-    list: *mut EeUiList,
-    which: u32,
+pub struct RustLinesView {
+    pub list: *mut EeUiList,
+    pub which: u32,
 }
 
 /// `UILBString`: `UIListBox<UWideString>` + `mText` + `mCopiedText`.
 #[repr(C)]
-struct RustLBString {
-    head: RustControlHead,
-    rust: *mut EeUiList,
-    data: RustLinesView,
-    copy: RustLinesView,
-    text: *mut c_void,
-    copied_text: *mut c_void,
+pub struct RustLBString {
+    pub head: RustControlHead,
+    pub rust: *mut EeUiList,
+    pub data: RustLinesView,
+    pub copy: RustLinesView,
+    pub text: *mut c_void,
+    pub copied_text: *mut c_void,
 }
 
 /// `UIFileListBox`: `UILBString` + `EeUiFileList*`.
@@ -103,14 +103,29 @@ struct RustFileListBox {
 
 /// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
 #[repr(C)]
-struct CppWideVec {
-    begin: *const CppUWideString,
-    end: *const CppUWideString,
-    cap: *const CppUWideString,
+pub struct CppWideVec {
+    pub begin: *const CppUWideString,
+    pub end: *const CppUWideString,
+    pub cap: *const CppUWideString,
 }
 
 impl CppWideVec {
-    const EMPTY: Self = Self { begin: ptr::null(), end: ptr::null(), cap: ptr::null() };
+    pub const EMPTY: Self = Self { begin: ptr::null(), end: ptr::null(), cap: ptr::null() };
+
+    /// Constructs a non-owning `CppWideVec` view over a contiguous slice of `CppUWideString`.
+    ///
+    /// # Safety
+    /// `ptr` must point to `len` valid `CppUWideString` elements (or be null when `len == 0`).
+    pub unsafe fn from_raw(ptr: *const c_void, len: usize) -> Self {
+        if len == 0 || ptr.is_null() {
+            Self::EMPTY
+        } else {
+            let begin = ptr as *const CppUWideString;
+            // SAFETY: the contract
+            let end = unsafe { begin.add(len) };
+            Self { begin, end, cap: end }
+        }
+    }
 
     unsafe fn slice_parts(p: *const c_void) -> (*const c_void, usize) {
         if p.is_null() {
@@ -183,7 +198,8 @@ fn rect_floats(r: UiRect) -> [f32; 4] {
     [r.bottom, r.left, r.right, r.top]
 }
 
-unsafe fn init_head<T>(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn init_head<T>(
     ctl: *mut c_void,
     head: *mut RustControlHead,
     control_type: UIControlType,
@@ -213,7 +229,7 @@ unsafe fn init_head<T>(
     }
 }
 
-unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
+pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
     let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
     direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
 }
@@ -294,7 +310,7 @@ unsafe fn init_label_in_place<T>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn init_lbstring_in_place<T>(
+pub unsafe fn init_lbstring_in_place<T>(
     ctl: *mut RustLBString,
     id: c_ulong,
     strings_vec: *const c_void,
