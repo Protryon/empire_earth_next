@@ -95,6 +95,8 @@ pub struct EeUiBackgroundFields {
     /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
     /// members are [`Bg::virt`]'s match).
     pub mKind: EeUiBgKind,
+    /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
+    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
@@ -405,6 +407,7 @@ impl Bg {
                 mVerticalCount: 0.0,
                 mIsVisible: visible,
                 mKind: EeUiBgKind::Bitmap,
+                mRustFree: None,
             }
         });
         self.op(Op::BgAdd, 0, 0);
@@ -467,6 +470,7 @@ impl Bg {
                 mVerticalCount: 0.0,
                 mIsVisible: false,
                 mKind: EeUiBgKind::Full,
+                mRustFree: None,
             }
         });
         self.set_name(name);

@@ -1,0 +1,574 @@
+//! Rust-allocated game UI backgrounds and controls (UI round 16): replaces C++ `new` shims for
+//! `EEUIBGenericBackground`, `EEUIBMapBackground`, `EEUICPing`, `EEUICPortrait`,
+//! `EEUICCommandUnits`, `EEUIFMGAttribute`, and `EEUIFMGStatusBar` with direct `Box::into_raw`
+//! allocations, allowing all 11 corresponding C++ headers to be deleted.
+
+#![cfg(not(test))]
+#![allow(clippy::unnecessary_cast)]
+
+use core::ffi::{c_char, c_ulong, c_void};
+use core::mem::offset_of;
+use core::ptr::{self, addr_of_mut};
+
+use ee_render::ge::cppobj::CppUString;
+use ee_ui::bgobj::{
+    ee_ui_bg_call, ee_ui_bg_init, ee_ui_bg_texture, EeUiBackgroundFields, EeUiBgCall, EeUiBgKind,
+    EeUiTextureDescription,
+};
+use ee_ui::bgtableobj::EeUiBgTableFields;
+use ee_ui::buttonobj::{ee_ui_button_new, EeUiButton};
+use ee_ui::direct::{self, Cpp};
+use ee_ui::formobj::EeUiFormCall;
+use ee_ui::ids::UIControlType;
+use ee_ui::layout::Layout;
+use ee_ui::lle_bg_edit::ee_ui_background_host;
+use ee_ui::lle_control::{ee_ui_control_construct, free_box, RustControlHead};
+use ee_ui::lle_hosts::ee_ui_button_host;
+use ee_ui::managerobj::EeUiManagerCall;
+use ee_ui::rect::UiRect;
+use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable};
+
+use crate::screens::backgrounds_calls::ffi::ee_screens_gb_construct;
+use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
+use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
+use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
+use crate::screens::game_cpp::EeScreensShimText;
+use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
+use crate::screens::hud_ctl::{
+    ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_PING,
+    EE_SCREENS_RC_PORTRAIT,
+};
+use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_ping_init};
+use crate::screens::hud_fields::{
+    EeScreensAttributeFields, EeScreensBackgroundFields, EeScreensCommandUnitsObjects, EeScreensPortraitFields,
+    EeScreensStatusBarFields, EeScreensUpgradeFields,
+};
+use crate::screens::hud_more_ffi::ee_screens_att_construct;
+use crate::screens::ping::EeScreensPingFields;
+use crate::screens::portrait_ffi::ee_screens_portrait_init;
+use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
+use crate::screens::str_direct;
+use crate::screens::uit_direct::Rec;
+use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
+
+// ---- Layouts ----
+
+/// `EEUIBGenericBackground`: `UIBitmapBackground` (`EeUiBackgroundFields`) + `EeScreensBackgroundFields`.
+#[repr(C)]
+pub(crate) struct RustGenericBackground {
+    pub base: EeUiBackgroundFields,
+    pub fields: EeScreensBackgroundFields,
+}
+
+/// `UIBackgroundTable`: `EeUiBgTableFields` + `UString mTextureFile` (verified by `static_assert` in `User Interface.cpp`).
+#[repr(C)]
+struct RustBgTable {
+    fields: EeUiBgTableFields,
+    texture_file: CppUString,
+}
+
+/// `EEUICPing`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPingFields`.
+#[repr(C)]
+pub(crate) struct RustPing {
+    pub head: RustControlHead,
+    pub fields: EeScreensPingFields,
+}
+
+/// `EEUICPortrait`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPortraitFields`.
+#[repr(C)]
+pub(crate) struct RustPortrait {
+    pub head: RustControlHead,
+    pub fields: EeScreensPortraitFields,
+}
+
+/// `EEUICCommandUnits`: `EEUIRustControl` (`RustControlHead`) + `EeScreensCommandUnitsFields` + `EeScreensCommandUnitsObjects`.
+#[repr(C)]
+pub(crate) struct RustCommandUnits {
+    pub head: RustControlHead,
+    pub fields: EeScreensCommandUnitsFields,
+    pub objects: EeScreensCommandUnitsObjects,
+}
+
+/// `EEUIBUpgrade` head: `UIButton` (`RustControlHead` + `EeUiButton*`) + `EeScreensUpgradeFields`.
+#[repr(C)]
+pub(crate) struct RustUpgradeHead {
+    pub head: RustControlHead,
+    pub rust: *mut EeUiButton,
+    pub upgrade: EeScreensUpgradeFields,
+}
+
+/// `EEUIFMGAttribute`: `EEUIBUpgrade` + `EeScreensAttributeFields`.
+#[repr(C)]
+pub(crate) struct RustAttribute {
+    pub base: RustUpgradeHead,
+    pub attribute: EeScreensAttributeFields,
+}
+
+/// `EEUIFMGStatusBar`: `EEUIBUpgrade` + `EeScreensStatusBarFields`.
+#[repr(C)]
+pub(crate) struct RustStatusBar {
+    pub base: RustUpgradeHead,
+    pub status_bar: EeScreensStatusBarFields,
+}
+
+/// Record offsets for Rust-allocated game UI types (replaces `ee_screenscpp_rec_offset` for these kinds).
+pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
+    Some(match kind {
+        Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
+        Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
+        Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
+        Rec::Attribute => offset_of!(RustAttribute, attribute) as isize,
+        Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
+        Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
+        _ => return None,
+    })
+}
+
+// ---- Helpers ----
+
+fn rect_floats(r: UiRect) -> [f32; 4] {
+    [r.bottom, r.left, r.right, r.top]
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn init_rust_control<T>(
+    ctl: *mut c_void,
+    head: *mut RustControlHead,
+    id: c_ulong,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+    rc_kind: u32,
+    kind_record: *mut c_void,
+) {
+    let rf = rect_floats(rect);
+    // SAFETY: `head` is at the start of `ctl`
+    unsafe {
+        (*head).entity_type = 1;
+        ee_ui_control_construct(
+            addr_of_mut!((*head).fields),
+            ctl,
+            UIControlType::kControlTypeCustom as c_ulong,
+            id,
+            rf.as_ptr(),
+            form,
+            index,
+            border,
+            0,
+        );
+        (*head).fields.mRustFree = Some(free_box::<T>);
+        (*head).fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
+        (*head).fields.mKindRecord = kind_record;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn init_upgrade_in_place<T>(
+    base: *mut RustUpgradeHead,
+    id: c_ulong,
+    x: f32,
+    y: f32,
+    width: c_ulong,
+    height: c_ulong,
+    form: *mut c_void,
+    index: c_ulong,
+    scenario_editor: bool,
+    border: c_ulong,
+    upk_kind: u32,
+) {
+    let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + (height as f32 - 1.0));
+    let rf = rect_floats(rect);
+    let ctl = base as *mut c_void;
+    // SAFETY: `base` is freshly allocated
+    unsafe {
+        (*base).head.entity_type = 1;
+        ee_ui_control_construct(
+            addr_of_mut!((*base).head.fields),
+            ctl,
+            UIControlType::kControlTypeButton as c_ulong,
+            id,
+            rf.as_ptr(),
+            form,
+            index,
+            border,
+            1,
+        );
+        (*base).head.fields.mRustFree = Some(free_box::<T>);
+        (*base).rust =
+            ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        (*base).upgrade = EeScreensUpgradeFields {
+            mAttribute: 0,
+            mCostLabel: ptr::null_mut(),
+            mLastMessageTime: 0,
+            mLevel: 0,
+            mNumQueued: 0,
+            mScenarioEditor: scenario_editor,
+            mDisabled: false,
+        };
+        (*base).head.fields.mControlKind = ee_screens_upk_control_kind(upk_kind);
+        ee_screens_upb_construct(ctl as usize);
+    }
+}
+
+unsafe fn table_data(table: usize) -> &'static ee_ui::tableobj::EeUiControlsTableData {
+    // SAFETY: `table` is a live `UIControlsTable*`
+    unsafe {
+        let rust = *(table as *const *const EeUiControlsTable);
+        &*ee_ui_controls_table_data(rust)
+    }
+}
+
+fn scratch_plain<T>(slot: S) -> *mut T {
+    // SAFETY: plain POD scratch slot
+    unsafe { ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *mut T }
+}
+
+fn scratch_um_rect() -> UiRect {
+    // SAFETY: `kScratchUMRect` holds a `UiRect` (`GERectangle`)
+    unsafe { *scratch_plain::<UiRect>(S::kScratchUMRect) }
+}
+
+// ---- Backgrounds ----
+
+/// `new EEUIBMapBackground(id, file, *description, GERectangle(), UILayoutUtility(), form, priority, 0, 0, true)`.
+pub(crate) fn map_background_new(
+    id: u32,
+    file: EeScreensShimText,
+    description: usize,
+    form: usize,
+    priority: u32,
+) -> usize {
+    let name = str_direct::shim_c_text(file);
+    let layout = Layout::default();
+    let zero_rect = [0.0f32; 4];
+    // SAFETY: zeroed storage initialized immediately below
+    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiBackgroundFields>() }));
+    // SAFETY: `bg` is freshly allocated; `description` is a live `EeUiTextureDescription`
+    unsafe {
+        ee_ui_bg_init(
+            bg,
+            bg.cast(),
+            Some(ee_ui_background_host),
+            id as c_ulong,
+            &layout,
+            form as *mut c_void,
+            priority as c_ulong,
+            true,
+            bg.cast(),
+        );
+        ee_ui_bg_texture(bg, zero_rect.as_ptr(), description as *const EeUiTextureDescription, name.as_ptr().cast());
+        ee_ui_bg_call(bg, EeUiBgCall::BFullInit, 0, 0, ptr::null_mut());
+        (*bg).mKind = EeUiBgKind::Map;
+    }
+    bg as usize
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn make_generic_background(
+    id: c_ulong,
+    file_cstr: *const c_char,
+    desc: &EeUiTextureDescription,
+    layout: &Layout,
+    form: *mut c_void,
+    priority: c_ulong,
+    color: [f32; 3],
+    visible: bool,
+    opacity: f32,
+    scale_x: f32,
+    scale_y: f32,
+    flags: u32,
+) -> usize {
+    let zero_rect = [0.0f32; 4];
+    // SAFETY: zeroed storage initialized immediately below
+    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustGenericBackground>() }));
+    // SAFETY: `bg` is freshly allocated
+    unsafe {
+        let base = addr_of_mut!((*bg).base);
+        ee_ui_bg_init(base, base.cast(), Some(ee_ui_background_host), id, layout, form, priority, visible, bg.cast());
+        (*base).mRustFree = Some(free_box::<RustGenericBackground>);
+        ee_ui_bg_texture(base, zero_rect.as_ptr(), desc, file_cstr);
+        ee_ui_bg_call(base, EeUiBgCall::BitmapInit, 0, 0, ptr::null_mut());
+        (*base).mKind = EeUiBgKind::Bitmap;
+        ee_screens_gb_construct(bg as usize, opacity, flags, color.as_ptr() as usize, scale_x, scale_y);
+        (*base).mKind = EeUiBgKind::Generic;
+    }
+    bg as usize
+}
+
+/// `new EEUIBGenericBackground(...)` from `UIManager::CreateUserDefinedBackground`.
+pub(crate) fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize {
+    // SAFETY: `table` is a live `RustBgTable` (`UIBackgroundTable`), `manager` is a live `UIManager`
+    unsafe {
+        let t = &*(table as *const RustBgTable);
+        let depth = direct::manager_call(manager as Cpp, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as c_ulong;
+        let desc = EeUiTextureDescription {
+            mSurfaceVolatility: 1,
+            mFrameFormat: 0,
+            mPixelDepth: depth,
+            mNumMipLevelsToDrop: 0,
+            mIs3DRenderable: false,
+            mIsTransparencyEnabled: false,
+            mHasAlpha: t.fields.mHasAlpha,
+            mCreateMIPMaps: true,
+            mUseTexturePack: false,
+        };
+        let file = ee_base::ustring::ee_ustring_text(t.texture_file.rec);
+        make_generic_background(
+            t.fields.mBackgroundID,
+            file,
+            &desc,
+            &t.fields.mLayout,
+            form as *mut c_void,
+            t.fields.mDrawPriority,
+            [t.fields.mColor.red, t.fields.mColor.green, t.fields.mColor.blue],
+            t.fields.mVisible,
+            t.fields.mOpacity,
+            1.0,
+            1.0,
+            flags,
+        )
+    }
+}
+
+/// `new EEUIBGenericBackground(...)` from `EEUIFError` dialog.
+pub(crate) fn dlg_new_background(dialog: usize) -> usize {
+    // SAFETY: `dialog` is a live `UIForm`, scratch layout and floats are live
+    unsafe {
+        let mgr = direct::form_call(dialog as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
+        let depth = direct::manager_call(mgr, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as c_ulong;
+        let desc = EeUiTextureDescription {
+            mSurfaceVolatility: 1,
+            mFrameFormat: 0,
+            mPixelDepth: depth,
+            mNumMipLevelsToDrop: 0,
+            mIs3DRenderable: false,
+            mIsTransparencyEnabled: false,
+            mHasAlpha: true,
+            mCreateMIPMaps: true,
+            mUseTexturePack: false,
+        };
+        let layout = &*scratch_plain::<Layout>(S::kScratchDialogLayout);
+        let floats = &*scratch_plain::<[f32; 9]>(S::kScratchDialogFloats);
+        let color = [floats[4], floats[5], floats[6]];
+        make_generic_background(
+            0,
+            c"textures\\EEGenericBack_Gold".as_ptr(),
+            &desc,
+            layout,
+            dialog as *mut c_void,
+            0,
+            color,
+            true,
+            1.0,
+            1.0,
+            1.0,
+            3,
+        )
+    }
+}
+
+// ---- Controls ----
+
+/// `new EEUICPing(table.id, kScratchUMRect.GetTopLeft(), form, table.index)`.
+pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable` and `kScratchUMRect`
+    unsafe {
+        let d = table_data(table);
+        let tl = scratch_um_rect().top_left();
+        let rect = UiRect::new(tl.x, tl.y, tl.x + 59.0, tl.y + 9.0);
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPing>()));
+        init_rust_control::<RustPing>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            d.fields.id as c_ulong,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as c_ulong,
+            0,
+            EE_SCREENS_RC_PING,
+            addr_of_mut!((*ctl).fields).cast(),
+        );
+        ee_screens_ping_init(addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
+        ctl as usize
+    }
+}
+
+/// `new EEUICPortrait(form, rect, id, index, show_level)`.
+pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show_level: bool) -> usize {
+    // SAFETY: zeroed storage initialized immediately below
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPortrait>()));
+        init_rust_control::<RustPortrait>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            id as c_ulong,
+            rect,
+            form as *mut c_void,
+            index as c_ulong,
+            0,
+            EE_SCREENS_RC_PORTRAIT,
+            ptr::null_mut(),
+        );
+        ee_screens_portrait_init(ctl.cast(), rect.left, rect.top, rect.right, rect.bottom, show_level);
+        ctl as usize
+    }
+}
+
+/// `new EEUICPortrait(form, kScratchUMRect, table.id, table.index, false)`.
+pub(crate) fn ct_new_portrait(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable`
+    let d = unsafe { table_data(table) };
+    make_portrait(form, scratch_um_rect(), d.fields.id as u32, d.fields.form_index as u32, false)
+}
+
+/// `new EEUICCommandUnits(form, id, index, listener, editor)`.
+pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize, editor: bool) -> usize {
+    // SAFETY: zeroed storage initialized immediately below
+    unsafe {
+        let vp = crate::screens::obj_direct::view_rect();
+        let rect = UiRect::new(vp.left, vp.top, vp.left + 1.0, vp.top + 1.0);
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustCommandUnits>()));
+        init_rust_control::<RustCommandUnits>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            id as c_ulong,
+            rect,
+            form as *mut c_void,
+            index as c_ulong,
+            0,
+            EE_SCREENS_RC_COMMAND_UNITS,
+            addr_of_mut!((*ctl).fields).cast(),
+        );
+        ee_screens_command_units(addr_of_mut!((*ctl).fields), ctl.cast(), EE_SCREENS_CU_DO_INIT, 0.0, 0.0);
+        (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
+        ee_screens_cu_construct(ctl as usize, listener);
+        if editor {
+            extern "C" {
+                fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
+            }
+            let zero = [0i32; 4];
+            (*ctl).fields.mEditor = true;
+            (*ctl).objects.mRotateAction =
+                ee_screenscpp_sea_new(EE_SCREENS_SEW_ROTATE, ptr::null_mut(), zero.as_ptr());
+        }
+        ctl as usize
+    }
+}
+
+/// `new EEUICCommandUnits(form, table.id, table.index, manager->GetMainGameForm()->mMouseClick, false)`.
+pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize {
+    // SAFETY: live `UIManager` and `UIControlsTable`
+    unsafe {
+        let d = table_data(table);
+        let main_form = (*crate::screens::uit_direct::rec::<crate::screens::ui_objects::EeScreensUiManagerFields>(
+            manager,
+            Rec::UiManager,
+        ))
+        .mMainGameForm as usize;
+        let mouse_click =
+            (*crate::screens::uit_direct::rec::<crate::screens::main_form_fields::EeScreensMainFormObjects>(
+                main_form,
+                Rec::MainFormObjects,
+            ))
+            .mMouseClick as usize;
+        make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click, false)
+    }
+}
+
+/// `new EEUIFMGAttribute(font, form, rect, index, id, text_color, scenario_editor, border)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_attribute(
+    font: usize,
+    form: usize,
+    rect: UiRect,
+    index: u32,
+    id: u32,
+    text_color: [f32; 3],
+    scenario_editor: bool,
+    border: u32,
+) -> usize {
+    // SAFETY: zeroed storage initialized immediately below
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustAttribute>()));
+        init_upgrade_in_place::<RustAttribute>(
+            addr_of_mut!((*ctl).base),
+            id as c_ulong,
+            rect.left,
+            rect.top,
+            rect.width() as c_ulong,
+            rect.height() as c_ulong,
+            form as *mut c_void,
+            index as c_ulong,
+            scenario_editor,
+            border as c_ulong,
+            EE_SCREENS_UPK_ATTRIBUTE,
+        );
+        ee_screens_att_construct(ctl as usize, font, text_color.as_ptr() as usize);
+        ctl as usize
+    }
+}
+
+/// `new EEUIFMGAttribute(table.font, form, kScratchUMRect, table.index, table.id, table.text_fg, false, table.border)`.
+pub(crate) fn ct_new_attribute(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable`
+    let d = unsafe { table_data(table) };
+    make_attribute(
+        d.font as usize,
+        form,
+        scratch_um_rect(),
+        d.fields.form_index as u32,
+        d.fields.id as u32,
+        [d.text_foreground.red, d.text_foreground.green, d.text_foreground.blue],
+        false,
+        d.fields.border_thickness as u32,
+    )
+}
+
+/// `new EEUIFMGStatusBar(id, index, ..., rect, form, scenario_editor, enabled, arg10)`.
+pub(crate) fn make_status_bar(
+    id: u32,
+    index: u32,
+    rect: UiRect,
+    form: usize,
+    scenario_editor: bool,
+    enabled: bool,
+    arg10: bool,
+) -> usize {
+    // SAFETY: zeroed storage initialized immediately below
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusBar>()));
+        init_upgrade_in_place::<RustStatusBar>(
+            addr_of_mut!((*ctl).base),
+            id as c_ulong,
+            rect.left,
+            rect.top,
+            rect.width() as c_ulong,
+            rect.height() as c_ulong,
+            form as *mut c_void,
+            index as c_ulong,
+            scenario_editor,
+            c_ulong::from(scenario_editor),
+            EE_SCREENS_UPK_STATUS_BAR,
+        );
+        (*ctl).status_bar.mEnabled = enabled;
+        ee_screens_sba_construct(ctl as usize, &rect as *const UiRect as usize, form, scenario_editor, arg10);
+        ctl as usize
+    }
+}
+
+/// `new EEUIFMGStatusBar(table.form_id, table.index, ..., kScratchUMRect, form, false, true, table.loop_movie)`.
+pub(crate) fn ct_new_status_bar(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable`
+    let d = unsafe { table_data(table) };
+    make_status_bar(
+        d.fields.form_id as u32,
+        d.fields.form_index as u32,
+        scratch_um_rect(),
+        form,
+        false,
+        true,
+        d.fields.loop_movie,
+    )
+}

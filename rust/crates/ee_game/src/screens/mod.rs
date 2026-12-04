@@ -512,6 +512,8 @@ pub(crate) mod ui_game_calls;
 mod ui_game_ffi;
 pub(crate) mod ui_helpers;
 pub mod ui_ids;
+#[cfg(not(test))]
+pub(crate) mod ui_make;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]

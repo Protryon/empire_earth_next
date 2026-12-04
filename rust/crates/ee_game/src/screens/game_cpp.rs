@@ -271,6 +271,8 @@ use crate::screens::ui14a_direct;
 #[cfg(not(test))]
 use crate::screens::ui15a_direct;
 #[cfg(not(test))]
+use crate::screens::ui_make;
+#[cfg(not(test))]
 use crate::screens::uit_dialog;
 #[cfg(not(test))]
 use crate::screens::uit_direct;
@@ -366,7 +368,7 @@ shims! {
     fn form_remove_background(form: usize, background: usize) = scr_direct::form_remove_background;
     fn intro_open_map() -> bool = es_direct::intro_open_map;
     fn form_lock_background(form: usize) = scr_direct::form_lock_background;
-    fn map_background_new(id: u32, file: EeScreensShimText, description: usize, form: usize, priority: u32) -> usize = ee_screenscpp_map_background_new;
+    fn map_background_new(id: u32, file: EeScreensShimText, description: usize, form: usize, priority: u32) -> usize = ui_make::map_background_new;
     fn background_open(background: usize) = scr_direct::background_open;
     fn background_load(background: usize) = scr_direct::background_load;
     fn form_unlock_background(form: usize) = scr_direct::form_unlock_background;
@@ -1008,7 +1010,7 @@ shims! {
     fn bt_attribute2(table: usize) -> bool = uit_lobby::bt_attribute2;
     fn bt_attribute3(table: usize) -> bool = uit_lobby::bt_attribute3;
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
-    fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize = ee_screenscpp_um_new_generic_background;
+    fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize = ui_make::um_new_generic_background;
     fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
     fn ct_type(table: usize) -> u32 = tk_direct::ct_type;
     fn um_window_width(manager: usize) -> u32 = tk_direct::um_window_width;
@@ -1021,11 +1023,11 @@ shims! {
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ee_screenscpp_ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_error_log;
-    fn ct_new_attribute(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_attribute;
-    fn ct_new_status_bar(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_status_bar;
+    fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
+    fn ct_new_status_bar(table: usize, form: usize) -> usize = ui_make::ct_new_status_bar;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ee_screenscpp_ct_new_select_units;
-    fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ee_screenscpp_ct_new_command_units;
-    fn ct_new_portrait(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_portrait;
+    fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
+    fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;
     fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui15a_direct::ct_new_cb_list_box;
     fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
@@ -1040,7 +1042,7 @@ shims! {
     fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ui15a_direct::ct_new_pgs_graph;
     fn ct_graph_font(graph: usize, table: usize) = ui15a_direct::ct_graph_font;
     fn ct_graph_font_color(graph: usize, table: usize) = ui15a_direct::ct_graph_font_color;
-    fn ct_new_ping(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_ping;
+    fn ct_new_ping(table: usize, form: usize) -> usize = ui_make::ct_new_ping;
     fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
@@ -2377,7 +2379,7 @@ shims! {
     fn dlg_edit_cursor_color(edit: usize) = tk_direct::dlg_edit_cursor_color;
     fn dlg_float(index: u32) -> f32 = obj_direct::dlg_float;
     fn dlg_box_set_layout(dialog: usize) = ui15a_direct::dlg_box_set_layout;
-    fn dlg_new_background(dialog: usize) -> usize = ee_screenscpp_dlg_new_background;
+    fn dlg_new_background(dialog: usize) -> usize = ui_make::dlg_new_background;
     fn dlg_delete(control: usize) = tk_direct::dlg_delete;
     fn dlg_scale_background(background: usize) = ui15a_direct::dlg_scale_background;
     fn dlg_pressed(button: usize) -> bool = tk_direct::dlg_pressed;

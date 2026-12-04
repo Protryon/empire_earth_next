@@ -24,7 +24,6 @@
 #include "ee/EEARust.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EECampaignProgress.h"
-#include "ee/EEUIBMapBackground.h"
 #include "ee/EEUIShell.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEScreensShims.h"
@@ -88,8 +87,6 @@ extern "C" void ee_screenscpp_cem_line(uint32_t inIndex, void* inOut)
 static UIForm* F(uintptr_t inForm) { return reinterpret_cast<UIForm*>(inForm); }
 extern "C" uintptr_t ee_screenscpp_slider_event_new(uintptr_t inForm, uint32_t inLabel)
 { return (uintptr_t)UISliderChangeNew(F(inForm)->GetControl(inLabel), 1.0f, 0); }
-extern "C" uintptr_t ee_screenscpp_map_background_new(uint32_t inId, EeScreensShimText inFile, uintptr_t inDescription, uintptr_t inForm, uint32_t inPriority)
-{ return (uintptr_t) static_cast<UIBackground*>(new EEUIBMapBackground(inId, EEShimString(inFile), *reinterpret_cast<const GETextureDescription*>(inDescription), GERectangle(), UILayoutUtility(), F(inForm), inPriority, 0, 0, true)); }
 extern "C" void ee_screenscpp_new_local_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" int32_t ee_screenscpp_open_save_game_file(EeScreensShimText inName, EeScreensShimText inDirectory, uintptr_t* inSpec)

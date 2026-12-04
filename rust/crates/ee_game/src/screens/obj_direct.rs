@@ -987,7 +987,7 @@ use crate::screens::hud_fields::{
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
 
 /// `gViewport.GetViewRectangle()`.
-fn view_rect() -> GeRectangle {
+pub(crate) fn view_rect() -> GeRectangle {
     // SAFETY: the global's storage holds the live GEViewport (its record is `GeViewport`)
     unsafe {
         let v = core::ptr::addr_of!(crate::gamecpp::global_objects::gViewport)

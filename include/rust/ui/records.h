@@ -1170,6 +1170,8 @@ struct EeUiBackgroundFields {
   /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
   /// members are [`Bg::virt`]'s match).
   EeUiBgKind mKind;
+  /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
+  void (*mRustFree)(void*);
 };
 
 /// `GEColor`: red, green, blue.

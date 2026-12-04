@@ -73,7 +73,6 @@ extern "C" uintptr_t ee_uicpp_mgr_create_form(uintptr_t inM, EeUiShimText inData
 { return (uintptr_t)MGR(inM)->CreateForm(*reinterpret_cast<const UIDbDataForms*>(inData.ptr)); }
 
 EE_UI_VOID(form_delete_part) { delete reinterpret_cast<UIControl*>(a); }
-EE_UI_VOID(form_bg_delete) { delete reinterpret_cast<UIBackground*>(a); }
 
 EE_UI_VOID(mgr_form_delete) { delete reinterpret_cast<UIForm*>(a); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }

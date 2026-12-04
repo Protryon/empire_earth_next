@@ -98,6 +98,9 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
+            EE_SCREENS_SEUNX_COMMAND_UNITS => {
+                slot(crate::screens::ui_make::make_command_units(p[1], 0x3f7, i[0] as u32, p[2], true));
+            }
             // ---- the host ops (p0 the tab or the control)
             EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
                 let g = crate::screens::editor_more_direct::unit_gate(p[0]);
