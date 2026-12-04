@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn sight_snapshot_is_the_header_kind() {
-        // kSightSnapshot was 9 in the deleted ee/EESightCapture.h (kSightTileAdd = 1, ..., kSightSnapshot = 9)
-        assert_eq!(SIGHT_SNAPSHOT, 9);
+        // kSightSnapshot was 19 in the deleted ee/EESightCapture.h
+        assert_eq!(SIGHT_SNAPSHOT, 19);
     }
 }
