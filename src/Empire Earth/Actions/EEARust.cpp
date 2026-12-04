@@ -115,7 +115,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GA_OP_PICK: return (intptr_t)gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), i[0] != 0);
     case EE_SCREENS_GA_OP_CAN_GATHER:
         return static_cast<EEComplexUnit*>(p)->CanGather(reinterpret_cast<EEUnit*>(i[0]), reinterpret_cast<EEUnit*>(i[0])->GetTileX(), reinterpret_cast<EEUnit*>(i[0])->GetTileY(), false, false);
-    case EE_SCREENS_GA_OP_CAN_HEAL: return EECanHeal(static_cast<EEComplexUnit*>(p), reinterpret_cast<EEComplexUnit*>(i[0]));
+    case EE_SCREENS_GA_OP_CAN_HEAL: return ee_units_lf_can_heal((uint64_t)(uintptr_t)static_cast<EEComplexUnit*>(p), (uint64_t)(uintptr_t)reinterpret_cast<EEComplexUnit*>(i[0])) != 0;
     case EE_SCREENS_GA_OP_ACTION: return (intptr_t) static_cast<EEAction*>(GA_A);
     // the units (i1 set: p an EEComplexUnit*)
     case GA_K(UNIT, U_PROTECTED): return GA_C->IsProtected();

@@ -207,7 +207,7 @@ void EEUnit::GetPosition(GE3DPoint& outPosition)
 EEModel* EEUnit::GetModel()
 {
     EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this);
-    return theComplex != NULL && theComplex->mIsFoundation ? EEGetPlayerClassGraphic(this->GetPlayer(), this->GetUnitClass()) : this->mStats->mModel;
+    return theComplex != NULL && theComplex->mIsFoundation ? (EEModel*)(uintptr_t)ee_units_ub_body(EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC, (uint64_t)(uintptr_t)this->GetPlayer(), (uint64_t)(uintptr_t)this->GetUnitClass(), 0, 0, 0) : this->mStats->mModel;
 }
 
 bool EEUnit::IsFoundation() { EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this); return theComplex != NULL && theComplex->mIsFoundation; }
