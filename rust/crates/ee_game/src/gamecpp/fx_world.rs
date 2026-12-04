@@ -333,16 +333,72 @@ fn manager_world() -> EeGfxManagerWorld {
     }
 }
 
-/// Registers the effects' layout (the C++ fills it), world and manager world (EEEffectHost.cpp's
-/// `EEGfxObjectLayoutRegister`, before `main`).
-///
-/// # Safety
-/// `layout` is a filled layout.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_fw_register(layout: *const EeGfxObjectLayout) {
-    // SAFETY: the caller's layout; the worlds live for the rest of the program
+/// `EEUnitClassUpgrade` up to `mName` (`ee/EEUnit.h`).
+#[repr(C)]
+pub(crate) struct RustUnitClassUpgradeTail {
+    pub head: ee_sim::world::heads::UnitClassUpgradeHead,
+    pub improvement_levels: [i32; 16],
+    pub improvement_total_cost: core::ffi::c_long,
+    pub name: ee_base::ustring::EeUWideStringObj,
+}
+
+/// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
+/// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
+pub(crate) fn register_gfx_layout() {
+    use crate::preload_media::{
+        EeGameGraphicEffect as Ge, EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp,
+    };
+    use ee_sim::world::heads::{complex_member, UnitClassUpgradeHead};
+    use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
+    use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
+    use std::mem::{offset_of, size_of};
+    type Up = RustUnitClassUpgradeTail;
+
+    let wl = ee_sim::world::layout::layout();
+    assert_eq!(offset_of!(Up, improvement_levels) as u64, wl.upgrade_levels, "EEUnitClassUpgrade::mImprovement");
+
+    let layout = EeGfxObjectLayout {
+        size: size_of::<EeGfxObjectLayout>() as u64,
+        gobj_fields: offset_of!(Go, fields) as u64,
+        gobj_models: offset_of!(Go, mModels) as u64,
+        gobj_textures: offset_of!(Go, mTextures) as u64,
+        gobj_tag_points: offset_of!(Go, mTagPoints) as u64,
+        gobj_tags: offset_of!(Go, mTags) as u64,
+        gobj_model: offset_of!(Go, mModel) as u64,
+        gobj_default_point: offset_of!(Go, mDefaultPoint) as u64,
+        gobj_top_point: offset_of!(Go, mTopPoint) as u64,
+        gobj_turret_parts: offset_of!(Go, mTurretParts) as u64,
+        gobj_orbitals: offset_of!(Go, mOrbitals) as u64,
+        turret_part_model: offset_of!(Tp, mModel) as u64,
+        orbital_model: offset_of!(Or, mModel) as u64,
+        orbital_speed: offset_of!(Or, mSpeed) as u64,
+        orbital_angle: offset_of!(Or, mAngle) as u64,
+        geffect_fields: offset_of!(Ge, fields) as u64,
+        geffect_object: offset_of!(Ge, mGraphicObject) as u64,
+        complex_scale: wl.complex_scale,
+        complex_frame: wl.complex_frame,
+        complex_turret_angles: complex_member(offset_of!(CuF, mTurretAngles)),
+        stats_model: (offset_of!(UnitClassUpgradeHead, links) + offset_of!(UpLinks, mModel)) as u64,
+        geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,
+        gobj_file_name: offset_of!(Go, mFileName) as u64,
+        gobj_texture_name: offset_of!(Go, mTextureName) as u64,
+        gobj_shadow_model_name: offset_of!(Go, mShadowModelName) as u64,
+        gobj_shadow_texture_name: offset_of!(Go, mShadowTextureName) as u64,
+        gobj_model_names: offset_of!(Go, mModelNames) as u64,
+        gobj_texture_names: offset_of!(Go, mTextureNames) as u64,
+        gobj_texture: offset_of!(Go, mTexture) as u64,
+        gobj_shadow_model: offset_of!(Go, mShadowModel) as u64,
+        gobj_shadow_texture: offset_of!(Go, mShadowTexture) as u64,
+        gobj_sounds1: offset_of!(Go, mSounds1) as u64,
+        gobj_sounds2: offset_of!(Go, mSounds2) as u64,
+        gobj_bar: offset_of!(Go, mBar) as u64,
+        gobj_media_use: offset_of!(Go, usage) as u64,
+        geffect_num_loads: offset_of!(Ge, mNumLoads) as u64,
+        stats_name: offset_of!(Up, name) as u64,
+    };
+    // SAFETY: valid local layout; the worlds live for the rest of the program
     unsafe {
-        ee_gfx_object_layout_set(layout);
+        ee_gfx_object_layout_set(&layout);
         ee_gfx_effect_world_set(Box::leak(Box::new(world())));
         ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
     }

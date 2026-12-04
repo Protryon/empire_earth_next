@@ -322,9 +322,31 @@ pub(crate) struct RustUiManager {
     pub rust: *mut EeUiManager,
 }
 
-/// Record offsets for Rust-allocated game UI types (replaces `ee_screenscpp_rec_offset` for these kinds).
-pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
-    Some(match kind {
+/// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
+#[repr(C)]
+struct RustEeAction {
+    ref_count: crate::preload_media::EeRefCounter,
+    is_undoable: bool,
+    class: u8,
+}
+
+#[repr(C)]
+struct RustEeActionHead {
+    action: RustEeAction,
+    fields: crate::screens::game_actions::EeScreensGaFields,
+}
+
+/// `EEUnitClass` up to `mName` (`ee/EEUnit.h`).
+#[repr(C)]
+struct RustUnitClassTail {
+    head: ee_sim::world::heads::UnitClassHead,
+    ai_script_name: ee_base::ustring::EeUStringObj,
+    name: ee_base::ustring::EeUStringObj,
+}
+
+/// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
+pub(crate) fn rec_offset(kind: Rec) -> isize {
+    match kind {
         Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
@@ -337,11 +359,14 @@ pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
         Rec::MainFormStrings => offset_of!(RustMainGameForm, strings) as isize,
+        Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
+        Rec::UserInterface | Rec::ButtonObject | Rec::DialogMessage | Rec::SelectedGroup | Rec::Ghost => 0,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
-        _ => return None,
-    })
+        Rec::ClassName => offset_of!(RustUnitClassTail, name) as isize,
+        Rec::UpgradeName => offset_of!(crate::gamecpp::fx_world::RustUnitClassUpgradeTail, name) as isize,
+    }
 }
 
 /// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
@@ -1436,6 +1461,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
                 ee_sim::units::player_civ::ee_civ_free(addr_of_mut!(boxed.civ));
+                boxed.civ.mName.free();
             }
         }
     }
@@ -1527,6 +1553,7 @@ pub(crate) fn um_new_editor(manager: usize) {
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {
+        (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
         (*form).rust = ee_ui_form_new(
             form.cast(),
             Some(ee_ui_form_host),

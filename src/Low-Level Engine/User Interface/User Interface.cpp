@@ -2,25 +2,20 @@
 #include <windows.h>
 #include <stddef.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
 #include "lle/GETextureSet.h"
-#include "lle/GEModel.h"
-#include "lle/GEModelManager.h"
 #include "lle/GEPhysicalModel.h"
 #include "lle/U2DPoint.h"
 #include "lle/UResourceFile.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/UIFontTable.h"
-#include "lle/UIComboBox.h"
+#include "lle/UIControl.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
 #include "rust/ui/form_state.h"
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && sizeof(EeUiColor) == sizeof(GEColor), "ee_ui");
-static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
+static_assert(sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs");
 static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
 extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIControl*>(a); }
 // TEST ONLY: the harness's presentation bridge's EETestUI* (ee_ui direct.rs), kept by the linker for it
@@ -33,16 +28,12 @@ extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t,
 #pragma comment(linker, "/include:EETestUIFormControl")
 #pragma comment(linker, "/include:EETestUIControlIs")
 #endif
-static_assert(sizeof(GEFont) == 3 * sizeof(void*) && sizeof(GEModel) == 3 * sizeof(void*) &&
-              sizeof(GETexture) == 3 * sizeof(void*) && sizeof(GEBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
+static_assert(sizeof(GEFont) == 3 * sizeof(void*), "cppobj.rs CppCounted");
 static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
               sizeof(GERhombus) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
 static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*), "cppobj.rs CppUString");
-static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX7) == 2 * sizeof(void*) &&
-              offsetof(GESurface, mDX7) == 2 * sizeof(void*) && sizeof(GETextureManager) == sizeof(void*) &&
-              offsetof(GESurface, mLogicalShift) == 3 * sizeof(void*) && offsetof(GESurface, mLogicalHeight) == 3 * sizeof(void*) + 2 * sizeof(long),
-              "cppobj.rs CppScreen, CppSurface");
+static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX7) == 2 * sizeof(void*), "cppobj.rs CppScreen");
 static_assert(sizeof(GEColor) == 3 * sizeof(float) && sizeof(GE3DPoint) == 3 * sizeof(float) &&
               sizeof(GEVector) == 3 * sizeof(float) && sizeof(GEColor) == sizeof(EeGeRastColor), "GE values");
 #if defined(_WIN32)

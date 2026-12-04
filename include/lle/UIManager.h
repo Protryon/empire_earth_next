@@ -16,7 +16,6 @@ public:
     void UnlockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 1); }
     void DisplayMessage(const UWideString& m, unsigned long a, UIForm* f, void (*cb)(UIForm*), bool fl);
     void DisplayPasswordPrompt(const UWideString& m, unsigned long a, void (*cb)(const char*), bool fl);
-    class EEUIFScenarioEditor* GetScenarioEditorForm() const { return (class EEUIFScenarioEditor*)this->mScenarioEditorForm; }
     class EEUIFMainGame* GetMainGameForm() const { return (class EEUIFMainGame*)this->mMainGameForm; }
     intptr_t Call(EeUiManagerCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, float* f = NULL) const { return ee_ui_manager_call(this->mRust, c, a, b, cc, f); }
     URust<EeUiManager> mRust;

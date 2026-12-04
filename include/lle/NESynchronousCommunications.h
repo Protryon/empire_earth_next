@@ -9,8 +9,6 @@ class LLE_API NESynchronousCommunications {
 public:
     NESynchronousCommunications(unsigned long cts = 0) : mComms(ee_net_comms_new((uint32_t)cts)) {}
     bool IsServer() const { return mServer != NULL; }
-    long SearchForGame(bool s) { return mServer ? ee_net_sv_search_for_game(mServer, s) : ee_net_cl_search_for_game(mClient, s); }
-    unsigned long GetNumberOfCTsProcessedInPhysics() { return ee_net_comms_get(mComms, EeNetCommsField::CtsProcessed); }
     URust<EeNetComms> mComms;
     EeNetServer* mServer = NULL;
     EeNetClient* mClient = NULL;

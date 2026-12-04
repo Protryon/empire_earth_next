@@ -2792,13 +2792,6 @@ void ee_gamecpp_env_set_enabled(void *manager, bool enabled);
 /// this; a later storm makes a new one).
 void ee_gamecpp_env_delete_storms(void *manager);
 
-/// Registers the effects' layout (the C++ fills it), world and manager world (EEEffectHost.cpp's
-/// `EEGfxObjectLayoutRegister`, before `main`).
-///
-/// # Safety
-/// `layout` is a filled layout.
-void ee_gamecpp_fw_register(const EeGfxObjectLayout *layout);
-
 /// EEEffectManager::Load: the manager's effects from the file.
 long ee_gamecpp_fw_load(EeGfxEffectManager *m,
                         void *file_,
