@@ -84,7 +84,6 @@ mod sys {
             c: i64,
             f: *mut f32,
         ) -> i64;
-        pub fn ee_screens_ga_paint_set_area(paint: *mut c_void, l: i32, t: i32, r: i32, b: i32) -> i32;
         #[cfg(not(test))]
         pub fn ee_screens_shell_name(s: *const c_void) -> *const c_char;
         #[cfg(not(test))]
@@ -893,18 +892,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4]) -> O
             }
             0
         }
-        O::PaintSetArea => {
-            // SAFETY: p is a live EESEAPaint*
-            i64::from(unsafe {
-                sys::ee_screens_ga_paint_set_area(
-                    p as *mut c_void,
-                    a[0] as c_long,
-                    a[1] as c_long,
-                    a[2] as c_long,
-                    a[3] as c_long,
-                )
-            })
-        }
+        O::PaintSetArea => crate::screens::ui14a_direct::sh_paint_area(
+            p,
+            a[0] as c_long,
+            a[1] as c_long,
+            a[2] as c_long,
+            a[3] as c_long,
+        ),
         // SAFETY: p is a live EEPlayer*
         O::PlayerResourceCap => unsafe { (*rec::pl_saved(p)).mResourceCaps[a[0] as usize] as i64 },
         // SAFETY: p is a live EEPlayer*

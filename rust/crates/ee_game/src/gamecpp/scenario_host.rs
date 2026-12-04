@@ -525,8 +525,8 @@ unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
             *list as i64
         }
         EE_SCENARIO_CAP_NEXT_UNIT => {
-            let node = rts(p as usize).mTileNode as usize;
-            *((node + layout().unit_node_next as usize) as *const usize) as i64
+            let node = rts(p as usize).mTileNode as *const usize;
+            *node as i64
         }
         EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
             let civ =
