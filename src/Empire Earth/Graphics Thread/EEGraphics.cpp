@@ -1,6 +1,5 @@
 // Graphics Thread & User Interface Thread remaining C++ entry points, globals, layout registration, and shims.
 #include <windows.h>
-#include <list>
 #include <map>
 #include <new>
 #include <type_traits>
@@ -13,26 +12,22 @@
 #include "rust/sim/units.h"
 #include "rust/ui/lle_table.h"
 #include "rust/won_lobby/wonnet.h"
+#include "rust/won_lobby/wonfront.h"
+#include "rust/won_lobby/records.h"
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
 #include "lle/GEPhysicalModel.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
 #include "lle/GETexture.h"
 #include "lle/GETextureManager.h"
 #include "lle/GEViewport.h"
-#include "lle/NESynchronousCommunications.h"
 #include "lle/NESynchronousServer.h"
-#include "lle/UIButton.h"
 #include "lle/UICheckBox.h"
-#include "lle/UIComboBox.h"
-#include "lle/UIEditBox.h"
 #include "lle/UIFontTable.h"
 #include "lle/UIForm.h"
+#include "lle/UIListBox.h"
 #include "lle/UIManager.h"
-#include "lle/UIRadioButton.h"
 #include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 #include "platform/PlatSim.h"
@@ -52,19 +47,13 @@
 #include "ee/EEGlobalStorage.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEGraphics.h"
 #include "ee/EEMap.h"
-#include "ee/EEMessage.h"
 #include "ee/EEMouse.h"
 #include "ee/EEPlayer.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEScreenEvent.h"
 #include "ee/EESEARust.h"
 #include "ee/EEServer.h"
 #include "ee/EEStringIDs.h"
-#include "ee/EEUICWonNetGamesBox.h"
-#include "ee/EEUICWonNetRoomsBox.h"
-#include "ee/EEUICWonNetStatBox.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIFSEBrushGroup.h"
@@ -112,7 +101,7 @@ EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(t
 EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
 EEUnit* EEUnitPicker::PickUnit(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, true); }
 EEUnit* EEUnitPicker::PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, false); }
-EEOrbital::EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
+EEOrbital::EEOrbital(GEModel* inModel) : mModel(NULL), mSpeed(0.0f), mAngle(0.0f) { ee_gamecpp_ov_orbital_init(this, inModel); }
 
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
@@ -200,6 +189,53 @@ static inline void EEShimOut(void* o, const UWideString& t) { ee_screens_shim_ou
 template <class T> static void EEScratchMake(void* at) { ::new (at) T(); }
 template <class T> static T& EEScratch(EeScreensScratch slot) { return *static_cast<T*>(ee_screens_scratch(slot, sizeof(T), alignof(T), std::is_trivially_default_constructible<T>::value ? nullptr : EEScratchMake<T>)); }
 
+struct EEUICWNGBLine : EeWonFrontGamesFields { UWideString mName; };
+class EEUICWonNetGamesBox : public UIListBox<EEUICWNGBLine> {
+public:
+    EEUICWonNetGamesBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
+        : UIListBox<EEUICWNGBLine>(id, std::vector<EEUICWNGBLine>(), f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonGames)
+        { ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)f); }
+    UWideString GetGameName(unsigned long i) { return i < this->mData.size() ? this->mData[i].mName : UWideString(""); }
+    bool GetHasPassword(unsigned long i) { return i < this->mData.size() ? this->mData[i].mHasPassword : false; }
+    bool GetIsInProgress(unsigned long i) { return i < this->mData.size() ? this->mData[i].mIsInProgress : false; }
+    long FrontScrollBarText() { return this->DrawScrollBarText(); }
+    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
+    unsigned long FrontDrawCount() const { return this->GetDrawCount(); }
+    unsigned long FrontLineHeight() const { return this->GetLineHeight(); }
+    const EEUICWNGBLine& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
+    UWideString mPasswordLabel, mPrivateLabel, mInProgressLabel;
+    float mPasswordWidth, mPrivateWidth, mInProgressWidth;
+    GEText *mCopiedText, *mText;
+};
+struct EEUICWNRBLine : EeWonFrontRoomsFields { UWideString mName, mDescription; };
+class EEUICWonNetRoomsBox : public UIListBox<EEUICWNRBLine> {
+public:
+    EEUICWonNetRoomsBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
+        : UIListBox<EEUICWNRBLine>(id, std::vector<EEUICWNRBLine>(), f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonRooms)
+        { ee_won_front_call(EeWonFrontCall::RoomsConstruct, this, (intptr_t)f); }
+    long FrontScrollBarText() { return this->DrawScrollBarText(); }
+    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
+    unsigned long FrontDrawCount() const { return this->GetDrawCount(); }
+    unsigned long FrontLineHeight() const { return this->GetLineHeight(); }
+    const EEUICWNRBLine& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
+    GEText *mCopiedText, *mText;
+};
+struct EEUICWNSBStat : EeWonFrontStatFields { UWideString mText; };
+class EEUICWonNetStatBox : public UIListBox<EEUICWNSBStat> {
+public:
+    EEUICWonNetStatBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
+        : UIListBox<EEUICWNSBStat>(id, mStats, f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonStat)
+        { ee_won_front_call(EeWonFrontCall::StatConstruct, this, (intptr_t)f); }
+    void Refresh() { ee_won_front_call(EeWonFrontCall::StatRefresh, this, 0); }
+    long FrontScrollBarText() { return this->DrawScrollBarText(); }
+    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
+    unsigned long FrontCopyCount() const { return (unsigned long)this->mCopyLineArray.size(); }
+    const EEUICWNSBStat& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
+    void FrontClearCopiedSelection() { this->SetCopiedHasSelection(false); }
+    GEText* mText;
+    std::vector<EEUICWNSBStat> mStats;
+    unsigned long mRowHeight;
+};
 extern "C" {
 void ee_screenscpp_pl_gate_load_media(int32_t inPlayer, EEUnitClass* inClass) { gWorld.GetPlayer(inPlayer)->SetUnitClassMedia(inClass->mUnitType, 0x7f); }
 void ee_screenscpp_pl_gate_unload_media(int32_t inPlayer, EEUnitClass* inClass) { gWorld.GetPlayer(inPlayer)->UnloadUnitClassMedia(inClass->mUnitType); }
