@@ -295,9 +295,8 @@ mod sys {
     use super::EeSimDriverSed;
 
     extern "C" {
-        // EETestFixture.cpp
+        // EETestFixture.cpp (AlignmentHas, AlignmentGet)
         pub fn ee_simcpp_sed(op: EeSimDriverSed, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
-        pub fn ee_simcpp_sed_text(op: EeSimDriverSed, p: usize, a: i64, s: *const c_char) -> *const c_char;
         // ee_sim units (an export of a private module)
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut std::ffi::c_long) -> i64;
     }
@@ -749,19 +748,7 @@ pub fn hsb(op: O, p: usize, s: &[u8]) -> i64 {
 /// A text the object holds (its bytes).
 pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
     // SAFETY: the step's live manager or element (the op's object)
-    if let Some(t) = unsafe { scenario_text(op, p, a) }.or_else(|| crate::test_fixture::sed_direct_text(op, p, a)) {
-        return t;
-    }
-    let text = s.map(|s| c_text(s.as_bytes()));
-    // SAFETY: as call; the text is the object's (or the host's buffer), copied at once
-    unsafe {
-        let t = sys::ee_simcpp_sed_text(op, p, a, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
-        if t.is_null() {
-            Vec::new()
-        } else {
-            CStr::from_ptr(t).to_bytes().to_vec()
-        }
-    }
+    unsafe { scenario_text(op, p, a) }.or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).
