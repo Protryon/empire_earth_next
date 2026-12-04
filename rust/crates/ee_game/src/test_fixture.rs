@@ -1139,7 +1139,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 
     let r = match op {
         O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
-        O::ControlType => ee_ui::direct::with_fields(p as *mut c_void, |r| r.mControlType as i64).unwrap_or(0),
+        // SAFETY: p is a live UIControl*
+        O::ControlType => unsafe {
+            ee_ui::controlobj::ee_ui_control_type(ee_ui::direct::fields(p as *mut c_void)) as i64
+        },
         O::ControlBgColor => {
             let rh = ee_ui::direct::with_fields(p as *mut c_void, |r| r.mBgRhombus).unwrap_or(null_mut());
             // SAFETY: rh is a live GERhombus* (mRust: *mut EeGePrim at offset 0), a[0] is a writable GEColor*
@@ -1149,7 +1152,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     let out = a[0] as *const c_void;
                     ee_render::ge::prim::ee_ge_prim_vertices4(
                         prim,
-                        ee_render::ge::prim::EeGeBmpOp::VertexGetColor,
+                        ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
                         out,
                         out,
                         out,
@@ -1160,15 +1163,44 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             0
         }
         O::RadioCheck => {
-            ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+            // SAFETY: p is a live UIRadioButton*
+            if !unsafe {
+                ee_ui::controlobj::ee_ui_control_kind_virt(
+                    ee_ui::direct::fields(p as *mut c_void),
+                    p as *mut c_void,
+                    ee_ui::controlobj::EeUiControlSlot::Check,
+                    0,
+                )
+            } {
+                ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+            }
             0
         }
         O::ButtonUp => {
-            ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::ButtonUp, 0, 0);
+            // SAFETY: p is a live UIButton*
+            unsafe {
+                ee_ui::ctlslots::ee_ui_control_slot(
+                    ee_ui::direct::fields(p as *mut c_void),
+                    ee_ui::controlobj::EeUiControlSlot::ButtonUp,
+                    0,
+                    0,
+                    null_mut(),
+                );
+            }
             0
         }
         O::ComboChange => {
-            ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
+            // SAFETY: p is a live UIComboBox*
+            if !unsafe {
+                ee_ui::controlobj::ee_ui_control_kind_virt(
+                    ee_ui::direct::fields(p as *mut c_void),
+                    p as *mut c_void,
+                    ee_ui::controlobj::EeUiControlSlot::ChangeSelection,
+                    0,
+                )
+            } {
+                ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
+            }
             0
         }
         #[cfg(not(test))]
@@ -1302,10 +1334,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
         }
         O::FontHeight => {
-            // SAFETY: p is a live GEFont*
+            // SAFETY: p is a live GEFont* (UReferenceCounter subclass)
             unsafe {
                 ee_render::ge::smallobj::ee_ge_font_value(
-                    ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeFont>(p),
+                    ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(p),
                     ee_render::ge::smallobj::EeGeFontValue::Height,
                 ) as i64
             }
