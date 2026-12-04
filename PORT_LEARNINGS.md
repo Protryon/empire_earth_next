@@ -46298,3 +46298,10 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `Refresh()` mirrored them into `EERulesData` for C++ readers the gate does not use.
 - **Checked:** both profiles link 0/0; `rust_build.py gate` PASS; `eedata.py check` PASS; `cppgate` PASS (37/37
   tables and the dumps, 146/146 parity, 104 rules cases); `gates.sh` PASS (tour, seeded AI game to the time cap, LAN).
+
+## 2026-12-04: Zero C++ milestone (780 -> 0 cpp_lines, 0 cpp_files, 0 classes) & main merge
+
+- **Pure-Rust unit/class/pool ownership (`unit_objs.rs`)**: ported `EEUnit`, `EEComplexUnit`, `EEUnitClass`, `gUnitClassTable`, `UMemoryPool<EEComplexUnit>`, `UList<EEComplexUnit*>::sNodePool`, and `ee_world_layout_fill` to `#[repr(C)]` Rust structs + `RawVec<T>` (MSVC `std::vector` `{first, last, end}` layout) backed by `ee_base::util::pool`. Always import `EE_UNITS_*_DO_*` constants from `ee_sim::units::*` rather than hardcoding op numbers.
+- **Harness hooks & linker includes without C++ TUs**: exported `EEGraphics::Main` (with Win32 `Sleep(1)` for `timeshim.c`), `EEPlayer::SetGameResult` (for `no_human_defeat.py`), and `EEPointUnitOrTile` (for `human.py`) as `#[inline(never)]` Rust functions under their exact MSVC x64 mangled names; moved the 9 `/INCLUDE:EETestUI*` & `/INCLUDE:EETestComms*` pragmas into `tools/build.py` `LINK_FLAGS`.
+- **Zero-C++ `/NODEFAULTLIB` link requires explicit `legacy_stdio_*.lib`**: once 0 C++ `.obj` files are linked, nothing pulls in `legacy_stdio_definitions.lib` / `legacy_stdio_wide_specifiers.lib`, leaving Rust `libc::snprintf`'s `__imp_snprintf` unresolved at `0x400000`. Adding both libs to `RUNTIME_LIBS` in `tools/ee.py` fixes it cleanly.
+- **Tooling decoupled from C++ headers**: moved `EEWorldTableEntry` and `EEAmbientSoundRecord` (`DbAmbientSound`) into `ee_data/src/tables.rs` (`37/37` Rust structs in `eedata/overlay.py`), relocated frozen `WONRouting.h` and `EEStringIDs.h` to `tests/won/drv/ee/` for `xbuild.py wontest`, and deleted all remaining `.cpp`/`.h`/`.inl` files under `src/`, `include/ee/`, and `include/lle/`.

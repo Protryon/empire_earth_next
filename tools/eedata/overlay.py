@@ -12,7 +12,7 @@ STRUCT_SOURCES = {
     'EESoundRecord': 'rust/crates/ee_data/src/tables.rs',
     'EEGraphicEffectRecord': 'rust/crates/ee_data/src/tables.rs',
     'EEMusicRecord': 'rust/crates/ee_data/src/tables.rs',
-    'EEWorldTableEntry': 'include/ee/EEDatabaseTables.h',
+    'EEWorldTableEntry': 'rust/crates/ee_data/src/tables.rs',
     'EEDamageTableRecord': 'rust/crates/ee_data/src/tables.rs',
     'EETerrainTypeRecord': 'rust/crates/ee_data/src/tables.rs',
     'EEButtonRecord': 'rust/crates/ee_data/src/tables.rs',
@@ -35,7 +35,7 @@ STRUCT_SOURCES = {
     'EECPBehavior': 'rust/crates/ee_data/src/tables.rs',
     'EEGameVariantData': 'rust/crates/ee_data/src/tables.rs',
     'EEStartingResourcesRecord': 'rust/crates/ee_data/src/tables.rs',
-    'EEAmbientSoundRecord': 'include/ee/EEAmbientSound.h',
+    'EEAmbientSoundRecord': 'rust/crates/ee_data/src/tables.rs',
     'UIDbControl': 'rust/crates/ee_ui/src/controls_table.rs',
     'UIDbDataBackgrounds': 'rust/crates/ee_ui/src/background_table.rs',
     'UIDbDataForms': 'rust/crates/ee_ui/src/formobj.rs',
@@ -90,6 +90,8 @@ RUST_STRUCTS = {
     'EECivilizationCategoryEntry': 'EeTechCivCategory',
     'EECivilizationEntry': 'EeTechCivEntry',
     'EECPBehavior': 'EeDataCpBehavior',
+    'EEWorldTableEntry': 'EeDataWorldEntry',
+    'EEAmbientSoundRecord': 'DbAmbientSound',
 }
 
 # Sizes for a struct whose source states the size in a comment instead of a static_assert (none left: the unit class

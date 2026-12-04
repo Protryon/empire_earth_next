@@ -28,12 +28,8 @@ import units          # noqa: E402
 import verify         # noqa: E402
 from ee import CLANG, MODULE_FLAGS   # noqa: E402
 
-# (module, unit): together they include every class the harness and the exe's member table read
-UNITS = [
-    ("lle", "Low-Level Engine/User Interface/User Interface.cpp"),
-    ("exe", "Empire Earth/Empire Earth/Empire Earth.cpp"),
-    ("exe", "Empire Earth/Player/EEPlayer.cpp"),
-]
+# All C++ translation units have been ported to Rust (0 C++ units remain).
+UNITS = []
 LINE = re.compile(r"^\s*(\d+)(?::(\d+)-(\d+))? \|( *)(.*)$")
 
 
