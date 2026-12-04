@@ -792,16 +792,14 @@ struct ShotContext {
 #[cfg(not(test))]
 pub(crate) fn shot_step_of(kind: i32, update: bool, func: u32, class: u64, unit: u64) {
     extern "C" {
-        fn ee_units_shot_op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32;
         fn ee_units_shot_op64(ctx: *mut c_void, op: i32, a: u64, b: i64, f: *mut f32) -> i64;
     }
     // the statements whose callee is Rust (units round 21: uc_host_fwd.rs), then the C++ host's
     unsafe extern "C" fn op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32 {
-        // SAFETY: the context below, live through the step
+        // SAFETY: the context below, live through the step (all shot ops are Rust)
         unsafe {
             let c = &*(ctx as *const ShotContext);
-            crate::units::uc_host_fwd::shot(op, c.unit, c.class, arg, arg1)
-                .unwrap_or_else(|| ee_units_shot_op(ctx, op, arg, arg1))
+            crate::units::uc_host_fwd::shot(op, c.unit, c.class, arg, arg1).unwrap_or(0)
         }
     }
     unsafe extern "C" fn op64(ctx: *mut c_void, op: i32, a: u64, b: i64, f: *mut f32) -> i64 {

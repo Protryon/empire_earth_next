@@ -287,6 +287,25 @@ pub(crate) mod sys {
         pub(crate) fn ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void);
         #[link_name = "ee_rts_minimap_ping"]
         pub(crate) fn rts_minimap_ping(map: *mut c_void, point: *const [f32; 2]);
+        #[link_name = "ee_screens_aem_find"]
+        pub(crate) fn screens_aem_find(
+            manager: *mut c_void,
+            kind: c_long,
+            x: f32,
+            y: f32,
+            player: std::os::raw::c_ulong,
+            enemy: bool,
+            ignore: *mut c_void,
+        ) -> *mut c_void;
+        #[link_name = "ee_gamecpp_calamity_class_random_location"]
+        pub(crate) fn gamecpp_calamity_class_random_location(
+            kl: *mut c_void,
+            center: *const [f32; 3],
+            out: *mut [f32; 3],
+        );
+        #[cfg_attr(windows, link_name = "?gCameraFollowing@@3_NA")]
+        #[cfg_attr(not(windows), link_name = "gCameraFollowing")]
+        pub(crate) static mut CAMERA_FOLLOWING: bool;
         #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
         #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
         pub(super) static mut REGION_SIZE: *const c_long;
