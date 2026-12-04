@@ -451,7 +451,9 @@ unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
             &mut (*(p as *mut EeScenarioManagerLayout)).mMessages as *mut _ as usize as i64
         }
         EE_SCENARIO_EN_MANAGER => g_fields().mScenarioManager as usize as i64,
-        EE_SCENARIO_EN_SAVE_VERSION => 268i64, // major 0 << 32 | minor 268
+        EE_SCENARIO_EN_SAVE_VERSION => {
+            ((gobj::kSaveGameMajorVersion as i64) << 32) | (gobj::kSaveGameMinorVersion as i64)
+        }
         EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as c_ulong as u32) as usize as i64,
         EE_SCENARIO_EN_STRING_TEXT => ee_uwstring_text(wstr::state(p as usize)) as usize as i64,
         EE_SCENARIO_EN_STRING_SET_TEXT => {
@@ -981,7 +983,11 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         EE_SCENARIO_WX_GFX_GET => {
             let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_ulong) as usize;
             head.state.lists().graphic = eff;
-            eff as i64
+            if eff == 0 {
+                0
+            } else {
+                (eff + layout().graphic_effect_fields as usize) as i64
+            }
         }
         EE_SCENARIO_WX_GFX_LOAD => {
             crate::preload_media::effect_load(head.state.lists().graphic, false);
@@ -1030,7 +1036,7 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         EE_SCENARIO_WX_SELECTED_LOCALLY => {
             let cx = cx_of(a[0]);
             let pl = rts(cx).mPlayer as usize;
-            let cur = g_fields().mCurrentPlayer as usize;
+            let cur = g_player(g_fields().mCurrentPlayer as usize);
             if pl != cur {
                 0
             } else {
