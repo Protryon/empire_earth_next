@@ -3,5 +3,4 @@
 
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
-1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp

@@ -1232,3 +1232,69 @@ extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { 
 extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
 extern "C" uint64_t ee_units_uc_cpp_new_class(long inIsComplex, void* inRecord, void* inPM) { return (uint64_t)(uintptr_t)new EEUnitClass(inIsComplex, static_cast<EEUnitClassRecord*>(inRecord), static_cast<EEPhysicsModel*>(inPM)); }
 
+#include "ee/EEGhostUnit.h"
+#include "ee/EEComplexDoppelganger.h"
+#include "ee/EEDoppelgangerManager.h"
+UMemoryPool<EEComplexUnit> EEComplexUnit::sMemoryPool;
+void EEUnitStoreMoved(const void* inModel)
+{
+    EEComplexUnit* u = reinterpret_cast<EEComplexUnit*>(const_cast<char*>(static_cast<const char*>(inModel)) - offsetof(EEComplexUnit, mPhysicalModel));
+    if (u->mInUnitStore) { const GETransformation& loc = u->mPhysicalModel.GetLocation(); ee_units_store_set_location((uint32_t)u->mUnitID, (uintptr_t)u, UFloatBits(loc.GetX()), UFloatBits(loc.GetY()), UFloatBits(loc.GetZ())); }
+}
+EEUnitVectorItem::EEUnitVectorItem(EEComplexUnit* inUnit) { this->mGoals = ee_units_gq_new((uint64_t)(uintptr_t)inUnit); }
+EEUnitVectorItem::EEUnitVectorItem(const EEUnitVectorItem& inItem) { this->mGoals = ee_units_gq_copy(inItem.mGoals); }
+EEUnitVectorItem::~EEUnitVectorItem() { ee_units_gq_free(this->mGoals); }
+EEUnitVectorItem& EEUnitVectorItem::operator=(const EEUnitVectorItem& inItem) { ee_units_gq_assign(this->mGoals, inItem.mGoals); return *this; }
+EEComplexUnit::EEComplexUnit() : mWaypoints(ee_units_waypoints_new()) { this->mAreaEffects = EeAreaEffectList(); this->mAffectingAreaEffects = EeAreaEffectList(); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, static_cast<EEUnit*>(this), NULL, 0, 0); }
+EEComplexUnit::~EEComplexUnit() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); ee_units_waypoints_free(this->mWaypoints); }
+void EEComplexUnit::Init(EEUnitClass* inClass, const GETransformation& inPlacement, EEPlayer* inPlayer, unsigned long inGoalQueueCount) { ee_units_cu_init(this, inClass, &inPlacement, inPlayer, (uint32_t)inGoalQueueCount); }
+EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { EEUnit* u = new EEUnit; u->Init(inClass, inX, inY, inPlayer); return u; }
+extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void* inPlayer) { return (uint64_t)(uintptr_t)EEUnit::Create(static_cast<EEUnitClass*>(inClass), inX, inY, static_cast<EEPlayer*>(inPlayer)); }
+EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
+EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); this->mObjectKind.mValue = 0; ESVERIFY_AT(this->mIsValid == false, 62); ee_units_store_remove_object((uint64_t)(uintptr_t)this); delete this->mTileNode; }
+bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount) { return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
+void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }
+void EEUnit::Init(EEUnitClass* inClass, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, this, inClass, 0, (int64_t)(uintptr_t)inPlayer); }
+void EEUnit::MoveTo(long inX, long inY, bool inUpdateTiles) { ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, this, inX, inY, inUpdateTiles); }
+void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
+RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
+uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(inUnit); }
+bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
+extern "C" uint64_t ee_units_ghost_new(uint64_t inClass, uint64_t inPlayer, bool inNoMedia) { return (uint64_t)(uintptr_t)new EEGhostUnit(reinterpret_cast<EEUnitClass*>((uintptr_t)inClass)->GetUnitType(), reinterpret_cast<EEPlayer*>((uintptr_t)inPlayer), inNoMedia); }
+extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale) { return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale); }
+extern "C" void ee_units_cu_leaked_push(uintptr_t inUnit);
+extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
+{
+    EEComplexUnit* u = static_cast<EEComplexUnit*>(inUnit);
+    switch (inOp) {
+    case EE_UNITS_CU_T_POOL_NEW: return (int64_t)(uintptr_t)(inB != 0 ? new EEComplexUnit : EEComplexUnit::sMemoryPool.New());
+    case EE_UNITS_CU_T_NODE_POOL_SET_SIZE: UList<EEComplexUnit*>::sNodePool.SetSize((unsigned long)inB, (unsigned long)inC, 3); return 0;
+    case EE_UNITS_CU_T_POOL_SET_SIZE: return EEComplexUnit::sMemoryPool.SetSize((unsigned long)inB, (unsigned long)inC, 1);
+    case EE_UNITS_CU_T_POOL_DUMP_STATS: EEComplexUnit::sMemoryPool.DumpStats(false); return 0;
+    case EE_UNITS_CU_T_POOL_RELEASE: EEComplexUnit::sMemoryPool.Release(); return 0;
+    case EE_UNITS_CU_S_LEAKED_GET: { std::vector<EEComplexUnit*> v; EEComplexUnit::sMemoryPool.GetUsed(v); for (EEComplexUnit* p : v) ee_units_cu_leaked_push((uintptr_t)p); return 0; }
+    case EE_UNITS_CU_S_POOL_DELETE: EEComplexUnit::sMemoryPool.Delete(u); return 0;
+    case EE_UNITS_CU_CONTACT_ADD_HEAD: u->mContacts.AddHead(reinterpret_cast<EEComplexUnit*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_CU_CONTACTS_CLEAR: u->mContacts.Clear(); return 0;
+    case EE_UNITS_CU_CONTACTS_REMOVE: u->mContacts.Remove(reinterpret_cast<UListNode<EEComplexUnit*>*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_CU_RESET_GOAL_QUEUES: u->mGoalQueues.clear(); return 0;
+    case EE_UNITS_CU_RESIZE_GOAL_QUEUES: u->mGoalQueues.resize((size_t)inB, EEUnitVectorItem(u)); return 0;
+    }
+    return 0;
+}
+extern "C" void ee_units_eu_cpp_delete(void* inUnit) { delete static_cast<EEUnit*>(inUnit); }
+extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int64_t)
+{
+    switch (inOp) {
+    case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(gDoppelgangerManager.mComplexPool.New()) : gDoppelgangerManager.mPool.New());
+    case EE_UNITS_DM_COMPLEX_POOL_DELETE: gDoppelgangerManager.mComplexPool.Delete(reinterpret_cast<EEComplexDoppelganger*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_DM_POOL_DELETE: gDoppelgangerManager.mPool.Delete(reinterpret_cast<EEDoppelganger*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_DM_TILE_ADD: reinterpret_cast<EEMapTile*>((uintptr_t)inA)->AddDoppelganger(reinterpret_cast<EEDoppelganger*>((uintptr_t)inB)); return 0;
+    case EE_UNITS_DM_DG_POOL_DUMP: gDoppelgangerManager.mPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_POOL_RELEASE: gDoppelgangerManager.mPool.Release(); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: gDoppelgangerManager.mComplexPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: gDoppelgangerManager.mComplexPool.Release(); return 0;
+    }
+    return 0;
+}
+
