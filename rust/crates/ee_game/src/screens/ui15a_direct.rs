@@ -497,10 +497,10 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
         values.as_ptr(),
         values.len(),
     );
-    wstr::assign(server_direct::record_string(m, 2), &server_direct::game_version());
+    wstr::assign(server_direct::record_string(m, 1), &server_direct::game_version());
     let bytes = shim_bytes(name);
     let cut = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
-    wstr::assign(server_direct::record_string(m, 3), cut);
+    wstr::assign(server_direct::record_string(m, 2), cut);
     es_direct::send_local(m as *mut c_void);
 }
 
