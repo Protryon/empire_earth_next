@@ -744,7 +744,19 @@ pub fn made_new_game(game_type: isize) -> *mut c_void {
             let m = unsafe { ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty) };
             let ee = if host_addr != 0 {
                 // SAFETY: stored by `ee_won_model_set_ee_game_host`
-                let h: crate::eegame::EeWonEeGameHostFn = Some(unsafe { std::mem::transmute(host_addr) });
+                let h: crate::eegame::EeWonEeGameHostFn = Some(unsafe {
+                    std::mem::transmute::<
+                        usize,
+                        unsafe extern "C" fn(
+                            *mut c_void,
+                            crate::eegame::EeWonEeGameOp,
+                            isize,
+                            isize,
+                            isize,
+                            isize,
+                        ) -> isize,
+                    >(host_addr)
+                });
                 crate::eegame::ee_won_eegame_new_model(shell, h) as *mut c_void
             } else {
                 std::ptr::null_mut()

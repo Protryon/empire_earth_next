@@ -21,16 +21,27 @@ struct EeWonLogicHosts {
 extern "C" {
 
 /// Registers `WONLobbyPrv.cpp`'s logic hosts so `gameprv.rs` creates all 7 logics directly.
+///
+/// # Safety
+/// `hosts` must be null or point to a valid `EeWonLogicHosts` table.
 void ee_won_lobbyprv_set_logic_hosts(const EeWonLogicHosts *hosts);
 
 /// `LobbyAddComponentLoader(table, initFunc)`: creates and initializes the lobby singleton in Rust.
+///
+/// # Safety
+/// `table` must be a live `EeWonResTable*` (or null); `init_func` must be a valid callback.
 bool ee_won_lobby_add_loader(void *table, void (*init_func)(void*));
 
 /// `LobbyShutdown()`: clears failure state, logs out, destroys the lobby, stops music and unloads resources.
 void ee_won_lobby_shutdown();
 
 /// `gLobbyData->InitAuth(community, hashFileListStr)` (`community` is UTF-16 units).
-void ee_won_lobby_init_auth(const uint16_t *community, size_t len, const char *hash_files);
+///
+/// # Safety
+/// `community` must point to `len` readable `u16` units (or be null when `len == 0`); `hash_files` must be null or a valid C string.
+void ee_won_lobby_init_auth(const uint16_t *community,
+                            size_t len,
+                            const char *hash_files);
 
 /// `LobbyBindUDPPort()`.
 void ee_won_lobby_bind_udp_port();
@@ -108,6 +119,9 @@ int32_t ee_won_lobby_message_box_yes_no(const void *title, const void *text, boo
 void ee_won_lobby_show_error(const void *title, const void *text);
 
 /// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
+///
+/// # Safety
+/// `config` must be a live `ComponentConfig*` (or null); `name` and `file` must be null or valid C strings.
 void *ee_won_lobby_find_dialog_held(void *config,
                                     EeWonLobbyDlgKind kind,
                                     const char *name,
@@ -115,12 +129,20 @@ void *ee_won_lobby_find_dialog_held(void *config,
                                     int32_t line);
 
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
-void ee_won_lobby_staging_bytes(const void *data, size_t len, void *client);
+///
+/// # Safety
+/// `data` must point to `len` readable bytes (or be null when `len == 0`); `client` must be a live `LobbyClient*` (or null).
+void ee_won_lobby_staging_bytes(const void *data,
+                                size_t len,
+                                void *client);
 
 /// `LobbySetClientIgnored(client, ignored, roomSpec)`.
 void ee_won_lobby_set_client_ignored(void *client, bool ignored, uint32_t room_spec);
 
 /// C++ helper: writes `mSysTOUPath` (0) or `mGameTOUPath` (1) to `sink`.
+///
+/// # Safety
+/// `sink`, if `Some`, must safely accept `(ctx, ptr, len)`.
 void ee_won_lobby_tou_path(int32_t which, void (*sink)(void*, const uint8_t*, size_t), void *ctx);
 
 /// `LobbyAddLogicListener(comp)` C++ entry.

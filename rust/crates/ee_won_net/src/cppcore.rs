@@ -231,6 +231,7 @@ pub fn bound_core() -> *const EeWonCoreHooks {
 }
 
 /// The Rust object of a C++ object (null for none).
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
     if object.is_null() {
         return null_mut();

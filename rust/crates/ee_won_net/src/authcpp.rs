@@ -197,6 +197,7 @@ pub extern "C" fn ee_won_authctx_made_new() -> *mut c_void {
 }
 
 /// The `EeWonAuthCtx*` inside a Rust-made `AuthContext*` (`RcBoxed`; null for null).
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn made_auth_core(auth: *const c_void) -> *const EeWonAuthCtx {
     if auth.is_null() {
         return std::ptr::null();

@@ -159,6 +159,9 @@ void ee_won_logicshell_done(EeWonLogicShellKind kind,
 void ee_won_logicshell_bind(const EeWonLogicShellCpp *cpp);
 
 /// Creates a Rust-made `RustLogic` shell (0 references) of `kind` and initializes its Rust object via `make`.
+///
+/// # Safety
+/// `make`, if `Some`, must return a valid Rust logic pointer for `kind`.
 void *ee_won_logicshell_made_new(EeWonLogicShellKind kind,
                                  EeWonLogicMakerFn make);
 
@@ -182,8 +185,18 @@ ptrdiff_t ee_won_logicshell_made_virtual(void *logic,
                                          ptrdiff_t c,
                                          ptrdiff_t d);
 
-void ee_won_logicshell_made_set_text(void *logic, const uint8_t *data, size_t len);
+/// Stores `len` bytes from `data` into the promotion-link buffer of a Rust-made `RustLogic`.
+///
+/// # Safety
+/// `logic` must be a live Rust-made `RustLogic`; if `len > 0`, `data` must point to `len` readable bytes.
+void ee_won_logicshell_made_set_text(void *logic,
+                                     const uint8_t *data,
+                                     size_t len);
 
+/// Returns the promotion-link buffer pointer and writes its length into `out_len`.
+///
+/// # Safety
+/// `logic` must be a live Rust-made `RustLogic`; `out_len` must be null or writable.
 const uint8_t *ee_won_logicshell_made_text(const void *logic, size_t *out_len);
 
 /// `new ShellCompletion(logic, done)` for the LAN kind's C++ host cases (WONLobbyPrv.cpp; the class went in R6 WON

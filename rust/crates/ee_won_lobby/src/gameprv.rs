@@ -71,6 +71,9 @@ pub struct EeWonLogicHosts {
 static LOGIC_HOSTS: Mutex<Option<EeWonLogicHosts>> = Mutex::new(None);
 
 /// Registers `WONLobbyPrv.cpp`'s logic hosts so `gameprv.rs` creates all 7 logics directly.
+///
+/// # Safety
+/// `hosts` must be null or point to a valid `EeWonLogicHosts` table.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobbyprv_set_logic_hosts(hosts: *const EeWonLogicHosts) {
     if !hosts.is_null() {
@@ -845,6 +848,9 @@ fn lobby_remove_event_hooks() {
 }
 
 /// `LobbyAddComponentLoader(table, initFunc)`: creates and initializes the lobby singleton in Rust.
+///
+/// # Safety
+/// `table` must be a live `EeWonResTable*` (or null); `init_func` must be a valid callback.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_add_loader(
     table: *mut c_void,
@@ -968,6 +974,9 @@ pub extern "C" fn ee_won_lobby_shutdown() {
 }
 
 /// `gLobbyData->InitAuth(community, hashFileListStr)` (`community` is UTF-16 units).
+///
+/// # Safety
+/// `community` must point to `len` readable `u16` units (or be null when `len == 0`); `hash_files` must be null or a valid C string.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_init_auth(community: *const u16, len: usize, hash_files: *const c_char) {
     let raw = lock().prv.as_mut().map_or(null_mut(), |p| &mut **p as *mut GamePrv as *mut c_void);
@@ -1094,6 +1103,7 @@ pub extern "C" fn ee_won_lobby_send_event_to(event: *mut c_void, target: *mut c_
 }
 
 /// `LobbyDispatchEvent(event)`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn ee_won_lobby_dispatch_event(event: *mut c_void) {
     if event.is_null() {
@@ -1378,6 +1388,9 @@ pub extern "C" fn ee_won_lobby_show_error(title: *const c_void, text: *const c_v
 }
 
 /// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
+///
+/// # Safety
+/// `config` must be a live `ComponentConfig*` (or null); `name` and `file` must be null or valid C strings.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_find_dialog_held(
     config: *mut c_void,
@@ -1405,6 +1418,9 @@ pub unsafe extern "C" fn ee_won_lobby_find_dialog_held(
 }
 
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
+///
+/// # Safety
+/// `data` must point to `len` readable bytes (or be null when `len == 0`); `client` must be a live `LobbyClient*` (or null).
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client: *mut c_void) {
     let st = logic_shell(4);
@@ -1470,6 +1486,9 @@ pub(crate) fn tou_path(which: i32) -> Vec<u8> {
 }
 
 /// C++ helper: writes `mSysTOUPath` (0) or `mGameTOUPath` (1) to `sink`.
+///
+/// # Safety
+/// `sink`, if `Some`, must safely accept `(ctx, ptr, len)`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_tou_path(
     which: i32,
@@ -2084,7 +2103,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
             let w = gamewin::ee_won_win_made_new() as usize;
             let old = {
                 let mut g = DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-                rc_assign(&mut *g, w)
+                rc_assign(&mut g, w)
             };
             rc_drop_val(old);
             0
@@ -2101,7 +2120,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::NewWindowDrop => {
             let old = {
                 let mut g = DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-                rc_assign(&mut *g, 0)
+                rc_assign(&mut g, 0)
             };
             rc_drop_val(old);
             0

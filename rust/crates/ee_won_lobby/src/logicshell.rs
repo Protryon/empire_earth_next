@@ -522,6 +522,9 @@ unsafe fn free_made_logic(data: *mut c_void) {
 pub type EeWonLogicMakerFn = Option<unsafe extern "C" fn(self_logic: *mut c_void) -> *mut c_void>;
 
 /// Creates a Rust-made `RustLogic` shell (0 references) of `kind` and initializes its Rust object via `make`.
+///
+/// # Safety
+/// `make`, if `Some`, must return a valid Rust logic pointer for `kind`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_logicshell_made_new(kind: EeWonLogicShellKind, make: EeWonLogicMakerFn) -> *mut c_void {
     let rc = ee_won_net::rckind::boxed_new(
@@ -639,6 +642,10 @@ pub extern "C" fn ee_won_logicshell_made_virtual(
     made_virtual(logic, v, a, b, c, d)
 }
 
+/// Stores `len` bytes from `data` into the promotion-link buffer of a Rust-made `RustLogic`.
+///
+/// # Safety
+/// `logic` must be a live Rust-made `RustLogic`; if `len > 0`, `data` must point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_logicshell_made_set_text(logic: *mut c_void, data: *const u8, len: usize) {
     let mut t = made_of(logic).text.borrow_mut();
@@ -649,6 +656,10 @@ pub unsafe extern "C" fn ee_won_logicshell_made_set_text(logic: *mut c_void, dat
     }
 }
 
+/// Returns the promotion-link buffer pointer and writes its length into `out_len`.
+///
+/// # Safety
+/// `logic` must be a live Rust-made `RustLogic`; `out_len` must be null or writable.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_logicshell_made_text(logic: *const c_void, out_len: *mut usize) -> *const u8 {
     let t = made_of(logic).text.borrow();

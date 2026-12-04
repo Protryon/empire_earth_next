@@ -1353,6 +1353,7 @@ pub fn made_new() -> *mut c_void {
 }
 
 /// The `EeWonPersist*` inside a Rust-made `LobbyPersistentData*`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn made_persist(p: *const c_void) -> *mut EeWonPersist {
     if p.is_null() {
         return std::ptr::null_mut();

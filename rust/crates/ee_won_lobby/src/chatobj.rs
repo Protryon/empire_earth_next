@@ -281,6 +281,7 @@ pub fn made_new() -> *mut c_void {
 }
 
 /// The `EeWonChatParser*` inside a Rust-made `ChatCommandParser*`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn made_parser(p: *const c_void) -> *mut EeWonChatParser {
     if p.is_null() {
         return std::ptr::null_mut();

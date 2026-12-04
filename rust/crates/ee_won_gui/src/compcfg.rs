@@ -2729,6 +2729,9 @@ fn game_host() -> EeWonCcHost {
 }
 
 /// `table->AddConfig(section, NULL)->AddSound(key, sound)` for the EE lobby glue (`WONLobbyPrv.cpp` `ResAddMusic`).
+///
+/// # Safety
+/// `table` must be null or a live `RcBoxed` resource table; `section` and `key` must be null or valid NUL-terminated C strings.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_cc_table_add_sound(
     table: *mut c_void,

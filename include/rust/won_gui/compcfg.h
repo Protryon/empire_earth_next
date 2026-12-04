@@ -508,6 +508,9 @@ EeWonCompCfg *ee_won_cc_new(void *this_, EeWonCcHost host);
 void ee_won_cc_set_game_host(EeWonCcHost host);
 
 /// `table->AddConfig(section, NULL)->AddSound(key, sound)` for the EE lobby glue (`WONLobbyPrv.cpp` `ResAddMusic`).
+///
+/// # Safety
+/// `table` must be null or a live `RcBoxed` resource table; `section` and `key` must be null or valid NUL-terminated C strings.
 void ee_won_cc_table_add_sound(void *table,
                                const char *section,
                                const char *key,
