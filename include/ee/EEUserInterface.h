@@ -20,9 +20,7 @@ public:
     void Shutdown() { ee_rts_graphics_shutdown(this); }
 };
 extern EEGraphics* gGraphics;
-extern SEMixer* gConductor;
 extern GEViewport gViewport;
-extern bool& gOrthographicView;
 extern GEViewport gU4E8F08;
 class EEUserInterface : public EeScreensUserInterfaceFields {
 public:
@@ -31,7 +29,6 @@ public:
     long Post(unsigned long inMessage, const void* inParameter1 = NULL, const void* inParameter2 = NULL)
         { return ee_screens_ui_post(this, (uint32_t)inMessage, const_cast<void*>(inParameter1), const_cast<void*>(inParameter2)); }
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
-    void UpdateJITManufacturing() { this->Post(0x416); }
     long AddChatLogEntry(const GEColor& inColor, const UWideString& inName, const UWideString& inText, unsigned long inTime, unsigned long inType)
         { return this->Post(0x418, (void*)ee_screens_chat_entry_new(EeScreensChatLogHead{{inColor.mRed, inColor.mGreen, inColor.mBlue}, (uint32_t)inType, (uint32_t)inTime}, (const char*)inName, (const char*)inText), NULL); }
     long AddChatLogEntry(const UWideString& inText, long)
