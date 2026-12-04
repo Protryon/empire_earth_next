@@ -117,7 +117,7 @@ pub(crate) fn game_ui_show_commands(group: P) {
     #[cfg(not(test))]
     {
         let unit = crate::screens::main_group_ffi::selected_unit(group as *mut c_void);
-        crate::screens::main_group_calls::ee_screens_mg_show_commands(group, unit as usize);
+        crate::screens::main_group_calls::ffi::ee_screens_mg_show_commands(group, unit as usize);
     }
     #[cfg(test)]
     let _ = group;

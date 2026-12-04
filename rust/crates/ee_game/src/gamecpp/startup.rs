@@ -220,13 +220,13 @@ const UI_MINIMAP_UNLOAD_MEDIA: usize = 6;
 fn game_ui(slot: usize) {
     #[cfg(not(test))]
     match slot {
-        UI_LOAD_ICONS => crate::screens::status_box_calls::ee_screens_sb_load_icons(),
-        UI_UNLOAD_ICONS => crate::screens::status_box_calls::ee_screens_sb_unload_icons(),
+        UI_LOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_load_icons(),
+        UI_UNLOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_unload_icons(),
         UI_RELOAD_ICONS => {
-            let _ = crate::screens::status_box_calls::ee_screens_sb_reload_icons();
+            let _ = crate::screens::status_box_calls::ffi::ee_screens_sb_reload_icons();
         }
-        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ee_screens_mm_load_media(),
-        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ee_screens_mm_unload_media(),
+        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_load_media(),
+        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_unload_media(),
         _ => unreachable!("unexpected game_ui slot {slot}"),
     }
     #[cfg(test)]

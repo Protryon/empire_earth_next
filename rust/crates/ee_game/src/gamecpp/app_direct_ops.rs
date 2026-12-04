@@ -927,7 +927,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MmUiUpdate => {
                 #[cfg(not(test))]
-                crate::screens::mini_map_calls::ee_screens_mm_update(p);
+                crate::screens::mini_map_calls::ffi::ee_screens_mm_update(p);
                 0
             }
             O::MmPackDark => {
