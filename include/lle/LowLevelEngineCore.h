@@ -1,18 +1,8 @@
-// The non-class part of the provisional engine API (LLE_API, the ES/TM/U/UM free functions, the startup paths),
-// split from lle/LowLevelEngine.h so that a unit can see it without the per-class headers (inferred header).
-// Error System.cpp includes only this and the string/file/scheduler headers: the first unit in link order emits
-// the exported inline members of every class it sees, and the original's emits only UWideString, UString, FSFile,
-// FSBasicFile and FSFileSpec (0x10001000..0x1000144b).
+// The non-class part of the engine API (LLE_API, ES/TM/U/UM free functions, startup paths).
 #ifndef LLE_LOWLEVELENGINECORE_H
 #define LLE_LOWLEVELENGINECORE_H
 #include "rust/base/lle_enums.h"
 
-// The engine's own units are built with LOWLEVELENGINE_EXPORTS (VC6 DLL-wizard convention). EE_STATIC: everything is
-// linked into one exe, so the other units neither import nor export. The engine units still declare their classes
-// dllexport: clang-cl emits a class's real vector deleting destructor (??_E, what `delete[]` of a polymorphic array
-// calls through the vtable) only for exported classes or in a unit that holds both the vtable and a new[]/delete[];
-// otherwise ??_E is a weak alias of the scalar ??_G, and a `delete[]` elsewhere frees the array past its cookie. The
-// exe gets an export table; nothing is loaded dynamically. (PORT_LEARNINGS.md "One static exe")
 #if defined(LOWLEVELENGINE_EXPORTS)
 #define LLE_API __declspec(dllexport)
 #elif defined(EE_STATIC)
@@ -21,48 +11,31 @@
 #define LLE_API __declspec(dllimport)
 #endif
 
-#include <math.h>     // lrintf (UMFloatToLong)
+#include <math.h>
 #if defined(_M_X64) || defined(__x86_64__)
-#include <xmmintrin.h>   // _mm_cvtss_si32 (UMRint)
+#include <xmmintrin.h>
 #endif
-#include <stdint.h>   // uintptr_t (USavedID)
-#include <vector>   // UString::Tokenize
-#include "platform/Platform.h"   // the platform layer (time, threads, ...): every engine and game unit sees it
-#include <stdarg.h>   // UFormat
-#include <stdio.h>    // vsnprintf (UFormat)
-// The free functions below are one-line inlines over Rust (LLE lane round 8): the Error System, the Time Manager, the
-// shutdown list and the UM math (rust/crates/ee_base: error, time, util, math)
+#include <stdint.h>
+#include <vector>
+#include "platform/Platform.h"
+#include <stdarg.h>
+#include <stdio.h>
 #include "rust/base/error.h"
 #include "rust/base/time.h"
 #include "rust/base/util.h"
 #include "rust/base/math.h"
 
-// ---- Error system (ES)
-// ESError is Rust's (rust/base/lle_enums.h), one name per value; the names that share a value:
-enum {
-    keseOK = kErrorOK,                          // spelled this way in the original's assert strings
-};
+enum { keseOK = kErrorOK };
 
 #include "lle/LLEForward.h"
 #include "rust/base/ustring.h"
-// The startup volume and directory (FSInitialize sets them): Rust-owned strings (ee_base ustring handle.rs
-// ee_ustring_startup_path; File System.cpp's globals until LLE/UI round 7), the names bound to them
 inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
 inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
 
-// The Error System is Rust's (rust/crates/ee_base/src/error): ESVerify reports a failed verification (file, line,
-// expression) on stderr, breaks into the debugger and aborts (a nested failure is ignored); ESRecordNativeError
-// records a nonzero native error and returns it.
 inline void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression) { ee_error_verify(inFile, inLine, inExpression); }
-// a float's bits and back (the hosts' intptr_t arguments)
 inline uint32_t UFloatBits(float inValue) { return __builtin_bit_cast(uint32_t, inValue); }
 inline float UBitsFloat(intptr_t inBits) { return __builtin_bit_cast(float, (uint32_t)inBits); }
-inline unsigned long ESRecordNativeError(unsigned long inError) { return ee_error_record_native(inError); }
-inline unsigned long ESGetNativeError() { return ee_error_native(); }
-// The engine's printf-style formatters (UString's and UWideString's sprintf, ESDebugOut) are variadic templates over
-// one C-variadic formatter, UFormat: it formats into a buffer the record gives for the text's size (grown when the text
-// does not fit: the original wrote past it), then ends the record over it; vsprintf's result. The format attribute
-// on a variadic template is clang's (it checks the arguments as printf's; GCC would want a C variadic function).
+
 #if defined(__clang__)
 #define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
 #else
@@ -84,8 +57,6 @@ inline long UFormat(S* inState, char* (*inBuffer)(S*, unsigned long), void (*inE
     inEnd(inState, theBuffer, theSize);
     return theResult;
 }
-// Formats a debug message (cut at 1023 characters: the original's vsprintf overran its buffer) and sends it to the
-// debugger when the startup directory's Filter.txt lets it through (ee_error_debug_end)
 inline void ESDebugEnd(void*, char* inText, unsigned long inSize) { ee_error_debug_end(inText, inSize, &gStartupVolume, &gStartupDirectory); }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgcc-compat"
@@ -93,69 +64,23 @@ template <class... A> LLE_PRINTF_TEMPLATE(1, 2) inline void ESDebugOut(const cha
     { UFormat<void>(NULL, ee_error_debug_buffer, ESDebugEnd, inFormat, inArguments...); }
 #pragma clang diagnostic pop
 
-// inferred: release-build verify macro; the call passes __FILE__, __LINE__ and the expression text
 #define ESVERIFY(expr) if (!(expr)) ESVerify(__FILE__, __LINE__, #expr)
-// ESVERIFY_AT carries the original's __LINE__ explicitly (owner 2026-11-02: line-number parity dropped,
-// so sources need no blank-line padding; N is the line the original pushes)
 #define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
 
-// ---- Timing (TM): Time Manager unit 0x53701..0x53819 (folder/file name inferred)
-typedef EeTimeOfDay TMTime;                 // filled from the local time by TMGetTimeOfDay 0x5376c (rust/base/time.h)
-// The Time Manager is Rust's (rust/crates/ee_base/src/time; its start-up and microsecond clock have Rust callers
-// only): TMGetTime is milliseconds (a time pinned on this thread instead: EE-SIM's scripted editor, ee_time_pin);
-// TMGetTimeOfDay the local clock (month counted from 0)
 inline unsigned long TMGetTime() { return ee_time_get(); }
-inline void TMGetTimeOfDay(TMTime& outTime) { ee_time_of_day(&outTime); }
-// TMPoll.h / TMTimer.h are NOT included here: every static data member of a class a unit sees consumes a VC6
-// `$E` number (probe: one per member; extern objects consume none), and the plug-ins' $E numbering proves they
-// saw no engine-class static data members (TMPoll::sCounterFrequency was one; it is ee_time's state now). Engine units include them directly.
-
-// ---- Shutdown registry (Utilities): engine subsystems register cleanup functions
-// (rust/crates/ee_base/src/util system.rs) URegisterShutdown: always kErrorOK; ee_util_shutdown calls every registered
-// function, last first, and with inTerminate ends the platform's services and exits (inForced: exit(0), else abort)
 inline long URegisterShutdown(void (*inFunction)(bool)) { return ee_util_register_shutdown(inFunction); }
 
-// ---- Utility math (UM)
-// The FPU control (ee_util fp.rs: 53-bit precision without an x87) and the table trigonometry (ee_render um.rs:
-// UMCos wraps into -pi..pi; UMArcCos clamps below -1 and is 0 above 1)
-inline void UMSetFloatingPointPrecision(unsigned long inPrecision) { ee_util_fp_set_precision(inPrecision); }
-inline unsigned long UMGetFloatingPointPrecision() { return ee_util_fp_precision(); }
-inline void UMSetFloatingPointRoundingMode(unsigned long inMode) { ee_util_fp_set_rounding(inMode); }
-inline unsigned long UMGetFloatingPointRoundingMode() { return ee_util_fp_rounding(); }
-// The "none" id, index, channel or sample of an unsigned long (or long): all 32 bits set (written -1, (unsigned
-// long)-1 or 0xffffffff). On LP64 a value set to -1 in memory has 64 bits set while one read from a file or message
-// (4 bytes) has 32, so the test looks at the low 32 bits; both are "none" on every data model (on Windows this is
-// `inValue == 0xffffffff`).
-inline bool UIsNone32(unsigned long inValue) { return static_cast<uint32_t>(inValue) == 0xffffffffu; }
-// lrintf: the float rounded in the current rounding mode. On x86-64 a value well inside 32 bits is rounded by
-// cvtss2si, which rounds in MXCSR's mode, where the CRT's lrintf rounds too (_controlfp sets it; same result), but
-// without the UCRT's floating-point environment calls around it (12% of a late headless game). Other values and other
-// machines: lrintf itself.
 inline long UMRint(float inValue)
 {
 #if defined(_M_X64) || defined(__x86_64__)
-    if (inValue > -1073741824.0f && inValue < 1073741824.0f)   // 2^30 (a NaN fails both)
+    if (inValue > -1073741824.0f && inValue < 1073741824.0f)
         return (long)_mm_cvtss_si32(_mm_set_ss(inValue));
 #endif
     return lrintf(inValue);
 }
-// Provisional name (not exported). Default.dll 0x41ca: `fcom [0.0]; jae; fchs` with no fabs call, re-evaluated
-// whole inside max().
-inline float UMAbs(float inValue) { return inValue < 0.0f ? -inValue : inValue; }
-// Provisional name. Default.dll (EEClumps 0x7ff1): the same fld/fistp, then `fild r; fcomp v; jbe; dec r`:
-// rounds down when the rounded value is above the input (floor under round-to-nearest).
-// Provisional name. Default.dll units 11/12 (0x15970, 0x16035, 0x16461, ...): the same floor, but the rounded
-// value is compared through `fild qword` (an unsigned result variable inside the helper).
-inline unsigned long UMFloorUnsigned(float inValue)
-{
-    unsigned long theResult = (unsigned long)UMRint(inValue);   // round to nearest, as fld/fistp
-    if (theResult > inValue)
-        theResult--;
-    return theResult;
-}
 inline long UMFloor(float inValue)
 {
-    long theResult = (long)UMRint(inValue);   // round to nearest, as fld/fistp
+    long theResult = (long)UMRint(inValue);
     if (theResult > inValue)
         theResult--;
     return theResult;

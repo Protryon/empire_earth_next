@@ -25,14 +25,11 @@
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
 #include "lle/GERhombus.h"
-#include "lle/GEMaterial.h"
 #include "lle/GETextureSet.h"
 #include "lle/GEModel.h"
 #include "lle/GEModelManager.h"
 #include "lle/GEPhysicalModel.h"
-#include "lle/GETextureCoordinate.h"
 #include "lle/U2DPoint.h"
-#include "rust/render/openformats.h"
 #include "platform/PlatSim.h"
 #include "lle/UIBackgroundTable.h"
 #include "lle/UIControlsTable.h"
@@ -99,11 +96,11 @@ EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->Updat
 
 // the layouts Rust reads (ee_ge cppobj.rs): a reference-counted object is its kind word, its count and its Rust
 // object; a text, a window, a texture set and a primitive their Rust object alone; a string its record's pointer
-static_assert(sizeof(GEMaterial) == 3 * sizeof(void*) && sizeof(GEFont) == 3 * sizeof(void*) && sizeof(GEModel) == 3 * sizeof(void*) &&
+static_assert(sizeof(GEFont) == 3 * sizeof(void*) && sizeof(GEModel) == 3 * sizeof(void*) &&
               sizeof(GETexture) == 3 * sizeof(void*) && sizeof(GEBitmap) == 3 * sizeof(void*) &&
               sizeof(GEFontBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
 static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
-              sizeof(GELine) == sizeof(void*) && sizeof(GERhombus) == sizeof(void*) &&
+              sizeof(GERhombus) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
 static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*), "cppobj.rs CppUString");
 static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX7) == 2 * sizeof(void*) &&
@@ -112,8 +109,7 @@ static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX
               "cppobj.rs CppScreen, CppSurface");
 // the value types (vertarr.rs, texobj_tex.rs, texobj.rs, rastobj.rs, dx7 surfobj.rs, draw_model.rs, draw_terrain)
 static_assert(sizeof(GEColor) == 3 * sizeof(float) && sizeof(GE3DPoint) == 3 * sizeof(float) &&
-              sizeof(GEVector) == 3 * sizeof(float) && sizeof(GETextureCoordinate) == 2 * sizeof(float) &&
-              sizeof(EeGeTexCoord) == sizeof(GETextureCoordinate) && offsetof(EeGeTexCoord, v) == offsetof(GETextureCoordinate, mV) &&
+              sizeof(GEVector) == 3 * sizeof(float) &&
               sizeof(EeGeTextureDescription) == sizeof(GETextureDescription) && sizeof(GEColor) == sizeof(EeGeRastColor), "GE values");
 #if defined(_WIN32)
 static_assert(sizeof(EeGeRastFog) == 0x20, "fog");

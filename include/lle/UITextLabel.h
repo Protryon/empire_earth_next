@@ -4,8 +4,22 @@
 #include "platform/PlatString.h"
 #include <stdlib.h>
 #include "lle/UIControl.h"
-#include "lle/UIScrollBar.h"
 #include "rust/ui/labelobj.h"
+#include "rust/ui/scrollbarobj.h"
+#include "rust/ui/sliderobj.h"
+
+class LLE_API UISlider : public UIControl {
+public:
+    long GetCurrentRangeValue() const { return (long)ee_ui_slider_call(this->mRust, EeUiSliderCall::CurrentRangeValue, 0, 0, NULL); }
+    long GetMaxRange() const { return (long)ee_ui_slider_call(this->mRust, EeUiSliderCall::MaxRange, 0, 0, NULL); }
+    EeUiSlider* mRust;
+};
+
+class LLE_API UIScrollBar : public UIControl {
+public:
+    const UISlider* GetSlider() const { return reinterpret_cast<const UISlider*>(ee_ui_scroll_bar_call(this->mRust, EeUiScrollBarCall::Slider, 0, 0, NULL)); }
+    EeUiScrollBar* mRust;
+};
 
 class LLE_API UITextLabel : public UIControl {
 public:
