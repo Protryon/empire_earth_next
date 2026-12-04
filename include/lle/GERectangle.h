@@ -4,12 +4,7 @@
 #include "rust/base/records.h"
 class GERectangle : public EeGeRectangle {
 public:
-    float GetHeight() const { return mBottom - mTop; }
-    float GetWidth() const { return mRight - mLeft; }
     GERectangle() : EeGeRectangle{0.0f, 0.0f, 0.0f, 0.0f} {}
-    GERectangle(const GE2DPoint& tl, const GE2DPoint& br) : EeGeRectangle{br.mY, tl.mX, br.mX, tl.mY} {}
     GERectangle(float l, float t, float r, float b) : EeGeRectangle{b, l, r, t} {}
-    GERectangle(const GE2DPoint& tl, float w, float h) : EeGeRectangle{tl.mY + (h - 1.0f), tl.mX, tl.mX + (w - 1.0f), tl.mY} {}
-    GE2DPoint GetTopLeft() const { return GE2DPoint(mLeft, mTop); }
 };
 #endif
