@@ -6,9 +6,8 @@
 
 class EEGameSettings : public EeAppSettingsFields {
 public:
-    EEGameSettings();
+    EEGameSettings() = delete;
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
-    long GetScreenID() const { return this->mScreenID; }
 
     EEGameOptions mGameOptions;             // +0x000 (the single-player random map starts from it)
     UWideString mHostGameName;              // +0x40c "Host Game Name"

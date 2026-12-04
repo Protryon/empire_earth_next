@@ -1030,9 +1030,9 @@ shims! {
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;
     fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui_make::ct_new_cb_list_box;
-    fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
-    fn ct_new_games_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_games_box;
-    fn ct_new_stat_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_stat_box;
+    fn ct_new_rooms_box(table: usize, form: usize) -> usize = ui_make::ct_new_rooms_box;
+    fn ct_new_games_box(table: usize, form: usize) -> usize = ui_make::ct_new_games_box;
+    fn ct_new_stat_box(table: usize, form: usize) -> usize = ui_make::ct_new_stat_box;
     fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
     fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
     fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;
@@ -3115,8 +3115,6 @@ shims! {
     fn civm_byte() -> u8 = civ_direct2::civm_byte;
     fn civm_file_close(file: usize) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
-    fn civm_civs_clear(list: usize) = ee_screenscpp_civm_civs_clear;
-    fn civm_civs_push(list: usize, entry: usize) = ee_screenscpp_civm_civs_push;
     fn civm_purchased_count(player: usize) -> usize = civ_direct::civm_purchased_count;
     fn civm_purchased_data(player: usize) -> usize = civ_direct::civm_purchased_data;
     // the civilization file load (civ_load.rs, UI lane round 12)

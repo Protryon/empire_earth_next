@@ -10,8 +10,12 @@ use core::ffi::{c_char, c_ulong, c_void};
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
-use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_text, EeUWideStringObj};
-use ee_render::ge::cppobj::{CppUString, CppUWideString};
+use ee_base::ustring::{
+    ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text,
+    EeUWideStringObj,
+};
+use ee_render::ge::cppobj::{counted, CppUString, CppUWideString};
+use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
 use ee_ui::bgobj::{
     ee_ui_bg_call, ee_ui_bg_init, ee_ui_bg_texture, EeUiBackgroundFields, EeUiBgCall, EeUiBgKind,
     EeUiTextureDescription,
@@ -29,9 +33,11 @@ use ee_ui::formobj::{
 };
 use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
-use ee_ui::listobj::EeUiListKind;
+use ee_ui::listobj::{EeUiLineOps, EeUiListKind};
 use ee_ui::lle_control::{free_box, RustControlHead};
-use ee_ui::lle_make::{init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString};
+use ee_ui::lle_make::{
+    ee_ui_make_list_box_raw, init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString,
+};
 use ee_ui::managerobj::{ee_ui_manager_new, EeUiManager, EeUiManagerCall};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
@@ -322,9 +328,31 @@ pub(crate) struct RustUiManager {
     pub rust: *mut EeUiManager,
 }
 
-/// Record offsets for Rust-allocated game UI types (replaces `ee_screenscpp_rec_offset` for these kinds).
-pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
-    Some(match kind {
+/// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
+#[repr(C)]
+struct RustEeAction {
+    ref_count: crate::preload_media::EeRefCounter,
+    is_undoable: bool,
+    class: u8,
+}
+
+#[repr(C)]
+struct RustEeActionHead {
+    action: RustEeAction,
+    fields: crate::screens::game_actions::EeScreensGaFields,
+}
+
+/// `EEUnitClass` up to `mName` (`ee/EEUnit.h`).
+#[repr(C)]
+struct RustUnitClassTail {
+    head: ee_sim::world::heads::UnitClassHead,
+    ai_script_name: ee_base::ustring::EeUStringObj,
+    name: ee_base::ustring::EeUStringObj,
+}
+
+/// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
+pub(crate) fn rec_offset(kind: Rec) -> isize {
+    match kind {
         Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
@@ -337,11 +365,14 @@ pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
         Rec::MainFormStrings => offset_of!(RustMainGameForm, strings) as isize,
+        Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
+        Rec::UserInterface | Rec::ButtonObject | Rec::DialogMessage | Rec::SelectedGroup | Rec::Ghost => 0,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
-        _ => return None,
-    })
+        Rec::ClassName => offset_of!(RustUnitClassTail, name) as isize,
+        Rec::UpgradeName => offset_of!(crate::gamecpp::fx_world::RustUnitClassUpgradeTail, name) as isize,
+    }
 }
 
 /// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
@@ -1436,6 +1467,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
                 ee_sim::units::player_civ::ee_civ_free(addr_of_mut!(boxed.civ));
+                boxed.civ.mName.free();
             }
         }
     }
@@ -1527,6 +1559,7 @@ pub(crate) fn um_new_editor(manager: usize) {
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {
+        (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
         (*form).rust = ee_ui_form_new(
             form.cast(),
             Some(ee_ui_form_host),
@@ -1613,4 +1646,243 @@ pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
         crate::screens::hud_bodies_ffi::ee_screens_cbb_construct(table, lb as usize, d.fields.start_checked);
     }
     lb as usize
+}
+
+// ---- WON front-end list boxes (Rooms / Games / Stat) ----
+
+#[repr(C)]
+struct WonRoomsLine {
+    fields: ee_won_lobby::records::EeWonFrontRoomsFields,
+    name: EeUWideStringObj,
+    description: EeUWideStringObj,
+}
+
+#[repr(C)]
+struct WonGamesLine {
+    fields: ee_won_lobby::records::EeWonFrontGamesFields,
+    name: EeUWideStringObj,
+}
+
+#[repr(C)]
+struct WonStatLine {
+    fields: ee_won_lobby::records::EeWonFrontStatFields,
+    text: EeUWideStringObj,
+}
+
+unsafe extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
+    ptr::null()
+}
+
+unsafe extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
+    ptr::null_mut()
+}
+
+unsafe extern "C" fn won_rooms_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonRoomsLine {
+        fields: Default::default(),
+        name: EeUWideStringObj { rec: ee_uwstring_new() },
+        description: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_rooms_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonRoomsLine`
+    let s = unsafe { &*(line as *const WonRoomsLine) };
+    Box::into_raw(Box::new(WonRoomsLine {
+        fields: s.fields,
+        name: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.name.rec) } },
+        description: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.description.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_rooms_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_rooms_make` or `won_rooms_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonRoomsLine);
+            ee_uwstring_delete(b.name.rec);
+            ee_uwstring_delete(b.description.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_rooms_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonRoomsLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonRoomsLine);
+        let src = &*(from as *const WonRoomsLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.name.rec, src.name.rec);
+        ee_uwstring_assign(dst.description.rec, src.description.rec);
+    }
+}
+
+static WON_ROOMS_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_rooms_make,
+    clone: won_rooms_clone,
+    free: won_rooms_free,
+    assign: won_rooms_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+unsafe extern "C" fn won_games_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonGamesLine {
+        fields: Default::default(),
+        name: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_games_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonGamesLine`
+    let s = unsafe { &*(line as *const WonGamesLine) };
+    Box::into_raw(Box::new(WonGamesLine {
+        fields: s.fields,
+        name: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.name.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_games_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_games_make` or `won_games_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonGamesLine);
+            ee_uwstring_delete(b.name.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_games_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonGamesLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonGamesLine);
+        let src = &*(from as *const WonGamesLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.name.rec, src.name.rec);
+    }
+}
+
+static WON_GAMES_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_games_make,
+    clone: won_games_clone,
+    free: won_games_free,
+    assign: won_games_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+unsafe extern "C" fn won_stat_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonStatLine {
+        fields: Default::default(),
+        text: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_stat_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonStatLine`
+    let s = unsafe { &*(line as *const WonStatLine) };
+    Box::into_raw(Box::new(WonStatLine {
+        fields: s.fields,
+        text: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.text.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_stat_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_stat_make` or `won_stat_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonStatLine);
+            ee_uwstring_delete(b.text.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_stat_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonStatLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonStatLine);
+        let src = &*(from as *const WonStatLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.text.rec, src.text.rec);
+    }
+}
+
+static WON_STAT_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_stat_make,
+    clone: won_stat_clone,
+    free: won_stat_free,
+    assign: won_stat_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+/// Constructs a Rust-allocated WON front-end `UIListBox` (0 rooms, 1 games, 2 stat).
+fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
+    use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall};
+    // SAFETY: live `UIControlsTable`, font, form, and scratch rect
+    unsafe {
+        let d = table_data(table);
+        let r = scratch_um_rect();
+        let w = (r.right - r.left) as c_ulong as f32;
+        let h = (r.bottom - r.top) as c_ulong as f32;
+        let rect = UiRect::new(r.left, r.top, r.left + (w - 1.0), r.top + (h - 1.0));
+        let line_height = ee_ge_font_value(counted(d.font as usize), EeGeFontValue::Height) as c_ulong;
+        let (ops, line_size, list_kind, ctor): (*const EeUiLineOps, usize, EeUiListKind, EeWonFrontCall) = match kind {
+            0 => (
+                &WON_ROOMS_OPS,
+                core::mem::size_of::<WonRoomsLine>(),
+                EeUiListKind::WonRooms,
+                EeWonFrontCall::RoomsConstruct,
+            ),
+            1 => (
+                &WON_GAMES_OPS,
+                core::mem::size_of::<WonGamesLine>(),
+                EeUiListKind::WonGames,
+                EeWonFrontCall::GamesConstruct,
+            ),
+            _ => (
+                &WON_STAT_OPS,
+                core::mem::size_of::<WonStatLine>(),
+                EeUiListKind::WonStat,
+                EeWonFrontCall::StatConstruct,
+            ),
+        };
+        let ctl = ee_ui_make_list_box_raw(
+            d.fields.id as c_ulong,
+            ops,
+            ptr::null(),
+            0,
+            line_size,
+            line_height,
+            false,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as c_ulong,
+            d.fields.border_thickness as c_ulong,
+            list_kind,
+        );
+        ee_won_front_call(ctor, ctl, d.font as isize);
+        ctl as usize
+    }
+}
+
+pub(crate) fn ct_new_rooms_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(0, table, form)
+}
+
+pub(crate) fn ct_new_games_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(1, table, form)
+}
+
+pub(crate) fn ct_new_stat_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(2, table, form)
 }

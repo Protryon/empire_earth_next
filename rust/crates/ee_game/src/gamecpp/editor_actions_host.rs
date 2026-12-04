@@ -22,15 +22,7 @@ use crate::rts::mouse::EeRtsMouseFields;
 mod sys {
     use core::ffi::c_void;
     extern "C" {
-        pub fn ee_screenscpp_seax_cpp(
-            op: u32,
-            p: *mut c_void,
-            q: *mut c_void,
-            t: *mut f32,
-            i: *mut i32,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_screenscpp_sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void;
+        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_units_eu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         pub fn ee_units_cu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -114,6 +106,39 @@ unsafe fn unit_deref(u: usize) {
         #[cfg(not(test))]
         sys::ee_units_unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_LAST_DEREFERENCE, u as *mut c_void, 0, 0, 0, 0);
     }
+}
+
+/// `ee_screenscpp_see_wrap`: wraps an `EeScreensSeeEvent*` in a Rust-allocated `UIEvent`.
+/// cbindgen:ignore
+#[export_name = "ee_screenscpp_see_wrap"]
+pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
+    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, event as usize, 0, 0)
+}
+
+/// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
+/// cbindgen:ignore
+#[export_name = "ee_screenscpp_sea_new"]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
+    #[cfg(not(test))]
+    {
+        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE)
+            as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
+        let sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
+            act.cast(),
+            kind,
+            obj,
+            *args,
+            *args.add(1),
+            *args.add(2),
+            *args.add(3),
+        );
+        (*act).fields.mAction = sew.cast();
+        crate::screens::editor_whole_ffi::ee_screens_sew_begin(sew);
+        act.cast()
+    }
+    #[cfg(test)]
+    null_mut()
 }
 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
@@ -237,7 +262,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             #[cfg(not(test))]
             {
                 let args = [iv(0), 0, 0, 0];
-                sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_DELETE_UNIT, null_mut(), args.as_ptr());
+                sea_new(EE_SCREENS_SEW_DELETE_UNIT, null_mut(), args.as_ptr());
             }
             0
         }
@@ -593,13 +618,37 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 as *const core::ffi::c_char;
             parse_c_atoi(line) as isize
         }
-        _ => {
+        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => {
+            let ev = iv(0) as u32 as usize;
+            if ev == 0 {
+                0
+            } else {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev, 0, 0) as isize
+            }
+        }
+        EE_SCREENS_SEAX_MAP_NEW => {
+            crate::gamecpp::map_more::map_new(iv(0) as c_long, iv(1) as c_long, iv(2) as c_ulong, iv(3) as c_long)
+                as isize
+        }
+        EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]
             {
-                sys::ee_screenscpp_seax_cpp(op, p, q, t, i, f)
+                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT)
+                    as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
+                let terrain =
+                    ee_data::db_tables::terrains().at(iv(0) as usize) as *const ee_data::tables::EeDataTerrainFields;
+                let color_type = if terrain.is_null() { 0 } else { (*terrain).mColorType as i32 };
+                (*act).fields.mPaint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                    EE_SCREENS_SEA_PAINT_TERRAIN,
+                    iv(0),
+                    color_type,
+                )
+                .cast();
+                act as isize
             }
             #[cfg(test)]
             0
         }
+        _ => 0,
     }
 }

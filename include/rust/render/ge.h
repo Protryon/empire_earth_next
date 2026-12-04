@@ -1530,11 +1530,6 @@ EeGeModelManager *ee_ge_game_modman_new(void *owner, void *path);
 /// `owner` and `path` are live.
 EeGeTextureManager *ee_ge_game_texman_new(void *owner, void *path);
 
-/// `GETextureSet(width, height, coverage)` over the game's Rust texture dereference.
-EeGeTextureSet *ee_ge_game_tset_new(unsigned long width,
-                                    unsigned long height,
-                                    unsigned long coverage);
-
 /// `GETerrainMesh()` over the game's Rust host (frees Rust-allocated `GETextureSet*`s).
 ///
 /// # Safety

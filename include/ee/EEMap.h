@@ -20,7 +20,6 @@ class EETile {
 public:
     EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
     ~EETile() { ee_rts_tile_remove_all_units(this); }
-    void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
 
     long mTerrainType;
     RTSTileUnitNode* mUnits;
@@ -31,12 +30,7 @@ public:
 };
 typedef EETile EEMapTile;
 
-class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
-public:
-    EEMap();
-    EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain);
-    ~EEMap();
-};
+class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {};
 
 #include "rust/sim/game_ids.h"
 #endif

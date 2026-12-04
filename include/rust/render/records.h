@@ -840,61 +840,6 @@ struct EeGfxScreenLine {
   EeGe2DPoint end;
 };
 
-/// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
-/// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
-struct EeGfxObjectLayout {
-  /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
-  uint64_t size;
-  /// `EEGraphicObject`: its record base (`EeDataGraphicObjectFields`), `mModels[14]`, `mTextures[14]`,
-  /// `mTagPoints[14]`, `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`, the vectors `mTurretParts` and `mOrbitals`
-  uint64_t gobj_fields;
-  uint64_t gobj_models;
-  uint64_t gobj_textures;
-  uint64_t gobj_tag_points;
-  uint64_t gobj_tags;
-  uint64_t gobj_model;
-  uint64_t gobj_default_point;
-  uint64_t gobj_top_point;
-  uint64_t gobj_turret_parts;
-  uint64_t gobj_orbitals;
-  /// `EETurretPart::mModel`; `EEOrbital::mModel`, `mSpeed`, `mAngle`
-  uint64_t turret_part_model;
-  uint64_t orbital_model;
-  uint64_t orbital_speed;
-  uint64_t orbital_angle;
-  /// `EEGraphicEffect`: its record base (`EeDataGraphicEffectFields`), `mGraphicObject`
-  uint64_t geffect_fields;
-  uint64_t geffect_object;
-  /// `EEComplexUnit`: `mPhysicalModel`'s scale and frame, `mTurretAngles`
-  uint64_t complex_scale;
-  uint64_t complex_frame;
-  uint64_t complex_turret_angles;
-  /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
-  uint64_t stats_model;
-  /// `EEGraphicEffect::mLinkedEffect1` (the three follow-on effects, in order)
-  uint64_t geffect_linked;
-  /// `EEGraphicObject`'s media (gobj_media.rs, the load and unload): the names (`UString*`: `mFileName`,
-  /// `mTextureName`, `mShadowModelName`, `mShadowTextureName`, `mModelNames[14]`, `mTextureNames[14]`), the shared
-  /// texture, the shadow model and texture, the sounds (`EESoundObject*[14]` twice) and the bars' point (`mBar`)
-  uint64_t gobj_file_name;
-  uint64_t gobj_texture_name;
-  uint64_t gobj_shadow_model_name;
-  uint64_t gobj_shadow_texture_name;
-  uint64_t gobj_model_names;
-  uint64_t gobj_texture_names;
-  uint64_t gobj_texture;
-  uint64_t gobj_shadow_model;
-  uint64_t gobj_shadow_texture;
-  uint64_t gobj_sounds1;
-  uint64_t gobj_sounds2;
-  uint64_t gobj_bar;
-  /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
-  uint64_t gobj_media_use;
-  uint64_t geffect_num_loads;
-  /// `EEUnitClassUpgrade::mName` (the stats' `UWideString` name)
-  uint64_t stats_name;
-};
-
 /// One vertex of a built mesh: `set` names the values a builder wrote.
 struct EeGfxMeshVertex {
   uint32_t set;

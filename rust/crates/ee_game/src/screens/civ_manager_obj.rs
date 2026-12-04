@@ -66,19 +66,6 @@ pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> c_lon
     }
 }
 
-/// `GetCivilizations(out)` (`era` None) / `GetCivilizationsOfType(out, era)`: the premade civilizations' records
-/// copied into the C++ vector `out`, emptied first.
-pub(crate) fn civilizations<C: Cpp + ?Sized>(c: &mut C, out: usize, era: Option<i32>) {
-    c.civm_civs_clear(out);
-    for i in 0..ee_sim::tech::civ::ee_tech_civ_civilization_count() {
-        let entry = ee_sim::tech::civ::ee_tech_civ_civilization(i);
-        // SAFETY: a premade civilization in place
-        if era.is_none_or(|e| unsafe { (*entry).mEraNameID } == e) {
-            c.civm_civs_push(out, entry as usize);
-        }
-    }
-}
-
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
 pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: c_long) -> bool {
     let commit = &mut ee_sim::app::capture::commit;
@@ -128,8 +115,5 @@ mod tests {
     #[test]
     fn an_upgrade_splits_into_its_category_and_level() {
         assert_eq!(split(0x0003_0002), (3, 2));
-        let mut fake = Fake::default();
-        civilizations(&mut fake, 9, Some(1));
-        assert!(fake.calls().starts_with("civm_civs_clear(9)"));
     }
 }

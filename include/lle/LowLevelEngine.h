@@ -72,30 +72,16 @@ typedef EeGe3DPlane GE3DPlane;
 typedef EeGeOrientation GEOrientation;
 class GETransformation : public EeGeTransformation {
 public:
-    GETransformation() { ee_ge_t_identity(GERust(*this)); }
+    GETransformation() { ee_ge_t_identity(this); }
     GETransformation(bool) {}
     float GetX() const { return mMatrix[0][3]; }
     float GetY() const { return mMatrix[1][3]; }
     float GetZ() const { return mMatrix[2][3]; }
-    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
 };
 inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
-const unsigned long kTSWaitInfinite = PLAT_WAIT_INFINITE;
 class LLE_API TSCriticalSection : URustView {
 public:
     void Enter() { ee_ts_section_enter(reinterpret_cast<const EeTsSection*>(this)); }
-};
-class LLE_API TSEvent : URustView {
-public:
-    long Clear() { return ee_ts_event_clear(reinterpret_cast<const EeTsEvent*>(this)); }
-    long Wait(unsigned long t) { return ee_ts_event_wait(reinterpret_cast<const EeTsEvent*>(this), (uint32_t)t); }
-};
-#ifdef Yield
-#undef Yield
-#endif
-class LLE_API TSThread : URustView {
-public:
-    long Post(unsigned long m, void* p1, void* p2, bool q) { return ee_ts_thread_post(reinterpret_cast<const EeTsThread*>(this), m, p1, p2, q); }
 };
 class LLE_API TSScheduler {
 public:

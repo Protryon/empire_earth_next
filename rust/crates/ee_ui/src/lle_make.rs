@@ -814,20 +814,13 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
     }
 }
 
-/// Host op `DeletePart` (shared by `form` and `part` tables): frees Rust-allocated controls directly
-/// in Rust, falling back to C++ `delete` (`ee_uicpp_form_delete_part`) for C++-allocated subclasses.
+/// Host op `DeletePart` (shared by `form` and `part` tables): frees Rust-allocated controls directly in Rust.
 ///
 /// # Safety
 /// `a` is NULL or a live `UIControl*` not used again.
-pub(crate) unsafe fn delete_part(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
-    if !unsafe { delete_control_rust(a as *mut c_void) } {
-        extern "C" {
-            fn ee_uicpp_form_delete_part(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-        }
-        // SAFETY: C++-allocated subclass control
-        unsafe { ee_uicpp_form_delete_part(o, a, b, c, d, f) };
-    }
+pub(crate) unsafe fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+    // SAFETY: every `UIControl` in the game is Rust-allocated (`mRustFree` is set)
+    let _ = unsafe { delete_control_rust(a as *mut c_void) };
     0
 }
 

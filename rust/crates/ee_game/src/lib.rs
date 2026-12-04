@@ -358,6 +358,11 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's UIEvent kinds (ee_ui eventobj.rs EeUiEventKind: screens cpp_events.rs)
     #[cfg(not(test))]
     ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
+    // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
+    #[cfg(not(test))]
+    unsafe {
+        gamecpp::global_objects::init_globals();
+    }
     // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
     // global_objects.rs'; never freed, as the process ends with it)
     tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
@@ -558,7 +563,7 @@ pub mod preload_media;
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
 #[cfg(not(test))]
-mod campaign_host;
+pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
@@ -567,5 +572,7 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
+// the WON front-end screens host (R6 WON round 58; was include/ee/EEWonFrontHost.inl)
+pub mod won_front;
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;

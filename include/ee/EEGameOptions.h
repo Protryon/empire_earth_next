@@ -6,16 +6,14 @@ class TSReadWriteLock;
 
 class EEGameOptionsPlayer : public EeAppOptionsPlayerFields {
 public:
-    EEGameOptionsPlayer();
+    EEGameOptionsPlayer() = delete;
     UWideString mName;
 };
 
 class EEGameOptions : public EeAppOptionsFields {
 public:
-    EEGameOptions();
-    EEGameOptions(const EEGameOptions& inOther);
-    ~EEGameOptions();
-    EEGameOptions& operator=(const EEGameOptions& inOther);
+    EEGameOptions() = delete;
+    ~EEGameOptions() = delete;
 
     EEGameOptionsPlayer mPlayers[16];
     UWideString mCampaignName, mScenarioName, mMapType, mMapName;

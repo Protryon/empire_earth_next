@@ -83,9 +83,7 @@ unsafe fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
 #[cfg(not(test))]
 mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
-    use ee_base::math::types::GeTransformation;
     extern "C" {
-        pub fn ee_screenscpp_ga_cpp(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64;
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
             other: *mut c_void,
@@ -124,12 +122,6 @@ mod sys {
             out: *mut c_void,
         ) -> i64;
         pub fn ee_fs_mem_save_prefixed(file: *mut c_void, file_obj: *mut c_void) -> i32;
-        #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
-        #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
-        pub static gMiniMapTransformation: GeTransformation;
-        #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
-        #[cfg_attr(not(windows), link_name = "gGameVersion")]
-        pub static gGameVersion: *const c_void;
     }
 }
 
@@ -405,7 +397,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let pt = (*ga_obj(r)).point;
-                let m = sys::gMiniMapTransformation.m;
+                let m = (*addr_of!(crate::gamecpp::global_objects::gMiniMapTransformation)).m;
                 let out = f as *mut Ge2DPoint;
                 (*out).x = pt.y * m[0][1] + pt.x * m[0][0] + m[0][3];
                 (*out).y = pt.x * m[1][0] + pt.y * m[1][1] + m[1][3];
@@ -808,7 +800,10 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let a = ga_obj(r);
                 let vals = [i64::from(iv(1) != 0), *addr_of!(crate::gamecpp::globals::gBinaryChecksum) as i64];
                 let strs = [
-                    ee_uwstring_text(sys::gGameVersion.cast::<ee_base::ustring::EeUWideString>()),
+                    ee_uwstring_text(
+                        *addr_of!(crate::gamecpp::global_objects::gGameVersion)
+                            .cast::<*const ee_base::ustring::EeUWideString>(),
+                    ),
                     ee_uwstring_text((*a).player_name.rec),
                 ];
                 crate::lle::netrecord::new_filled(
@@ -1027,13 +1022,33 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             }
             0
         }
-        _ => {
-            #[cfg(not(test))]
-            {
-                sys::ee_screenscpp_ga_cpp(op, r, p, i, f)
-            }
-            #[cfg(test)]
+        EE_SCREENS_GAH_N_NEW_SERVER => {
+            let name = ee_uwstring_text((*ga_obj(r)).game_name.rec);
+            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            *addr_of_mut!(crate::gamecpp::globals::gCommunications) =
+                crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0);
             0
         }
+        EE_SCREENS_GAH_N_EVENT => {
+            let ev = iv(1) as usize;
+            if ev == 0 {
+                0
+            } else {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev, 0, 0) as usize as i64
+            }
+        }
+        EE_SCREENS_GAH_N_NEW_MIGRATED => {
+            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            *addr_of_mut!(crate::gamecpp::globals::gCommunications) = crate::gamecpp::session_objs::server_new(
+                c"Migrated Server".as_ptr(),
+                adapter,
+                iv(1) as c_ulong,
+                iv(2) as c_ulong,
+                false,
+                false,
+            );
+            0
+        }
+        _ => 0,
     }
 }

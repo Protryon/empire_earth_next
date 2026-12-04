@@ -91,9 +91,10 @@ mod sys {
         pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
-        #[cfg_attr(not(windows), link_name = "gGameVersion")]
-        pub static gGameVersion: *mut c_void;
+        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
+        pub fn ee_world_layout_fill(out: *mut ee_sim::world::EeWorldLayout);
+        pub fn ee_units_unit_new() -> u64;
+        pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
     }
 }
 
@@ -874,7 +875,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryStrData => ee_uwstring_text(wstr::state(p)) as usize as i64,
             O::EntryVersionTrim => {
-                let rec = sys::gGameVersion.cast::<EeUWideString>();
+                let rec = *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>();
                 let ptr = ee_uwstring_text(rec);
                 if !ptr.is_null() {
                     let b = CStr::from_ptr(ptr).to_bytes();
@@ -888,7 +889,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryVersionAppend => {
                 ee_base::ustring::ee_uwstring_append(
-                    sys::gGameVersion.cast::<EeUWideString>(),
+                    *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>(),
                     a[0] as usize as *const c_char,
                 );
                 0
@@ -2452,6 +2453,221 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     core::ptr::copy(v[0].add(idx + 1), v[0].add(idx), len - idx - 1);
                     v[1] = v[1].sub(1);
                 }
+                0
+            }
+            O::PlHotKeyAdd => {
+                let form = rec::ui_manager().mMainGameForm;
+                let form_obj = ee_ui::direct::find(ee_ui::direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+                let ev_id =
+                    crate::screens::hot_keys::ee_screens_hot_key_unit_selection(a[0] as i32, false, false, false);
+                let ev = if ev_id == 0 {
+                    core::ptr::null_mut()
+                } else {
+                    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev_id as usize, 0, 0)
+                };
+                if !form_obj.is_null() {
+                    ee_ui::formobj::ee_ui_form_add_hot_key(
+                        form_obj,
+                        ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        ev,
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        0,
+                        false,
+                    );
+                }
+                0
+            }
+            O::EntryRegisterNeMessages => {
+                unsafe extern "C" fn ne_bytes_new(size: usize) -> *mut u8 {
+                    libc::malloc(size.max(1)).cast()
+                }
+                unsafe extern "C" fn ne_bytes_delete(bytes: *mut u8) {
+                    if !bytes.is_null() {
+                        libc::free(bytes.cast());
+                    }
+                }
+                static NE_CPP_CALLS: crate::lle::nemsg::EeNeCppCalls =
+                    crate::lle::nemsg::EeNeCppCalls { bytes_new: ne_bytes_new, bytes_delete: ne_bytes_delete };
+                crate::lle::nemsg::ee_ne_cpp_register(&NE_CPP_CALLS);
+                #[cfg(not(test))]
+                sys::ee_netmsg_register_builder(0x20, 0x3c, Some(crate::lle::netrecord::ee_ne_record_build));
+                0
+            }
+            O::NewChatAction => {
+                #[cfg(not(test))]
+                {
+                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
+                        as *mut super::game_actions_cpp_host::EeARustObj;
+                    let rec_msg = &*(p as *const super::mrecord::EeGamecppMRecord);
+                    ee_uwstring_assign((*act).text.rec, rec_msg.string.rec);
+                    (*act).fields.mFromLocalPlayer = a[0] != 0;
+                    act as usize as i64
+                }
+                #[cfg(test)]
+                0
+            }
+            O::EntryNewJoinOrHost => {
+                #[cfg(not(test))]
+                {
+                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
+                        as *mut super::game_actions_cpp_host::EeARustObj;
+                    (*act).fields.mJoinMode = a[0] as i32;
+                    ee_uwstring_assign_text((*act).player_name.rec, a[1] as usize as *const c_char);
+                    ee_uwstring_assign_text((*act).game_name.rec, a[2] as usize as *const c_char);
+                    act as usize as i64
+                }
+                #[cfg(test)]
+                0
+            }
+            O::EntryNewClient => {
+                *addr_of_mut!(g::gCommunications) = super::session_objs::client_new();
+                0
+            }
+            O::EntryNewServer => {
+                let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+                *addr_of_mut!(g::gCommunications) =
+                    super::session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true);
+                0
+            }
+            O::CommDelete | O::EntryDeleteCommunicationsKeep => {
+                super::session_objs::comms_delete(*addr_of!(g::gCommunications));
+                0
+            }
+            O::CommDeleteDetached => {
+                let c = core::ptr::replace(addr_of_mut!(g::gCommunications), core::ptr::null_mut());
+                super::session_objs::comms_delete(c);
+                0
+            }
+            O::StDeleteMap => {
+                super::map_more::map_delete(p as *mut c_void);
+                0
+            }
+            O::StNewMap => {
+                let terrain = *addr_of!(g::gDefaultTerrain);
+                super::map_more::map_new(a[0] as c_long, a[1] as c_long, a[2] as c_ulong, terrain) as usize as i64
+            }
+            O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
+            // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
+            O::WorldLayoutRegister => {
+                use crate::gamecpp::scenario_host::EeScenarioManagerLayout;
+                use crate::gamecpp::unit_class_host::EeUnitClassUpgradeObj;
+                use crate::physics::{EePhysicsMembers, EePhysicsObject};
+                use crate::preload_media::{
+                    EeGameGraphicEffect, EeGameGraphicObject, EeGameMusicObject, EeGameSound, EeGameSoundMembers,
+                };
+                use core::mem::{offset_of, size_of};
+                use ee_sim::scenario::elements::EeScenarioManagerData;
+                use ee_sim::world::heads::{MapHead, UnitClassHead};
+                use ee_sim::world::map_fields::EeMapObjects;
+                let mut layout = ee_sim::world::EeWorldLayout::default();
+                sys::ee_world_layout_fill(&mut layout);
+                layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
+                layout.unit_class_fields = offset_of!(UnitClassHead, fields) as u64;
+                layout.class_links = offset_of!(UnitClassHead, links) as u64;
+                layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;
+                layout.world_fields = offset_of!(gobj::WorldM, fields) as u64;
+                layout.world_game_options = offset_of!(gobj::WorldM, mGameOptions) as u64;
+                layout.world_lobby_options = offset_of!(gobj::WorldM, mLobbyOptions) as u64;
+                layout.world_voting = offset_of!(gobj::WorldM, mVoting) as u64;
+                layout.world_units_first = offset_of!(gobj::WorldM, mUnits) as u64;
+                layout.world_address = addr_of!(gobj::gWorld) as u64;
+                layout.unit_class_table = addr_of!(gobj::gUnitClassTable) as u64;
+                layout.map_tiles = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTiles)) as u64;
+                layout.map_tile_array = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTileArray)) as u64;
+                layout.map_visibility_words =
+                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mVisibilityWords)) as u64;
+                layout.map_unit_regions =
+                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mUnitRegions)) as u64;
+                layout.tech_host = crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64;
+                layout.physics_pointer = addr_of!(g::gPhysics) as u64;
+                layout.physics_saved = offset_of!(EePhysicsObject, saved) as u64;
+                layout.physics_random = offset_of!(EePhysicsObject, random) as u64;
+                layout.physics_inputs = (offset_of!(EePhysicsObject, members)
+                    + offset_of!(EePhysicsMembers, mInputMessagesProcessed))
+                    as u64;
+                layout.effect_detail = gobj::gEffectDetail.0 as usize as u64;
+                layout.stats_links = offset_of!(EeUnitClassUpgradeObj, links) as u64;
+                layout.stats_fields = offset_of!(EeUnitClassUpgradeObj, fields) as u64;
+                layout.upgrade_levels = offset_of!(EeUnitClassUpgradeObj, mLevels) as u64;
+                layout.scenario_last_chat = (offset_of!(EeScenarioManagerLayout, mData)
+                    + offset_of!(EeScenarioManagerData, mLastChatText))
+                    as u64;
+                layout.graphic_effect_fields = offset_of!(EeGameGraphicEffect, fields) as u64;
+                layout.graphic_object_fields = offset_of!(EeGameGraphicObject, fields) as u64;
+                layout.music_fields = offset_of!(EeGameMusicObject, fields) as u64;
+                layout.sound_sample_id =
+                    (offset_of!(EeGameSound, members) + offset_of!(EeGameSoundMembers, mSampleID)) as u64;
+                assert!(
+                    ee_sim::world::layout::set(layout),
+                    "EE-WORLD-LAYOUT: Rust refused the layout (stale rust/sim/world.h or second different layout)"
+                );
+                0
+            }
+            O::PlHerdsPush => {
+                (*(p as *mut Vec<usize>)).push(a[0] as usize);
+                0
+            }
+            O::MemFileNew => {
+                super::persistent::MemFile::new_with(a[0] as usize, a[1] != 0, a[2] as usize).into_raw() as i64
+            }
+            O::MemFileDelete => {
+                super::persistent::MemFile::free(p);
+                0
+            }
+            O::PwUnitCreate => sys::ee_units_unit_new() as i64,
+            O::FileSpecNew => path_obj::spec_object_new() as usize as i64,
+            O::CampaignNew => crate::campaign_host::campaign_new() as i64,
+            O::CampaignDelete => {
+                crate::campaign_host::campaign_delete(p);
+                0
+            }
+            O::PersistRegister => {
+                super::persistent::register_persistent(p as *mut c_void);
+                0
+            }
+            O::NewFsPath => path_obj::path_object_new() as usize as i64,
+            O::NewGraphics => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let obj = Box::into_raw(Box::new(core::mem::zeroed::<crate::rts::graphics::EeRtsGraphicsFields>()));
+                crate::rts::graphics::ee_rts_graphics_construct(
+                    obj.cast(),
+                    *addr_of!(g::gRasterizer),
+                    sid,
+                    *addr_of!(g::gMouse),
+                    *addr_of!(g::gUIManager),
+                    ee_dx7sc_flag(screen_dx7_at(sid), 1),
+                    0,
+                );
+                *addr_of_mut!(g::gGraphics) = obj.cast();
+                0
+            }
+            O::GfxDelete => {
+                let ptr = core::mem::replace(&mut *addr_of_mut!(g::gGraphics), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    crate::rts::graphics::ee_rts_graphics_destruct(ptr);
+                    drop(Box::from_raw(ptr as *mut crate::rts::graphics::EeRtsGraphicsFields));
+                }
+                0
+            }
+            O::DoppelgangerSetPool | O::DoppelgangerSetComplexPool => 0,
+            O::NodePoolDumpStats => sys::ee_units_cu_cpp_pool(
+                ee_sim::units::u12a_small::EE_UNITS_CU_T_NODE_POOL_DUMP_STATS,
+                core::ptr::null_mut(),
+                0,
+                0,
+                0,
+            ),
+            O::MpDeleteTiles => {
+                super::map::map_delete_tiles(p);
+                0
+            }
+            O::MpNewTiles => {
+                super::map::map_new_tiles(p, a[0] as usize);
                 0
             }
             _ => return None,

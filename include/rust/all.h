@@ -32,6 +32,7 @@
 #include "rust/game/ai_host.h"
 #include "rust/game/app.h"
 #include "rust/game/campaign.h"
+#include "rust/game/campaign_host.h"
 #include "rust/game/civilization.h"
 #include "rust/game/cp_engine.h"
 #include "rust/game/fixture.h"
