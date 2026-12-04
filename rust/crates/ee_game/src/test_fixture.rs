@@ -1142,18 +1142,20 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::ControlType => ee_ui::direct::with_fields(p as *mut c_void, |r| r.mControlType as i64).unwrap_or(0),
         O::ControlBgColor => {
             let rh = ee_ui::direct::with_fields(p as *mut c_void, |r| r.mBgRhombus).unwrap_or(null_mut());
-            // SAFETY: rh is a live GERhombus*, a[0] is a writable GEColor*
-            unsafe {
-                let bmp = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(rh as usize);
-                let out = a[0] as *mut c_void;
-                ee_render::ge::bmpobj::ee_ge_bmp_quad(
-                    bmp,
-                    ee_render::ge::bmpobj::EeGeBmpQuadCall::Colors,
-                    out,
-                    out,
-                    out,
-                    out,
-                );
+            // SAFETY: rh is a live GERhombus* (mRust: *mut EeGePrim at offset 0), a[0] is a writable GEColor*
+            if !rh.is_null() {
+                unsafe {
+                    let prim = *(rh as *const *mut ee_render::ge::prim::EeGePrim);
+                    let out = a[0] as *const c_void;
+                    ee_render::ge::prim::ee_ge_prim_vertices4(
+                        prim,
+                        ee_render::ge::prim::EeGeBmpOp::VertexGetColor,
+                        out,
+                        out,
+                        out,
+                        out,
+                    );
+                }
             }
             0
         }

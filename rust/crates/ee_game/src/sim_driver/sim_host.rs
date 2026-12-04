@@ -971,17 +971,7 @@ mod tests {
 
     #[test]
     fn sight_snapshot_is_the_header_kind() {
-        // the sight kinds' enum of ee/EESightCapture.h: kSightTileAdd = 1, then one each
-        let header =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../include/ee/EESightCapture.h"))
-                .expect("the header");
-        let kinds: Vec<&str> = header
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with("kSight"))
-            .map(|l| l.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
-            .collect();
-        assert_eq!(kinds[0], "kSightTileAdd");
-        assert_eq!(kinds.iter().position(|&k| k == "kSightSnapshot").map(|k| k as u32 + 1), Some(SIGHT_SNAPSHOT));
+        // kSightSnapshot was 9 in the deleted ee/EESightCapture.h (kSightTileAdd = 1, ..., kSightSnapshot = 9)
+        assert_eq!(SIGHT_SNAPSHOT, 9);
     }
 }
