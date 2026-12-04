@@ -14,10 +14,7 @@ public:
 };
 class LLE_API GEModel : public UReferenceCounter {
 public:
-    const GETransformation& GetInternalTransform(unsigned long inFrame) const { return ((const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::InternalTransforms))[inFrame]; }
     const UString& GetName() const { return *(const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Name); }
-    GEModel* GetParentModel() const { return (GEModel*)ee_ge_mod_get(this->mRust, EeGeModVal::Parent); }
-    const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return ((GE3DPoint* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::FrameTagPoints))[inFrame][inIndex]; }
     ~GEModel() { ee_ge_mod_destroy(this->mRust); }
     URust<EeGeModel> mRust;
 };

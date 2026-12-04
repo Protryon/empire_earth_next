@@ -15,7 +15,6 @@ public:
     bool GetGameWasPublished() const { return ee_net_sv_get(mServer, EeNetSvGet::GameWasPublished) != 0; }
     void SetSendToSlotForPlayer(unsigned char p, unsigned char s) { ee_net_sv_set_send_to_slot_for_player(mServer, p, s); }
     void StartWaitingForReconnects(unsigned long t) { ee_net_sv_start_waiting_for_reconnects(mServer, (uint32_t)t); }
-    void StopPing() { ee_net_sv_set(mServer, EeNetSvSet::Ping, 0); }
     void PauseGame() { ee_net_sv_pause_game(mServer, true); }
     void UnpauseGame() { ee_net_sv_pause_game(mServer, false); }
     void StartThreads() { ee_net_sv_start_threads(mServer); }

@@ -6,8 +6,6 @@
 #include "ee/EECivilization.h"
 class EESELoadThread; class EEUnit;
 extern GEViewport gViewport;
-void EEPreviewPlacement(const GE2DPoint& inLocation);
-extern bool gB4C3220;
 class EEUIFScenarioEditor : public UIForm {
 public:
     EEUIFScenarioEditor(UIManager* inManager) : UIForm(1000, 0xf, inManager, -1, true)

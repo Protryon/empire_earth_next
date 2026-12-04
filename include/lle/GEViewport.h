@@ -8,6 +8,5 @@ public:
     GEViewport() { ee_ge_viewport_default(this); }
     ~GEViewport() {}
     GEViewport& operator=(const GEViewport& inViewport) { ee_ge_viewport_copy(this, &inViewport); return *this; }
-    const GERectangle& GetViewRectangle() const { return GECpp(this->mViewRectangle); }
 };
 #endif

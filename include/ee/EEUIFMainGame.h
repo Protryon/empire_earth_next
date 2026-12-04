@@ -19,7 +19,6 @@ public:
         ee_screens_main_form_new(&c, static_cast<EeScreensMainFormFields*>(this));
         ee_ui_form_set_kind(this->mRust, EeUiFormKind::MainGame);
     }
-    void SetErrorString(const UWideString& inText, unsigned long inIndex) { ee_screens_mff_set_error((uintptr_t)this, (uint32_t)inIndex, (uintptr_t)&inText); }
     UWideString mStrings[0x24];
 };
 #endif

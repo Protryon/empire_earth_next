@@ -76,11 +76,9 @@ public:
     long DrawClippedText(const GERectangle& r, GEText* t, UIControl* c) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)t, (intptr_t)c, UIF4(r)); }
     UIControl* GetControl(unsigned long i) const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::Control, (intptr_t)i)); }
     UIControl* GetControlById(unsigned long id) { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::ControlById, (intptr_t)id)); }
-    unsigned long GetControlCount() const { return (unsigned long)this->Call(EeUiFormCall::ControlCount); }
     UIEntityGroup* GetEntityGroup(unsigned long i) const { return reinterpret_cast<UIEntityGroup*>(this->Call(EeUiFormCall::EntityGroup, (intptr_t)i)); }
     UIFormManager* GetFormManager() const { return reinterpret_cast<UIFormManager*>(this->Call(EeUiFormCall::FormManager)); }
     UIEvent* GetFormUpdateEvent() const { return reinterpret_cast<UIEvent*>(this->Call(EeUiFormCall::Event, 13)); }
-    bool GetIsMouseCaptured() const { return this->Call(EeUiFormCall::MouseCaptured) != 0; }
     UIManager* GetManager() const { return reinterpret_cast<UIManager*>(this->Call(EeUiFormCall::Manager)); }
     void RemoveHotKey(unsigned long k, unsigned long m1, unsigned long m2, unsigned long m3, unsigned long g)
         { this->Call(EeUiFormCall::RemoveHotKeyKeys, ee_ui_form_pack_keys(k, m1, m2, m3), (intptr_t)g); }

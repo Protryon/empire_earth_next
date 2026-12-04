@@ -53,8 +53,6 @@ public:
     unsigned long GetDrawCount() const { return (unsigned long)this->Call(UIListBoxCall::DrawCount); }
     unsigned long GetLineHeight() const { return (unsigned long)this->Call(UIListBoxCall::LineHeight); }
     unsigned long GetSelectionIndex() const { return (unsigned long)this->Call(UIListBoxCall::SelectionIndex); }
-    bool GetAutoSelect() const { return this->Call(UIListBoxCall::AutoSelect) != 0; }
-    bool GetCopiedHasSelection() const { return this->Call(UIListBoxCall::CopiedHasSelection) != 0; }
     void SetCopiedHasSelection(bool v) { this->Call(UIListBoxCall::SetCopiedHasSelection, v); }
     EeUiList* mRust;
     UILines<T> mData;

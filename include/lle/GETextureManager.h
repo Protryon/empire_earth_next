@@ -13,8 +13,6 @@ public:
     GETextureManager(FSPath* p) : mRust(ee_ge_game_texman_new(this, p)) {}
     ~GETextureManager() { ee_ge_texman_free(mRust); }
     unsigned long GetMemoryFootprint() { return ee_ge_texman_footprint(mRust); }
-    GETexture* LoadTexture(const UString& n, const GETextureDescription& d) { return (GETexture*)ee_ge_texman_load(mRust, n, (const EeGeTextureDescription*)&d); }
-    static long GetTexturePackLogicalShift() { return ee_ge_texpack_logical_shift(); }
     URust<EeGeTextureManager> mRust;
 };
 #endif

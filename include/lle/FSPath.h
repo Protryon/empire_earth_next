@@ -10,7 +10,6 @@ public:
     FSPath& operator=(const FSPath& p) { ee_fs_path_assign(mRust, p.mRust); return *this; }
     long FindFile(const UString& n) { return ee_fs_path_has_file(mRust, n); }
     long FindFile(const UString& n, FSFileSpec*& o) { return ee_fs_path_find_file(mRust, Text(&n), reinterpret_cast<EeFsSpec**>(&o), NULL); }
-    const FSArchive& GetArchive(unsigned long i) const { return *reinterpret_cast<const FSArchive*>(ee_fs_path_archive(mRust, i)); }
     ~FSPath() { ee_fs_path_free(mRust); }
     static const EeFsString* Text(const UString* t) { return reinterpret_cast<const EeFsString*>(t); }
     static const EeFsPathCalls kCalls;

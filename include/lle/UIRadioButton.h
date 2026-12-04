@@ -8,4 +8,9 @@ public:
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::RadioIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
 };
+class LLE_API UICheckBox : public UIButton {
+public:
+    bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::CheckIsChecked) != 0; }
+    void SetChecked(bool v) { this->SubCall(EeUiButtonCall::CheckSetChecked, v); }
+};
 #endif

@@ -4,10 +4,6 @@
 #include "rust/base/records.h"
 class GERectangle : public EeGeRectangle {
 public:
-    float GetBottom() const { return mBottom; }
-    float GetLeft() const { return mLeft; }
-    float GetRight() const { return mRight; }
-    float GetTop() const { return mTop; }
     float GetHeight() const { return mBottom - mTop; }
     float GetWidth() const { return mRight - mLeft; }
     GERectangle() : EeGeRectangle{0.0f, 0.0f, 0.0f, 0.0f} {}

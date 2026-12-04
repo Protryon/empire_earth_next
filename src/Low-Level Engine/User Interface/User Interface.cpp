@@ -71,10 +71,6 @@ GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long in
 static intptr_t TerrainMeshHost(void*, EeGeTmOp inOp, void* inObj, intptr_t, intptr_t)
 { return inOp == EeGeTmOp::SetDelete ? (delete static_cast<GETextureSet*>(inObj), 0) : 0; }
 GETerrainMesh::GETerrainMesh() { this->mRust = ee_ge_tm_new(TerrainMeshHost, this); }
-GERasterizer::GERasterizer(const UString& inName) : mRust(ee_ge_game_rast_new(this, &inName)) {}
-GERasterizer::GERasterizer(const UString& inName, bool inTnL) : GERasterizer(inName) { this->mDX7 = ee_ge_game_dx7r_new(this, this->mRust, inTnL); }
-static GERasterizer gTnLRasterizer(UString("Direct3D Hardware TnL"), true);
-extern "C" void* ee_gecpp_tnl_rasterizer() { return &gTnLRasterizer; }
 static void* DX7NewWindow(void* inWindow, unsigned long inWidth, unsigned long inHeight, unsigned long inStyle)
 { return new GEWindow(static_cast<PlatWindow*>(inWindow), inWidth, inHeight, inStyle, true); }
 long GEScreen::CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,

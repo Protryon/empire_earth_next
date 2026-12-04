@@ -7,7 +7,6 @@ class LLE_API GEPhysicalModel {
 public:
     GEPhysicalModel() : mModel(NULL), mScale(1.0f), mFrame(0) {}
     ~GEPhysicalModel() { ee_ge_pm_set_model(reinterpret_cast<void**>(&this->mModel), NULL); }
-    unsigned long GetFrame() const { return mFrame; }
     const GETransformation& GetLocation() const { return mLocation; }
     GEModel* GetModel() const { return mModel; }
     float GetScale() const { return mScale; }
