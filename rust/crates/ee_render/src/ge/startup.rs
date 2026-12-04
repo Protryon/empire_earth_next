@@ -65,10 +65,8 @@ mod direct {
             // SAFETY: UString is one pointer to EeUString; ee_ge_game_rast_new copies the name via str_new_copy.
             unsafe {
                 let name = ee_base::ustring::ee_ustring_new_text(c"Direct3D Hardware TnL".as_ptr());
-                let p = Box::into_raw(Box::new(CppRasterizer {
-                    rust: core::ptr::null_mut(),
-                    dx7: core::ptr::null_mut(),
-                }));
+                let p =
+                    Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
                 let rust = crate::ge::game_hosts::ee_ge_game_rast_new(p.cast(), core::ptr::addr_of!(name).cast());
                 (*p).rust = rust;
                 (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);

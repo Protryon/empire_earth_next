@@ -79,6 +79,7 @@ public:
     void Define(const GE3DPoint& a, const GE3DPoint& b) { *this = GE3DLine(a, b); }
 };
 struct GE3DPlane : EeGe3DPlane { GE3DPlane() : EeGe3DPlane{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}} {} };
+class GEOrientation : public EeGeOrientation { public: GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {} };
 class GETransformation : public EeGeTransformation {
 public:
     GETransformation() { ee_ge_t_identity(GERust(*this)); }

@@ -8,7 +8,14 @@
 #include "rust/game/records.h"
 #include "rust/game/screens.h"
 class EEMessage;
-struct TMPoll { TMPoll(unsigned long d, unsigned long u, bool s) { ee_time_poll_init(&mState, (uint32_t)d, (uint32_t)u, s); } EeTimePoll mState; };
+struct TMPoll {
+    TMPoll(unsigned long d, unsigned long u, bool s) { ee_time_poll_init(&mState, (uint32_t)d, (uint32_t)u, s); }
+    bool GetIsRunning() const { return ee_time_poll_is_running(&mState); }
+    void Start() { ee_time_poll_start(&mState); }
+    void Stop() { ee_time_poll_stop(&mState); }
+    unsigned long Poll() { return ee_time_poll_poll(&mState); }
+    EeTimePoll mState;
+};
 class EEAction : public UReferenceCounter {
 public:
     EEAction(bool inFlag = false, uintptr_t inKind = URefKind<EEAction>(EeRefKind::Action)) : UReferenceCounter(inKind), mIsUndoable(inFlag), mClass(kEEActionRust) {}
@@ -38,7 +45,7 @@ struct EESEAQuickSaveLoad : EEARust { EESEAQuickSaveLoad(const UString& n) : EEA
 struct EESEAMouseClick : EEAMouseClick { EESEAMouseClick(uint32_t k = EE_SCREENS_GA_EDITOR_CLICK) : EEAMouseClick(k) {} };
 struct EESETSAMouseClick : EESEAMouseClick { EESETSAMouseClick() : EESEAMouseClick(EE_SCREENS_GA_TRIGGER_CLICK) {} };
 struct EESEALasso : EEARust { EESEALasso(uint32_t k = EE_SCREENS_GA_EDITOR_LASSO) : EEARust(k) {} };
-struct EESEAChangeLoadText : EEARust { EESEAChangeLoadText() : EEARust(EE_SCREENS_GA_LOAD_TEXT) {} };
+struct EESEAChangeLoadText : EEARust { EESEAChangeLoadText() : EEARust(EE_SCREENS_GA_LOAD_TEXT) {} void Post(const UWideString& inText); };
 struct EESEAPaint : EEARust { EESEAPaint() : EEARust(EE_SCREENS_GA_EDITOR_PAINT) {} };
 struct EESEAPaintRust : EESEAPaint { EESEAPaintRust(uint32_t k, int32_t a = 0, int32_t b = 0) { mPaint = ee_screens_sea_paint_new(k, a, b); } };
 struct EESEARust : EEARust {

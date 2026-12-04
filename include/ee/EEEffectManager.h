@@ -1,8 +1,10 @@
 // EEEffectManager.h: EEEffectManager (backed by Rust ee_render::gfx).
 #ifndef EE_EEEFFECTMANAGER_H
 #define EE_EEEFFECTMANAGER_H
+#include "lle/LLEForward.h"
 #include "rust/render/gfx.h"
 #include "rust/sim/records.h"
+typedef U2DPoint<long> EETileCoordinate;
 
 class EEEffectManager {
 public:
