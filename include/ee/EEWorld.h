@@ -1,19 +1,20 @@
-// EEWorld.h: gWorld (plain fields in Rust records EeRtsWorldFields and EeWorldFields).
+// EEWorld.h: gWorld layout (Rust-constructed in ee_game::gamecpp::global_objects).
 #ifndef EE_EEWORLD_H
 #define EE_EEWORLD_H
 #include "rust/sim/records.h"
-#include "ee/EECameraControl.h"
+#include "rust/game/records.h"
 #include "ee/EEGameOptions.h"
 
 class EEUnit;
 typedef EEUnit RTSUnit;
-struct RTSDummyUnit { RTSUnit* mFirst = NULL; };
-class EEVoting : public EeAppVoting { public: EEVoting() : EeAppVoting{} {} };
+struct RTSDummyUnit { RTSUnit* mFirst; };
+class EECameraControl : public EeAppCameraFields { public: EECameraControl() = delete; };
+class EEVoting : public EeAppVoting { public: EEVoting() = delete; };
 
 class EEWorld : public EeRtsWorldFields, public EeWorldFields {
 public:
-    EEWorld();
-    ~EEWorld();
+    EEWorld() = delete;
+    ~EEWorld() = delete;
     RTSDummyUnit mUnits;
     EEGameOptions mGameOptions;
     EEGameOptions mLobbyOptions;

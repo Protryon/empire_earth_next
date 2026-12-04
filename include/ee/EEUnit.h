@@ -4,7 +4,6 @@
 #include <vector>
 #include "lle/UList.h"
 #include "lle/GEPhysicalModel.h"
-#include "ee/EEUnitVectorItem.h"
 #include "ee/RTSUnit.h"
 
 class EEComplexUnit;
@@ -12,11 +11,19 @@ template <class T> class UMemoryPool;
 class EEUnitClass;
 class EEPhysicsModel;
 
+class EEUnitVectorItem {
+public:
+    explicit EEUnitVectorItem(EEComplexUnit* inUnit);
+    EEUnitVectorItem(const EEUnitVectorItem& inItem);
+    ~EEUnitVectorItem();
+    EEUnitVectorItem& operator=(const EEUnitVectorItem& inItem);
+    EeUnitsGoalQueue* mGoals;
+};
+
 class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
     EEUnit();
     ~EEUnit();
-    void LastDereference();
 };
 
 class EEUnitStoreModel : public GEPhysicalModel {

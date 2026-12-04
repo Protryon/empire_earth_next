@@ -384,6 +384,19 @@ fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
 }
 
+/// Initializes `gAmbientSoundManager` in place (was `EEAmbientSoundManager::EEAmbientSoundManager`).
+#[cfg(not(test))]
+pub(crate) unsafe fn init_game() {
+    let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
+    unsafe {
+        crate::app::ambient_ffi::ee_app_ambient_clear(std::ptr::addr_of_mut!((*m).mAnalyzer));
+        (*m).mAnalyzer.mForestType = 0;
+        (*m).mRandom = EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        (*m).mSounds = [0; 3];
+        crate::app::ambient_ffi::ee_app_ambient_default(std::ptr::addr_of_mut!((*m).fields));
+    }
+}
+
 /// The game's analyzer's count of a complex unit (its class's kind) and of a tree (FillRenderLists' ambient frame).
 pub fn game_count_unit(unit: P) {
     ee_gamecpp_ambient_count_unit(game().1, unit as *mut c_void);

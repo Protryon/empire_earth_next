@@ -6,7 +6,7 @@
 
 class EEGameSettings : public EeAppSettingsFields {
 public:
-    EEGameSettings();
+    EEGameSettings() = delete;
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
 
     EEGameOptions mGameOptions;

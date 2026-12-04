@@ -1,9 +1,11 @@
-// Empire Earth.cpp: global object construction in original link order and remaining C++ allocation / container shims.
+// Empire Earth.cpp: remaining C++ global construction, unit/action allocation, and container shims.
 #include <windows.h>
+#include <new>
+#include <stdlib.h>
 #include <vector>
 
 #include "rust/sim/units.h"
-#include "rust/sim/app.h"
+#include "rust/sim/tech.h"
 #include "rust/sim/world.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/rts.h"
@@ -14,81 +16,25 @@
 #include "lle/GEScreen.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/EEGlobalStorage.h"
-#include "ee/EEAmbientSoundManager.h"
-#include "ee/EEWorld.h"
 #include "ee/EEUnit.h"
-#include "ee/EEComplexDoppelganger.h"
-#include "ee/EEDoppelgangerManager.h"
-#include "ee/EEGamePreferences.h"
 #include "ee/EEARust.h"
-#include "ee/EEAIContinentManager.h"
-#include "ee/EEPathManager.h"
-#include "ee/EEGameState.h"
-#include "ee/EEAEManager.h"
 #include "ee/EEDatabaseTables.h"
-#include "ee/EEUnitSetManager.h"
-#include "ee/EECivilizationManager.h"
 #include "EEDataTextSpecs.h"
 
 // Layout invariants verified against Rust mirrors.
-struct EEAmbientManagerMirror { EeAppAmbientFields mFields; EeAppAmbientCounts mCounts; uint32_t mRandom[4]; void* mSounds[3]; };
-static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused), "ambient_io.rs");
-static_assert(offsetof(EEAmbientSoundManager, mRandom) == offsetof(EEAmbientManagerMirror, mRandom) && sizeof(URandom) == 16 && offsetof(EEAmbientSoundManager, mSounds) == offsetof(EEAmbientManagerMirror, mSounds), "ambient_io.rs");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion), "GE mirrors");
 static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry && sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord && sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "EEDT record layouts");
 static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoint) == 2 * sizeof(float) && sizeof(GERectangle) == sizeof(EeGeRectangle), "startup.rs");
 static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
-extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThreadName, gMousePointerThreadName, gScenarioEditorThreadName;
 extern GEViewport gViewport;
 
-// Global objects constructed in original link order (0x53e967..0x53f27c).
-UWideString gGameVersion("2002.8.17.v1.00");
-EEGameSettings EEGamePreferences::sDefaultSettings;
-EE_CONSTRUCT_GLOBAL(UWideString, gU530BC8, );
-EE_CONSTRUCT_GLOBAL(UString, gSavedGameExtension, (".ees"));
-EE_CONSTRUCT_GLOBAL(UString, gScenarioExtension, (".scn"));
-EE_CONSTRUCT_GLOBAL(UString, gU530B88, (".ssa"));
-EE_CONSTRUCT_GLOBAL(UString, gCampaignExtension, (".ssa"));
-EE_CONSTRUCT_GLOBAL(GEViewport, gViewport, );
-EE_CONSTRUCT_GLOBAL(EEGamePreferences, gGamePreferences, );
-EE_CONSTRUCT_GLOBAL(EEWorld, gWorld, );
-EE_CONSTRUCT_GLOBAL(EEPathManager, gPathManager, );
-EE_CONSTRUCT_GLOBAL(EEAIContinentManager, gContinentManager, );
-EE_CONSTRUCT_GLOBAL(EEGameState, gGameState, );
-EE_CONSTRUCT_GLOBAL(EEUnitSetManager, gUnitSetManager, );
-EE_CONSTRUCT_GLOBAL(EEAEManager, gAEManager, );
-EE_CONSTRUCT_GLOBAL(EEAmbientSoundManager, gAmbientSoundManager, );
-EE_CONSTRUCT_GLOBAL(EECivilizationManager, gCivilizationManager, );
-EE_CONSTRUCT_GLOBAL(EEDoppelgangerManager, gDoppelgangerManager, );
-EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCRoman, ("AOCRoman"));
-EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCPacific, ("AOCPacific"));
-EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCAsian, ("AOCAsian"));
-EE_CONSTRUCT_GLOBAL(UWideString, gCampaignEEDemo, ("EEDemo"));
-EE_CONSTRUCT_GLOBAL(UWideString, gCampaignEELearning, ("EELearningCampaign"));
-EE_CONSTRUCT_GLOBAL(UWideString, gU52A280, ("een1ve1s_"));
-EE_CONSTRUCT_GLOBAL(UString, gPhysicsThreadName, ("Physics"));
-EE_CONSTRUCT_GLOBAL(UString, gGraphicsThreadName, ("Graphics"));
-EE_CONSTRUCT_GLOBAL(UString, gDataPreLoadingThreadName, ("DataPreLd"));
-EE_CONSTRUCT_GLOBAL(UString, gMousePointerThreadName, ("MousePtr"));
-EE_CONSTRUCT_GLOBAL(UString, gScenarioEditorThreadName, ("ScenEdit"));
-EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTable, (EEUnitClassCount()));
+// Remaining C++-constructed globals (C++ class / std::vector / UMemoryPool).
+static_assert(sizeof(GEViewport) <= EE_GAME_SIZE_gViewport * EE_GAME_STORAGE_FACTOR && alignof(GEViewport) <= 16, "gViewport");
+static_assert(sizeof(std::vector<EEUnitClass*>) <= EE_GAME_SIZE_gUnitClassTable * EE_GAME_STORAGE_FACTOR && alignof(std::vector<EEUnitClass*>) <= 16, "gUnitClassTable");
+static const bool gViewportConstructed = (::new (static_cast<void*>(&gViewport)) GEViewport(), atexit([] { gViewport.~GEViewport(); }), true);
+static const bool gUnitClassTableConstructed = (::new (static_cast<void*>(&gUnitClassTable)) std::vector<EEUnitClass*>(EEUnitClassCount()), atexit([] { using T = std::vector<EEUnitClass*>; gUnitClassTable.~T(); }), true);
 UMemoryPool<EEComplexUnit> EEComplexUnit::sMemoryPool;
-GETransformation gMiniMapTransformation;
-
-// App/World/Unit constructors & destructors.
-EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1) { ee_app_ambient_default(this); }
-EEAmbientSoundManager::~EEAmbientSoundManager() { ee_app_ambient_stop_sounds(this, &this->mAnalyzer, this, ee_gamecpp_ambient_host, false); ee_gamecpp_ambient_clear(this); }
-EECameraControl::EECameraControl() { ee_gamecpp_camera_new(this, this); }
-EEGameOptionsPlayer::EEGameOptionsPlayer() { ee_app_options_player_default(this); this->mName = gEmptyString; }
-EEGameOptions::EEGameOptions() { ee_gamecpp_options_init(this); }
-EEGameOptions::~EEGameOptions() { TSScheduler::DestroyReadWriteLock(this->mLock); }
-EEGameSettings::EEGameSettings() { ee_app_settings_default(this); this->mRasterizerName = "Direct3D"; }
-EEGameState::EEGameState() : mChecksum(true) { ee_gamecpp_state_init(this); }
-EEGameState::~EEGameState() { ee_gamecpp_state_destroy(this); }
-EEWorld::EEWorld() { ee_rts_world_construct(this); ee_gamecpp_world_init(this); }
-EEWorld::~EEWorld() { ee_gamecpp_world_destroy(this); ee_rts_world_destruct(this); }
 
 // Kept out of line for tools/build.py HARNESS_HOOKS.
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)
@@ -107,7 +53,6 @@ EEComplexUnit::EEComplexUnit() : mWaypoints(ee_units_waypoints_new()) { this->mA
 EEComplexUnit::~EEComplexUnit() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); ee_units_waypoints_free(this->mWaypoints); }
 EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
 EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); this->mObjectKind.mValue = 0; ESVERIFY_AT(this->mIsValid == false, 62); ee_units_store_remove_object((uint64_t)(uintptr_t)this); delete this->mTileNode; }
-void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
 
 // Link stubs for EEGraphics.cpp (0 C++ EeGameCpp cases remain).
 int64_t EECore9OpB2(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
@@ -147,21 +92,6 @@ extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA
     return 0;
 }
 extern "C" void ee_units_eu_cpp_delete(void* inUnit) { delete static_cast<EEUnit*>(inUnit); }
-extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int64_t)
-{
-    switch (inOp) {
-    case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(gDoppelgangerManager.mComplexPool.New()) : gDoppelgangerManager.mPool.New());
-    case EE_UNITS_DM_COMPLEX_POOL_DELETE: gDoppelgangerManager.mComplexPool.Delete(reinterpret_cast<EEComplexDoppelganger*>((uintptr_t)inA)); return 0;
-    case EE_UNITS_DM_POOL_DELETE: gDoppelgangerManager.mPool.Delete(reinterpret_cast<EEDoppelganger*>((uintptr_t)inA)); return 0;
-    case EE_UNITS_DM_DG_POOL_DUMP: gDoppelgangerManager.mPool.DumpStats(false); return 0;
-    case EE_UNITS_DM_DG_POOL_RELEASE: gDoppelgangerManager.mPool.Release(); return 0;
-    case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: gDoppelgangerManager.mComplexPool.DumpStats(false); return 0;
-    case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: gDoppelgangerManager.mComplexPool.Release(); return 0;
-    case EE_UNITS_DM_DG_POOL_SET_SIZE: gDoppelgangerManager.mPool.SetSize((unsigned long)inA, (unsigned long)inB, 1); return 0;
-    case EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)inA, (unsigned long)inB, 1); return 0;
-    }
-    return 0;
-}
 
 // Game action C++ shims (EEARust has std::vector<unsigned long> mPlayers).
 extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }

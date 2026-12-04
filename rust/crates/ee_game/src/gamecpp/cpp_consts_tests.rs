@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 8] = [
+const HEADERS: [&str; 7] = [
     "include/rust/sim/unit_ids.h",
     "include/rust/sim/game_ids.h",
     "include/rust/sim/tech_consts.h",
@@ -14,7 +14,6 @@ const HEADERS: [&str; 8] = [
     "include/ee/EEMap.h",
     "include/rust/sim/tech_tree_ids.h",
     "include/ee/EEStringIDs.h",
-    "include/ee/EETechTreeTechID.h",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
@@ -151,12 +150,7 @@ fn server_rs_strings() {
 /// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
 #[test]
 fn tech_tree_load_rs_constants() {
-    check(&[
-        ("kTechEpochPrehistoric", 0),
-        ("kTechNone", 100000),
-        ("kTechFirstNodeID", 1000),
-        ("IDS_PREHISTORIC_AGE", 30145),
-    ]);
+    check(&[("kTechEpochPrehistoric", 0), ("kTechNone", 100000), ("IDS_PREHISTORIC_AGE", 30145)]);
 }
 
 /// Once Empire Earth.cpp's static_asserts for calamity.rs, startup.rs, and EEPlayer.cpp's EeCpBehavior check.

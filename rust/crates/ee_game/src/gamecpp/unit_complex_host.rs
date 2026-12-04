@@ -34,7 +34,8 @@ mod sys {
         pub fn fwrite(ptr: *const c_void, size: usize, nmemb: usize, stream: *mut c_void) -> usize;
         pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
         pub fn ee_units_eu_cpp_delete(unit: *mut c_void);
-        pub fn ee_units_dm_cpp(op: i32, a: u64, b: i64, c: i64) -> i64;
+        pub fn ee_units_dm_dop(what: i32, d: *mut c_void, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64;
+        pub fn ee_units_dop_more(what: i32, object: *mut c_void, b: i64, c: i64) -> i64;
         pub fn ee_units_script_action_name(action: u32) -> *const c_char;
         pub fn ee_units_complex_dump(
             part: u32,
@@ -412,11 +413,24 @@ pub unsafe extern "C" fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _
     }
 }
 
-/// `ee_units_dm_host` (was `EEComplexUnit.cpp`).
+/// Rust-owned `EEComplexDoppelganger` (was `EEDoppelganger` + `EeUnitsComplexDopFields`).
+#[repr(C)]
+struct ComplexDoppelgangerObj {
+    base: ee_sim::units::obj_fields::EeUnitsDopFields,
+    complex: ee_sim::units::obj_fields::EeUnitsComplexDopFields,
+}
+
+/// `ee_units_dm_host` (was `EEComplexUnit.cpp` / `EEDoppelgangerManager`).
 /// cbindgen:ignore
 #[export_name = "ee_units_dm_host"]
-pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, c: i64) -> i64 {
-    use ee_sim::units::dm_body::{EE_UNITS_DM_DOPPELGANGER_AT, EE_UNITS_DM_NUM_DOPPELGANGERS};
+pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
+    use ee_sim::units::dm_body::{
+        EE_UNITS_DM_COMPLEX_POOL_DELETE, EE_UNITS_DM_DOPPELGANGER_AT, EE_UNITS_DM_NEW, EE_UNITS_DM_NUM_DOPPELGANGERS,
+        EE_UNITS_DM_POOL_DELETE,
+    };
+    use ee_sim::units::dm_dop::EE_UNITS_DM_DG_DO_RESET;
+    use ee_sim::units::dop_calls::EE_UNITS_DC_CLEAR;
+    use ee_sim::units::dop_more::EE_UNITS_DOPX_DO_RESET;
     match op {
         EE_UNITS_DM_NUM_DOPPELGANGERS => {
             let dops = crate::gamecpp::map::tile_doppelgangers(a as usize);
@@ -426,13 +440,47 @@ pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, c: i64) -> i64 {
             let dops = crate::gamecpp::map::tile_doppelgangers(a as usize);
             dops[b as usize] as i64
         }
-        _ => {
+        EE_UNITS_DM_NEW => {
             #[cfg(not(test))]
             {
-                sys::ee_units_dm_cpp(op, a, b, c)
+                let null = core::ptr::null_mut();
+                if b != 0 {
+                    let mut obj: Box<ComplexDoppelgangerObj> = Box::new(core::mem::zeroed());
+                    let ptr = (&mut *obj as *mut ComplexDoppelgangerObj).cast::<c_void>();
+                    sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
+                    obj.base.mIsComplex = true;
+                    sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, ptr, 0, 0);
+                    Box::into_raw(obj) as usize as i64
+                } else {
+                    let mut obj: Box<ee_sim::units::obj_fields::EeUnitsDopFields> = Box::new(core::mem::zeroed());
+                    obj.mIsComplex = false;
+                    let ptr = (&mut *obj as *mut ee_sim::units::obj_fields::EeUnitsDopFields).cast::<c_void>();
+                    sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
+                    Box::into_raw(obj) as usize as i64
+                }
             }
             #[cfg(test)]
             0
         }
+        EE_UNITS_DM_COMPLEX_POOL_DELETE => {
+            #[cfg(not(test))]
+            if a != 0 {
+                let ptr = a as usize as *mut ComplexDoppelgangerObj;
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr.cast(), core::ptr::null_mut(), 0, 0);
+                (*ptr).base.mIsComplex = false;
+                drop(Box::from_raw(ptr));
+            }
+            0
+        }
+        EE_UNITS_DM_POOL_DELETE => {
+            #[cfg(not(test))]
+            if a != 0 {
+                let ptr = a as usize as *mut ee_sim::units::obj_fields::EeUnitsDopFields;
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr.cast(), core::ptr::null_mut(), 0, 0);
+                drop(Box::from_raw(ptr));
+            }
+            0
+        }
+        _ => 0,
     }
 }
