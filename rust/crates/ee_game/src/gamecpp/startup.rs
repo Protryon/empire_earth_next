@@ -216,16 +216,21 @@ const UI_RELOAD_ICONS: usize = 4;
 const UI_MINIMAP_LOAD_MEDIA: usize = 5;
 const UI_MINIMAP_UNLOAD_MEDIA: usize = 6;
 
-/// `gEEGameUI.<slot>()`.
+/// Direct Rust dispatch for the icon/minimap hooks formerly stored in `gEEGameUI`.
 fn game_ui(slot: usize) {
-    let f = crate::gamecpp::globals::get!(gEEGameUI)[slot];
-    if slot == UI_RELOAD_ICONS {
-        // SAFETY: the `long (*)()` the UI's static initialization stored
-        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn() -> c_long>(f)() };
-    } else {
-        // SAFETY: a `void (*)()` the UI's static initialization stored
-        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn()>(f)() };
+    #[cfg(not(test))]
+    match slot {
+        UI_LOAD_ICONS => crate::screens::status_box_calls::ee_screens_sb_load_icons(),
+        UI_UNLOAD_ICONS => crate::screens::status_box_calls::ee_screens_sb_unload_icons(),
+        UI_RELOAD_ICONS => {
+            let _ = crate::screens::status_box_calls::ee_screens_sb_reload_icons();
+        }
+        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ee_screens_mm_load_media(),
+        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ee_screens_mm_unload_media(),
+        _ => unreachable!("unexpected game_ui slot {slot}"),
     }
+    #[cfg(test)]
+    let _ = slot;
 }
 
 fn verify(ok: bool, line: i64) {

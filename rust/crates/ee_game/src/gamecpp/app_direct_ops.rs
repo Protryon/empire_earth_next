@@ -926,11 +926,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MmUiUpdate => {
-                let f = (*addr_of!(g::gEEGameUI))[7];
-                if !f.is_null() {
-                    let update: extern "C" fn(*mut c_void) = core::mem::transmute(f);
-                    update(p as *mut c_void);
-                }
+                #[cfg(not(test))]
+                crate::screens::mini_map_calls::ee_screens_mm_update(p);
                 0
             }
             O::MmPackDark => {
