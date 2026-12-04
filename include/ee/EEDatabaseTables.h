@@ -10,8 +10,11 @@
 extern "C" EeDbPtrTable ee_db_terrains;
 
 struct EEWorldTableEntry {
-    float mFloatValue, mFloatValue2;
-    int32_t mUnusedDatabaseID, mUnusedIndex, mLongValue;
+    float mFloatValue;
+    float mFloatValue2;
+    int32_t mUnusedDatabaseID;
+    int32_t mUnusedIndex;
+    int32_t mLongValue;
     uint32_t mLongValue2;
     int32_t mUnused;
 };
