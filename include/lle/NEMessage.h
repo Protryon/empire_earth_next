@@ -33,7 +33,6 @@ public:
           mReserved(inReserved) {}
     void Reference() { this->mReferenceCount++; }
     void Dereference() { ee_ne_msg_release(this); }
-    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
     // the original's slots +0x04 .. +0x2c (ImportMessage, +0x20, is the classes' own)
     bool GetIsAvailableToSend() const { return ee_ne_msg_available(this); }
     bool GetCanSendWhilePaused() const { return ee_ne_msg_paused(this); }
@@ -43,14 +42,12 @@ public:
     void ExportMessage(unsigned char** outData, unsigned long& outSize) { ee_ne_msg_export(this, outData, &outSize); }
     unsigned long ExportSize() { return ee_ne_msg_export_size(this); }
     bool IsResponse(NEMessage* inMessage) { return ee_ne_msg_is_response(this, inMessage); }
-    void Execute() { ee_ne_msg_execute(this); }
     char* GetMessageLabel() const { return const_cast<char*>(ee_ne_msg_label(this)); }
     unsigned char GetType() const { return this->mType; }
     unsigned char GetForSpecificSlot() const { return this->mForSpecificSlot; }
     unsigned char GetOriginatingSlot() const { return this->mOriginatingSlot; }
     void SetForSpecificSlot(unsigned char inSlot) { this->mForSpecificSlot = inSlot; }
     void SetOriginatingSlot(unsigned char inSlot) { this->mOriginatingSlot = inSlot; }
-    void SetType(unsigned char inType) { this->mType = inType; }   // New (LLE round 8): the import constructor's (netrecord.rs)
 
     // the message the builder registered for its type makes from received bytes; NULL for a type with none
     static NEMessage* ConvertMemoryToMessage(unsigned char* inData) { return static_cast<NEMessage*>(ee_ne_convert_memory(inData)); }
@@ -102,8 +99,6 @@ public:
     // member inIndex for the Rust: its value zero-extended, the inputs' count, a block's address
     uintptr_t Value(uint32_t inIndex) const { return ee_ne_record_value(this, inIndex); }
     const UWideString& GetString(uint32_t inIndex) const { return *static_cast<const UWideString*>(ee_ne_record_string(this, inIndex)); }
-    // the transfer message's (fixed) size
-    static unsigned long XferExportSize() { return ee_netmsg_fixed_size(ee_netmsg_ne_type(kNetMessageXferMessage).class_id); }
 
     // the players' inputs (the communications tick and its response): at most 255
     unsigned long GetNumberOfPlayerInputs() const { return ee_ne_record_input_count(this); }

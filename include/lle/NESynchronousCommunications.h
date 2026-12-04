@@ -47,17 +47,7 @@ public:
 
     unsigned long GetAveragePhysicsUpdateTime() { return this->Get(EeNetCommsField::AveragePhysicsUpdateTime); }
     bool GetIsGamePaused() { return this->Get(EeNetCommsField::IsGamePaused) != 0; }
-    bool GetIsMultiplayerSession() { return this->Get(EeNetCommsField::IsMultiplayerSession) != 0; }
-    // a `long` (-2 before the connection, -1 "none") returned as the original's unsigned long
-    unsigned long GetLastTickReceived() { return (unsigned long)(long)(int32_t)this->Get(EeNetCommsField::LastTickReceived); }
-    unsigned char GetNumHumanPlayers() const { return (unsigned char)this->Get(EeNetCommsField::NumHumanPlayers); }
     unsigned long GetNumberOfCTsProcessedInPhysics() { return this->Get(EeNetCommsField::CtsProcessed); }
-    void SetAveragePhysicsUpdateTime(unsigned long inTime) { this->Set(EeNetCommsField::AveragePhysicsUpdateTime, inTime); }
-    void SetAverageTimeBetweenPhysicsTicks(unsigned long inTime) { this->Set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, inTime); }
-    void SetIsMultiplayerSession(bool inIsMultiplayerSession) { this->Set(EeNetCommsField::IsMultiplayerSession, inIsMultiplayerSession); }
-    void SetLastTickReceived(unsigned long inTick) { this->Set(EeNetCommsField::LastTickReceived, inTick); }
-    void SetNumHumanPlayers(unsigned char inNumHumanPlayers) { this->Set(EeNetCommsField::NumHumanPlayers, inNumHumanPlayers); }
-    void SetPlayerNumber(unsigned long inPlayerNumber) { this->Set(EeNetCommsField::PlayerNumber, inPlayerNumber); }
     // (the calls out of the lag simulator and the recorder that do not reach their owner: ee_game lle nemsg.rs
     // ee_lle_ne_queue_host, which reads mComms at the object's address for the server's responses)
 
@@ -67,7 +57,6 @@ public:
     EeNetClient* mClient = NULL;            // NESynchronousClient's (ee_net client.rs), else NULL
 
     uint32_t Get(EeNetCommsField inField) const { return ee_net_comms_get(this->mComms, inField); }
-    void Set(EeNetCommsField inField, unsigned long inValue) { ee_net_comms_set(this->mComms, inField, (uint32_t)inValue); }
 
 protected:
     // (port: no vtable. The original's slot 0 (the destructor) and slot 1 (ExecuteRemovePlayer, EEServer 0xcb8f6 /

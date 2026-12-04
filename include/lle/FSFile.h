@@ -49,8 +49,6 @@ public:
     void SetFile(const UString& inFile) { this->mFile = inFile; }             // +0x6c
     void SetVolume(const UString& inVolume) { this->mVolume = inVolume; }     // +0x70
 
-    unsigned long GetFileAccess() const { return this->mFileAccess; }  // inline: GESurface/GETexture read +0x34 directly; export folded 0x4c365
-
     long Close() { return ee_fs_file_close(Rec()); }                            // +0x08
     long Copy(const UString& inDestination, bool inOverwrite, bool inKeepTimes)   // +0x0c
         { return ee_fs_file_copy(Rec(), inDestination, inOverwrite, inKeepTimes); }
