@@ -46258,3 +46258,9 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   in `a`). Compare the argument packing before keeping the deletion.
 - **Stale watchers pile up.** 48 `tail -f` processes and one `until grep` loop from rounds 1 to 5 were still
   alive on this worktree's logs at the start of the close. Wait with a bounded `until` loop rather than `tail -f`.
+
+## UI round 15 (rust-gem1): three-fork UI + LLE header round (-3,722 cpp_lines, 2026-12-03)
+
+- **Uninitialized EeUStringObj::blank() vs Rust CStr::from_ptr (cross-fork interaction).** Fork A ui15a_direct::um_load_database passed EeUStringObj::blank() (string == NULL, never ee_ustring_init*d) into UIManager::LoadDatabase. It passed alone because C++ User Interface.cpp used UString::operator+ (null-tolerant), while Fork B passed alone because C++ EEUserInterface.cpp passed UString() (non-null empty string). Merged, Fork B lle_ge::db_find called CStr::from_ptr(str_text(directory)) and faulted in strlen. Fix: always call ee_ustring_init_text on temporary EeUStringObj::blank() values and guard str_text(...) for null before CStr::from_ptr.
+- **Rust makers for C++ inheritance chains must replay base constructor calls.** UITiledBackground inherits from UIBitmapBackground, whose C++ constructor ran EeUiBgCall::BitmapInit (allocating mBitmap) before TiledInit. Fork B bgt_make_rust only called TiledInit for kind == 1, leaving mBitmap NULL on tiled backgrounds (sim_editor had none; scenario_check main game form faulted in EeGeBitmap::set_texture).
+- **Disjoint three-fork split (A: EEUserInterface/EEScreens, B: User Interface/EEUIFScenarioEditor/EEGraphics, C: include/lle/** + UI include/ee/** headers)** merged with zero conflicts across 178 files and cut -3,722 cpp_lines (logic -331, classes -5).
