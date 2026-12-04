@@ -75,6 +75,8 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ResInit => {
             let tbl = ee_won_gui::compcfg::ee_won_cc_table_made();
+            // SAFETY: fresh RcBoxed starts at refcount 0; hold one reference for RES_TABLE (matches SmartPtr)
+            unsafe { ee_won_net::rc::ee_won_rc_add(tbl) };
             let old = RES_TABLE.swap(tbl as usize, Ordering::AcqRel);
             if old != 0 {
                 // SAFETY: previously held RcBoxed resource table
