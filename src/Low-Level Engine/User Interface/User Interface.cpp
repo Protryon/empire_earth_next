@@ -31,7 +31,6 @@
 #include "lle/GEPhysicalModel.h"
 #include "lle/U2DPoint.h"
 #include "platform/PlatSim.h"
-#include "lle/UIBackgroundTable.h"
 #include "lle/UIControlsTable.h"
 #include "lle/UResourceFile.h"
 #include "lle/FSArchive.h"

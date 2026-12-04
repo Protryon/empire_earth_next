@@ -2,15 +2,31 @@
 #ifndef LLE_UIFORM_H
 #define LLE_UIFORM_H
 #include "lle/LLEForward.h"
+#include <stddef.h>
 #include <stdint.h>
 #include <vector>
-#include "lle/UILayoutUtility.h"
+#include "rust/ui/records.h"
+#include "rust/ui/layout_ffi.h"
+#include "rust/ui/bgtableobj.h"
 #include "rust/ui/formobj.h"
 #include "rust/ui/lle_form.h"
 #include "rust/ui/ids.h"
-#include "rust/ui/records.h"
 #include "lle/UIObjHost.h"
 #include "lle/UIShims.h"
+
+static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && offsetof(GERectangle, mBottom) == offsetof(EeUiRect, bottom) &&
+              offsetof(GERectangle, mLeft) == offsetof(EeUiRect, left) && offsetof(GERectangle, mRight) == offsetof(EeUiRect, right) &&
+              offsetof(GERectangle, mTop) == offsetof(EeUiRect, top), "ee_ui/src/rect.rs");
+
+class LLE_API UILayoutUtility : public EeUiLayout {
+public:
+    UILayoutUtility() { ee_ui_layout_init(this); }
+};
+
+class LLE_API UIBackgroundTable : public EeUiBgTableFields {
+public:
+    UString mTextureFile;
+};
 
 class LLE_API UIForm {
 public:

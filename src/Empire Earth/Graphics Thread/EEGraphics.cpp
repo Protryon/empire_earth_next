@@ -23,7 +23,6 @@
 #include "lle/GEViewport.h"
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NESynchronousServer.h"
-#include "lle/UIBackgroundTable.h"
 #include "lle/UIButton.h"
 #include "lle/UICheckBox.h"
 #include "lle/UIComboBox.h"
