@@ -12,7 +12,6 @@
 #include "rust/render/ge.h"
 
 #include "lle/LLEForward.h"
-struct EeOfTexture;                        // a texture decoded by Rust (rust/ee_openformats.h)
 
 typedef EeGeTStage GETStage;               // sizeof 0x20; the record is Rust's (ee_render ge texobj_tex.rs)
 

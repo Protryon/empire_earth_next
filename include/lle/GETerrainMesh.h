@@ -7,13 +7,11 @@
 #ifndef LLE_GETERRAINMESH_H
 #define LLE_GETERRAINMESH_H
 
-#include <stddef.h>
 #include "rust/render/gestate.h"
 #include "lle/GERust.h"
 #include "rust/render/ge.h"
 
 #include "lle/LLEForward.h"
-struct EeGeTerrainMesh;   // the mesh (rust/ee_ge.h, ee_ge tmobj.rs)
 
 class LLE_API GETerrainMesh {
 public:

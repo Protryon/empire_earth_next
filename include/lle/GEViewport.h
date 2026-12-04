@@ -3,7 +3,6 @@
 #ifndef LLE_GEVIEWPORT_H
 #define LLE_GEVIEWPORT_H
 
-#include <vector>
 #include "lle/GERectangle.h"   // by-value members
 #include "rust/render/records.h"
 

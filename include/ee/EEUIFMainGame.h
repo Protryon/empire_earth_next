@@ -14,7 +14,6 @@
 #include "lle/UIForm.h"
 #include "rust/game/records.h"
 
-class EEUIFMGMainGroup;
 class EEUIFMGInformation;
 class EEUIFMainGame;
 

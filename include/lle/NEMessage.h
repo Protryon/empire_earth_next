@@ -18,8 +18,6 @@
 #include "rust/game/lle.h"
 #include "rust/sim/netmsg.h"
 
-struct EeNetMsgSlot;   // rust/ee_rust.h (the messages' codec)
-
 // The original's base UReferenceCounter and its vtable (0x2c bytes: the dtor, then the members below) are gone (game
 // core round 23): a message has no vtable; its members are answered by its kind in Rust (ee_game lle nemsg.rs: an
 // engine record, a game record or a test driver's stand-in), and the last Dereference deletes it by its kind (the

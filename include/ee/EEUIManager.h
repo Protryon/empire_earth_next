@@ -12,9 +12,6 @@
 #include "ee/EEGameUI.h"
 #include "lle/UIManager.h"
 
-class EEUIFMainGame;
-class EEUIFScenarioEditor;
-
 // the message boxes' button callbacks (EEUIFError, 0x260ffb)
 typedef void (*EEUIFErrorCallback)(UIForm* inForm);
 // the password prompt's callback: gets the typed text (EEUIFError 0x26151a stores it with the edit box's text;

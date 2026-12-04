@@ -7,12 +7,8 @@
 // Requires lle/UILayoutUtility.h, lle/GEColor.h, <vector>.
 #ifndef LLE_UICONTROLSTABLE_H
 #define LLE_UICONTROLSTABLE_H
-#include "lle/LLEForward.h"
-
-#include <vector>
 
 #include "rust/ui/controls_table.h"
-#include "rust/ui/lle_table.h"
 #include "lle/UIShims.h"
 #include "lle/UIObjHost.h"
 #include "rust/ui/ids.h"

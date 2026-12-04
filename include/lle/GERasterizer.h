@@ -4,8 +4,6 @@
 #ifndef LLE_GERASTERIZER_H
 #define LLE_GERASTERIZER_H
 
-#include <vector>
-#include <utility>
 #include "rust/render/gestate.h"
 #include "rust/render/ge.h"
 #include "rust/render/dx7.h"
@@ -20,7 +18,6 @@
 #include "GEWindow.h"
 
 // The screen's render state is the Rust record EeGeRastScreen (rust/crates/ee_render/src/ge rastobj.rs).
-struct EeGeRasterizer;                      // rust/ee_ge.h
 
 class LLE_API GERasterizer {                // sizeof 0x68 in the original (vector deleting dtor 0xf279)
 public:
