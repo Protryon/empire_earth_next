@@ -543,7 +543,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::CivEdit => crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization() as i64,
         #[cfg(not(test))]
         O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
-        _ => return None,
+        _ => return crate::test_fixture::sed_direct(op, p, a, f),
     };
     Some(r)
 }

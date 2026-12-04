@@ -345,7 +345,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
         O::DmCalTargetUnitId => unit_id(rec::cal_links(p).mTargetUnit as usize),
         O::DmCalCasterId => unit_id(rec::cal_links(p).mCasterUnit as usize),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct(op, p, a, f),
     };
     Some(r)
 }

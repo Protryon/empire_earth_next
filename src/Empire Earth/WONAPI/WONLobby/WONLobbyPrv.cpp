@@ -23,6 +23,7 @@
 #include "rust/won_lobby/lobbytext.h"
 #include "rust/won_gui/gamewin.h"
 #include "rust/won_gui/gfxrun.h"
+#include "rust/won_gui/compobj.h"
 #include "rust/won_gui/compcfg.h"
 #include "platform/PlatString.h"
 #include "platform/PlatWindow.h"
