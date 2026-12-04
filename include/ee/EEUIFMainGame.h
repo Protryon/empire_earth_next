@@ -1,10 +1,4 @@
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMainGame.h (RECONSTRUCTION; file name inferred). The in-game
-// form (RTTI EEUIFMainGame > UIForm; vtable 0x44aa10, 20 slots = UIForm's; EEUIFMainGame.cpp 0x26272b..0x26783d). Its
-// controls are reached by index through UIForm::GetControl. Layout from the ctor 0x262e73 / dtor 0x2647e1.
-// Exactly two array members (each array member costs every includer a `$E` number). Requires lle/UIForm.h. The members
-// the rest of the game calls (the saved game's state, the interface state, the error strings, the backgrounds) are
-// inline over the Rust form: out of line they put the game's messages, server, scenario manager, renderer and saves
-// in one dependency cycle with the form (tools/cpp_deps.py; PORT_LEARNINGS "Cycle cuts, round 3").
+// C:\EEX\Empire Earth\User Interface Thread\EEUIFMainGame.h (RECONSTRUCTION).
 #ifndef EE_EEUIFMAINGAME_H
 #define EE_EEUIFMAINGAME_H
 
@@ -16,54 +10,32 @@
 
 typedef EeScreensBuildWallFields EEUIBuildWall;
 typedef EeScreensBuildGateFields EEUIBuildGate;
-void EEUIBuildWallUpdate(EEUIBuildWall* inWall, const GE2DPoint& inLocation);
-void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation);
-
 class EEUIFMainGame;
 
-// One call of the form's work in Rust (ee_screens main_form.rs, host EEUIFMainGame::HostOp): the Rust record's
-// form, picked unit, chat line's colour and flags, dialog message, start modes' objects, media, mouse modes' first
-// unit and tile, placement, command button and its help string's result (EeScreensFormCallObjects, hud_direct.rs:
-// untyped, cast at their uses), then the held text and the chat line's name and text
 struct EEUIFMGFormCall : public EeScreensFormCallObjects {
     UWideString mText;
     UWideString mName;
     UWideString mChat;
     explicit EEUIFMGFormCall(EEUIFMainGame* inForm) : EeScreensFormCallObjects{inForm} {}
-    EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildWall* inWall) : EeScreensFormCallObjects{inForm} { this->mWall = inWall; }
-    EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildGate* inGate) : EeScreensFormCallObjects{inForm} { this->mGate = inGate; }
-    // the record of a call (a temporary's, for the full expression)
     EEUIFMGFormCall* Ptr() { return this; }
 };
 
-
-// the plain members (+0x520 mKeyboardModes .. +0x5f3 mIsButtonBlinking: the modes of each interface state, the state,
-// the media, the groups, the poll's time, the hot key and clock modes, the flags) are the Rust record
-// EeScreensMainFormFields (ee_screens main_form_fields.rs), under their names
 class EEUIFMainGame : public UIForm, public EeScreensMainFormFields, public EeScreensMainFormObjects {
 public:
-    // Creates the main game form: its panel groups, mouse actions (scroll, zoom, click, lasso, build, calamity), the
-    // mouse and keyboard tests of every interface mode, the unit hack, the hot keys (ee_screens main_form.rs
-    // construct; it reads no control: they are made after it)
     EEUIFMainGame(UIManager* inManager, const UIDbDataForms& inData)
         : UIForm(inManager, inData, true), EeScreensMainFormFields(), EeScreensMainFormObjects()
     {
-        this->mBuildWall = ee_screens_wall_new(false);   // (the placements: the objects record's)
+        this->mBuildWall = ee_screens_wall_new(false);
         this->mBuildGate = ee_screens_gate_new(false);
         ee_screens_main_form_new(EEUIFMGFormCall(this).Ptr(), static_cast<EeScreensMainFormFields*>(this));
         ee_ui_form_set_kind(this->mRust, EeUiFormKind::MainGame);
     }
-
-    // 0x2668ee (EEMLoadMainScreen passes 0x11, EEMSavedGroupSelect 0)
-    void SetUIState(long inUIState) { ee_screens_main_form_ui_state(EEUIFMGFormCall(this).Ptr(), inUIState); }
-    void SetErrorString(const UWideString& inText, unsigned long inIndex)   // 0x265ff6 (mStrings, mStringsChanged)
+    void SetErrorString(const UWideString& inText, unsigned long inIndex)
     {
-        ee_screens_mff_set_error((uintptr_t)this, (uint32_t)inIndex, (uintptr_t)&inText);   // (hud_more.rs)
+        ee_screens_mff_set_error((uintptr_t)this, (uint32_t)inIndex, (uintptr_t)&inText);
     }
 
-    UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)
-    // (+0x494 mBuildWall, +0x4b4 mBuildGate, +0x4d4 mUnitInfoBackground .. +0x518 mCalamity, +0x4ec the main panel
-    // group: the Rust record EeScreensMainFormObjects; the other five panel groups are Rust's kinds, panel_groups.rs)
+    UWideString mStrings[0x24];
 };
 
 #endif
