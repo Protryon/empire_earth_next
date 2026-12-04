@@ -29,7 +29,6 @@ extern "C" {
     fn ee_units_uu_host_tiles_test(which: i32, tiles: *const [c_long; 2], count: u32, kind: i32) -> u8;
     fn ee_units_uu_host_spot(which: i32, unit: u64, x: i32, y: i32, out: *mut f32) -> i32;
     fn ee_units_uu_host_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64;
-    fn ee_units_uu_host_world_f(which: i32, a: u64, b: u64, f: f32) -> f32;
 }
 
 /// `ee_units_uu_host_world`'s questions and writes (one C++ switch).
@@ -610,6 +609,9 @@ impl uu_world_ops::UuOps for Ops {
                     if let Some(v) = crate::units::uu_cases::spot(which, unit) {
                         return v;
                     }
+                    if let Some(v) = crate::units::host_fwd::uu_spot(which, unit, out) {
+                        return v;
+                    }
                     ee_units_uu_host_spot(which, unit, x, y, out.as_mut_ptr())
                 }
             }
@@ -665,7 +667,7 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
                 if let Some(v) = crate::units::uu_cases::views::world(which) {
                     return v;
                 }
-                if let Some(v) = crate::units::host_fwd::uu_world(which, a, b, x, y) {
+                if let Some(v) = crate::units::host_fwd::uu_world(which, a, b, c, x, y, f) {
                     return v;
                 }
                 ee_units_uu_host_world(which, a, b, c, x, y, f)
@@ -685,10 +687,11 @@ fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
     // SAFETY: as `world`
     unsafe {
         match which {
+            WORLD_F_DEPOSIT_FACTOR => crate::units::host_fwd::game_variant_fields().mDepositFactor,
             6 => (*rec::stats(a)).mScale,
             7 => (*rec::unit(rec::complex_unit(a))).mHitPoints as f32,
             8 => (*rec::stats(rec::complex_unit(a))).mMaxHitPoints as f32,
-            _ => ee_units_uu_host_world_f(which, a, b, f),
+            _ => 0.0,
         }
     }
 }

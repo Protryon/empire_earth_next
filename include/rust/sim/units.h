@@ -20604,8 +20604,6 @@ extern uint64_t ee_units_uu_host_world(int32_t which,
                                        int32_t y,
                                        float f);
 
-extern float ee_units_uu_host_world_f(int32_t which, uint64_t a, uint64_t b, float f);
-
 extern int64_t ee_units_lf_host(int32_t op,
                                 uint64_t a,
                                 uint64_t b,
@@ -20646,8 +20644,6 @@ void ee_units_uu_note_end();
 
 /// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
 void ee_units_uu_note_event(int32_t a, int32_t b, int32_t c);
-
-extern int64_t ee_units_sr_host(int32_t op, uint64_t unit, uint64_t a, int64_t c, float (*f)[4]);
 
 /// `EESearchTarget` (the area left, top, right, bottom; the scale's bits).
 uint64_t ee_units_sr_search_target(uint64_t unit,

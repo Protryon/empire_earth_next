@@ -330,6 +330,9 @@ pub(crate) mod game {
                         if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
                             return v;
                         }
+                        if let Some(v) = crate::units::host_fwd::lf(op, a, c, f) {
+                            return v;
+                        }
                         ee_units_lf_host(op, a, b, c, d, f)
                     }
                 }
