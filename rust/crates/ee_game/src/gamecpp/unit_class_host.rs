@@ -163,14 +163,17 @@ unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_lo
     #[cfg(not(test))]
     {
         let cls = (*upg).links.mUnitClass as usize;
+        let cls_fields = rec::uc(cls) as *const _ as *mut c_void;
         let cls_links =
             &*((cls + layout().class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
+        let proj = cls_links.mProjectileClass as usize;
+        let proj_fields = if proj == 0 { null_mut() } else { rec::uc(proj) as *const _ as *mut c_void };
         sys::ee_units_improve_change_level_records(
-            cls as *mut c_void,
+            cls_fields,
             cls_links.mImprovements.cast(),
-            upg.cast(),
-            cls as *mut c_void,
-            cls_links.mProjectileClass.cast(),
+            core::ptr::addr_of_mut!((*upg).fields).cast(),
+            cls_fields,
+            proj_fields,
             (*upg).mLevels.as_mut_ptr(),
             &mut (*upg).mTotalCost,
             imp as i32,

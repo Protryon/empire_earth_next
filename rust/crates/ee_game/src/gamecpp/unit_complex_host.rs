@@ -252,11 +252,11 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                 let un = rec::un(u);
                 sys::ee_units_complex_dump(
                     b as u32,
-                    unit,
-                    unit,
-                    unit,
-                    un.mUnitClass.cast(),
-                    un.mStats.cast(),
+                    rec::rts(u) as *const _ as *mut c_void,
+                    un as *const _ as *mut c_void,
+                    rec::cx(u) as *const _ as *mut c_void,
+                    rec::uc(un.mUnitClass as usize) as *const _ as *mut c_void,
+                    rec::stats(un.mStats as usize) as *const _ as *mut c_void,
                     c as usize as *const c_void,
                     dump_write,
                     a as usize as *mut c_void,
