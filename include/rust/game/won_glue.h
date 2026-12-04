@@ -10,6 +10,15 @@
 
 extern "C" {
 
+/// Forwards a WON front-end host op to `won_front::front_host` (called by the tiny `EEWonFrontHost.inl` shim).
+///
+/// # Safety
+/// `op` must be a valid `EeWonFrontOp` discriminant and `a`, `b`, `c` its arguments.
+ptrdiff_t ee_app_won_front_host(uint32_t op,
+                                ptrdiff_t a,
+                                ptrdiff_t b,
+                                ptrdiff_t c);
+
 /// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
 void ee_app_won_glue_init(void (*server_new)());
 

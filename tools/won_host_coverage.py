@@ -362,7 +362,7 @@ CHECKS = [
     dict(enum="EeWonActionOp", header="won_lobby/wonaction.h",
          hosts=[ROOT / "tests" / "won" / "won_action_host.inl"], rust=[], allowed={}),
     dict(enum="EeWonFrontOp", header="won_lobby/wonfront.h",
-         hosts=[ROOT / "include" / "ee" / "EEWonFrontHost.inl"], rust=[], allowed={}),
+         hosts=[], rust=[(RS / "ee_game" / "src" / "won_front.rs", "front_host")], allowed={}),
     # R6 WON round 33 (lobby): WONLobbyPrv (lobbyprv.rs), the model's buffers (modelbuf.rs), ChatCtrl's link
     # (chatlink.rs), the controls' config readers (LobbyConfig a Rust record since round 40: lobbyconf.rs, no host) (lobbycfgrd.rs:
     # one host in LobbyNetCtrlHost.cpp since round 40)

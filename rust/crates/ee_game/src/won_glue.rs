@@ -250,12 +250,64 @@ unsafe extern "C" fn img_text_browse(in_text: *mut c_void) -> isize {
     (unsafe { PlatOpenURL(url.as_ptr().cast()) } != 0) as isize
 }
 
+/// `RefCountFree`: frees a Rust-made `RefCount` whose last reference went (was `ee/EEWonNet.h`).
+#[cfg(not(test))]
+unsafe extern "C" fn won_rc_free(object: *mut c_void) {
+    // SAFETY: live Rust-made RefCount (rckind.rs)
+    unsafe { ee_won_gui::guistrobj::ee_won_gstr_free(object.cast()) };
+}
+
+/// `WonHooks::Core()`: the game's WON network core table (was `ee/wonapi/WONRouting.h`).
+#[cfg(not(test))]
+const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore::EeWonCoreHooks {
+    ref_add: Some(ee_won_net::rc::ee_won_rc_add),
+    ref_release: Some(ee_won_net::rc::ee_won_rc_release),
+    completion_call: None,
+    object_of: None,
+    socketop_duplicate: Some(ee_won_net::virt::ee_won_virt_socketop_duplicate),
+    new_op: Some(ee_won_net::netmade::ee_won_netmade_op),
+    new_completion: Some(ee_won_net::opobj::ee_won_completion_new_rc),
+    new_socket_op: Some(ee_won_net::netmade::ee_won_netmade_socketop),
+    new_queue_socket: Some(ee_won_net::netmade::ee_won_netmade_queue_socket),
+    new_udp_recv_op: Some(ee_won_net::netmade::ee_won_netmade_udp_recvop),
+    udp_check: None,
+    udp_response_check: core::ptr::null_mut(),
+    socket_bind_local: Some(ee_won_net::netmade::ee_won_netmade_bind_local),
+    bytes_of: Some(ee_won_net::buffer::ee_won_bytes_made_of),
+    socketop_continue: Some(ee_won_net::virt::ee_won_virt_socketop_continue),
+    socketop_start: Some(ee_won_net::virt::ee_won_virt_socketop_start),
+    socket_thread_add: Some(ee_won_net::cppcore::ee_won_cpp_socket_thread_add),
+    bytes_adopt: Some(ee_won_net::buffer::ee_won_bytes_made_adopt),
+    transform: None,
+    socket_duplicate: Some(ee_won_net::netmade::ee_won_netmade_duplicate),
+    socket_hook: Some(ee_won_net::virt::ee_won_virt_socket_hook),
+    new_route_op: Some(ee_won_net::netmade::ee_won_netmade_route_op),
+    route_virtual: Some(ee_won_net::virt::ee_won_virt_route),
+    new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
+};
+
+/// Forwards a WON front-end host op to `won_front::front_host` (called by the tiny `EEWonFrontHost.inl` shim).
+///
+/// # Safety
+/// `op` must be a valid `EeWonFrontOp` discriminant and `a`, `b`, `c` its arguments.
+#[no_mangle]
+pub unsafe extern "C" fn ee_app_won_front_host(op: u32, a: isize, b: isize, c: isize) -> isize {
+    // SAFETY: caller passes a valid `EeWonFrontOp` discriminant from `EEWonFrontHost.inl`
+    let op: ee_won_lobby::wonfront::EeWonFrontOp = unsafe { core::mem::transmute(op) };
+    // SAFETY: forwarded from `EEWonFrontHost.inl`
+    unsafe { crate::won_front::front_host(op, a, b, c) }
+}
+
 /// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
 #[no_mangle]
 pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
     #[cfg(not(test))]
     {
         SERVER_NEW.store(server_new.map_or(0, |f| f as usize), Ordering::Release);
+        ee_won_net::rc::ee_won_rc_set_free(Some(won_rc_free));
+        // SAFETY: `&WON_CORE_HOOKS` is a `'static` table of Rust hooks
+        unsafe { ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS) };
+        ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
         ee_won_lobby::resource::init_rust_slots();
         ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
         ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
