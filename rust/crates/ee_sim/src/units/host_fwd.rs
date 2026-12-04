@@ -2660,7 +2660,7 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
             EE_UNITS_UH_FACE_PI => {
                 UH_TRANSFORMATION.with(|t| {
                     let mut m = t.get();
-                    m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 3.1415927, 0.0, 0.0);
+                    m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
                     t.set(m);
                 });
                 0
