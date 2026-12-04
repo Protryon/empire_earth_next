@@ -293,19 +293,9 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DsCreateWeather: gWorld.mEffectManager->CreateWeatherEffect(*(std::vector<U2DPoint<long> >*)p, (EEGraphicEffect*)a[0], (EEEffectHandle*)a[1]);
         break;
-    case O::DsEffectReference: ((EEEffect*)p)->Reference();
-        break;
-    case O::DsEffectRelease: ((EEEffect*)p)->Release();
-        break;
-    case O::DsEffectHandle: return ((EEEffect*)p)->GetHandle().mValue;
-    case O::DsTileCount: return (int64_t)((EEEffect*)p)->GetTileCount();
     case O::DsCancelRequest: gPathManager.CancelAutoPathRequest((EEAutoPathRequest*)p);
         break;
     case O::DsRequestPath: return P64(gPathManager.RequestPath(0, *(U2DPoint<long>*)p, *(U2DPoint<long>*)a[2], (EECPASGFlags*)a[1], 1, 500, (EeAStarModifier*)a[0], 0));
-    case O::DsRectLoad: return ((U2DRectangle<long>*)p)->Load(*(FSFile*)a[0]);
-    case O::DsRectSave: return ((U2DRectangle<long>*)p)->Save(*(FSFile*)a[0]);
-    case O::DsPointLoad: return ((U2DPoint<long>*)p)->Load(*(FSFile*)a[0]);
-    case O::DsPointSave: return ((U2DPoint<long>*)p)->Save(*(FSFile*)a[0]);
     default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }
     return 0;
@@ -681,10 +671,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::OptionsPlayerNew: return P64(new EEGameOptionsPlayer);
     case O::OptionsPlayerDelete: delete (EEGameOptionsPlayer*)p;
         break;
-    // the units
-    case O::UnIsFoundation: return UN->IsFoundation();
-    case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
-        break;
     // the map, the managers and the globals
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
@@ -696,10 +682,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PickerUnlock: gUnitPicker.GetLock()->Leave();
         break;
     case O::UiEditorClearSelection: gUIManager->GetScenarioEditorForm()->ClearSelection();
-        break;
-    case O::MusicSetIntensity: gMusicManager->SetIntensity((long)a[0]);
-        break;
-    case O::MusicStart: gMusicManager->Start();
         break;
     case O::CampaignProgressNew: return P64(new EECampaignProgress);
     case O::CampaignProgressDelete: delete (EECampaignProgress*)p;
@@ -975,12 +957,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PrefSetRasterizerName: SETTINGS.mRasterizerName = gRasterizer->GetName();
         break;
-    case O::WindowClientOrigin: *(GE2DPoint*)a[0] = gGameWindow->GetClientOrigin();
-        break;
     case O::CreateGameWindow: return gRasterizer->GetScreen(SCREEN_ID)->CreateAWindow(GE2DPoint(f[0], f[1]), (unsigned long)a[0], (unsigned long)a[1], UString("Empire Earth Expansion"), UString("Empire Earth: The Art of Conquest"), gGameWindow, (long)a[2], NULL);
     case O::DeleteGameWindow: delete std::exchange(gGameWindow, nullptr);
-        break;
-    case O::ViewportSetViewRectangle: gViewport.SetViewRectangle(*(GERectangle*)a[0]);
         break;
     case O::RasterizerIsPreferred: return gRasterizer->GetName() == SETTINGS.mRasterizerName;
     case O::RastActivateScreen: return gRasterizer->ActivateScreen(SCREEN_ID, gTextureManager, gGameWindow, SETTINGS.GetScreenMode(), a[0] != 0, (long)a[1]);
@@ -1001,8 +979,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MusicManagerDelete: delete std::exchange(gMusicManager, nullptr);
         break;
-    case O::MusicStop: gMusicManager->Stop();
-        break;
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0);
         break;
     case O::GfxDelete: delete std::exchange(gGraphics, nullptr);
@@ -1016,14 +992,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));
         break;
     case O::UserInterfaceDelete: delete std::exchange(gUserInterface, nullptr);
-        break;
-    case O::IsMouseResume: gISMouse->Resume();
-        break;
-    case O::IsMouseSuspend: gISMouse->Suspend();
-        break;
-    case O::IsKeyboardResume: gISKeyboard->Resume();
-        break;
-    case O::IsKeyboardSuspend: gISKeyboard->Suspend();
         break;
     // the sound
     case O::SoundsPoolInit: SESoundManager::InitializeSoundsPool((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
@@ -1181,13 +1149,8 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DuErrorCount: return (int64_t)ERRORS->size();
     case O::DuErrorAt: return P64((const char*)(*ERRORS)[a[0]]);
-    case O::DuDebugOut: ESDebugOut("%s", (const char*)a[0]);
-        break;
     case O::DuSetErrorString: gUIManager->GetMainGameForm()->SetErrorString(UWideString((const char*)a[0]), 0x1c);
         break;
-    // the camera point, the click effect, the screen point's tile
-    // leaving the game
-    case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;
     case O::DuNotifyDisconnect: gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientDisconnectionNotification, {true}), kSlotNone);
         break;
     default: return EECore10OpD2(inOp, p, a, f);

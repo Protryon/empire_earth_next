@@ -70,6 +70,15 @@ mod sys {
     extern "C" {
         pub fn ee_scenariocpp_entry_vec(op: u32, p: *mut c_void, a: i64, b: i64) -> i64;
         pub fn ee_scenariocpp_capture_cpp(op: u32, p: *const c_void, a: i64, b: i64) -> i64;
+        pub fn ee_scenariocpp_host_world_cpp(run: *mut c_void, op: u32, a: *const i64) -> i64;
+        pub fn ee_scenariocpp_player_set_result(player: *mut c_void, result: c_ulong);
+        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
+        pub fn ee_units_upgrade_media(
+            media: *const ee_sim::units::upgrade_media::EeUnitsUpgradeMedia,
+            op: i32,
+            arg: core::ffi::c_long,
+            value: *mut c_void,
+        ) -> u64;
         pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
         pub fn ee_uwstring_load_file(s: *mut c_void, file: *mut c_void) -> i32;
         pub fn ee_uwstring_save_file(s: *const c_void, file: *mut c_void) -> i32;
@@ -783,5 +792,355 @@ unsafe extern "C" fn host_write(_ctx: *mut c_void, op: u32, player: c_long, b: i
             crate::gamecpp::msg_direct::statistics_record(pl, 0, b as c_long, c as c_long);
         }
         _ => {}
+    }
+}
+
+/// `EESMEffectRun` head: `EeScenarioHostContext` followed by `EeScenarioRunState`.
+#[repr(C)]
+struct EeScenarioRunHead {
+    ctx: ee_sim::scenario::entry::EeScenarioHostContext,
+    state: ee_sim::scenario::run_state::EeScenarioRunState,
+}
+
+/// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_world_atom"]
+unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::world_compose::*;
+    let a = core::slice::from_raw_parts(a, 6);
+    let head = &mut *(run as *mut EeScenarioRunHead);
+    let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
+    let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) };
+    let cx_of = |id: i64| crate::gamecpp::records::un(unit(id)).mComplexUnit as usize;
+    let player = |idx: i64| g_player(idx as usize);
+    let tech_of = |idx: i64| (*ee_sim::units::player_objects::objects_of(player(idx) as u64)).mTechnologies;
+    let effect_tech = || (*(head.ctx.effect as *const ee_sim::scenario::fields::EeScenarioEffectFields)).mTechnology;
+    match op {
+        EE_SCENARIO_WX_FOUND_CAN_GATHER => {
+            #[cfg(not(test))]
+            {
+                let u = unit(a[1]);
+                let r = rts(u);
+                ee_sim::units::eu_body::game::ee_units_eu_can_gather(
+                    head.state.mFound[a[0] as usize],
+                    u as *mut c_void,
+                    r.mTileX as i64,
+                    r.mTileY as i64,
+                    1,
+                    0,
+                ) as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_WX_UGOAL_CAST => {
+            let cal = head.state.lists().calamities[a[4] as usize];
+            let g = ee_sim::units::goal_calls::ee_units_goal_new_call(
+                11,
+                true,
+                ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY,
+                cx_of(a[0]) as u64,
+                unit_or_null(a[1]) as u64,
+                a[2] as c_long as i64,
+                a[3] as c_long as i64,
+                cal as i64,
+            );
+            head.state.mUnitGoal = g as *mut _;
+            g as i64
+        }
+        EE_SCENARIO_WX_UGOAL_FACE => {
+            let loc =
+                *((cx_of(a[0]) + layout().complex_location as usize) as *const ee_base::math::types::GeTransformation);
+            let g = ee_sim::units::goal_calls::ee_units_goal_new_location(
+                true,
+                loc.m[3][0],
+                loc.m[3][1],
+                loc.m[3][2],
+                true,
+                true,
+                ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]),
+                false,
+                0,
+            );
+            head.state.mUnitGoal = g as *mut _;
+            g as i64
+        }
+        EE_SCENARIO_WX_ACKNOWLEDGE => {
+            #[cfg(not(test))]
+            {
+                let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
+                let st = crate::gamecpp::records::un(u).mStats
+                    as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
+                let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
+                    slots: core::ptr::addr_of_mut!((*st).mButton).cast(),
+                    busy: null_mut(),
+                    fields: null_mut(),
+                    upgrade: st.cast(),
+                    player: null_mut(),
+                };
+                let snd = sys::ee_units_upgrade_media(
+                    &media,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND,
+                    -1,
+                    null_mut(),
+                ) as usize as *mut c_void;
+                crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
+            }
+            0
+        }
+        EE_SCENARIO_WX_QUEUE_ADD_TIME => {
+            let cx = cx_of(a[0]);
+            let begin = *((cx + layout().complex_goal_queues as usize) as *const *const usize);
+            let q = *begin.add(a[1] as usize) as *mut ee_sim::units::goals::EeUnitsGoalQueue;
+            ee_sim::units::goals::ee_units_gq_timer(q, 1, a[2] as c_long);
+            0
+        }
+        EE_SCENARIO_WX_CAL_CLEAR => {
+            head.state.lists().calamities.clear();
+            0
+        }
+        EE_SCENARIO_WX_NODE_IDS => {
+            let tree = tech_of(a[0]).cast();
+            let ids = &mut head.state.lists().node_ids;
+            let n = ids.len();
+            let add = crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0, null_mut(), 0);
+            ids.resize(n + add, 0);
+            crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0, ids.as_mut_ptr().add(n), add);
+            0
+        }
+        EE_SCENARIO_WX_NODE_COUNT => head.state.lists().node_ids.len() as i64,
+        EE_SCENARIO_WX_NODE_CALAMITY => {
+            let id = head.state.lists().node_ids[a[1] as usize];
+            let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[0]).cast(), id)
+                as *const ee_sim::tech::nodes::EeTechNodeFields;
+            (*(*node).mData).mCalamity as i64
+        }
+        EE_SCENARIO_WX_NODE_AVAILABLE => {
+            let id = head.state.lists().node_ids[a[1] as usize];
+            let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[0]).cast(), id)
+                as *mut ee_sim::tech::nodes::EeTechNodeFields;
+            let r = ee_sim::tech::nodes::EeTechNodeRef { obj: node.cast(), node, data: (*node).mData };
+            i64::from(
+                ee_sim::tech::nodes::ee_tech_walk_node(
+                    (*node).mTree.cast(),
+                    crate::tech_tree::host::ee_gamecpp_tech_host,
+                    ee_sim::tech::nodes::EeTechNodeOp::IsAvailable,
+                    (*node).mTree.cast(),
+                    r,
+                    0,
+                    false,
+                    null_mut(),
+                ) != 0,
+            )
+        }
+        EE_SCENARIO_WX_CAL_PUSH => {
+            let lists = head.state.lists();
+            let id = lists.node_ids[a[0] as usize];
+            lists.calamities.push(id);
+            0
+        }
+        EE_SCENARIO_WX_CAL_COUNT => head.state.lists().calamities.len() as i64,
+        EE_SCENARIO_WX_CAL_CONTAINS => {
+            let id = head.state.lists().calamities[a[2] as usize];
+            let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[1]).cast(), id)
+                as *const ee_sim::tech::nodes::EeTechNodeFields;
+            let ut = (*ee_sim::units::rec::class(cx_of(a[0]) as u64)).mUnitType as c_long;
+            i64::from(ee_sim::tech::nodes::ee_tech_node_classes_contains((*node).mData, ut))
+        }
+        EE_SCENARIO_WX_BEHAVIOR_IS => {
+            let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
+            i64::from(crate::gamecpp::records::cx(cx_of(a[0])).mBehavior.cast::<c_void>() == b)
+        }
+        EE_SCENARIO_WX_SET_BEHAVIOR => {
+            let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
+            crate::gamecpp::records::cx(cx_of(a[0])).mBehavior = b.cast();
+            b as usize as i64
+        }
+        EE_SCENARIO_WX_SET_GAME_RESULT => {
+            #[cfg(not(test))]
+            sys::ee_scenariocpp_player_set_result(player(a[0]) as *mut c_void, a[1] as c_ulong);
+            0
+        }
+        EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
+            #[cfg(not(test))]
+            {
+                let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[0]).cast(), effect_tech())
+                    as *const ee_sim::tech::nodes::EeTechNodeFields;
+                let cls = crate::gamecpp::records::uc_at((*(*node).mData).mUnitClass as usize);
+                sys::ee_units_ub_body(
+                    ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
+                    player(a[0]) as u64,
+                    cls as u64,
+                    100000,
+                    0,
+                    0,
+                );
+            }
+            0
+        }
+        EE_SCENARIO_WX_GFX_GET => {
+            let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_ulong) as usize;
+            head.state.lists().graphic = eff;
+            eff as i64
+        }
+        EE_SCENARIO_WX_GFX_LOAD => {
+            crate::preload_media::effect_load(head.state.lists().graphic, false);
+            0
+        }
+        EE_SCENARIO_WX_TILES_CLEAR => {
+            head.state.lists().tiles.clear();
+            0
+        }
+        EE_SCENARIO_WX_TILES_PUSH => {
+            head.state.lists().tiles.push([a[0] as c_long, a[1] as c_long]);
+            0
+        }
+        EE_SCENARIO_WX_WEATHER_CREATE => {
+            let lists = head.state.lists();
+            let ptr = if lists.tiles.is_empty() { null_mut() } else { lists.tiles.as_ptr().cast::<c_long>() };
+            crate::gamecpp::fx_world::ee_gamecpp_fw_weather(
+                crate::gamecpp::fx_world::current(),
+                ptr,
+                lists.tiles.len(),
+                lists.graphic as *mut c_void,
+                null_mut(),
+            );
+            0
+        }
+        EE_SCENARIO_WX_PLACED_CREATE => {
+            let gfx = head.state.lists().graphic;
+            crate::gamecpp::fx_world::ee_gamecpp_fw_placed(
+                crate::gamecpp::fx_world::current(),
+                &head.state.mPoint,
+                gfx as *mut c_void,
+                null_mut(),
+            );
+            0
+        }
+        EE_SCENARIO_WX_SET_2D_FROM_T => {
+            let cx = crate::gamecpp::records::cx(cx_of(a[0]));
+            let nx = head.state.mTransformation.m[3][0];
+            let ny = head.state.mTransformation.m[3][1];
+            if cx.mU0DC.x != nx || cx.mU0DC.y != ny {
+                cx.mU0DC.x = nx;
+                cx.mU0DC.y = ny;
+            }
+            0
+        }
+        EE_SCENARIO_WX_SELECTED_LOCALLY => {
+            let cx = cx_of(a[0]);
+            let pl = rts(cx).mPlayer as usize;
+            let cur = g_fields().mCurrentPlayer as usize;
+            if pl != cur {
+                0
+            } else {
+                let grp = (*ee_sim::units::player_objects::objects_of(pl as u64)).mActiveGroup;
+                i64::from(ee_sim::units::group_host::ee_units_group_contains(grp.cast(), cx as *mut c_void))
+            }
+        }
+        EE_SCENARIO_WX_T_ORIENT_HEADING => {
+            let loc =
+                *((cx_of(a[0]) + layout().complex_location as usize) as *const ee_base::math::types::GeTransformation);
+            let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
+            ee_base::math::ffi::ee_ge_t_set_orientation(
+                &mut head.state.mTransformation,
+                4,
+                yaw,
+                head.state.mPitch,
+                head.state.mRoll,
+            );
+            0
+        }
+        EE_SCENARIO_WX_T_SET_LOCATION => {
+            let dst = (cx_of(a[0]) + layout().complex_location as usize) as *mut ee_base::math::types::GeTransformation;
+            *dst = head.state.mTransformation;
+            0
+        }
+        EE_SCENARIO_WX_TECH_NEEDS_MEDIA => {
+            let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[0]).cast(), effect_tech())
+                as *mut ee_sim::tech::nodes::EeTechNodeFields;
+            i64::from(
+                crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node.cast(), true)
+                    && !(*node).mIsUnitMediaLoaded,
+            )
+        }
+        EE_SCENARIO_WX_TECH_LOAD_MEDIA => {
+            #[cfg(not(test))]
+            {
+                let pl = player(a[0]);
+                let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[0]).cast(), effect_tech())
+                    as *const ee_sim::tech::nodes::EeTechNodeFields;
+                let cls_id = (*(*node).mData).mUnitClass;
+                ee_sim::units::host_fwd::player_class_media(
+                    pl as u64,
+                    cls_id,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+            }
+            0
+        }
+        _ => 0,
+    }
+}
+
+/// `ee_scenariocpp_host_world` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_host_world"]
+unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::effect::*;
+    let args = core::slice::from_raw_parts(a, 6);
+    let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
+    match op {
+        EE_SCENARIO_WORLD_CONVERT => {
+            #[cfg(not(test))]
+            sys::ee_units_ub_body(
+                ee_sim::units::uu_body::EE_UNITS_UB_DO_CONVERT_UNIT,
+                unit(args[0]) as u64,
+                0,
+                args[1],
+                0,
+                0,
+            );
+            0
+        }
+        EE_SCENARIO_WORLD_GFX_BETWEEN => {
+            let head = &mut *(run as *mut EeScenarioRunHead);
+            let gfx = head.state.lists().graphic;
+            crate::gamecpp::fx_world::ee_gamecpp_fw_between_units(
+                crate::gamecpp::fx_world::current(),
+                unit(args[0]) as *mut c_void,
+                unit(args[1]) as *mut c_void,
+                gfx as *mut c_void,
+                null_mut(),
+            );
+            0
+        }
+        EE_SCENARIO_WORLD_GFX_UNIT => {
+            let head = &mut *(run as *mut EeScenarioRunHead);
+            let gfx = head.state.lists().graphic;
+            crate::gamecpp::fx_world::ee_gamecpp_fw_unit_effect(
+                crate::gamecpp::fx_world::current(),
+                unit(args[0]) as *mut c_void,
+                gfx as *mut c_void,
+                null_mut(),
+                false,
+                0,
+                0,
+            );
+            0
+        }
+        EE_SCENARIO_WORLD_GFX_END => {
+            let head = &mut *(run as *mut EeScenarioRunHead);
+            crate::preload_media::effect_unload(head.state.lists().graphic);
+            0
+        }
+        _ => {
+            #[cfg(not(test))]
+            {
+                sys::ee_scenariocpp_host_world_cpp(run, op, a)
+            }
+            #[cfg(test)]
+            0
+        }
     }
 }

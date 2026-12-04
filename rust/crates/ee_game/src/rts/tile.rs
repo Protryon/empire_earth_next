@@ -66,8 +66,9 @@ mod rust {
     static NODE_POOL: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
 
     pub fn add_unit(unit: usize, next: usize) -> usize {
-        // SAFETY: `unit` is a live refcounted `EEUnit*`
-        unsafe { ee_render::ge::cppobj::reference(unit) };
+        if unit != 0 {
+            ee_sim::units::unit_calls::shims::reference(unit);
+        }
         let node = NODE_POOL
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -90,7 +91,7 @@ mod rust {
             n.unit = 0;
             n.next = 0;
             if unit != 0 {
-                crate::screens::obj_direct::ref_release(unit);
+                ee_sim::units::unit_calls::shims::dereference(unit);
             }
         }
         NODE_POOL.lock().unwrap_or_else(|e| e.into_inner()).push(node);
@@ -308,13 +309,26 @@ mod ffi {
     }
 }
 
+/// `EETile::AddUnit` for Rust callers.
+pub(crate) fn add_unit_node(unit: usize, next: usize) -> usize {
+    #[cfg(not(test))]
+    return rust::add_unit(unit, next);
+    #[cfg(test)]
+    {
+        let _ = (unit, next);
+        0
+    }
+}
+
 /// `EETile::ReleaseUnitListPool` for Rust callers (`app_direct_ops.rs`).
+#[allow(dead_code)]
 pub(crate) fn release_unit_list_pool() {
     #[cfg(not(test))]
     rust::release_pool();
 }
 
 /// `EETile::SetUnitListPoolSize` for Rust callers (`app_direct_ops.rs`).
+#[allow(dead_code)]
 pub(crate) fn set_unit_list_pool_size(chunk_size: c_ulong, max_chunks: c_ulong) {
     #[cfg(not(test))]
     rust::set_pool_size(chunk_size, max_chunks);

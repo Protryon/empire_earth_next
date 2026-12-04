@@ -1387,6 +1387,110 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
                 0
             }
+            O::LogSkipRemoved => {
+                let id = rec::rts(p).mUnitID;
+                let cls = rec::un(p).mUnitClass as usize;
+                let name_ptr = *((cls
+                    + layout().class_links as usize
+                    + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
+                    + core::mem::size_of::<usize>()) as *const *const c_char);
+                let name = if name_ptr.is_null() { "" } else { CStr::from_ptr(name_ptr).to_str().unwrap_or("") };
+                let x = rec::rts(p).mTileX;
+                let y = rec::rts(p).mTileY;
+                eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
+                0
+            }
+            O::UnIsFoundation => {
+                let cx = rec::un(p).mComplexUnit as usize;
+                i64::from(cx != 0 && rec::cx(cx).mIsFoundation)
+            }
+            O::MusicStart => {
+                #[cfg(not(test))]
+                super::music_io::request_start(*addr_of!(g::gMusicManager));
+                0
+            }
+            O::MusicStop => {
+                super::music_io::ee_musiccpp_request_stop(*addr_of!(g::gMusicManager));
+                0
+            }
+            O::MusicSetIntensity => {
+                let m = *addr_of!(g::gMusicManager);
+                ee_audio::sound::music_ffi::ee_music_request_intensity(m.cast(), a[0] as u32);
+                let mem = m as *const super::music_io::EeGamecppMusicMembers;
+                ee_base::ts::ee_ts_event_set((*mem).mEvents[4]);
+                0
+            }
+            O::WindowClientOrigin => {
+                let origin = *ee_render::ge::smallobj::ee_ge_win_origin(game_window_rust());
+                *(a[0] as usize as *mut ee_base::math::types::Ge2DPoint) = origin;
+                0
+            }
+            O::ViewportSetViewRectangle => {
+                ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
+                    core::ptr::addr_of_mut!(gobj::gViewport).cast(),
+                    a[0] as usize as *const ee_base::math::types::GeRectangle,
+                );
+                0
+            }
+            O::IsMouseResume => {
+                ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
+                0
+            }
+            O::IsMouseSuspend => {
+                ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
+                0
+            }
+            O::IsKeyboardResume => {
+                ee_base::input::system::ee_input_keyboard_resume_now(ee_base::input::system::system_keyboard());
+                0
+            }
+            O::IsKeyboardSuspend => {
+                ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
+                0
+            }
+            O::DsEffectReference => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_reference(
+                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
+                );
+                0
+            }
+            O::DsEffectRelease => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_release(
+                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
+                );
+                0
+            }
+            O::DsEffectHandle => {
+                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+                (*(*head).record).handle as i64
+            }
+            O::DsTileCount => {
+                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+                ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count((*head).record) as i64
+            }
+            O::DsRectLoad => {
+                let file = a[0] as usize as *mut c_void;
+                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, false)
+                    as i64
+            }
+            O::DsRectSave => {
+                let file = a[0] as usize as *mut c_void;
+                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, true)
+                    as i64
+            }
+            O::DsPointLoad => {
+                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, false) as i64
+            }
+            O::DsPointSave => {
+                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, true) as i64
+            }
+            O::DuDebugOut => {
+                debug_out_bytes(cbytes(a[0]));
+                0
+            }
+            O::DuClientConnected => {
+                i64::from(!ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client).is_null())
+            }
             _ => return None,
         })
     }

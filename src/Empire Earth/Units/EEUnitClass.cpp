@@ -158,10 +158,6 @@ long EEGetConversionCost(EEComplexUnit* inUnit)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
 
-static EEDatabaseLock sUnitClassUpgradeLock;
-
-// (the sounds' round robins 0x564460, 0x564464 are Rust's: upgrade_media.rs)
-
 // Creates a player's copy of a unit class's stats, unnamed, with no media or buttons loaded
 EEUnitClassUpgrade::EEUnitClassUpgrade(EEUnitClass* inUnitClass)
 {
@@ -175,28 +171,7 @@ EEUnitClassUpgrade::EEUnitClassUpgrade(EEUnitClass* inUnitClass)
     ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, (uint64_t)(uintptr_t)this, 0, 0, NULL);
 }
 
-// port (the groups lane, round 1): the media bodies are Rust (ee_units upgrade_media.rs) over the eight media members
-// (mButton .. mSelectionSounds[1], contiguous), the busy flags and the record's counts; each C++ call is one case of
-// ee_units_upgrade_host
-static_assert(offsetof(EEUnitClassUpgrade, mIsLoadingButtons) == offsetof(EEUnitClassUpgrade, mIsLoadingMedia) + 1,
-              "the busy flags are adjacent");
-
-// The C++ the media bodies call (ee_units upgrade_media.rs; EE_UNITS_UPGRADE_OP_*)
-extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObject, void* inPlayer)
-{
-    EEUnitClassUpgrade* theUpgrade = static_cast<EEUnitClassUpgrade*>(inUpgrade);
-    switch (inOp) {
-    case EE_UNITS_UPGRADE_OP_DATABASE_ENTER: sDatabaseLock.mLock->Enter();
-        return 0;
-    case EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: sDatabaseLock.mLock->Leave();
-        return 0;
-    case EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: sUnitClassUpgradeLock.mLock->Enter();
-        return 0;
-    case EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: sUnitClassUpgradeLock.mLock->Leave();
-        return 0;
-    }
-    return 0;
-}
+// (ee_units_upgrade_host: ee_game gamecpp unit_ai_host.rs)
 
 // out of line from ee/EEUnitClassImprovement.h (its Rust function headers stay out of it)
 EEUnitClassImprovement::EEUnitClassImprovement() { ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_RESET, this->mLevels, &this->mTotalCost, NULL, &EEImprovementHost, 0, 0); }

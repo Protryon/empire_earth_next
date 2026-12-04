@@ -284,27 +284,10 @@ void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UN
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "the transformation follows the record");
 static_assert(offsetof(ESChecksum, mRust) == 0, "the checksum is its set pointer (no vtable)");
 
-// The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
-// each, in their order; inGhost the ghost acted on, inA an object or a value, inB and inC values (floats as bits)
-extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA, int64_t inB, int64_t inC)
+// (ee_units_ghost_host: ee_game gamecpp unit_ai_host.rs)
+extern "C" uint64_t ee_units_ghost_new(uint64_t inClass, uint64_t inPlayer, bool inNoMedia)
 {
-    EEGhostUnit* theGhost = static_cast<EEGhostUnit*>(inGhost);
-    EEUnit* theUnit = EEGhostObject<EEUnit>(inA);
-    const GE2DPoint* theLocation = EEGhostObject<const GE2DPoint>(inA);
-    switch (inOp) {
-    case EE_UNITS_GHOST_HAS_AREA_EFFECT_3: return gAEManager.HasAreaEffect2(3, (long)inB, (long)inC, theGhost->mPlayer->mPlayerID);
-    case EE_UNITS_GHOST_VIEW_CONTAINS: return gViewport.GetViewRectangle().Contains(*theLocation);
-    case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
-    case EE_UNITS_GHOST_GET_MODEL: theGhost->GetModel(); return 0;
-    case EE_UNITS_GHOST_PICK_UNIT: return (uint64_t)(uintptr_t)gUnitPicker.PickUnit(*theLocation, 0);
-    case EE_UNITS_GHOST_POINT_TILE_XY: EEPointUnitOrTileXY(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), EEGhostObject<long>((uint64_t)inC)[0], EEGhostObject<long>((uint64_t)inC)[1], true); return 0;
-    // ghost_make.rs's
-    case EE_UNITS_GHOST_NEW: return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inA)->GetUnitType(), EEGhostObject<EEPlayer>((uint64_t)inB), inC != 0);
-    // ghost_more.rs's
-    case EE_UNITS_GHOST_M_START_FRAME: return theGhost->GetModel()->mStartFrames[inB];
-    case EE_UNITS_GHOST_M_CLASS_NAME: return (uint64_t)(uintptr_t)(const char*)theGhost->mUnitClass->mName;
-    default: return 0;
-    }
+    return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inClass)->GetUnitType(), EEGhostObject<EEPlayer>(inPlayer), inNoMedia);
 }
 
 // (EECombatGoals.cpp: ee_units_cg_host and ee_units_cgq_host are all Rust in cg_view.rs, cg_query.rs, cg_context.rs)
@@ -341,41 +324,8 @@ uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(in
 // Whether a tile chain's link is the world's dummy head (ee/RTSDummyHeader.h)
 bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
 
-// The shims units.rs calls (UnitsCpp: the unit's side)
-extern "C" {
-RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
-RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
-RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }
-void ee_rtsucpp_link_delete(RTSUnitLink* inLink) { delete inLink; }
-}
-
 // out of line from ee/RTSUnit.h (its Rust function headers stay out of it)
 void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
-
-// ---- was EEComplexDoppelganger.cpp (units round 19: the doppelgangers without a vtable; folded in): C:\EEX\Empire
-// Earth\Units\EEComplexDoppelganger.cpp (file name inferred: no __FILE__; the class name), 0x1f1f19..0x1f57d3 (after
-// EEActiveGroup.cpp; EEComplexUnit.cpp follows): a complex unit's doppelganger, then EEComplexUnit's
-// Load/FinishLoad/RepairPointers/Save; and EEDoppelgangerManager.cpp's.
-
-template <class T> static T* EEDopObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-template <class T> static uint64_t EEDopHandle(T* inObject) { return (uint64_t)(uintptr_t)inObject; }
-
-
-// The C++ of EEComplexUnit::RepairPointers's Rust body (ee_units dop_repair.rs; EE_UNITS_DOP_*): one statement of the
-// original each, in its order; inA an object, inB and inC values
-extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
-{
-    EEComplexUnit* theUnit = static_cast<EEComplexUnit*>(inUnit);
-    EEComplexUnit* theOther = EEDopObject<EEComplexUnit>(inA);
-    EEComplexDoppelganger* theDop = static_cast<EEComplexDoppelganger*>(inUnit);
-    FSFile* theFile = EEDopObject<FSFile>(inA);
-    EEUnit* theSeen = EEDopObject<EEUnit>(inA);
-    switch (inOp) {
-    case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
-    default: return 0;
-    }
-}
 
 // ---- EEDoppelgangerManager.cpp (folded in, units round 16): the doppelganger pools and their tiles, 0x201fd9..0x20360e
 // (after EEDoppelganger.cpp; EEGhostUnit.cpp follows). vtable 0x446ed8; the pools' template members,
