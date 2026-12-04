@@ -4,7 +4,6 @@
 #include <new>
 #include <type_traits>
 #include <vector>
-#include "rust/game/campaign.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/render/dx7.h"
@@ -19,41 +18,26 @@
 #include "lle/GEPhysicalModel.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GETexture.h"
-#include "lle/GETextureManager.h"
 #include "lle/GEViewport.h"
-#include "lle/NESynchronousServer.h"
-#include "lle/UICheckBox.h"
-#include "lle/UIFontTable.h"
 #include "lle/UIForm.h"
 #include "lle/UIListBox.h"
 #include "lle/UIManager.h"
-#include "lle/UITextLabel.h"
-#include "lle/UResourceFile.h"
 #include "platform/PlatSim.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEButtonObject.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/EECampaignProgress.h"
 #include "ee/EECBUIListBox.h"
-#include "ee/EECivilizationManager.h"
 #include "ee/EEClient.h"
 #include "ee/EECommunications.h"
-#include "ee/EEEffectManager.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGameSound.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EEGlobalStorage.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEMap.h"
 #include "ee/EEMouse.h"
-#include "ee/EEPlayer.h"
-#include "ee/EESaveGameFiles.h"
 #include "ee/EESEARust.h"
 #include "ee/EEServer.h"
-#include "ee/EEStringIDs.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIFSEBrushGroup.h"
@@ -99,9 +83,6 @@ EEUnitPicker gUnitPicker(0x600);
 GEViewport gU4E8F08;
 EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
 EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
-EEUnit* EEUnitPicker::PickUnit(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, true); }
-EEUnit* EEUnitPicker::PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, false); }
-EEOrbital::EEOrbital(GEModel* inModel) : mModel(NULL), mSpeed(0.0f), mAngle(0.0f) { ee_gamecpp_ov_orbital_init(this, inModel); }
 
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
@@ -128,14 +109,6 @@ void EEGfxObjectLayoutRegister()
     ee_gamecpp_fw_register(&theLayout);
 }
 static const bool kGfxLayoutRegistered = (EEGfxObjectLayoutRegister(), true);
-
-long EEEffectManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_fw_load(this->mRust, &inFile, inMajorVersion, inMinorVersion); }
-long EEEffectManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
-long EEEffectManager::CreateUnitEffect(EEUnit* inUnit, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, bool inKeepsUnit, long inTagPoint, long inGoalIndex) { return ee_gamecpp_fw_unit_effect(this->mRust, inUnit, inEffect, reinterpret_cast<uint32_t*>(outHandle), inKeepsUnit, inTagPoint, inGoalIndex); }
-long EEEffectManager::CreateEffectBetweenUnits(EEUnit* inFrom, EEUnit* inTo, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_between_units(this->mRust, inFrom, inTo, inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
-long EEEffectManager::CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex) { return ee_gamecpp_fw_unit_to_point(this->mRust, inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle), inGoalIndex); }
-long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
-long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
 
 // ==== User Interface Thread shims & registrations (folded from EEUserInterface.cpp) =================================
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer);
@@ -168,13 +141,7 @@ UIManager::~UIManager()
 
 static const bool sGameUIRegistered = (
     gEEGameUI.mErrorDisplay = EEUIFErrorShow,
-    gEEGameUI.mShowCommands = [](EEUIFMGMainGroup* inGroup, EEUnit* inUnit) { ee_screens_mg_show_commands((uintptr_t)inGroup, (uintptr_t)inUnit); },
-    gEEGameUI.mLoadIcons = ee_screens_sb_load_icons,
-    gEEGameUI.mUnloadIcons = ee_screens_sb_unload_icons,
-    gEEGameUI.mReloadIcons = []() { return (long)ee_screens_sb_reload_icons(); },
     gEEGameUI.mNewManager = [](GERasterizer* r, unsigned long n, unsigned long s, const UString& u) { return new EEUIManager(r, n, s, u); },
-    gEEGameUI.mMiniMapLoadMedia = EEUIMiniMap::LoadMedia,
-    gEEGameUI.mMiniMapUnloadMedia = EEUIMiniMap::UnloadMedia,
     gEEGameUI.mMiniMapUpdate = EEUIMiniMap::Update,
     true);
 
