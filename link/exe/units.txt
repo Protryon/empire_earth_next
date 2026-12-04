@@ -6,4 +6,3 @@
 1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
-254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp

@@ -3317,6 +3317,30 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
     direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
 }
 
+/// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
+pub(crate) fn um_register_game_event(manager: usize) {
+    extern "C" fn cb(form: usize, id: c_ulong) -> usize {
+        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id)
+    }
+    direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
+}
+
+/// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
+pub(crate) fn um_register_wns_event(manager: usize) {
+    extern "C" fn cb(_form: usize, id: c_ulong) -> usize {
+        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id)
+    }
+    direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
+}
+
+/// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
+pub(crate) fn um_register_form_event(manager: usize) {
+    extern "C" fn cb(_manager: usize, id: c_ulong) -> usize {
+        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id)
+    }
+    direct::manager_call(manager as *mut c_void, M::RegisterFormCallback, cb as *const () as usize as isize, 0, 0);
+}
+
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
 pub(crate) fn um_load_database(manager: usize) {
     let mut empty = EeUStringObj::blank();

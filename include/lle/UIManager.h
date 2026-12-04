@@ -45,8 +45,6 @@ public:
     long Pop() { return (long)this->Call(EeUiManagerCall::Pop); }
     // Opens a form on top of the stack (unless already stacked), deactivating the old top; returns OK
     long Push(UIForm* inForm) { return (long)this->Call(EeUiManagerCall::Push, (intptr_t)inForm); }
-    void RegisterControlEventCallback(UIEvent* (*inCallback)(UIForm*, unsigned long)) { this->Call(EeUiManagerCall::RegisterControlCallback, (intptr_t)inCallback); }
-    void RegisterFormEventCallback(UIEvent* (*inCallback)(UIManager*, unsigned long)) { this->Call(EeUiManagerCall::RegisterFormCallback, (intptr_t)inCallback); }
     void SetMusicVolume(float inVolume) { this->CallPoint(EeUiManagerCall::SetMusicVolume, inVolume, 0.0f); }
     // Loads and starts a music track unless it is the current one (names compared lower-cased)
     void StartMusic(const UWideString& inFileName) { this->Call(EeUiManagerCall::StartMusic, (intptr_t)(const char*)inFileName); }
