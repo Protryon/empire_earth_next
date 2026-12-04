@@ -181,11 +181,6 @@ static const bool sGameUIRegistered = (
 #define UMG(x) reinterpret_cast<EEUIManager*>(x)
 #define UMF(x) reinterpret_cast<UIForm*>(x)
 #define UMCT(x) (*reinterpret_cast<UIControlsTable*>(x))
-#define CEC EEScratch<EECampaign>(kScratchCampaignEditorCampaign)
-struct EeScreensShimText { const uint8_t* ptr; size_t len; };
-static inline UWideString EEShimText(EeScreensShimText t) { return UWideString(std::string((const char*)t.ptr, t.len).c_str()); }
-static inline UString EEShimString(EeScreensShimText t) { return UString(std::string((const char*)t.ptr, t.len).c_str()); }
-static inline void EEShimOut(void* o, const UWideString& t) { ee_screens_shim_out(o, (const uint8_t*)(const char*)t, t.GetTCHARLength()); }
 template <class T> static void EEScratchMake(void* at) { ::new (at) T(); }
 template <class T> static T& EEScratch(EeScreensScratch slot) { return *static_cast<T*>(ee_screens_scratch(slot, sizeof(T), alignof(T), std::is_trivially_default_constructible<T>::value ? nullptr : EEScratchMake<T>)); }
 
@@ -237,14 +232,8 @@ public:
     unsigned long mRowHeight;
 };
 extern "C" {
-void ee_screenscpp_pl_gate_load_media(int32_t inPlayer, EEUnitClass* inClass) { gWorld.GetPlayer(inPlayer)->SetUnitClassMedia(inClass->mUnitType, 0x7f); }
-void ee_screenscpp_pl_gate_unload_media(int32_t inPlayer, EEUnitClass* inClass) { gWorld.GetPlayer(inPlayer)->UnloadUnitClassMedia(inClass->mUnitType); }
-void ee_screenscpp_pl_wall_load_media(int32_t inPlayer, int32_t inTechnology) { gWorld.GetPlayer(inPlayer)->SetUnitClassMedia(gWorld.GetPlayer(inPlayer)->mTechnologies->Get(inTechnology)->mData->mUnitClass, 0x7f); }
-void ee_screenscpp_pl_wall_unload_media(int32_t inPlayer, int32_t inTechnology) { gWorld.GetPlayer(inPlayer)->UnloadUnitClassMedia(gWorld.GetPlayer(inPlayer)->GetTechTree()->Get(inTechnology)->mData->mUnitClass); }
 void ee_screenscpp_preview_wall(const long (*inTiles)[2], size_t inCount, long inTechnology, long inPlayer) { std::vector<EETileCoordinate> v(reinterpret_cast<const EETileCoordinate*>(inTiles), reinterpret_cast<const EETileCoordinate*>(inTiles) + inCount); EEPreviewWall(v, inTechnology, inPlayer); }
 void ee_screenscpp_seetx_align_note(const void* inObj, uint32_t inAlign) { gSeetAlignments[inObj] = inAlign; }
-int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit) { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
-int64_t ee_screenscpp_mg_research_tech(uintptr_t inUnit, int64_t inIndex) { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->mResearchTechnologies[inIndex]; }
 void ee_screenscpp_um_new_server() { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 void ee_screenscpp_um_new_editor(uintptr_t inManager) { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
@@ -257,34 +246,10 @@ uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t inForm) { r
 void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
 void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 int64_t ee_screenscpp_shell(void*, uint32_t inOp, int64_t a, int64_t b, float*) { return inOp == EE_SCREENS_SH_PAINT_NEW ? (int64_t)static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b)) : 0; }
-void ee_screenscpp_cem_make(void* inAt) { EEScratchMake<EECampaign>(inAt); }
-void ee_screenscpp_cem_scenarios_clear() { EEScratch<std::vector<UWideString>>(kScratchCEMScenarios).clear(); }
-void ee_screenscpp_cem_scenarios_add(EeScreensShimText inText) { EEScratch<std::vector<UWideString>>(kScratchCEMScenarios).push_back(EEShimText(inText)); }
-void ee_screenscpp_cem_set_scenarios() { CEC.SetCampaignScenarios(EEScratch<std::vector<UWideString>>(kScratchCEMScenarios)); }
-void ee_screenscpp_cem_lines_clear() { EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).clear(); }
-uint32_t ee_screenscpp_cem_list() { return (uint32_t)ee_campaign_list_scenario_files(&CEC, &(EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)), &(EEScratch<UWideString>(kScratchCampaignEditorKept)), false, false); }
-uint32_t ee_screenscpp_cem_scenario_count() { return (uint32_t)CEC.GetScenarios().size(); }
-void ee_screenscpp_cem_scenario(uint32_t inIndex, void* inOut) { EEShimOut(inOut, CEC.GetScenarios()[inIndex]); }
-uint32_t ee_screenscpp_cem_line_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).size(); }
-void ee_screenscpp_cem_line(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)[inIndex]); }
-int32_t ee_screenscpp_open_save_game_file(EeScreensShimText inName, EeScreensShimText inDirectory, uintptr_t* inSpec) { return (int32_t)EEOpenSaveGameFile(EEShimString(inName), EEShimString(inDirectory), *reinterpret_cast<FSFileSpec**>(inSpec)); }
-void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).clear(); }
-void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((uintptr_t)&(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)), 0, true); }
-uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
-uint32_t ee_screenscpp_tt_pdcs_civ_name_id(uint32_t inIndex) { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].mNameID; }
-void ee_screenscpp_tt_pdcs_civ_file(uint32_t inIndex, void* inOut) { EEShimOut(inOut, UWideString(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].GetFileName())); }
-void ee_screenscpp_tt_spec_scan_server(uintptr_t inSpec) { fscanf(*reinterpret_cast<FSFileSpec*>(inSpec), "%s%s", EEScratch<char[32]>(kScratchServerHost), EEScratch<char[20]>(kScratchServerPort)); }
-void ee_screenscpp_tt_list_clear() { EEScratch<std::vector<UWideString>>(kScratchTextList).clear(); }
-void ee_screenscpp_tt_adapters_enumerate() { EEScratch<NEProtocol*>(kScratchAdaptersProtocol)->EnumerateNetworkAdapters(EEScratch<std::vector<UWideString>>(kScratchTextList)); }
-uint32_t ee_screenscpp_tt_list_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchTextList).size(); }
-void ee_screenscpp_tt_list_item(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchTextList)[inIndex]); }
-void ee_screenscpp_tt_cs_scenarios() { EEScratch<std::vector<UWideString>>(kScratchTextList) = EECampaignOf(EECampaignForm()).GetScenarios(); }
-void ee_screenscpp_tt_cs_progress_completed() { ee_campaign_progress_completed(EEScratch<EECampaignProgress*>(kScratchTextProgress)->mRust, &(EEScratch<std::vector<UWideString>>(kScratchTextList))); }
 }
 #undef UMG
 #undef UMF
 #undef UMCT
-#undef CEC
 
 // ==== WON Front Host (EEWonFrontHost.inl kept intact) ===============================================================
 static void OnGamePassword(const char* inPassword);

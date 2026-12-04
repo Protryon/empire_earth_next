@@ -61,8 +61,7 @@ use crate::screens::uit_direct::{rec, with_rec, Rec};
 
 /// cbindgen:ignore
 mod sys {
-    use crate::screens::game_cpp::EeScreensShimText;
-    use core::ffi::{c_ulong, c_void};
+    use core::ffi::{c_char, c_ulong, c_void};
 
     extern "C" {
         /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
@@ -104,14 +103,8 @@ mod sys {
             d: isize,
             f: *mut f32,
         ) -> isize;
-        /// `EEScratchMake<EECampaign>(at)` (EEScreens.cpp).
-        pub fn ee_screenscpp_cem_make(at: *mut c_void);
-        /// `EEOpenSaveGameFile(name, directory, *spec)` (EEScreens.cpp).
-        pub fn ee_screenscpp_open_save_game_file(
-            name: EeScreensShimText,
-            directory: EeScreensShimText,
-            spec: *mut usize,
-        ) -> i32;
+        /// `ee_campaign_vec_op` (`Empire Earth.cpp`): 2 = clear, 3 = push_back(UWideString(text)).
+        pub fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64;
         /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
         /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
@@ -227,9 +220,7 @@ const CAMPAIGN_NAME: usize = 56;
 
 fn cem_campaign() -> *mut c_void {
     // SAFETY: the slot holds `EECampaign`, constructed in place at first use
-    unsafe {
-        ee_screens_scratch(S::kScratchCampaignEditorCampaign, CAMPAIGN_SIZE, 8, Some(sys::ee_screenscpp_cem_make))
-    }
+    unsafe { ee_screens_scratch(S::kScratchCampaignEditorCampaign, CAMPAIGN_SIZE, 8, Some(ee_screenscpp_cem_make)) }
 }
 
 // ---- hot keys (EEScreens.cpp)
@@ -712,12 +703,12 @@ pub(crate) fn lobby_header_options(header: usize) -> usize {
 
 pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> i64 {
     // SAFETY: texts live for the call; scratch slot receives the spec
-    unsafe { sys::ee_screenscpp_open_save_game_file(file, directory, plain::<usize>(S::kScratchLobbyFile)) as i64 }
+    unsafe { ee_screenscpp_open_save_game_file(file, directory, plain::<usize>(S::kScratchLobbyFile)) as i64 }
 }
 
 pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> i64 {
     // SAFETY: texts live for the call; scratch slot receives the spec
-    unsafe { sys::ee_screenscpp_open_save_game_file(file, directory, plain::<usize>(S::kScratchLLCheck)) as i64 }
+    unsafe { ee_screenscpp_open_save_game_file(file, directory, plain::<usize>(S::kScratchLLCheck)) as i64 }
 }
 
 pub(crate) fn ll_options_from_header(header: usize) {
@@ -4059,4 +4050,307 @@ pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
     }
     // SAFETY: live table, form, and RustWideVec (binary-compatible with `const std::vector<UWideString>&`)
     unsafe { ee_screenscpp_ct_new_cb_list_box(table, form, um_strings_slot()) }
+}
+
+// ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------
+
+/// `EECampaign` in-place constructor for `ee_screens_scratch` (was `ee_screenscpp_cem_make` in EEGraphics.cpp).
+///
+/// # Safety
+/// `at` points to uninitialized 88-byte, 8-byte-aligned storage for `EECampaign`.
+/// cbindgen:ignore
+#[no_mangle]
+pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
+    // Layout verified by static_assert in EEGraphics.cpp:
+    // +0: std::vector<UWideString> mScenarios (3 pointers, zero-initialized)
+    // +24..88: 8 UWideString handles (mAuthorEmail, mAuthorName, mBackgroundImage, mDescription,
+    //          mCampaignName, mDirectory, mPassword, mRequiredCiv).
+    // SAFETY: caller provides 88 bytes at 8-byte alignment.
+    unsafe {
+        let words = at as *mut usize;
+        for i in 0..3 {
+            *words.add(i) = 0;
+        }
+        let strings = words.add(3) as *mut *mut ee_base::ustring::EeUWideString;
+        let mut dir = (*ee_base::ustring::ee_ustring_startup_path(true)).bytes().to_vec();
+        dir.extend_from_slice(b"data\\\0");
+        *strings.add(0) = ee_uwstring_new();
+        *strings.add(1) = ee_uwstring_new();
+        *strings.add(2) = ee_base::ustring::ee_uwstring_new_text(c"".as_ptr());
+        *strings.add(3) = ee_uwstring_new();
+        *strings.add(4) = ee_uwstring_new();
+        *strings.add(5) = ee_base::ustring::ee_uwstring_new_text(dir.as_ptr() as *const c_char);
+        *strings.add(6) = ee_uwstring_new();
+        *strings.add(7) = ee_base::ustring::ee_uwstring_new_text(c"".as_ptr());
+    }
+}
+
+/// `EEOpenSaveGameFile(name, directory, *spec)` = `gDataPath->FindFile(directory + name, *spec)`.
+///
+/// # Safety
+/// `name` and `directory` are valid byte slices; `spec` is a valid out-pointer.
+/// cbindgen:ignore
+#[no_mangle]
+pub unsafe extern "C" fn ee_screenscpp_open_save_game_file(
+    name: EeScreensShimText,
+    directory: EeScreensShimText,
+    spec: *mut usize,
+) -> i32 {
+    let data_path = get!(gDataPath) as usize;
+    // SAFETY: slices are valid for the duration of the call; gDataPath is live.
+    unsafe {
+        let dir_b = if directory.len == 0 { &[] } else { core::slice::from_raw_parts(directory.ptr, directory.len) };
+        let name_b = if name.len == 0 { &[] } else { core::slice::from_raw_parts(name.ptr, name.len) };
+        let mut buf = Vec::with_capacity(dir_b.len() + name_b.len() + 1);
+        buf.extend_from_slice(dir_b);
+        buf.extend_from_slice(name_b);
+        buf.push(0);
+        let path = ee_render::ge::cppobj::counted(data_path) as *mut EeFsPath;
+        let rec = ee_base::ustring::ee_ustring_new_text(buf.as_ptr() as *const c_char);
+        let fs_name = EeFsString { rec };
+        let res = ee_fs_path_find_file(path, &fs_name, spec as *mut *mut EeFsSpec, core::ptr::null_mut()) as i32;
+        ee_base::ustring::ee_ustring_delete(rec);
+        res
+    }
+}
+
+pub(crate) fn open_save_game_file(
+    name: EeScreensShimText,
+    directory: EeScreensShimText,
+    spec: crate::screens::game_cpp::EeScreensShimPtrOut,
+) -> i32 {
+    // SAFETY: live out-pointer from shim
+    unsafe { ee_screenscpp_open_save_game_file(name, directory, spec.0) }
+}
+
+/// MSVC `std::vector<UWideString>` in scratch memory (3 pointers, zero-initialized = empty).
+#[repr(C)]
+struct CppWideVec {
+    first: *const EeUWideStringObj,
+    last: *const EeUWideStringObj,
+    end: *const EeUWideStringObj,
+}
+
+fn wide_vec_scratch(slot: S) -> usize {
+    // SAFETY: zero-initialized 3-pointer struct is an empty MSVC std::vector<UWideString>
+    unsafe { ee_screens_scratch(slot, core::mem::size_of::<CppWideVec>(), 8, None) as usize }
+}
+
+fn wide_vec_len(vec: usize) -> usize {
+    // SAFETY: live CppWideVec
+    unsafe {
+        let v = &*(vec as *const CppWideVec);
+        if v.first.is_null() || v.last <= v.first {
+            0
+        } else {
+            v.last.offset_from(v.first) as usize
+        }
+    }
+}
+
+fn wide_vec_out(vec: usize, index: u32, out: EeScreensShimOut) {
+    // SAFETY: live CppWideVec and valid index
+    unsafe {
+        let v = &*(vec as *const CppWideVec);
+        let elem = v.first.add(index as usize);
+        str_direct::out_wide(out, (*elem).rec);
+    }
+}
+
+fn wide_vec_clear(vec: usize) {
+    // SAFETY: live std::vector<UWideString>*
+    unsafe { sys::ee_campaign_vec_op(2, vec, core::ptr::null()) };
+}
+
+fn wide_vec_push_bytes(vec: usize, bytes: &[u8]) {
+    let mut c = Vec::with_capacity(bytes.len() + 1);
+    c.extend_from_slice(bytes);
+    c.push(0);
+    // SAFETY: live std::vector<UWideString>* and NUL-terminated string
+    unsafe { sys::ee_campaign_vec_op(3, vec, c.as_ptr() as *const c_char) };
+}
+
+fn wide_vec_copy_from(dst: usize, src: usize) {
+    wide_vec_clear(dst);
+    // SAFETY: both are live std::vector<UWideString>*
+    unsafe {
+        let v = &*(src as *const CppWideVec);
+        if !v.first.is_null() && v.last > v.first {
+            let n = v.last.offset_from(v.first) as usize;
+            for i in 0..n {
+                let rec = (*v.first.add(i)).rec;
+                sys::ee_campaign_vec_op(3, dst, ee_uwstring_text(rec));
+            }
+        }
+    }
+}
+
+pub(crate) fn cem_scenarios_clear() {
+    wide_vec_clear(wide_vec_scratch(S::kScratchCEMScenarios));
+}
+pub(crate) fn cem_scenarios_add(text: EeScreensShimText) {
+    // SAFETY: valid slice for call
+    let bytes = if text.len == 0 { &[] } else { unsafe { core::slice::from_raw_parts(text.ptr, text.len) } };
+    wide_vec_push_bytes(wide_vec_scratch(S::kScratchCEMScenarios), bytes);
+}
+pub(crate) fn cem_set_scenarios() {
+    wide_vec_copy_from(cem_campaign() as usize, wide_vec_scratch(S::kScratchCEMScenarios));
+}
+pub(crate) fn cem_lines_clear() {
+    wide_vec_clear(wide_vec_scratch(S::kScratchCampaignEditorLines));
+}
+pub(crate) fn cem_list() -> u32 {
+    let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept).cast();
+    // SAFETY: live campaign, lines vector, and error UWideString
+    unsafe {
+        crate::campaign::ee_campaign_list_scenario_files(
+            cem_campaign(),
+            wide_vec_scratch(S::kScratchCampaignEditorLines) as *mut c_void,
+            err,
+            false,
+            false,
+        ) as u32
+    }
+}
+pub(crate) fn cem_scenario_count() -> u32 {
+    wide_vec_len(cem_campaign() as usize) as u32
+}
+pub(crate) fn cem_scenario(index: u32, out: EeScreensShimOut) {
+    wide_vec_out(cem_campaign() as usize, index, out);
+}
+pub(crate) fn cem_line_count() -> u32 {
+    wide_vec_len(wide_vec_scratch(S::kScratchCampaignEditorLines)) as u32
+}
+pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
+    wide_vec_out(wide_vec_scratch(S::kScratchCampaignEditorLines), index, out);
+}
+
+static PDCS_CIVS: std::sync::Mutex<Vec<ee_sim::tech::civ::EeTechCivEntry>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn pdcs_civs_clear() {
+    PDCS_CIVS.lock().unwrap().clear();
+}
+pub(crate) fn pdcs_civs_get() {
+    let mut list = PDCS_CIVS.lock().unwrap();
+    list.clear();
+    for i in 0..ee_sim::tech::civ::ee_tech_civ_civilization_count() {
+        let entry = ee_sim::tech::civ::ee_tech_civ_civilization(i);
+        // SAFETY: valid premade civilization entry
+        unsafe { list.push(*entry) };
+    }
+}
+pub(crate) fn pdcs_civs_count() -> u32 {
+    PDCS_CIVS.lock().unwrap().len() as u32
+}
+pub(crate) fn tt_pdcs_civ_name_id(index: u32) -> u32 {
+    PDCS_CIVS.lock().unwrap()[index as usize].mNameID as u32
+}
+pub(crate) fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) {
+    let list = PDCS_CIVS.lock().unwrap();
+    let ptr = list[index as usize].mFileName.as_ptr();
+    // SAFETY: NUL-terminated fixed-size char array in EeTechCivEntry
+    let bytes = unsafe { core::ffi::CStr::from_ptr(ptr) }.to_bytes();
+    unsafe { crate::screens::game_cpp::ee_screens_shim_out(out.0, bytes.as_ptr(), bytes.len()) };
+}
+
+fn scan_token(stream: *mut libc::FILE, dst: &mut [u8]) {
+    if dst.is_empty() || stream.is_null() {
+        return;
+    }
+    let mut ch;
+    // SAFETY: valid FILE* from FSFileSpec
+    unsafe {
+        loop {
+            ch = libc::fgetc(stream);
+            if ch == libc::EOF || !(ch as u8).is_ascii_whitespace() {
+                break;
+            }
+        }
+        let mut i = 0;
+        while ch != libc::EOF && !(ch as u8).is_ascii_whitespace() {
+            if i + 1 < dst.len() {
+                dst[i] = ch as u8;
+                i += 1;
+            }
+            ch = libc::fgetc(stream);
+        }
+        if ch != libc::EOF {
+            libc::ungetc(ch, stream);
+        }
+        dst[i] = 0;
+    }
+}
+
+pub(crate) fn tt_spec_scan_server(spec: usize) {
+    // SAFETY: live FSFileSpec* and scratch buffers
+    unsafe {
+        let stream = (*(spec as *const EeFsSpec)).stream as *mut libc::FILE;
+        let host = plain::<[u8; 32]>(S::kScratchServerHost);
+        let port = plain::<[u8; 20]>(S::kScratchServerPort);
+        scan_token(stream, &mut *host);
+        scan_token(stream, &mut *port);
+    }
+}
+
+extern "C" fn tt_adapters_sink(ctx: *mut c_void, bytes: *const u8, len: usize) {
+    // SAFETY: ctx is a live std::vector<UWideString>* and bytes[..len] is valid
+    let slice = if len == 0 { &[] } else { unsafe { core::slice::from_raw_parts(bytes, len) } };
+    wide_vec_push_bytes(ctx as usize, slice);
+}
+
+pub(crate) fn tt_list_clear() {
+    wide_vec_clear(wide_vec_scratch(S::kScratchTextList));
+}
+pub(crate) fn tt_adapters_enumerate() {
+    let vec = wide_vec_scratch(S::kScratchTextList);
+    wide_vec_clear(vec);
+    let proto = ptr_slot(S::kScratchAdaptersProtocol) as *const EeNetProtocol;
+    // SAFETY: live NEProtocol* and CppWideVec
+    unsafe { ee_net::net::ffi_protocol::ee_net_pr_enumerate_adapters(proto, tt_adapters_sink, vec as *mut c_void) };
+}
+pub(crate) fn tt_list_count() -> u32 {
+    wide_vec_len(wide_vec_scratch(S::kScratchTextList)) as u32
+}
+pub(crate) fn tt_list_item(index: u32, out: EeScreensShimOut) {
+    wide_vec_out(wide_vec_scratch(S::kScratchTextList), index, out);
+}
+pub(crate) fn tt_cs_scenarios() {
+    // SAFETY: live campaign form manager and its EECampaign
+    let camp = unsafe { (*(crate::campaign::ee_campaign_form_manager() as *const EeScreensCampaignForm)).mCampaign };
+    wide_vec_copy_from(wide_vec_scratch(S::kScratchTextList), camp as usize);
+}
+pub(crate) fn tt_cs_progress_completed() {
+    let prog_cxx = ptr_slot(S::kScratchTextProgress) as *const *const crate::campaign::EeCampaignProgress;
+    // SAFETY: live EECampaignProgress* (first field is mRust) and scratch vector
+    unsafe {
+        crate::campaign::ee_campaign_progress_completed(
+            *prog_cxx,
+            wide_vec_scratch(S::kScratchTextList) as *mut c_void,
+        );
+    }
+}
+
+fn uc_research_vec(unit: usize) -> *const *const c_long {
+    let cls = r::un(unit).mUnitClass as usize;
+    // In EEUnitClass: mName (UString, 1 pointer) is immediately followed by std::vector<long> mResearchTechnologies.
+    let name_addr = rec::<EeUStringObj>(cls, Rec::ClassName) as usize;
+    (name_addr + core::mem::size_of::<usize>()) as *const *const c_long
+}
+
+pub(crate) fn mg_research_count(unit: usize) -> i64 {
+    // SAFETY: live EEUnit* and its EEUnitClass's std::vector<long> mResearchTechnologies
+    unsafe {
+        let v = uc_research_vec(unit);
+        let (begin, end) = (*v, *v.add(1));
+        if begin.is_null() || end <= begin {
+            0
+        } else {
+            end.offset_from(begin) as i64
+        }
+    }
+}
+
+pub(crate) fn mg_research_tech(unit: usize, index: i64) -> i64 {
+    // SAFETY: live EEUnit* and valid index into mResearchTechnologies
+    unsafe { *(*uc_research_vec(unit)).add(index as usize) as i64 }
 }
