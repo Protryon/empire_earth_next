@@ -13,7 +13,6 @@
 #define LLE_UIRADIOBUTTON_H
 
 #include "lle/UIButton.h"
-#include "lle/UIButtonRust.h"
 #include "rust/ui/checkobj.h"
 #include "lle/UITextLabel.h"   // the inline dtor deletes the label
 
@@ -23,7 +22,7 @@ public:
                   UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness, bool inIsPushButton,
                   bool inIsChecked, bool inScaleBitmap)
         : UIButton(inId, inForm->GetManager()->GetRadioOff(), NULL, inForm->GetManager()->GetRadioDownOff(),
-               UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), inScaleBitmap)),
+               UIGeRect(ee_ui_button_box_rect(UIRect(inRectangle), inScaleBitmap)),
                inForm, inIndex, inBorderThickness)
 {
     this->mControlKind = EeUiControlKind::RadioButton; this->SubCall(EeUiButtonCall::RadioInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inIsPushButton ? 1.0f : 0.0f,
@@ -34,8 +33,6 @@ public:
     void Check() { this->KindVirt(EeUiControlSlot::Check) || this->SubCall(EeUiButtonCall::RadioCheck); } // slot 0x94
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::RadioIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
-    // Sets the label text, creating the label right of the bitmap on first use; empty text hides the label
-    void SetText(const UWideString& inText, GEFont* inFont) { this->SubCall(EeUiButtonCall::RadioSetText, (intptr_t)&inText, (intptr_t)inFont); }
     // Unchecks the button: swaps to the unchecked bitmaps, restores its border and fires the unchecked trigger
     void UnCheck() { this->KindVirt(EeUiControlSlot::UnCheck) || this->SubCall(EeUiButtonCall::RadioUnCheck); } // slot 0x98
     // the original's members (+0x104 mOtherNormalBitmap, +0x108 mOtherPressedBitmap, +0x10c mTextLabel, +0x110

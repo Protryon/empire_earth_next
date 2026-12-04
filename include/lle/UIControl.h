@@ -35,9 +35,8 @@ class LLE_API UIControl : public UIEntity, public EeUiControlFields {
 public:   // (public: the toolkit's shims, UIControl.cpp)
     // the once-virtual members (LLE/UI round 11): the body of the control's kind, by a Rust match (ee_ui ctlslots.rs)
     long CopyData() { return (long)this->Slot(EeUiControlSlot::CopyData); }
-    void GetBgColor(GEColor& outColor) const { this->BgRhombus()->GetColorPerVertex(outColor, outColor, outColor, outColor); }
+    void GetBgColor(GEColor& outColor) const { static_cast<GERhombus*>(this->mBgRhombus)->GetColorPerVertex(outColor, outColor, outColor, outColor); }
     unsigned long GetDisplayMode() const { return this->mDisplayMode; }
-    unsigned long GetDrawCount() const { return this->mDrawCount; }
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
     bool GetHelpString(UWideString& outString) const { return this->Slot(EeUiControlSlot::GetHelpString, (intptr_t)&outString) != 0; }
     // Returns the UI manager's rasterizer
@@ -59,7 +58,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // (the upgrade buttons' and the shells' their own: by the kind)
     void SetDirty(bool inDirty) { this->KindVirt(EeUiControlSlot::SetDirty, inDirty) || this->Call(EeUiControlCall::SetDirty, inDirty); }
     void SetDisplayMode(unsigned long inMode) { this->Call(EeUiControlCall::SetDisplayMode, inMode); }
-    void SetLocation(const GE2DPoint& inLocation) { this->Slot(EeUiControlSlot::SetLocation, 0, 0, UIF4(inLocation)); }
     // (a text label's its own: by the kind, ee_ui controlobj.rs)
     void SetRectangle(const GERectangle& inRectangle) { ee_ui_control_set_rectangle(this, this, UIF4(inRectangle)); }
     void SetTriggerEvent(unsigned long inEvent, UIEvent* inTriggerEvent) { this->Call(EeUiControlCall::SetTrigger, inEvent, (intptr_t)inTriggerEvent); }
@@ -86,15 +84,13 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     void CaptureMouse() { this->Call(EeUiControlCall::CaptureMouse); }
     // Returns the form's mouse location
     const GE2DPoint& GetMouseLocation() const { return this->GetForm()->GetMouseLocation(); }
-    void SetBgRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiControlCall::SetBgRectangle, inRectangle); }
+    void SetBgRectangle(const GERectangle& inRectangle) { this->Call(EeUiControlCall::SetBgRectangle, 0, 0, UIF4(inRectangle)); }
     // port: the display mode stored without SetDisplayMode's dirtying (two game controls' hides)
     void StoreDisplayMode(unsigned long inMode) { this->mDisplayMode = inMode; }
     // the original's members (+0x08 mDisplayMode .. +0x9e mAlwaysDirty, sizeof 0xa0) are EeUiControlFields'; the
     // rectangles are GERectangle's layout (bottom, left, right, top), the rhombi GERhombus* the constructor makes
     static const GERectangle& AsRect(const EeUiRect& inRect) { return *reinterpret_cast<const GERectangle*>(&inRect); }
-    GERhombus* BgRhombus() const { return static_cast<GERhombus*>(this->mBgRhombus); }
     intptr_t Call(EeUiControlCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_call(const_cast<UIControl*>(this), inCall, a, b, f); }
-    intptr_t CallRect(EeUiControlCall inCall, const GERectangle& inRectangle) const { return this->Call(inCall, 0, 0, UIF4(inRectangle)); }
     // the control's class (EeUiControlKind, set by each constructor; LLE/UI round 10): IsA answers dynamic_cast's
     // question, KindVirt runs the kind's override of a once-virtual member (false: the caller runs the class's body)
     EeUiControlKind GetKind() const { return this->mControlKind; }

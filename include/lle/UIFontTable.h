@@ -14,7 +14,6 @@
 // Rust statics; every member forwards.
 class LLE_API UIFontTable {
 public:
-    UIFontTable() { }
     // Returns a shared font with the given face, style, quality and size, creating it on first use; adds a reference
     static GEFont* FindOrCreateFont(const UString& inName, unsigned long inStyle, unsigned long inQuality, unsigned long inSize) { return reinterpret_cast<GEFont*>(ee_ui_font_tables(EeUiFontsCall::FindOrCreateFont, (intptr_t)&inName, inStyle, inQuality, inSize, ee_ui_font_table_host)); }
 };

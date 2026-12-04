@@ -23,12 +23,7 @@ public:
     long GetCurrentSelection(unsigned long& outSelection) const { return ee_ui_combo_current_selection(this->mRust, &outSelection); }
     GEText* GetGEText() const { return static_cast<GEText*>(ee_ui_combo_ge_text(this->mRust)); }   // the label's or edit box's
     const UILBString* GetListBox() const { return this->GetList(); }
-#ifdef LLE_EXE_HEADERS   // the game sets the label's text (EESEInstructions::Virtual14 0x171ce3 calls
-                         // UITextLabel::SetText on +0xa0): non-const like UICheckBox/UIRadioButton (owner decision 2)
     UITextLabel* GetTextLabel() const { return reinterpret_cast<UITextLabel*>(this->PartOf(4)); }
-#else
-    const UITextLabel* GetTextLabel() const { return reinterpret_cast<const UITextLabel*>(this->PartOf(4)); }
-#endif
     void ChangeSelection() { this->KindVirt(EeUiControlSlot::ChangeSelection) || this->Call(EeUiComboCall::ChangeSelection); }
     // the subclasses' reads of the members (R6 ui round 15's census)
     UILBString* GetList() const { return reinterpret_cast<UILBString*>(this->PartOf(2)); }

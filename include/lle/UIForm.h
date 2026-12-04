@@ -10,7 +10,6 @@
 #include <stdint.h>   // int32_t/uint32_t: the on-disk fields' fixed widths
 
 #include <vector>
-#include <deque>
 
 #include "lle/UILayoutUtility.h"
 #include "rust/ui/formobj.h"
@@ -69,7 +68,7 @@ public:
         return ee_ui_form_draw_tiles(this->mRust, inBitmap, UIRect(inRectangle), UIRect(inDrawRectangle), UIRect(inTileRectangle));
     }
     // Draws text clipped around the form's clip rectangles, the copied popup or the IME candidate window
-    long DrawClippedText(const GERectangle& inRectangle, GEText* inText, UIControl* inControl) { return (long)this->CallRect(EeUiFormCall::DrawClippedText, (intptr_t)inText, (intptr_t)inControl, inRectangle); }
+    long DrawClippedText(const GERectangle& inRectangle, GEText* inText, UIControl* inControl) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)inText, (intptr_t)inControl, UIF4(inRectangle)); }
     // Returns the background with the given ID, or NULL
     UIBackground* GetBackgroundByID(unsigned long inID) const { return reinterpret_cast<UIBackground*>(this->Call(EeUiFormCall::BackgroundById, (intptr_t)inID)); }
     UIControl* GetControl(unsigned long inIndex) const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::Control, (intptr_t)inIndex)); }
@@ -84,7 +83,6 @@ public:
     UIManager* GetManager() const { return reinterpret_cast<UIManager*>(this->Call(EeUiFormCall::Manager)); }
     const GE2DPoint& GetMouseLocation() const { return *reinterpret_cast<const GE2DPoint*>(this->Call(EeUiFormCall::MouseLocation)); }
     UIControl* GetMouseOverControl() const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::MouseOverControl)); }
-    const GERectangle& GetRectangle() const { return *reinterpret_cast<const GERectangle*>(this->Call(EeUiFormCall::Rectangle)); }
     // Deletes every hot key of one group
     void RemoveAllHotKeysForAGroup(unsigned long inGroup) { this->Call(EeUiFormCall::RemoveAllHotKeysForAGroup, (intptr_t)inGroup); }
     // Deletes the first hot key of a group that matches the key and the three modifiers
@@ -98,7 +96,7 @@ public:
     // one (the event's index in the Rust form: formobj.rs EV_*)
     void SetFormOpenEvent(UIEvent* inEvent) { this->Call(EeUiFormCall::SetEvent, 0, (intptr_t)inEvent); }
     void SetFormUpdateEvent(UIEvent* inEvent) { this->Call(EeUiFormCall::SetEvent, 13, (intptr_t)inEvent); }
-    void SetLayout(UILayoutUtility& inLayout) { this->Call(EeUiFormCall::SetLayout, ee_ui_form_pack_types(inLayout.GetLeftOffsetType(), inLayout.GetRightOffsetType(), inLayout.GetTopOffsetType(), inLayout.GetBottomOffsetType()), 0, UIF4(inLayout.GetLeftOffset(), inLayout.GetRightOffset(), inLayout.GetTopOffset(), inLayout.GetBottomOffset())); }
+    void SetLayout(UILayoutUtility& inLayout) { this->Call(EeUiFormCall::SetLayout, ee_ui_form_pack_types(inLayout.left_type, inLayout.right_type, inLayout.top_type, inLayout.bottom_type), 0, UIF4(inLayout.left_offset, inLayout.right_offset, inLayout.top_offset, inLayout.bottom_offset)); }
     // Turns keyboard tabbing on or off; turning it on moves the tab stop to the first tabbable control
     void SetTabbing(bool inTabbing) { this->Call(EeUiFormCall::SetTabbing, inTabbing); }
     // Moves the tab stop to a control if it exists and is tabbable; otherwise keeps the old stop and returns false
@@ -108,9 +106,8 @@ public:
     // The once-virtual members (LLE/UI round 10: the family has no vtable)
     intptr_t Virtual(EeUiFormSlot inSlot, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) { return ee_ui_form_virtual(this, inSlot, inA, inB, ioF); }
     EeUiFormKind GetKind() const { return ee_ui_form_kind(this->mRust); }
-    // the forwarders' one call into the Rust form (with a rectangle)
+    // the forwarders' one call into the Rust form
     intptr_t Call(EeUiFormCall inCall, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) const { return ee_ui_form_call(this->mRust, inCall, inA, inB, ioF); }
-    intptr_t CallRect(EeUiFormCall inCall, intptr_t inA, intptr_t inB, const GERectangle& inRectangle) const { return this->Call(inCall, inA, inB, UIF4(inRectangle)); }
 
     URust<EeUiForm> mRust;                        // the state (formobj.rs)
 };

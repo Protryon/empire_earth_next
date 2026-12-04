@@ -11,7 +11,6 @@
 
 #include "lle/UIButton.h"
 #include "lle/UITextLabel.h"   // the inline dtor deletes the label
-#include "lle/UIButtonRust.h"
 #include "rust/ui/ids.h"
 #include "rust/ui/checkobj.h"
 
@@ -19,11 +18,11 @@ class LLE_API UITriStateCheckBox : public UIButton {
 public:
     UITriStateCheckBox(unsigned long inId, const UWideString& inText, GEFont* inFont, const GERectangle& inRectangle,
                        UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : UIButton(inId, UIButtonRust::CheckOff(inForm), NULL, UIButtonRust::CheckDownOff(inForm),
-                   UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), false)), inForm, inIndex,
+        : UIButton(inId, inForm->GetManager()->GetCheckOff(), NULL, inForm->GetManager()->GetCheckDownOff(),
+                   UIGeRect(ee_ui_button_box_rect(UIRect(inRectangle), false)), inForm, inIndex,
                    inBorderThickness)
     {
-        this->mControlKind = EeUiControlKind::TriStateCheckBox; UIButtonRust::Call(this, EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
+        this->mControlKind = EeUiControlKind::TriStateCheckBox; this->SubCall(EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
     }
 };
 

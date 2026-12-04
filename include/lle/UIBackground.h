@@ -19,11 +19,6 @@
 #include "lle/UIShims.h"
 
 
-// winspool.h maps GetForm to GetFormA; the export is ?GetForm@UIBackground@@
-#ifdef GetForm
-#undef GetForm
-#endif
-
 class LLE_API UIBackground : public EeUiBackgroundFields {
 public:
     UIBackground(unsigned long inBackgroundID, const UILayoutUtility& inLayout, UIForm* inForm,
@@ -33,11 +28,7 @@ public:
 }
     UIBackground(const UIBackground&) = delete;
     UIBackground& operator=(const UIBackground&) = delete;
-    ~UIBackground() { this->Virtual(EeUiBgSlot::Release); ee_ui_bg_free(this); }
-    long LoadBackground() { return (long)this->Virtual(EeUiBgSlot::Load); }      // (once slot 0x10)
-    long DrawBackground(const GERectangle& inRectangle) { return (long)ee_ui_bg_virtual(this, EeUiBgSlot::Draw, UIF4(inRectangle)); }
-    long UnloadBackground() { return (long)this->Virtual(EeUiBgSlot::Unload); }  // (once slot 0x18)
-    intptr_t Virtual(EeUiBgSlot inSlot) { return ee_ui_bg_virtual(this, inSlot, NULL); }
+    ~UIBackground() { ee_ui_bg_virtual(this, EeUiBgSlot::Release, NULL); ee_ui_bg_free(this); }
     intptr_t Call(EeUiBgCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_bg_call(this, inCall, a, b, f); }
 };
 
