@@ -313,7 +313,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                 (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
             let tmpl_fields =
-                (tmpl + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
+                (tmpl + core::mem::size_of::<c_long>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
             (*tmpl_fields).mKind as i64
         }
         EE_UNITS_CU_SET_OUT_EFFECT => {
@@ -322,7 +322,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             let ae_fields =
                 (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
-            let links_off = (core::mem::size_of::<usize>()
+            let links_off = (core::mem::size_of::<c_long>()
                 + core::mem::size_of::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>()
                 + core::mem::align_of::<usize>()
                 - 1)
