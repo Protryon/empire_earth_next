@@ -33,6 +33,7 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
+pub mod unit_ai_host;
 pub mod world;
 
 // ---- round 9, lane A: the render objects (EERenderObject.cpp, the Graphics Thread's units)

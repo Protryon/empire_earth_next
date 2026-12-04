@@ -32,6 +32,12 @@ typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
 class UWideString;
 struct EeUnitsGoalIo;
 
+extern "C" void ee_units_goal_dealloc(EeUnitsGoalBase* goal);
+extern "C" int64_t ee_units_goal_call(int32_t op, const EeUnitsGoalBase* goal, uint64_t a, uint64_t b, EeUnitsGoalIo* io);
+extern "C" void ee_gamecpp_goal_dump(const EeUnitsGoalBase* goal, void* file);
+extern "C" void ee_gamecpp_goal_debug_line(const EeUnitsGoalBase* goal, void* text);
+extern "C" void* ee_gamecpp_goal_attack_target(const EeUnitsGoalBase* goal);
+
 class EEUnitGoal : public EeUnitsGoalBase {
 public:
     // New (units behaviour, round 3): a goal is a Rust object (ee_units goal_obj.rs) whose head is these members:
@@ -39,15 +45,15 @@ public:
     // not made yet: the New functions below make it), deleted by delete (the destructor runs the kind's destroy, the
     // memory is Rust's). The bodies that write no file or text are one ee_units_goal_call each.
     static void* operator new(size_t) = delete;
-    static void operator delete(void* inGoal);
-    ~EEUnitGoal();
+    static void operator delete(void* inGoal) { ee_units_goal_dealloc(static_cast<EeUnitsGoalBase*>(inGoal)); }
+    ~EEUnitGoal() { this->Call(1); }
 
     // two of the original's virtuals (vtable 0x43cc64: +0x14, +0x1c) that write a file or a text
-    void DumpOutOfSynch(FILE* inFile);
-    void GetDebugLine(UWideString& ioText);
+    void DumpOutOfSynch(FILE* inFile) { ee_gamecpp_goal_dump(this->Base(), inFile); }
+    void GetDebugLine(UWideString& ioText) { ee_gamecpp_goal_debug_line(this->Base(), &ioText); }
 
     // one body of the goal with the registered world host (ee_units goal_obj.rs), an object's handle
-    int64_t Call(int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0, EeUnitsGoalIo* ioArgs = NULL) const;
+    int64_t Call(int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0, EeUnitsGoalIo* ioArgs = NULL) const { return ee_units_goal_call(inOperation, this->Base(), inA, inB, ioArgs); }
     const EeUnitsGoalBase* Base() const { return reinterpret_cast<const EeUnitsGoalBase*>(this); }
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
     // the object of a handle a body answers
@@ -56,7 +62,7 @@ public:
     // (a new location goal: ee_units_goal_new_location, a gather goal: ee_units_goal_new_io(kGoalGather, ...))
 
     // an attack on a unit's target (kGoalAttackUnit; ee_combat goal_objects.rs)
-    EEUnit* GetAttackTarget() const;
+    EEUnit* GetAttackTarget() const { return static_cast<EEUnit*>(ee_gamecpp_goal_attack_target(this->Base())); }
     // (a load goal: ee_units_goal_new_load, goal_calls.rs)
 
     // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime, mCreationTime, mID, mPathAttempts,
