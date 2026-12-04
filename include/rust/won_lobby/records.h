@@ -996,1480 +996,6 @@ enum class EeWonEeXferOp : uint32_t {
   QueueOpOn,
 };
 
-/// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`
-/// are pointers or integers as each op says. An op that returns an object "held" gives Rust a reference it gives
-/// back with `Release`.
-enum class EeWonLogicOp : uint32_t {
-  /// `((RefCount*)a)->AddRef()`.
-  AddRef = 1,
-  /// `((RefCount*)a)->Release()`.
-  Release,
-  /// `(int)((AsyncOp*)a)->GetStatus()`.
-  OpStatus,
-  /// `((AsyncOp*)a)->IsKilled()`.
-  OpKilled,
-  /// `LobbyBroadcastLobbyEvent(a, true)`.
-  BroadcastLobby,
-  /// `LobbyExit(a)`.
-  Exit,
-  /// `GetLobbyAuthContext()`.
-  AuthContext,
-  /// `GetLobbyRoot()`.
-  Root,
-  /// `LobbyBroadcastEvent(new LoginInitStatusEvent(LOBBY_STRING(a), desc, d & 1, d >> 8), true)`; the
-  /// description is `*(GUIString*)b`, or `LOBBY_STRING(c)` when `b` is NULL and `c >= 0`, else empty.
-  InitStatus,
-  /// `LobbyGetUDPManager()`.
-  UdpManager = 20,
-  /// `((UDPManager*)a)->SetDefaultCompletion(new LogicCompletion<PingLogic>(&PingLogic::HandleUDPRecv, obj))`.
-  SetDefaultRecv,
-  /// `static_cast<PingGameEvent*>(a)->mGame.get()`.
-  EventGame,
-  /// `static_cast<PingGameEvent*>(a)->mFlag`.
-  EventFlag,
-  /// `static_cast<UDPManagerRecvOp*>(a)->GetMsg()`: its data (NULL for none), its length in `*(size_t*)b`.
-  RecvMsg,
-  /// `GetMyLobbyGame()`.
-  MyGame,
-  /// `((LobbyGame*)a)->GetIsHost()`.
-  GameIsHost,
-  /// `((LobbyGame*)a)->GetGameType()`.
-  GameType,
-  /// `((LobbyGame*)a)->IsInProgress()`.
-  GameInProgress,
-  /// `((LobbyGame*)a)->IsPinging()`.
-  GameIsPinging,
-  /// `((LobbyGame*)a)->IsQueryingDetails()`.
-  GameQueryingDetails,
-  /// `((LobbyGame*)a)->SetPing(b)`.
-  GameSetPing,
-  /// `((LobbyGame*)a)->SetPingReplied(true)`.
-  GameSetPingReplied,
-  /// the config's NoPingInProgress (false without a config; netlogicops.rs answers it from lobbyconf.rs in the game).
-  NoPingInProgress,
-  /// the config's PingCeiling, 5000 without a config (answered as NoPingInProgress).
-  PingCeiling,
-  /// `LobbyGetConnectionSpeed()`.
-  ConnectionSpeed,
-  /// `new WriteBuffer(3, true)` (the reply).
-  ReplyNew,
-  /// `((WriteBuffer*)a)->AppendBytes(b, c)`.
-  BufAppend,
-  /// `((LobbyGame*)a)->WriteSummary(*(WriteBuffer*)b)`.
-  WriteSummary,
-  /// `((LobbyGame*)a)->WriteDetails(*(WriteBuffer*)b)`.
-  WriteDetails,
-  /// `((UDPManager*)a)->Send(((WriteBuffer*)b)->ToByteBuffer(true).get(), ((UDPManagerRecvOp*)c)->GetFromAddr())`.
-  ReplySend,
-  /// `delete (WriteBuffer*)a`.
-  BufFree,
-  /// (obj a `PingGameOp*`) a `WriteBuffer(0, true)` of `b` bytes at `a`, `SetOutgoing(ToByteBuffer(true))`,
-  /// `UDPManagerSendRecvOp::RunHook()`.
-  RequestSend,
-  /// (obj a `PingGameOp*`) `WONTickCount() - GetStartTime()`.
-  Elapsed,
-  /// `static_cast<PingGameOp*>(a)->mGame.get()`.
-  OpGame,
-  /// `static_cast<PingGameOp*>(a)->mRust`.
-  OpRecord,
-  /// `RunTrackedOp((AsyncOp*)a, new LogicCompletion<PingLogic>(&PingLogic::PingGameDone, obj), b)`.
-  RunTracked,
-  /// `((LobbyGame*)a)->ReadSummary(reader over *(EeWonReadBuffer*)b)` (the position written back): 0 or 1.
-  ReadSummary,
-  /// `((LobbyGame*)a)->ReadDetails(reader over *(EeWonReadBuffer*)b)` (the position written back).
-  ReadDetails,
-  /// `LobbyBroadcastEvent(new GameChangedEvent((LobbyGame*)a, 2), true)`.
-  BroadcastGameChanged,
-  /// `LobbyNotifyPingChange((LobbyGame*)a)`.
-  NotifyPing,
-  /// `mTracker.GetNumTrack()`.
-  NumTracked,
-  /// `dynamic_cast<PingGameOp*>(mTracker.GetTrackedOp(a))`'s `mGame.get()`, or NULL.
-  TrackedGame,
-  /// `mTracker.KillAll()`.
-  KillTracked,
-  /// `new PingGameOp((LobbyGame*)a, b, c)` held, then `SetUDPManager((UDPManager*)d)`.
-  NewPingOp,
-  /// `LobbyGetVersionStatus()`.
-  VersionStatus = 60,
-  /// `LobbyDoYesNoDialog(VersionOutOfData title, details, true)`.
-  OutOfDateDialog,
-  /// `mCreditsDialog->ResetScrolling(); StartScrolling(); LobbyDoDialog(it); StopScrolling()`.
-  ShowCredits,
-  /// `mTOUDialog->Reset(); LobbyDoDialog(mTOUDialog)`: the result.
-  ShowTOU,
-  /// `LobbyShowCreateAccount()` (a 1), `LobbyShowLostPassword()` (2), `LobbyShowLostUsername()` (3).
-  ShowScreen,
-  /// `LobbyGetAccountServers()`.
-  AccountServers,
-  /// a `RequestPasswordEmailOp` of `((GetLostPasswordEvent*)a)->mUserName` on `b`, run behind its status box.
-  RequestPasswordEmail,
-  /// a `RequestAccountInfoEmailOp` of `((GetLostUserNameEvent*)a)->mEmail` on `b`, run behind its status box.
-  RequestInfoEmail,
-  /// `RustServerOp::NewGetAccount(a, b)` held, `SetNum(NEWSLETTER, 1)`, run behind its status box.
-  QueryAccount,
-  /// `LobbyBroadcastEvent(new QueryAccountResultEvent(a's e-mail, a's newsletter != 0), true)`.
-  BroadcastAccount,
-  /// `RustServerOp::NewUpdateAccount(a, b, event c's password and e-mail)`, its newsletter, run behind its box.
-  UpdateAccount,
-  /// `RustServerOp::NewCreateAccount(a, event b's fields)` held, run behind its status box.
-  CreateAccount,
-  /// event `a`'s user added, the terms' times set on it, the prefs saved, event 100052, the login fields set.
-  AccountCreated,
-  /// `LobbyGetRootWindow()`.
-  RootWindow,
-  /// `((Window*)a)->GetKeyMod()`.
-  KeyMod,
-  /// `((LoginEvent*)a)->mUserName`'s `wchar_t`s (its length in `*(size_t*)b`).
-  LoginName,
-  /// `event->mUserName = event->mUserName.substr(1)`.
-  LoginStripAt,
-  /// the event's user (`LobbyFindUser`) is unknown or its terms of use are older: 0 or 1.
-  UserNeedsTOU,
-  /// `((AuthContext*)a)->SetUserName(event b's name); SetPassword(event b's password)`.
-  SetCredentials,
-  /// `LobbyDoCDKeyCheck()`.
-  DoCDKeyCheck,
-  /// `LobbyIsCDKeyValid()`.
-  CDKeyValid,
-  /// `LobbyMessageBox(InvalidCDKey title, details)`.
-  InvalidCDKeyBox,
-  /// `((AuthContext*)a)->AddCommunity(L"Admin")` (b != 0) or `RemoveCommunity(L"Admin")`.
-  SetAdmin,
-  /// `new GetCertOp(a)` held, run behind the login status box.
-  GetCert,
-  /// `((AuthContext*)a)->SetDoAutoRefresh(true)`.
-  AutoRefresh,
-  /// the event `a`'s user saved (its password when remembered), its terms' times, the prefs, the current user.
-  LoginSaveUser,
-  /// `LobbyEnterInternetScreen(a != 0)`.
-  EnterInternet,
-  /// `LobbySetVersionStatus(a)`.
-  SetVersionStatus = 100,
-  /// the config's CheckForInternet (false without a config; answered as NoPingInProgress).
-  CheckForInternet,
-  /// `AsyncSocket::HasInternetConnection()`.
-  HasInternet,
-  /// the account, auth, firewall and patch server lists cleared (those that exist).
-  ClearServerLists,
-  /// `LobbyLoadGlobalPrefs(); IPAddr::SetLocalHost(LobbyGetNetworkAdapter(), true)`.
-  LoadPrefs,
-  /// `LoadTOUTimes()`'s statements: the saved terms' files' times into `LobbySetTOUTimes`.
-  LoadTOUTimes,
-  /// `LobbyBindUDPPort()`.
-  BindUdp,
-  /// the login screen's three controls enabled (`b`) or not on root `a`.
-  EnableLogin,
-  /// `LobbyGetLobbyMusic()`.
-  LobbyMusic,
-  /// the lobby music: `SetLooping(true)` (a 0), `Play()` (1), `Stop()` (2).
-  Music,
-  /// the config and the directory, room directory and auth server lists all exist.
-  DnsReady,
-  /// the directory, room directory and auth server lists filled from the config's names.
-  FillDnsServers,
-  /// the room directory list has no address.
-  RoomDirEmpty,
-  /// `LobbyResetRoomDirServers()`.
-  ResetRoomDir,
-  /// the image of `RustServerOp* a` decoded and broadcast with `mCrossPromotion`.
-  PromotionImage,
-  /// `mCrossPromotion` = `b` bytes at `a`.
-  SetPromotionLink,
-  /// an HTTP get of the image URL (`b` bytes at `a`) in the global cache, completing in
-  /// `CrossPromotionImageCompletion`, added to `mHTTPSession`.
-  FetchPromotionImage,
-  /// `LobbyGetTOUTimes` into `*(int32_t*)a` (system) and `*(int32_t*)b` (game).
-  TOUTimes,
-  /// `((RustServerOp*)a)->GetNum(b, c)`.
-  OpNum,
-  /// the terms-of-use document of owner `b` of op `a` written to its file: 1 unless the writer threw.
-  SaveTOU,
-  /// `LobbyBroadcastEvent(new GotHTTPDocumentEvent(a), true)`.
-  BroadcastDocument,
-  /// `((RustServerOp*)a)->GetHttpDocument(b)`'s data; its length in `*(size_t*)c` (`usize::MAX`: no document).
-  DocBytes,
-  /// `LobbyBroadcastEvent(new SetCrossPromotionEvent(NULL, ""), true)`.
-  BroadcastNoPromotion,
-  /// the config and the account, auth, firewall and directory server lists all exist.
-  DirReady,
-  /// the config names auth servers (answered as NoPingInProgress).
-  HasAuthConfig,
-  /// the list of target `a` (1 auth, 2 account, 3 firewall, 4 patch), if it exists, adds op `b`'s list `c`.
-  AddDirAddresses,
-  /// the auth (a 1), account (2) or patch (4) server list's number of addresses.
-  ServerCount,
-  /// `LobbyGetDirServers()->NotifyFailed(((RustServerOp*)a)->GetCurAddr())`.
-  DirNotifyFailed,
-  /// `new GUIString(LOBBY_STRING(a))`, or an empty one for `a < 0`.
-  TextNew,
-  /// `((GUIString*)a)->append(LOBBY_STRING(b))`.
-  TextAppendRes,
-  /// `((GUIString*)a)->append(GUIString(", "))`.
-  TextAppendComma,
-  /// `((GUIString*)a)->length()`.
-  TextLength,
-  /// `((GUIString*)a)->append(*(GUIString*)b)`.
-  TextAppendText,
-  /// `delete (GUIString*)a`.
-  TextFree,
-  /// `new GUIString(LobbyFormatString(LOBBY_STRING(a), GetWONStatusString(b)))`.
-  TextStatus,
-  /// the patch server list, if it exists, `NotifyFailed`s op `a`'s current address.
-  VersionNotifyFailed,
-  /// `mAcceptOp.get() == a`.
-  IsAcceptOp,
-  /// `mAcceptOp = NULL`.
-  ClearAcceptOp,
-  /// the accepted socket of `AcceptOp* a` is from `mFirewallAddress`'s host.
-  AcceptedFromFirewall,
-  /// `LobbySetBehindFirewall(a != 0)`.
-  SetBehindFirewall,
-  /// `mAcceptOp = new AcceptOp(((AcceptOp*)a)->GetSocket())`, run with `AcceptCompletion` and the accept timeout.
-  RestartAccept,
-  /// `LobbySetPublicAddress(((DetectFirewallOp*)a)->GetPublicAddr())`.
-  SetPublicAddress,
-  /// `mFirewallSocket.get() != NULL`.
-  HasFirewallSocket,
-  /// `mFirewallAddress` = op `a`'s current address; `mAcceptOp` on `mFirewallSocket`, run; the socket dropped.
-  StartAccept,
-  /// the config exists and names a directory server (answered as NoPingInProgress).
-  DnsTestReady,
-  /// a `DNSTestOp` of the config's first directory server, tracked with `DNSCompletion`.
-  RunDnsTest,
-  /// the message of the day, terms of use and advert documents requested (when the config exists).
-  StartDocuments,
-  /// `LobbyGetDirServers()`.
-  DirServers,
-  /// the multi-directory query of the auth, database, firewall and patch servers on list `a`, tracked.
-  RunDirQuery,
-  /// the patch server list and the config exist (answered as NoPingInProgress).
-  VersionReady,
-  /// the version check op on the patch servers, tracked with `VersionCompletion`.
-  RunVersionCheck,
-  /// `LobbyGetFirewallDetectServers()`.
-  FirewallServers,
-  /// `LobbyResetFirewallTest()`.
-  ResetFirewallTest,
-  /// a `DetectFirewallOp` on list `a` (the lobby port, no listen, no wait), tracked with `FirewallCompletion`.
-  RunFirewallDetect,
-  /// `mFirewallSocket = new AsyncSocket(0)`.
-  FirewallSocketNew,
-  /// `mFirewallSocket->Fn2B0D90(LobbyGetLobbyPort(), 0)`: the status.
-  FirewallBind,
-  /// `mFirewallSocket->Listen(1000)`: the status.
-  FirewallListen,
-  /// `mFirewallSocket = NULL`.
-  FirewallSocketDrop,
-  /// a running `mAcceptOp` killed, its socket closed, the member cleared.
-  KillAcceptOp,
-  /// `mHTTPSession->KillAll()`.
-  KillHttp,
-  /// `LobbyShowInternetScreen()`.
-  ShowInternet,
-  /// `mNetworkAdapterDialog->Reset(); LobbyDoDialog(it)`: the result.
-  AdapterDialog,
-  /// `LobbySetNetworkAdapter(mNetworkAdapterDialog->GetSelectedAddress())`.
-  SetAdapter,
-  /// `LobbyDoYesNoDialog(gLobbyResources[a].mString, gLobbyResources[b].mString, true)`.
-  YesNoRes = 200,
-  /// `LobbyMessageBox(gLobbyResources[a].mString, gLobbyResources[b].mString)`.
-  MessageBoxRes,
-  /// `mCreditsDialog->LCall((EeWonLobbyDlgCall)a)`.
-  CreditsLCall,
-  /// `LobbyDoDialog(mCreditsDialog)`: the result.
-  CreditsDo,
-  /// `mTOUDialog->LCall((EeWonLobbyDlgCall)a)`.
-  TouLCall,
-  /// `LobbyDoDialog(mTOUDialog)`: the result.
-  TouDo,
-  /// `LobbyShowCreateAccount()`.
-  ShowCreateAccount,
-  /// `LobbyShowLostPassword()`.
-  ShowLostPassword,
-  /// `LobbyShowLostUsername()`.
-  ShowLostUsername,
-  /// `LobbyRunOpWithStatus(op a, gLobbyResources[b], gLobbyResources[c], d & 0xff, d >> 8)`.
-  RunWithStatusRes,
-  /// `((RustServerOp*)a)->SetNum(b, c)`.
-  OpSetNum,
-  /// `new GetCertOp(a)`, held (a reference the Rust gives back).
-  GetCertNew,
-  /// `RustServerOp::NewGetAccount(a, b)`, held.
-  GetAccountNew,
-  /// `RustServerOp::NewRequest(ee_won_reqop_password_email(a, b), c)`, held.
-  PasswordEmailNew,
-  /// `RustServerOp::NewRequest(ee_won_reqop_info_email(a, b), c)`, held.
-  InfoEmailNew,
-  /// `RustServerOp::NewUpdateAccount(a, b, event c's NewPassword, its Email)`, held.
-  UpdateAccountNew,
-  /// `RustServerOp::NewCreateAccount(a, event b's members)`, held.
-  CreateAccountNew,
-  /// `((AuthContext*)a)->AddCommunity(L"Admin")`.
-  AuthAddAdmin,
-  /// `((AuthContext*)a)->RemoveCommunity(L"Admin")`.
-  AuthRemoveAdmin,
-  /// `LobbyAddUser(event a's UserName, "", false)`.
-  AddUserNamed,
-  /// `LobbyAddUser(event a's UserName, the empty GUIString, false)`.
-  AddUserNoPassword,
-  /// `LobbyAddUser(event a's UserName, its Password, false)`.
-  AddUserWithPassword,
-  /// the user `a`'s terms-of-use times set to the lobby's (`LobbyGetTOUTimes`, `LobbyUserSetTOU`).
-  UserSetTOUNow,
-  /// `LobbySaveGlobalPrefs(true)`.
-  SaveGlobalPrefsNow,
-  /// `LobbySetCurrentUser(a)`.
-  SetCurrentUser,
-  /// `LobbyBroadcastEvent(SetLoginFieldsEvent(event a's UserName, its Password, false), true)`.
-  BroadcastLoginFields,
-  /// `LobbyFindUser(GUIString(new GUIStringData(event a's UserName)))`.
-  FindUserOfEvent,
-  /// `LobbyIsTOUNewer(LobbyUserTOU(a, 0), LobbyUserTOU(a, 1))`.
-  UserTOUNewer,
-  /// `((AuthContext*)a)->SetUserName(event b's UserName)`.
-  AuthSetUserNameOf,
-  /// `((AuthContext*)a)->SetPassword(event b's Password)`.
-  AuthSetPasswordOf,
-  /// `InitList(a)` (1 auth, 2 account, 3 firewall detect, 4 patch servers).
-  InitListGet = 240,
-  /// `((ServerContext*)a)->Clear()`.
-  ServerClear,
-  /// `WONFile(LobbyGetSysTOUPath()).GetModifyTime()`.
-  SysTouModifyTime,
-  /// `WONFile(LobbyGetGameTOUPath()).GetModifyTime()`.
-  GameTouModifyTime,
-  /// `LobbySetTOUTimes(a, b)`.
-  SetTOUTimes,
-  /// the lobby music `SetLooping(true)`.
-  MusicSetLooping,
-  /// the lobby music `Play()`.
-  MusicPlay,
-  /// the lobby music `Stop()`.
-  MusicStop,
-  /// an address with `SetRememberHostString(true)` (the original's unused local).
-  RememberHostAddress,
-  /// `LobbyGetDirServers()->RemoveAllAddresses()`.
-  DirServersRemoveAll,
-  /// the picture at the HTTP get op `a`'s local path decoded, held (NULL: none).
-  PromotionDecode = 253,
-  /// `LobbyBroadcastEvent(SetCrossPromotionEvent(a, mCrossPromotion), true)`.
-  PromotionBroadcast,
-  /// `RustServerOp::NewHttpGet(std::string(a, b))`, held.
-  HttpGetNew,
-  /// the HTTP get op `a`'s cache: the global cache in the WON directory.
-  HttpGetSetCache,
-  /// the HTTP get op `a`'s completion: `CrossPromotionImageCompletion`.
-  HttpGetSetPromotionCompletion,
-  /// `mHTTPSession->AddOp(a)`.
-  SessionAddOp,
-  /// `LoginInitStatusEvent(gLobbyResources[a], *(GUIString*)b, d & 1, d >> 8)` broadcast.
-  InitStatusText,
-  /// `LoginInitStatusEvent(gLobbyResources[a], gLobbyResources[c], d & 1, d >> 8)` broadcast.
-  InitStatusRes,
-  /// `LoginInitStatusEvent(gLobbyResources[a], gEmptyGUIString, d & 1, d >> 8)` broadcast.
-  InitStatusEmpty,
-  /// `((ServerContext*)a)->AddAddressesFromDir(op b's directory list c, NULL)`.
-  ServerAddFromDir,
-  /// `((ServerContext*)a)->NotifyFailed(op b's current address)`.
-  ServerNotifyFailed,
-  /// `mAcceptOp = new SocketOp(Accept, socket op a's socket)`.
-  AcceptOpNewFrom,
-  /// `mAcceptOp = new SocketOp(Accept, mFirewallSocket)`.
-  AcceptOpNewFirewall,
-  /// `RunOp(mAcceptOp, AcceptCompletion, gLobbyAcceptTimeout)`.
-  AcceptOpRun,
-  /// `mFirewallAddress = firewall op a's current address`.
-  SetFirewallAddress,
-  /// `LobbyGetRoomDirServers()`.
-  RoomDirServersGet = 269,
-  /// `new DNSTestOp(std::string((const char*)a, b))` (the config's first directory server), held.
-  DnsOpNew,
-  /// `RunTrackedOp(a, DNSCompletion, 0)`.
-  RunTrackedDns,
-  /// `RunTrackedOp(a, HTTPDocumentCompletion, 0)`.
-  RunTrackedDocument,
-  /// `RunTrackedOp(a, DirectoryCompletion, 0)`.
-  RunTrackedDirectory,
-  /// `RunTrackedOp(a, VersionCompletion, 0)`.
-  RunTrackedVersion,
-  /// `RunTrackedOp(a, FirewallCompletion, 0)`.
-  RunTrackedFirewall,
-  /// `RustServerOp::NewHttpDocument(std::string((const char*)b, c), a)` (the config's product), held.
-  HttpDocNew,
-  /// `((RustServerOp*)a)->SetBytes(EE_WON_HTTPDOC_CONFIG, std::string((const char*)b, c))` (the config's language).
-  HttpDocSetConfig,
-  /// `((RustServerOp*)a)->Set(EE_WON_HTTPDOC_SESSION, mHTTPSession)`.
-  HttpDocSetSession,
-  /// `new DetectFirewallOp(a)`, held.
-  FirewallOpNew = 281,
-  /// `((DetectFirewallOp*)a)->SetListenPort(LobbyGetLobbyPort())`.
-  FirewallSetListenPort,
-  /// `((DetectFirewallOp*)a)->SetDoListen(b != 0)`.
-  FirewallSetDoListen,
-  /// `((DetectFirewallOp*)a)->SetWaitForConnect(b != 0)`.
-  FirewallSetWaitForConnect,
-  /// `mAcceptOp.get() != NULL`.
-  HasAcceptOp,
-  /// `mAcceptOp->Kill(true)`.
-  AcceptOpKill,
-  /// `mAcceptOp->GetSocket() != NULL`.
-  AcceptOpHasSocket,
-  /// `mAcceptOp->GetSocket()->Close()`.
-  AcceptOpCloseSocket,
-  /// `mNetworkAdapterDialog->LCall(Reset)`.
-  AdapterReset,
-  /// `LobbyDoDialog(mNetworkAdapterDialog)`: the result.
-  AdapterDo,
-  /// `((ServerContext*)a)->AddAddress(IPAddr(std::string((const char*)b, c)))` (a config server's name).
-  ServerAddAddress,
-  /// `RustServerOp::NewRequest((EeWonReqOp*)b, (ServerContext*)a)`, held.
-  RequestNew,
-};
-
-/// The host's ops. `a`..`e` are pointers or integers as each op says; `L` is the shell (`RoutingLogic*`).
-enum class EeWonRouteLogicOp : uint32_t {
-  /// `((RefCount*)a)->AddRef()`.
-  AddRef = 1,
-  /// `((RefCount*)a)->Release()`.
-  Release,
-  /// `delete (GUIString*)a`.
-  TextFree,
-  /// `((GUIString*)a)->length()`.
-  TextLength,
-  /// a list `a` the host made (`kind` b: 1 data objects, 2 directory entities, 3 a client iterator) deleted.
-  ListFree,
-  /// text `a`'s (`GUIString*`, 0 the empty text) `wchar_t` unit count; its units written to `b` (`uint32_t`s)
-  /// when not 0 (WONLobby round 14: the requests [`conn_request`] makes read their texts with it).
-  TextUnits,
-  /// `L->mKilled`.
-  Killed = 10,
-  /// `(int)((AsyncOp*)a)->GetStatus()`.
-  OpStatus,
-  /// `((AsyncOp*)a)->IsKilled()`.
-  OpKilled,
-  /// `((AsyncOp*)a)->Kill(true)`.
-  OpKill,
-  /// `((AsyncOp*)a)->Finish(WS_Success)`.
-  OpFinish,
-  /// `new AsyncOp`, held.
-  AsyncOpNew,
-  /// `L->RunOp((AsyncOp*)a, NULL, 0)`.
-  RunOp,
-  /// `LobbyRunOpWithStatus((AsyncOp*)a, LOBBY_STRING(b), LOBBY_STRING(c), d & 0xff, d >> 8)`.
-  RunWithStatus,
-  /// `time(NULL)`.
-  Now,
-  /// `WONTickCount()`.
-  Tick,
-  /// `GetLobbyWindow()->GetLastInputTick()`.
-  LastInputTick,
-  /// `LobbyBroadcastLobbyEvent(a, true)`.
-  BroadcastLobby,
-  /// a setting: 1 chat sounds, 2 staging sounds, 3 lobby sounds, 4 auto-ping games, 5 lobby music, 6 anonymous
-  /// to friends, 7 filter dirty words, 8 on the Internet screen, 9 the user cancelled the last status op.
-  Pref,
-  /// `LobbyPlaySound(LOBBY_SOUND(a).get())`.
-  Sound,
-  /// `LobbyMessageBox(LOBBY_STRING(a), LOBBY_STRING(b))`.
-  MessageBox,
-  /// `LobbyDoErrorDialog(LOBBY_STRING(a), (WONStatus)b)`.
-  ErrorDialog,
-  /// `LobbyDoYesNoDialog(LOBBY_STRING(a), LOBBY_STRING(b), true)`.
-  YesNo,
-  /// a config exists (netlogicops.rs answers it from lobbyconf.rs in the game).
-  HasConfig,
-  /// the config's PingCeiling, or -1 without a config (answered as HasConfig).
-  ConfigPingCeiling,
-  /// `GetLobbyAuthContext()`.
-  AuthContext,
-  /// `((AuthContext*)a)->SetDoAutoRefresh(false)`.
-  AuthStopRefresh,
-  /// `GetMyLobbyGame()`.
-  MyGame,
-  /// `GetMyLobbyClient()`.
-  MyClient,
-  /// `LobbyGetChatCommandParser()`.
-  Parser,
-  /// a lobby call: 1 `LobbyKillPings(NULL)`, 2 `LobbyGameDisconnected(b != 0)`, 3 `LobbyLeaveGame(b != 0)`
-  /// (its result), 4 `LobbyShowLobbyTab()`, 5 `LobbyHostGame()`, 6 `LobbyGetNumPingsToDo()`, 7 `LobbyLogout(false)`,
-  /// 8 `LobbyShowInternetScreen()`.
-  Lobby,
-  /// `LobbyHandleStagingMessage(((RoutingOp*)a)->GetData().get(), (LobbyClient*)b)`.
-  HandleStaging,
-  /// `LobbyClientLeftGame((LobbyClient*)a)`.
-  ClientLeftGame,
-  /// `LobbyClientKicked((LobbyClient*)a, b != 0)`.
-  ClientKicked,
-  /// `LobbyKickClient((LobbyClient*)a, b != 0)`.
-  KickClient,
-  /// `LobbyPingGame((LobbyGame*)a, false)`.
-  PingGame,
-  /// `LobbyJoinGame((LobbyGame*)a)`.
-  JoinGame,
-  /// `LobbySetClientBlocked((LobbyClient*)a, b != 0, 4)`.
-  SetBlocked,
-  /// `LobbySetClientIgnored((LobbyClient*)a, b != 0, 4)`.
-  SetIgnored,
-  /// `LobbySetLastRoom(((LobbyServer*)a)->GetName(), ((LobbyGroup*)b)->GetName())`.
-  SetLastRoom,
-  /// `LobbyGetReconnectId(((LobbyServer*)a)->GetAddress())`.
-  ReconnectId,
-  /// `LobbySetReconnectId(((LobbyServer*)a)->GetAddress(), b)`.
-  SetReconnectId,
-  /// `new ClientOptionsPopup` held by a `SmartPtr`, `Init(a, b, c)`, `LobbyOpenPopup(it, PopupFlag_StandardPopup,
-  /// -1, -1)`.
-  ClientOptions,
-  /// `new FriendOptionsPopup`, `Init(a, b)`, opened as `ClientOptions`.
-  FriendOptions,
-  /// a server's (`a`) value: 0 `GetClients().get()`, 1 `GetConnection().get()`, 2 `GetMyClient()`, 3
-  /// `GetMyClientId()`, 4 `GetName() == LobbyGetLastServerName()`, 5 `GetNumClients()`, 6
-  /// `HasAddress(the config's language)` (modelobj.rs), 7 `IsConnected()`, 8 `GetGroupCount()`, 9
-  /// `GetQueryingGroups()`, 10 `GetLastPing()`.
-  ServerNum = 50,
-  /// `((LobbyServer*)a)->FindClientByWONId(b)`.
-  ServerFindByWonId,
-  /// `((LobbyServer*)a)->GetGroup(b)`.
-  ServerGroup,
-  /// `((LobbyServer*)a)->GetClient(b)`.
-  ServerClient,
-  /// `((LobbyServer*)a)->GroupAt(b)`.
-  ServerGroupAt,
-  /// `((LobbyServer*)a)->AddClientToGroup((LobbyClient*)b, (unsigned char)c, (LobbyGroup*)d)`.
-  ServerAddClientToGroup,
-  /// `((LobbyServer*)a)->AddGroup(((RoutingOp*)b)->GetGroupInfo().get())`.
-  ServerAddGroup,
-  /// `((LobbyServer*)a)->AddClient(((RoutingOp*)b)->GetClientInfo().get())`.
-  ServerAddClient,
-  /// `((LobbyServer*)a)->RemoveGroup(b)`, held.
-  ServerRemoveGroup,
-  /// `((LobbyServer*)a)->RemoveClient(b)`, held.
-  ServerRemoveClient,
-  /// `((LobbyServer*)a)->RemoveClientFromGroup(b, (LobbyGroup*)c)`, held.
-  ServerRemoveClientFromGroup,
-  /// a server's (`a`) call: 1 `Disconnect()`, 2 `GetClients()->ClearInvited()`, 3 `UpdateFriends()`, 4
-  /// `ClearGroups()`, 5 `SetQueryingGroups(c != 0)`, 6 `SetLastPing(c)`, 7 `SetMyClientId(c)`, 8
-  /// `SetConnection((RoutingConnection*)c)`.
-  ServerDo,
-  /// `RoutingClientMap m; ((RoutingOp*)b)->GetClients(m); ((LobbyServer*)a)->SyncClients(m)`.
-  ServerSyncClients,
-  /// `RoutingGroupMap m; ((RoutingOp*)b)->GetGroups(m); ((LobbyServer*)a)->SyncGroups(m, c != 0)`.
-  ServerSyncGroups,
-  /// `((LobbyFriend*)a)->GetAddress() == ((LobbyServer*)b)->GetAddress()`.
-  FriendAtServer,
-  /// `L->mServerList`'s: 0 `GetCount()`, 1 `IsEmpty()`.
-  ListNum,
-  /// `L->mServerList->ServerAt(a)`.
-  ListAt,
-  /// `L->mServerList->AddressAt(a) == ((LobbyServer*)b)->GetAddress()`.
-  ListAddressIs,
-  /// a group's (`a`) value: 0 `GetId()`, 1 `IsGameGroup()`, 2 `IsPublicChatGroup()`, 3 `GetNumClients()`, 4
-  /// `IsPasswordProtected()`, 5 `IsAskToJoin()`, 6 `GetCaptainId()`, 7 `GetName().length()`, 8
-  /// `GetName() == LobbyGetLastRoomName()`, 9 `GetClients().get()`.
-  GroupNum,
-  /// `((LobbyGroup*)a)->FindClient(b)`.
-  GroupFindClient,
-  /// `((LobbyGroup*)a)->SetCaptain(b, (LobbyClient**)c)`.
-  GroupSetCaptain,
-  /// a client's (`a`) value: 0 `GetClientId()`, 1 `GetWONUserId()`, 2 `IsFriend()`, 3 `IsAnonymous()`, 4
-  /// `IsIgnored()`, 5 `IsBlocked()`, 6 `IsInChatGroup()`, 7 `GetChatGroupId()`, 8 `IsInGameGroup()`, 9
-  /// `GetGameGroupId()`, 10 `IsAway()`, 11 `IsModerator()`, 12 `IsAdmin()`, 13 `GetCDKeyId()`.
-  ClientNum,
-  /// a client's (`a`) call: 1 `SetMemberFlags((unsigned char)c, d != 0)`, 2 `SetClientFlags(c)`, 3
-  /// `SetIsFriend(c != 0)`, 4 `SetInvited(c != 0)`.
-  ClientDo,
-  /// `((LobbyClient*)a)->IsTeammate((LobbyClient*)b)`.
-  ClientIsTeammate,
-  /// a friend's (`a`) value: 0 `GetFlags()`, 1 `GetLastLocate()`, 2 `GetUserId()`, 3 `GetAnonymous()`, 4
-  /// `GetLastSearch()`, 5 `GetSearchStart()`.
-  FriendNum,
-  /// a friend's (`a`) call: 1 `SetAnonymous(c != 0)`, 2 `SetStatusFromClient((LobbyClient*)c)`, 3
-  /// `SetLocation(server c's address, its name, d)`, 4 `ClearLocation()`, 5 `StartLocate(c)`, 6
-  /// `SetLastSearch(c)`, 7 `EndLocate(c)`.
-  FriendDo,
-  /// `LobbyFindFriend(a)`.
-  FindFriend,
-  /// `LobbyAddFriend(((LobbyClient*)a)->GetName(), ((LobbyClient*)a)->GetWONUserId())`.
-  AddFriendOfClient,
-  /// `LobbyAddFriend(*(GUIString*)a, b)`.
-  AddFriendNamed,
-  /// `LobbyRemoveFriend(a)`.
-  RemoveFriend,
-  /// `LobbyGetFriendCount()`.
-  FriendCount,
-  /// `LobbyGetFriendAt(a)`.
-  FriendAt,
-  /// a game's (`a`) value: 0 `GetAskToJoin()`, 1 `GetInviteOnly()`, 2 `GetGameType()`, 3 `GetGroupId()`, 4
-  /// `GetIsHost()`, 5 `GetIsFiltered()`, 6 `GetHasPassword()`, 7 `CanJoin()`, 8 `GetPing()`, 9 `GetSkill()`.
-  GameNum,
-  /// a game's (`a`) call: 1 `SetGroupId(c)`, 2 `SetClients((LobbyClientList*)c)`, 3 `SetInvited(c != 0)`, 4
-  /// `ReadGroup((LobbyGroup*)c)`.
-  GameDo,
-  /// `((LobbyGame*)a)->ReadSummaryBuffer(((RoutingOp*)b)->GetData().get())`.
-  GameReadSummary,
-  /// `new GUIString(((LobbyGame*)a)->GetName())` (b 0) or its `GetPassword()` (b 1).
-  GameText,
-  /// `LobbyGame::CreateGame(LobbyGameType_Internet)`, held.
-  GameCreate,
-  /// `L->mGameList`'s call: 1 `Clear()`, 2 `Rewind()`, 3 `HasMore()`, 4 `Next()`, 5 `GetGame(b)`, 6
-  /// `AddGame((LobbyGame*)b)`, 7 `RemoveGame(b)` (held), 8 `GetOrCreateGame(b, (bool*)c)`.
-  GameList,
-  /// `((RoutingOp*)a)->Num(b)`.
-  RNum = 100,
-  /// `((RoutingOp*)a)->SetNum(b, c)`.
-  RSetNum,
-  /// `((RoutingOp*)a)->SetText(b, text c)`.
-  RSetText,
-  /// `((RoutingOp*)a)->DataType() == L->mGameDataType`.
-  RIsGameData,
-  /// `((RoutingOp*)a)->Recipients()`'s front, or -1 when empty.
-  RRecipient,
-  /// `((RoutingOp*)a)->mConnection.get()`.
-  RConnection,
-  /// `new RoutingOp((RoutingConnection*)a, (RoutingOpType)b)`, held.
-  RNew,
-  /// `((RoutingOp*)a)->GetDataObjects(list)` into a new list (held: `ListFree` kind 1); its size.
-  RDataObjects,
-  /// the data object `b` of list `a`: its `mLinkId`.
-  DataObjectLink,
-  /// `((LobbyGame*)a)->ReadSummaryBuffer(list b's object c's mData.get())`.
-  GameReadDataObject,
-  /// `(intptr_t)static_cast<RefCount*>(((SocketOp*)a)->GetSocket())`.
-  OpSocket,
-  /// `new RoutingConnection`, held.
-  ConnNew,
-  /// a connection's (`a`) call: 1 `SetAuth((AuthContext*)b, AUTH_TYPE_PERSISTENT)`, 2 the twenty notification
-  /// completions (`SetOpCompletion(type, new RoutingOpCompletion(code, L))`), 3 `SetCloseCompletion(new
-  /// LogicCompletion<RoutingLogic>(&RoutingLogic::ConnectionClosed, L))`, 4 `SubscribeDataObject(0xffff,
-  /// L->mGameDataType, false, new RoutingOpCompletion(21, L))`, 5 `IsConnected()`, 6 `AbortServerShutdown(NULL)`,
-  /// 7 `BecomeModerator(b != 0, NULL)`, 8 `LeaveGroup(b, NULL)`, 9 `CancelJoinGroup(b, true, NULL)`, 10
-  /// `ReplaceDataObject(b, L->mGameDataType, gEmptyWideString, NULL)`.
-  ConnDo,
-  /// `((RoutingConnection*)a)->SendData((const ByteBuffer*)b, 0, c, NULL)`.
-  ConnSendData,
-  /// `WriteBuffer w(0, true); ((LobbyGame*)b)->WriteSummary(w); ((RoutingConnection*)a)->CreateDataObject(true,
-  /// c, L->mGameDataType, gEmptyWideString, w.ToByteBuffer(true).get(), NULL)`.
-  ConnAdvertise,
-  /// `((RoutingConnection*)a)->SetClientFlags(b, c, d, e, NULL)`.
-  ConnSetClientFlags,
-  /// `((RoutingConnection*)a)->SetGroupFlags(b, c, d, 0, 0, NULL)`.
-  ConnSetGroupFlags,
-  /// `((RoutingConnection*)a)->BanClient(b & 0xffff, b >> 16 != 0, c, text d, e, NULL)`.
-  ConnBan,
-  /// `((RoutingConnection*)a)->MuteClient(b & 0xffff, b >> 16 != 0, c, text d, e, NULL)`.
-  ConnMute,
-  /// `((RoutingConnection*)a)->BanClientByWONId(b, false, 0, std::wstring(gEmptyWideString), c, NULL)`.
-  ConnBanByWonId,
-  /// `((RoutingConnection*)a)->MuteClientByWONId(b, false, 0, std::wstring(gEmptyWideString), c, NULL)`.
-  ConnMuteByWonId,
-  /// `((RoutingConnection*)a)->AcceptClient(b, c, d != 0, gEmptyWideString, NULL)`.
-  ConnAccept,
-  /// `((RoutingConnection*)a)->InviteClient(b, c, d != 0, text e, NULL)`.
-  ConnInvite,
-  /// `((RoutingConnection*)a)->SendChat(text b, c, d, NULL)`.
-  ConnSendChat,
-  /// `((RoutingConnection*)a)->SendChatTo(text b, c, the d ids at e (uint16_t), NULL)`.
-  ConnSendChatTo,
-  /// `((RoutingConnection*)a)->SendServerAlert(text b, NULL)`.
-  ConnAlert,
-  /// `((RoutingConnection*)a)->StartServerShutdown(text b, c, NULL)`.
-  ConnStartShutdown,
-  /// `new ServerConnectionConnectOp((RoutingConnection*)a, ((LobbyServer*)b)->GetAddress())`, held.
-  ConnectOpNew,
-  /// the parser's (`a`) value: 0 `GetRoomFlags()`, 1 `GetCommand()`, 2 `GetDuration()`, 3 `GetTarget()`, 4
-  /// `GetClients()`.
-  ParserNum = 140,
-  /// `new GUIString(((ChatCommandParser*)a)->GetText())`.
-  ParserText,
-  /// `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`.
-  ParserSetInput,
-  /// `new LobbyClientIterator((LobbyClientList*)a)` (held: `ListFree` kind 3).
-  IterNew,
-  /// the iterator's `HasMore()`.
-  IterHasMore,
-  /// the iterator's `Next()`.
-  IterNext,
-  /// an event's (`a`) member: 1 the accept's `mClient.get()`, 2 its `mAccepted`, 3 the friend action's
-  /// `mFriend.get()`, 4 its `mAction`, 5 its `mValue`, 6 the jump's `mGroupId`, 7 Quick Play's `mGameType`, 8 the
-  /// client action's `GetRoomSpec()`, 9 its `GetClient()`, 10 its `GetAction()`, 11 the join room's `mGroupId`, 12
-  /// the join friend's room `mFriend.get()`, 13 `mComponent`.
-  EventNum,
-  /// `L->GetServer(event a's mAddress)` (a create room, join room or query server groups event).
-  EventServer,
-  /// `((LobbyServer*)b)->GetAddress() == ((JumpToRoomEvent*)a)->mAddress`.
-  EventAddressIs,
-  /// `((LobbyGame*)a)->GetName() == ((JumpToRoomEvent*)b)->mRoomName`.
-  GameNameIsEvent,
-  /// the friend's (`a`) `GetAddress().IsValid()`.
-  FriendAddressValid,
-  /// `L->GetServer(((LobbyFriend*)a)->GetAddress())`.
-  FriendServer,
-  /// `LobbyDoDialog(dialog a)` (1 add friend, 2 admin action, 3 bad user, 4 create room, 5 password, 6 room).
-  DialogDo,
-  /// dialog a's `Reset`: create room `Reset(b != 0)`, password `Reset()`, admin action `Reset(b, (LobbyClient*)c)`,
-  /// add friend `Reset()`.
-  DialogReset,
-  /// a dialog's text, new: 1 the create room's `GetRoomName()`, 2 its `GetPassword()`, 3 the password's
-  /// `GetPassword()`, 4 the admin action's `GetExplanation()`, 5 the add friend's `GetName()`.
-  DialogText,
-  /// a dialog's value: 1 the admin action's `GetApplyToServer()`, 2 its `GetNumSeconds()`, 3 the room dialog's
-  /// `GetParent() != NULL`.
-  DialogNum,
-  /// `GetLobbyWindow()->EndDialog(-1, NULL, L->mRoomDialog.get())`.
-  RoomDialogEnd,
-  /// `RoutingBadUserList l; ((RoutingOp*)a)->GetBadUsers(l); L->mBadUserDialog->SetUserList(l, b != 0)`.
-  BadUserSet,
-  /// `L->mBadUserDialog->GetIds(ids)`, each pushed to sink `a` by `ee_won_routelogic_push`.
-  BadUserIds,
-  /// `ClientChangedEvent((LobbyClient*)a, b, c)`.
-  EvClientChanged = 170,
-  /// `GroupChangedEvent((LobbyGroup*)a, (LobbyServer*)b, c)`.
-  EvGroupChanged,
-  /// `FriendChangedEvent((LobbyFriend*)a, b)`.
-  EvFriendChanged,
-  /// `AnnounceFriendEvent((LobbyFriend*)a, b, c)`.
-  EvAnnounceFriend,
-  /// `AnnounceClientLocationEvent((LobbyClient*)a, chat group b's name, game group c's name (empty for NULL), d)`.
-  EvAnnounceClient,
-  /// `GameChangedEvent((LobbyGame*)a, b)`.
-  EvGameChanged,
-  /// `GroupInvitationEvent(4, game a's name, its group id, (LobbyClient*)b, c != 0, op d's comment, false)`.
-  EvInvitationRecv,
-  /// `GroupInvitationEvent(4, group a's name, its id, (LobbyClient*)b, c != 0, text d, true)`.
-  EvInvitationSent,
-  /// `GroupJoinAttemptEvent(6, (LobbyClient*)a, op b's comment)`.
-  EvJoinAttempt,
-  /// `RecvChatEvent(a, b, (LobbyClient*)c, op d's text, (LobbyClient*)e)`.
-  EvRecvChat,
-  /// `AlertEvent(4, a, a == 1 ? op b's time : 0, op b's text)`.
-  EvAlert,
-  /// `ClientModeratedEvent((LobbyClient*)a, b, the name of c (a group when d & 0x100, else a server), d & 0xff,
-  /// op e's time, true, op e's comment)`.
-  EvModerated,
-  /// `LeftRoomEvent(a, b != 0, c != 0)`.
-  EvLeftRoom,
-  /// `SyncGameListEvent(L->mGameList.get())`.
-  EvSyncGameList,
-  /// `JoinedRoomEvent(server a's name, group b's name, c, server a's my client id, group b's clients)`.
-  EvJoinedRoom,
-  /// `ServerChangedEvent((LobbyServer*)a, b)`.
-  EvServerChanged,
-  /// `SetChatInputEvent(2, client a's name, b, false)`.
-  EvSetChatInput,
-  /// `LobbySendEventTo(new ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_NotCaptain_String)), (Component*)a)`.
-  EvNotCaptain,
-  /// `LobbyGetUDPManager()`.
-  UdpManager = 200,
-  /// `new RoutingGetUserStatusOp(L->mServerList->AddressAt(a), (UDPManager*)b)`, held.
-  StatusOpNew,
-  /// `((RoutingGetUserStatusOp*)a)->AddWONUserId(b)`.
-  StatusOpAddId,
-  /// `((RoutingGetUserStatusOp*)a)->SetFriendStatusMap(the c ids at b, each 0)`.
-  StatusOpSetMap,
-  /// `L->RunOp((AsyncOp*)a, new LogicCompletion<RoutingLogic>(&RoutingLogic::GetUserStatusComplete, L), 10000)`.
-  StatusOpRun,
-  /// `L->mServerList->FindServer(((RoutingGetUserStatusOp*)a)->GetDestAddr())`.
-  StatusOpServer,
-  /// `((RoutingGetUserStatusOp*)a)->GetFriendStatusMap()`, each pair pushed to sink `b` (id, status).
-  StatusOpMap,
-  /// `LobbyGetAccountServers()`.
-  AccountServers,
-  /// the add-friend lookup: `GetUserIdFromNameOp` of text `b` on servers `a`, run behind its status box; its user
-  /// id (its status in `*(int*)c`).
-  UserIdLookup,
-  /// `LobbyGetServerList()`.
-  LobbyServerList,
-  /// `((LobbyServerList*)a)->FindServer(((RustServerOp*)b)->GetAddr())`.
-  ServerListFind,
-  /// a connection-less group list op over `RustServerOp` b's replies, its groups into server a
-  /// (`SyncGroups(m, false)`).
-  SyncGroupsOfQuery,
-  /// `RustServerOp::NewGroupListReq(server a's address, 0x29)` run tracked with
-  /// `LogicCompletion<RoutingLogic>(&RoutingLogic::QueryServerGroupsDone, L)`.
-  GroupQueryRun,
-  /// `LobbyGetRoomDirServers()`, held.
-  RoomDirServers,
-  /// `RustServerOp::NewGetDir(context a, config's mProductDirectory, 0x04000622, {"_C", "_L"})`, held, run behind
-  /// the getting-rooms status box.
-  DirOpRun,
-  /// op `a`'s `GetEntities(EE_WON_REQOP_DIR_LIST)` as a new list (held: `ListFree` kind 2); 1 if empty.
-  DirEntities,
-  /// `((ServerContext*)a)->NotifyFailed(((RustServerOp*)b)->GetCurAddr())`.
-  DirNotifyFailed,
-  /// `L->mServerList->UpdateFromDirectory(list a)`.
-  DirUpdate,
-  /// `RC(a)->SetAuth((AuthContext*)b, AUTH_TYPE_PERSISTENT)`.
-  ConnSetAuth = 300,
-  /// `RC(a)->SetOpCompletion(b, new RoutingOpCompletion(c, L))`.
-  ConnSetNotice,
-  /// `RC(a)->SetCloseCompletion(new LogicCompletion<RoutingLogic>(&RoutingLogic::ConnectionClosed, L))`.
-  ConnSetClose,
-  /// `SubscribeDataObject(0xffff, L->mGameDataType, false, new RoutingOpCompletion(21, L))` on connection `a`.
-  ConnSubscribeGames,
-  /// `RC(a)->IsConnected()`.
-  ConnIsConnected,
-  /// `RustServerOp::NewRequest(ee_won_reqop_user_id(a, b), (ServerContext*)c)`, held.
-  UserIdOpNew,
-  /// the user id op `a`'s id (`ee_won_hostop_num(.., EE_WON_REQOP_USER_ID, 0)` as an `unsigned long`).
-  OpUserId,
-  /// `RustServerOp::NewGetDir(context a, std::wstring((const wchar_t*)b, c), 0x04000622, {"_C", "_L"}, 2)` (the
-  /// config's product directory), held.
-  DirOpNew,
-  /// `new WriteBuffer(0, true)`.
-  BufNew,
-  /// `GM(a)->WriteSummary(*(WriteBuffer*)b)`.
-  GameWriteSummary,
-  /// `CreateDataObject(true, c, L->mGameDataType, gEmptyWideString, buffer b's bytes, NULL)` on connection `a`.
-  ConnCreateGameObject,
-  /// `delete (WriteBuffer*)a`.
-  BufFree,
-  /// `((ComponentEvent*)a)->mType`.
-  EventType,
-  /// `L->mServerList->FindServer(event a's Address)`.
-  EventFindServer,
-  /// the user status op `a`'s Rust object (`EeWonUserStatus*`).
-  StatusOpRust,
-  /// `ClientModeratedEvent(C(a), b, G(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
-  EvModeratedGroup,
-  /// `ClientModeratedEvent(C(a), b, S(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
-  EvModeratedServer,
-  /// `delete (DirEntityList*)a`.
-  DirListFree,
-  /// `delete (LobbyClientIterator*)a`.
-  IterFree,
-  /// `AlertEvent(4, a, op b's time, op b's text)` broadcast.
-  EvAlertTimed,
-  /// `AlertEvent(4, a, 0, op b's text)` broadcast.
-  EvAlertPlain,
-  /// `new DirEntityList(op a's GetEntities(EE_WON_REQOP_DIR_LIST))`.
-  DirEntitiesNew,
-  /// `((DirEntityList*)a)->empty()`.
-  DirListEmpty,
-  /// `RustServerOp::NewGroupListReq(S(a)->GetAddress(), 0x29)`, held.
-  GroupQueryNew,
-  /// `L->RunTrackedOp(a, QueryServerGroupsDone, 0)`.
-  RunTrackedGroups,
-  /// `((ComponentEvent*)a)->mComponent`.
-  EventComponent,
-  /// `LobbyOnInternetScreen()`.
-  OnInternetScreen,
-  /// `LobbyUserCanceledLastStatusOp()`.
-  UserCanceledLast,
-};
-
-/// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for
-/// one Rust built, `c` = its bytes, `d` = their length).
-enum class EeWonLobbyOp : uint32_t {
-  /// `mGame.get()`.
-  StGame = 1,
-  /// `mMyClient.get()`.
-  StMyClient,
-  /// `mMyClient = LobbyGetNetMyClient()`; returns it.
-  StSetMyClientFromNet,
-  /// `mGame = a`.
-  StSetGame,
-  /// `mJoinOp = new AsyncOp`.
-  StJoinOpNew,
-  /// `if (mJoinOp) mJoinOp->Finish(WS_Success)`.
-  StJoinOpFinish,
-  /// `LobbyRunOpWithStatus(mJoinOp, GettingGameInfo, 1, 0)`, then `mJoinOp = NULL`.
-  StJoinOpRun,
-  /// `if (mJoinOp) { mJoinOp->Kill(true); mJoinOp = NULL; }`.
-  StJoinOpKill,
-  /// `mGame->GetJoinRequest()` sent with `this->SendToCaptain`.
-  StSendJoinRequest,
-  /// `mCreateGameDialog->SetGameType(c); Reset(false); return LobbyDoDialog(dialog)`.
-  StCreateDialogRun,
-  /// `aGame = mCreateGameDialog->GetGame(); aGame->SetAddress(LobbyGetMyAddress(c)); mGame = aGame`; held.
-  StTakeDialogGame,
-  /// Logout's tail: `mCreateGameDialog->Reset(true)`, `LobbyNetLogout`, `LobbyKillPings(0)`,
-  /// `LobbyShowLoginScreen`, `LobbySaveGlobalPrefs(false)`, `LobbySaveUserPrefs(false)`, the logon sound stopped.
-  StLogoutTail,
-  /// `new ClientModeratedEvent(a, c, mGame->GetName(), d >> 1, 0, d & 1, "")` broadcast.
-  StClientModerated,
-  /// `a->AddRef()`: Rust holds it (returns `a`).
-  GameHold = 39,
-  GameRelease = 40,
-  GameIsHost,
-  GameFindClient,
-  GameType,
-  GameIsInProgress,
-  GameAreAllReady,
-  GameCanReady,
-  /// `CanStartGame() && TryStartGame()`.
-  GameCanStartAndTry,
-  GamePingReplied,
-  GameIsPinging,
-  /// `a->IsSameGame(b)`.
-  GameIsSameGame,
-  GameJoinStatus,
-  GamePing,
-  /// `LobbyGame::CreateGame(a's type)` with `CopyFrom(a)`; held.
-  GameNewCopy,
-  GamePreNetCreate,
-  GamePostNetCreate,
-  GamePreNetJoin,
-  GamePostNetJoin,
-  /// `SetIsHost(true)`, `SetCaptainId(b's id)`, `b->SetCaptain(true, true)`.
-  GameBecomeHost,
-  /// `GetClients()->AddClient(b)`, `HandleHostGame(b)`.
-  GameAddHostClient,
-  /// `ClearPlayers()`, `mMyClient = NULL`, `PreNetLeaveGame()`, `LobbyNetLeaveGame(a)`, `PostNetLeaveGame()`.
-  GameLeaveNet,
-  GameRemoveClient,
-  GameHandlePlayerJoined,
-  /// `SetInProgress(c)`, `LobbyNetSetGameInProgress(c)`, `LobbyNetAdvertiseGame()`.
-  GameSetInProgressNet,
-  /// every client with a player: `SetReady(false)` and a `PlayerChangedEvent(client, 2)`.
-  GameResetReadyFlags,
-  /// `a->GetJoinReply(*b, d)`; if not NULL sent with `this->SendToClient(d, reply)`: 1 sent, 0 none, Threw.
-  GameJoinReplySend,
-  /// `a->HandleJoinReply(*b)` or Threw.
-  GameHandleJoinReply,
-  /// `a->HandleGameMessage(c, *b, d)`: 0 or Threw.
-  GameHandleGameMessage,
-  /// `LobbyMessageBox(JoinGameErrorTitle, a->GetStatusString(c))`.
-  GameShowStatus,
-  /// `LobbyPingGame(a, true)` and a `GameChangedEvent(a, 2)`.
-  GamePingAndNotify,
-  /// `LobbyQueryGameDetails(a)`, `SetShowDetails(true)`, a `GameChangedEvent(a, 2)`.
-  GameShowDetails,
-  /// `SetShowDetails(false)`, a `GameChangedEvent(a, 2)`.
-  GameHideDetails,
-  /// `LobbyDispatchEvent(new ChangeDirectConnectEvent(1, a))`.
-  GameDirectConnect,
-  /// a `GameOptionsPopup` for `a` opened as a standard popup.
-  GameShowOptions,
-  ClientHasPlayer = 80,
-  ClientPlayer,
-  ClientIsReady,
-  ClientId,
-  /// `IsCaptain(1)`.
-  ClientIsGameCaptain,
-  /// `a->IsTeammate(b)`.
-  ClientIsTeammate,
-  ClientPlayerSetReady,
-  ClientPlayerSetPing,
-  /// a new player read from `*b` set on `a`: 1, 0 when the read failed, or Threw.
-  ClientReadPlayer,
-  /// the player-joined head for `a` and its player's bytes broadcast with `this->BroadcastToGame`.
-  ClientBroadcastJoined,
-  /// `new PlayerChangedEvent(a, c)` broadcast.
-  ClientChanged,
-  /// `new PlayerTeamChangedEvent(a, c)` broadcast.
-  ClientTeamChanged,
-  /// `b->SetPos(b->pos() + c)`.
-  BufSkip = 110,
-  /// a `ReadBuffer` over the message handed to `this->HandleMessage(.., b)`.
-  HandleBytes,
-  /// `LobbyNetSendToCaptain(message)`.
-  NetSendToCaptain,
-  /// `LobbyNetBroadcastToGame(message)`.
-  NetBroadcastToGame,
-  /// `LobbyNetSendToClient(b, message)`.
-  NetSendToClient,
-  NetKickClient,
-  NetRemoveGameAdvertisement,
-  NetHostGame,
-  NetJoinGame,
-  NetAdvertiseGame,
-  /// `static_cast<JoinGameEvent*>(a)->mGame.get()`.
-  EventJoinGame,
-  /// `static_cast<GameActionEvent*>(a)->mGame.get()`.
-  EventActionGame,
-  /// `static_cast<GameActionEvent*>(a)->mAction`.
-  EventAction,
-  BroadcastLobbyEvent = 140,
-  MessageBox,
-  YesNo,
-  /// a new AsyncOp run with status (text `c`, mode `d`, 500 ms); returns whether it was killed.
-  RunWaitOp,
-  PlaySound,
-  StagingSoundEffects,
-  ShowConfirmations,
-  FirewallTestDone,
-  BehindFirewall,
-  GameScreenType,
-  /// -1 without a lobby config, else its `mAllowJoinGameWithoutPing`.
-  AllowJoinWithoutPing,
-  Exit,
-  /// `time(NULL)`.
-  Now,
-  /// `mMyClient.get()`.
-  LanMyClient = 200,
-  /// `mMyClient = a`.
-  LanSetMyClient,
-  LanListenSocket,
-  LanServerSocket,
-  LanNetworkTimer,
-  LanDiscoveryTimer,
-  LanDiscoverySocket,
-  /// `&mDiscoveryAddress`.
-  LanDiscoveryAddress,
-  /// the lobby's auth context, if any, stops refreshing its certificate.
-  LanAuthAutoRefreshOff,
-  /// CloseConnections' sockets: the listen socket killed, the host socket closed, the network timer killed, every
-  /// pending socket closed, `mMyClient`, the socket set and the client list cleared.
-  LanCloseSockets,
-  /// `static_cast<SocketOp*>(a)->GetSocket()`.
-  LanOpSocket,
-  /// a LobbyLanSocket's client.
-  LanSocketClient,
-  /// `a->SetClient(b)`.
-  LanSocketSetClient,
-  /// `mPendingSockets.erase(a)`.
-  LanForgetSocket,
-  /// `mServerSocket->Kill()`, `mServerSocket = NULL`, `LobbyGameDisconnected(true)`.
-  LanLoseHost,
-  LanPendingCount,
-  /// the pending socket `c` in the set's order.
-  LanPendingAt,
-  LanSocketLastTime,
-  /// `a->QueueClose(c)`.
-  LanSocketClose,
-  LanStartNetworkTimer,
-  /// `GetMyLobbyGame()`.
-  LanMyGame,
-  /// a LAN join's subnet bytes: the peer's `GetSixByte()[2..4]` and ours, packed low to high.
-  LanSubnets,
-  /// whether the password (`c` UTF-16 units, `d` of them) is `a`'s.
-  LanGamePasswordIs,
-  /// a SendMsgOp of the message queued on the socket `b`.
-  LanSocketSend,
-  /// a new LobbyLanClient named `c`/`d` (UTF-16 units); held.
-  LanNewClient,
-  /// `a->SetClientId(c)`, `mClients->AddClient(a)`.
-  LanAddClient,
-  ClientHold,
-  ClientRelease,
-  /// `a`'s name, taken.
-  ClientNameTake,
-  LanClientCount,
-  /// the client `c` in the list's order.
-  LanClientAt,
-  /// `mClients->FindClient(c)`.
-  LanFindClient,
-  /// `mClients->RemoveClient(c)`; held.
-  LanRemoveClient,
-  /// `new ClientChangedEvent(a, 8, c)` broadcast.
-  LanClientChanged,
-  /// `LobbyClientLeftGame(a)`.
-  ClientLeftGame,
-  GameSetCaptainId,
-  /// `mServerSocket->SetClient(a)`, `a->SetCaptain(true, true)`.
-  LanServerClientIsCaptain,
-  /// the receive op succeeded and was not killed.
-  LanRecvOk,
-  /// the socket's last message time is now.
-  LanSocketStamp,
-  /// the receive op's message (its ByteBuffer, or 0), taken.
-  LanRecvMsgTake,
-  /// AddPendingSocket: the close and receive completions, the receive op, the time, the set.
-  LanAddPending,
-  /// a LobbyLanClient's socket.
-  LanClientSocket,
-  /// a SendMsgOp of the message queued on the client `b`'s socket.
-  LanClientSocketSend,
-  /// `mServerSocket->QueueOp(new SendMsgOp(message))`.
-  LanServerSend,
-  ClientIsIgnored,
-  /// a whisper received: the sound (if the chat sounds are on), the parser's reply name.
-  LanWhisperReceived,
-  /// `new RecvChatEvent(8, d >> 32, a, text, b)` broadcast; the text is `c` with `d & 0xffffffff` units.
-  LanRecvChat,
-  /// the staging message (the bytes from its type byte) read past the type and handed to the staging logic.
-  LanStagingRead,
-  /// ChangeLanName's dialog: Reset, LobbyDoDialog.
-  LanNameDialogRun,
-  LanNameDialogLength,
-  /// `LobbySetLanName(dialog's name)`, the lobby event 0x186d2.
-  LanNameDialogSave,
-  LanBroadcastPort,
-  /// ChangeLanPort's dialog: the game port, the port `c`, Reset, LobbyDoDialog.
-  LanPortDialogRun,
-  LanPortDialogPort,
-  /// `LobbySetLanBroadcastPort(c)`, the lobby event 0x186d2.
-  LanSetBroadcastPort,
-  /// `a->mComponent`.
-  EventComponent,
-  EventDirectIsDelete,
-  EventDirectIsAdd,
-  EventDirectGame,
-  /// a saved direct-connect game removed: the saved one, the list's, a `GameChangedEvent(a, 1)`.
-  LanDirectRemove,
-  /// HandleChangeDirectConnect's add: the dialog and the address (its DNS check), the game and its event.
-  LanDirectAdd,
-  /// a ClientOptionsPopup for `a` (room spec `c`).
-  LanShowClientOptions,
-  EventClientActionClient,
-  EventClientActionRoomSpec,
-  EventClientActionAction,
-  /// `LobbySetClientIgnored(a, c, d)`.
-  SetClientIgnored,
-  /// `new SetChatInputEvent(2, a's name, c, false)` broadcast.
-  LanSetChatInput,
-  /// `LobbyKickClient(a, false)`.
-  KickClientFromLobby,
-  /// `LobbyGetChatCommandParser()`.
-  ChatParser,
-  ParserRoomFlags,
-  ParserTarget,
-  ParserCommand,
-  ParserTextTake,
-  /// `LobbySendEventTo(new ChatCommandErrorEvent(InvalidCommand), a)`.
-  LanChatCommandError,
-  /// the LAN games cleared and synced.
-  LanClearLanGames,
-  /// every unfiltered direct-connect game pinged, the lobby event 0x186da.
-  LanPingDirectGames,
-  /// EnterLanScreen's lists: no current user, the games cleared, the saved direct-connect games, their sync.
-  LanEnterScreenLists,
-  ShowLanScreen,
-  DoCDKeyCheck,
-  KillFirewallTest,
-  /// RefreshCertificate.
-  LanRefreshCertificate,
-  /// HostGame's client: a new LobbyLanClient (id `c`, the LAN name, captain) added, the game's clients.
-  LanHostMyClient,
-  /// HostGame's listen socket bound and listening (an error dialog when not), its accept op, JoinedRoomEvent.
-  LanHostListen,
-  GameAddressPort,
-  /// the summary: the head (the message), the game's summary, sent to the address `b`.
-  LanSendSummary,
-  /// a SendBytesToOp of the message to the address `b`.
-  LanDiscoverySend,
-  /// stale LAN games removed (synced if any).
-  LanRemoveStaleGames,
-  LanStartDiscoveryTimer,
-  /// the discovery receive op is the discovery socket's and succeeded.
-  LanDiscoveryOk,
-  /// its bytes, taken.
-  LanDiscoveryTake,
-  /// HandleGameSummary from the packet past its head (port `c`).
-  LanGameSummary,
-  /// HandleGameKeepAlive (port `c`).
-  LanGameKeepAlive,
-  /// HandleGameRemoved (port `c`).
-  LanGameRemoved,
-  /// the receive op's sender address.
-  LanRecvFrom,
-  /// StartDiscovery's socket: the address, the QueueSocket, its bind (0 when bound).
-  LanOpenDiscovery,
-  /// the discovery socket's receive completion and op.
-  LanDiscoveryArm,
-  LanStopDiscovery,
-  LanClearDirectGames,
-  /// the accept op's socket (NULL when it failed or was killed).
-  LanAcceptedSocket,
-  /// a PeerAuthServerOp on the socket, tracked (30 s); nothing without an auth context.
-  LanStartPeerAuth,
-  /// `mServerSocket = new LobbyLanSocket`.
-  LanNewServerSocket,
-  GameHasPassword,
-  /// JoinGame's password: emptied.
-  LanJoinPasswordClear,
-  /// the password dialog: Reset, LobbyDoDialog, the password kept on OK.
-  LanPasswordDialogRun,
-  /// a PeerAuthOp (`c`) or ConnectOp to the game run with status: whether it succeeded.
-  LanConnect,
-  /// `LobbyGetLanName()`, taken.
-  LanNameTake,
-  LanJoinPasswordTake,
-  /// a RecvMsgOp on the host socket run with status: -1 failed, 0 no message, 1 its bytes taken.
-  LanRecvReplyTake,
-  /// JoinGame's end: the host socket's completions and receive op, the network timer, the game's clients,
-  /// JoinedRoomEvent.
-  LanJoinArm,
-  /// `((RefCount*)a)->AddRef()` (a socket's, a timer's).
-  RefHold = 400,
-  RefRelease,
-  /// `((QueueSocket*)a)->Kill()`.
-  LanSocketKill,
-  /// `((AsyncOp*)a)->Kill(true)`.
-  LanTimerKill,
-  /// a new AsyncOp with the network (`c` 0) or discovery (1) timer's completion; held.
-  LanNewTimer,
-  /// `((AsyncOp*)a)->RunAsTimer(c)`.
-  LanRunTimer,
-  /// `LobbyGameDisconnected(true)`.
-  LanGameDisconnected,
-  /// `new SyncGameListEvent(a)` broadcast.
-  LanSyncGameList,
-  /// `new GameChangedEvent(a, c)` broadcast.
-  LanGameChanged,
-  /// `new LobbyLanSocket`; held.
-  LanNewSocket,
-  /// HostGame's listen socket `a` bound to the lobby port and listening (an error dialog and 0 when not), its
-  /// accept completion and op; 1.
-  LanListen,
-  /// `new JoinedRoomEvent("", a's name, 10, c, a's clients)` broadcast.
-  LanJoinedRoom,
-  /// StartDiscovery's: `*(EeWonIpAddr*)a` the broadcast address on the LAN broadcast port, a new QueueSocket(1)
-  /// (held, returned) bound to it with address reuse, its bind status at `*(intptr_t*)b`.
-  LanNewDiscovery,
-  /// the discovery socket `a`'s receive completion and op.
-  LanArmDiscovery,
-  /// the game `a`'s summary (`WriteSummary`), taken.
-  LanSummaryTake,
-  /// a SendBytesToOp of the bytes `c`/`d` to the address `(const EeWonIpAddr*)b` queued on the socket `a`.
-  LanSendTo,
-  /// the receive op `a` is the socket `b`'s and succeeded.
-  LanOpOnSocket,
-  /// a PeerAuthOp (`c`) or ConnectOp to the game `a` on the socket `b` run with status: whether it succeeded.
-  LanConnectTo,
-  /// a RecvMsgOp on the socket `a` run with status: -1 failed, 0 no message, 1 its bytes taken into `b`.
-  LanRecvReply,
-  /// the socket `a`'s close and receive completions and its receive op.
-  LanArmSocket,
-  /// the password dialog: Reset, LobbyDoDialog.
-  LanPasswordDialog,
-  /// the password dialog's password, taken.
-  LanPasswordTake,
-  /// `LobbyPingGame(a, false)`.
-  LanPingGame,
-  /// `LobbySetCurrentUser(NULL)`.
-  LanNoCurrentUser,
-  /// `LobbyGetDirectConnectCount()`.
-  LanDirectCount,
-  /// `*(EeWonIpAddr*)a = LobbyGetDirectConnectAddressAt(c)`.
-  LanDirectAddressAt,
-  /// `a->SetName(LobbyGetDirectConnectNameAt(c))`.
-  LanDirectNameAt,
-  /// `LobbyRemoveDirectConnect(a's address)`.
-  LanRemoveSavedDirect,
-  /// AddDirectConnect's dialog and address (its DNS check): 1 with the address at `*(EeWonIpAddr*)a`, 0 when
-  /// cancelled or unresolved.
-  LanDirectAsk,
-  /// AddDirectConnect's name (the address when empty) set on the game `a` and saved with the address `b`.
-  LanDirectSave,
-  /// the summary read from the receive op `a`'s packet past its head into the game `b` (`ReadSummary`): its
-  /// result, or Threw.
-  LanReadSummary,
-  /// the receive op `a`'s sender address copied to `*(EeWonIpAddr*)b`.
-  LanRecvFromAddr,
-  /// a ClientOptionsPopup for `a` (this player's client `b`, room spec `c`).
-  LanClientOptions,
-  /// `st->mJoinOp.get() != NULL`.
-  StJoinOpIs = 600,
-  /// `st->mJoinOp.get()`.
-  StJoinOpGet,
-  /// `st->mJoinOp->Finish(WS_Success)`.
-  StJoinOpFinishSuccess,
-  /// `st->mJoinOp = NULL`.
-  StJoinOpClear,
-  /// `st->mJoinOp->Kill(true)`.
-  StJoinOpKillNow,
-  /// `LobbyRunOpWithStatus((AsyncOp*)a, title, details, 1, 0)` (`c` the two resource rows, as `MessageBox`'s).
-  RunOpWithStatusRows,
-  /// `st->mCreateGameDialog->LCall(EeWonLobbyDlgCall::Reset, true)`.
-  StCreateDialogResetAll,
-  /// `LobbyNetLogout()`.
-  NetLogout,
-  /// `LobbyKillPings(0)`.
-  KillPings,
-  /// `LobbyShowLoginScreen()`.
-  ShowLoginScreen,
-  /// `LobbySaveGlobalPrefs(false)`.
-  SaveGlobalPrefs,
-  /// `LobbySaveUserPrefs(false)`.
-  SaveUserPrefs,
-  /// `LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop()`.
-  LogonSoundStop,
-  /// `g->ClearPlayers()`.
-  GameClearPlayers,
-  /// `st->mMyClient = NULL`.
-  StClearMyClient,
-  /// `g->PreNetLeaveGame()`.
-  GamePreNetLeave,
-  /// `LobbyNetLeaveGame(g)`.
-  NetLeaveGame,
-  /// `g->PostNetLeaveGame()`.
-  GamePostNetLeave,
-  /// `g->SetInProgress(c != 0)`.
-  GameSetInProgress,
-  /// `LobbyNetSetGameInProgress(c != 0)`.
-  NetSetGameInProgress,
-  /// `LobbyPingGame(a, true)`.
-  LanPingGameNotify,
-  /// `LobbyQueryGameDetails(a)`.
-  QueryGameDetails,
-  /// `g->SetShowDetails(c != 0)`.
-  GameSetShowDetails,
-  /// `GetLobbyConfig()`.
-  LobbyConfigGet,
-  /// `((LobbyConfig*)a)->mAllowJoinGameWithoutPing`.
-  ConfigAllowJoinWithoutPing,
-  /// `GetLobbyAuthContext()`.
-  AuthGet,
-  /// `((AuthContext*)a)->SetDoAutoRefresh(c != 0)`.
-  AuthSetAutoRefresh,
-  /// `LobbyGetChatSoundEffects()`.
-  ChatSoundEffects,
-  /// `LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_WhisperRecv_Sound).get())`.
-  PlayWhisperSound,
-  /// `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`.
-  ParserSetInputName,
-  /// `LobbySetLanName(l->mLanNameDialog->InputText(0))`.
-  LanSetLanNameFromDialog,
-  /// `LobbySetLanBroadcastPort(c)`.
-  LanSetBroadcastPortTo,
-  /// `LobbyIsCDKeyValid()`.
-  CdKeyValid,
-  /// `LobbyMessageBox(title, details)` (`c` the two resource rows).
-  MessageBoxRows,
-  /// `((AuthContext*)a)->IsExpired(c)`.
-  AuthIsExpired,
-  /// `((AuthContext*)a)->SetUserName(std::wstring(gEmptyWideString))`.
-  AuthClearUserName,
-  /// `((AuthContext*)a)->SetPassword(std::wstring(gEmptyWideString))`.
-  AuthClearPassword,
-  /// `new GetCertOp((AuthContext*)a)` with a reference.
-  GetCertNew,
-  /// `((AsyncOp*)a)->GetStatus()` (netops).
-  OpStatusOf,
-  /// `l->RunTrackedOp(new PeerAuthServerOp((AuthContext*)b, (LobbyLanSocket*)a), HandlePeerAuthDone, 30000)`.
-  LanRunPeerAuth,
-  /// `((AsyncOp*)a)->Succeeded()` (netops).
-  OpSucceededOf,
-  /// `((AuthContext*)a)->GetPeerData()->GetFirstCommunity()`.
-  AuthCommunity,
-  /// `((PeerAuthServerOp*)a)->ClientPermits((DWORD)c)`.
-  PeerAuthPermits,
-  /// `((LobbyLanSocket*)a)->Fn2B0D90(LobbyGetLobbyPort(), 0)` (the bind's status).
-  LanBindLobbyPort,
-  /// `LobbyDoErrorDialog(gLobbyResources[c].mString, (WONStatus)d)`.
-  ErrorDialogRow,
-  /// `((AsyncSocket*)a)->Listen(c)` (netops).
-  SocketListen,
-  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleAccept, l))`.
-  LanArmAcceptCompletion,
-  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept))`.
-  LanArmAcceptOp,
-  /// `*(EeWonIpAddr*)a = IPAddr::GetBroadcastAddr(LobbyGetLanBroadcastPort())`.
-  LanBroadcastAddrAssign,
-  /// `new QueueSocket(1)` with a reference.
-  LanNewQueueSocket,
-  /// `((QueueSocket*)a)->Fn2B0D90(LobbyGetLanBroadcastPort(), 1)` (the bind's status).
-  LanBindBroadcast,
-  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleDiscoveryRecv, l))`.
-  LanArmDiscoveryCompletion,
-  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvFrom, NULL, NULL, NULL, 1024))`.
-  LanArmDiscoveryOp,
-  /// `new PeerAuthOp(g->GetAddress(), (AuthContext*)c, AUTH_TYPE_PERSISTENT, (LobbyLanSocket*)b, true)` with a reference.
-  LanNewPeerAuthConnect,
-  /// `new SocketOp(EeWonCoreSocketOp::Connect, (LobbyLanSocket*)b, NULL, &address)` of the game `a`'s address, with a reference.
-  LanNewConnect,
-  /// `new SocketOp(EeWonCoreSocketOp::RecvMsg, (LobbyLanSocket*)a)` with a reference.
-  LanNewRecvMsg,
-  /// `a->SetCloseCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleSocketClosed, l))`.
-  LanArmCloseCompletion,
-  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleRecvMsg, l))`.
-  LanArmRecvCompletion,
-  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvMsg))`.
-  LanArmRecvOp,
-  /// `l->mDirectConnectDialog->InputText(0).length()`.
-  LanDirectInputLength,
-  /// `g->SetName(l->mDirectConnectDialog->InputText(c))`.
-  GameSetDirectName,
-  /// `LobbyAddDirectConnect(Addr(b), l->mDirectConnectDialog->InputText(c))`.
-  AddDirectConnectNamed,
-  /// LanLogic::HandlePeerAuthDone's checks of the op `a` (lobbyops.rs): its socket when accepted, 0 (the socket
-  /// closed, or no context).
-  LanPeerAuthDone,
-  /// `(LobbyLanSocket*)((PeerAuthServerOp*)a)->GetSocket()`.
-  PeerAuthSocket,
-  /// `new LobbyLanClient`: held.
-  LanClientAlloc = 800,
-  /// `((LobbyLanClient*)a)->SetName(the UTF-16 units c, count d)`.
-  LanClientSetName,
-  /// `mLanPortDialog->LCall(SetGamePort, LobbyGetLobbyPort())`.
-  LanPortSetGamePort,
-  /// `mLanPortDialog->LCall(SetPort, c)`.
-  LanPortSetPort,
-  /// `mLanPortDialog->LCall(Reset)`.
-  LanPortReset,
-  /// `LobbyDoDialog(mLanPortDialog)`.
-  LanPortDo,
-  /// `new AsyncOp`: held.
-  LanTimerAlloc,
-  /// `((AsyncOp*)a)->SetCompletion(the network (c 0) or discovery timer's completion)`.
-  LanTimerSetCompletion,
-  /// `mCreateGameDialog->LCall(SetGameType, c)`.
-  StCreateSetType,
-  /// `mCreateGameDialog->LCall(Reset, false)`.
-  StCreateReset,
-  /// `LobbyDoDialog(mCreateGameDialog)`.
-  StCreateDo,
-  /// `mCreateGameDialog->GetGame()`: held.
-  StDialogGameHeld,
-  /// `((LobbyGame*)a)->SetAddress(LobbyGetMyAddress(c))`.
-  GameSetMyAddress,
-  /// `LobbyGame::CreateGame(((LobbyGame*)a)->GetGameType())`: held.
-  GameCreateHeld,
-  /// `((LobbyGame*)a)->CopyFrom((LobbyGame*)b)`.
-  GameCopyFrom,
-  /// `new LobbyClientSetIterator(((LobbyGame*)a)->GetClients().get())`.
-  GameClientsIterNew = 900,
-  /// `((LobbyClientSetIterator*)a)->HasMore()`.
-  ClientsIterHasMore,
-  /// `((LobbyClientSetIterator*)a)->Next((LobbyClient**)b)`: the player.
-  ClientsIterNext,
-  /// `delete (LobbyClientSetIterator*)a`.
-  ClientsIterFree,
-  /// `((LobbyPlayer*)a)->SetReady(c)`.
-  PlayerSetReady,
-  /// `((LobbyGame*)a)->GetJoinReply(*(ReadBuffer*)b, (LobbyClient*)d)`: held, 0, or Threw.
-  GameJoinReplyHeld,
-  /// the staging logic's `SendToClient((LobbyClient*)b, (const ByteBuffer*)a)`.
-  StSendToClientBuf,
-  /// `LobbyPlayer::CreatePlayer()`: held.
-  PlayerCreateHeld,
-  /// `((LobbyPlayer*)a)->ReadFromBuffer(*(ReadBuffer*)b)`, or Threw.
-  PlayerReadFrom,
-  /// `((LobbyClient*)a)->SetPlayer((LobbyPlayer*)b)`.
-  ClientSetPlayer,
-  /// `new WriteBuffer(0, true)`.
-  WbufNew,
-  /// `((WriteBuffer*)a)->AppendBytes(the bytes c, their length d)`.
-  WbufAppend,
-  /// `((LobbyClient*)a)->GetPlayer()->WriteToBuffer(*(WriteBuffer*)b)`.
-  ClientWritePlayer,
-  /// the staging logic's `BroadcastToGame(((WriteBuffer*)a)->ToByteBuffer(true).get())`.
-  StBroadcastWbuf,
-  /// `delete (WriteBuffer*)a`.
-  WbufFree,
-  /// `LobbyRunOpWithStatus((AsyncOp*)a, the rows c's title and details, the mode d, 500)`.
-  RunOpWithStatusMode,
-  /// `((AsyncOp*)a)->IsKilled()`.
-  OpIsKilled,
-  /// the third and fourth bytes of `((LobbyLanSocket*)a)->GetDestAddr()`'s six-byte form (the fourth times 256).
-  LanPeerSubnet,
-  /// the same of `IPAddr::GetLocalAddr()`.
-  LanLocalSubnet,
-  /// `LobbyHandleStagingReadBuffer(a ReadBuffer over the bytes c, length d, (LobbyClient*)b)`.
-  LanStagingBytes,
-  /// `((LobbyGame*)a)->WriteSummary(*(WriteBuffer*)b)`.
-  GameWriteSummary,
-  /// the `WriteBuffer` `a`'s bytes appended to the sink `b`.
-  WbufSink,
-  /// `((LobbyGame*)b)->ReadSummary(a ReadBuffer over the bytes c, length d)`, or Threw.
-  LanGameReadSummary,
-  /// `mDirectConnectDialog->LCall(Reset)`.
-  LanDirectReset,
-  /// `LobbyDoDialog(mDirectConnectDialog)`.
-  LanDirectDo,
-  /// `((LobbyConfig*)a)->mLobbyPort + LobbyTestPortOffset()`.
-  ConfigLobbyPortTest,
-  /// `LobbyGetLobbyPort()`.
-  LobbyPort,
-  /// the direct-connect dialog's host text (`InputText(1)` as a narrow string) appended to the sink `b`.
-  LanDirectHostTake,
-  /// `NewDnsTestOp(mDirectConnectDialog->InputText(1))`: held.
-  LanDirectDnsHeld,
-  /// `*(EeWonIpAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`.
-  DnsOpAddrAssign,
-};
-
 /// The popup kinds.
 enum class EeWonLobbyPopupKind : uint32_t {
   Client = 0,
@@ -3372,6 +1898,619 @@ enum class EeWonLobbyCtlOp : uint32_t {
   ReportMissing,
 };
 
+/// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for
+/// one Rust built, `c` = its bytes, `d` = their length).
+enum class EeWonLobbyOp : uint32_t {
+  /// `mGame.get()`.
+  StGame = 1,
+  /// `mMyClient.get()`.
+  StMyClient,
+  /// `mMyClient = LobbyGetNetMyClient()`; returns it.
+  StSetMyClientFromNet,
+  /// `mGame = a`.
+  StSetGame,
+  /// `mJoinOp = new AsyncOp`.
+  StJoinOpNew,
+  /// `if (mJoinOp) mJoinOp->Finish(WS_Success)`.
+  StJoinOpFinish,
+  /// `LobbyRunOpWithStatus(mJoinOp, GettingGameInfo, 1, 0)`, then `mJoinOp = NULL`.
+  StJoinOpRun,
+  /// `if (mJoinOp) { mJoinOp->Kill(true); mJoinOp = NULL; }`.
+  StJoinOpKill,
+  /// `mGame->GetJoinRequest()` sent with `this->SendToCaptain`.
+  StSendJoinRequest,
+  /// `mCreateGameDialog->SetGameType(c); Reset(false); return LobbyDoDialog(dialog)`.
+  StCreateDialogRun,
+  /// `aGame = mCreateGameDialog->GetGame(); aGame->SetAddress(LobbyGetMyAddress(c)); mGame = aGame`; held.
+  StTakeDialogGame,
+  /// Logout's tail: `mCreateGameDialog->Reset(true)`, `LobbyNetLogout`, `LobbyKillPings(0)`,
+  /// `LobbyShowLoginScreen`, `LobbySaveGlobalPrefs(false)`, `LobbySaveUserPrefs(false)`, the logon sound stopped.
+  StLogoutTail,
+  /// `new ClientModeratedEvent(a, c, mGame->GetName(), d >> 1, 0, d & 1, "")` broadcast.
+  StClientModerated,
+  /// `a->AddRef()`: Rust holds it (returns `a`).
+  GameHold = 39,
+  GameRelease = 40,
+  GameIsHost,
+  GameFindClient,
+  GameType,
+  GameIsInProgress,
+  GameAreAllReady,
+  GameCanReady,
+  /// `CanStartGame() && TryStartGame()`.
+  GameCanStartAndTry,
+  GamePingReplied,
+  GameIsPinging,
+  /// `a->IsSameGame(b)`.
+  GameIsSameGame,
+  GameJoinStatus,
+  GamePing,
+  /// `LobbyGame::CreateGame(a's type)` with `CopyFrom(a)`; held.
+  GameNewCopy,
+  GamePreNetCreate,
+  GamePostNetCreate,
+  GamePreNetJoin,
+  GamePostNetJoin,
+  /// `SetIsHost(true)`, `SetCaptainId(b's id)`, `b->SetCaptain(true, true)`.
+  GameBecomeHost,
+  /// `GetClients()->AddClient(b)`, `HandleHostGame(b)`.
+  GameAddHostClient,
+  /// `ClearPlayers()`, `mMyClient = NULL`, `PreNetLeaveGame()`, `LobbyNetLeaveGame(a)`, `PostNetLeaveGame()`.
+  GameLeaveNet,
+  GameRemoveClient,
+  GameHandlePlayerJoined,
+  /// `SetInProgress(c)`, `LobbyNetSetGameInProgress(c)`, `LobbyNetAdvertiseGame()`.
+  GameSetInProgressNet,
+  /// every client with a player: `SetReady(false)` and a `PlayerChangedEvent(client, 2)`.
+  GameResetReadyFlags,
+  /// `a->GetJoinReply(*b, d)`; if not NULL sent with `this->SendToClient(d, reply)`: 1 sent, 0 none, Threw.
+  GameJoinReplySend,
+  /// `a->HandleJoinReply(*b)` or Threw.
+  GameHandleJoinReply,
+  /// `a->HandleGameMessage(c, *b, d)`: 0 or Threw.
+  GameHandleGameMessage,
+  /// `LobbyMessageBox(JoinGameErrorTitle, a->GetStatusString(c))`.
+  GameShowStatus,
+  /// `LobbyPingGame(a, true)` and a `GameChangedEvent(a, 2)`.
+  GamePingAndNotify,
+  /// `LobbyQueryGameDetails(a)`, `SetShowDetails(true)`, a `GameChangedEvent(a, 2)`.
+  GameShowDetails,
+  /// `SetShowDetails(false)`, a `GameChangedEvent(a, 2)`.
+  GameHideDetails,
+  /// `LobbyDispatchEvent(new ChangeDirectConnectEvent(1, a))`.
+  GameDirectConnect,
+  /// a `GameOptionsPopup` for `a` opened as a standard popup.
+  GameShowOptions,
+  ClientHasPlayer = 80,
+  ClientPlayer,
+  ClientIsReady,
+  ClientId,
+  /// `IsCaptain(1)`.
+  ClientIsGameCaptain,
+  /// `a->IsTeammate(b)`.
+  ClientIsTeammate,
+  ClientPlayerSetReady,
+  ClientPlayerSetPing,
+  /// a new player read from `*b` set on `a`: 1, 0 when the read failed, or Threw.
+  ClientReadPlayer,
+  /// the player-joined head for `a` and its player's bytes broadcast with `this->BroadcastToGame`.
+  ClientBroadcastJoined,
+  /// `new PlayerChangedEvent(a, c)` broadcast.
+  ClientChanged,
+  /// `new PlayerTeamChangedEvent(a, c)` broadcast.
+  ClientTeamChanged,
+  /// `b->SetPos(b->pos() + c)`.
+  BufSkip = 110,
+  /// a `ReadBuffer` over the message handed to `this->HandleMessage(.., b)`.
+  HandleBytes,
+  /// `LobbyNetSendToCaptain(message)`.
+  NetSendToCaptain,
+  /// `LobbyNetBroadcastToGame(message)`.
+  NetBroadcastToGame,
+  /// `LobbyNetSendToClient(b, message)`.
+  NetSendToClient,
+  NetKickClient,
+  NetRemoveGameAdvertisement,
+  NetHostGame,
+  NetJoinGame,
+  NetAdvertiseGame,
+  /// `static_cast<JoinGameEvent*>(a)->mGame.get()`.
+  EventJoinGame,
+  /// `static_cast<GameActionEvent*>(a)->mGame.get()`.
+  EventActionGame,
+  /// `static_cast<GameActionEvent*>(a)->mAction`.
+  EventAction,
+  BroadcastLobbyEvent = 140,
+  MessageBox,
+  YesNo,
+  /// a new AsyncOp run with status (text `c`, mode `d`, 500 ms); returns whether it was killed.
+  RunWaitOp,
+  PlaySound,
+  StagingSoundEffects,
+  ShowConfirmations,
+  FirewallTestDone,
+  BehindFirewall,
+  GameScreenType,
+  /// -1 without a lobby config, else its `mAllowJoinGameWithoutPing`.
+  AllowJoinWithoutPing,
+  Exit,
+  /// `time(NULL)`.
+  Now,
+  /// `mMyClient.get()`.
+  LanMyClient = 200,
+  /// `mMyClient = a`.
+  LanSetMyClient,
+  LanListenSocket,
+  LanServerSocket,
+  LanNetworkTimer,
+  LanDiscoveryTimer,
+  LanDiscoverySocket,
+  /// `&mDiscoveryAddress`.
+  LanDiscoveryAddress,
+  /// the lobby's auth context, if any, stops refreshing its certificate.
+  LanAuthAutoRefreshOff,
+  /// CloseConnections' sockets: the listen socket killed, the host socket closed, the network timer killed, every
+  /// pending socket closed, `mMyClient`, the socket set and the client list cleared.
+  LanCloseSockets,
+  /// `static_cast<SocketOp*>(a)->GetSocket()`.
+  LanOpSocket,
+  /// a LobbyLanSocket's client.
+  LanSocketClient,
+  /// `a->SetClient(b)`.
+  LanSocketSetClient,
+  /// `mPendingSockets.erase(a)`.
+  LanForgetSocket,
+  /// `mServerSocket->Kill()`, `mServerSocket = NULL`, `LobbyGameDisconnected(true)`.
+  LanLoseHost,
+  LanPendingCount,
+  /// the pending socket `c` in the set's order.
+  LanPendingAt,
+  LanSocketLastTime,
+  /// `a->QueueClose(c)`.
+  LanSocketClose,
+  LanStartNetworkTimer,
+  /// `GetMyLobbyGame()`.
+  LanMyGame,
+  /// a LAN join's subnet bytes: the peer's `GetSixByte()[2..4]` and ours, packed low to high.
+  LanSubnets,
+  /// whether the password (`c` UTF-16 units, `d` of them) is `a`'s.
+  LanGamePasswordIs,
+  /// a SendMsgOp of the message queued on the socket `b`.
+  LanSocketSend,
+  /// a new LobbyLanClient named `c`/`d` (UTF-16 units); held.
+  LanNewClient,
+  /// `a->SetClientId(c)`, `mClients->AddClient(a)`.
+  LanAddClient,
+  ClientHold,
+  ClientRelease,
+  /// `a`'s name, taken.
+  ClientNameTake,
+  LanClientCount,
+  /// the client `c` in the list's order.
+  LanClientAt,
+  /// `mClients->FindClient(c)`.
+  LanFindClient,
+  /// `mClients->RemoveClient(c)`; held.
+  LanRemoveClient,
+  /// `new ClientChangedEvent(a, 8, c)` broadcast.
+  LanClientChanged,
+  /// `LobbyClientLeftGame(a)`.
+  ClientLeftGame,
+  GameSetCaptainId,
+  /// `mServerSocket->SetClient(a)`, `a->SetCaptain(true, true)`.
+  LanServerClientIsCaptain,
+  /// the receive op succeeded and was not killed.
+  LanRecvOk,
+  /// the socket's last message time is now.
+  LanSocketStamp,
+  /// the receive op's message (its ByteBuffer, or 0), taken.
+  LanRecvMsgTake,
+  /// AddPendingSocket: the close and receive completions, the receive op, the time, the set.
+  LanAddPending,
+  /// a LobbyLanClient's socket.
+  LanClientSocket,
+  /// a SendMsgOp of the message queued on the client `b`'s socket.
+  LanClientSocketSend,
+  /// `mServerSocket->QueueOp(new SendMsgOp(message))`.
+  LanServerSend,
+  ClientIsIgnored,
+  /// a whisper received: the sound (if the chat sounds are on), the parser's reply name.
+  LanWhisperReceived,
+  /// `new RecvChatEvent(8, d >> 32, a, text, b)` broadcast; the text is `c` with `d & 0xffffffff` units.
+  LanRecvChat,
+  /// the staging message (the bytes from its type byte) read past the type and handed to the staging logic.
+  LanStagingRead,
+  /// ChangeLanName's dialog: Reset, LobbyDoDialog.
+  LanNameDialogRun,
+  LanNameDialogLength,
+  /// `LobbySetLanName(dialog's name)`, the lobby event 0x186d2.
+  LanNameDialogSave,
+  LanBroadcastPort,
+  /// ChangeLanPort's dialog: the game port, the port `c`, Reset, LobbyDoDialog.
+  LanPortDialogRun,
+  LanPortDialogPort,
+  /// `LobbySetLanBroadcastPort(c)`, the lobby event 0x186d2.
+  LanSetBroadcastPort,
+  /// `a->mComponent`.
+  EventComponent,
+  EventDirectIsDelete,
+  EventDirectIsAdd,
+  EventDirectGame,
+  /// a saved direct-connect game removed: the saved one, the list's, a `GameChangedEvent(a, 1)`.
+  LanDirectRemove,
+  /// HandleChangeDirectConnect's add: the dialog and the address (its DNS check), the game and its event.
+  LanDirectAdd,
+  /// a ClientOptionsPopup for `a` (room spec `c`).
+  LanShowClientOptions,
+  EventClientActionClient,
+  EventClientActionRoomSpec,
+  EventClientActionAction,
+  /// `LobbySetClientIgnored(a, c, d)`.
+  SetClientIgnored,
+  /// `new SetChatInputEvent(2, a's name, c, false)` broadcast.
+  LanSetChatInput,
+  /// `LobbyKickClient(a, false)`.
+  KickClientFromLobby,
+  /// `LobbyGetChatCommandParser()`.
+  ChatParser,
+  ParserRoomFlags,
+  ParserTarget,
+  ParserCommand,
+  ParserTextTake,
+  /// `LobbySendEventTo(new ChatCommandErrorEvent(InvalidCommand), a)`.
+  LanChatCommandError,
+  /// the LAN games cleared and synced.
+  LanClearLanGames,
+  /// every unfiltered direct-connect game pinged, the lobby event 0x186da.
+  LanPingDirectGames,
+  /// EnterLanScreen's lists: no current user, the games cleared, the saved direct-connect games, their sync.
+  LanEnterScreenLists,
+  ShowLanScreen,
+  DoCDKeyCheck,
+  KillFirewallTest,
+  /// RefreshCertificate.
+  LanRefreshCertificate,
+  /// HostGame's client: a new LobbyLanClient (id `c`, the LAN name, captain) added, the game's clients.
+  LanHostMyClient,
+  /// HostGame's listen socket bound and listening (an error dialog when not), its accept op, JoinedRoomEvent.
+  LanHostListen,
+  GameAddressPort,
+  /// the summary: the head (the message), the game's summary, sent to the address `b`.
+  LanSendSummary,
+  /// a SendBytesToOp of the message to the address `b`.
+  LanDiscoverySend,
+  /// stale LAN games removed (synced if any).
+  LanRemoveStaleGames,
+  LanStartDiscoveryTimer,
+  /// the discovery receive op is the discovery socket's and succeeded.
+  LanDiscoveryOk,
+  /// its bytes, taken.
+  LanDiscoveryTake,
+  /// HandleGameSummary from the packet past its head (port `c`).
+  LanGameSummary,
+  /// HandleGameKeepAlive (port `c`).
+  LanGameKeepAlive,
+  /// HandleGameRemoved (port `c`).
+  LanGameRemoved,
+  /// the receive op's sender address.
+  LanRecvFrom,
+  /// StartDiscovery's socket: the address, the QueueSocket, its bind (0 when bound).
+  LanOpenDiscovery,
+  /// the discovery socket's receive completion and op.
+  LanDiscoveryArm,
+  LanStopDiscovery,
+  LanClearDirectGames,
+  /// the accept op's socket (NULL when it failed or was killed).
+  LanAcceptedSocket,
+  /// a PeerAuthServerOp on the socket, tracked (30 s); nothing without an auth context.
+  LanStartPeerAuth,
+  /// `mServerSocket = new LobbyLanSocket`.
+  LanNewServerSocket,
+  GameHasPassword,
+  /// JoinGame's password: emptied.
+  LanJoinPasswordClear,
+  /// the password dialog: Reset, LobbyDoDialog, the password kept on OK.
+  LanPasswordDialogRun,
+  /// a PeerAuthOp (`c`) or ConnectOp to the game run with status: whether it succeeded.
+  LanConnect,
+  /// `LobbyGetLanName()`, taken.
+  LanNameTake,
+  LanJoinPasswordTake,
+  /// a RecvMsgOp on the host socket run with status: -1 failed, 0 no message, 1 its bytes taken.
+  LanRecvReplyTake,
+  /// JoinGame's end: the host socket's completions and receive op, the network timer, the game's clients,
+  /// JoinedRoomEvent.
+  LanJoinArm,
+  /// `((RefCount*)a)->AddRef()` (a socket's, a timer's).
+  RefHold = 400,
+  RefRelease,
+  /// `((QueueSocket*)a)->Kill()`.
+  LanSocketKill,
+  /// `((AsyncOp*)a)->Kill(true)`.
+  LanTimerKill,
+  /// a new AsyncOp with the network (`c` 0) or discovery (1) timer's completion; held.
+  LanNewTimer,
+  /// `((AsyncOp*)a)->RunAsTimer(c)`.
+  LanRunTimer,
+  /// `LobbyGameDisconnected(true)`.
+  LanGameDisconnected,
+  /// `new SyncGameListEvent(a)` broadcast.
+  LanSyncGameList,
+  /// `new GameChangedEvent(a, c)` broadcast.
+  LanGameChanged,
+  /// `new LobbyLanSocket`; held.
+  LanNewSocket,
+  /// HostGame's listen socket `a` bound to the lobby port and listening (an error dialog and 0 when not), its
+  /// accept completion and op; 1.
+  LanListen,
+  /// `new JoinedRoomEvent("", a's name, 10, c, a's clients)` broadcast.
+  LanJoinedRoom,
+  /// StartDiscovery's: `*(EeWonIpAddr*)a` the broadcast address on the LAN broadcast port, a new QueueSocket(1)
+  /// (held, returned) bound to it with address reuse, its bind status at `*(intptr_t*)b`.
+  LanNewDiscovery,
+  /// the discovery socket `a`'s receive completion and op.
+  LanArmDiscovery,
+  /// the game `a`'s summary (`WriteSummary`), taken.
+  LanSummaryTake,
+  /// a SendBytesToOp of the bytes `c`/`d` to the address `(const EeWonIpAddr*)b` queued on the socket `a`.
+  LanSendTo,
+  /// the receive op `a` is the socket `b`'s and succeeded.
+  LanOpOnSocket,
+  /// a PeerAuthOp (`c`) or ConnectOp to the game `a` on the socket `b` run with status: whether it succeeded.
+  LanConnectTo,
+  /// a RecvMsgOp on the socket `a` run with status: -1 failed, 0 no message, 1 its bytes taken into `b`.
+  LanRecvReply,
+  /// the socket `a`'s close and receive completions and its receive op.
+  LanArmSocket,
+  /// the password dialog: Reset, LobbyDoDialog.
+  LanPasswordDialog,
+  /// the password dialog's password, taken.
+  LanPasswordTake,
+  /// `LobbyPingGame(a, false)`.
+  LanPingGame,
+  /// `LobbySetCurrentUser(NULL)`.
+  LanNoCurrentUser,
+  /// `LobbyGetDirectConnectCount()`.
+  LanDirectCount,
+  /// `*(EeWonIpAddr*)a = LobbyGetDirectConnectAddressAt(c)`.
+  LanDirectAddressAt,
+  /// `a->SetName(LobbyGetDirectConnectNameAt(c))`.
+  LanDirectNameAt,
+  /// `LobbyRemoveDirectConnect(a's address)`.
+  LanRemoveSavedDirect,
+  /// AddDirectConnect's dialog and address (its DNS check): 1 with the address at `*(EeWonIpAddr*)a`, 0 when
+  /// cancelled or unresolved.
+  LanDirectAsk,
+  /// AddDirectConnect's name (the address when empty) set on the game `a` and saved with the address `b`.
+  LanDirectSave,
+  /// the summary read from the receive op `a`'s packet past its head into the game `b` (`ReadSummary`): its
+  /// result, or Threw.
+  LanReadSummary,
+  /// the receive op `a`'s sender address copied to `*(EeWonIpAddr*)b`.
+  LanRecvFromAddr,
+  /// a ClientOptionsPopup for `a` (this player's client `b`, room spec `c`).
+  LanClientOptions,
+  /// `st->mJoinOp.get() != NULL`.
+  StJoinOpIs = 600,
+  /// `st->mJoinOp.get()`.
+  StJoinOpGet,
+  /// `st->mJoinOp->Finish(WS_Success)`.
+  StJoinOpFinishSuccess,
+  /// `st->mJoinOp = NULL`.
+  StJoinOpClear,
+  /// `st->mJoinOp->Kill(true)`.
+  StJoinOpKillNow,
+  /// `LobbyRunOpWithStatus((AsyncOp*)a, title, details, 1, 0)` (`c` the two resource rows, as `MessageBox`'s).
+  RunOpWithStatusRows,
+  /// `st->mCreateGameDialog->LCall(EeWonLobbyDlgCall::Reset, true)`.
+  StCreateDialogResetAll,
+  /// `LobbyNetLogout()`.
+  NetLogout,
+  /// `LobbyKillPings(0)`.
+  KillPings,
+  /// `LobbyShowLoginScreen()`.
+  ShowLoginScreen,
+  /// `LobbySaveGlobalPrefs(false)`.
+  SaveGlobalPrefs,
+  /// `LobbySaveUserPrefs(false)`.
+  SaveUserPrefs,
+  /// `LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop()`.
+  LogonSoundStop,
+  /// `g->ClearPlayers()`.
+  GameClearPlayers,
+  /// `st->mMyClient = NULL`.
+  StClearMyClient,
+  /// `g->PreNetLeaveGame()`.
+  GamePreNetLeave,
+  /// `LobbyNetLeaveGame(g)`.
+  NetLeaveGame,
+  /// `g->PostNetLeaveGame()`.
+  GamePostNetLeave,
+  /// `g->SetInProgress(c != 0)`.
+  GameSetInProgress,
+  /// `LobbyNetSetGameInProgress(c != 0)`.
+  NetSetGameInProgress,
+  /// `LobbyPingGame(a, true)`.
+  LanPingGameNotify,
+  /// `LobbyQueryGameDetails(a)`.
+  QueryGameDetails,
+  /// `g->SetShowDetails(c != 0)`.
+  GameSetShowDetails,
+  /// `GetLobbyConfig()`.
+  LobbyConfigGet,
+  /// `((LobbyConfig*)a)->mAllowJoinGameWithoutPing`.
+  ConfigAllowJoinWithoutPing,
+  /// `GetLobbyAuthContext()`.
+  AuthGet,
+  /// `((AuthContext*)a)->SetDoAutoRefresh(c != 0)`.
+  AuthSetAutoRefresh,
+  /// `LobbyGetChatSoundEffects()`.
+  ChatSoundEffects,
+  /// `LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_WhisperRecv_Sound).get())`.
+  PlayWhisperSound,
+  /// `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`.
+  ParserSetInputName,
+  /// `LobbySetLanName(l->mLanNameDialog->InputText(0))`.
+  LanSetLanNameFromDialog,
+  /// `LobbySetLanBroadcastPort(c)`.
+  LanSetBroadcastPortTo,
+  /// `LobbyIsCDKeyValid()`.
+  CdKeyValid,
+  /// `LobbyMessageBox(title, details)` (`c` the two resource rows).
+  MessageBoxRows,
+  /// `((AuthContext*)a)->IsExpired(c)`.
+  AuthIsExpired,
+  /// `((AuthContext*)a)->SetUserName(std::wstring(gEmptyWideString))`.
+  AuthClearUserName,
+  /// `((AuthContext*)a)->SetPassword(std::wstring(gEmptyWideString))`.
+  AuthClearPassword,
+  /// `new GetCertOp((AuthContext*)a)` with a reference.
+  GetCertNew,
+  /// `((AsyncOp*)a)->GetStatus()` (netops).
+  OpStatusOf,
+  /// `l->RunTrackedOp(new PeerAuthServerOp((AuthContext*)b, (LobbyLanSocket*)a), HandlePeerAuthDone, 30000)`.
+  LanRunPeerAuth,
+  /// `((AsyncOp*)a)->Succeeded()` (netops).
+  OpSucceededOf,
+  /// `((AuthContext*)a)->GetPeerData()->GetFirstCommunity()`.
+  AuthCommunity,
+  /// `((PeerAuthServerOp*)a)->ClientPermits((DWORD)c)`.
+  PeerAuthPermits,
+  /// `((LobbyLanSocket*)a)->Fn2B0D90(LobbyGetLobbyPort(), 0)` (the bind's status).
+  LanBindLobbyPort,
+  /// `LobbyDoErrorDialog(gLobbyResources[c].mString, (WONStatus)d)`.
+  ErrorDialogRow,
+  /// `((AsyncSocket*)a)->Listen(c)` (netops).
+  SocketListen,
+  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleAccept, l))`.
+  LanArmAcceptCompletion,
+  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept))`.
+  LanArmAcceptOp,
+  /// `*(EeWonIpAddr*)a = IPAddr::GetBroadcastAddr(LobbyGetLanBroadcastPort())`.
+  LanBroadcastAddrAssign,
+  /// `new QueueSocket(1)` with a reference.
+  LanNewQueueSocket,
+  /// `((QueueSocket*)a)->Fn2B0D90(LobbyGetLanBroadcastPort(), 1)` (the bind's status).
+  LanBindBroadcast,
+  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleDiscoveryRecv, l))`.
+  LanArmDiscoveryCompletion,
+  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvFrom, NULL, NULL, NULL, 1024))`.
+  LanArmDiscoveryOp,
+  /// `new PeerAuthOp(g->GetAddress(), (AuthContext*)c, AUTH_TYPE_PERSISTENT, (LobbyLanSocket*)b, true)` with a reference.
+  LanNewPeerAuthConnect,
+  /// `new SocketOp(EeWonCoreSocketOp::Connect, (LobbyLanSocket*)b, NULL, &address)` of the game `a`'s address, with a reference.
+  LanNewConnect,
+  /// `new SocketOp(EeWonCoreSocketOp::RecvMsg, (LobbyLanSocket*)a)` with a reference.
+  LanNewRecvMsg,
+  /// `a->SetCloseCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleSocketClosed, l))`.
+  LanArmCloseCompletion,
+  /// `a->SetRepeatCompletion(new LogicCompletion<LanLogic>(&LanLogic::HandleRecvMsg, l))`.
+  LanArmRecvCompletion,
+  /// `a->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvMsg))`.
+  LanArmRecvOp,
+  /// `l->mDirectConnectDialog->InputText(0).length()`.
+  LanDirectInputLength,
+  /// `g->SetName(l->mDirectConnectDialog->InputText(c))`.
+  GameSetDirectName,
+  /// `LobbyAddDirectConnect(Addr(b), l->mDirectConnectDialog->InputText(c))`.
+  AddDirectConnectNamed,
+  /// LanLogic::HandlePeerAuthDone's checks of the op `a` (lobbyops.rs): its socket when accepted, 0 (the socket
+  /// closed, or no context).
+  LanPeerAuthDone,
+  /// `(LobbyLanSocket*)((PeerAuthServerOp*)a)->GetSocket()`.
+  PeerAuthSocket,
+  /// `new LobbyLanClient`: held.
+  LanClientAlloc = 800,
+  /// `((LobbyLanClient*)a)->SetName(the UTF-16 units c, count d)`.
+  LanClientSetName,
+  /// `mLanPortDialog->LCall(SetGamePort, LobbyGetLobbyPort())`.
+  LanPortSetGamePort,
+  /// `mLanPortDialog->LCall(SetPort, c)`.
+  LanPortSetPort,
+  /// `mLanPortDialog->LCall(Reset)`.
+  LanPortReset,
+  /// `LobbyDoDialog(mLanPortDialog)`.
+  LanPortDo,
+  /// `new AsyncOp`: held.
+  LanTimerAlloc,
+  /// `((AsyncOp*)a)->SetCompletion(the network (c 0) or discovery timer's completion)`.
+  LanTimerSetCompletion,
+  /// `mCreateGameDialog->LCall(SetGameType, c)`.
+  StCreateSetType,
+  /// `mCreateGameDialog->LCall(Reset, false)`.
+  StCreateReset,
+  /// `LobbyDoDialog(mCreateGameDialog)`.
+  StCreateDo,
+  /// `mCreateGameDialog->GetGame()`: held.
+  StDialogGameHeld,
+  /// `((LobbyGame*)a)->SetAddress(LobbyGetMyAddress(c))`.
+  GameSetMyAddress,
+  /// `LobbyGame::CreateGame(((LobbyGame*)a)->GetGameType())`: held.
+  GameCreateHeld,
+  /// `((LobbyGame*)a)->CopyFrom((LobbyGame*)b)`.
+  GameCopyFrom,
+  /// `new LobbyClientSetIterator(((LobbyGame*)a)->GetClients().get())`.
+  GameClientsIterNew = 900,
+  /// `((LobbyClientSetIterator*)a)->HasMore()`.
+  ClientsIterHasMore,
+  /// `((LobbyClientSetIterator*)a)->Next((LobbyClient**)b)`: the player.
+  ClientsIterNext,
+  /// `delete (LobbyClientSetIterator*)a`.
+  ClientsIterFree,
+  /// `((LobbyPlayer*)a)->SetReady(c)`.
+  PlayerSetReady,
+  /// `((LobbyGame*)a)->GetJoinReply(*(ReadBuffer*)b, (LobbyClient*)d)`: held, 0, or Threw.
+  GameJoinReplyHeld,
+  /// the staging logic's `SendToClient((LobbyClient*)b, (const ByteBuffer*)a)`.
+  StSendToClientBuf,
+  /// `LobbyPlayer::CreatePlayer()`: held.
+  PlayerCreateHeld,
+  /// `((LobbyPlayer*)a)->ReadFromBuffer(*(ReadBuffer*)b)`, or Threw.
+  PlayerReadFrom,
+  /// `((LobbyClient*)a)->SetPlayer((LobbyPlayer*)b)`.
+  ClientSetPlayer,
+  /// `new WriteBuffer(0, true)`.
+  WbufNew,
+  /// `((WriteBuffer*)a)->AppendBytes(the bytes c, their length d)`.
+  WbufAppend,
+  /// `((LobbyClient*)a)->GetPlayer()->WriteToBuffer(*(WriteBuffer*)b)`.
+  ClientWritePlayer,
+  /// the staging logic's `BroadcastToGame(((WriteBuffer*)a)->ToByteBuffer(true).get())`.
+  StBroadcastWbuf,
+  /// `delete (WriteBuffer*)a`.
+  WbufFree,
+  /// `LobbyRunOpWithStatus((AsyncOp*)a, the rows c's title and details, the mode d, 500)`.
+  RunOpWithStatusMode,
+  /// `((AsyncOp*)a)->IsKilled()`.
+  OpIsKilled,
+  /// the third and fourth bytes of `((LobbyLanSocket*)a)->GetDestAddr()`'s six-byte form (the fourth times 256).
+  LanPeerSubnet,
+  /// the same of `IPAddr::GetLocalAddr()`.
+  LanLocalSubnet,
+  /// `LobbyHandleStagingReadBuffer(a ReadBuffer over the bytes c, length d, (LobbyClient*)b)`.
+  LanStagingBytes,
+  /// `((LobbyGame*)a)->WriteSummary(*(WriteBuffer*)b)`.
+  GameWriteSummary,
+  /// the `WriteBuffer` `a`'s bytes appended to the sink `b`.
+  WbufSink,
+  /// `((LobbyGame*)b)->ReadSummary(a ReadBuffer over the bytes c, length d)`, or Threw.
+  LanGameReadSummary,
+  /// `mDirectConnectDialog->LCall(Reset)`.
+  LanDirectReset,
+  /// `LobbyDoDialog(mDirectConnectDialog)`.
+  LanDirectDo,
+  /// `((LobbyConfig*)a)->mLobbyPort + LobbyTestPortOffset()`.
+  ConfigLobbyPortTest,
+  /// `LobbyGetLobbyPort()`.
+  LobbyPort,
+  /// the direct-connect dialog's host text (`InputText(1)` as a narrow string) appended to the sink `b`.
+  LanDirectHostTake,
+  /// `NewDnsTestOp(mDirectConnectDialog->InputText(1))`: held.
+  LanDirectDnsHeld,
+  /// `*(EeWonIpAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`.
+  DnsOpAddrAssign,
+};
+
 /// The ops (`a`, `b`, `c` as documented; a control is a `Component*` this object holds).
 enum class EeWonLobbyDlgOp : uint32_t {
   /// `SafeGetComponent(a, aPtr, b->name, b->file, b->line)` into a `SmartPtr` of `b->ty`; the control with a
@@ -3648,6 +2787,867 @@ enum class EeWonLobbyDlgOp : uint32_t {
   NameLength,
   /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
   FileListInsertName,
+};
+
+/// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`
+/// are pointers or integers as each op says. An op that returns an object "held" gives Rust a reference it gives
+/// back with `Release`.
+enum class EeWonLogicOp : uint32_t {
+  /// `((RefCount*)a)->AddRef()`.
+  AddRef = 1,
+  /// `((RefCount*)a)->Release()`.
+  Release,
+  /// `(int)((AsyncOp*)a)->GetStatus()`.
+  OpStatus,
+  /// `((AsyncOp*)a)->IsKilled()`.
+  OpKilled,
+  /// `LobbyBroadcastLobbyEvent(a, true)`.
+  BroadcastLobby,
+  /// `LobbyExit(a)`.
+  Exit,
+  /// `GetLobbyAuthContext()`.
+  AuthContext,
+  /// `GetLobbyRoot()`.
+  Root,
+  /// `LobbyBroadcastEvent(new LoginInitStatusEvent(LOBBY_STRING(a), desc, d & 1, d >> 8), true)`; the
+  /// description is `*(GUIString*)b`, or `LOBBY_STRING(c)` when `b` is NULL and `c >= 0`, else empty.
+  InitStatus,
+  /// `LobbyGetUDPManager()`.
+  UdpManager = 20,
+  /// `((UDPManager*)a)->SetDefaultCompletion(new LogicCompletion<PingLogic>(&PingLogic::HandleUDPRecv, obj))`.
+  SetDefaultRecv,
+  /// `static_cast<PingGameEvent*>(a)->mGame.get()`.
+  EventGame,
+  /// `static_cast<PingGameEvent*>(a)->mFlag`.
+  EventFlag,
+  /// `static_cast<UDPManagerRecvOp*>(a)->GetMsg()`: its data (NULL for none), its length in `*(size_t*)b`.
+  RecvMsg,
+  /// `GetMyLobbyGame()`.
+  MyGame,
+  /// `((LobbyGame*)a)->GetIsHost()`.
+  GameIsHost,
+  /// `((LobbyGame*)a)->GetGameType()`.
+  GameType,
+  /// `((LobbyGame*)a)->IsInProgress()`.
+  GameInProgress,
+  /// `((LobbyGame*)a)->IsPinging()`.
+  GameIsPinging,
+  /// `((LobbyGame*)a)->IsQueryingDetails()`.
+  GameQueryingDetails,
+  /// `((LobbyGame*)a)->SetPing(b)`.
+  GameSetPing,
+  /// `((LobbyGame*)a)->SetPingReplied(true)`.
+  GameSetPingReplied,
+  /// the config's NoPingInProgress (false without a config; netlogicops.rs answers it from lobbyconf.rs in the game).
+  NoPingInProgress,
+  /// the config's PingCeiling, 5000 without a config (answered as NoPingInProgress).
+  PingCeiling,
+  /// `LobbyGetConnectionSpeed()`.
+  ConnectionSpeed,
+  /// `new WriteBuffer(3, true)` (the reply).
+  ReplyNew,
+  /// `((WriteBuffer*)a)->AppendBytes(b, c)`.
+  BufAppend,
+  /// `((LobbyGame*)a)->WriteSummary(*(WriteBuffer*)b)`.
+  WriteSummary,
+  /// `((LobbyGame*)a)->WriteDetails(*(WriteBuffer*)b)`.
+  WriteDetails,
+  /// `((UDPManager*)a)->Send(((WriteBuffer*)b)->ToByteBuffer(true).get(), ((UDPManagerRecvOp*)c)->GetFromAddr())`.
+  ReplySend,
+  /// `delete (WriteBuffer*)a`.
+  BufFree,
+  /// (obj a `PingGameOp*`) a `WriteBuffer(0, true)` of `b` bytes at `a`, `SetOutgoing(ToByteBuffer(true))`,
+  /// `UDPManagerSendRecvOp::RunHook()`.
+  RequestSend,
+  /// (obj a `PingGameOp*`) `WONTickCount() - GetStartTime()`.
+  Elapsed,
+  /// `static_cast<PingGameOp*>(a)->mGame.get()`.
+  OpGame,
+  /// `static_cast<PingGameOp*>(a)->mRust`.
+  OpRecord,
+  /// `RunTrackedOp((AsyncOp*)a, new LogicCompletion<PingLogic>(&PingLogic::PingGameDone, obj), b)`.
+  RunTracked,
+  /// `((LobbyGame*)a)->ReadSummary(reader over *(EeWonReadBuffer*)b)` (the position written back): 0 or 1.
+  ReadSummary,
+  /// `((LobbyGame*)a)->ReadDetails(reader over *(EeWonReadBuffer*)b)` (the position written back).
+  ReadDetails,
+  /// `LobbyBroadcastEvent(new GameChangedEvent((LobbyGame*)a, 2), true)`.
+  BroadcastGameChanged,
+  /// `LobbyNotifyPingChange((LobbyGame*)a)`.
+  NotifyPing,
+  /// `mTracker.GetNumTrack()`.
+  NumTracked,
+  /// `dynamic_cast<PingGameOp*>(mTracker.GetTrackedOp(a))`'s `mGame.get()`, or NULL.
+  TrackedGame,
+  /// `mTracker.KillAll()`.
+  KillTracked,
+  /// `new PingGameOp((LobbyGame*)a, b, c)` held, then `SetUDPManager((UDPManager*)d)`.
+  NewPingOp,
+  /// `LobbyGetVersionStatus()`.
+  VersionStatus = 60,
+  /// `LobbyDoYesNoDialog(VersionOutOfData title, details, true)`.
+  OutOfDateDialog,
+  /// `mCreditsDialog->ResetScrolling(); StartScrolling(); LobbyDoDialog(it); StopScrolling()`.
+  ShowCredits,
+  /// `mTOUDialog->Reset(); LobbyDoDialog(mTOUDialog)`: the result.
+  ShowTOU,
+  /// `LobbyShowCreateAccount()` (a 1), `LobbyShowLostPassword()` (2), `LobbyShowLostUsername()` (3).
+  ShowScreen,
+  /// `LobbyGetAccountServers()`.
+  AccountServers,
+  /// a `RequestPasswordEmailOp` of `((GetLostPasswordEvent*)a)->mUserName` on `b`, run behind its status box.
+  RequestPasswordEmail,
+  /// a `RequestAccountInfoEmailOp` of `((GetLostUserNameEvent*)a)->mEmail` on `b`, run behind its status box.
+  RequestInfoEmail,
+  /// `RustServerOp::NewGetAccount(a, b)` held, `SetNum(NEWSLETTER, 1)`, run behind its status box.
+  QueryAccount,
+  /// `LobbyBroadcastEvent(new QueryAccountResultEvent(a's e-mail, a's newsletter != 0), true)`.
+  BroadcastAccount,
+  /// `RustServerOp::NewUpdateAccount(a, b, event c's password and e-mail)`, its newsletter, run behind its box.
+  UpdateAccount,
+  /// `RustServerOp::NewCreateAccount(a, event b's fields)` held, run behind its status box.
+  CreateAccount,
+  /// event `a`'s user added, the terms' times set on it, the prefs saved, event 100052, the login fields set.
+  AccountCreated,
+  /// `LobbyGetRootWindow()`.
+  RootWindow,
+  /// `((Window*)a)->GetKeyMod()`.
+  KeyMod,
+  /// `((LoginEvent*)a)->mUserName`'s `wchar_t`s (its length in `*(size_t*)b`).
+  LoginName,
+  /// `event->mUserName = event->mUserName.substr(1)`.
+  LoginStripAt,
+  /// the event's user (`LobbyFindUser`) is unknown or its terms of use are older: 0 or 1.
+  UserNeedsTOU,
+  /// `((AuthContext*)a)->SetUserName(event b's name); SetPassword(event b's password)`.
+  SetCredentials,
+  /// `LobbyDoCDKeyCheck()`.
+  DoCDKeyCheck,
+  /// `LobbyIsCDKeyValid()`.
+  CDKeyValid,
+  /// `LobbyMessageBox(InvalidCDKey title, details)`.
+  InvalidCDKeyBox,
+  /// `((AuthContext*)a)->AddCommunity(L"Admin")` (b != 0) or `RemoveCommunity(L"Admin")`.
+  SetAdmin,
+  /// `new GetCertOp(a)` held, run behind the login status box.
+  GetCert,
+  /// `((AuthContext*)a)->SetDoAutoRefresh(true)`.
+  AutoRefresh,
+  /// the event `a`'s user saved (its password when remembered), its terms' times, the prefs, the current user.
+  LoginSaveUser,
+  /// `LobbyEnterInternetScreen(a != 0)`.
+  EnterInternet,
+  /// `LobbySetVersionStatus(a)`.
+  SetVersionStatus = 100,
+  /// the config's CheckForInternet (false without a config; answered as NoPingInProgress).
+  CheckForInternet,
+  /// `AsyncSocket::HasInternetConnection()`.
+  HasInternet,
+  /// the account, auth, firewall and patch server lists cleared (those that exist).
+  ClearServerLists,
+  /// `LobbyLoadGlobalPrefs(); IPAddr::SetLocalHost(LobbyGetNetworkAdapter(), true)`.
+  LoadPrefs,
+  /// `LoadTOUTimes()`'s statements: the saved terms' files' times into `LobbySetTOUTimes`.
+  LoadTOUTimes,
+  /// `LobbyBindUDPPort()`.
+  BindUdp,
+  /// the login screen's three controls enabled (`b`) or not on root `a`.
+  EnableLogin,
+  /// `LobbyGetLobbyMusic()`.
+  LobbyMusic,
+  /// the lobby music: `SetLooping(true)` (a 0), `Play()` (1), `Stop()` (2).
+  Music,
+  /// the config and the directory, room directory and auth server lists all exist.
+  DnsReady,
+  /// the directory, room directory and auth server lists filled from the config's names.
+  FillDnsServers,
+  /// the room directory list has no address.
+  RoomDirEmpty,
+  /// `LobbyResetRoomDirServers()`.
+  ResetRoomDir,
+  /// the image of `RustServerOp* a` decoded and broadcast with `mCrossPromotion`.
+  PromotionImage,
+  /// `mCrossPromotion` = `b` bytes at `a`.
+  SetPromotionLink,
+  /// an HTTP get of the image URL (`b` bytes at `a`) in the global cache, completing in
+  /// `CrossPromotionImageCompletion`, added to `mHTTPSession`.
+  FetchPromotionImage,
+  /// `LobbyGetTOUTimes` into `*(int32_t*)a` (system) and `*(int32_t*)b` (game).
+  TOUTimes,
+  /// `((RustServerOp*)a)->GetNum(b, c)`.
+  OpNum,
+  /// the terms-of-use document of owner `b` of op `a` written to its file: 1 unless the writer threw.
+  SaveTOU,
+  /// `LobbyBroadcastEvent(new GotHTTPDocumentEvent(a), true)`.
+  BroadcastDocument,
+  /// `((RustServerOp*)a)->GetHttpDocument(b)`'s data; its length in `*(size_t*)c` (`usize::MAX`: no document).
+  DocBytes,
+  /// `LobbyBroadcastEvent(new SetCrossPromotionEvent(NULL, ""), true)`.
+  BroadcastNoPromotion,
+  /// the config and the account, auth, firewall and directory server lists all exist.
+  DirReady,
+  /// the config names auth servers (answered as NoPingInProgress).
+  HasAuthConfig,
+  /// the list of target `a` (1 auth, 2 account, 3 firewall, 4 patch), if it exists, adds op `b`'s list `c`.
+  AddDirAddresses,
+  /// the auth (a 1), account (2) or patch (4) server list's number of addresses.
+  ServerCount,
+  /// `LobbyGetDirServers()->NotifyFailed(((RustServerOp*)a)->GetCurAddr())`.
+  DirNotifyFailed,
+  /// `new GUIString(LOBBY_STRING(a))`, or an empty one for `a < 0`.
+  TextNew,
+  /// `((GUIString*)a)->append(LOBBY_STRING(b))`.
+  TextAppendRes,
+  /// `((GUIString*)a)->append(GUIString(", "))`.
+  TextAppendComma,
+  /// `((GUIString*)a)->length()`.
+  TextLength,
+  /// `((GUIString*)a)->append(*(GUIString*)b)`.
+  TextAppendText,
+  /// `delete (GUIString*)a`.
+  TextFree,
+  /// `new GUIString(LobbyFormatString(LOBBY_STRING(a), GetWONStatusString(b)))`.
+  TextStatus,
+  /// the patch server list, if it exists, `NotifyFailed`s op `a`'s current address.
+  VersionNotifyFailed,
+  /// `mAcceptOp.get() == a`.
+  IsAcceptOp,
+  /// `mAcceptOp = NULL`.
+  ClearAcceptOp,
+  /// the accepted socket of `AcceptOp* a` is from `mFirewallAddress`'s host.
+  AcceptedFromFirewall,
+  /// `LobbySetBehindFirewall(a != 0)`.
+  SetBehindFirewall,
+  /// `mAcceptOp = new AcceptOp(((AcceptOp*)a)->GetSocket())`, run with `AcceptCompletion` and the accept timeout.
+  RestartAccept,
+  /// `LobbySetPublicAddress(((DetectFirewallOp*)a)->GetPublicAddr())`.
+  SetPublicAddress,
+  /// `mFirewallSocket.get() != NULL`.
+  HasFirewallSocket,
+  /// `mFirewallAddress` = op `a`'s current address; `mAcceptOp` on `mFirewallSocket`, run; the socket dropped.
+  StartAccept,
+  /// the config exists and names a directory server (answered as NoPingInProgress).
+  DnsTestReady,
+  /// a `DNSTestOp` of the config's first directory server, tracked with `DNSCompletion`.
+  RunDnsTest,
+  /// the message of the day, terms of use and advert documents requested (when the config exists).
+  StartDocuments,
+  /// `LobbyGetDirServers()`.
+  DirServers,
+  /// the multi-directory query of the auth, database, firewall and patch servers on list `a`, tracked.
+  RunDirQuery,
+  /// the patch server list and the config exist (answered as NoPingInProgress).
+  VersionReady,
+  /// the version check op on the patch servers, tracked with `VersionCompletion`.
+  RunVersionCheck,
+  /// `LobbyGetFirewallDetectServers()`.
+  FirewallServers,
+  /// `LobbyResetFirewallTest()`.
+  ResetFirewallTest,
+  /// a `DetectFirewallOp` on list `a` (the lobby port, no listen, no wait), tracked with `FirewallCompletion`.
+  RunFirewallDetect,
+  /// `mFirewallSocket = new AsyncSocket(0)`.
+  FirewallSocketNew,
+  /// `mFirewallSocket->Fn2B0D90(LobbyGetLobbyPort(), 0)`: the status.
+  FirewallBind,
+  /// `mFirewallSocket->Listen(1000)`: the status.
+  FirewallListen,
+  /// `mFirewallSocket = NULL`.
+  FirewallSocketDrop,
+  /// a running `mAcceptOp` killed, its socket closed, the member cleared.
+  KillAcceptOp,
+  /// `mHTTPSession->KillAll()`.
+  KillHttp,
+  /// `LobbyShowInternetScreen()`.
+  ShowInternet,
+  /// `mNetworkAdapterDialog->Reset(); LobbyDoDialog(it)`: the result.
+  AdapterDialog,
+  /// `LobbySetNetworkAdapter(mNetworkAdapterDialog->GetSelectedAddress())`.
+  SetAdapter,
+  /// `LobbyDoYesNoDialog(gLobbyResources[a].mString, gLobbyResources[b].mString, true)`.
+  YesNoRes = 200,
+  /// `LobbyMessageBox(gLobbyResources[a].mString, gLobbyResources[b].mString)`.
+  MessageBoxRes,
+  /// `mCreditsDialog->LCall((EeWonLobbyDlgCall)a)`.
+  CreditsLCall,
+  /// `LobbyDoDialog(mCreditsDialog)`: the result.
+  CreditsDo,
+  /// `mTOUDialog->LCall((EeWonLobbyDlgCall)a)`.
+  TouLCall,
+  /// `LobbyDoDialog(mTOUDialog)`: the result.
+  TouDo,
+  /// `LobbyShowCreateAccount()`.
+  ShowCreateAccount,
+  /// `LobbyShowLostPassword()`.
+  ShowLostPassword,
+  /// `LobbyShowLostUsername()`.
+  ShowLostUsername,
+  /// `LobbyRunOpWithStatus(op a, gLobbyResources[b], gLobbyResources[c], d & 0xff, d >> 8)`.
+  RunWithStatusRes,
+  /// `((RustServerOp*)a)->SetNum(b, c)`.
+  OpSetNum,
+  /// `new GetCertOp(a)`, held (a reference the Rust gives back).
+  GetCertNew,
+  /// `RustServerOp::NewGetAccount(a, b)`, held.
+  GetAccountNew,
+  /// `RustServerOp::NewRequest(ee_won_reqop_password_email(a, b), c)`, held.
+  PasswordEmailNew,
+  /// `RustServerOp::NewRequest(ee_won_reqop_info_email(a, b), c)`, held.
+  InfoEmailNew,
+  /// `RustServerOp::NewUpdateAccount(a, b, event c's NewPassword, its Email)`, held.
+  UpdateAccountNew,
+  /// `RustServerOp::NewCreateAccount(a, event b's members)`, held.
+  CreateAccountNew,
+  /// `((AuthContext*)a)->AddCommunity(L"Admin")`.
+  AuthAddAdmin,
+  /// `((AuthContext*)a)->RemoveCommunity(L"Admin")`.
+  AuthRemoveAdmin,
+  /// `LobbyAddUser(event a's UserName, "", false)`.
+  AddUserNamed,
+  /// `LobbyAddUser(event a's UserName, the empty GUIString, false)`.
+  AddUserNoPassword,
+  /// `LobbyAddUser(event a's UserName, its Password, false)`.
+  AddUserWithPassword,
+  /// the user `a`'s terms-of-use times set to the lobby's (`LobbyGetTOUTimes`, `LobbyUserSetTOU`).
+  UserSetTOUNow,
+  /// `LobbySaveGlobalPrefs(true)`.
+  SaveGlobalPrefsNow,
+  /// `LobbySetCurrentUser(a)`.
+  SetCurrentUser,
+  /// `LobbyBroadcastEvent(SetLoginFieldsEvent(event a's UserName, its Password, false), true)`.
+  BroadcastLoginFields,
+  /// `LobbyFindUser(GUIString(new GUIStringData(event a's UserName)))`.
+  FindUserOfEvent,
+  /// `LobbyIsTOUNewer(LobbyUserTOU(a, 0), LobbyUserTOU(a, 1))`.
+  UserTOUNewer,
+  /// `((AuthContext*)a)->SetUserName(event b's UserName)`.
+  AuthSetUserNameOf,
+  /// `((AuthContext*)a)->SetPassword(event b's Password)`.
+  AuthSetPasswordOf,
+  /// `InitList(a)` (1 auth, 2 account, 3 firewall detect, 4 patch servers).
+  InitListGet = 240,
+  /// `((ServerContext*)a)->Clear()`.
+  ServerClear,
+  /// `WONFile(LobbyGetSysTOUPath()).GetModifyTime()`.
+  SysTouModifyTime,
+  /// `WONFile(LobbyGetGameTOUPath()).GetModifyTime()`.
+  GameTouModifyTime,
+  /// `LobbySetTOUTimes(a, b)`.
+  SetTOUTimes,
+  /// the lobby music `SetLooping(true)`.
+  MusicSetLooping,
+  /// the lobby music `Play()`.
+  MusicPlay,
+  /// the lobby music `Stop()`.
+  MusicStop,
+  /// an address with `SetRememberHostString(true)` (the original's unused local).
+  RememberHostAddress,
+  /// `LobbyGetDirServers()->RemoveAllAddresses()`.
+  DirServersRemoveAll,
+  /// the picture at the HTTP get op `a`'s local path decoded, held (NULL: none).
+  PromotionDecode = 253,
+  /// `LobbyBroadcastEvent(SetCrossPromotionEvent(a, mCrossPromotion), true)`.
+  PromotionBroadcast,
+  /// `RustServerOp::NewHttpGet(std::string(a, b))`, held.
+  HttpGetNew,
+  /// the HTTP get op `a`'s cache: the global cache in the WON directory.
+  HttpGetSetCache,
+  /// the HTTP get op `a`'s completion: `CrossPromotionImageCompletion`.
+  HttpGetSetPromotionCompletion,
+  /// `mHTTPSession->AddOp(a)`.
+  SessionAddOp,
+  /// `LoginInitStatusEvent(gLobbyResources[a], *(GUIString*)b, d & 1, d >> 8)` broadcast.
+  InitStatusText,
+  /// `LoginInitStatusEvent(gLobbyResources[a], gLobbyResources[c], d & 1, d >> 8)` broadcast.
+  InitStatusRes,
+  /// `LoginInitStatusEvent(gLobbyResources[a], gEmptyGUIString, d & 1, d >> 8)` broadcast.
+  InitStatusEmpty,
+  /// `((ServerContext*)a)->AddAddressesFromDir(op b's directory list c, NULL)`.
+  ServerAddFromDir,
+  /// `((ServerContext*)a)->NotifyFailed(op b's current address)`.
+  ServerNotifyFailed,
+  /// `mAcceptOp = new SocketOp(Accept, socket op a's socket)`.
+  AcceptOpNewFrom,
+  /// `mAcceptOp = new SocketOp(Accept, mFirewallSocket)`.
+  AcceptOpNewFirewall,
+  /// `RunOp(mAcceptOp, AcceptCompletion, gLobbyAcceptTimeout)`.
+  AcceptOpRun,
+  /// `mFirewallAddress = firewall op a's current address`.
+  SetFirewallAddress,
+  /// `LobbyGetRoomDirServers()`.
+  RoomDirServersGet = 269,
+  /// `new DNSTestOp(std::string((const char*)a, b))` (the config's first directory server), held.
+  DnsOpNew,
+  /// `RunTrackedOp(a, DNSCompletion, 0)`.
+  RunTrackedDns,
+  /// `RunTrackedOp(a, HTTPDocumentCompletion, 0)`.
+  RunTrackedDocument,
+  /// `RunTrackedOp(a, DirectoryCompletion, 0)`.
+  RunTrackedDirectory,
+  /// `RunTrackedOp(a, VersionCompletion, 0)`.
+  RunTrackedVersion,
+  /// `RunTrackedOp(a, FirewallCompletion, 0)`.
+  RunTrackedFirewall,
+  /// `RustServerOp::NewHttpDocument(std::string((const char*)b, c), a)` (the config's product), held.
+  HttpDocNew,
+  /// `((RustServerOp*)a)->SetBytes(EE_WON_HTTPDOC_CONFIG, std::string((const char*)b, c))` (the config's language).
+  HttpDocSetConfig,
+  /// `((RustServerOp*)a)->Set(EE_WON_HTTPDOC_SESSION, mHTTPSession)`.
+  HttpDocSetSession,
+  /// `new DetectFirewallOp(a)`, held.
+  FirewallOpNew = 281,
+  /// `((DetectFirewallOp*)a)->SetListenPort(LobbyGetLobbyPort())`.
+  FirewallSetListenPort,
+  /// `((DetectFirewallOp*)a)->SetDoListen(b != 0)`.
+  FirewallSetDoListen,
+  /// `((DetectFirewallOp*)a)->SetWaitForConnect(b != 0)`.
+  FirewallSetWaitForConnect,
+  /// `mAcceptOp.get() != NULL`.
+  HasAcceptOp,
+  /// `mAcceptOp->Kill(true)`.
+  AcceptOpKill,
+  /// `mAcceptOp->GetSocket() != NULL`.
+  AcceptOpHasSocket,
+  /// `mAcceptOp->GetSocket()->Close()`.
+  AcceptOpCloseSocket,
+  /// `mNetworkAdapterDialog->LCall(Reset)`.
+  AdapterReset,
+  /// `LobbyDoDialog(mNetworkAdapterDialog)`: the result.
+  AdapterDo,
+  /// `((ServerContext*)a)->AddAddress(IPAddr(std::string((const char*)b, c)))` (a config server's name).
+  ServerAddAddress,
+  /// `RustServerOp::NewRequest((EeWonReqOp*)b, (ServerContext*)a)`, held.
+  RequestNew,
+};
+
+/// The host's ops. `a`..`e` are pointers or integers as each op says; `L` is the shell (`RoutingLogic*`).
+enum class EeWonRouteLogicOp : uint32_t {
+  /// `((RefCount*)a)->AddRef()`.
+  AddRef = 1,
+  /// `((RefCount*)a)->Release()`.
+  Release,
+  /// `delete (GUIString*)a`.
+  TextFree,
+  /// `((GUIString*)a)->length()`.
+  TextLength,
+  /// a list `a` the host made (`kind` b: 1 data objects, 2 directory entities, 3 a client iterator) deleted.
+  ListFree,
+  /// text `a`'s (`GUIString*`, 0 the empty text) `wchar_t` unit count; its units written to `b` (`uint32_t`s)
+  /// when not 0 (WONLobby round 14: the requests [`conn_request`] makes read their texts with it).
+  TextUnits,
+  /// `L->mKilled`.
+  Killed = 10,
+  /// `(int)((AsyncOp*)a)->GetStatus()`.
+  OpStatus,
+  /// `((AsyncOp*)a)->IsKilled()`.
+  OpKilled,
+  /// `((AsyncOp*)a)->Kill(true)`.
+  OpKill,
+  /// `((AsyncOp*)a)->Finish(WS_Success)`.
+  OpFinish,
+  /// `new AsyncOp`, held.
+  AsyncOpNew,
+  /// `L->RunOp((AsyncOp*)a, NULL, 0)`.
+  RunOp,
+  /// `LobbyRunOpWithStatus((AsyncOp*)a, LOBBY_STRING(b), LOBBY_STRING(c), d & 0xff, d >> 8)`.
+  RunWithStatus,
+  /// `time(NULL)`.
+  Now,
+  /// `WONTickCount()`.
+  Tick,
+  /// `GetLobbyWindow()->GetLastInputTick()`.
+  LastInputTick,
+  /// `LobbyBroadcastLobbyEvent(a, true)`.
+  BroadcastLobby,
+  /// a setting: 1 chat sounds, 2 staging sounds, 3 lobby sounds, 4 auto-ping games, 5 lobby music, 6 anonymous
+  /// to friends, 7 filter dirty words, 8 on the Internet screen, 9 the user cancelled the last status op.
+  Pref,
+  /// `LobbyPlaySound(LOBBY_SOUND(a).get())`.
+  Sound,
+  /// `LobbyMessageBox(LOBBY_STRING(a), LOBBY_STRING(b))`.
+  MessageBox,
+  /// `LobbyDoErrorDialog(LOBBY_STRING(a), (WONStatus)b)`.
+  ErrorDialog,
+  /// `LobbyDoYesNoDialog(LOBBY_STRING(a), LOBBY_STRING(b), true)`.
+  YesNo,
+  /// a config exists (netlogicops.rs answers it from lobbyconf.rs in the game).
+  HasConfig,
+  /// the config's PingCeiling, or -1 without a config (answered as HasConfig).
+  ConfigPingCeiling,
+  /// `GetLobbyAuthContext()`.
+  AuthContext,
+  /// `((AuthContext*)a)->SetDoAutoRefresh(false)`.
+  AuthStopRefresh,
+  /// `GetMyLobbyGame()`.
+  MyGame,
+  /// `GetMyLobbyClient()`.
+  MyClient,
+  /// `LobbyGetChatCommandParser()`.
+  Parser,
+  /// a lobby call: 1 `LobbyKillPings(NULL)`, 2 `LobbyGameDisconnected(b != 0)`, 3 `LobbyLeaveGame(b != 0)`
+  /// (its result), 4 `LobbyShowLobbyTab()`, 5 `LobbyHostGame()`, 6 `LobbyGetNumPingsToDo()`, 7 `LobbyLogout(false)`,
+  /// 8 `LobbyShowInternetScreen()`.
+  Lobby,
+  /// `LobbyHandleStagingMessage(((RoutingOp*)a)->GetData().get(), (LobbyClient*)b)`.
+  HandleStaging,
+  /// `LobbyClientLeftGame((LobbyClient*)a)`.
+  ClientLeftGame,
+  /// `LobbyClientKicked((LobbyClient*)a, b != 0)`.
+  ClientKicked,
+  /// `LobbyKickClient((LobbyClient*)a, b != 0)`.
+  KickClient,
+  /// `LobbyPingGame((LobbyGame*)a, false)`.
+  PingGame,
+  /// `LobbyJoinGame((LobbyGame*)a)`.
+  JoinGame,
+  /// `LobbySetClientBlocked((LobbyClient*)a, b != 0, 4)`.
+  SetBlocked,
+  /// `LobbySetClientIgnored((LobbyClient*)a, b != 0, 4)`.
+  SetIgnored,
+  /// `LobbySetLastRoom(((LobbyServer*)a)->GetName(), ((LobbyGroup*)b)->GetName())`.
+  SetLastRoom,
+  /// `LobbyGetReconnectId(((LobbyServer*)a)->GetAddress())`.
+  ReconnectId,
+  /// `LobbySetReconnectId(((LobbyServer*)a)->GetAddress(), b)`.
+  SetReconnectId,
+  /// `new ClientOptionsPopup` held by a `SmartPtr`, `Init(a, b, c)`, `LobbyOpenPopup(it, PopupFlag_StandardPopup,
+  /// -1, -1)`.
+  ClientOptions,
+  /// `new FriendOptionsPopup`, `Init(a, b)`, opened as `ClientOptions`.
+  FriendOptions,
+  /// a server's (`a`) value: 0 `GetClients().get()`, 1 `GetConnection().get()`, 2 `GetMyClient()`, 3
+  /// `GetMyClientId()`, 4 `GetName() == LobbyGetLastServerName()`, 5 `GetNumClients()`, 6
+  /// `HasAddress(the config's language)` (modelobj.rs), 7 `IsConnected()`, 8 `GetGroupCount()`, 9
+  /// `GetQueryingGroups()`, 10 `GetLastPing()`.
+  ServerNum = 50,
+  /// `((LobbyServer*)a)->FindClientByWONId(b)`.
+  ServerFindByWonId,
+  /// `((LobbyServer*)a)->GetGroup(b)`.
+  ServerGroup,
+  /// `((LobbyServer*)a)->GetClient(b)`.
+  ServerClient,
+  /// `((LobbyServer*)a)->GroupAt(b)`.
+  ServerGroupAt,
+  /// `((LobbyServer*)a)->AddClientToGroup((LobbyClient*)b, (unsigned char)c, (LobbyGroup*)d)`.
+  ServerAddClientToGroup,
+  /// `((LobbyServer*)a)->AddGroup(((RoutingOp*)b)->GetGroupInfo().get())`.
+  ServerAddGroup,
+  /// `((LobbyServer*)a)->AddClient(((RoutingOp*)b)->GetClientInfo().get())`.
+  ServerAddClient,
+  /// `((LobbyServer*)a)->RemoveGroup(b)`, held.
+  ServerRemoveGroup,
+  /// `((LobbyServer*)a)->RemoveClient(b)`, held.
+  ServerRemoveClient,
+  /// `((LobbyServer*)a)->RemoveClientFromGroup(b, (LobbyGroup*)c)`, held.
+  ServerRemoveClientFromGroup,
+  /// a server's (`a`) call: 1 `Disconnect()`, 2 `GetClients()->ClearInvited()`, 3 `UpdateFriends()`, 4
+  /// `ClearGroups()`, 5 `SetQueryingGroups(c != 0)`, 6 `SetLastPing(c)`, 7 `SetMyClientId(c)`, 8
+  /// `SetConnection((RoutingConnection*)c)`.
+  ServerDo,
+  /// `RoutingClientMap m; ((RoutingOp*)b)->GetClients(m); ((LobbyServer*)a)->SyncClients(m)`.
+  ServerSyncClients,
+  /// `RoutingGroupMap m; ((RoutingOp*)b)->GetGroups(m); ((LobbyServer*)a)->SyncGroups(m, c != 0)`.
+  ServerSyncGroups,
+  /// `((LobbyFriend*)a)->GetAddress() == ((LobbyServer*)b)->GetAddress()`.
+  FriendAtServer,
+  /// `L->mServerList`'s: 0 `GetCount()`, 1 `IsEmpty()`.
+  ListNum,
+  /// `L->mServerList->ServerAt(a)`.
+  ListAt,
+  /// `L->mServerList->AddressAt(a) == ((LobbyServer*)b)->GetAddress()`.
+  ListAddressIs,
+  /// a group's (`a`) value: 0 `GetId()`, 1 `IsGameGroup()`, 2 `IsPublicChatGroup()`, 3 `GetNumClients()`, 4
+  /// `IsPasswordProtected()`, 5 `IsAskToJoin()`, 6 `GetCaptainId()`, 7 `GetName().length()`, 8
+  /// `GetName() == LobbyGetLastRoomName()`, 9 `GetClients().get()`.
+  GroupNum,
+  /// `((LobbyGroup*)a)->FindClient(b)`.
+  GroupFindClient,
+  /// `((LobbyGroup*)a)->SetCaptain(b, (LobbyClient**)c)`.
+  GroupSetCaptain,
+  /// a client's (`a`) value: 0 `GetClientId()`, 1 `GetWONUserId()`, 2 `IsFriend()`, 3 `IsAnonymous()`, 4
+  /// `IsIgnored()`, 5 `IsBlocked()`, 6 `IsInChatGroup()`, 7 `GetChatGroupId()`, 8 `IsInGameGroup()`, 9
+  /// `GetGameGroupId()`, 10 `IsAway()`, 11 `IsModerator()`, 12 `IsAdmin()`, 13 `GetCDKeyId()`.
+  ClientNum,
+  /// a client's (`a`) call: 1 `SetMemberFlags((unsigned char)c, d != 0)`, 2 `SetClientFlags(c)`, 3
+  /// `SetIsFriend(c != 0)`, 4 `SetInvited(c != 0)`.
+  ClientDo,
+  /// `((LobbyClient*)a)->IsTeammate((LobbyClient*)b)`.
+  ClientIsTeammate,
+  /// a friend's (`a`) value: 0 `GetFlags()`, 1 `GetLastLocate()`, 2 `GetUserId()`, 3 `GetAnonymous()`, 4
+  /// `GetLastSearch()`, 5 `GetSearchStart()`.
+  FriendNum,
+  /// a friend's (`a`) call: 1 `SetAnonymous(c != 0)`, 2 `SetStatusFromClient((LobbyClient*)c)`, 3
+  /// `SetLocation(server c's address, its name, d)`, 4 `ClearLocation()`, 5 `StartLocate(c)`, 6
+  /// `SetLastSearch(c)`, 7 `EndLocate(c)`.
+  FriendDo,
+  /// `LobbyFindFriend(a)`.
+  FindFriend,
+  /// `LobbyAddFriend(((LobbyClient*)a)->GetName(), ((LobbyClient*)a)->GetWONUserId())`.
+  AddFriendOfClient,
+  /// `LobbyAddFriend(*(GUIString*)a, b)`.
+  AddFriendNamed,
+  /// `LobbyRemoveFriend(a)`.
+  RemoveFriend,
+  /// `LobbyGetFriendCount()`.
+  FriendCount,
+  /// `LobbyGetFriendAt(a)`.
+  FriendAt,
+  /// a game's (`a`) value: 0 `GetAskToJoin()`, 1 `GetInviteOnly()`, 2 `GetGameType()`, 3 `GetGroupId()`, 4
+  /// `GetIsHost()`, 5 `GetIsFiltered()`, 6 `GetHasPassword()`, 7 `CanJoin()`, 8 `GetPing()`, 9 `GetSkill()`.
+  GameNum,
+  /// a game's (`a`) call: 1 `SetGroupId(c)`, 2 `SetClients((LobbyClientList*)c)`, 3 `SetInvited(c != 0)`, 4
+  /// `ReadGroup((LobbyGroup*)c)`.
+  GameDo,
+  /// `((LobbyGame*)a)->ReadSummaryBuffer(((RoutingOp*)b)->GetData().get())`.
+  GameReadSummary,
+  /// `new GUIString(((LobbyGame*)a)->GetName())` (b 0) or its `GetPassword()` (b 1).
+  GameText,
+  /// `LobbyGame::CreateGame(LobbyGameType_Internet)`, held.
+  GameCreate,
+  /// `L->mGameList`'s call: 1 `Clear()`, 2 `Rewind()`, 3 `HasMore()`, 4 `Next()`, 5 `GetGame(b)`, 6
+  /// `AddGame((LobbyGame*)b)`, 7 `RemoveGame(b)` (held), 8 `GetOrCreateGame(b, (bool*)c)`.
+  GameList,
+  /// `((RoutingOp*)a)->Num(b)`.
+  RNum = 100,
+  /// `((RoutingOp*)a)->SetNum(b, c)`.
+  RSetNum,
+  /// `((RoutingOp*)a)->SetText(b, text c)`.
+  RSetText,
+  /// `((RoutingOp*)a)->DataType() == L->mGameDataType`.
+  RIsGameData,
+  /// `((RoutingOp*)a)->Recipients()`'s front, or -1 when empty.
+  RRecipient,
+  /// `((RoutingOp*)a)->mConnection.get()`.
+  RConnection,
+  /// `new RoutingOp((RoutingConnection*)a, (RoutingOpType)b)`, held.
+  RNew,
+  /// `((RoutingOp*)a)->GetDataObjects(list)` into a new list (held: `ListFree` kind 1); its size.
+  RDataObjects,
+  /// the data object `b` of list `a`: its `mLinkId`.
+  DataObjectLink,
+  /// `((LobbyGame*)a)->ReadSummaryBuffer(list b's object c's mData.get())`.
+  GameReadDataObject,
+  /// `(intptr_t)static_cast<RefCount*>(((SocketOp*)a)->GetSocket())`.
+  OpSocket,
+  /// `new RoutingConnection`, held.
+  ConnNew,
+  /// a connection's (`a`) call: 1 `SetAuth((AuthContext*)b, AUTH_TYPE_PERSISTENT)`, 2 the twenty notification
+  /// completions (`SetOpCompletion(type, new RoutingOpCompletion(code, L))`), 3 `SetCloseCompletion(new
+  /// LogicCompletion<RoutingLogic>(&RoutingLogic::ConnectionClosed, L))`, 4 `SubscribeDataObject(0xffff,
+  /// L->mGameDataType, false, new RoutingOpCompletion(21, L))`, 5 `IsConnected()`, 6 `AbortServerShutdown(NULL)`,
+  /// 7 `BecomeModerator(b != 0, NULL)`, 8 `LeaveGroup(b, NULL)`, 9 `CancelJoinGroup(b, true, NULL)`, 10
+  /// `ReplaceDataObject(b, L->mGameDataType, gEmptyWideString, NULL)`.
+  ConnDo,
+  /// `((RoutingConnection*)a)->SendData((const ByteBuffer*)b, 0, c, NULL)`.
+  ConnSendData,
+  /// `WriteBuffer w(0, true); ((LobbyGame*)b)->WriteSummary(w); ((RoutingConnection*)a)->CreateDataObject(true,
+  /// c, L->mGameDataType, gEmptyWideString, w.ToByteBuffer(true).get(), NULL)`.
+  ConnAdvertise,
+  /// `((RoutingConnection*)a)->SetClientFlags(b, c, d, e, NULL)`.
+  ConnSetClientFlags,
+  /// `((RoutingConnection*)a)->SetGroupFlags(b, c, d, 0, 0, NULL)`.
+  ConnSetGroupFlags,
+  /// `((RoutingConnection*)a)->BanClient(b & 0xffff, b >> 16 != 0, c, text d, e, NULL)`.
+  ConnBan,
+  /// `((RoutingConnection*)a)->MuteClient(b & 0xffff, b >> 16 != 0, c, text d, e, NULL)`.
+  ConnMute,
+  /// `((RoutingConnection*)a)->BanClientByWONId(b, false, 0, std::wstring(gEmptyWideString), c, NULL)`.
+  ConnBanByWonId,
+  /// `((RoutingConnection*)a)->MuteClientByWONId(b, false, 0, std::wstring(gEmptyWideString), c, NULL)`.
+  ConnMuteByWonId,
+  /// `((RoutingConnection*)a)->AcceptClient(b, c, d != 0, gEmptyWideString, NULL)`.
+  ConnAccept,
+  /// `((RoutingConnection*)a)->InviteClient(b, c, d != 0, text e, NULL)`.
+  ConnInvite,
+  /// `((RoutingConnection*)a)->SendChat(text b, c, d, NULL)`.
+  ConnSendChat,
+  /// `((RoutingConnection*)a)->SendChatTo(text b, c, the d ids at e (uint16_t), NULL)`.
+  ConnSendChatTo,
+  /// `((RoutingConnection*)a)->SendServerAlert(text b, NULL)`.
+  ConnAlert,
+  /// `((RoutingConnection*)a)->StartServerShutdown(text b, c, NULL)`.
+  ConnStartShutdown,
+  /// `new ServerConnectionConnectOp((RoutingConnection*)a, ((LobbyServer*)b)->GetAddress())`, held.
+  ConnectOpNew,
+  /// the parser's (`a`) value: 0 `GetRoomFlags()`, 1 `GetCommand()`, 2 `GetDuration()`, 3 `GetTarget()`, 4
+  /// `GetClients()`.
+  ParserNum = 140,
+  /// `new GUIString(((ChatCommandParser*)a)->GetText())`.
+  ParserText,
+  /// `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`.
+  ParserSetInput,
+  /// `new LobbyClientIterator((LobbyClientList*)a)` (held: `ListFree` kind 3).
+  IterNew,
+  /// the iterator's `HasMore()`.
+  IterHasMore,
+  /// the iterator's `Next()`.
+  IterNext,
+  /// an event's (`a`) member: 1 the accept's `mClient.get()`, 2 its `mAccepted`, 3 the friend action's
+  /// `mFriend.get()`, 4 its `mAction`, 5 its `mValue`, 6 the jump's `mGroupId`, 7 Quick Play's `mGameType`, 8 the
+  /// client action's `GetRoomSpec()`, 9 its `GetClient()`, 10 its `GetAction()`, 11 the join room's `mGroupId`, 12
+  /// the join friend's room `mFriend.get()`, 13 `mComponent`.
+  EventNum,
+  /// `L->GetServer(event a's mAddress)` (a create room, join room or query server groups event).
+  EventServer,
+  /// `((LobbyServer*)b)->GetAddress() == ((JumpToRoomEvent*)a)->mAddress`.
+  EventAddressIs,
+  /// `((LobbyGame*)a)->GetName() == ((JumpToRoomEvent*)b)->mRoomName`.
+  GameNameIsEvent,
+  /// the friend's (`a`) `GetAddress().IsValid()`.
+  FriendAddressValid,
+  /// `L->GetServer(((LobbyFriend*)a)->GetAddress())`.
+  FriendServer,
+  /// `LobbyDoDialog(dialog a)` (1 add friend, 2 admin action, 3 bad user, 4 create room, 5 password, 6 room).
+  DialogDo,
+  /// dialog a's `Reset`: create room `Reset(b != 0)`, password `Reset()`, admin action `Reset(b, (LobbyClient*)c)`,
+  /// add friend `Reset()`.
+  DialogReset,
+  /// a dialog's text, new: 1 the create room's `GetRoomName()`, 2 its `GetPassword()`, 3 the password's
+  /// `GetPassword()`, 4 the admin action's `GetExplanation()`, 5 the add friend's `GetName()`.
+  DialogText,
+  /// a dialog's value: 1 the admin action's `GetApplyToServer()`, 2 its `GetNumSeconds()`, 3 the room dialog's
+  /// `GetParent() != NULL`.
+  DialogNum,
+  /// `GetLobbyWindow()->EndDialog(-1, NULL, L->mRoomDialog.get())`.
+  RoomDialogEnd,
+  /// `RoutingBadUserList l; ((RoutingOp*)a)->GetBadUsers(l); L->mBadUserDialog->SetUserList(l, b != 0)`.
+  BadUserSet,
+  /// `L->mBadUserDialog->GetIds(ids)`, each pushed to sink `a` by `ee_won_routelogic_push`.
+  BadUserIds,
+  /// `ClientChangedEvent((LobbyClient*)a, b, c)`.
+  EvClientChanged = 170,
+  /// `GroupChangedEvent((LobbyGroup*)a, (LobbyServer*)b, c)`.
+  EvGroupChanged,
+  /// `FriendChangedEvent((LobbyFriend*)a, b)`.
+  EvFriendChanged,
+  /// `AnnounceFriendEvent((LobbyFriend*)a, b, c)`.
+  EvAnnounceFriend,
+  /// `AnnounceClientLocationEvent((LobbyClient*)a, chat group b's name, game group c's name (empty for NULL), d)`.
+  EvAnnounceClient,
+  /// `GameChangedEvent((LobbyGame*)a, b)`.
+  EvGameChanged,
+  /// `GroupInvitationEvent(4, game a's name, its group id, (LobbyClient*)b, c != 0, op d's comment, false)`.
+  EvInvitationRecv,
+  /// `GroupInvitationEvent(4, group a's name, its id, (LobbyClient*)b, c != 0, text d, true)`.
+  EvInvitationSent,
+  /// `GroupJoinAttemptEvent(6, (LobbyClient*)a, op b's comment)`.
+  EvJoinAttempt,
+  /// `RecvChatEvent(a, b, (LobbyClient*)c, op d's text, (LobbyClient*)e)`.
+  EvRecvChat,
+  /// `AlertEvent(4, a, a == 1 ? op b's time : 0, op b's text)`.
+  EvAlert,
+  /// `ClientModeratedEvent((LobbyClient*)a, b, the name of c (a group when d & 0x100, else a server), d & 0xff,
+  /// op e's time, true, op e's comment)`.
+  EvModerated,
+  /// `LeftRoomEvent(a, b != 0, c != 0)`.
+  EvLeftRoom,
+  /// `SyncGameListEvent(L->mGameList.get())`.
+  EvSyncGameList,
+  /// `JoinedRoomEvent(server a's name, group b's name, c, server a's my client id, group b's clients)`.
+  EvJoinedRoom,
+  /// `ServerChangedEvent((LobbyServer*)a, b)`.
+  EvServerChanged,
+  /// `SetChatInputEvent(2, client a's name, b, false)`.
+  EvSetChatInput,
+  /// `LobbySendEventTo(new ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_NotCaptain_String)), (Component*)a)`.
+  EvNotCaptain,
+  /// `LobbyGetUDPManager()`.
+  UdpManager = 200,
+  /// `new RoutingGetUserStatusOp(L->mServerList->AddressAt(a), (UDPManager*)b)`, held.
+  StatusOpNew,
+  /// `((RoutingGetUserStatusOp*)a)->AddWONUserId(b)`.
+  StatusOpAddId,
+  /// `((RoutingGetUserStatusOp*)a)->SetFriendStatusMap(the c ids at b, each 0)`.
+  StatusOpSetMap,
+  /// `L->RunOp((AsyncOp*)a, new LogicCompletion<RoutingLogic>(&RoutingLogic::GetUserStatusComplete, L), 10000)`.
+  StatusOpRun,
+  /// `L->mServerList->FindServer(((RoutingGetUserStatusOp*)a)->GetDestAddr())`.
+  StatusOpServer,
+  /// `((RoutingGetUserStatusOp*)a)->GetFriendStatusMap()`, each pair pushed to sink `b` (id, status).
+  StatusOpMap,
+  /// `LobbyGetAccountServers()`.
+  AccountServers,
+  /// the add-friend lookup: `GetUserIdFromNameOp` of text `b` on servers `a`, run behind its status box; its user
+  /// id (its status in `*(int*)c`).
+  UserIdLookup,
+  /// `LobbyGetServerList()`.
+  LobbyServerList,
+  /// `((LobbyServerList*)a)->FindServer(((RustServerOp*)b)->GetAddr())`.
+  ServerListFind,
+  /// a connection-less group list op over `RustServerOp` b's replies, its groups into server a
+  /// (`SyncGroups(m, false)`).
+  SyncGroupsOfQuery,
+  /// `RustServerOp::NewGroupListReq(server a's address, 0x29)` run tracked with
+  /// `LogicCompletion<RoutingLogic>(&RoutingLogic::QueryServerGroupsDone, L)`.
+  GroupQueryRun,
+  /// `LobbyGetRoomDirServers()`, held.
+  RoomDirServers,
+  /// `RustServerOp::NewGetDir(context a, config's mProductDirectory, 0x04000622, {"_C", "_L"})`, held, run behind
+  /// the getting-rooms status box.
+  DirOpRun,
+  /// op `a`'s `GetEntities(EE_WON_REQOP_DIR_LIST)` as a new list (held: `ListFree` kind 2); 1 if empty.
+  DirEntities,
+  /// `((ServerContext*)a)->NotifyFailed(((RustServerOp*)b)->GetCurAddr())`.
+  DirNotifyFailed,
+  /// `L->mServerList->UpdateFromDirectory(list a)`.
+  DirUpdate,
+  /// `RC(a)->SetAuth((AuthContext*)b, AUTH_TYPE_PERSISTENT)`.
+  ConnSetAuth = 300,
+  /// `RC(a)->SetOpCompletion(b, new RoutingOpCompletion(c, L))`.
+  ConnSetNotice,
+  /// `RC(a)->SetCloseCompletion(new LogicCompletion<RoutingLogic>(&RoutingLogic::ConnectionClosed, L))`.
+  ConnSetClose,
+  /// `SubscribeDataObject(0xffff, L->mGameDataType, false, new RoutingOpCompletion(21, L))` on connection `a`.
+  ConnSubscribeGames,
+  /// `RC(a)->IsConnected()`.
+  ConnIsConnected,
+  /// `RustServerOp::NewRequest(ee_won_reqop_user_id(a, b), (ServerContext*)c)`, held.
+  UserIdOpNew,
+  /// the user id op `a`'s id (`ee_won_hostop_num(.., EE_WON_REQOP_USER_ID, 0)` as an `unsigned long`).
+  OpUserId,
+  /// `RustServerOp::NewGetDir(context a, std::wstring((const wchar_t*)b, c), 0x04000622, {"_C", "_L"}, 2)` (the
+  /// config's product directory), held.
+  DirOpNew,
+  /// `new WriteBuffer(0, true)`.
+  BufNew,
+  /// `GM(a)->WriteSummary(*(WriteBuffer*)b)`.
+  GameWriteSummary,
+  /// `CreateDataObject(true, c, L->mGameDataType, gEmptyWideString, buffer b's bytes, NULL)` on connection `a`.
+  ConnCreateGameObject,
+  /// `delete (WriteBuffer*)a`.
+  BufFree,
+  /// `((ComponentEvent*)a)->mType`.
+  EventType,
+  /// `L->mServerList->FindServer(event a's Address)`.
+  EventFindServer,
+  /// the user status op `a`'s Rust object (`EeWonUserStatus*`).
+  StatusOpRust,
+  /// `ClientModeratedEvent(C(a), b, G(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
+  EvModeratedGroup,
+  /// `ClientModeratedEvent(C(a), b, S(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
+  EvModeratedServer,
+  /// `delete (DirEntityList*)a`.
+  DirListFree,
+  /// `delete (LobbyClientIterator*)a`.
+  IterFree,
+  /// `AlertEvent(4, a, op b's time, op b's text)` broadcast.
+  EvAlertTimed,
+  /// `AlertEvent(4, a, 0, op b's text)` broadcast.
+  EvAlertPlain,
+  /// `new DirEntityList(op a's GetEntities(EE_WON_REQOP_DIR_LIST))`.
+  DirEntitiesNew,
+  /// `((DirEntityList*)a)->empty()`.
+  DirListEmpty,
+  /// `RustServerOp::NewGroupListReq(S(a)->GetAddress(), 0x29)`, held.
+  GroupQueryNew,
+  /// `L->RunTrackedOp(a, QueryServerGroupsDone, 0)`.
+  RunTrackedGroups,
+  /// `((ComponentEvent*)a)->mComponent`.
+  EventComponent,
+  /// `LobbyOnInternetScreen()`.
+  OnInternetScreen,
+  /// `LobbyUserCanceledLastStatusOp()`.
+  UserCanceledLast,
 };
 
 /// The lobby's resources by name, in the table's order: `EeWonLobbyRes::X as usize` is the row of global `X`
@@ -4173,30 +4173,6 @@ using EeWonEeXferHostFn = ptrdiff_t(*)(void *obj,
                                        ptrdiff_t b,
                                        ptrdiff_t c);
 
-/// The host: `(obj, op, a, b, c, d) -> result`.
-using EeWonLogicHostFn = ptrdiff_t(*)(void *obj,
-                                      EeWonLogicOp op,
-                                      ptrdiff_t a,
-                                      ptrdiff_t b,
-                                      ptrdiff_t c,
-                                      ptrdiff_t d);
-
-using EeWonRouteLogicHostFn = ptrdiff_t(*)(void *obj,
-                                           EeWonRouteLogicOp op,
-                                           ptrdiff_t a,
-                                           ptrdiff_t b,
-                                           ptrdiff_t c,
-                                           ptrdiff_t d,
-                                           ptrdiff_t e);
-
-/// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
-using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
-                                      EeWonLobbyOp op,
-                                      void *a,
-                                      void *b,
-                                      ptrdiff_t c,
-                                      ptrdiff_t d);
-
 /// The host: `(control, op, a, b, c) -> result`.
 using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
                                          EeWonLobbyCtlOp op,
@@ -4207,12 +4183,28 @@ using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
 /// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
 using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
 
+/// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
+using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
+                                      EeWonLobbyOp op,
+                                      void *a,
+                                      void *b,
+                                      ptrdiff_t c,
+                                      ptrdiff_t d);
+
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
 using EeWonLobbyDlgHostFn = ptrdiff_t(*)(void *dialog,
                                          EeWonLobbyDlgOp op,
                                          ptrdiff_t a,
                                          ptrdiff_t b,
                                          ptrdiff_t c);
+
+/// The host: `(obj, op, a, b, c, d) -> result`.
+using EeWonLogicHostFn = ptrdiff_t(*)(void *obj,
+                                      EeWonLogicOp op,
+                                      ptrdiff_t a,
+                                      ptrdiff_t b,
+                                      ptrdiff_t c,
+                                      ptrdiff_t d);
 
 /// A walk over a client list as the original's map iterator walked (`LobbyClientIterator`,
 /// `LobbyClientSetIterator`): the next client after the last one returned.
@@ -4222,6 +4214,14 @@ struct EeWonModelCursor {
   bool ready;
   uint16_t last;
 };
+
+using EeWonRouteLogicHostFn = ptrdiff_t(*)(void *obj,
+                                           EeWonRouteLogicOp op,
+                                           ptrdiff_t a,
+                                           ptrdiff_t b,
+                                           ptrdiff_t c,
+                                           ptrdiff_t d,
+                                           ptrdiff_t e);
 
 /// `EEWonNetGameInfo`'s numbers (the original's +0x3c..+0x4c, after the three texts).
 struct EeWonNetInfoFields {

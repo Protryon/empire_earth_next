@@ -9,13 +9,12 @@ use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 
 use crate::chatobj;
-use crate::dlglogic::{ee_won_dlglogic_new, EeWonDlgLogicCall, EeWonDlgLogicHostFn};
+use crate::dlglogic::{ee_won_dlglogic_new, EeWonDlgLogicCall};
 use crate::hostops::rc;
 use crate::lanobj::{ee_won_lan_call, ee_won_lan_new_model, EeWonLan, EeWonLanCall};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyctl::{ee_won_lobbyctl_call, ee_won_lobbyctl_of, EeWonLobbyCtlCall};
 use crate::lobbyevt::{self, EeWonLobbyEvtKind};
-use crate::lobbyhost::EeWonLobbyHostFn;
 use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_hash_login,
     ee_won_lobbyprv_set, EeWonLobbyPrvCall, EeWonLobbyPrvField, EeWonLobbyPrvOp, EE_WON_LOBBY_THROWN,
@@ -24,13 +23,13 @@ use crate::lobbyscreens::{ee_won_lobbyscreens_game_call, ee_won_lobbyscreens_mak
 use crate::logicmgr::{
     ee_won_logicmgr_call, ee_won_logicmgr_free, ee_won_logicmgr_new, EeWonLogicMgr, EeWonLogicMgrCall,
 };
-use crate::logics::{ee_won_logic_new, EeWonLogicCall, EeWonLogicHostFn, EeWonLogicKind};
+use crate::logics::{ee_won_logic_new, EeWonLogicCall, EeWonLogicKind};
 use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersist, EeWonPersistCall, EeWonPersistText};
 use crate::resource::{self, EeWonLobbyRes};
 use crate::rootscreen::{ee_won_rootscreen_made_call, EeWonRootScreenCall};
-use crate::routelogic::{ee_won_routelogic_new_model, EeWonRouteLogicCall, EeWonRouteLogicHostFn};
+use crate::routelogic::{ee_won_routelogic_new_model, EeWonRouteLogicCall};
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_gui::cfgkind::EeWonCfgKind;
 use ee_won_gui::compcfg::{ee_won_cc_table_made, ee_won_cfg_made_new, game_config_error, set_resource_folder};
@@ -55,36 +54,6 @@ use ee_won_net::cfgparser::{
 use ee_won_net::netmade::ee_won_netmade_udp_manager;
 use ee_won_net::servctx::ee_won_ctx_make;
 use ee_won_net::udpmgr::{ee_won_udpmanager_bind_lobby, ee_won_udpmanager_close, EeWonUdpManager};
-
-/// The six logic hosts still in `WONLobbyPrv.cpp`, registered once at start-up.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EeWonLogicHosts {
-    pub init: EeWonLogicHostFn,
-    pub routing: EeWonRouteLogicHostFn,
-    pub account: EeWonLogicHostFn,
-    pub ping: EeWonLogicHostFn,
-    pub dialog: EeWonDlgLogicHostFn,
-    pub lobbycpp: EeWonLobbyHostFn,
-}
-
-static LOGIC_HOSTS: Mutex<Option<EeWonLogicHosts>> = Mutex::new(None);
-
-/// Registers `WONLobbyPrv.cpp`'s logic hosts so `gameprv.rs` creates all 7 logics directly.
-///
-/// # Safety
-/// `hosts` must be null or point to a valid `EeWonLogicHosts` table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_set_logic_hosts(hosts: *const EeWonLogicHosts) {
-    if !hosts.is_null() {
-        // SAFETY: static table from `WONLobbyPrv.cpp`
-        *LOGIC_HOSTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(unsafe { *hosts });
-    }
-}
-
-fn logic_hosts() -> EeWonLogicHosts {
-    LOGIC_HOSTS.lock().unwrap_or_else(|e| e.into_inner()).expect("ee_won_lobbyprv_set_logic_hosts not called")
-}
 
 /// The lobby's private state (`WONLobbyPrv`), owned in Rust.
 struct GamePrv {
@@ -150,7 +119,7 @@ fn gstr_empty_held() -> usize {
     e
 }
 
-fn gstr_from_ascii(s: &[u8]) -> usize {
+pub(crate) fn gstr_from_ascii(s: &[u8]) -> usize {
     let units: Vec<u32> = s.iter().map(|&b| b as u32).collect();
     guistrobj::gstr_from_units(&units) as usize
 }
@@ -259,11 +228,11 @@ pub(crate) fn reset_room_dir() {
 // ---- Makers for the 7 logics
 
 unsafe extern "C" fn make_account(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_logic_new(EeWonLogicKind::Account, self_logic, logic_hosts().account).cast()
+    ee_won_logic_new(EeWonLogicKind::Account, self_logic, Some(crate::gamelogic::game_account_host)).cast()
 }
 
 unsafe extern "C" fn make_dialog(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_dlglogic_new(self_logic, logic_hosts().dialog).cast()
+    ee_won_dlglogic_new(self_logic, None).cast()
 }
 
 unsafe extern "C" fn make_init(self_logic: *mut c_void) -> *mut c_void {
@@ -274,7 +243,7 @@ unsafe extern "C" fn make_init(self_logic: *mut c_void) -> *mut c_void {
         )
     };
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sess);
-    ee_won_logic_new(EeWonLogicKind::Init, self_logic, logic_hosts().init).cast()
+    ee_won_logic_new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)).cast()
 }
 
 unsafe extern "C" fn make_routing(self_logic: *mut c_void) -> *mut c_void {
@@ -282,22 +251,22 @@ unsafe extern "C" fn make_routing(self_logic: *mut c_void) -> *mut c_void {
     let gl = modelobj::made_new_game_list(2);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sl);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 1, gl);
-    ee_won_routelogic_new_model(self_logic, logic_hosts().routing, sl, gl).cast()
+    ee_won_routelogic_new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl).cast()
 }
 
 unsafe extern "C" fn make_staging(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_staging_new_model(self_logic, logic_hosts().lobbycpp).cast()
+    ee_won_staging_new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host)).cast()
 }
 
 unsafe extern "C" fn make_lan(self_logic: *mut c_void) -> *mut c_void {
     let cl = modelobj::made_new(EeWonModelKind::ClientList);
     let g1 = modelobj::made_new_game_list(1);
     let g3 = modelobj::made_new_game_list(3);
-    ee_won_lan_new_model(self_logic, logic_hosts().lobbycpp, cl, g1, g3).cast()
+    ee_won_lan_new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host), cl, g1, g3).cast()
 }
 
 unsafe extern "C" fn make_ping(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_logic_new(EeWonLogicKind::Ping, self_logic, logic_hosts().ping).cast()
+    ee_won_logic_new(EeWonLogicKind::Ping, self_logic, Some(crate::gamelogic::game_ping_host)).cast()
 }
 
 // ---- PrvHost in Rust (replaces WONLobbyPrv.cpp's PrvHost completely)
@@ -1712,12 +1681,12 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
 static EE_LOBBY_BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static DLG_NEW_WINDOW: Mutex<usize> = Mutex::new(0);
 
-fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
+pub(crate) fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
     ee_won_net::cppcore::object_of(op as *mut c_void, ee_won_net::cppcore::EeWonCoreObject::HostOp)
         as *mut ee_won_net::hostop::EeWonHostOp
 }
 
-fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
+pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
     let mut out = Vec::<u8>::new();
     let h = host_of(op);
     if !h.is_null() {

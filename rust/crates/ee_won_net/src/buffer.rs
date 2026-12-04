@@ -345,6 +345,27 @@ pub unsafe extern "C" fn ee_won_bytes_length(b: *const EeWonByteBuffer) -> c_ulo
     unsafe { (*b).length as c_ulong }
 }
 
+unsafe fn free_made_bytes(data: *mut std::ffi::c_void) {
+    // SAFETY: `data` came from `ee_won_bytes_made_adopt`
+    unsafe { ee_won_bytes_free(data as *mut EeWonByteBuffer) };
+}
+
+/// Adopts an `EeWonByteBuffer*` into a Rust-made `RefCount` (0 references; `WonHooks::CoreBytesAdopt`).
+#[no_mangle]
+pub extern "C" fn ee_won_bytes_made_adopt(bytes: *mut EeWonByteBuffer) -> *mut std::ffi::c_void {
+    crate::rckind::boxed_new(|_| bytes as *mut std::ffi::c_void, free_made_bytes)
+}
+
+/// Returns the `EeWonByteBuffer*` held by a Rust-made `ByteBuffer` `RefCount` (`WonHooks::CoreBytesOf`).
+///
+/// # Safety
+/// `buf` must be a live `RefCount` from [`ee_won_bytes_made_adopt`].
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_bytes_made_of(buf: *mut std::ffi::c_void) -> *const EeWonByteBuffer {
+    // SAFETY: `RcBoxed`'s `data` field holds the `EeWonByteBuffer*`
+    unsafe { crate::rckind::boxed_data(buf) as *const EeWonByteBuffer }
+}
+
 /// `WriteBuffer(lengthFieldSize, lengthIncludesField)`.
 #[no_mangle]
 pub extern "C" fn ee_won_writer_new(field_size: u8, includes_field: bool) -> *mut EeWonWriteBuffer {
