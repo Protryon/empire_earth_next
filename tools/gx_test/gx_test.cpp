@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "gx/GX.h"
+#include "GX.h"
 #include "platform/PlatFont.h"
 #include "platform/PlatWindow.h"
 

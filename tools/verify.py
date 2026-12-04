@@ -74,10 +74,8 @@ def include_paths(src=None):
             own = [str(lib / d.strip()) for d in (lib / "include_dirs.txt").read_text().splitlines() if d.strip()]
     # public headers of vendored libraries that live with their sources (none now: dmusic's went with the library)
     public = []
-    # include/winsdk last: headers the Windows SDK dropped (the 2001 iphlpapi.h)
     inc = os.pathsep.join([*own, str(incdir), *public, *wgpu, *([str(dx7)] if use_dx7 else []),
-                           str(msvc / "include"), str(sdk / "ucrt"), str(sdk / "um"), str(sdk / "shared"),
-                           str(ROOT / "include" / "winsdk")])
+                           str(msvc / "include"), str(sdk / "ucrt"), str(sdk / "um"), str(sdk / "shared")])
     return flags, inc
 
 

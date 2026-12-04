@@ -18,7 +18,7 @@
 
 #include <windows.h>   // platform/wintypes.h elsewhere (RECT, HANDLE, the VK_* codes on Windows)
 
-#include "gx/GX.h"
+#include "../gx_test/GX.h"
 #include "platform/PlatFont.h"
 #include "platform/PlatKeys.h"
 #include "platform/PlatThread.h"

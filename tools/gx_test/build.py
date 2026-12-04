@@ -27,10 +27,8 @@ LIBS = ["libcmt.lib", "libvcruntime.lib", "libucrt.lib", "oldnames.lib", "kernel
         "d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "opengl32.lib", "propsys.lib", "runtimeobject.lib", "uuid.lib",
         "synchronization.lib", "shell32.lib", "dwmapi.lib", "winmm.lib"]
 
-PLATFORM = ROOT / "src" / "Platform"
-# PlatMessage, PlatString, PlatTime and PlatSim come with the Rust library (rust/crates/ee_base/src/plat_core)
-SOURCES = [HERE / "gx_test.cpp",   # GX.h: inline shims over rust/render/gx.h
-           PLATFORM / "Common" / "PlatFontData.c"]   # the rest: ee_rust
+# PlatMessage, PlatString, PlatTime, PlatSim and PlatFontRegisterBuiltIn come with the Rust library (ee_base)
+SOURCES = [HERE / "gx_test.cpp"]   # GX.h: inline shims over rust/render/gx.h; the rest: ee_rust
 # what SDL3 (static) imports besides LIBS
 SDL_LIBS = ["setupapi.lib", "version.lib", "cfgmgr32.lib", "imm32.lib"]
 
@@ -44,7 +42,7 @@ def build(arch):
     sdl3 = sdl3_dir()
     if not (sdl3 / "lib" / "SDL3-static.lib").exists():
         sys.exit(f"{sdl3} is missing: python -I tools/xbuild.py sdl3")
-    inc = os.pathsep.join([str(ROOT / "include"), str(sdl3 / "include"),
+    inc = os.pathsep.join([str(ROOT / "tests" / "platform" / "include"), str(ROOT / "include"), str(sdl3 / "include"),
                            str(msvc / "include"),
                            str(sdk_inc / "ucrt"), str(sdk_inc / "um"), str(sdk_inc / "shared")])
     objs = []
