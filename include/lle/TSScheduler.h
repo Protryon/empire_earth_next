@@ -28,7 +28,6 @@ public:
     long Set() { return ee_ts_event_set(this->Rust()); }
     long Clear() { return ee_ts_event_clear(this->Rust()); }
     long Wait(unsigned long inTimeout) { return ee_ts_event_wait(this->Rust(), (uint32_t)inTimeout); }
-    operator void*() const { return ee_ts_event_handle(this->Rust()); }
     // the platform event (TMTimer's event timers set it)
     PlatEvent* GetHandle() const { return static_cast<PlatEvent*>(ee_ts_event_handle(this->Rust())); }
     const EeTsEvent* Rust() const { return reinterpret_cast<const EeTsEvent*>(this); }
@@ -81,11 +80,6 @@ public:
     // during its creation (activation, focus) is handled before the game knows the window, as it was
     static void DispatchWindowEvents() { ee_ts_dispatch_window_events(); }
     const EeTsThread* Rust() const { return reinterpret_cast<const EeTsThread*>(this); }
-};
-
-// TSThread::Post message ids. Only the id every thread shares is named: the other ids mean different things per receiving thread.
-enum TSThreadMessage {
-    kThreadMessageQuit = 0x401,  // every thread's HandleMessage stops on 0x401 (RTSGraphics mIsQuitting, RTSPhysics mStopThread, RTSMousePointer/EEDataPreLoading mQuit, EESELoadThread mIsDone, EEUserInterface mB05F); every Shutdown() / PostQuit posts it (provisional name)
 };
 
 // Whole in Rust (ee_ts): every static forwards (TSScheduler.cpp in the original)

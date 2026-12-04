@@ -8,7 +8,6 @@
 
 #include "lle/LLEForward.h"
 class GXSurface;
-struct HDC__;
 
 // How a surface is created (GEScreen::CreateSurface). Fields from GETextureManager::LoadTexture/RefreshAllTextures
 // (0x33cd4, 0x341d9), which fill it from a GETextureDescription or from an existing surface's getters, and from

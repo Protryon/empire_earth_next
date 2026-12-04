@@ -52,7 +52,6 @@ public:
     void Remove(UListNode<T>* inNode) { ee_util_list_remove(this->Rust(), sNodePool.Rust(), reinterpret_cast<EeUtilListNode*>(inNode)); }
     void Clear() { ee_util_list_clear(this->Rust(), sNodePool.Rust()); }
     void AddHead(const T& inData) { ee_util_list_add_head(this->Rust(), sNodePool.Rust(), (void*)inData); }
-    UListNode<T>* Find(T inData) { return reinterpret_cast<UListNode<T>*>(ee_util_list_find(this->Rust(), (void*)inData)); }
     EeUtilList* Rust() { return reinterpret_cast<EeUtilList*>(this); }
 
     UListNode<T>* mHead;

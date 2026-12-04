@@ -21,7 +21,6 @@ public:
     GEScreen(void* inMonitor, GXDirectDraw* inDirectDraw, const UString& inName, bool inAttachedToDesktop,
              bool inSharesPrimary);
     ~GEScreen() { ee_dx7sc_destroy(this->mDX7); }
-    operator GXDirectDraw*() { return static_cast<GXDirectDraw*>(ee_dx7sc_direct_draw(this->mDX7)); }
 
     long Capture(const GEWindow* inWindow, bool inToClipboard) { return ee_dx7sc_capture(this->mDX7, const_cast<GEWindow*>(inWindow), inToClipboard); }
     // Creates a window (a platform window: style 1 a framed, resizable window with an inWidth x inHeight client area,

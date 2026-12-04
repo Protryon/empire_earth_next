@@ -41,9 +41,6 @@
 // ESError is Rust's (rust/base/lle_enums.h), one name per value; the names that share a value:
 enum {
     keseOK = kErrorOK,                          // spelled this way in the original's assert strings
-    kErrorAlreadyExists = kErrorNotSuspended,   // FSFileSpec::Create (ERROR_FILE_EXISTS), CreateDirectory
-                                                // (ERROR_ALREADY_EXISTS), Lock/Unlock: the real name of 2 is unknown
-    kErrorAlreadyOpen = kErrorBusy,             // FSBasicFile::Delete on an open file
 };
 
 #include "lle/LLEForward.h"

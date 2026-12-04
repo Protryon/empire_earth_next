@@ -10,7 +10,6 @@
 #define LLE_U2DSPARSEARRAY_H
 
 #include <stdint.h>
-#include <vector>
 
 #include "lle/U2DPoint.h"
 #include "rust/base/sparse.h"
@@ -27,8 +26,6 @@ public:
     // no vtable (port): the AI's areas are Rust objects that hold the handle where this class is (ee_sim::astar
     // objects.rs)
     ~U2DSparseArrayPointContainer() { ee_sparse_free(this->mPoints); }
-    // exported 0xd5a1 (ICF-folded `mov eax, ecx; ret 4`): copies nothing
-    U2DSparseArrayPointContainer& operator=(const U2DSparseArrayPointContainer& inContainer) { return *this; }
 
     // Returns whether the set holds the point
     bool Contains(const U2DPoint<long>& inPoint) const { return ee_sparse_contains(this->mPoints, (int32_t)inPoint.mX, (int32_t)inPoint.mY); }
@@ -39,8 +36,6 @@ public:
     }
     // Returns the point count
     long Size() const { return ee_sparse_size(this->mPoints); }
-    // Returns the point at the given index over all columns in order (default point when out of range)
-    U2DPoint<long> operator[](long inIndex) const { return Point(ee_sparse_get(this->mPoints, (int32_t)inIndex)); }
     // New (port): where the handle is (ee_sim::astar cm_io.rs reads an area's tiles from its object)
     EeSparseArray* const* GetHandleSlot() const { return &this->mPoints; }
 

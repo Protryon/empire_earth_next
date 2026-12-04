@@ -11,7 +11,6 @@
 #define LLE_GEMODEL_H
 #include "rust/render/gestate.h"
 
-#include <map>
 #include <stdint.h>
 #include "rust/base/math.h"   // the model (ee_ge modobj.rs), its host's EeGeModOp
 #include "rust/render/ge.h"
@@ -25,9 +24,6 @@
 class GEBoundingBox : public EeGeBoundingBox {   // the Rust record (mBottomLeftFront, mTopRightBack, mWidth (x),
 public:                                          // mHeight (z), mDepth (y); rust/base/math.h)
     GEBoundingBox() : EeGeBoundingBox{{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f} { this->ComputeDimensions(); }
-    // the two corners, then the extents computed again (ee_ge_bbox_define)
-    GEBoundingBox& operator=(const GEBoundingBox& inBox)
-        { return *static_cast<GEBoundingBox*>(ee_ge_bbox_define(this, &inBox.mBottomLeftFront, &inBox.mTopRightBack)); }
     const GE3DPoint& GetBottomLeftFront() const { return GECpp(this->mBottomLeftFront); }
     float GetDepth() const { return this->mDepth; }
     float GetHeight() const { return this->mHeight; }
@@ -69,10 +65,6 @@ public:
 
     // vtable 0x10097adc: slot 0 the deleting dtor, slot 1 Load (0x1001c3b4, 'GEModel Load.cpp': the .cem reader,
     // retired under D9; GEModelManager::LoadModel stores a glTF's model with ee_ge_mod_store_loaded)
-    // Hides UReferenceCounter::Dereference: GEPhysicalModel calls this one, GEModelManager calls the base explicitly
-    // (0x10004370) when it drops its own reference.
-    // Releases a reference; when only the manager's (and one caller's) reference is left, removes it from the manager
-    void Dereference() { ee_ge_mod_dereference(this->mRust); }
     unsigned long SizeOf() { return ee_ge_mod_size_of(this->mRust); }
     // an empty model owned by a model manager, with one LOD and no data allocated
     GEModel(GEModelManager* inManager) : UReferenceCounter(URefKind<GEModel>(EeRefKind::GeModel)) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }

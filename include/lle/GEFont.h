@@ -33,8 +33,6 @@ public:
     URust<EeGeFontBitmap> mRust;                  // the cells, the drawing bitmap, the first character (ee_ge fbobj.rs)
 };
 
-struct PlatFont;   // platform/PlatFont.h (a GDI HFONT in the original)
-
 class LLE_API GEFont : public UReferenceCounter {
 public:
     // a font as CreateFont made one (name, pixel size, bold/italic/underline style, quality: only the antialiased
@@ -47,7 +45,6 @@ public:
     unsigned long GetFontSize() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Size); }
     unsigned long GetFontStyle() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Style); }
     long GetHeight() const { return ee_ge_font_value(this->mRust, EeGeFontValue::Height); }
-    EeGeFont* GetRust() const { return this->mRust; }
     URust<EeGeFont> mRust;                        // the font (ee_ge smallobj.rs)
 };
 

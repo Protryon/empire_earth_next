@@ -27,11 +27,6 @@ public:
     // (775 -> 772 exact), i.e. the plug-in was built against a header without the dtor.
     ~U2DPoint() {}
 #endif
-    // Engine template members (instantiated by GETerrainMesh.cpp's U2DPolygon<float> code). (provisional names)
-    bool operator<(const U2DPoint& inPoint) const   // 0x10031459: lower y first, then larger x (through the accessors:
-                                                    // refused inline at direct sites, fld;fld;fcompp loads)
-        { return GetY() < inPoint.GetY() || (GetY() == inPoint.GetY() && GetX() > inPoint.GetX()); }
-    bool operator==(const U2DPoint& inPoint) const { return this->mX == inPoint.mX && this->mY == inPoint.mY; }
     bool operator!=(const U2DPoint& inPoint) const { return this->mX != inPoint.mX || this->mY != inPoint.mY; }
     T GetX() const { return this->mX; }
     T GetY() const { return this->mY; }

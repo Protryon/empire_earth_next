@@ -9,9 +9,7 @@
 #include "rust/base/ustring.h"
 #include "lle/UString.h"           // UFormat
 
-#include <vector>
 #include <string.h>
-#include <mbstring.h>
 
 #include "lle/LLEForward.h"
 
@@ -47,8 +45,6 @@ public:
     unsigned long GetLength() const { return ee_uwstring_length(this->mState); }
     unsigned long GetTCHARLength() const { return ee_uwstring_byte_length(this->mState); }
     void Clear() { ee_uwstring_clear(this->mState); }
-    bool EqualsIgnoreCase(const char* inString) const { return PlatMbsICmp(Bytes(*this), Bytes(inString)) == 0; }
-    bool EqualsIgnoreCase(const char* inString, unsigned long inCount) const { return PlatMbsNBICmp(Bytes(*this), Bytes(inString), inCount) == 0; }
     static const unsigned char* Bytes(const char* inString) { return reinterpret_cast<const unsigned char*>(inString); }
 
     enum Unset { kUnset };                  // a result the Rust side initialises

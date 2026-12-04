@@ -23,7 +23,6 @@
 // (ESChecksum.h in the original: folded here in LLE/UI round 2)
 #include <stdint.h>
 #include <vector>
-#include "rust/base/error.h"
 
 class LLE_API ESChecksum {
 public:
@@ -126,7 +125,6 @@ public:                                             // URandom::Generate on the 
 #ifndef LOWLEVELENGINE_EXPORTS
 #include "lle/SEMixer.h"
 #endif
-#include "lle/LLEForward.h"
 // (SEInitialize, the sound engine's start, is ee_sound_initialize)
 
 // ---- Network engine (NE)

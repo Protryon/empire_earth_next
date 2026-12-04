@@ -5,7 +5,6 @@
 #ifndef LLE_URESOURCEFILE_H
 #define LLE_URESOURCEFILE_H
 
-#include <string.h>
 #include "lle/UWideString.h"
 #include "rust/base/util.h"
 

@@ -24,7 +24,6 @@ public:
     void operator=(const GEText& inText) { ee_ge_text_assign(this->mRust, inText.mRust); }
     const GEColor& GetFgColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_text_color(this->mRust, true)); }
     GEFont* GetFont() const { return static_cast<GEFont*>(ee_ge_text_font(this->mRust)); }
-    const GE2DPoint& GetLocation() const { return *reinterpret_cast<const GE2DPoint*>(ee_ge_text_location(this->mRust)); }
     const UWideString& GetText() const { return *static_cast<const UWideString*>(ee_ge_text_string(this->mRust)); }
     const GERectangle& GetTextExtent() const { return *reinterpret_cast<const GERectangle*>(ee_ge_text_extent_of(this->mRust)); }
     void SetAlignment(unsigned long inAlignment) { ee_ge_text_set_alignment(this->mRust, inAlignment); }

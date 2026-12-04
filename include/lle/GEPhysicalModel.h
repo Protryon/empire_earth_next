@@ -14,8 +14,6 @@ class LLE_API GEPhysicalModel {             // sizeof 0x4c
 public:
     GEPhysicalModel() : mModel(NULL), mScale(1.0f), mFrame(0) {}
     ~GEPhysicalModel() { this->SetModel(NULL); }   // releases its model
-    // the model reference, location, scale and frame (ee_ge_pm_assign: the reference first, as the original)
-    GEPhysicalModel& operator=(const GEPhysicalModel& inModel) { return ee_ge_pm_assign(this, &inModel), *this; }
     unsigned long GetFrame() const { return this->mFrame; }
     const GETransformation& GetLocation() const { return this->mLocation; }
     GEModel* GetModel() const { return this->mModel; }

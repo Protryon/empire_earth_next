@@ -8,14 +8,8 @@
 // to the Rust object with the protocol calls (round 7).
 #ifndef LLE_NESYNCHRONOUSSERVER_H
 #define LLE_NESYNCHRONOUSSERVER_H
-#include "rust/net/msgid.h"
-
-#include <stddef.h>
-#include <stdint.h>
-#include <vector>
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NEProtocol.h"
-#include "rust/net/net.h"
 #include "rust/game/lle.h"   // the engine's calls out (ee_game lle nemsg.rs)
 
 
@@ -58,8 +52,6 @@ public:
     void StartPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 1); }
     void StartWaitingForReconnects(unsigned long inTime) { ee_net_sv_start_waiting_for_reconnects(this->mServer, (uint32_t)inTime); }
     void StopPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 0); }
-    // TEST ONLY: the headless simulation (platform/PlatSim.h). The physics thread sends the next communications tick
-    // itself; the send thread sends none while the game runs.
     // TEST ONLY (platform/PlatSim.h): the headless simulation's next communications tick, sent by the physics thread as
     // soon as it has run the last one, at the configured maximum rate, never tuned (ee_net server.rs)
     void SimCommunicationsTick() { ee_net_sv_sim_communications_tick(this->mServer); }
