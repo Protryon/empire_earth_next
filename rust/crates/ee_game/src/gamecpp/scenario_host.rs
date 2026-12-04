@@ -949,9 +949,9 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
                 *((cx_of(a[0]) + layout().complex_location as usize) as *const ee_base::math::types::GeTransformation);
             let g = ee_sim::units::goal_calls::ee_units_goal_new_location(
                 true,
-                loc.m[3][0],
-                loc.m[3][1],
-                loc.m[3][2],
+                loc.m[0][3],
+                loc.m[1][3],
+                loc.m[2][3],
                 true,
                 true,
                 ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]),
@@ -1125,8 +1125,8 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         }
         EE_SCENARIO_WX_SET_2D_FROM_T => {
             let cx = crate::gamecpp::records::cx(cx_of(a[0]));
-            let nx = head.state.mTransformation.m[3][0];
-            let ny = head.state.mTransformation.m[3][1];
+            let nx = head.state.mTransformation.m[0][3];
+            let ny = head.state.mTransformation.m[1][3];
             if cx.mU0DC.x != nx || cx.mU0DC.y != ny {
                 cx.mU0DC.x = nx;
                 cx.mU0DC.y = ny;

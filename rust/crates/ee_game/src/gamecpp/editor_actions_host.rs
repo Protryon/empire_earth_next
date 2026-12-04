@@ -181,9 +181,9 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 sys::ee_units_store_set_location(
                     rec::rts(cx).mUnitID,
                     cx,
-                    val.m[3][0].to_bits(),
-                    val.m[3][1].to_bits(),
-                    val.m[3][2].to_bits(),
+                    val.m[0][3].to_bits(),
+                    val.m[1][3].to_bits(),
+                    val.m[2][3].to_bits(),
                 );
             }
             0
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         }
         EE_SCREENS_SEAX_CLOSEST_TILE => {
             let tr = *(t as *const GeTransformation);
-            let pt = Ge3DPoint { x: tr.m[3][0], y: tr.m[3][1], z: tr.m[3][2] };
+            let pt = Ge3DPoint { x: tr.m[0][3], y: tr.m[1][3], z: tr.m[2][3] };
             let (mut x, mut y) = (0 as c_long, 0 as c_long);
             let mesh = crate::gamecpp::rast::mesh_of(rec::g_rts().mMap as P);
             ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(mesh, &pt, &mut x, &mut y);

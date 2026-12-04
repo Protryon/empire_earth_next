@@ -296,7 +296,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             #[cfg(not(test))]
             {
                 let loc = &*((u + layout().complex_location as usize) as *const GeTransformation);
-                let (x, y) = (loc.m[3][0], loc.m[3][1]);
+                let (x, y) = (loc.m[0][3], loc.m[1][3]);
                 if !io_f.is_null() {
                     (*io_f)[0] = x;
                     (*io_f)[1] = y;

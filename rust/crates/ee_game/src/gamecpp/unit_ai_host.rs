@@ -389,9 +389,9 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
         EE_UNITS_UU_SOUND_CAMERA => {
             let t = rec::g_rts().mTransformation;
             let out = &mut *out_values;
-            out[0] = t.m[3][0];
-            out[1] = t.m[3][1];
-            out[2] = t.m[3][2];
+            out[0] = t.m[0][3];
+            out[1] = t.m[1][3];
+            out[2] = t.m[2][3];
             0.0
         }
         EE_UNITS_UU_SOUND_Y_CLIP => (*crate::gamecpp::rast::game_viewport()).y_clipping_plane,
