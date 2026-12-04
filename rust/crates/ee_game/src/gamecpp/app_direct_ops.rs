@@ -40,6 +40,7 @@ mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
         pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
+        pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
         pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
@@ -1488,7 +1489,204 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuClientConnected => {
                 i64::from(!ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client).is_null())
             }
+            // ---- startup database loads & managers (sim round 5, were Empire Earth.cpp EEStartupOp)
+            O::DbLoadStartingResources => db_load_list(p, ee_data::tables::EeDataList::StartingResources),
+            O::DbLoadUnitBehavior => db_load_list(p, ee_data::tables::EeDataList::UnitBehaviors),
+            O::DbLoadColorTable => db_load_list(p, ee_data::tables::EeDataList::Colors),
+            O::DbLoadTerrainType => db_load_list(p, ee_data::tables::EeDataList::TerrainTypes),
+            O::DbLoadUpgrade => db_load_list(p, ee_data::tables::EeDataList::Upgrades),
+            O::DbLoadGameVariant => db_load_list(p, ee_data::tables::EeDataList::GameVariants),
+            O::DbLoadWorld => {
+                ee_data::tables::ee_data_world_clear();
+                let res = db_media::read_records(
+                    p,
+                    ee_data::tables::ee_data_world_record_size(),
+                    &mut |count| {
+                        ee_data::tables::ee_data_world_begin(count as usize);
+                        true
+                    },
+                    &mut |_| {},
+                    &mut |i, rec| ee_data::tables::ee_data_world_load(i as usize, rec),
+                    true,
+                );
+                let speed = ee_data::tables::ee_data_world_entry(
+                    ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
+                )
+                .mFloatValue;
+                (*rec::state_fields(core::ptr::addr_of_mut!(gobj::gGameState) as P)).mGameSpeed = speed;
+                res
+            }
+            O::DbLoadFamily => {
+                let percents = core::cell::RefCell::new(Vec::<i32>::new());
+                let mut total_count: u32 = 0;
+                let mut counted = false;
+                const COLS: usize = ee_sim::combat::DAMAGE_COLUMNS;
+                ee_sim::combat::damage_table::ee_combat_damage_table_clear();
+                let res = db_media::read_records(
+                    p,
+                    ee_data::tables::ee_data_damage_table_record_size(),
+                    &mut |count| {
+                        total_count = count as u32;
+                        counted = true;
+                        percents.borrow_mut().resize(count as usize * COLS, 0);
+                        true
+                    },
+                    &mut |_| {},
+                    &mut |i, rec| {
+                        let mut v = percents.borrow_mut();
+                        ee_data::tables::ee_data_damage_table_from_record(rec, v.as_mut_ptr().add(i as usize * COLS));
+                    },
+                    false,
+                );
+                if counted {
+                    let v = percents.into_inner();
+                    let dmg_scale = ee_data::tables::ee_data_world_entry(
+                        ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
+                    );
+                    let ptr = if v.is_empty() {
+                        core::ptr::null()
+                    } else {
+                        v.as_ptr() as *const [i32; COLS]
+                    };
+                    ee_sim::combat::damage_table::ee_combat_damage_table_load(
+                        ptr,
+                        total_count,
+                        0.01f32,
+                        dmg_scale.mFloatValue,
+                        dmg_scale.mFloatValue2,
+                    );
+                }
+                res
+            }
+            O::DbLoadAIUnitTargeting => db_media::read_records(
+                p,
+                ee_data::tables::ee_data_ai_targeting_record_size(),
+                &mut |count| ee_data::tables::ee_data_ai_targeting_begin(count as usize),
+                &mut |_| {},
+                &mut |i, rec| ee_data::tables::ee_data_ai_targeting_load(i as usize, rec),
+                false,
+            ),
+            O::DbLoadWeaponToHit => db_media::read_records(
+                p,
+                ee_data::tables::ee_data_to_hit_record_size(),
+                &mut |count| count == 6,
+                &mut |_| {},
+                &mut |i, rec| ee_data::tables::ee_data_to_hit_load(i as usize, rec),
+                false,
+            ),
+            O::DbLoadCalamity => {
+                let mgr = super::calamity_objects::calamity_manager_get_or_init() as *mut c_void;
+                super::calamity_objects::ee_gamecpp_calamity_load_classes(mgr, p as *mut c_void) as i64
+            }
+            O::DbLoadUnitSet => {
+                ee_sim::app::unit_sets::ee_unit_sets_clear();
+                let res = db_media::read_records(
+                    p,
+                    ee_sim::app::unit_sets::ee_unit_sets_record_size(),
+                    &mut |_| true,
+                    &mut |_| {},
+                    &mut |_, rec| ee_sim::app::unit_sets::ee_unit_sets_load(rec),
+                    false,
+                );
+                ee_sim::app::unit_sets::ee_unit_sets_link();
+                res
+            }
+            O::DbLoadAreaEffect => {
+                sys::ee_screens_aes_load_templates(core::ptr::addr_of_mut!(gobj::gAEManager).cast(), p as *mut c_void)
+                    as i64
+            }
+            O::DbLoadCPBehavior => db_media::read_records(
+                p,
+                ee_data::tables::ee_data_cp_behavior_record_size(),
+                &mut |_| true,
+                &mut |_| {},
+                &mut |_, rec| ee_data::tables::ee_data_cp_behavior_load(rec),
+                false,
+            ),
+            O::CalamityManagerDestroy => {
+                super::calamity_objects::calamity_manager_destroy();
+                0
+            }
+            O::SeInitialize => {
+                ee_audio::sound::mixerobj::ee_sound_initialize(core::ptr::null(), *addr_of!(g::gGameWindow)) as i64
+            }
+            O::SoundsPoolInit => 0,
+            O::NewMusicManager => {
+                let mut m = Box::new(core::mem::zeroed::<super::music_io::EeGamecppMusicMembers>());
+                m.mConductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(
+                    (*addr_of!(g::gConductor)).cast(),
+                )
+                .cast();
+                let ptr = Box::into_raw(m) as *mut c_void;
+                super::music_io::ee_gamecpp_music_init(ptr, 0);
+                *core::ptr::addr_of_mut!(g::gMusicManager) = ptr;
+                0
+            }
+            O::MusicManagerDelete => {
+                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gMusicManager), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    super::music_io::ee_gamecpp_music_destroy(ptr);
+                    drop(Box::from_raw(ptr as *mut super::music_io::EeGamecppMusicMembers));
+                }
+                0
+            }
+            O::NewDataPreLoading => {
+                let ptr = Box::into_raw(Box::new(core::mem::zeroed::<crate::preload::EePreloadFields>())) as *mut c_void;
+                crate::preload::ee_preload_construct(ptr, 0);
+                *core::ptr::addr_of_mut!(g::gDataPreLoading) = ptr;
+                0
+            }
+            O::PreloadDelete => {
+                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gDataPreLoading), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    crate::preload::ee_preload_destruct(ptr);
+                    drop(Box::from_raw(ptr as *mut crate::preload::EePreloadFields));
+                }
+                0
+            }
+            O::NewArtificialIntelligence => {
+                *core::ptr::addr_of_mut!(g::gArtificialIntelligence) = Box::into_raw(Box::new(0u8)).cast();
+                0
+            }
+            O::DeleteArtificialIntelligence => {
+                let ptr =
+                    core::ptr::replace(core::ptr::addr_of_mut!(g::gArtificialIntelligence), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    drop(Box::from_raw(ptr as *mut u8));
+                }
+                0
+            }
+            O::NewCheatCodes => {
+                let ptr = Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast();
+                *core::ptr::addr_of_mut!(g::gCheatCodes) = ptr;
+                0
+            }
+            O::DeleteCheatCodes => {
+                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gCheatCodes), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    let inner = *(ptr as *mut *mut ee_sim::app::cheats::EeAppCheats);
+                    ee_sim::app::cheats_ffi::ee_app_cheats_free(inner);
+                    drop(Box::from_raw(ptr as *mut *mut ee_sim::app::cheats::EeAppCheats));
+                }
+                0
+            }
             _ => return None,
         })
     }
+}
+
+/// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
+fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
+    db_media::read_records(
+        file,
+        ee_data::tables::ee_data_list_record_size(list),
+        &mut |count| {
+            ee_data::tables::ee_data_list_begin(list, count as usize);
+            true
+        },
+        &mut |_| {},
+        // SAFETY: `rec` points to `ee_data_list_record_size(list)` bytes.
+        &mut |i, rec| unsafe { ee_data::tables::ee_data_list_load(list, i as usize, rec) },
+        false,
+    )
 }
