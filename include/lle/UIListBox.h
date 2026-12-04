@@ -52,7 +52,6 @@ public:
     const GERectangle& GetCopyTextRectangle() const { return *reinterpret_cast<const GERectangle*>(this->Call(UIListBoxCall::CopyTextRectangle)); }
     unsigned long GetDrawCount() const { return (unsigned long)this->Call(UIListBoxCall::DrawCount); }
     unsigned long GetLineHeight() const { return (unsigned long)this->Call(UIListBoxCall::LineHeight); }
-    unsigned long GetSelectionIndex() const { return (unsigned long)this->Call(UIListBoxCall::SelectionIndex); }
     void SetCopiedHasSelection(bool v) { this->Call(UIListBoxCall::SetCopiedHasSelection, v); }
     EeUiList* mRust;
     UILines<T> mData;

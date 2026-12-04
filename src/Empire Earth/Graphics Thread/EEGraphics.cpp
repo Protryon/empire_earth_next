@@ -88,7 +88,6 @@ unsigned long EEGraphics::Main(void* inGraphics)
 extern "C" unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 
 EEUnitPicker gUnitPicker(0x600);
-GEViewport gU4E8F08;
 EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
 EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
 
@@ -255,13 +254,11 @@ extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 // ==== Layout checks =================================================================================================
 static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields) && sizeof(EEGroup) == sizeof(EeUnitsGroup), "mouse & group");
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "ghost transform");
-static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long) && offsetof(GETextureDescription, mUseTexturePack) == 4 * sizeof(long) + 4, "TextureDescription");
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
               sizeof(GERectangle) == sizeof(EeGeRectangle) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
               sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor) &&
-              sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && sizeof(GEVector) == sizeof(EeGeVector) &&
-              sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription) &&
-              sizeof(EETileCoordinate) == 2 * sizeof(long) && sizeof(GESurfaceDescription) == 9 * sizeof(unsigned long), "GE mirrors");
+              sizeof(GEVector) == sizeof(EeGeVector) && sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) &&
+              sizeof(EETileCoordinate) == 2 * sizeof(long), "GE mirrors");
 static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id), "EEUnitPickerEntry");
 static_assert(offsetof(EEUnitPicker, mViewport) == 0 &&
               offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&

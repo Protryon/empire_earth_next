@@ -15,7 +15,6 @@ class LLE_API GERhombus {
 public:
     GERhombus() : mRust(ee_ge_game_prim_new(this, EeGePrimKind::Rhombus)) {}
     ~GERhombus() { ee_ge_prim_destroy(this->mRust); }
-    void GetColorPerVertex(GEColor& a, GEColor& b, GEColor& c, GEColor& d) const { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexGetColor, &a, &b, &c, &d); }
     void SetColor(const GEColor& c) { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexSetColor, &c, &c, &c, &c); }
     URust<EeGePrim> mRust;
 };
@@ -23,9 +22,7 @@ class LLE_API UIControl : public UIEntity, public EeUiControlFields {
 public:
     long CopyData() { return (long)ee_ui_control_slot(this, EeUiControlSlot::CopyData, 0, 0, NULL); }
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
-    GERasterizer* GetRasterizer() const { return this->GetForm()->GetManager()->GetRasterizer(); }
     bool GetTabable() const { return ee_ui_control_slot(const_cast<UIControl*>(this), EeUiControlSlot::GetTabable, 0, 0, NULL) != 0; }
-    unsigned long GetType() const { return ee_ui_control_type(this); }
     void SetBgColor(const GEColor& c) { ee_ui_control_virt(this, 1, UIF4(c)); }
     void SetDisplayMode(unsigned long m) { this->Call(EeUiControlCall::SetDisplayMode, m); }
     void SetTriggerEvent(unsigned long e, UIEvent* t) { this->Call(EeUiControlCall::SetTrigger, e, (intptr_t)t); }
@@ -35,7 +32,6 @@ public:
     UIControl(unsigned long t, unsigned long id, const GERectangle& r, UIForm* fm, unsigned long idx, unsigned long b, unsigned long bt = 0)
         : UIEntity(1) { ee_ui_control_construct(this, this, t, id, reinterpret_cast<const float*>(&r), fm, idx, b, bt); }
     intptr_t Call(EeUiControlCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_call(const_cast<UIControl*>(this), c, a, b, f); }
-    EeUiControlKind GetKind() const { return this->mControlKind; }
     bool KindVirt(EeUiControlSlot s, intptr_t a = 0) { return ee_ui_control_kind_virt(this, this, s, a); }
     intptr_t BaseSlot(EeUiControlKind k, EeUiControlSlot s, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_control_base_slot(this, k, s, a, b, f); }
 };

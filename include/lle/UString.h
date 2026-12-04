@@ -18,10 +18,6 @@ public:
     char operator[](int i) const { return ee_ustring_at(this->mState, i); }
     UString& operator+=(const UString& s) { ee_ustring_append(this->mState, s.mState); return *this; }
     UString& operator+=(const char* s) { ee_ustring_append_text(this->mState, s); return *this; }
-    UString& Copy(const UString& s, unsigned long st, unsigned long c, unsigned long d, bool r) { ee_ustring_copy(this->mState, s.mState, st, c, d, r); return *this; }
-    UString& Copy(const char* s, unsigned long st, unsigned long c, unsigned long d, bool r) { ee_ustring_copy_text(this->mState, s, st, c, d, r); return *this; }
-    unsigned long Find(const UString& s, unsigned long st) const { return ee_ustring_find(this->mState, s, s.GetLength(), st, false); }
-    unsigned long Find(const char* s, unsigned long st) const { return ee_ustring_find(this->mState, s, strlen(s), st, false); }
     long Load(FSFile& f) { return ee_ustring_load_file(this->mState, &f); }
     long Save(FSFile& f) const { return ee_ustring_save_file(this->mState, &f); }
     enum Unset { kUnset };

@@ -9,8 +9,6 @@ public:
     ~FSArchive() { ee_fs_arch_finish(Rec(this)); }
     FSArchive(const FSArchive& a) : mArchiveFile(a.mArchiveFile) { ee_fs_arch_init_copy(Rec(this), Rec(&a)); }
     FSArchive& operator=(const FSArchive& a) { ee_fs_arch_assign(Rec(this), Rec(&a)); return *this; }
-    long Close() { return ee_fs_arch_close(Rec(this)); }
-    long Open() { return ee_fs_arch_open(Rec(this)); }
     static EeFsArchiveObj* Rec(FSArchive* a) { return reinterpret_cast<EeFsArchiveObj*>(a); }
     static const EeFsArchiveObj* Rec(const FSArchive* a) { return reinterpret_cast<const EeFsArchiveObj*>(a); }
     FSFileSpec mArchiveFile;

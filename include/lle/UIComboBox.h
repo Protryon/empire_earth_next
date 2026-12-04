@@ -9,8 +9,6 @@ public:
     GEText* GetGEText() const { return static_cast<GEText*>(ee_ui_combo_ge_text(mRust)); }
     const UILBString* GetListBox() const { return reinterpret_cast<const UILBString*>(Call(EeUiComboCall::Part, 2)); }
     UITextLabel* GetTextLabel() const { return reinterpret_cast<UITextLabel*>(Call(EeUiComboCall::Part, 4)); }
-    void ChangeSelection() { KindVirt(EeUiControlSlot::ChangeSelection) || Call(EeUiComboCall::ChangeSelection); }
-    unsigned long GetSelectionIndex() const { return (unsigned long)Call(EeUiComboCall::Selection); }
     EeUiCombo* mRust;
 };
 #endif

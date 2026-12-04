@@ -8,8 +8,6 @@ public:
     GEPhysicalModel() : mModel(NULL), mScale(1.0f), mFrame(0) {}
     ~GEPhysicalModel() { ee_ge_pm_set_model(reinterpret_cast<void**>(&this->mModel), NULL); }
     const GETransformation& GetLocation() const { return mLocation; }
-    GEModel* GetModel() const { return mModel; }
-    float GetScale() const { return mScale; }
     static size_t ScaleOffset() { return offsetof(GEPhysicalModel, mScale); }
     static size_t FrameOffset() { return offsetof(GEPhysicalModel, mFrame); }
     bool Intersects(const GEPhysicalModel* m, const GE3DLine& l, bool ex, unsigned long lod, float x, float y, float z) const

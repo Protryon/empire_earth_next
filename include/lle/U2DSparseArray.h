@@ -8,8 +8,6 @@ public:
     U2DSparseArrayPointContainer() : mPoints(ee_sparse_new()) {}
     U2DSparseArrayPointContainer(const U2DSparseArrayPointContainer& c) : mPoints(ee_sparse_clone(c.mPoints)) {}
     ~U2DSparseArrayPointContainer() { ee_sparse_free(mPoints); }
-    bool Contains(const U2DPoint<long>& p) const { return ee_sparse_contains(mPoints, (int32_t)p.mX, (int32_t)p.mY); }
-    long Size() const { return ee_sparse_size(mPoints); }
     EeSparseArray* const* GetHandleSlot() const { return &mPoints; }
     EeSparseArray* mPoints;
 };

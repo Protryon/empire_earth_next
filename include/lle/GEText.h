@@ -6,12 +6,6 @@
 #include "lle/UWideString.h"
 #include "rust/render/gestate.h"
 #include "rust/render/ge.h"
-class LLE_API GEFontBitmap : public UReferenceCounter {
-public:
-    long Draw(GEText* t, const GERectangle& r, GERasterizer* z, unsigned long s) { return ee_ge_fb_draw(this->mRust, t, GERust(r), z, s); }
-    ~GEFontBitmap() { ee_ge_fb_destroy(this->mRust); }
-    URust<EeGeFontBitmap> mRust;
-};
 class LLE_API GEFont : public UReferenceCounter {
 public:
     GEFont(const UString& n, unsigned long sz, unsigned long st, unsigned long q)
@@ -41,7 +35,6 @@ public:
     void SetIsTransparent(bool t) { ee_ge_text_set_transparent(this->mRust, t); }
     void SetLocation(const GE2DPoint& p) { *reinterpret_cast<GE2DPoint*>(ee_ge_text_location(this->mRust)) = p; }
     void SetText(const UWideString& t) { ee_ge_text_set_text(this->mRust, &t); }
-    EeGeText* GetRust() const { return this->mRust; }
     URust<EeGeText> mRust;
 };
 #endif

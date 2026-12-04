@@ -11,7 +11,6 @@ public:
     ~UIManager();
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
     UIForm* GetFormByID(unsigned long id) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)id)); }
-    GERasterizer* GetRasterizer() const { return reinterpret_cast<GERasterizer*>(this->Call(EeUiManagerCall::Rasterizer)); }
     unsigned long GetScreen() const { return (unsigned long)this->Call(EeUiManagerCall::Screen); }
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }
     long Pop() { return (long)this->Call(EeUiManagerCall::Pop); }

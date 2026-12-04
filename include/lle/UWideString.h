@@ -17,9 +17,6 @@ public:
     operator const char*() const { return ee_uwstring_text(this->mState); }
     char operator[](int i) const { return ee_uwstring_at(this->mState, i); }
     UWideString& operator+=(const char* s) { ee_uwstring_append(this->mState, s); return *this; }
-    unsigned long Find(const UWideString& s, unsigned long st) const { return ee_uwstring_find(this->mState, s.mState, st); }
-    unsigned long Find(const char* s, unsigned long st) const { return ee_uwstring_find_text(this->mState, s, st); }
-    void GetChecksum(ESChecksum& ioChecksum);
     long Load(FSFile& f) { return ee_uwstring_load_file(this->mState, &f); }
     long Save(FSFile& f) const { return ee_uwstring_save_file(this->mState, &f); }
     unsigned long GetLength() const { return ee_uwstring_length(this->mState); }

@@ -5,7 +5,6 @@
 #include "lle/FSFileSpec.h"
 class LLE_API FSPersistentList {
 public:
-    static void Shutdown(bool) { while (void* p = ee_fs_persistent_take()) ee_gamecpp_persistent_delete(p); }
     static long RegisterPersistent(void* p) { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_persistent_register_object(p); }
     FSPersistentList() = delete;
 };
