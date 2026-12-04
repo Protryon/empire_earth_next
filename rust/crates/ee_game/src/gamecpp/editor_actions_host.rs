@@ -432,7 +432,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_T_YPR => {
             SEAX.with(|s| {
                 let mut b = s.borrow_mut();
-                ee_base::math::ffi::ee_ge_t_set_orientation(&mut b.t, 0, fv(0), 0.0, 0.0);
+                ee_base::math::ffi::ee_ge_t_set_orientation(&mut b.t, 4, fv(0), 0.0, 0.0);
             });
             0
         }
