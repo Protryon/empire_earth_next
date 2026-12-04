@@ -1,13 +1,53 @@
 #ifndef LLE_LOWLEVELENGINE_H
 #define LLE_LOWLEVELENGINE_H
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <vector>
-#include "lle/LowLevelEngineCore.h"
+#include "platform/Platform.h"
+#include "platform/PlatThread.h"
+#include "rust/base/error.h"
+#include "rust/base/lle_enums.h"
+#include "rust/base/math.h"
+#include "rust/base/random.h"
+#include "rust/base/records.h"
+#include "rust/base/time.h"
+#include "rust/base/ts.h"
+#include "rust/base/ustring.h"
+#include "rust/base/util.h"
+#if defined(LOWLEVELENGINE_EXPORTS)
+#define LLE_API __declspec(dllexport)
+#elif defined(EE_STATIC)
+#define LLE_API
+#else
+#define LLE_API __declspec(dllimport)
+#endif
+enum { keseOK = kErrorOK };
+#include "lle/LLEForward.h"
+inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
+inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
+inline void ESVerify(const char* f, unsigned long l, const char* e) { ee_error_verify(f, l, e); }
+inline uint32_t UFloatBits(float v) { return __builtin_bit_cast(uint32_t, v); }
+#if defined(__clang__)
+#define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
+#else
+#define LLE_PRINTF_TEMPLATE(f, a)
+#endif
+template <class S>
+inline long UFormat(S* st, char* (*buf)(S*, unsigned long), void (*end)(S*, char*, unsigned long), const char* fmt, ...)
+{
+    va_list a, c; va_start(a, fmt); va_copy(c, a);
+    int n = vsnprintf(NULL, 0, fmt, c); va_end(c);
+    unsigned long sz = n < 0 ? 0 : (unsigned long)n + 1;
+    char* b = buf(st, sz); long r = vsprintf(b, fmt, a); va_end(a);
+    end(st, b, sz); return r;
+}
+#define ESVERIFY(expr) if (!(expr)) ESVerify(__FILE__, __LINE__, #expr)
+#define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
+inline unsigned long TMGetTime() { return ee_time_get(); }
+inline long URegisterShutdown(void (*f)(bool)) { return ee_util_register_shutdown(f); }
 #include "lle/UString.h"
 #include "lle/UWideString.h"
-#include "rust/base/random.h"
-#include "platform/PlatThread.h"
-#include "rust/base/ts.h"
 class LLE_API ESChecksum {
 public:
     ESChecksum(bool v = true) : mRust(ee_error_checksum_new(v)) {}
@@ -16,10 +56,7 @@ public:
     ~ESChecksum() { ee_error_checksum_free(mRust); }
     void AddChecksum(const UString& d, unsigned long c) { ee_error_checksum_add(mRust, d, c); }
     void AddChecksum(unsigned long c) { ee_error_checksum_add_value(mRust, c); }
-    bool Compare(const ESChecksum& o, std::vector<UString>& e) const { return ee_error_checksum_compare(mRust, o.mRust, [](void* l, const char* t) { static_cast<std::vector<UString>*>(l)->push_back(UString(t)); }, &e); }
     EeErrorChecksum* GetRust() const { return mRust; }
-    bool GetIsVerboseMode() const { return ee_error_checksum_verbose(mRust); }
-    unsigned long GetTotalChecksum() const { return ee_error_checksum_total(mRust); }
     EeErrorChecksum* mRust;
 };
 inline void UWideString::GetChecksum(ESChecksum& c) { ee_error_checksum_add_wide(c.GetRust(), this->mState); }
@@ -31,18 +68,31 @@ public:
     uint32_t mSeed, mMultiplier, mModulus, mIncrement;
 };
 static_assert(sizeof(URandom) == 16, "URandom: four 32-bit words");
-class LLE_API URandomIntegers : public URandom {
-public:
-    URandomIntegers() {}
-    long Generate(long lo, long hi) { return ee_urandom_generate_int(reinterpret_cast<EeURandom*>(this), lo, hi); }
-};
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
-#include "lle/GE3DLine.h"
 #include "lle/GERectangle.h"
-#include "lle/GETransformation.h"
+class GE3DLine : public EeGe3DLine {
+public:
+    GE3DLine() : EeGe3DLine{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}} {}
+    GE3DLine(const GE3DPoint& a, const GE3DPoint& b) : EeGe3DLine{a, {b.mX - a.mX, b.mY - a.mY, b.mZ - a.mZ}} {}
+    GE3DLine(const GE3DPoint& a, const GEVector& d) : EeGe3DLine{a, d} {}
+    void Define(const GE3DPoint& a, const GE3DPoint& b) { *this = GE3DLine(a, b); }
+};
+struct GE3DPlane : EeGe3DPlane { GE3DPlane() : EeGe3DPlane{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}} {} };
+class GETransformation : public EeGeTransformation {
+public:
+    GETransformation() { ee_ge_t_identity(GERust(*this)); }
+    GETransformation(bool) {}
+    void Apply(const GE2DPoint& p, GE2DPoint& o) const
+        { o.mX = p.GetY() * mMatrix[0][1] + p.GetX() * mMatrix[0][0] + mMatrix[0][3]; o.mY = p.GetX() * mMatrix[1][0] + p.GetY() * mMatrix[1][1] + mMatrix[1][3]; }
+    float GetX() const { return mMatrix[0][3]; }
+    float GetY() const { return mMatrix[1][3]; }
+    float GetZ() const { return mMatrix[2][3]; }
+    void SetPosition(const GE3DPoint& p) { SetPosition(p.GetX(), p.GetY(), p.GetZ()); }
+    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
+};
+inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
 const unsigned long kTSWaitInfinite = PLAT_WAIT_INFINITE;
-enum TSWaitResult { kTSWaitTimeout = PLAT_WAIT_TIMEOUT, kTSWaitFailed = PLAT_WAIT_FAILED };
 class LLE_API TSCriticalSection : URustView {
 public:
     void Enter() { ee_ts_section_enter(reinterpret_cast<const EeTsSection*>(this)); }
@@ -60,15 +110,12 @@ public:
 class LLE_API TSThread : URustView {
 public:
     long Post(unsigned long m, void* p1, void* p2, bool q) { return ee_ts_thread_post(reinterpret_cast<const EeTsThread*>(this), m, p1, p2, q); }
-    void SetName(const char* n) { ee_ts_thread_set_name(reinterpret_cast<const EeTsThread*>(this), n); }
 };
 class LLE_API TSScheduler {
 public:
     static long CreateCriticalSection(TSCriticalSection*& s) { s = reinterpret_cast<TSCriticalSection*>(ee_ts_section_new()); return kErrorOK; }
     static void DestroyCriticalSection(TSCriticalSection* s) { ee_ts_section_free(reinterpret_cast<EeTsSection*>(s)); }
     static void DestroyReadWriteLock(TSReadWriteLock* l) { ee_ts_lock_free(reinterpret_cast<EeTsLock*>(l)); }
-    static long CreateThread(TSThread*& t, unsigned long (*f)(void*), void* p, unsigned long st = 0, bool su = false)
-        { return ee_ts_thread_new(reinterpret_cast<EeTsThread**>(&t), f, p, (uint32_t)st, su); }
 };
 #include "lle/UReferenceCounter.h"
 #include "lle/FSFile.h"

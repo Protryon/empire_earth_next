@@ -17,8 +17,6 @@ static_assert(offsetof(FSFileSpec, mReserved) == offsetof(EeFsSpec, reserved) &&
               offsetof(FSFileSpec, mFileAccess) == offsetof(EeFsSpec, file_access) && offsetof(FSFileSpec, mIsOpen) == offsetof(EeFsSpec, is_open) &&
               offsetof(FSFileSpec, mKind) == offsetof(EeFsSpec, kind) && offsetof(FSFileSpec, mHandle) == offsetof(EeFsSpec, handle) &&
               offsetof(FSFileSpec, mStream) == offsetof(EeFsSpec, stream), "FSFileSpec's layout");
-inline void FSInitialize(const UString& p)
-    { ee_fs_initialize(reinterpret_cast<const EeFsString*>(&p), reinterpret_cast<EeFsString*>(&gStartupVolume), reinterpret_cast<EeFsString*>(&gStartupDirectory)); }
 struct EeFsMemFile;
 class LLE_API FSMemoryFile : public FSFileSpec {
 public:

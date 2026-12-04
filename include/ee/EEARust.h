@@ -3,10 +3,12 @@
 #include <stdint.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "lle/TMPoll.h"
+#include "rust/base/records.h"
+#include "rust/base/time.h"
 #include "rust/game/records.h"
 #include "rust/game/screens.h"
 class EEMessage;
+struct TMPoll { TMPoll(unsigned long d, unsigned long u, bool s) { ee_time_poll_init(&mState, (uint32_t)d, (uint32_t)u, s); } EeTimePoll mState; };
 class EEAction : public UReferenceCounter {
 public:
     EEAction(bool inFlag = false, uintptr_t inKind = URefKind<EEAction>(EeRefKind::Action)) : UReferenceCounter(inKind), mIsUndoable(inFlag), mClass(kEEActionRust) {}

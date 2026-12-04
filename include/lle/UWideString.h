@@ -23,7 +23,6 @@ public:
     long Load(FSFile& f) { return ee_uwstring_load_file(this->mState, &f); }
     long Save(FSFile& f) const { return ee_uwstring_save_file(this->mState, &f); }
     unsigned long GetLength() const { return ee_uwstring_length(this->mState); }
-    unsigned long GetTCHARLength() const { return ee_uwstring_byte_length(this->mState); }
     void Clear() { ee_uwstring_clear(this->mState); }
     enum Unset { kUnset };
     template <class F, class... A> UWideString(Unset, F f, A... a) : mState(ee_uwstring_blank()) { f(this->mState, a...); }

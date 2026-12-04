@@ -13,7 +13,6 @@ static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 &&
 class LLE_API FSFile {
 public:
     long Delete() { return ee_fs_file_delete(Rec()); }
-    const UString& GetFile() const { return mFile; }
     const UString& GetVolume() const { return mVolume; }
     void SetDirectory(const UString& d) { mDirectory = d; }
     void SetFile(const UString& f) { mFile = f; }
