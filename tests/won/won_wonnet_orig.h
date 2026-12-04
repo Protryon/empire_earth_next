@@ -1506,13 +1506,13 @@ void OrigNet::SendChat(const UWideString& inText)
                 if (inText[5] == '"') {
                     for (theEnd = 6; theEnd < inText.GetLength() && inText[theEnd] != '"'; theEnd++)
                         ;
-                    theName.CopyString((const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 6),
-                                       theEnd - 6);
+                    ee_uwstring_copy_text(theName.mState, (const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 6),
+                                          theEnd - 6);
                 } else {
                     for (theEnd = 5; theEnd < inText.GetLength() && inText[theEnd] != ' '; theEnd++)
                         ;
-                    theName.CopyString((const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 5),
-                                       theEnd - 5);
+                    ee_uwstring_copy_text(theName.mState, (const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 5),
+                                          theEnd - 5);
                 }
                 SmartFind(this->mRouting, this->ToWString(theName), theClient, theClientName, theHasClient);
                 if (theHasClient) {
@@ -1537,14 +1537,14 @@ void OrigNet::SendChat(const UWideString& inText)
                 if (inText[5] == '"') {
                     for (theEnd = 6; theEnd < inText.GetLength() && inText[theEnd] != '"'; theEnd++)
                         ;
-                    theName.CopyString((const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 6),
-                                       theEnd - 6);
+                    ee_uwstring_copy_text(theName.mState, (const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 6),
+                                          theEnd - 6);
                     theEnd += 2;
                 } else {
                     for (theEnd = 5; theEnd < inText.GetLength() && inText[theEnd] != ' '; theEnd++)
                         ;
-                    theName.CopyString((const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 5),
-                                       theEnd - 5);
+                    ee_uwstring_copy_text(theName.mState, (const char*)PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), 5),
+                                          theEnd - 5);
                     theEnd += 1;
                 }
                 unsigned char* theRest = PlatMbsNInc(reinterpret_cast<const unsigned char*>((const char*)inText), theEnd);
