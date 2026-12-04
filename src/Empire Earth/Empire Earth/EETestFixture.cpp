@@ -29,9 +29,10 @@
 #include "rust/game/sim_driver.h"
 #include "rust/game/screens.h"
 
+static int64_t EEFixtureHostNoop(EeFixtureCall*) { return 0; }
 static void EETestFixtureConfigure()
 {
-    ee_fixture_configure(NULL);
+    ee_fixture_configure(EEFixtureHostNoop);
 }
 extern void (*gEETestFixtureConfigure)();
 static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFixtureConfigure, true);
