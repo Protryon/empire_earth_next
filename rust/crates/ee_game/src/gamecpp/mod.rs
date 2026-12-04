@@ -126,6 +126,8 @@ pub mod unit_map;
 // ---- round 11, lane B: the Empire Earth directory's managers, the camera, the app captures
 pub mod ambient_io;
 pub(crate) mod app_direct;
+#[cfg(not(test))]
+pub(crate) mod app_direct_ops;
 pub mod camera_io;
 pub mod music_io;
 pub mod options;
@@ -1110,6 +1112,10 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
         return v;
     }
     if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
+        return v;
+    }
+    #[cfg(not(test))]
+    if let Some(v) = app_direct_ops::int(op, p, &ai, &fi) {
         return v;
     }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
