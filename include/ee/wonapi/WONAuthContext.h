@@ -4,6 +4,9 @@
 #include "ee/wonapi/WONDriver.h"
 #include "rust/won_net/authlogin.h"
 #include "rust/won_net/authobj.h"
+#ifdef EE_WON_DRIVER
+#include "rust/won_net/cdkeystore.h"
+#endif
 namespace WONAPI {
 #ifdef EE_WON_DRIVER
 #include "won_frozen_AuthContext.h"
