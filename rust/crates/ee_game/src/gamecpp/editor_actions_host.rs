@@ -249,7 +249,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             #[cfg(not(test))]
             if rec::rts(cx).mInUnitStore {
                 sys::ee_units_store_set_location(
-                    rec::rts(cx).mUnitID,
+                    rec::rts(cx).mUnitID as u32,
                     cx,
                     val.m[0][3].to_bits(),
                     val.m[1][3].to_bits(),

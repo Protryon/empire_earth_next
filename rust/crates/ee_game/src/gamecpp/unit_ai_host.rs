@@ -611,7 +611,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         EE_UNITS_UB_SET_POINTS_AND_MAX => {
             let cost = UB_SCRATCH.with(|s| s.borrow().cost);
             let f = crate::civilization::fields(player_civ(a) as P);
-            let max = f.mMaxPoints.wrapping_add(cost as u32);
+            let max = f.mMaxPoints.wrapping_add(cost as u32 as c_ulong);
             f.mAvailablePoints = max;
             f.mMaxPoints = max;
             0
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             0
         }
         EE_UNITS_UB_SET_POINTS => {
-            crate::civilization::fields(player_civ(a) as P).mAvailablePoints = c as u32;
+            crate::civilization::fields(player_civ(a) as P).mAvailablePoints = c as u32 as c_ulong;
             0
         }
         EE_UNITS_UB_NO_TARGET_TRACE => 0,
@@ -1012,7 +1012,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
                     obj.cast(),
                     b as usize as *mut c_void,
-                    i64::from(unit_type),
+                    unit_type as i64,
                     c,
                 );
                 obj as usize as i64
