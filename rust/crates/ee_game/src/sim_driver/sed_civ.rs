@@ -474,13 +474,15 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             out.push(format!("  save -> {}", result as c_long));
         }
         "load" => {
-            let name = h(O::WideNew, 0, &[]) as usize;
+            let mut name_obj = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            let name = &mut name_obj as *mut ee_base::ustring::EeUWideStringObj as usize;
             // `EELoadCivilization(UString(name), EEGetCivilizationDirectory(true), name, list)`
             let mut list = Vec::new();
             let result = load_user_civilization(word(arg(2)).as_bytes(), name, &mut list);
             let list: Vec<c_ulong> = list.iter().map(|&u| u as c_ulong).collect();
             out.push(format!("  load -> {} {} {}", result, quoted(&ht(O::WideText, name, 0)), upgrades(&list)));
-            gc::h(gc::O::StrFree, name, &[]);
+            // SAFETY: freeing our local UWideString
+            unsafe { name_obj.free() };
         }
         "apply" => {
             let player = crate::gamecpp::records::g_player(number(arg(2)) as usize);

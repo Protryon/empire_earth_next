@@ -1,5 +1,6 @@
 // Frozen C++ model shell classes for tests/won drivers (R6 WON round 56: the game's model shells are Rust-made
 // RcBoxedExtra records, modelobj.rs). Included by WONLobbyModelObj.h under EE_WON_DRIVER.
+#include "rust/won_lobby/modelbuf.h"
 class LobbyModelObject : public RefCount {
 public:
     explicit LobbyModelObject(EeWonModelKind inKind);

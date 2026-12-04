@@ -87,14 +87,39 @@ mod sys {
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
             other: *mut c_void,
-            x: i64,
-            y: i64,
-            visible: u8,
-            ignore: u8,
-        ) -> u8;
+            x: c_long,
+            y: c_long,
+            visible: bool,
+            ignore_amount: bool,
+        ) -> i32;
         pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
         #[cfg(not(test))]
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
+        #[cfg(not(test))]
+        pub fn ee_screens_sew_new(
+            owner: *mut c_void,
+            kind: u32,
+            object: *mut c_void,
+            a: i32,
+            b: i32,
+            c: i32,
+            d: i32,
+        ) -> *mut c_void;
+        #[cfg(not(test))]
+        pub fn ee_screens_sew_begin(action: *mut c_void);
+        #[cfg(not(test))]
+        pub fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut c_void;
+        #[cfg(not(test))]
+        pub fn ee_screens_ga_click_execute(
+            r: *mut c_void,
+            x: f32,
+            y: f32,
+            is_move: bool,
+            modifiers: u32,
+            rotating: bool,
+            facing: f32,
+            force_move: bool,
+        );
         pub fn ee_screens_ga_set_location(action: *mut c_void, x: i32, y: i32);
         #[cfg(not(test))]
         pub fn ee_screens_ga_select_in_rectangle(r: *mut c_void, rect: *const c_void);
@@ -358,10 +383,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     sys::ee_units_eu_can_gather(
                         c.h as *mut c_void,
                         c.h2 as *mut c_void,
-                        i[0],
-                        i[1],
-                        u8::from(i[2] != 0),
-                        u8::from(i[3] != 0),
+                        i[0] as c_long,
+                        i[1] as c_long,
+                        i[2] != 0,
+                        i[3] != 0,
                     )
                 } != 0,
             )
@@ -1035,6 +1060,18 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
         }
         O::FormShellOf => form_shell_of(p),
+        O::DmUnitSize => core::mem::size_of::<ee_sim::world::heads::UnitHead>() as i64,
+        O::DmCxSize => {
+            #[repr(C)]
+            struct GePhysicalModelLayout {
+                _location: ee_base::math::types::GeTransformation,
+                _model: *mut c_void,
+                _scale: f32,
+                _frame: c_ulong,
+            }
+            let l = ee_sim::world::layout::layout();
+            (l.complex_location as usize + core::mem::size_of::<GePhysicalModelLayout>()) as i64
+        }
         _ => return None,
     };
     Some(r)
@@ -1139,14 +1176,22 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 
     let r = match op {
         O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
-        O::ControlType => ee_ui::direct::with_fields(p as *mut c_void, |r| r.mControlType as i64).unwrap_or(0),
+        O::ControlType => {
+            let fields = ee_ui::direct::fields(p as *mut c_void);
+            if fields.is_null() {
+                0
+            } else {
+                // SAFETY: fields is a live UIControl's EeUiControlFields
+                unsafe { ee_ui::controlobj::ee_ui_control_type(fields) as i64 }
+            }
+        }
         O::ControlBgColor => {
             let rh = ee_ui::direct::with_fields(p as *mut c_void, |r| r.mBgRhombus).unwrap_or(null_mut());
-            // SAFETY: rh is a live GERhombus* (mRust: *mut EeGePrim at offset 0), a[0] is a writable GEColor*
+            // SAFETY: rh is a live GERhombus* (plain EeGePrim), a[0] is a writable GEColor*
             if !rh.is_null() {
                 unsafe {
-                    let prim = *(rh as *const *mut ee_render::ge::prim::EeGePrim);
-                    let out = a[0] as *const c_void;
+                    let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rh as usize);
+                    let out = a[0] as *mut c_void;
                     ee_render::ge::prim::ee_ge_prim_vertices4(
                         prim,
                         ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
@@ -1160,15 +1205,41 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             0
         }
         O::RadioCheck => {
-            ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+            let fields = ee_ui::direct::fields(p as *mut c_void);
+            // SAFETY: p is a live UIRadioButton*
+            let handled = !fields.is_null()
+                && unsafe {
+                    ee_ui::controlobj::ee_ui_control_kind_virt(
+                        fields,
+                        p as *mut c_void,
+                        ee_ui::controlobj::EeUiControlSlot::Check,
+                        0,
+                    )
+                };
+            if !handled {
+                ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+            }
             0
         }
         O::ButtonUp => {
-            ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::ButtonUp, 0, 0);
+            ee_ui::ctlslots::slot_of(p as *mut c_void, ee_ui::controlobj::EeUiControlSlot::ButtonUp, 0, 0, &[0.0; 4]);
             0
         }
         O::ComboChange => {
-            ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
+            let fields = ee_ui::direct::fields(p as *mut c_void);
+            // SAFETY: p is a live UIComboBox*
+            let handled = !fields.is_null()
+                && unsafe {
+                    ee_ui::controlobj::ee_ui_control_kind_virt(
+                        fields,
+                        p as *mut c_void,
+                        ee_ui::controlobj::EeUiControlSlot::ChangeSelection,
+                        0,
+                    )
+                };
+            if !handled {
+                ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
+            }
             0
         }
         #[cfg(not(test))]
@@ -1189,8 +1260,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             res
         }
         O::ListCopyData => {
-            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::CopyData, 0, 0);
-            0
+            ee_ui::ctlslots::slot_long(p as *mut c_void, ee_ui::controlobj::EeUiControlSlot::CopyData) as i64
         }
         O::EditSetText => {
             let mut buf = s.unwrap_or(&[]).to_vec();
@@ -1302,10 +1372,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
         }
         O::FontHeight => {
-            // SAFETY: p is a live GEFont*
+            // SAFETY: p is a live GEFont* (UReferenceCounter base -> counted)
             unsafe {
                 ee_render::ge::smallobj::ee_ge_font_value(
-                    ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeFont>(p),
+                    ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(p),
                     ee_render::ge::smallobj::EeGeFontValue::Height,
                 ) as i64
             }
@@ -1520,16 +1590,523 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             0
         }
+        O::FormRust => {
+            #[repr(C)]
+            struct SeEditorForm {
+                _ui_form: *mut ee_ui::formobj::EeUiForm,
+                _civ: ee_sim::units::player_civ::EeGameCivFields,
+                rust: *mut c_void,
+            }
+            // SAFETY: p is a live EEUIFScenarioEditor*
+            unsafe { (*(p as *const SeEditorForm)).rust as usize as i64 }
+        }
+        O::EditorCivilization => {
+            #[repr(C)]
+            struct SeEditorForm {
+                _ui_form: *mut ee_ui::formobj::EeUiForm,
+                civ: ee_sim::units::player_civ::EeGameCivFields,
+                _rust: *mut c_void,
+            }
+            // SAFETY: p is a live EEUIFScenarioEditor*
+            unsafe { core::ptr::addr_of!((*(p as *const SeEditorForm)).civ) as usize as i64 }
+        }
+        O::SelectedUnit | O::SelectedUnitId => {
+            #[repr(C)]
+            struct SeEditorForm {
+                _ui_form: *mut ee_ui::formobj::EeUiForm,
+                _civ: ee_sim::units::player_civ::EeGameCivFields,
+                rust: *mut c_void,
+            }
+            // SAFETY: p is a live EEUIFScenarioEditor*
+            let id = unsafe {
+                crate::sim_driver::sed_host::ee_screens_sefm_selected(
+                    (*(p as *const SeEditorForm)).rust,
+                    a[0] as c_ulong as isize,
+                )
+            };
+            let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
+            if op == O::SelectedUnit {
+                unit as i64
+            } else {
+                rec::rts(unit).mUnitID as c_ulong as i64
+            }
+        }
+        O::FormSetLoadText => {
+            #[repr(C)]
+            struct SeEditorForm {
+                _ui_form: *mut ee_ui::formobj::EeUiForm,
+                _civ: ee_sim::units::player_civ::EeGameCivFields,
+                rust: *mut c_void,
+            }
+            let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
+            // SAFETY: w is live; p is a live EEUIFScenarioEditor*
+            unsafe {
+                let non_empty = i32::from(ee_base::ustring::ee_uwstring_length(w.rec) > 0);
+                crate::sim_driver::sed_host::ee_screens_sefm_call(
+                    (*(p as *const SeEditorForm)).rust,
+                    crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
+                    non_empty,
+                    &mut w as *mut _ as *mut c_void,
+                    core::ptr::null(),
+                );
+                w.free();
+            }
+            0
+        }
+        O::ComboTextLabel => {
+            ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::Part, 4, 0).unwrap_or(0) as i64
+        }
+        O::ListGeText => {
+            // SAFETY: p is a live UILBString* (ee_ui::lle_make::RustLBString layout)
+            unsafe { (*(p as *const ee_ui::lle_make::RustLBString)).text as usize as i64 }
+        }
+        O::ListDataEquals => {
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
+            let line = unsafe { ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) }
+                as *const ee_base::ustring::EeUWideStringObj;
+            let bytes = unsafe { (*line).bytes() };
+            i64::from(bytes == s.unwrap_or(&[]))
+        }
+        O::EditEnter => {
+            let fields = ee_ui::direct::fields(p as *mut c_void);
+            // SAFETY: p is a live UIEditBox*
+            let handled = !fields.is_null()
+                && unsafe {
+                    ee_ui::controlobj::ee_ui_control_kind_virt(
+                        fields,
+                        p as *mut c_void,
+                        ee_ui::controlobj::EeUiControlSlot::ProcessEnterKey,
+                        0,
+                    )
+                };
+            if !handled {
+                ee_ui::direct::edit_call(p as *mut c_void, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
+            }
+            0
+        }
+        O::BitmapGeBitmap => ee_ui::direct::with_fields(p as *mut c_void, |r| {
+            // SAFETY: mKindRecord is a live EeUiBitmapFields* for a UIBitmap
+            unsafe { (*(r.mKindRecord as *const ee_ui::mediaobj::EeUiBitmapFields)).mBitmap as usize as i64 }
+        })
+        .unwrap_or(0),
+        O::TerrainTypeCount | O::TerrainColorCount => {
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: live list
+            unsafe { ee_ui::listobj::ee_ui_list_lines(list, 0) as c_ulong as i64 }
+        }
+        O::TerrainTypeSelection | O::TerrainColorSelection => {
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: live list and writable out c_ulong*
+            unsafe { ee_ui::listobj::ee_ui_list_current_selection(list, a[0] as *mut c_ulong) as i64 }
+        }
+        O::TerrainTypeTexture | O::TerrainTypeColorSet => {
+            #[repr(C)]
+            struct TerrainLine {
+                _name: ee_base::ustring::EeUWideStringObj,
+                texture: usize,
+                color_set: c_long,
+            }
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: live EESEUITerrainTypeLB line (EESEUITTData)
+            let line =
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) as *const TerrainLine) };
+            if op == O::TerrainTypeTexture {
+                line.texture as i64
+            } else {
+                line.color_set as i64
+            }
+        }
+        O::TerrainTypePick | O::TerrainColorPick => {
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: live list; ChangeSelectionIndex(a[0], true, false) -> flags = 1
+            unsafe {
+                ee_ui::listobj::ee_ui_list_virtual(
+                    list,
+                    ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex,
+                    a[0] as c_ulong as isize,
+                    1,
+                    0,
+                    null_mut(),
+                );
+            }
+            0
+        }
+        O::TerrainColorSetSize | O::TerrainColorSetFirst => {
+            #[repr(C)]
+            struct ColorVec {
+                first: *const [f32; 3],
+                last: *const [f32; 3],
+                _end: *const [f32; 3],
+            }
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: live EESEUITerrainColorLB line (std::vector<GEColor>)
+            let v =
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) as *const ColorVec) };
+            if op == O::TerrainColorSetSize {
+                // SAFETY: first..last is a valid contiguous slice of GEColor
+                unsafe { v.last.offset_from(v.first) as i64 }
+            } else {
+                v.first as usize as i64
+            }
+        }
+        O::BrushRect => p as i64,
+        O::BrushHighlight => {
+            // SAFETY: p is a live EEUIFSEBrushGroup*
+            i64::from(unsafe { (*(p as *const crate::screens::editor_seplx::EeScreensSeBrushGroup)).highlight_shown })
+        }
+        O::BrushCentered => {
+            // SAFETY: p is a live EEUIFSEBrushGroup*
+            i64::from(unsafe { (*(p as *const crate::screens::editor_seplx::EeScreensSeBrushGroup)).centered })
+        }
+        O::BrushSize => {
+            // SAFETY: p is a live EEUIFSEBrushGroup*
+            unsafe { (*(p as *const crate::screens::editor_seplx::EeScreensSeBrushGroup)).brush_size as i64 }
+        }
+        O::LoadThreadPostDone => {
+            #[repr(C)]
+            struct LoadThread {
+                _editor: *mut c_void,
+                thread: *const ee_base::ts::EeTsThread,
+                _created: *mut c_void,
+                _done: *mut c_void,
+                _queue_done: *const ee_base::ts::EeTsEvent,
+            }
+            // SAFETY: p is a live EESELoadThread*
+            unsafe {
+                let t = &*(p as *const LoadThread);
+                ee_base::ts::ee_ts_thread_post(
+                    t.thread,
+                    crate::screens::editor_ids::EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE as c_ulong,
+                    null_mut(),
+                    null_mut(),
+                    true,
+                ) as i64
+            }
+        }
+        O::LoadThreadWaitDone => {
+            #[repr(C)]
+            struct LoadThread {
+                _editor: *mut c_void,
+                _thread: *const ee_base::ts::EeTsThread,
+                _created: *mut c_void,
+                _done: *mut c_void,
+                queue_done: *const ee_base::ts::EeTsEvent,
+            }
+            // SAFETY: p is a live EESELoadThread*
+            unsafe {
+                let t = &*(p as *const LoadThread);
+                ee_base::ts::ee_ts_event_wait(t.queue_done, u32::MAX);
+            }
+            0
+        }
+        O::LoadThreadClearDone => {
+            #[repr(C)]
+            struct LoadThread {
+                _editor: *mut c_void,
+                _thread: *const ee_base::ts::EeTsThread,
+                _created: *mut c_void,
+                _done: *mut c_void,
+                queue_done: *const ee_base::ts::EeTsEvent,
+            }
+            // SAFETY: p is a live EESELoadThread*
+            unsafe {
+                let t = &*(p as *const LoadThread);
+                ee_base::ts::ee_ts_event_clear(t.queue_done);
+            }
+            0
+        }
+        O::UnitBuildWall => {
+            #[repr(C)]
+            struct SeUnitParts {
+                _rhombus: *mut c_void,
+                build_wall: crate::screens::mouse_modes::EeScreensBuildWallFields,
+                _build_gate: crate::screens::mouse_modes::EeScreensBuildGateFields,
+            }
+            // SAFETY: p is a live EESEUnit*
+            unsafe { core::ptr::addr_of!((*(p as *const SeUnitParts)).build_wall) as usize as i64 }
+        }
+        O::UnitBuildGate => {
+            #[repr(C)]
+            struct SeUnitParts {
+                _rhombus: *mut c_void,
+                _build_wall: crate::screens::mouse_modes::EeScreensBuildWallFields,
+                build_gate: crate::screens::mouse_modes::EeScreensBuildGateFields,
+            }
+            // SAFETY: p is a live EESEUnit*
+            unsafe { core::ptr::addr_of!((*(p as *const SeUnitParts)).build_gate) as usize as i64 }
+        }
+        #[cfg(not(test))]
+        O::SeaNew => {
+            // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_WHOLE), binds and begins EeScreensSewAction
+            unsafe {
+                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE);
+                let w = sys::ee_screens_sew_new(
+                    act,
+                    a[0] as u32,
+                    p as *mut c_void,
+                    a[1] as i32,
+                    a[2] as i32,
+                    a[3] as i32,
+                    a[4] as i32,
+                );
+                (*crate::screens::actions::ga_fields(act as usize)).mAction = w.cast();
+                sys::ee_screens_sew_begin(w);
+                act as usize as i64
+            }
+        }
+        #[cfg(not(test))]
+        O::PaintNew => {
+            // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_PAINT) and binds EeScreensSeaPaint
+            unsafe {
+                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+                let paint = sys::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
+                (*crate::screens::actions::ga_fields(act as usize)).mPaint = paint.cast();
+                act as usize as i64
+            }
+        }
+        #[cfg(not(test))]
+        O::ClickNew => {
+            // SAFETY: allocates EESEAMouseClick
+            unsafe {
+                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_CLICK) as usize as i64
+            }
+        }
+        #[cfg(not(test))]
+        O::TsClickNew => {
+            // SAFETY: allocates EESETSAMouseClick
+            unsafe {
+                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_TRIGGER_CLICK) as usize as i64
+            }
+        }
+        #[cfg(not(test))]
+        O::LassoNew => {
+            // SAFETY: allocates EESEALasso
+            unsafe {
+                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_LASSO) as usize as i64
+            }
+        }
+        #[cfg(not(test))]
+        O::ClickExecute => {
+            // SAFETY: p is a live EEARust*
+            unsafe {
+                sys::ee_screens_ga_click_execute(
+                    crate::screens::actions::ga_fields(p).cast(),
+                    f[0],
+                    f[1],
+                    false,
+                    0,
+                    a[0] != 0,
+                    0.0,
+                    false,
+                );
+            }
+            0
+        }
+        O::LassoSetSelect => {
+            let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
+            // SAFETY: p is a live EEARust*; rect is live
+            unsafe {
+                (*crate::screens::actions::ga_fields(p)).mMessage = gc::msg_objs::ee_gamecpp_msg_select_units(
+                    &rect as *const _ as *const c_void,
+                    a[0] as c_long,
+                    a[1] as u8,
+                );
+            }
+            0
+        }
+        #[cfg(not(test))]
+        O::QuickSaveNew => {
+            #[repr(C)]
+            struct ActionWithName {
+                _action: crate::screens::actions::RustAction,
+                _point: Ge2DPoint,
+                _edges: ee_base::math::types::GeRectangle,
+                _poll: ee_base::time::EeTimePoll,
+                _text: ee_base::ustring::EeUWideStringObj,
+                _player_name: ee_base::ustring::EeUWideStringObj,
+                _game_name: ee_base::ustring::EeUWideStringObj,
+                _file_name: ee_base::ustring::EeUStringObj,
+                _description: ee_base::ustring::EeUStringObj,
+                name: ee_base::ustring::EeUStringObj,
+            }
+            let mut text = s.unwrap_or(&[]).to_vec();
+            text.push(0);
+            // SAFETY: allocates EESEAQuickSaveLoad and assigns mName
+            unsafe {
+                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK);
+                let name = &mut (*(act as *mut ActionWithName)).name;
+                ee_base::ustring::ee_ustring_assign_text(name.us(), text.as_ptr().cast());
+                act as usize as i64
+            }
+        }
+        O::TerrainColorType => {
+            let t = ee_data::db_tables::terrains().at(a[0] as c_long as c_ulong as usize)
+                as *const ee_data::tables::EeDataTerrainFields;
+            // SAFETY: valid terrain index
+            unsafe { (*t).mColorType as i64 }
+        }
+        O::MemNew => {
+            use ee_base::fs::spec::{ee_fs_spec_init, EeFsMemFileObj, TempSpec, EE_FS_KIND_MEMORY};
+            use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+            let mut spec = TempSpec::new().into_inner();
+            // SAFETY: fresh spec + static startup paths
+            unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+            spec.kind = EE_FS_KIND_MEMORY;
+            let state = ee_base::fs::ffi::ee_fs_mem_new(a[0] as c_ulong as usize, a[1] != 0, a[2] as c_ulong as usize);
+            let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+            Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as usize
+                as i64
+        }
+        O::MemFree => {
+            // SAFETY: p came from O::MemNew
+            unsafe { gc::persistent::MemFile::free(p) };
+            0
+        }
+        O::MemLoad => {
+            // SAFETY: p is a live EeFsMemFileObj*, a[0] is a live FSFileSpec*
+            unsafe {
+                ee_base::fs::ffi::ee_fs_mem_load_prefixed(
+                    (*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state,
+                    a[0] as *mut c_void,
+                ) as i64
+            }
+        }
+        O::MemLength => {
+            // SAFETY: p is a live EeFsMemFileObj* (prefix EeFsSpec), a[0] is writable c_ulong*
+            unsafe {
+                ee_base::fs::cppfile::ee_fs_file_get_length(
+                    p as *const ee_base::fs::spec::EeFsSpec,
+                    a[0] as *mut c_ulong,
+                ) as i64
+            }
+        }
+        O::ChunkNew => {
+            let mut chunk: ee_base::fs::EeFsChunk = unsafe { core::mem::zeroed() };
+            // SAFETY: initializes EeFsChunk
+            unsafe { ee_base::fs::ffi::ee_fs_chunk_init(&mut chunk) };
+            Box::into_raw(Box::new(chunk)) as usize as i64
+        }
+        O::ChunkFree => {
+            if p != 0 {
+                // SAFETY: p came from O::ChunkNew
+                let mut chunk = unsafe { Box::from_raw(p as *mut ee_base::fs::EeFsChunk) };
+                unsafe { ee_base::fs::ffi::ee_fs_chunk_free(&mut *chunk) };
+            }
+            0
+        }
+        O::ChunkSavePersistent => {
+            use gc::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
+            // SAFETY: p is a live EeFsChunk*, a[0] is a live EEPersistent*
+            unsafe {
+                ee_base::fs::cppobj::ee_fs_chunk_save_persistent(
+                    p as *mut ee_base::fs::EeFsChunk,
+                    kSaveGameMajorVersion,
+                    kSaveGameMinorVersion,
+                    a[0] as *mut c_void,
+                ) as i64
+            }
+        }
+        O::ChunkSaveToFile => {
+            // SAFETY: p is a live EeFsChunk*, a[0] is a live FSMemoryFile*
+            unsafe {
+                ee_base::fs::ffi::ee_fs_chunk_save_to_file(p as *mut ee_base::fs::EeFsChunk, a[0] as *mut c_void) as i64
+            }
+        }
+        O::ChunkLoadFromFile => {
+            // SAFETY: p is a live EeFsChunk*, a[0] is a live FSMemoryFile*
+            unsafe {
+                ee_base::fs::ffi::ee_fs_chunk_load_from_file(p as *mut ee_base::fs::EeFsChunk, a[0] as *mut c_void)
+                    as i64
+            }
+        }
+        O::CivListTabbedTo => {
+            ee_ui::ctlslots::slot_of(p as *mut c_void, ee_ui::controlobj::EeUiControlSlot::TabbedTo, 0, 0, &[0.0; 4]);
+            0
+        }
+        O::CivListCopyData => {
+            ee_ui::ctlslots::slot_long(p as *mut c_void, ee_ui::controlobj::EeUiControlSlot::CopyData) as i64
+        }
+        O::ControlTabable => i64::from(
+            ee_ui::ctlslots::slot_of(p as *mut c_void, ee_ui::controlobj::EeUiControlSlot::GetTabable, 0, 0, &[0.0; 4])
+                != 0,
+        ),
+        O::WideNew => {
+            Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() }))
+                as usize as i64
+        }
         _ => return None,
     };
     Some(r)
 }
 
 /// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
-pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64) -> Option<Vec<u8>> {
+pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) -> Option<Vec<u8>> {
     use EeSimDriverSed as O;
 
     Some(match op {
+        O::ListData => {
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
+            let line = unsafe { ee_ui::listobj::ee_ui_list_line(list, 0, a as c_ulong as usize) }
+                as *const ee_base::ustring::EeUWideStringObj;
+            unsafe { (*line).bytes().to_vec() }
+        }
+        O::TerrainTypeName => {
+            #[repr(C)]
+            struct TerrainLine {
+                name: ee_base::ustring::EeUWideStringObj,
+                _texture: usize,
+                _color_set: c_long,
+            }
+            let list =
+                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: list is a live EESEUITerrainTypeLB's EeUiList
+            let line =
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a as c_ulong as usize) as *const TerrainLine) };
+            line.name.bytes().to_vec()
+        }
+        O::SaveTextName => {
+            let bytes = s.unwrap_or("").as_bytes();
+            let mut buf = bytes.to_vec();
+            buf.push(0);
+            // SAFETY: buf is NUL-terminated
+            unsafe {
+                let res =
+                    gc::persist_text::ee_gamecpp_save_text_name(buf.as_ptr().cast(), bytes.len() as c_ulong, a != 0);
+                if res.is_null() {
+                    Vec::new()
+                } else {
+                    std::ffi::CStr::from_ptr(res).to_bytes().to_vec()
+                }
+            }
+        }
+        O::EditorSaveName => {
+            // SAFETY: gScenarioExtension is a live static UString
+            unsafe {
+                let ext = (*(core::ptr::addr_of!(gc::global_objects::gScenarioExtension)
+                    as *const ee_base::ustring::EeUStringObj))
+                    .bytes();
+                let mut full = Vec::with_capacity(11 + ext.len() + 1);
+                full.extend_from_slice(b"EEQuickSave");
+                full.extend_from_slice(ext);
+                let len = full.len();
+                full.push(0);
+                let res = gc::persist_text::ee_gamecpp_save_text_name(full.as_ptr().cast(), len as c_ulong, true);
+                if res.is_null() {
+                    Vec::new()
+                } else {
+                    std::ffi::CStr::from_ptr(res).to_bytes().to_vec()
+                }
+            }
+        }
         // SAFETY: p is a live EEPlayer*
         O::PlayerName => unsafe { (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes().to_vec() },
         // SAFETY: p is a live EEPlayer*

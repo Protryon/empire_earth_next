@@ -9,7 +9,7 @@ use ee_base::math::types::GeTransformation;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::obj::EeUiOp;
-use std::ffi::{c_long, c_ulong, c_void, CString};
+use std::ffi::{c_long, c_ulong, c_void};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
 /// answered as an integer.
@@ -131,13 +131,9 @@ use EeSimDriverSim as O;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_void};
-
-    use super::EeSimDriverSim;
+    use std::ffi::c_void;
 
     extern "C" {
-        // EETestFixture.cpp
-        pub fn ee_simcpp_sim(op: EeSimDriverSim, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
         // ee_sim units (exports of private modules)
         pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
@@ -154,19 +150,12 @@ mod sys {
     }
 }
 
-fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&str>) -> i64 {
+fn call(op: O, p: usize, a: &[i64], f: &[f32], _s: Option<&str>) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi) {
-        return r;
-    }
-    let text = s.map(|s| CString::new(s.replace('\0', "")).expect("no NUL"));
-    // SAFETY: the host's operation over the C++ objects the caller holds (the locks the C++ took)
-    unsafe {
-        sys::ee_simcpp_sim(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
-    }
+    direct(op, p, &ai, &fi).unwrap_or(0)
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
