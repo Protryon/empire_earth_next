@@ -9,7 +9,7 @@ use ee_base::math::types::GeTransformation;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::obj::EeUiOp;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_long, c_ulong, c_void};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
 /// answered as an integer.
@@ -131,15 +131,9 @@ use EeSimDriverSim as O;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_void};
-
-    use super::EeSimDriverSim;
+    use std::ffi::c_void;
 
     extern "C" {
-        // EETestFixture.cpp
-        pub fn ee_simcpp_sim(op: EeSimDriverSim, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
-        pub fn ee_simcpp_sim_text(op: EeSimDriverSim, p: usize, a: i64) -> *const c_char;
-        pub fn ee_simcpp_sim_float(op: EeSimDriverSim, p: usize, a: *const i64, f: *const f32) -> f64;
         // ee_sim units (exports of private modules)
         pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
@@ -156,19 +150,12 @@ mod sys {
     }
 }
 
-fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&str>) -> i64 {
+fn call(op: O, p: usize, a: &[i64], f: &[f32], _s: Option<&str>) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi) {
-        return r;
-    }
-    let text = s.map(|s| CString::new(s.replace('\0', "")).expect("no NUL"));
-    // SAFETY: the host's operation over the C++ objects the caller holds (the locks the C++ took)
-    unsafe {
-        sys::ee_simcpp_sim(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
-    }
+    direct(op, p, &ai, &fi).unwrap_or(0)
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
@@ -345,7 +332,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
         O::DmCalTargetUnitId => unit_id(rec::cal_links(p).mTargetUnit as usize),
         O::DmCalCasterId => unit_id(rec::cal_links(p).mCasterUnit as usize),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct(op, p, a, f),
     };
     Some(r)
 }
@@ -367,7 +354,7 @@ pub fn location(cx: usize) -> GeTransformation {
 }
 
 /// The float operations answered here (as [`direct`]).
-fn direct_float(op: O, p: usize) -> Option<f64> {
+fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
     use gc::records as rec;
     Some(match op {
         O::ComplexAttack => f64::from(rec::stats(rec::un(p).mStats as usize).mAttack),
@@ -375,7 +362,7 @@ fn direct_float(op: O, p: usize) -> Option<f64> {
         O::DmCxLocX => f64::from(location(p).m[0][3]),
         O::DmCxLocY => f64::from(location(p).m[1][3]),
         O::DmCxLocZ => f64::from(location(p).m[2][3]),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct_float(op, p, a),
     })
 }
 
@@ -387,7 +374,7 @@ fn direct_text(op: O, p: usize, a: i64) -> Option<String> {
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default(),
         ),
-        _ => None,
+        _ => crate::test_fixture::sim_direct_text(op, p),
     }
 }
 
@@ -415,43 +402,22 @@ pub fn hs(op: O, p: usize, s: &str) -> i64 {
 
 /// A text the object holds (NULL: empty).
 pub fn ht(op: O, p: usize, a: i64) -> String {
-    if let Some(t) = direct_text(op, p, a) {
-        return t;
-    }
-    // SAFETY: as call; the text is copied at once
-    unsafe {
-        let t = sys::ee_simcpp_sim_text(op, p, a);
-        if t.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(t as *const c_char).to_string_lossy().into_owned()
-        }
-    }
+    direct_text(op, p, a).unwrap_or_default()
 }
 
 /// A float (a C++ float, widened).
 pub fn hd(op: O, p: usize, a: &[i64], f: &[f32]) -> f32 {
+    let _ = f;
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct_float(op, p) {
-        return r as f32;
-    }
-    // SAFETY: as call
-    unsafe { sys::ee_simcpp_sim_float(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    direct_float(op, p, &ai).unwrap_or(0.0) as f32
 }
 
 /// A double (a C++ float or double, as the C++ widened it).
 pub fn hdd(op: O, p: usize, a: &[i64]) -> f64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
-    let fi = [0f32; 4];
-    if let Some(r) = direct_float(op, p) {
-        return r;
-    }
-    // SAFETY: as call
-    unsafe { sys::ee_simcpp_sim_float(op, p, ai.as_ptr(), fi.as_ptr()) }
+    direct_float(op, p, &ai).unwrap_or(0.0)
 }
 
 /// The user interface's copy lock held while it lives (`UILock`).

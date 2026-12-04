@@ -996,6 +996,43 @@ enum class EeWonEeXferOp : uint32_t {
   QueueOpOn,
 };
 
+/// The popup kinds.
+enum class EeWonLobbyPopupKind : uint32_t {
+  Client = 0,
+  Game = 1,
+  Friend = 2,
+};
+
+/// The dialog kinds (each one of the original classes).
+enum class EeWonLobbyDlgKind : uint32_t {
+  LanName = 0,
+  Password = 1,
+  AddFriend = 2,
+  DirectConnect = 3,
+  LanPort = 4,
+  CreateRoom = 5,
+  CreateGame = 6,
+  AdminAction = 7,
+  /// StatusDialog (round 2): DialogLogic's status box.
+  Status = 8,
+  /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
+  OkCancel = 9,
+  /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
+  Room = 10,
+  /// TOUDialog (round 3): the terms of use.
+  Tou = 11,
+  /// BadUserDialog (round 3): the moderators' banned and muted users.
+  BadUser = 12,
+  /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
+  ChooseAdapter = 13,
+  /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
+  Credits = 14,
+  /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
+  Connect = 15,
+  /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
+  File = 16,
+};
+
 /// The ops (`a`, `b`, `c` as documented; "the control" is the C++ control this object belongs to).
 enum class EeWonLobbyCtlOp : uint32_t {
   /// `dynamic_cast<T*>(ComponentConfigGet(a, slot->name))` of the slot `b`'s type, its absence reported
@@ -2472,36 +2509,6 @@ enum class EeWonLobbyOp : uint32_t {
   LanDirectDnsHeld,
   /// `*(EeWonIpAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`.
   DnsOpAddrAssign,
-};
-
-/// The dialog kinds (each one of the original classes).
-enum class EeWonLobbyDlgKind : uint32_t {
-  LanName = 0,
-  Password = 1,
-  AddFriend = 2,
-  DirectConnect = 3,
-  LanPort = 4,
-  CreateRoom = 5,
-  CreateGame = 6,
-  AdminAction = 7,
-  /// StatusDialog (round 2): DialogLogic's status box.
-  Status = 8,
-  /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
-  OkCancel = 9,
-  /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
-  Room = 10,
-  /// TOUDialog (round 3): the terms of use.
-  Tou = 11,
-  /// BadUserDialog (round 3): the moderators' banned and muted users.
-  BadUser = 12,
-  /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
-  ChooseAdapter = 13,
-  /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
-  Credits = 14,
-  /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
-  Connect = 15,
-  /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
-  File = 16,
 };
 
 /// The ops (`a`, `b`, `c` as documented; a control is a `Component*` this object holds).

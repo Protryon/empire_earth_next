@@ -87,7 +87,17 @@ pub(crate) fn new_image(w: isize, h: isize) -> isize {
 /// of the file at `a` (none without a default window); each a handle with one reference. None in a driver's world.
 pub(crate) fn image_game_op(op: crate::imgobj::EeWonImageHost, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::imgobj::EeWonImageHost as H;
-    if !matches!(op, H::CreateImage | H::Decode) || !crate::compobj::is_real_game() {
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    if op == H::Throw {
+        let msg = ee_won_net::file::ee_won_file_status_text(a as i32);
+        // SAFETY: static C string
+        let bytes = unsafe { std::ffi::CStr::from_ptr(msg) }.to_bytes();
+        ee_won_net::exc::raise_file(bytes);
+        return Some(0);
+    }
+    if !matches!(op, H::CreateImage | H::Decode) {
         return None;
     }
     let f = IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
@@ -682,6 +692,10 @@ pub mod made {
     /// `SetEventForward(f)`.
     pub fn set_event_forward(m: isize, f: crate::platloop::EeWonPlatForward) {
         of(m).forward = f;
+    }
+    /// The manager's `EeWonWm*`.
+    pub fn wm_obj(m: isize) -> *mut crate::wmobj::EeWonWm {
+        of(m).wm
     }
     /// One of the manager's methods (`EeWonWmCall`: `MessageLoop()`, `ExitMessageLoop()` ...).
     pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {

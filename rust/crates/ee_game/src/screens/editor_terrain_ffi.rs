@@ -13,15 +13,6 @@ use crate::screens::editor_terrain::{
     EE_SCREENS_SETN_MOUSE_MOVE, EE_SCREENS_SETN_TYPE_CHANGE, EE_SCREENS_SETN_UPDATE,
 };
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_setnx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SeplHost for Host {
@@ -47,8 +38,7 @@ impl SeplHost for Host {
                     )
                     .unwrap_or_else(|| {
                         let (i, f) = (&mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]));
-                        crate::screens::editor_sefmx_direct::setnx(op, q, i, f)
-                            .unwrap_or_else(|| sys::ee_screenscpp_setnx(op, p, i.as_mut_ptr(), f.as_mut_ptr()))
+                        crate::screens::editor_sefmx_direct::setnx(op, q, i, f).unwrap_or(0)
                     })
                 }
                 900.. => crate::screens::editor_tabsx::seel_host(op, p, i, f),
@@ -107,14 +97,7 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,
             _ => {}
         }
-        let slot = q[0];
-        let q = q.map(|v| v as *mut c_void);
-        let r = sys::ee_screenscpp_setnx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
-        if op == crate::screens::editor_setnx::EE_SCREENS_SETNX_TYPE_LIST_NEW {
-            // the made type list's own parts (its texts, its bitmap)
-            crate::screens::editor_setlb_direct::type_list_made(*(slot as *const usize));
-        }
-        r
+        0
     }
 }
 

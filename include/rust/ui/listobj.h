@@ -8,28 +8,6 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
-/// A list box's class (its constructor sets it; the slots' overrides are a match on it).
-enum class EeUiListKind : uint32_t {
-  /// `UIListBox<T>` itself.
-  Plain = 0,
-  /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
-  String = 1,
-  /// `EECBUIListBox` (a string list: the civilization builder's).
-  CivBuilder = 2,
-  /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
-  ShellList = 3,
-  /// `EEUICWonNetGamesBox`.
-  WonGames = 4,
-  /// `EEUICWonNetRoomsBox`.
-  WonRooms = 5,
-  /// `EEUICWonNetStatBox`.
-  WonStat = 6,
-  /// `EESEUITerrainColorLB`.
-  TerrainColor = 7,
-  /// `EESEUITerrainTypeLB`.
-  TerrainType = 8,
-};
-
 /// A list box's overridable members (once virtuals: UIControl's slots its subclasses overrode, then UIListBox's
 /// own); `a`, `b`, `c` and `f` as each says.
 enum class EeUiListSlot : uint32_t {
@@ -152,24 +130,6 @@ enum class EeUiListCall : uint32_t {
   CopyTextRectangle = 46,
   /// `GetDrawCount()` (`mDrawLineCount`).
   DrawCount = 47,
-};
-
-/// A line type's C++ members (`UILineOps<T>::kOps`, lle/UIListBox.h): the list's lines are `new`ed `T`s.
-struct EeUiLineOps {
-  /// `new T` (a slot of the drawn copy).
-  void *(*make)();
-  /// `new T(*line)`.
-  void *(*clone)(const void*);
-  /// `delete line`.
-  void (*free)(void*);
-  /// `*to = *from`.
-  void (*assign)(void*, const void*);
-  /// A `UWideString` line's NUL-terminated bytes (NULL for another line type).
-  const char *(*text)(const void*);
-  /// `new UWideString(bytes)` (NULL for another line type).
-  void *(*from_text)(const char*);
-  /// The line type is `UWideString` (a `UIListBox<UWideString>`: direct.rs `is_string_list`).
-  bool wide;
 };
 
 /// An `InsertLine` predicate: `(*sort)(*a, *b)`.

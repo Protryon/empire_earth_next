@@ -19,39 +19,6 @@ constexpr static const size_t EE_MEDIA_KIND_MUSIC = 2;
 /// `EEGraphicEffect`.
 constexpr static const size_t EE_MEDIA_KIND_EFFECT = 3;
 
-/// The media objects' calls (p: the object a call names).
-enum class EePreloadMediaCpp : uint32_t {
-  /// `delete static_cast<EEGraphicObject*>((EEMedia*)p)`
-  GraphicDelete = 1,
-  EffectKind,
-  /// `new EEGraphicObject`
-  GraphicNew,
-  /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`
-  EffectNew,
-  /// `new EEMusicObject((const unsigned char*)a0)`
-  MusicNew,
-  /// `static_cast<EeDataMediaUse*>(p)`
-  MusicUse,
-  /// `gConductor->GetConductor().LoadScore(mFileName, *(long*)a0)`
-  MusicLoadScore,
-  /// `mScoreID = a0`
-  MusicSetScore,
-  /// `gConductor->GetConductor().UnloadScore(mScoreID)`
-  MusicUnloadScore,
-  /// `mMediaCount = 1`, then the graphic object's `UnloadMedia`
-  MediaForceUnload,
-  /// the graphic's part lists (a0: 0 mOrbitals, 1 mTurretParts, 2 mWheels): `size()`, `delete [a1]`, `clear()`
-  PartsCount,
-  PartDelete,
-  PartsClear,
-};
-
-/// The media kinds' C++ loads (`EEDataPreLoading.cpp` registers them): each `inLoad ? LoadMedia() : UnloadMedia()`
-/// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
-struct EeMediaCppCalls {
-  long (*graphic)(void *media, bool load);
-};
-
 extern "C" {
 
 /// [`clear_parts`] for the C++ host table.
@@ -115,16 +82,8 @@ long ee_preload_music_load_score(void *song);
 /// As [`ee_preload_music_load_score`].
 long ee_preload_music_unload_score(void *song);
 
-/// The media kinds' C++ loads, registered once at static initialization.
-///
-/// # Safety
-/// `calls` lives as long as the program.
-void ee_media_register(const EeMediaCppCalls *calls);
-
 /// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
-/// member); a sound's, a song's and an effect's are Rust (a sound's `EEMedia` is its first base: the same address; a
-/// song's and an effect's follows their `UReferenceCounter`, just before their record), a graphic object's the
-/// registered C++.
+/// member); all four kinds are Rust.
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.

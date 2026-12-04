@@ -1,62 +1,12 @@
-// C:\EEX\Low-Level Engine\User Interface\UIComboBox.h (RECONSTRUCTION). A text label or edit box with a drop button and
-// a UILBString drop-down list (control type 3). UIComboBox.cpp (0x100602e4..0x10064ed6) holds everything: the inline
-// blocks of the headers it is the first includer of (UWSNoCaseAlphaSort, UIEditBox, UIListBox<UWideString>'s copy
-// members, UILBString, then this class 0x100610e9..), the U2D key chains, the ctor and members, the UIListBox members
-// and the vector/algorithm COMDATs. Vtable 0x1009938c (UIControl's 34 slots, then AddString 0x88 .. ProcessUp 0x9c).
-// The original's sizeof was 0xe0.
-//
-// The class is whole in Rust (rust/crates/ee_ui/src/comboobj.rs, R6 ui round 15): its record, its parts (held by
-// address) and the focus highlight are the Rust object mRust; UIComboBox.cpp holds the constructor's part making, the
-// forwarders and the host (UIComboBox::Rust::Op). Requires lle/UIEditBox.h, lle/UILBString.h, lle/UITextLabel.h,
-// lle/GERhombus.h.
 #ifndef LLE_UICOMBOBOX_H
 #define LLE_UICOMBOBOX_H
 #include "rust/ui/comboobj.h"
 #include "lle/UILBString.h"
-
-
 class LLE_API UIComboBox : public UIControl {
 public:
-    intptr_t Call(EeUiComboCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_combo_call(this->mRust, inCall, a, b, f); }
-    UIControl* PartOf(int inPart) const { return reinterpret_cast<UIControl*>(this->Call(EeUiComboCall::Part, inPart)); }
-    UIComboBox(unsigned long inId, unsigned long inTextBoxType, std::vector<UWideString> inData, GEFont* inFont, const GERectangle& inRectangle, unsigned long inMaxListBoxHeight, UIForm* inForm, unsigned long inIndex, unsigned long inMaxChars, unsigned long inBorderThickness) : UIControl(kControlTypeComboBox, inId, inRectangle, inForm, inIndex, 0) { this->mControlKind = EeUiControlKind::ComboBox; ee_ui_combo_construct(this, inTextBoxType, &inData, inFont, reinterpret_cast<const EeUiRect*>(&inRectangle), inMaxListBoxHeight, inForm, inMaxChars, inBorderThickness); }
-    // Appends lines to the list, reopening an open list so it resizes
-    void AppendLine(const UWideString& inLine) { ee_ui_combo_append_line(this->mRust, this->GetList()->mRust, &inLine); }
-    void AppendStringArray(std::vector<UWideString>& inLines)
-    {
-        ee_ui_combo_append_lines(this->mRust, this->GetList()->mRust, inLines.data(), inLines.size(), sizeof(UWideString));
-    }
-    void DeleteAllEntries() { this->Call(EeUiComboCall::DeleteAllEntries); }
-    void DeleteLine(unsigned long inLine) { this->Call(EeUiComboCall::DeleteLine, inLine); }
-    long GetCurrentSelection(unsigned long& outSelection) const { return ee_ui_combo_current_selection(this->mRust, &outSelection); }
-    GEText* GetGEText() const { return static_cast<GEText*>(ee_ui_combo_ge_text(this->mRust)); }   // the label's or edit box's
-    const UILBString* GetListBox() const { return this->GetList(); }
-#ifdef LLE_EXE_HEADERS   // the game sets the label's text (EESEInstructions::Virtual14 0x171ce3 calls
-                         // UITextLabel::SetText on +0xa0): non-const like UICheckBox/UIRadioButton (owner decision 2)
-    UITextLabel* GetTextLabel() const { return reinterpret_cast<UITextLabel*>(this->PartOf(4)); }
-#else
-    const UITextLabel* GetTextLabel() const { return reinterpret_cast<const UITextLabel*>(this->PartOf(4)); }
-#endif
-    unsigned long GetTextBoxType() const { return (unsigned long)this->Call(EeUiComboCall::TextBoxType); }
-    void InsertLine(const UWideString& inLine, unsigned long inIndex) { this->Call(EeUiComboCall::InsertLine, (intptr_t)(const char*)inLine, inIndex); }
-    void SetCurrentSelection(unsigned long inIndex) { this->Call(EeUiComboCall::SetCurrentSelection, inIndex); }
-    void SetListBoxAlwaysDirty(bool inAlwaysDirty) { this->Call(EeUiComboCall::SetListBoxAlwaysDirty, inAlwaysDirty); }
-    void SetListBoxFocusedRectColor(const GEColor& inColor) { this->GetList()->SetFocusedRectColor(inColor); }
-    void SetListBoxSelectedBgColor(const GEColor& inColor)
-    {
-        this->GetList()->GetSelectedBackground()->SetColor(inColor);
-        this->Call(EeUiComboCall::SetSelectedColor, 0, 0, UIF4(inColor));
-    }
-    void SetTextBoxBgColor(const GEColor& inColor) { this->PartOf(0)->SetBgColor(inColor); }
-    void SetTextBoxBgOpacity(float inOpacity) { this->PartOf(0)->SetBgOpacity(inOpacity); }
-    long AddString() { return (long)this->Call(EeUiComboCall::AddString); }   // slot 0x88
-    void ChangeSelection() { this->KindVirt(EeUiControlSlot::ChangeSelection) || this->Call(EeUiComboCall::ChangeSelection); }
-    void ProcessDown() { this->Call(EeUiComboCall::ProcessArrow); }   // slot 0x98 (ICF-folded with ProcessUp)
-    void ProcessUp() { this->Call(EeUiComboCall::ProcessArrow); }
-    // the subclasses' reads of the members (R6 ui round 15's census)
-    UILBString* GetList() const { return reinterpret_cast<UILBString*>(this->PartOf(2)); }
-    unsigned long GetSelectionIndex() const { return (unsigned long)this->Call(EeUiComboCall::Selection); }
-    EeUiCombo* mRust;                       // the state (comboobj.rs)
+    intptr_t Call(EeUiComboCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_combo_call(mRust, c, a, b, f); }
+    long GetCurrentSelection(unsigned long& s) const { return ee_ui_combo_current_selection(mRust, &s); }
+    const UILBString* GetListBox() const { return reinterpret_cast<const UILBString*>(Call(EeUiComboCall::Part, 2)); }
+    EeUiCombo* mRust;
 };
-
 #endif

@@ -481,10 +481,6 @@ pub fn is_attack_reachable<Q: Queries + ?Sized>(
 mod facing {
     use super::*;
 
-    extern "C" {
-        fn ee_units_cg_host(op: i32, unit: u64, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
-    }
-
     pub struct Game;
 
     impl Facing for Game {
@@ -509,7 +505,10 @@ mod facing {
         }
         fn model_parts(&mut self, unit: u64) -> i32 {
             // SAFETY: the caller's live unit
-            unsafe { ee_units_cg_host(EE_UNITS_CG_MODEL_PARTS, unit, 0, 0, 0, &mut [0.0; 4]) as i32 }
+            unsafe {
+                let model = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_vec_len(model as usize as *const std::ffi::c_void, 0) as i32
+            }
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
             let mut f = [0.0; 4];
@@ -519,21 +518,17 @@ mod facing {
         fn turret(&mut self, unit: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
             let mut out = crate::combat::reads::EeCombatTurret::default();
             let mut f = [0.0; 4];
-            let index = i64::from(index);
-            // SAFETY: an index below the model's part count; a local record's arrays (the original's order: the
-            // part's position, the model's part transformation, the unit's angle)
+            // SAFETY: an index below the model's part count; a local record's arrays
             unsafe {
-                ee_units_cg_host(EE_UNITS_CG_TURRET_POSITION, unit, 0, out.position.as_mut_ptr() as i64, index, &mut f);
-                ee_units_cg_host(
-                    EE_UNITS_CG_TURRET_TRANSFORMATION,
-                    unit,
-                    0,
-                    out.transformation.as_mut_ptr() as i64,
-                    index,
-                    &mut f,
+                let model = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_turret_part(
+                    model as usize as *const std::ffi::c_void,
+                    index as usize,
+                    &mut out.position,
+                    out.transformation.as_mut_ptr().cast(),
                 );
             }
-            crate::combat::cg_view::cg_plain(EE_UNITS_CG_TURRET_ANGLE, unit, 0, 0, index, &mut f);
+            crate::combat::cg_view::cg_plain(EE_UNITS_CG_TURRET_ANGLE, unit, 0, 0, i64::from(index), &mut f);
             out.angle = f[0];
             out
         }

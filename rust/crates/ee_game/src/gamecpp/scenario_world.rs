@@ -8,28 +8,45 @@ use core::ffi::{c_long, c_ulong, c_void};
 
 use ee_sim::scenario::effect::{
     EE_SCENARIO_WORLD_CAL_CAN_CAST, EE_SCENARIO_WORLD_CAL_GLOBAL, EE_SCENARIO_WORLD_CAL_LOCATION,
-    EE_SCENARIO_WORLD_CAL_UNIT, EE_SCENARIO_WORLD_CAMERA_START, EE_SCENARIO_WORLD_SET_STANCE,
-    EE_SCENARIO_WORLD_SET_TIME_OF_DAY,
+    EE_SCENARIO_WORLD_CAL_UNIT, EE_SCENARIO_WORLD_CAMERA_MOVE, EE_SCENARIO_WORLD_CAMERA_START,
+    EE_SCENARIO_WORLD_SET_GAME_SPEED, EE_SCENARIO_WORLD_SET_STANCE, EE_SCENARIO_WORLD_SET_TIME_OF_DAY,
 };
 use ee_sim::scenario::effect_text::{
-    EE_SCENARIO_WY_CAL_CLASS, EE_SCENARIO_WY_CAL_TYPE, EE_SCENARIO_WY_KEY_ADD, EE_SCENARIO_WY_KEY_CHANGED,
-    EE_SCENARIO_WY_KEY_FOCUS, EE_SCENARIO_WY_KEY_FREE, EE_SCENARIO_WY_KEY_NEW, EE_SCENARIO_WY_KEY_OFFSET,
-    EE_SCENARIO_WY_KEY_RATE, EE_SCENARIO_WY_KEY_TURN, EE_SCENARIO_WY_KEY_WAIT,
+    EE_SCENARIO_WY_CAL_CLASS, EE_SCENARIO_WY_CAL_TYPE, EE_SCENARIO_WY_FORM_BLINK, EE_SCENARIO_WY_KEY_ADD,
+    EE_SCENARIO_WY_KEY_CHANGED, EE_SCENARIO_WY_KEY_FOCUS, EE_SCENARIO_WY_KEY_FREE, EE_SCENARIO_WY_KEY_NEW,
+    EE_SCENARIO_WY_KEY_OFFSET, EE_SCENARIO_WY_KEY_RATE, EE_SCENARIO_WY_KEY_TURN, EE_SCENARIO_WY_KEY_WAIT,
+    EE_SCENARIO_WY_SCI_FORM, EE_SCENARIO_WY_SECTION_CLEAR, EE_SCENARIO_WY_SOUND_OBJECT, EE_SCENARIO_WY_SOUND_PLAY,
+    EE_SCENARIO_WY_SOUND_REGISTER,
 };
 use ee_sim::scenario::entry::EeScenarioHostContext;
 use ee_sim::scenario::run_state::EeScenarioRunState;
 use ee_sim::scenario::task::EE_SCENARIO_WORLD_UPDATE_ACTIVE;
 use ee_sim::scenario::world_compose::{
-    EE_SCENARIO_WC_FLUSH, EE_SCENARIO_WC_PLACE_ON_GROUND, EE_SCENARIO_WX_CAL_IS_VALID_LOCATION,
-    EE_SCENARIO_WX_CAL_IS_VALID_TARGET, EE_SCENARIO_WX_CIV_BLINK, EE_SCENARIO_WX_ENV_SET,
-    EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_NODE_CREATE, EE_SCENARIO_WX_NODE_REFUSED,
-    EE_SCENARIO_WX_REMOVE_PLAYER, EE_SCENARIO_WX_TERRAIN_PITCH, EE_SCENARIO_WX_TERRAIN_ROLL,
+    EE_SCENARIO_WC_FLUSH, EE_SCENARIO_WC_PLACE_ON_GROUND, EE_SCENARIO_WC_T_ORIENT,
+    EE_SCENARIO_WX_CAL_IS_VALID_LOCATION, EE_SCENARIO_WX_CAL_IS_VALID_TARGET, EE_SCENARIO_WX_CIV_ADD,
+    EE_SCENARIO_WX_CIV_BLINK, EE_SCENARIO_WX_ENV_SET, EE_SCENARIO_WX_FACE_ORIENT, EE_SCENARIO_WX_FADE_IN,
+    EE_SCENARIO_WX_FADE_OUT, EE_SCENARIO_WX_MAIN_FORM, EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_NODE_CREATE,
+    EE_SCENARIO_WX_NODE_REFUSED, EE_SCENARIO_WX_POST_424, EE_SCENARIO_WX_REFRESH_GROUP, EE_SCENARIO_WX_REMOVE_PLAYER,
+    EE_SCENARIO_WX_TERRAIN_PITCH, EE_SCENARIO_WX_TERRAIN_ROLL, EE_SCENARIO_WX_TRUMPETS, EE_SCENARIO_WX_TRUMPETS_PLAY,
 };
-use ee_sim::scenario::world_route::ee_scenario_f32_bits as bits;
+use ee_sim::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
+
+use ee_base::math::transform::RotationOrder;
 
 use crate::app::camera::EeAppCameraKey;
 use crate::gamecpp::calamity_objects as cal;
-use crate::gamecpp::records::{g_fields, g_rts, g_world, un};
+use crate::gamecpp::records::{g_fields, g_player, g_rts, g_world, un};
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use core::ffi::c_void;
+    extern "C" {
+        pub fn ee_screens_ui_post_icon_bar_once(rec: *mut c_void);
+        pub fn ee_screens_sci_get() -> usize;
+        pub fn ee_screens_sci_set_blinking(blinking: bool);
+    }
+}
 
 /// The answer to world operation `op` (arguments `a`; `ctx` its context: an effect run's `EESMEffectRun*` for the
 /// run's statements), None for the C++ host's.
@@ -222,6 +239,103 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             world,
             ee_sim::scenario::world_route::ee_scenario_bits_f32(a[0]),
         ),
+        EE_SCENARIO_WORLD_SET_GAME_SPEED => super::app_direct::set_game_speed(g_world(), fb(a[0])),
+        EE_SCENARIO_WORLD_CAMERA_MOVE => {
+            let s = run();
+            // SAFETY: live world camera and run points
+            unsafe {
+                super::scenario_host::camera_move_to(
+                    unit_or_null(a[0]) as usize,
+                    s.mEnd,
+                    (a[2] & 1) != 0,
+                    (a[3] as c_long) as f32,
+                    unit_or_null(a[1]) as usize,
+                    s.mStart,
+                    (a[2] & 2) != 0,
+                    fb(a[4]),
+                    0.0,
+                    0.0,
+                );
+            }
+        }
+        EE_SCENARIO_WC_T_ORIENT => {
+            run().mCreateTransform.set_orientation(RotationOrder::Ypr, fb(a[0]), 0.0, 0.0);
+        }
+        EE_SCENARIO_WX_FACE_ORIENT => {
+            run().mFace.set_orientation(RotationOrder::Ypr, fb(a[0]), fb(a[1]), fb(a[2]));
+        }
+        EE_SCENARIO_WX_MAIN_FORM => return Some((!crate::screens::ui_objects::main_game_form().is_null()) as i64),
+        EE_SCENARIO_WX_REFRESH_GROUP => {
+            if let Some(r) = crate::screens::main_form_fields::record(crate::screens::ui_objects::main_game_form()) {
+                // SAFETY: live main game form record
+                unsafe { (*r).mRefreshGroup = true };
+            }
+            return Some(1);
+        }
+        EE_SCENARIO_WX_CIV_ADD => {
+            let pl = g_player(a[0] as c_ulong as usize);
+            let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
+            crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[1] as c_long);
+        }
+        EE_SCENARIO_WX_TRUMPETS => {
+            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as c_ulong);
+            return Some((s != 0) as i64);
+        }
+        EE_SCENARIO_WX_TRUMPETS_PLAY => {
+            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as c_ulong);
+            // SAFETY: live sound object
+            unsafe { crate::preload_media::ee_preload_play_sound(s as *mut c_void, 1.0, 0.0, 1.0) };
+        }
+        EE_SCENARIO_WX_FADE_IN => unsafe { super::scenario_host::graphics_post(0x506, 3000) },
+        EE_SCENARIO_WX_FADE_OUT => unsafe { super::scenario_host::graphics_post(0x507, 3000) },
+        EE_SCENARIO_WX_POST_424 => {
+            #[cfg(not(test))]
+            // SAFETY: live gUserInterface
+            unsafe {
+                sys::ee_screens_ui_post_icon_bar_once((*core::ptr::addr_of!(super::globals::gUserInterface)).cast());
+            }
+        }
+        EE_SCENARIO_WY_SOUND_REGISTER => {
+            // SAFETY: live gSoundManager
+            unsafe {
+                ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
+                    (*core::ptr::addr_of!(super::globals::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    a[1] as c_ulong as u32,
+                );
+            }
+        }
+        EE_SCENARIO_WY_SCI_FORM => {
+            #[cfg(not(test))]
+            // SAFETY: live scenario info form
+            return Some(unsafe { sys::ee_screens_sci_get() } as i64);
+            #[cfg(test)]
+            return Some(0);
+        }
+        EE_SCENARIO_WY_SECTION_CLEAR => {
+            // SAFETY: live scenario manager's media strings
+            unsafe {
+                let m = g_fields().mScenarioManager as *mut super::scenario_host::EeScenarioManagerLayout;
+                let sec =
+                    ee_sim::scenario::elements::ee_scenario_media_section(&mut (*m).mMediaStrings, a[0] as c_ulong)
+                        as *mut ee_base::ustring::EeUWideStringObj;
+                ee_base::ustring::ee_uwstring_assign_text((*sec).rec, c"".as_ptr());
+            }
+        }
+        EE_SCENARIO_WY_SOUND_OBJECT => {
+            return Some(crate::preload_media::sound_get(a[0] as c_ulong) as usize as i64);
+        }
+        EE_SCENARIO_WY_SOUND_PLAY => {
+            // SAFETY: live sound object
+            unsafe { crate::preload_media::ee_preload_play_sound(a[0] as usize as *mut c_void, 1.0, 0.0, 1.0) };
+        }
+        EE_SCENARIO_WY_FORM_BLINK => {
+            #[cfg(not(test))]
+            // SAFETY: live scenario info form
+            unsafe {
+                sys::ee_screens_sci_set_blinking(true);
+            }
+        }
         _ => return None,
     }
     Some(0)

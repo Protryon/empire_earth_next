@@ -41,9 +41,23 @@ pub enum EeRefKind {
     MusicObject,
     /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
     FsPathRust,
+    /// `UIEvent` made in Rust (ee_ui eventobj.rs `event_new`)
+    UiEventRust,
+    /// `GEFont` made in Rust (ee_render cppobj.rs `ee_ge_font_make`)
+    GeFontRust,
+    /// `GEFontBitmap` made in Rust (ee_render cppobj.rs `ee_ge_font_bitmap_make`)
+    GeFontBitmapRust,
+    /// `GEMaterial` made in Rust (ee_render cppobj.rs `ee_ge_material_make`)
+    GeMaterialRust,
+    /// `GEModel` made in Rust (ee_render cppobj.rs `ee_ge_model_make_*`)
+    GeModelRust,
+    /// `GETexture` made in Rust (ee_render cppobj.rs `ee_ge_texture_make*`)
+    GeTextureRust,
+    /// `GESurface` made in Rust (ee_render cppobj.rs `ee_ge_surface_make`)
+    GeSurfaceRust,
 }
 
-const KINDS: usize = EeRefKind::FsPathRust as usize + 1;
+const KINDS: usize = EeRefKind::GeSurfaceRust as usize + 1;
 
 /// The kinds' deletions (`delete static_cast<T*>(object)`), registered by their constructors.
 static DELETES: [AtomicPtr<c_void>; KINDS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; KINDS];

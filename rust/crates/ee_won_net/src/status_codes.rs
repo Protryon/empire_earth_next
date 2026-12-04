@@ -696,7 +696,7 @@ mod tests {
     /// round 33).
     #[test]
     fn the_socket_errors_are_winsocks_numbering() {
-        let header = include_str!("../../../../include/platform/PlatSocket.h");
+        let header = include_str!("../../../../tests/platform/include/platform/PlatSocket.h");
         let mut checked = 0;
         for line in header.lines() {
             let Some(rest) = line.strip_prefix("#define PLAT_SOCK_") else { continue };

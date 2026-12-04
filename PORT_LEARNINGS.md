@@ -46294,7 +46294,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   back to `ee_units_ub_host`, which returns 0 for an unknown case, and the Rust unit tests answer the op on a fake
   host: only a played game shows the gap. The header's prose (`units.h`, "the tiles at a, the corner list,
   gWorld.mMap") names the statement the C++ case must run.
-  ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.
 
 ## A nomad's boat never sailed, and the scenario editor's AI choice never reached the seat (branch rust, 2026-12-02)
 
@@ -46388,3 +46387,19 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   uses the bounds-checked `upgrade`. A missing player now means "no upgrade" (the hosts already treat 0 so), not a null
   dereference. `cargo test -p ee_sim no_player_has_no_upgrades` pins it. EE-SIM's `--scenario` path still shows an
   `EEUIFError` form on this file; the crash is gone, that dialog is a separate look.
+
+## UI round 15 (rust-gem1): three-fork UI + LLE header round (-3,722 cpp_lines, 2026-12-03)
+
+- **Uninitialized EeUStringObj::blank() vs Rust CStr::from_ptr (cross-fork interaction).** Fork A ui15a_direct::um_load_database passed EeUStringObj::blank() (string == NULL, never ee_ustring_init*d) into UIManager::LoadDatabase. It passed alone because C++ User Interface.cpp used UString::operator+ (null-tolerant), while Fork B passed alone because C++ EEUserInterface.cpp passed UString() (non-null empty string). Merged, Fork B lle_ge::db_find called CStr::from_ptr(str_text(directory)) and faulted in strlen. Fix: always call ee_ustring_init_text on temporary EeUStringObj::blank() values and guard str_text(...) for null before CStr::from_ptr.
+- **Rust makers for C++ inheritance chains must replay base constructor calls.** UITiledBackground inherits from UIBitmapBackground, whose C++ constructor ran EeUiBgCall::BitmapInit (allocating mBitmap) before TiledInit. Fork B bgt_make_rust only called TiledInit for kind == 1, leaving mBitmap NULL on tiled backgrounds (sim_editor had none; scenario_check main game form faulted in EeGeBitmap::set_texture).
+- **Disjoint three-fork split (A: EEUserInterface/EEScreens, B: User Interface/EEUIFScenarioEditor/EEGraphics, C: include/lle/** + UI include/ee/** headers)** merged with zero conflicts across 178 files and cut -3,722 cpp_lines (logic -331, classes -5).
+
+## 2026-12-04: Burn-down 31,177 -> 4,381 cpp_lines (Sim 2-7, UI 15-22, WON 56-57, Fix 2-4, Plat 1) & main merge
+
+- **`EeRef` globals (`ee_refs!` in `global_objects.rs`)**: `gPlayerName`, `gWonPlayerName`, `gDifficultyLevel`, etc. are `EeRef(*mut u8)` pointers — always use `.0`, never `addr_of!(gobj::<ref>)` (broke `lan-game` `local 0` until fixed).
+- **`GeTransformation` layout**: translation lives in column 3 (`m[0][3], m[1][3], m[2][3]`), not row 3 (`m[3][0..2]`). `SetOrientationYPR` uses rotation order `4`, not `0`.
+- **C++ multiple-inheritance & subobject offsets**: when calling Rust `extern "C"` fns expecting base records (`EeUnitsUnitClassFields*`, `EeUnitsUnitClassUpgradeFields*`, `EeDataGraphicEffectFields*`, `EeAreaEffectTemplateFields*`, `EeScreensGaFields*`), always pass the adjusted subobject pointer (`rec::uc(...)`, `ga_fields(...)`, `+ layout().graphic_effect_fields`, `+ size_of::<c_long>()` for `EEAreaEffectTemplate`), never raw derived pointers (`FxCenterCameraAt`, `change_level`, `EE_SCENARIO_WX_GFX_GET`).
+- **Zero-allocating structs with non-zero C++ constructors**: replacing `new EEMusicManager` with `mem::zeroed::<EeGamecppMusicMembers>()` left `mRandom.{multiplier,modulus,increment} == 0`, panicking in `random/mod.rs:72` on `tour`/`ai-game`. Always initialize LCG constants (`0x343fd, 0x8000_0000, 0x269ec3`).
+- **`gluesplit.rs` sub-op dispatch & `RcBoxed` refcounts**: `game_op`'s `o()` helper must route through `game_one()` when `is_game()` so `Op::AddResources` sub-ops (`ResInit`, `ResAddMusic`, `ResAddLoader`, `ResDone`) run in Rust; fresh `ee_won_cc_table_made()` starts at refcount `0` and needs `ee_won_rc_add(tbl)` when stored in `RES_TABLE` to prevent a double-free in `ResDone`.
+- **Keep `eedata/specgen.py` structs one field per line**: `specgen.py` parses C++ structs line-by-line; collapsing `EEWorldTableEntry` fields onto comma-separated lines shrunk its parsed layout from 28 to 8 bytes.
+- **Keep extern FFI signatures exact**: calling 4-arg `ee_combat_is_seen_by` through a 3-arg extern decl left `host` NULL (`random-game --orders` RIP=0 fault); use 3-arg `ee_units_cgq_is_seen_by`. Capturing top-of-stack `*(ctx.Rsp)` on RIP=0 faults in `sim_driver/fault.rs` pinpoints null-call bugs immediately.

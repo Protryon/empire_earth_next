@@ -198,9 +198,14 @@ pub(crate) fn reload_icons(c: &mut impl Cpp) -> i64 {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
+    /// `EEUIFMGStatusBox::LoadIcons`.
+    #[no_mangle]
+    pub extern "C" fn ee_screens_sb_load_icons() {
+        crate::screens::ui15a_direct::sb_load_icons();
+    }
     /// `EEUIFMGStatusBox::UnloadIcons`.
     #[no_mangle]
     pub extern "C" fn ee_screens_sb_unload_icons() {

@@ -16934,8 +16934,6 @@ EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
 /// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
 EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
 
-extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
-
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
 void ee_screens_ping_init(EeScreensPingFields *rec, void *ctl, float x, float y);
 
@@ -17108,9 +17106,10 @@ void ee_screens_group_call(size_t rec,
                            uint32_t kind,
                            uint32_t call);
 
-/// `EEUIFErrorShow` (`EEUIFErrorDisplay` through the game's UI table): the new box `dialog` (its `UIForm*`) shown as
-/// `kind` with the message, its alignment, the callbacks and their data, the form Cancel closes and the flag.
-void ee_screens_dialog_show(void *dialog,
+/// `EEUIFErrorShow` (`UIManager::DisplayMessage` / `DisplayPasswordPrompt`): allocates a dialog shell form
+/// for `manager` and shows it as `kind` with the message, its alignment, the callbacks and their data, the form
+/// Cancel closes and the flag.
+void ee_screens_dialog_show(void *manager,
                             uint32_t kind,
                             const void *message,
                             uint32_t alignment,
@@ -17420,6 +17419,9 @@ void ee_screens_sci_set_blinking(bool blinking);
 /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
 void ee_screens_sba_construct(size_t bar, size_t rect, size_t form, bool editor, bool large_icon);
 
+/// `EEUIFMGStatusBox::LoadIcons`.
+void ee_screens_sb_load_icons();
+
 /// `EEUIFMGStatusBox::UnloadIcons`.
 void ee_screens_sb_unload_icons();
 
@@ -17463,6 +17465,12 @@ void ee_screens_ui_member(void *ui,
                           int64_t b,
                           int64_t c);
 
+/// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
+///
+/// # Safety
+/// `ctl` is NULL or a live `UIControl*`.
+void *ee_screens_shell_of_control(void *ctl);
+
 /// `EECreateGameEvent(form, id)`: the event (a `UIEvent*`) or 0.
 size_t ee_screens_um_game_event(size_t form, uint32_t id);
 
@@ -17491,13 +17499,12 @@ size_t ee_screens_um_create_control(size_t manager, size_t table);
 /// `EEUIManager`'s constructor's work after its base, on the host's call record `call`.
 void ee_screens_ui_manager_construct(void *call);
 
-/// `EEUIManager`'s constructor body (UI round 16): its own members' record `rec` made (the default state, the
-/// manager registered), then [`ee_screens_ui_manager_construct`] on `call`.
+/// `EEUIManager`'s constructor body (UI round 16): registers the game's `ee_ui` manager hooks, makes its own members'
+/// record `rec` (the default state, the manager registered), then runs [`ee_screens_ui_manager_construct`].
 ///
 /// # Safety
-/// `rec` is the live manager's record base; `call` its call record.
-void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec,
-                               void *call);
+/// `rec` is the live manager's record base.
+void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec);
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.
 void ee_screens_ui_manager_start_editor(void *call);

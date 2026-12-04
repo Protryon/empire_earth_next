@@ -8,15 +8,6 @@ use std::sync::Mutex;
 
 use crate::screens::shells::{make_kind, Cpp, Ctx, EeScreensShell, ShellHost, EE_SCREENS_SH_ID};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_shell(ctl: *mut c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
-    }
-}
-
 struct CppHost;
 
 impl ShellHost for CppHost {
@@ -145,35 +136,35 @@ fn list_member(ctl: Cpp, op: u32, a: isize) -> i64 {
 /// `ctl` is the shell's live control (a form shell's `UIForm*`).
 unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     use crate::screens::shells::{EE_SCREENS_SH_BASE, EE_SCREENS_SH_FORM_BASE, EE_SCREENS_SH_FORM_SELF};
-    // SAFETY: the contract
-    unsafe {
-        if op >= EE_SCREENS_SH_FORM_BASE {
-            crate::screens::list_kinds::shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f)
-        } else if op == EE_SCREENS_SH_FORM_SELF {
-            crate::screens::list_kinds::shell_form_self(ctl, a as u32)
-        } else if op >= EE_SCREENS_SH_BASE {
-            crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
-        } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
-            crate::screens::ctl_slots::shell_self(ctl, a as u32)
-        } else if matches!(
-            op,
-            crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
-                | crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE
-                | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
-                | crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_RELEASE
-        ) {
-            // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
-            crate::screens::obj_direct::ref_release(a as usize);
-            0
-        } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {
-            // a toolkit control's, a bitmap's or the game window's (LLE/UI round 13)
-            r
-        } else if let Some(r) = crate::screens::tk_direct::shell_case(ctl as usize, op, a, b, f) {
-            // a combo box's, a slider's, a label's, a button's, the mouse's, a sound's (LLE/UI round 13, fork U2)
-            r
-        } else {
-            sys::ee_screenscpp_shell(ctl, op, a, b, f.as_mut_ptr())
-        }
+    if op >= EE_SCREENS_SH_FORM_BASE {
+        crate::screens::list_kinds::shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f)
+    } else if op == EE_SCREENS_SH_FORM_SELF {
+        crate::screens::list_kinds::shell_form_self(ctl, a as u32)
+    } else if op >= EE_SCREENS_SH_BASE {
+        crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
+    } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
+        crate::screens::ctl_slots::shell_self(ctl, a as u32)
+    } else if matches!(
+        op,
+        crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
+            | crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE
+            | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
+            | crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_RELEASE
+    ) {
+        // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
+        crate::screens::obj_direct::ref_release(a as usize);
+        0
+    } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {
+        // a toolkit control's, a bitmap's or the game window's (LLE/UI round 13)
+        r
+    } else if let Some(r) = crate::screens::tk_direct::shell_case(ctl as usize, op, a, b, f) {
+        // a combo box's, a slider's, a label's, a button's, the mouse's, a sound's (LLE/UI round 13, fork U2)
+        r
+    } else if let Some(r) = crate::screens::ui15a_direct::shell_case(ctl as usize, op, a, b, f) {
+        // the remaining shell host cases answered in Rust (UI round 15, fork A; PAINT_NEW in round 23)
+        r
+    } else {
+        0
     }
 }
 

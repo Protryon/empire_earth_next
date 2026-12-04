@@ -71,6 +71,10 @@ pub struct EeScenarioRunLists {
     pub seen: Vec<usize>,
     pub load: Vec<u64>,
     pub rejected: Vec<u64>,
+    pub graphic: usize,
+    pub node_ids: Vec<std::os::raw::c_long>,
+    pub calamities: Vec<std::os::raw::c_long>,
+    pub tiles: Vec<[std::os::raw::c_long; 2]>,
 }
 
 impl EeScenarioRunState {

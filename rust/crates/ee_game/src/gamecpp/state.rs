@@ -635,23 +635,27 @@ fn create_new(st: P, opt: P, l: &Locals) {
         i += 1;
     }
     if opts(opt).mLoadType == 0 {
+        let mut rmap_players = Vec::new();
         let mut local_index: c_ulong = 0;
         let mut i: c_ulong = 0;
         while i < player_count(st) {
             let pl = player_at(st, i);
             if !prts(pl).mObserverMode {
-                h(O::VecPlayersPush, l.players.0, &[pa(pl)]);
+                rmap_players.push(pl);
                 if i as c_long == tail(st).mLocalPlayer {
-                    local_index = (h(O::VecPlayersSize, l.players.0, &[]) - 1) as c_ulong;
+                    local_index = (rmap_players.len() - 1) as c_ulong;
                 }
             }
             i += 1;
         }
         tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as c_long;
-        let mut place = Ge3DPoint::default();
+        let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
-        h(O::CreateRandomMap, opt, &[pa(l.players.0), local_index as i64, seed as i64, pa(map), ptr(&mut place)]);
-        *center(st) = place;
+        let gen = unsafe {
+            ee_base::ustring::ee_uwstring_text(super::wstr::state(opt + super::global_objects::OPT_MAP_TYPE))
+        };
+        super::rmap_host::create_random_map(opt, &rmap_players, local_index as u32, gen, seed as u32, map, &mut place);
+        *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
     }
     if opts(opt).mLoadType == 3 {
         tail(st).mNumPlayersMade = 3;
@@ -692,7 +696,6 @@ fn create_new(st: P, opt: P, l: &Locals) {
 
 /// Create's C++ locals (made before the first call, as the C++'s were).
 struct Locals {
-    players: Owned,
     slot: Owned,
     other: Owned,
     archive: Owned,
@@ -708,7 +711,6 @@ struct Locals {
 pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_void) -> bool {
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
-        players: Owned::new(O::VecPlayersNew, O::VecPlayersDelete),
         slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         other: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         archive: Owned::new(O::ArchiveNew, O::ArchiveDelete),

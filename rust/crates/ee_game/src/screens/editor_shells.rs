@@ -41,25 +41,6 @@ pub(crate) const EDIT: u32 = 5;
 pub(crate) const SLIDER: u32 = 6;
 pub(crate) const CONTROL: u32 = 7;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    use ee_ui::tableobj::EeUiTableMake;
-
-    extern "C" {
-        pub fn ee_screenscpp_shell_new(
-            m: *const EeUiTableMake,
-            base: u32,
-            kind: u32,
-            args: *const i64,
-            count: u32,
-            lines: *const c_void,
-            line_count: u32,
-        ) -> *mut c_void;
-    }
-}
-
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
 pub(crate) fn args(id: u32, form: usize, index: u32, border: c_ulong, r: [f32; 4]) -> Make {
     let rect = UiRect::new(r[0], r[1], r[2], r[3]);
@@ -79,9 +60,7 @@ pub(crate) fn shell(base: u32, kind: u32, a: &[i64], m: &Make, text: &[u8], line
     m.chars = t.as_ptr() as *const c_char;
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
     // SAFETY: a record of live arguments, `a` and `v` live for the call (the constructor copies them)
-    let c = unsafe {
-        sys::ee_screenscpp_shell_new(&m, base, kind, a.as_ptr(), a.len() as u32, v.as_ptr().cast(), v.len() as u32)
-    };
+    let c = unsafe { crate::screens::ui_make::make_shell(&m, base, kind, a, v.as_ptr().cast(), v.len() as u32) };
     for s in v.iter_mut() {
         // SAFETY: each temporary freed once (the control copied it)
         unsafe { s.free() };
@@ -495,10 +474,25 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases): its create button on the form p1
-/// (out in i0 and i1).
+/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases): its create button and elevation
+/// file combo box on the form p1 (out in i0 and i1).
 pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_tabsx::EE_SCREENS_SEMPX_NEW_BUTTON;
+    use crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE;
+    use crate::screens::editor_tabsx::{EE_SCREENS_SEMPX_NEW_BUTTON, EE_SCREENS_SEMPX_NEW_FILE_COMBO};
+    if op == EE_SCREENS_SEMPX_NEW_FILE_COMBO {
+        let c = crate::screens::ui_make::make_file_combo(
+            p[0],
+            c"*.dat",
+            EE_SCREENS_SE_MAP_ELEVATION_FILE as u32,
+            font!(gSeplScreenFont),
+            f[0],
+            f[1],
+            200,
+            p[1],
+            i[2] as u32,
+        );
+        return Some(out(i, c));
+    }
     if op != EE_SCREENS_SEMPX_NEW_BUTTON {
         return None;
     }

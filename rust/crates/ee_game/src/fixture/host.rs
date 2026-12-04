@@ -376,7 +376,9 @@ impl Call {
         self.call.n = self.ids.len();
         self.call.sink = &mut sink;
         let result = match HOST.get() {
-            Some(host) => match super::compound::run(&mut self.call, &mut sink) {
+            Some(host) => match super::compound::run(&mut self.call, &mut sink)
+                .or_else(|| crate::test_fixture::fixture_direct(&mut self.call))
+            {
                 Some(result) => result,
                 // SAFETY: the host's contract: the call's pointers live through the call (the text, the ids, the sink)
                 None => unsafe { host(&mut self.call) },

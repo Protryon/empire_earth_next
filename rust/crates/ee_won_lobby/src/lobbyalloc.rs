@@ -44,7 +44,7 @@ pub unsafe extern "C" fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts
 }
 
 fn in_game() -> bool {
-    CTL.load(Ordering::Relaxed) != 0
+    BROWSE.load(Ordering::Relaxed) != 0 || CTL.load(Ordering::Relaxed) != 0
 }
 
 /// What a row's component is made with.
@@ -90,8 +90,14 @@ fn make(x: isize) -> isize {
                 }
             }
             DIALOG_AT => {
-                let f = std::mem::transmute::<usize, unsafe extern "C" fn(D) -> *mut c_void>(word(&DIALOG));
-                f(std::mem::transmute::<u32, D>(kind as u32)) as isize
+                let d = std::mem::transmute::<u32, D>(kind as u32);
+                let p = word(&DIALOG);
+                if p != 0 {
+                    let f = std::mem::transmute::<usize, unsafe extern "C" fn(D) -> *mut c_void>(p);
+                    f(d) as isize
+                } else {
+                    crate::lobbydlg::ee_won_lobbydlg_make(d, None) as isize
+                }
             }
             SCREEN_AT => crate::rootscreen::make(kind != 0),
             IMG_TEXT_AT => {

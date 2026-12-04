@@ -27,12 +27,17 @@
 pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
+pub mod editor_actions_host;
+pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
+pub mod unit_ai_host;
+pub mod unit_class_host;
+pub mod unit_complex_host;
 pub mod world;
 
 // ---- round 9, lane A: the render objects (EERenderObject.cpp, the Graphics Thread's units)
@@ -95,8 +100,10 @@ pub mod msg_capture;
 // ---- round 10, lane D: the Empire Earth directory's managers and utilities
 pub mod camera_host;
 pub mod cheats;
-#[cfg(not(test))]
 pub(crate) mod rmap_host;
+/// cbindgen:ignore
+#[cfg(not(test))]
+pub(crate) mod scenario_host;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;
@@ -120,13 +127,17 @@ pub mod map_more;
 pub mod ro_lists;
 pub mod ro_misc;
 pub mod ro_raster;
+pub mod unit_gfx;
 pub mod unit_map;
+pub mod unit_media;
 //
 //
 
 // ---- round 11, lane B: the Empire Earth directory's managers, the camera, the app captures
 pub mod ambient_io;
 pub(crate) mod app_direct;
+#[cfg(not(test))]
+pub(crate) mod app_direct_ops;
 pub mod camera_io;
 pub mod music_io;
 pub mod options;
@@ -331,11 +342,6 @@ pub enum EeGameCpp {
     PlSetNameFromSlot,
     PlSetCivilizationPoints,
     RulesSpeedFactor,
-    VecPlayersNew,
-    VecPlayersDelete,
-    VecPlayersPush,
-    VecPlayersSize,
-    CreateRandomMap,
     LobbyMapTypeScenDefault,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
     NewChatAction,
@@ -694,8 +700,6 @@ pub enum EeGameCpp {
     MpTypeCount,
     MpTypeGet,
     MpTypeColorSet,
-    MpColorSetNew,
-    MpColorSetDelete,
     /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
     MpColorAt,
 
@@ -1022,7 +1026,6 @@ mod sys {
     extern "C" {
         // Empire Earth.cpp
         pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-        pub fn ee_gamecpp_f(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> f64;
     }
 }
 
@@ -1032,9 +1035,6 @@ mod sys {
     use super::EeGameCpp;
 
     pub unsafe fn ee_gamecpp(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-    pub unsafe fn ee_gamecpp_f(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
         panic!("no C++ in the tests ({op:?})")
     }
 }
@@ -1118,6 +1118,10 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
         return v;
     }
+    #[cfg(not(test))]
+    if let Some(v) = app_direct_ops::int(op, p, &ai, &fi) {
+        return v;
+    }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
     unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -1138,12 +1142,8 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
-    let (ai, fi) = args(a, f);
-    if let Some(v) = gfxops_direct::float(op, p, &ai) {
-        return v as f32;
-    }
-    // SAFETY: as hf
-    unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    let (ai, _) = args(a, f);
+    gfxops_direct::float(op, p, &ai).unwrap_or_else(|| panic!("unhandled float op {op:?}")) as f32
 }
 
 /// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).

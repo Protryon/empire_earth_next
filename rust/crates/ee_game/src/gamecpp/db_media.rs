@@ -382,6 +382,11 @@ pub(super) fn cliff_count() -> c_ulong {
     cliff_terrains().len() as c_ulong
 }
 
+/// `EETerrainTable::GetCliff(i)`: the cliff terrain at an index.
+pub(super) fn cliff_get(i: c_ulong) -> P {
+    cliff_terrains().at(i as usize) as P
+}
+
 /// A cliff terrain's record (`sCliffTable[i]`; None for an empty row or past the table).
 pub(super) fn cliff_fields(i: c_ulong) -> Option<EeDataCliffTerrainFields> {
     let c = cliff_terrains().at(i as usize);

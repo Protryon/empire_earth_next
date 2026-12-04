@@ -8,7 +8,7 @@ use core::ffi::{c_long, c_ulong};
 use std::sync::Mutex;
 
 use crate::screens::menus::*;
-use crate::screens::menus_ffi::{sys, Form};
+use crate::screens::menus_ffi::Form;
 use crate::screens::settings::EeScreensVideoMode;
 use crate::screens::settings_form::*;
 
@@ -169,7 +169,11 @@ impl SettingsHost for Form {
     fn settings(&mut self, defaults: bool) -> EeScreensSettingsRecord {
         let mut out = EeScreensSettingsRecord::default();
         // SAFETY: the game's live settings (read here)
-        let s = unsafe { &*sys::ee_screenscpp_settings_fields(defaults) };
+        let s = if defaults {
+            unsafe { &*crate::gamecpp::records::default_settings() }
+        } else {
+            crate::gamecpp::records::settings()
+        };
         macro_rules! get {
             ($($field:ident $member:ident)*) => { $(out.$field = s.$member;)* };
         }
@@ -177,8 +181,7 @@ impl SettingsHost for Form {
         out
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
-        // SAFETY: the game's live settings (the UI thread's)
-        let s = unsafe { &mut *sys::ee_screenscpp_settings_fields(false) };
+        let s = crate::gamecpp::records::settings();
         macro_rules! put {
             ($($field:ident $member:ident)*) => { $(s.$member = settings.$field;)* };
         }

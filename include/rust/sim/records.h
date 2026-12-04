@@ -778,6 +778,23 @@ struct EeCalamityData {
   bool mUnusedClassFlag;
 };
 
+/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
+/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
+///
+struct EeUnitsGoalBase {
+  bool mIsActive;
+  uint8_t mKind;
+  /// `mAction` (the action the goal starts: `kActionIdle` when made)
+  unsigned long mAction;
+  unsigned long mStartTime;
+  unsigned long mCreationTime;
+  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
+  unsigned long mID;
+  long mPathAttempts;
+  bool mB1C;
+  bool mB1D;
+};
+
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
 struct EeUnitsPlayerSaveIo {
   int64_t i;
@@ -1909,23 +1926,6 @@ struct EeUnitsGroup {
   void *mGoal;
   /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
   EeUnitsActiveGroupFields mFields;
-};
-
-/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
-/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
-///
-struct EeUnitsGoalBase {
-  bool mIsActive;
-  uint8_t mKind;
-  /// `mAction` (the action the goal starts: `kActionIdle` when made)
-  unsigned long mAction;
-  unsigned long mStartTime;
-  unsigned long mCreationTime;
-  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
-  unsigned long mID;
-  long mPathAttempts;
-  bool mB1C;
-  bool mB1D;
 };
 
 /// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).

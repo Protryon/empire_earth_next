@@ -386,7 +386,293 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let call = ee_ui::formobj::EeUiFormCall::DrawClippedText;
             return Some(direct::form_call_f(form, call, copy, o as isize, &mut r) as c_long as i32);
         }
-        _ => return crate::screens::editor_sorted::setnx(op, p, i),
+        EE_SCREENS_SETNX_LINES_NEW => {
+            let n = i[0] as usize;
+            let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            g.clear();
+            g.reserve(n);
+            for _ in 0..n {
+                g.push(StagedTerrainLine(EeScreensSeTerrainLine {
+                    name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+                    texture: 0,
+                    color_set: 0,
+                }));
+            }
+        }
+        EE_SCREENS_SETNX_LINE_NAME => {
+            let idx = i[0] as usize;
+            // SAFETY: `p[1]` is an array of `EETerrainTable*` pointers
+            let name_id = unsafe { crate::gamecpp::records::terrain(*(p[1] as *const usize).add(idx)).mNameID };
+            let g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(mut bytes) = ee_base::util::strings::resource_string_for_get(name_id as u16) {
+                bytes.push(0);
+                // SAFETY: live `UWideString` record and NUL-terminated text
+                unsafe {
+                    ee_base::ustring::ee_uwstring_assign_text(g[idx].0.name.rec, bytes.as_ptr().cast());
+                }
+            }
+        }
+        EE_SCREENS_SETNX_LINE_COLOR_SET => {
+            let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            g[i[0] as usize].0.color_set = i[1] as c_long;
+        }
+        EE_SCREENS_SETNX_TYPE_LIST_NEW => {
+            let g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            let rect = ee_ui::rect::UiRect { left: f[0], top: f[1], right: f[2], bottom: f[3] };
+            // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `g` holds contiguous `EeScreensSeTerrainLine`s
+            let ctl = unsafe {
+                ee_ui_make_list_box_raw(
+                    crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_TERRAIN_TYPE as c_ulong,
+                    &TERRAIN_LINE_OPS,
+                    g.as_ptr().cast(),
+                    g.len(),
+                    core::mem::size_of::<EeScreensSeTerrainLine>(),
+                    0x10,
+                    false,
+                    rect,
+                    p[1] as *mut c_void,
+                    i[0] as c_ulong,
+                    2,
+                    ee_ui::listobj::EeUiListKind::TerrainType,
+                )
+            };
+            // SAFETY: `p[0]` is a live `*mut usize` out slot
+            unsafe { *(p[0] as *mut usize) = ctl as usize };
+            type_list_made(ctl as usize);
+        }
+        EE_SCREENS_SETNX_LINES_CLEAR => {
+            STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        EE_SCREENS_SETNX_COLORS_NEW => {
+            let n = i[0] as usize;
+            let mut g = STAGED_COLORS.lock().unwrap_or_else(|e| e.into_inner());
+            g.clear();
+            g.resize_with(n, Vec::new);
+        }
+        EE_SCREENS_SETNX_COLORS_PUSH => {
+            let ptr = ee_data::db_tables::terrain_colors().at(i[1] as usize);
+            // SAFETY: `EETerrainColorTable` has `GEColor mColor` (`[f32; 3]`) at offset 0
+            let color = unsafe { *(ptr as *const [f32; 3]) };
+            STAGED_COLORS.lock().unwrap_or_else(|e| e.into_inner())[i[0] as usize].push(color);
+        }
+        EE_SCREENS_SETNX_COLOR_LIST_NEW => {
+            let g = STAGED_COLORS.lock().unwrap_or_else(|e| e.into_inner());
+            let views: Vec<ColorLine> = g
+                .iter()
+                .map(|v| {
+                    if v.is_empty() {
+                        ColorLine { first: core::ptr::null(), last: core::ptr::null(), end: core::ptr::null() }
+                    } else {
+                        let first = v.as_ptr();
+                        // SAFETY: `v.len()` is within the slice
+                        let last = unsafe { first.add(v.len()) };
+                        ColorLine { first, last, end: last }
+                    }
+                })
+                .collect();
+            let rect = ee_ui::rect::UiRect { left: f[0], top: f[1], right: f[2], bottom: f[3] };
+            // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `views` holds contiguous `ColorLine`s
+            let ctl = unsafe {
+                ee_ui_make_list_box_raw(
+                    crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_TERRAIN_COLOR_TYPE as c_ulong,
+                    &COLOR_LINE_OPS,
+                    views.as_ptr().cast(),
+                    views.len(),
+                    core::mem::size_of::<ColorLine>(),
+                    16,
+                    false,
+                    rect,
+                    p[1] as *mut c_void,
+                    i[0] as c_ulong,
+                    2,
+                    ee_ui::listobj::EeUiListKind::TerrainColor,
+                )
+            };
+            // SAFETY: `p[0]` is a live `*mut usize` out slot
+            unsafe { *(p[0] as *mut usize) = ctl as usize };
+        }
+        EE_SCREENS_SETNX_COLORS_CLEAR => {
+            STAGED_COLORS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        _ => return crate::screens::editor_sorted::setnx(op, p, i, f),
     }
     Some(0)
 }
+
+#[repr(transparent)]
+struct StagedTerrainLine(EeScreensSeTerrainLine);
+
+extern "C" {
+    fn ee_ui_make_list_box_raw(
+        id: c_ulong,
+        ops: *const ee_ui::listobj::EeUiLineOps,
+        data: *const c_void,
+        count: usize,
+        line_size: usize,
+        line_height: c_ulong,
+        auto_select: bool,
+        rect: ee_ui::rect::UiRect,
+        form: *mut c_void,
+        index: c_ulong,
+        border: c_ulong,
+        kind: ee_ui::listobj::EeUiListKind,
+    ) -> *mut c_void;
+}
+
+// SAFETY: only accessed under `STAGED_LINES` mutex on the UI thread
+unsafe impl Send for StagedTerrainLine {}
+
+impl Drop for StagedTerrainLine {
+    fn drop(&mut self) {
+        if !self.0.name.rec.is_null() {
+            // SAFETY: owned `UWideString` record created in `LINES_NEW`
+            unsafe { ee_base::ustring::ee_uwstring_delete(self.0.name.rec) };
+        }
+    }
+}
+
+static STAGED_LINES: Mutex<Vec<StagedTerrainLine>> = Mutex::new(Vec::new());
+static STAGED_COLORS: Mutex<Vec<Vec<[f32; 3]>>> = Mutex::new(Vec::new());
+
+unsafe extern "C" fn terrain_line_make() -> *mut c_void {
+    Box::into_raw(Box::new(EeScreensSeTerrainLine {
+        name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        texture: 0,
+        color_set: 0,
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn terrain_line_clone(src: *const c_void) -> *mut c_void {
+    // SAFETY: `src` is a live `EeScreensSeTerrainLine`
+    unsafe {
+        let s = &*(src as *const EeScreensSeTerrainLine);
+        Box::into_raw(Box::new(EeScreensSeTerrainLine {
+            name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new_copy(s.name.rec) },
+            texture: s.texture,
+            color_set: s.color_set,
+        }))
+        .cast()
+    }
+}
+
+unsafe extern "C" fn terrain_line_free(ptr: *mut c_void) {
+    if !ptr.is_null() {
+        // SAFETY: `ptr` was created by `terrain_line_make` or `terrain_line_clone`
+        unsafe {
+            let b = Box::from_raw(ptr as *mut EeScreensSeTerrainLine);
+            if !b.name.rec.is_null() {
+                ee_base::ustring::ee_uwstring_delete(b.name.rec);
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn terrain_line_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `EeScreensSeTerrainLine`s
+    unsafe {
+        let d = &mut *(to as *mut EeScreensSeTerrainLine);
+        let s = &*(from as *const EeScreensSeTerrainLine);
+        ee_base::ustring::ee_uwstring_assign(d.name.rec, s.name.rec);
+        d.texture = s.texture;
+        d.color_set = s.color_set;
+    }
+}
+
+unsafe extern "C" fn null_line_text(_: *const c_void) -> *const core::ffi::c_char {
+    core::ptr::null()
+}
+
+unsafe extern "C" fn null_line_from_text(_: *const core::ffi::c_char) -> *mut c_void {
+    core::ptr::null_mut()
+}
+
+static TERRAIN_LINE_OPS: ee_ui::listobj::EeUiLineOps = ee_ui::listobj::EeUiLineOps {
+    make: terrain_line_make,
+    clone: terrain_line_clone,
+    free: terrain_line_free,
+    assign: terrain_line_assign,
+    text: null_line_text,
+    from_text: null_line_from_text,
+    wide: false,
+};
+
+fn color_line_from_vec(v: Vec<[f32; 3]>) -> ColorLine {
+    if v.capacity() == 0 {
+        return ColorLine { first: core::ptr::null(), last: core::ptr::null(), end: core::ptr::null() };
+    }
+    let mut v = core::mem::ManuallyDrop::new(v);
+    let first = v.as_mut_ptr();
+    let len = v.len();
+    let cap = v.capacity();
+    // SAFETY: `len <= cap` within `v`'s allocation
+    unsafe { ColorLine { first, last: first.add(len), end: first.add(cap) } }
+}
+
+unsafe fn color_line_drop_buf(c: &mut ColorLine) {
+    if !c.first.is_null() {
+        // SAFETY: `c` was created by `color_line_from_vec`
+        unsafe {
+            let len = c.last.offset_from(c.first) as usize;
+            let cap = c.end.offset_from(c.first) as usize;
+            drop(Vec::from_raw_parts(c.first as *mut [f32; 3], len, cap));
+        }
+        c.first = core::ptr::null();
+        c.last = core::ptr::null();
+        c.end = core::ptr::null();
+    }
+}
+
+unsafe extern "C" fn color_line_make() -> *mut c_void {
+    Box::into_raw(Box::new(ColorLine { first: core::ptr::null(), last: core::ptr::null(), end: core::ptr::null() }))
+        .cast()
+}
+
+unsafe extern "C" fn color_line_clone(src: *const c_void) -> *mut c_void {
+    // SAFETY: `src` is a live `ColorLine`
+    unsafe {
+        let s = &*(src as *const ColorLine);
+        let slice = if s.first.is_null() {
+            &[]
+        } else {
+            core::slice::from_raw_parts(s.first, s.last.offset_from(s.first) as usize)
+        };
+        Box::into_raw(Box::new(color_line_from_vec(slice.to_vec()))).cast()
+    }
+}
+
+unsafe extern "C" fn color_line_free(ptr: *mut c_void) {
+    if !ptr.is_null() {
+        // SAFETY: `ptr` was created by `color_line_make` or `color_line_clone`
+        unsafe {
+            let mut b = Box::from_raw(ptr as *mut ColorLine);
+            color_line_drop_buf(&mut b);
+        }
+    }
+}
+
+unsafe extern "C" fn color_line_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `ColorLine`s
+    unsafe {
+        let d = &mut *(to as *mut ColorLine);
+        let s = &*(from as *const ColorLine);
+        let slice = if s.first.is_null() {
+            &[]
+        } else {
+            core::slice::from_raw_parts(s.first, s.last.offset_from(s.first) as usize)
+        };
+        let next = color_line_from_vec(slice.to_vec());
+        color_line_drop_buf(d);
+        *d = next;
+    }
+}
+
+static COLOR_LINE_OPS: ee_ui::listobj::EeUiLineOps = ee_ui::listobj::EeUiLineOps {
+    make: color_line_make,
+    clone: color_line_clone,
+    free: color_line_free,
+    assign: color_line_assign,
+    text: null_line_text,
+    from_text: null_line_from_text,
+    wide: false,
+};

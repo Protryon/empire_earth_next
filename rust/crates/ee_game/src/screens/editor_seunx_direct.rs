@@ -21,12 +21,13 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        pub fn ee_screenscpp_seunx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
     }
 }
+
+static SEUNX_TILES: std::sync::Mutex<Vec<[c_long; 2]>> = std::sync::Mutex::new(Vec::new());
 
 /// `static_cast<EEAction*>(new EESEARust(kind, NULL, a...))`.
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
@@ -38,15 +39,6 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
 pub(crate) fn ga_new(kind: u32) -> usize {
     // SAFETY: a new action
     unsafe { sys::ee_screenscpp_ga_new(kind) as usize }
-}
-
-/// The tab `tab`'s placement record (`&tab->mBuildGate`, `&tab->mBuildWall`: `which` the C++ statement's).
-fn placement(tab: usize, which: u32) -> usize {
-    let mut out: usize = 0;
-    let q = [&mut out as *mut usize as *mut c_void, tab as *mut c_void, core::ptr::null_mut()];
-    // SAFETY: the live tab; the statement writes the out slot
-    unsafe { sys::ee_screenscpp_seunx(which, q.as_ptr(), [0i32; 4].as_mut_ptr(), [0f32; 4].as_mut_ptr()) };
-    out
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
@@ -108,9 +100,12 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
+            EE_SCREENS_SEUNX_COMMAND_UNITS => {
+                slot(crate::screens::ui_make::make_command_units(p[1], 0x3f7, i[0] as u32, p[2], true));
+            }
             // ---- the host ops (p0 the tab or the control)
             EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
-                let g = &*(placement(p[0], EE_SCREENS_SEUNX_GATE_FIELDS) as *const EeScreensBuildGateFields);
+                let g = crate::screens::editor_more_direct::unit_gate(p[0]);
                 let player = g_player(g.player as c_ulong as usize) as u64;
                 let what = EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS;
                 ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
@@ -180,6 +175,21 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 s.free();
             }
             EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
+            EE_SCREENS_SEUNX_TILES_CLEAR => {
+                SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            EE_SCREENS_SEUNX_TILES_PUSH => {
+                SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).push([i[0] as c_long, i[1] as c_long]);
+            }
+            EE_SCREENS_SEUNX_PREVIEW_WALL => {
+                let wall = crate::screens::editor_more_direct::unit_wall(p[1]);
+                let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
+                crate::screens::ui15a_direct::preview_wall_rust(
+                    &tiles,
+                    wall.technology as c_long,
+                    wall.player as c_long,
+                );
+            }
             EE_SCREENS_SEUNX_ACTION_LASSO => slot(ga_new(EE_SCREENS_GA_EDITOR_LASSO)),
             EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(sea_new(EE_SCREENS_SEW_PLACE_UNIT, [0; 4])),
             EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(sea_new(EE_SCREENS_SEW_PLACE_GATE, [0; 4])),
@@ -234,7 +244,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return Some((r != 0) as i32);
             }
             EE_SCREENS_SEUNX_CREATE_GATE => {
-                let g = &*(placement(p[1], EE_SCREENS_SEUNX_GATE_FIELDS) as *const EeScreensBuildGateFields);
+                let g = crate::screens::editor_more_direct::unit_gate(p[1]);
                 let player = g_player(g.player as c_ulong as usize) as *mut c_void;
                 sys::ee_units_ghost_create_gate(0.0, g.unit_class, player);
             }
@@ -260,7 +270,11 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as c_ulong as i32);
             }
-            _ => return crate::screens::editor_more_direct::seunx(op, i),
+            EE_SCREENS_SEUNX_SELECT_UNITS => {
+                let pair = *(p[2] as *const [usize; 2]);
+                slot(crate::screens::ui_make::make_select_units(p[1], 0x3f6, i[0] as u32, pair[0], pair[1], false));
+            }
+            _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
         }
     }
     Some(0)
@@ -278,6 +292,18 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEOB_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
         EE_SCREENS_SEOBX_NEW_CLICK => out(ga_new(EE_SCREENS_GA_TRIGGER_CLICK)),
         EE_SCREENS_SEOBX_NEW_LASSO => out(ga_new(EE_SCREENS_GA_TRIGGER_LASSO)),
+        EE_SCREENS_SEOBX_NEW_SELECT => {
+            // SAFETY: p[2] holds the lasso handle and receives the new select control
+            let lasso = unsafe { *(p[2] as *const usize) };
+            out(crate::screens::ui_make::make_select_units(
+                p[0],
+                crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as u32,
+                i[0] as u32,
+                p[1],
+                lasso,
+                true,
+            ));
+        }
         EE_SCREENS_SEOBX_CLICK_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
             let unit = selected_unit(i[0]);

@@ -454,6 +454,39 @@ pub unsafe fn draw(
 
 // ---- the C functions (platform/PlatFont.h)
 
+include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
+
+/// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
+/// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "C" fn PlatFontRegisterBuiltIn() -> c_int {
+    let faces: &[(&[u8], bool, bool, &'static [u8])] = &[
+        (b"Arial", false, false, K_SANS_REGULAR),
+        (b"Arial", true, false, K_SANS_BOLD),
+        (b"Arial", false, true, K_SANS_ITALIC),
+        (b"Arial", true, true, K_SANS_BOLD_ITALIC),
+        (b"Times New Roman", false, false, K_SERIF_REGULAR),
+        (b"Times New Roman", true, false, K_SERIF_BOLD),
+        (b"Times New Roman", false, true, K_SERIF_ITALIC),
+        (b"Times New Roman", true, true, K_SERIF_BOLD_ITALIC),
+        (b"Courier New", false, false, K_MONO_REGULAR),
+        (b"Courier New", true, false, K_MONO_BOLD),
+        (b"Courier New", false, true, K_MONO_ITALIC),
+        (b"Courier New", true, true, K_MONO_BOLD_ITALIC),
+    ];
+    let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ok = 1;
+    for &(face, bold, italic, data) in faces {
+        if !reg.register(face, bold, italic, data) {
+            ok = 0;
+        }
+    }
+    reg.alias(b"Tahoma", b"Arial");
+    reg.alias(b"MS Sans Serif", b"Arial");
+    ok
+}
+
 /// # Safety
 /// `face` and `data` as the C header documents; `data` stays valid while fonts of the face exist.
 #[no_mangle]

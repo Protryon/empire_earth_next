@@ -346,6 +346,8 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
+    #[cfg(not(test))]
+    ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
     // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
@@ -555,6 +557,8 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+#[cfg(not(test))]
+mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
@@ -563,3 +567,5 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
+// direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
+pub mod test_fixture;

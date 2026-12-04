@@ -1,271 +1,65 @@
-// C:\EEX\Empire Earth\Communications\EEWonNet.h (RECONSTRUCTION; file name inferred). The WON (Sierra lobby) front
-// end of the game (RTTI EEWonNet::EEWonNetCompletion, EEWonNet::RoutingCompletion; methods 0xcd7d2..0xd2df7). The
-// game holds it in `gWonNet` (0x5319cc; 0 when not on WON). Only what the WON lobby events need; every name is
-// provisional (by behaviour). Requires <string>, <list>,
-// lle/LowLevelEngine.h.
-#ifndef EE_EEWONNET_H
+// WON front end and RefCount/SmartPtr/IPAddr/DirList views for the game build (full header frozen in tests/won/drv/won_frozen_drv_EEWonNet.h).
+#ifdef EE_WON_DRIVER
+#include "won_frozen_drv_EEWonNet.h"
+#elif !defined(EE_EEWONNET_H)
 #define EE_EEWONNET_H
-#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
-
-#include <stdint.h>   // int32_t/uint32_t: the network fields' fixed widths
-#include "platform/PlatSocket.h"    // PlatSockAddrIn (sockaddr_in's layout)
-#include "platform/PlatThread.h"    // PlatMutex, PlatAtomicIncrement/Decrement
-
-#include <time.h>
-#include <set>
-#include <map>                              //: EEWonNet::mGames/mRooms
-#include <string>                           // std::string/std::wstring (Dinkum's <map> brought it in)
-
-class EEUICWonNetRoomsBox;
-class TSCriticalSection;
-class UIControl;
-class UITextLabel;
-
-struct EeWonAuthCtx; // rust/ee_won.h (authobj.rs: AuthContext)
-#include "rust/won_net/ipobj.h" // IPAddr's value (ipobj.rs) and EeWonAddr (servctx.rs)
-#include "rust/won_gui/guistrobj.h" // RefCount::Release's texts
-#include "rust/won_net/rc.h" // RefCountFree's registration
+#include <stdint.h>
+#include <string>
+#include <utility>
+#include "rust/won_net/ipobj.h"
+#include "rust/won_gui/guistrobj.h"
+#include "rust/won_net/rc.h"
 #include "rust/won_net/dirlist.h"
-#include "rust/won_lobby/records.h" // EEWonNetGameInfo's record
-#include "ee/wonapi/WONStringCompare.h" // WStringToString and the other string utilities
+#include "rust/won_lobby/records.h"
+#include "ee/wonapi/WONStringCompare.h"
+
 namespace WONAPI {
 
-
-// WONAPI's network address (passed by value: 0x28 bytes in the original; provisional class name). A Rust value since
-// WON round 14, its methods inline forwards since WONLobby round 14 (IPAddr.cpp deleted) (rust/crates/ee_won_net/src/ipobj.rs EeWonIpAddr: the remember flag +0x00, the host text +0x04, the
-// PlatSockAddrIn +0x14 and the validity +0x24); this class is its handle, copied with the value at every copy
-// (the copy constructor clones it, the assignment copies it, the destructor frees it), as the original's implicit
-// copy constructor (COMDAT 0x291d59) and operator= (0x29181b) copied the members
 class IPAddr {
-    static const uint8_t* Bytes(const std::string& inText) { return reinterpret_cast<const uint8_t*>(inText.data()); }
-    static void TextSink(void* ioText, const uint8_t* inBytes, size_t inLength)
-    { static_cast<std::string*>(ioText)->assign(reinterpret_cast<const char*>(inBytes), inLength); }
 public:
     IPAddr() : mAddr(ee_won_ipaddr_new()) {}
-    IPAddr(const PlatSockAddrIn& inAddress) : mAddr(ee_won_ipaddr_new()) { this->Fn2B2B00(inAddress); } //2b2380
-    IPAddr(const std::string& inHost, unsigned short inPort) : mAddr(ee_won_ipaddr_new()) //2b23e0
-    { this->Fn2B2660(inHost, inPort); }
-    IPAddr(const std::string& inHostAndPort) : mAddr(ee_won_ipaddr_new()) { this->Fn2B2890(inHostAndPort); } //2b2440
-    IPAddr(long inHost, unsigned short inPort) : mAddr(ee_won_ipaddr_new()) { this->Fn2B2C20(inHost, inPort); } //2b24a0
-    IPAddr(const IPAddr& inOther) : mAddr(ee_won_ipaddr_clone(inOther.mAddr)) {} // COMDAT 0x291d59
-    IPAddr& operator=(const IPAddr& inOther) { ee_won_ipaddr_assign(this->mAddr, inOther.mAddr); return *this; } //29181b
+    IPAddr(const IPAddr& inOther) : mAddr(ee_won_ipaddr_clone(inOther.mAddr)) {}
     ~IPAddr() { ee_won_ipaddr_free(this->mAddr); }
-
-    // the host-order local IPv4 the SDK chose (native565f40, Rust's now); SetLocalHost (2b37a0) with validation
-    // refuses an IP this machine does not have (the host name's addresses)
-    static long GetLocalHost() { return ee_won_ipaddr_local_host(); }
-    static bool SetLocalHost(long inHost, bool inValidate) { return ee_won_ipaddr_set_local_host(inHost, inValidate); }
-    // 2b2500: the chosen local interface address, else this machine's host name resolved, else an invalid address
-    static IPAddr GetBroadcastAddr(int inPort) { return IPAddr(-1, static_cast<unsigned short>(inPort)); } //2b2630
-    void SetRememberHostString(bool inRemember) { ee_won_ipaddr_set_remember_host(this->mAddr, inRemember); }
-    // 2b31e0: the value's (valid until it is set again)
-    // 2b2b00: from a PlatSockAddrIn, forgetting the host name
-    void Fn2B2B00(const PlatSockAddrIn& inAddress) { ee_won_ipaddr_set_sockaddr(this->mAddr, &inAddress); }
-    // 2b2660: from a dotted IP or host name (resolved by DNS) and a port; false if it does not resolve
-    bool Fn2B2660(const std::string& inHost, unsigned short inPort)
-    { return ee_won_ipaddr_set_resolve(this->mAddr, Bytes(inHost), inHost.length(), inPort); }
-    // 2b2890: from "host:port"; invalid and false without a colon
-    bool Fn2B2890(const std::string& inText)
-    { return ee_won_ipaddr_set_host_port(this->mAddr, Bytes(inText), inText.length()); }
-    // 2b2c20: from a host-order IP and port, forgetting the host name
-    void Fn2B2C20(long inHost, unsigned short inPort)
-    { ee_won_ipaddr_set_host_order(this->mAddr, static_cast<uint32_t>(inHost), inPort); }
-    #include EE_WON_DRV(IPAddr_IPAddr) // the drivers' members
-    // 2b3070: "host:port", as formatted into a 50-byte buffer (a long remembered host name is cut short)
-    // the remembered host name if asked and known, else the dotted IP
-    std::string GetHostString(bool inUseOriginal) const
-    { std::string aText; ee_won_ipaddr_host_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
-    bool IsValid() const { return ee_won_ipaddr_valid(this->mAddr); }
-    // 0x2b29c0 / 0x2b29d0: the 6-byte wire form (port then IP, network order); setting it forgets the host name
-    const char* GetSixByte() const { return ee_won_ipaddr_six(this->mAddr); }
-    // 0x2b31f0 orders by the wire form (port first); 2b3220 / 2b3240 compare it
-    bool operator<(const IPAddr& inOther) const { return ee_won_ipaddr_compare(this->mAddr, inOther.mAddr) < 0; }
-    bool operator==(const IPAddr& inOther) const { return ee_won_ipaddr_compare(this->mAddr, inOther.mAddr) == 0; }
-    bool operator!=(const IPAddr& inOther) const { return !(*this == inOther); }
-    // 2b3260: by host-order IP, then by port
-    // the Rust value, for the Rust objects that copy it (a socket's destination, an op's address)
-    const EeWonIpAddr* GetValue() const { return this->mAddr; }
-    // an address taking a value a Rust object made (owned from then on)
     static IPAddr FromValue(EeWonIpAddr* inValue) { return IPAddr(inValue, AdoptTag()); }
 private:
     struct AdoptTag {};
     IPAddr(EeWonIpAddr* inValue, AdoptTag) : mAddr(inValue) {}
-    EeWonIpAddr* mAddr;                     // owned
+    EeWonIpAddr* mAddr;
 };
 
-// WONAPI's intrusive reference count base (inferred reconstruction: AddRef is InterlockedIncrement of +4 in
-// _Construct<SmartPtr> 0x2942a1; Release 0xcd775 is called out of line: it deletes the object)
+// Every RefCount in the game build is Rust-made (null vtable slot, freed by ee_won_gstr_free / rckind).
 class RefCount {
 public:
-    RefCount() : mRefCount(0), mRustKind(0) {}
-    RefCount(const RefCount&) = delete; // no counted object is copied (each subclass said so itself before R6 WON round 37)
-    RefCount& operator=(const RefCount&) = delete;
-    virtual ~RefCount() {}
-    void AddRef() { PlatAtomicIncrement(&mRefCount); }
-    const RefCount* CreateRef() const { PlatAtomicIncrement(&mRefCount); return this; } //actual SDK const retain API, same native+4
-    // (one without a vtable is a lobby text, which Rust made and frees: guistrobj.rs EeWonGstr, R6 WON GUI round 39)
-    void Release()
-    { if (PlatAtomicDecrement(&mRefCount) <= 0) { if (*reinterpret_cast<void**>(this) != NULL) delete this; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(this)); } }
-    //: GUIString::CopyOnWrite 0x29121b compares the count unsigned (`jbe`)
-    #include EE_WON_DRV(EEWonNet_RefCount) // the drivers' members
-
-    mutable volatile int32_t mRefCount;     // after the vtable pointer
-    // Rust-made objects store their kind here (a null vtable: guistrobj.rs). Keeping the field on the base
-    // makes a subclass's first member start at the same place on Itanium and MSVC. Without it, clang lays a
-    // byte-aligned member in the tail padding, four bytes earlier than Windows.
+    RefCount() = delete;
+    void* mVtable;
+    mutable volatile int32_t mRefCount;
     uint32_t mRustKind;
 };
-// the last reference's free when Rust drops it (ee_won rc.rs: the Rust callers' AddRef and Release, R6 WON lobby
-// and network round 44): Release's tail
-inline void RefCountFree(void* inObject)
-{
-    RefCount* r = static_cast<RefCount*>(inObject);
-    if (*reinterpret_cast<void**>(r) != NULL) delete r; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(r));
-}
+static_assert(sizeof(RefCount) == 2 * sizeof(void*) && offsetof(RefCount, mRefCount) == sizeof(void*), "rckind.rs RefCount layout");
+inline void RefCountFree(void* inObject) { ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(inObject)); }
 inline const bool sRefCountFree = (ee_won_rc_set_free(RefCountFree), true);
 
-// WONAPI's lock (no vtable: the lobby lock's `$E` ctor 0x297ef1 pushes the global's address straight to
-// InitializeCriticalSection; layout inferred; moved here from wonapi/WONLobbyResource.h: ServerContext
-// has one)
-class CriticalSection {
-public:
-    CriticalSection() : mCrit(PlatMutexCreate()) {}
-    ~CriticalSection() { PlatMutexDestroy(this->mCrit); }
-    #include EE_WON_DRV(EEWonNet_CriticalSection) // the drivers' members
-
-    PlatMutex* mCrit;                       // was a CRITICAL_SECTION (the platform layer's recursive mutex)
-};
-
-#include EE_WON_DRV(EEWonNet_AutoCrit) // the drivers' part
-
-
-// WONAPI's reference-counting pointer (only operator-> is needed here; its out-of-line copy is 0x8306a)
-// WONAPI's ConstSmartPtr, SmartPtr's base. One operator= symbol per T: the game's -O1 COMDAT wins the link for a T the
-// game also assigns (0x299ae3), the library's /O2 copy for any other T (0x3f16f0, ICF-shared).
-template <class T> class ConstSmartPtr
-{
-public:
-	T *mPtr;
-
-public:
-	ConstSmartPtr() : mPtr(NULL) {}
-
-	// Copy constructor.  Assign and add reference to underlying object.
-	ConstSmartPtr(const T* theObject) : mPtr((T*)(theObject?theObject->CreateRef():NULL)) {} 
-	ConstSmartPtr(const ConstSmartPtr& theCopy) : mPtr((T*)(theCopy?theCopy.mPtr->CreateRef():NULL)){}
-
-	// Destructor.  Remove reference to underlying object.
-	~ConstSmartPtr() { if(mPtr!=NULL) mPtr->Release(); }
-
-	// Arrow operator allows ConstSmartPtr to be treated like actual pointer.
-	const T* operator->() const { return mPtr; }
-
-	// Type case operator allows ConstSmartPtr to be cast to const T*,
-	operator const T*() const { return mPtr; }
-
-	// Assignment operator.  Release old underlying object if not null.  Add reference to new object.
-	const T* operator=(const T* thePtr) 
-	{ 
-		if(mPtr!=thePtr) // prevent self-assignment
-		{
-			if(mPtr!=NULL) mPtr->Release(); 
-			mPtr = (T*)(thePtr?thePtr->CreateRef():NULL); 
-		}
-
-		return thePtr; 
-	}	
-
-	const ConstSmartPtr& operator=(const ConstSmartPtr& theCopy)
-	{
-		operator=(theCopy.get());
-		return *this;
-	}
-
-	// Allow comparions just like normal pointer.
-	bool operator==(const T* thePtr) const { return mPtr==thePtr; }
-	bool operator!=(const T* thePtr) const { return mPtr!=thePtr; }
-	bool operator<(const T *thePtr) const { return mPtr < thePtr; } 
-
-	// Accessor to actual object
-	const T* get() const { return mPtr; }
-
-	struct Comp { bool operator()(const ConstSmartPtr &a, const ConstSmartPtr &b) const { return a.get()<b.get(); } };
-};
-template <class T> class SmartPtr : public ConstSmartPtr<T> {
-public:
-    operator T*() const { return this->mPtr; }
-    SmartPtr() {}
-    // the ternary shape: one store after the test (_Construct<SmartPtr<DirEntity>> 0x2942a1)
-    SmartPtr(const SmartPtr<T>& theCopy) : ConstSmartPtr<T>(theCopy.mPtr) {}
-    // from a raw pointer (GUIString's ctor 0x29171b) and its assignment
-    SmartPtr(T* thePtr) : ConstSmartPtr<T>(thePtr) {}
-    T* operator=(T* thePtr) { ConstSmartPtr<T>::operator=(thePtr); return thePtr; }
-    SmartPtr<T>& operator=(const SmartPtr<T>& theCopy)
-    {
-        { T* thePtr = theCopy.get(); *this = thePtr; }
-        return *this;
-    }
-    T* operator->() const { return this->mPtr; }
-    T* get() const { return this->mPtr; }         // (EELobbyGameOptionsCtrl 0x2944ae: a value, loaded per use)
-    // Target set bounds compare raw addresses unsigned. Existing SmartPtr ordering is retained;
-    // the genuine SDK borrowed raw-pointer conversion is declared above.
-    bool operator<(const SmartPtr<T>& inOther) const { return this->mPtr < inOther.mPtr; }
-    struct Comp {
-        bool operator()(const SmartPtr<T>& a, const SmartPtr<T>& b) const
-        { return a.get() < b.get(); }
-    };
-
-
-};
-
-// Native directory value records. DataObject14, ACL10; node sizes1c/18.
-class ByteBuffer;
-class CDKey; // ee/wonapi/WONAuthContext.h
-
-
-// A directory listing (R6 WON round 34): DirEntity (0x7c bytes: ctor 2f0190, dtor 2f0290, GetNetAddrAsIP 2f0400), its
-// data objects and ACLs and the DirEntityList of SmartPtrs are Rust's (rust/crates/ee_won_net/src/dirlist.rs); this
-// owns one Rust list (moved, never copied) and reads its entities by index (the texts: WONRouting.h).
 class DirList {
 public:
-    explicit DirList(EeWonDirList* inList = NULL) : mList(inList != NULL ? inList : ee_won_dirlist_new()) {} // NULL: a new one
+    explicit DirList(EeWonDirList* inList = NULL) : mList(inList != NULL ? inList : ee_won_dirlist_new()) {}
     DirList(DirList&& inOther) : mList(inOther.mList) { inOther.mList = NULL; }
     DirList& operator=(DirList&& inOther) { std::swap(this->mList, inOther.mList); return *this; }
     ~DirList() { ee_won_dirlist_free(this->mList); }
     size_t size() const { return ee_won_dirlist_len(this->mList); }
-    #include EE_WON_DRV(EEWonNet_DirList) // the drivers' members
-    std::wstring Name(size_t inIndex) const; // mName
-    std::wstring DisplayName(size_t inIndex) const; // mDisplayName
-    IPAddr Addr(size_t inIndex) const { return IPAddr::FromValue(ee_won_dirlist_addr(this->mList, inIndex)); } // GetNetAddrAsIP()
+    std::wstring Name(size_t inIndex) const;
+    std::wstring DisplayName(size_t inIndex) const;
+    IPAddr Addr(size_t inIndex) const { return IPAddr::FromValue(ee_won_dirlist_addr(this->mList, inIndex)); }
 private:
     DirList(const DirList&);
     DirList& operator=(const DirList&);
-    EeWonDirList* mList; // owned
+    EeWonDirList* mList;
 };
+
+class AuthContext;
 }
 
-// Actual completec0 AuthContext owner, allocation362dba/ctor2dddf0/dtor2de370.
-// Original external lifetime providers only; no local ctor/dtor/copy implementation.
-namespace WONAPI {
-class AsyncOp;
-class WriteBuffer;
-typedef RefCount ServerContext; // a server list: a Rust-made RefCount (ee_won servctx.rs; WONRouting.h)
-class AuthContext; // ee/wonapi/WONAuthContext.h (a shim over ee_won authobj.rs)
-} //namespace WONAPI
-
-#include EE_WON_DRV(EEWonNet_GameInfo) // the drivers' part
-
-struct EeWonNet; // rust/won_lobby/wonnet.h
-
-// The game's WON front end (R6 WON round 31: whole in Rust, ee_won_lobby wonnet.rs, its calls EeWonNetCalls): the
-// data and the C++ objects it holds are the Rust object's (EeWonNetObjects, read through ee_won_wonnet_objects).
-// Dead in AoC: gWonNet is never created (the base game's 0x4c55df), so the game has no C++ side of it since R6 WON
-// lobby and network round 44 (EEWonNet.cpp, its host's statements and EEAWonNet are the driver's,
-// tests/won/won_wonnet_host.inl and won_action_host.inl; the callers call the Rust object)
+struct EeWonNet;
 extern EeWonNet* gWonNet;
-extern UWideString& gHostedGameName;         // 0x530790 (HostGame stores the name; the game room screen shows it)
-
-// 0x27c3 (first unit; provisional name): the user/game name is acceptable
+extern UWideString& gHostedGameName;
 bool EEIsValidName(const UWideString& inName);
-
 #endif

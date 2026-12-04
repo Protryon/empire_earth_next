@@ -141,6 +141,32 @@ pub extern "C" fn ee_units_g_calamity_media(player: *mut c_void, class_enum: c_u
     }
 }
 
+/// `EECalamityManager::GetInstance()->CreateCalamity(...)`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn ee_units_g_calamity_create(
+    kind: i32,
+    class_enum: c_ulong,
+    caster_id: c_ulong,
+    target_id: c_ulong,
+    x: c_long,
+    y: c_long,
+    player: c_ulong,
+) -> bool {
+    let m = super::calamity_objects::calamity_manager();
+    m != 0
+        && super::calamity_objects::ee_gamecpp_calamity_create(
+            m as *mut c_void,
+            kind,
+            class_enum,
+            caster_id,
+            target_id,
+            x,
+            y,
+            player,
+        )
+}
+
 /// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
 #[no_mangle]
 pub extern "C" fn ee_units_g_in_storm(x: c_long, y: c_long) -> bool {

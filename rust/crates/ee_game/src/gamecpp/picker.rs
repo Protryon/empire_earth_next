@@ -333,14 +333,16 @@ extern "C" fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
     unsafe { (*(out as *mut Vec<u32>)).push(id) };
 }
 
-/// The game's unit picker (`gUnitPicker`, EEGraphics.cpp).
+/// The game's unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`).
 pub fn unit_picker() -> P {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        static mut gUnitPicker: u8;
-    }
-    std::ptr::addr_of_mut!(gUnitPicker) as P
+    static PICKER: std::sync::OnceLock<P> = std::sync::OnceLock::new();
+    *PICKER.get_or_init(|| {
+        let p = super::gfxops_direct::new_picker_storage();
+        if p != 0 {
+            pz_construct(p as *mut c_void, 0x600);
+        }
+        p
+    })
 }
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units inside a screen
@@ -367,8 +369,7 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
 }
 
 /// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pz_construct(picker: *mut c_void, capacity: c_ulong) {
+fn pz_construct(picker: *mut c_void, capacity: c_ulong) {
     let picker = picker as P;
     h(O::PzCreateLock, picker, &[]);
     h(O::PzSetCapacity, picker, &[capacity as i64]);
@@ -377,17 +378,6 @@ pub extern "C" fn ee_gamecpp_pz_construct(picker: *mut c_void, capacity: c_ulong
     unsafe { *count(picker) = 0 };
     h(O::PzSetOrthographic, picker, &[0]);
     h(O::PzSetShowHidden, picker, &[0]);
-}
-
-/// EEUnitPicker's destructor: its units and entries released, its lock destroyed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pz_destroy(picker: *mut c_void) {
-    ee_gamecpp_picker_clear(picker);
-    let picker = picker as P;
-    if hp(O::PzEntries, picker, &[]) != 0 {
-        h(O::PzDeleteEntries, picker, &[]);
-    }
-    h(O::PzDestroyLock, picker, &[]);
 }
 
 #[cfg(test)]

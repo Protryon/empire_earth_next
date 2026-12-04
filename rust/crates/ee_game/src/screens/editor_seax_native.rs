@@ -25,7 +25,7 @@ use ee_sim::world::layout::layout;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
+    use core::ffi::{c_long, c_ulong, c_void};
 
     extern "C" {
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -55,12 +55,22 @@ mod sys {
         ) -> u8;
         pub fn ee_app_ghost_count() -> usize;
         pub fn ee_app_ghost_at(i: usize) -> *mut c_void;
+        pub fn ee_gfx_manager_elevation_changed(m: *mut c_void, x0: c_long, y0: c_long, x1: c_long, y1: c_long);
+        pub fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, a: bool, b: bool);
+        pub fn ee_screens_ga_paint_set_area(paint: *mut c_void, l: i32, t: i32, r: i32, b: i32) -> i32;
+        pub fn ee_rts_graphics_post_resume(g: *mut c_void);
+        pub fn ee_units_ucb_gate(op: i32, a: *mut c_void, b: *mut c_void, c: u64, d: i64, e: i64, f: f32) -> i64;
+        pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32;
+        pub fn ee_screens_ui_post_event(ui: *mut c_void, event: *mut c_void, form: *mut c_void) -> c_long;
+        pub fn ee_error_verify(file: *const core::ffi::c_char, line: c_ulong, expr: *const core::ffi::c_char);
     }
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
 const PATH_POINT: c_ulong = 223;
 const CATEGORY_RESOURCE: c_ulong = 1;
+
+static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::new((Vec::new(), [0.0; 3]));
 
 /// A statement answered here, None for the C++'s. `i` and `f` the statement's integers and floats, `p` and `q` its
 /// objects.
@@ -109,6 +119,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     const NORMAL: u32 = SEW + w::EE_SCREENS_SEW_OP_NORMAL;
     const SHORELINES: u32 = SEW + w::EE_SCREENS_SEW_OP_SHORELINES;
     const WATER_COLOR: u32 = SEW + w::EE_SCREENS_SEW_OP_WATER_COLOR;
+    const SEA_ELEV: u32 = SEA + a::EE_SCREENS_SEA_ELEVATION_CHANGED;
+    const SEW_CAM: u32 = SEW + w::EE_SCREENS_SEW_OP_CAMERA;
+    const SEP_LEVEL: u32 = SEP + pl::EE_SCREENS_SEP_LEVEL;
     let integers = i;
     // SAFETY: the statement's eight integers
     let i = |k: usize| unsafe { *i.add(k) };
@@ -416,6 +429,123 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_CREATE_AT => {
                 sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, t as i64, i(0) as i64 * 2, n.cast())
                     as isize
+            }
+            EE_SCREENS_SEAX_PLAYERS_CLEAR => {
+                SEAX_RMAP.lock().unwrap().0.clear();
+                0
+            }
+            EE_SCREENS_SEAX_PLAYERS_PUSH => {
+                SEAX_RMAP.lock().unwrap().0.push(g_player(i(0) as usize));
+                0
+            }
+            EE_SCREENS_SEAX_POINT_ZERO => {
+                SEAX_RMAP.lock().unwrap().1 = [0.0; 3];
+                0
+            }
+            EE_SCREENS_SEAX_RANDOM_MAP => {
+                let players = SEAX_RMAP.lock().unwrap().0.clone();
+                let seed = crate::gamecpp::records::user_interface().mRandomSeed as u32;
+                let gen = ee_sim::rmap::object::ee_rmap_generator_text(i(1) as u32 as c_ulong, false);
+                let mut point = SEAX_RMAP.lock().unwrap().1;
+                crate::gamecpp::rmap_host::create_random_map(
+                    p,
+                    &players,
+                    i(0) as u32,
+                    gen,
+                    seed,
+                    map() as usize,
+                    &mut point,
+                );
+                SEAX_RMAP.lock().unwrap().1 = point;
+                0
+            }
+            EE_SCREENS_SEAX_POINT_X => {
+                *f = SEAX_RMAP.lock().unwrap().1[0];
+                0
+            }
+            EE_SCREENS_SEAX_POINT_Y => {
+                *f = SEAX_RMAP.lock().unwrap().1[1];
+                0
+            }
+            EE_SCREENS_SEAX_POINT_Z => {
+                *f = SEAX_RMAP.lock().unwrap().1[2];
+                0
+            }
+            SEA_ELEV => {
+                let fx = crate::gamecpp::records::g_fields().mEffectManager as usize;
+                let rust = ee_render::ge::cppobj::plain(fx);
+                sys::ee_gfx_manager_elevation_changed(rust, l(0), l(1), l(2), l(3));
+                0
+            }
+            SEW_CAM => {
+                sys::ee_screenscpp_camera_set_location(*f, *f.add(1), *f.add(2), true, true);
+                0
+            }
+            SEP_LEVEL => {
+                let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
+                let cls = un(un(u).mComplexUnit as usize).mUnitClass as u64;
+                let m = (*crate::rts::map::objects_of(map() as usize)).mTerrainMesh as u64;
+                sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, f);
+                0
+            }
+            EE_SCREENS_SEAX_SLEEP => {
+                ee_base::plat_core::time::PlatSleep(1);
+                0
+            }
+            EE_SCREENS_SEAX_PAINT_SET_AREA => {
+                sys::ee_screens_ga_paint_set_area(pv, i(0), i(1), i(2), i(3));
+                0
+            }
+            EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {
+                crate::gamecpp::scenario_host::graphics_post(0x504, 0);
+                0
+            }
+            EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE => {
+                crate::gamecpp::scenario_host::graphics_post(0x503, 0);
+                0
+            }
+            EE_SCREENS_SEAX_GRAPHICS_RESUME => {
+                sys::ee_rts_graphics_post_resume(*core::ptr::addr_of!(crate::gamecpp::globals::gGraphics));
+                0
+            }
+            EE_SCREENS_SEAX_GHOST_ENTER => {
+                ee_base::ts::ee_ts_section_enter(crate::gamecpp::records::g_fields().mGhostUnitsLock.cast());
+                0
+            }
+            EE_SCREENS_SEAX_GHOST_LEAVE => {
+                ee_base::ts::ee_ts_section_leave(crate::gamecpp::records::g_fields().mGhostUnitsLock.cast());
+                0
+            }
+            EE_SCREENS_SEAX_BUILD_GATE => {
+                let xy0 = ((i(0) as c_long as u32) as i64) | (((i(1) as c_long as u32) as u64 as i64) << 32);
+                let xy1 = ((i(3) as c_long as u32) as i64) | (((i(4) as c_long as u32) as u64 as i64) << 32);
+                sys::ee_units_ucb_gate(
+                    ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
+                    n,
+                    n,
+                    i(2) as c_long as u64,
+                    xy0,
+                    xy1,
+                    0.0,
+                );
+                0
+            }
+            EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => {
+                crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as isize
+            }
+            EE_SCREENS_SEAX_FACING_QUARTER => {
+                let r = rts(p);
+                sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
+            }
+            EE_SCREENS_SEAX_EVENT_POST => {
+                sys::ee_screens_ui_post_event(*core::ptr::addr_of!(crate::gamecpp::globals::gUserInterface), pv, n);
+                0
+            }
+            EE_SCREENS_SEAX_MAP_VERIFY => {
+                if p == 0 {
+                    sys::ee_error_verify(c"EESEARust.cpp".as_ptr(), 249, c"static_cast<EEMap*>(p)".as_ptr());
+                }
+                0
             }
             _ => return crate::screens::editor_seax_more::more(op, p, q, integers),
         })

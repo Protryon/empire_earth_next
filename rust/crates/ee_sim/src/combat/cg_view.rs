@@ -122,6 +122,13 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             let class = u()?.class()?.handle();
             i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class, unit, a, b != 0))
         }
+        EE_UNITS_CG_SOUND_FRAME => {
+            // SAFETY: live unit and model
+            unsafe {
+                let model = crate::units::host_fwd::unit_model(unit);
+                (*crate::units::rec::graphic(model)).mSound1Frames[b as usize] as i32 as i64
+            }
+        }
         EE_UNITS_CG_FACES_POINT => {
             let class = u()?.class()?.handle();
             let g = crate::combat::goal_objects::ee_combat_ground_target_point(a);

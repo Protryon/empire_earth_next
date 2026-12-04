@@ -172,6 +172,36 @@ unsafe fn direct_op(op: EeGeFbOp, obj: usize, a: isize, b: isize) -> Option<isiz
         ee_ge_text_color, ee_ge_text_extent_of, ee_ge_text_location, ee_ge_text_set_transparent, ee_ge_text_string,
         EeGeText,
     };
+    if !cfg!(test) {
+        // SAFETY: the caller's contract
+        unsafe {
+            match op {
+                EeGeFbOp::TextNew => return Some(cppobj::made::ee_ge_text_make(obj as *mut c_void) as isize),
+                EeGeFbOp::TextDelete => {
+                    cppobj::made::ee_ge_text_free(obj as *mut c_void);
+                    return Some(0);
+                }
+                EeGeFbOp::BmpNew => return Some(cppobj::made::ee_ge_bitmap_make() as isize),
+                EeGeFbOp::BmpDereference => {
+                    cppobj::release(obj);
+                    return Some(0);
+                }
+                EeGeFbOp::VerifySurface => {
+                    ee_base::error::ee_error_verify(c"GEFontBitmap".as_ptr(), 228, c"theResult == keseOK".as_ptr());
+                    return Some(0);
+                }
+                EeGeFbOp::VerifyTexture => {
+                    ee_base::error::ee_error_verify(
+                        c"GEFontBitmap".as_ptr(),
+                        235,
+                        c"((GETexture*)inObj) != NULL".as_ptr(),
+                    );
+                    return Some(0);
+                }
+                _ => {}
+            }
+        }
+    }
     if !list2d::ready() {
         return None;
     }

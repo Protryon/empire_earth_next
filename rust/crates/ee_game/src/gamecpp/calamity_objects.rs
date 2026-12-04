@@ -461,6 +461,28 @@ pub fn calamity_manager() -> P {
     MANAGER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Returns the Rust-owned calamity manager, allocating it on first use (`USingleton<EECalamityManager>::GetInstance`).
+pub fn calamity_manager_get_or_init() -> P {
+    let cur = MANAGER.load(std::sync::atomic::Ordering::Relaxed);
+    if cur != 0 {
+        return cur;
+    }
+    // SAFETY: EeCalamityManagerFields is a plain repr(C) struct of zero-initialized arrays.
+    let boxed = Box::new(unsafe { core::mem::zeroed::<ee_sim::tech::calamity_record::EeCalamityManagerFields>() });
+    let ptr = Box::into_raw(boxed) as P;
+    MANAGER.store(ptr, std::sync::atomic::Ordering::Relaxed);
+    ptr
+}
+
+/// Destroys the Rust-owned calamity manager (`USingleton<EECalamityManager>::DestroyInstance`).
+pub fn calamity_manager_destroy() {
+    let ptr = MANAGER.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if ptr != 0 {
+        // SAFETY: allocated by `calamity_manager_get_or_init`.
+        unsafe { drop(Box::from_raw(ptr as *mut ee_sim::tech::calamity_record::EeCalamityManagerFields)) };
+    }
+}
+
 /// The manager deleted (the shutdown's `USingleton<EECalamityManager>::DestroyInstance`).
 pub fn calamity_manager_forget() {
     MANAGER.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -958,17 +980,11 @@ pub(crate) fn create_unit(c: P, unit_class_index: c_long, t: P, player: c_long) 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse() -> P {
-    extern "C" {
-        // EEGraphics.cpp's C++ object
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        static mut gUnitPicker: u8;
-    }
     let position = super::records::g_mouse_rts().mPosition;
     // SAFETY: the live picker and a readable point (two floats)
     unsafe {
         super::picker::ee_gamecpp_picker_pick(
-            core::ptr::addr_of_mut!(gUnitPicker) as *mut c_void,
+            super::picker::unit_picker() as *mut c_void,
             core::ptr::addr_of!(position) as *const f32,
             0,
             true,

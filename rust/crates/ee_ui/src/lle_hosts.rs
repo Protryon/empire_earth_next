@@ -11,8 +11,67 @@
 #![cfg_attr(any(test, feature = "no_cpp"), allow(dead_code, unused_macros, unused_imports))]
 
 use core::ffi::c_void;
+use std::sync::OnceLock;
 
 use crate::obj::EeUiOp;
+
+/// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
+#[derive(Copy, Clone)]
+pub struct ManagerHooks {
+    pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
+    pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
+    pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
+    pub update_keyboard: unsafe fn(manager: usize) -> isize,
+    pub update_mouse: unsafe fn(manager: usize, x: f32, y: f32) -> isize,
+}
+
+static MANAGER_HOOKS: OnceLock<ManagerHooks> = OnceLock::new();
+
+/// Registers the game's `UIManager` callbacks (called once on `UIManager` construction).
+pub fn register_manager_hooks(hooks: ManagerHooks) {
+    let _ = MANAGER_HOOKS.set(hooks);
+}
+
+fn hooks() -> &'static ManagerHooks {
+    MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+unsafe fn hook_create_background(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+    // SAFETY: registered hook and live manager/table pointers
+    unsafe { (hooks().create_background)(o as usize, a as usize) as isize }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: *mut f32) -> isize {
+    // SAFETY: registered hook and live manager/table pointers
+    unsafe { (hooks().create_control)(d as usize, o as usize) as isize }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) -> usize {
+    // SAFETY: registered hook and live manager/form-data pointers
+    unsafe { (hooks().create_form)(m, data.ptr as usize) }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_update_keyboard(
+    o: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut f32,
+) -> isize {
+    // SAFETY: registered hook and live manager pointer
+    unsafe { (hooks().update_keyboard)(o as usize) }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_update_mouse(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    // SAFETY: registered hook, live manager pointer, and 2-float mouse point
+    unsafe { (hooks().update_mouse)(o as usize, *f, *f.add(1)) }
+}
 
 /// A table: the op's answer, `None` when the op is not the table's.
 pub(crate) type Table = unsafe fn(*mut c_void, EeUiOp, isize, isize, isize, isize, *mut f32) -> Option<isize>;
@@ -69,27 +128,6 @@ macro_rules! tables {
     (@call x $sym:path, $($x:ident),*) => { unsafe { $sym($($x),*) } };
 }
 
-/// The shims' declarations: `r name;` answers a number, `v name;` nothing.
-macro_rules! shims {
-    ($( $kind:ident $sym:ident; )*) => {
-        #[cfg(not(any(test, feature = "no_cpp")))]
-        #[allow(dead_code)]
-        mod sys {
-            use core::ffi::c_void;
-            extern "C" {
-                $( shims!(@decl $kind $sym); )*
-            }
-        }
-    };
-    (@decl r $sym:ident) => { pub fn $sym(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize; };
-    (@decl v $sym:ident) => { pub fn $sym(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32); };
-}
-
-#[cfg(not(any(test, feature = "no_cpp")))]
-use sys::*;
-
-include!("lle_hosts_shims.rs");
-
 /// The ops that were C++ chains of non-virtual forwarders, made through [`crate::direct`] (LLE/UI round 2, pass 2).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[path = "lle_chains.rs"]
@@ -121,24 +159,20 @@ unsafe fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: 
     // SAFETY: the contract
     let e = unsafe { *(a as *const crate::bgtableobj::EeUiBgTableFields) };
     let mut f = [0.0f32; 4];
-    let tiled = |tiling: T, f: &mut [f32; 4]| {
+    let tiled = |tiling: T, across: f32, down: f32| {
         // SAFETY: the contract
-        unsafe { ee_uicpp_bgt_make_tiled(o, a, b, c, tiling as isize, f.as_mut_ptr()) }
+        unsafe { crate::lle_cpp::gecalls::bgt_make_rust(1, a, b, c, tiling as isize, across, down) }
     };
     // SAFETY: the contract
     unsafe {
         match e.mBackgroundType {
-            0 => ee_uicpp_bgt_make_bitmap(o, a, b, c, 0, f.as_mut_ptr()),
-            1 => tiled(T::kTilingBoth, &mut f),
-            2 => ee_uicpp_bgt_make_full(o, a, b, c, 0, f.as_mut_ptr()),
-            3 => tiled(T::kTilingLeftRight, &mut f),
-            4 => tiled(T::kTilingTopBottom, &mut f),
-            5 => {
-                f[0] = e.mTileWidthPercent;
-                f[1] = e.mTileHeightPercent;
-                tiled(T::kTilingStretched, &mut f)
-            }
-            _ => ee_uicpp_bgt_make_user(o, a, b, c, 0, f.as_mut_ptr()),
+            0 => crate::lle_cpp::gecalls::bgt_make_rust(0, a, b, c, 0, 0.0, 0.0),
+            1 => tiled(T::kTilingBoth, 0.0, 0.0),
+            2 => crate::lle_cpp::gecalls::bgt_make_rust(2, a, b, c, 0, 0.0, 0.0),
+            3 => tiled(T::kTilingLeftRight, 0.0, 0.0),
+            4 => tiled(T::kTilingTopBottom, 0.0, 0.0),
+            5 => tiled(T::kTilingStretched, e.mTileWidthPercent, e.mTileHeightPercent),
+            _ => hook_create_background(o, a, b, c, 0, f.as_mut_ptr()),
         }
     }
 }
@@ -279,8 +313,8 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
         _ => {
-            // SAFETY: the contract
-            unsafe { ee_uicpp_mgr_form_delete(o, a, b, c, d, f) };
+            // SAFETY: the contract: `a` is a live Rust-allocated `UIForm*`
+            unsafe { crate::formobj::drop_form(a as *mut c_void) };
             return 0;
         }
     };
@@ -360,7 +394,7 @@ unsafe fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize,
 unsafe fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
     unsafe {
-        let k = ee_uicpp_form_hot_key_new(o, 0, 0, 0, 0, f);
+        let k = crate::lle_make::hot_key_new() as isize;
         chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
         chains::form_hot_key_set_key(o, k, a, 0, 0, f);
         k
@@ -459,25 +493,6 @@ unsafe fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d:
         *f = r.right - r.left;
         *f.add(1) = r.bottom - r.top;
     }
-    0
-}
-
-/// `UIScalableButton`'s slice stretch: the source rectangle's floats come packed two per number in `c` and `d`
-/// (variantobj.rs); the shim reads the destination and the source from eight floats.
-///
-/// # Safety
-/// The host contract: `f` four live floats (the destination).
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-    }
-    let pair = |v: isize| [f32::from_bits((v as u64 >> 32) as u32), f32::from_bits(v as u64 as u32)];
-    let (s0, s1) = (pair(c), pair(d));
-    // SAFETY: the contract: f holds the destination's four floats
-    let mut buf = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3), s0[0], s0[1], s1[0], s1[1]] };
-    // SAFETY: buf is the shim's eight floats
-    unsafe { ee_uicpp_button_bitmap_stretch(o, a, b, c, d, buf.as_mut_ptr()) };
     0
 }
 
@@ -702,23 +717,6 @@ pub unsafe extern "C" fn ee_ui_background_full_host(
     unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
 }
 
-/// The file lists' `FlDirFirst`: directory `c` of the path `b` into the search `a`, then its first file.
-///
-/// # Safety
-/// The host contract.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn file_dir_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_fl_dir_get(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-        fn ee_uicpp_fl_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize;
-    }
-    // SAFETY: the contract
-    unsafe {
-        ee_uicpp_fl_dir_get(o, a, b, c, d, f);
-        ee_uicpp_fl_first(o, a, b, c, d, f)
-    }
-}
-
 /// The file lists' `FlDeleteFile`: the file named by the bytes at `a` found on the path `b` and deleted; `f[0]`'s
 /// bits whether it was found; the find's (or the delete's) result.
 ///
@@ -726,12 +724,9 @@ unsafe fn file_dir_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize,
 /// The host contract: `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
 unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_fl_find_file(name: isize, path: isize, file: *mut *mut c_void) -> isize;
-    }
     let mut file = core::ptr::null_mut();
     // SAFETY: the contract; file is the find's out
-    let mut result = unsafe { ee_uicpp_fl_find_file(a, b, &mut file) };
+    let mut result = unsafe { crate::lle_cpp::gecalls::fl_find_file(a, b, &mut file) };
     let found = result == 0;
     if found {
         // SAFETY: the file the find made
@@ -1076,23 +1071,6 @@ unsafe fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isiz
     crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as core::ffi::c_ulong) as isize
 }
 
-/// The font table's `FontNew`: a new font (name `a`, size `d`, style `b`, quality `c`), referenced.
-///
-/// # Safety
-/// The host contract: `a` a live UString.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn font_new(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_font_create(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize;
-    }
-    // SAFETY: the contract; the reference is the new font's
-    unsafe {
-        let font = ee_uicpp_font_create(o, a, b, c, d, f);
-        chains::ref_reference(font as usize);
-        font
-    }
-}
-
 /// UIFontTable's host.
 ///
 /// # Safety
@@ -1147,39 +1125,12 @@ pub unsafe extern "C" fn ee_ui_bg_table_host(
 
 // ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)
 
-/// A shim answering a number.
-#[cfg(not(any(test, feature = "no_cpp")))]
-type Shim = unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize;
-
 /// A table setter: a Rust op of [`chains`] (LLE/UI round 2 pass 2; the C++ shims Rust since LLE/UI round 11).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum SetFn {
     R(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
 }
-
-/// `TblMake`'s constructors by [`EeUiTableKind`](crate::tableobj::EeUiTableKind) (UIControlsTable.cpp).
-#[cfg(not(any(test, feature = "no_cpp")))]
-const MAKE: [Shim; 18] = [
-    ee_uicpp_tbl_make_bitmap,
-    ee_uicpp_tbl_make_button,
-    ee_uicpp_tbl_make_blinking_button,
-    ee_uicpp_tbl_make_scalable_button,
-    ee_uicpp_tbl_make_button,
-    ee_uicpp_tbl_make_check_box,
-    ee_uicpp_tbl_make_combo_box,
-    ee_uicpp_tbl_make_file_combo_box,
-    ee_uicpp_tbl_make_edit_box,
-    ee_uicpp_tbl_make_file_list_box,
-    ee_uicpp_tbl_make_line_graph,
-    ee_uicpp_tbl_make_list_box,
-    ee_uicpp_tbl_make_radio_button,
-    ee_uicpp_tbl_make_scroll_bar,
-    ee_uicpp_tbl_make_scrolling_label,
-    ee_uicpp_tbl_make_slider,
-    ee_uicpp_tbl_make_status_bar,
-    ee_uicpp_tbl_make_text_label,
-];
 
 /// `TblSet`'s setters by [`Set`] (`None`: Rust's, [`table_set`] and [`table_call`]).
 #[cfg(not(any(test, feature = "no_cpp")))]
@@ -1249,17 +1200,13 @@ const TEXT: [unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isi
 /// # Safety
 /// The host contract: `a` a live [`crate::tableobj::EeUiTableMake`].
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn table_make(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
-    let kind = unsafe { (*(a as *const crate::tableobj::EeUiTableMake)).kind } as usize;
+pub(crate) unsafe fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
     use crate::buttonobj::EeUiButtonCall as B;
     use crate::tableobj::EeUiTableKind as K;
-    // SAFETY: the contract; the kind's constructor
-    let control = unsafe { MAKE[kind](o, a, b, c, d, f) };
-    // the folded button subclasses' constructor parts (UI round 16): UIScalableButton's three slice rectangles and
-    // its text rectangle (the control's), UIDualButton's right button
     // SAFETY: the contract
     let m = unsafe { &*(a as *const crate::tableobj::EeUiTableMake) };
+    // SAFETY: the contract; Rust-allocated toolkit control
+    let control = unsafe { crate::lle_make::make_control(m) } as isize;
     let button = |call: B, i: isize, r: &crate::rect::UiRect| {
         let mut buf = [r.bottom, r.left, r.right, r.top];
         let o = crate::direct::find(crate::direct::Kind::Button, control as *const c_void);
@@ -1631,21 +1578,19 @@ pub(crate) mod makers {
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
         // SAFETY: the case reads only its control, live and not used again (the caller's)
-        unsafe { super::ee_uicpp_form_delete_part(null, control as isize, 0, 0, 0, null as *mut f32) }
+        unsafe { crate::lle_make::delete_part(null, control as isize, 0, 0, 0, null as *mut f32) };
     }
 
     /// `delete key` (a `UIHotKey*`).
     pub(crate) fn hot_key_delete(key: *mut c_void) {
-        let null = core::ptr::null_mut();
-        // SAFETY: the case reads only its hot key, live and not used again (the caller's)
-        unsafe { super::ee_uicpp_form_hot_key_delete(null, key as isize, 0, 0, 0, null as *mut f32) }
+        // SAFETY: live Rust-allocated UIHotKey
+        unsafe { crate::lle_make::hot_key_delete(key) }
     }
 
     /// `new UIHotKey` (a form's hot key, made empty).
     pub(crate) fn hot_key_new() -> *mut c_void {
-        let null = core::ptr::null_mut();
-        // SAFETY: the case reads none of its arguments
-        unsafe { super::ee_uicpp_form_hot_key_new(null, 0, 0, 0, 0, null as *mut f32) as *mut c_void }
+        // SAFETY: allocates a Rust UIHotKey
+        unsafe { crate::lle_make::hot_key_new() }
     }
 
     /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.

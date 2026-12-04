@@ -86,7 +86,7 @@ static EEUICWNRBLine sRoomLine;
 static SmartPtr<RustServerOp> sUpdateOp;
 static intptr_t WideOut(const std::wstring& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, inText.data(), inText.length(), sizeof(wchar_t)); return 0; }
 static intptr_t BytesOut(const std::string& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, inText.data(), inText.length(), 1); return 0; }
-static intptr_t BytesOut(const UWideString& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, (const char*)inText, inText.GetTCHARLength(), 1); return 0; }
+static intptr_t BytesOut(const UWideString& inText, intptr_t inSink) { const char* s = (const char*)inText; ee_won_wonnet_sink((void*)inSink, s, strlen(s), 1); return 0; }
 static intptr_t DataOut(const ByteBufferPtr& inData, intptr_t inSink) { return inData.get() == NULL ? 0 : (ee_won_wonnet_sink((void*)inSink, inData->data(), inData->length(), 1), 1); }
 static intptr_t TextOut(long inId, intptr_t inSink)
 {

@@ -208,12 +208,12 @@ mod editor_elevation_ffi;
 pub mod editor_events;
 pub mod editor_form;
 #[cfg(not(test))]
-mod editor_form_ffi;
+pub(crate) mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
-mod editor_groups_ffi;
+pub(crate) mod editor_groups_ffi;
 #[cfg(not(test))]
-mod editor_hosts;
+pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -242,7 +242,7 @@ pub mod editor_sefmx;
 mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
-mod editor_selt_direct;
+pub(crate) mod editor_selt_direct;
 #[cfg(not(test))]
 mod editor_selt_ffi;
 pub mod editor_sepl;
@@ -272,11 +272,11 @@ pub mod editor_trigx;
 pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
-mod editor_tscreen_ffi;
+pub(crate) mod editor_tscreen_ffi;
 pub mod editor_tsubs;
 pub mod editor_unit;
 #[cfg(not(test))]
-mod editor_unit_ffi;
+pub(crate) mod editor_unit_ffi;
 pub mod editor_whole;
 #[cfg(not(test))]
 mod editor_whole_ffi;
@@ -360,7 +360,7 @@ mod panel_groups_ffi;
 pub mod ping;
 // the message box's Display inputs, absent from a test binary
 #[cfg(not(test))]
-mod dialog_inputs_ffi;
+pub(crate) mod dialog_inputs_ffi;
 // the wall and gate placements' start and end, absent from a test binary
 #[cfg(not(test))]
 mod placement_ffi;
@@ -422,7 +422,7 @@ pub mod shells_seditor;
 pub mod shells_tech;
 pub mod shells_unit;
 pub mod single_player;
-mod single_player_ffi;
+pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
 mod splash_ffi;
@@ -499,6 +499,15 @@ pub(crate) mod tk_direct;
 mod toolkit;
 #[cfg(not(test))]
 pub(crate) mod ui14a_direct;
+#[cfg(test)]
+pub(crate) mod ui14a_direct {
+    #[allow(dead_code)]
+    pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
+        0
+    }
+}
+#[cfg(not(test))]
+pub(crate) mod ui15a_direct;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
@@ -510,6 +519,8 @@ pub(crate) mod ui_game_calls;
 mod ui_game_ffi;
 pub(crate) mod ui_helpers;
 pub mod ui_ids;
+#[cfg(not(test))]
+pub(crate) mod ui_make;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]
@@ -517,7 +528,7 @@ pub(crate) mod ui_manager_ffi;
 pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
-mod ui_objects_ffi;
+pub(crate) mod ui_objects_ffi;
 #[cfg(not(test))]
 pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;

@@ -201,17 +201,32 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             // EESoundObject::Get(a0), its Play() (the effect run's same two statements)
-            EE_SCENARIO_EV_SOUND => sys::ee_scenariocpp_world_y(
+            EE_SCENARIO_EV_SOUND => crate::world::game_hooks::scenario_world(
                 core::ptr::null_mut(),
                 crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-                a.as_ptr(),
-            ),
-            EE_SCENARIO_EV_PLAY => {
+                a,
+            )
+            .unwrap_or_else(|| {
                 sys::ee_scenariocpp_world_y(
                     core::ptr::null_mut(),
-                    crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
+                    crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
                     a.as_ptr(),
-                );
+                )
+            }),
+            EE_SCENARIO_EV_PLAY => {
+                if crate::world::game_hooks::scenario_world(
+                    core::ptr::null_mut(),
+                    crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
+                    a,
+                )
+                .is_none()
+                {
+                    sys::ee_scenariocpp_world_y(
+                        core::ptr::null_mut(),
+                        crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
+                        a.as_ptr(),
+                    );
+                }
                 0
             }
             EE_SCENARIO_EV_MAKE_OBSOLETE => {

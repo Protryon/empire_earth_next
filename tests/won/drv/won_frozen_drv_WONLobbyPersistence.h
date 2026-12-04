@@ -1,0 +1,118 @@
+#ifndef EE_WONAPI_WONLOBBYPERSISTENCE_H
+#define EE_WONAPI_WONLOBBYPERSISTENCE_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
+#include "rust/won_lobby/persistobj.h"
+#include "rust/won_lobby/prefsobj.h"
+#include "rust/won_net/ipobj.h"
+#include "platform/PlatSim.h"
+#include "rust/won_net/file.h"
+#include <string>
+#include <set>
+#include <exception>
+#include <map>
+#include <list>
+#include <stdio.h>
+#include "ee/EEWonNet.h"
+#include "ee/wonapi/WONLobbyResource.h"
+#include "ee/wonapi/WONBuffer.h"
+// WONLobby's saved settings (LobbyPersistentData, 0x1164 bytes; constructor 0x75bcb0), their accessors and the
+// file reads' exception
+
+namespace WONAPI {
+// FileReader and FileWriter (ee_won file.rs; FileReader.cpp, FileReaderWideStrings.cpp and FileWriter.cpp deleted in
+// net round 27) left this header in R6 WON lobby and network round 37: no game code used them any more (the TOU file
+// InitLogic wrote is ee_won flow.rs's), the drivers' copies are tests/won/won_file37_orig.h. The reads' exception
+// stays: the configuration parser and the image decoders throw it.
+// (FileReaderException: WONLobbyGuard.h)
+inline void FileReaderCheck(int inStatus)
+{ if (inStatus != 0) throw FileReaderException(ee_won_file_status_text(inStatus)); }
+// ---- the lobby's saved settings (R6 WONLobby round 15): LobbyPersistentData and the Lobby* functions over it are
+// one Rust object (rust/crates/ee_won_lobby/src/persistobj.rs: the users, ids, ignored names, blocked keys, friends,
+// game filters, reconnect ids, LAN names, direct connects, the password key, the files, every rule). The functions
+// below forward to it; without lobby data (LobbyPersist() NULL) each answers what the original did without it. The
+// class is the C++ handle WONLobbyPrv keeps (its constructor and the object's host: LobbyPersistentData.cpp).
+#ifdef EE_WON_DRIVER
+class LobbyPersistentData : public RefCount {
+public:
+    LobbyPersistentData();
+    ~LobbyPersistentData() { ee_won_persist_free(this->mRust); }
+    EeWonPersist* mRust;
+};
+EeWonPersist* LobbyPersist();
+#else
+inline EeWonPersist* LobbyPersist() { return ee_won_persist_lobby(); }
+#endif
+// a saved login user (0x18 bytes in the original): the Rust record, alive while the user is saved
+typedef EeWonPersistUser LobbyUserInfo;
+WON_MODEL_FWD(LobbyFriend);
+
+typedef EeWonPersistCall LobbyPC_;
+inline EeWonPersistText LobbyPersistIn(const GUIString& inText)
+{ return EeWonPersistText{inText.mData->mText, (size_t)inText.length(), sizeof(wchar_t)}; }
+inline EeWonPersistText LobbyPersistNone() { return EeWonPersistText{NULL, 0, sizeof(wchar_t)}; }
+inline GUIString LobbyPersistString(const uint32_t* inUnits, size_t inCount)
+{ return GUIString(std::wstring(inUnits, inUnits + inCount)); } // each unit a wchar_t
+inline intptr_t LobbyPC(LobbyPC_ c, int64_t a = 0, int64_t b = 0)
+{ return ee_won_persist_call(LobbyPersist(), c, LobbyPersistNone(), LobbyPersistNone(), a, b, NULL); }
+inline intptr_t LobbyPC1(LobbyPC_ c, const GUIString& t, int64_t a = 0)
+{ return ee_won_persist_call(LobbyPersist(), c, LobbyPersistIn(t), LobbyPersistNone(), a, 0, NULL); }
+inline intptr_t LobbyPC2(LobbyPC_ c, const GUIString& t1, const GUIString& t2, int64_t a = 0)
+{ return ee_won_persist_call(LobbyPersist(), c, LobbyPersistIn(t1), LobbyPersistIn(t2), a, 0, NULL); }
+inline GUIString LobbyPCText(LobbyPC_ c, int64_t a = 0, const GUIString* t = NULL)
+{
+    size_t n = 0;
+    const uint32_t* u = (const uint32_t*)ee_won_persist_call(LobbyPersist(), c, t != NULL ? LobbyPersistIn(*t) : LobbyPersistNone(),
+                                                             LobbyPersistNone(), a, 0, &n);
+    return LobbyPersistString(u, n);
+}
+inline intptr_t LobbyPersistAddr(const IPAddr& inAddr) { return (intptr_t)inAddr.GetValue(); }
+
+// makes the user (NULL: the LAN user) current and loads its preferences
+inline void LobbySetCurrentUser(LobbyUserInfo* inUser) { LobbyPC(LobbyPC_::SetCurrentUser, (int64_t)(intptr_t)inUser); }
+// a record's fields: the id, the terms of use's two times (the original's mValue04 / mValue08), name, password
+inline long LobbyUserTOU(const LobbyUserInfo* inUser, int inWhich) { return (long)ee_won_persist_user_number(inUser, 1 + inWhich); }
+inline void LobbyUserSetTOU(LobbyUserInfo* inUser, long inSys, long inGame) { ee_won_persist_user_set_tou(inUser, inSys, inGame); }
+
+// the options the game reads (defaults without lobby data; the setters and the other flags are the drivers')
+inline bool LobbyGetCrossPromotion() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::CrossPromotion) != 0; }
+inline bool LobbyGetLobbySoundEffects() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbySoundEffects) != 0; }
+inline bool LobbyGetLobbyMusic() { return LobbyPC(LobbyPC_::Flag, (int64_t)EeWonPrefsFlag::LobbyMusic) != 0; }
+// TEST ONLY: the harness slot's port offset (EE_TEST_PORT_OFFSET under EE_TEST_UI, through gPlatSimPortOffset; 0
+// otherwise): added to the LAN broadcast port and the lobby port, so that LAN games in two slots never meet
+inline unsigned short LobbyTestPortOffset()
+{ return gPlatSimPortOffset > 0 && gPlatSimPortOffset < 4096 ? (unsigned short)gPlatSimPortOffset : 0; }
+// the LAN broadcast port (8585 without lobby data), the stored one moved by the test offset
+inline unsigned short LobbyGetLanBroadcastPort()
+{ return (unsigned short)(LobbyPC(LobbyPC_::LanBroadcastPort) + LobbyTestPortOffset()); }
+inline void LobbySetLanBroadcastPort(unsigned short inPort)
+{ LobbyPC(LobbyPC_::ChangeLanBroadcastPort, (unsigned short)(inPort - LobbyTestPortOffset())); }
+inline long LobbyGetNetworkAdapter() { return (long)LobbyPC(LobbyPC_::NetworkAdapter); } // a numeric IPv4 address
+inline void LobbySaveNetworkAdapter() { LobbyPC(LobbyPC_::SaveNetworkAdapter); } // the local host, the global flag set
+// the files: written when forced or changed; the global one loaded
+inline void LobbySaveGlobalPrefs(bool inForce) { LobbyPC(LobbyPC_::SaveGlobal, inForce); }
+inline void LobbySaveUserPrefs(bool inForce) { LobbyPC(LobbyPC_::SaveUser, inForce); }
+inline void LobbyLoadGlobalPrefs() { LobbyPC(LobbyPC_::LoadGlobal); }
+inline GUIString LobbyGetTabSelect() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::TabSelect); }
+inline GUIString LobbyGetLastServerName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LastServerName); }
+inline GUIString LobbyGetLastRoomName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LastRoomName); }
+inline void LobbySetLastRoom(const GUIString& inServer, const GUIString& inRoom) { LobbyPC2(LobbyPC_::SetLastRoom, inServer, inRoom); }
+
+// a new friend unless the id is there (the user flag set); the friend
+inline LobbyFriend* LobbyAddFriend(const GUIString& inName, unsigned long inId)
+{ return (LobbyFriend*)LobbyPC1(LobbyPC_::AddFriend, inName, (int64_t)inId); }
+inline void LobbySetNameIgnored(const GUIString& inName, bool inIgnore) { LobbyPC1(LobbyPC_::SetIgnored, inName, inIgnore); }
+
+// the LAN names: the current one, the recent ones (at most 50)
+inline GUIString LobbyGetLanName() { return LobbyPCText(LobbyPC_::Text, (int64_t)EeWonPrefsText::LanName); }
+inline IPAddr LobbyGetDirectConnectAddressAt(size_t inPos)
+{
+    const EeWonIpAddr* a = (const EeWonIpAddr*)LobbyPC(LobbyPC_::DirectAddrAt, (int64_t)inPos);
+    return a != NULL ? IPAddr::FromValue(ee_won_ipaddr_clone(a)) : IPAddr();
+}
+inline GUIString LobbyGetDirectConnectNameAt(size_t inPos) { return LobbyPCText(LobbyPC_::DirectNameAt, (int64_t)inPos); }
+inline void LobbyRemoveDirectConnect(const IPAddr& inAddr) { LobbyPC(LobbyPC_::RemoveDirect, LobbyPersistAddr(inAddr)); }
+
+#include EE_WON_DRV(Persist_ns) // the drivers' members
+}
+
+#endif
