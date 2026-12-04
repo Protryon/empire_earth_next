@@ -499,6 +499,12 @@ pub(crate) mod tk_direct;
 mod toolkit;
 #[cfg(not(test))]
 pub(crate) mod ui14a_direct;
+#[cfg(test)]
+pub(crate) mod ui14a_direct {
+    pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
+        0
+    }
+}
 #[cfg(not(test))]
 pub(crate) mod ui15a_direct;
 pub(crate) mod ui_calls;

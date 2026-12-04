@@ -302,7 +302,11 @@ unsafe extern "C" fn noop_dx7r_host(
 unsafe extern "C" fn dx7_window_error(error: *const std::ffi::c_char) {
     // SAFETY: `error` is a NUL-terminated error string from `PlatWindowLastError` (or NULL).
     let msg = unsafe {
-        if error.is_null() { "" } else { std::ffi::CStr::from_ptr(error).to_str().unwrap_or("") }
+        if error.is_null() {
+            ""
+        } else {
+            std::ffi::CStr::from_ptr(error).to_str().unwrap_or("")
+        }
     };
     let mut line = Vec::with_capacity(16 + msg.len() + 2);
     line.extend_from_slice(b"CreateAWindow: ");
@@ -342,7 +346,7 @@ unsafe extern "C" fn dx7_game_obj_host(
                 0.0,
                 16,
                 16,
-                b"\0".as_ptr().cast(),
+                c"".as_ptr(),
                 2,
                 a as *mut *mut c_void,
                 probe_new_window,
