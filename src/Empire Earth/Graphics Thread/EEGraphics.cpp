@@ -25,13 +25,14 @@
 #include "lle/UIForm.h"
 #include "lle/UIListBox.h"
 #include "lle/UIManager.h"
+#include "lle/UIRadioButton.h"
+#include "lle/UIEditBox.h"
 #include "lle/UResourceFile.h"
 #include "platform/PlatSim.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEButtonObject.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/EECBUIListBox.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEGhostUnit.h"
@@ -43,11 +44,8 @@
 #include "ee/EEPlayer.h"
 #include "ee/EESEARust.h"
 #include "ee/EEServer.h"
-#include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIManager.h"
-#include "ee/EEUIMiniMap.h"
-#include "ee/EEUIShell.h"
 #include "ee/EEUnit.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEWorld.h"
@@ -108,40 +106,8 @@ void EEGfxObjectLayoutRegister()
 }
 static const bool kGfxLayoutRegistered = (EEGfxObjectLayoutRegister(), true);
 
-// ==== User Interface Thread shims & registrations (folded from EEUserInterface.cpp) =================================
+// ==== User Interface Thread shims & WON list boxes ==================================================================
 
-static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWideString& inMessage,
-                           unsigned long inAlignment, void* inData, EEUIFErrorCallback inFirst,
-                           EEUIFErrorCallback inSecond, UIForm* inCloseForm, bool inFlag)
-{
-    ee_screens_dialog_show(static_cast<UIForm*>(new EEUIShellForm(EE_SCREENS_SK_DIALOG, {}, 7, 1, inManager, (unsigned long)-1, true)),
-                           (uint32_t)inKind, &inMessage, (uint32_t)inAlignment, inData, reinterpret_cast<const void*>(inFirst),
-                           reinterpret_cast<const void*>(inSecond), inCloseForm, inFlag);
-}
-
-extern SESoundManager* gSoundManager;
-UIManager::UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen, const UString&)
-    : mRust(ee_ui_manager_new(this, ee_ui_manager_host, inRasterizer, gSoundManager, inNumberOfSurfaces,
-                              gTexturePixelDepth, gResource, inScreen))
-{
-    ee_ui_manager_start(this->mRust);
-    ee_screens_ui_manager_new(this);
-}
-
-UIManager::~UIManager()
-{
-    delete this->GetScenarioEditorForm();
-    ee_screens_ui_manager_fields_drop(this);
-    ee_ui_manager_destroy(this->mRust);
-}
-
-static const bool sGameUIRegistered = (
-    gEEGameUI.mErrorDisplay = EEUIFErrorShow,
-    gEEGameUI.mNewManager = [](GERasterizer* r, unsigned long n, unsigned long s, const UString& u) { return new EEUIManager(r, n, s, u); },
-    gEEGameUI.mMiniMapUpdate = EEUIMiniMap::Update,
-    true);
-
-#define UMG(x) reinterpret_cast<EEUIManager*>(x)
 #define UMF(x) reinterpret_cast<UIForm*>(x)
 #define UMCT(x) (*reinterpret_cast<UIControlsTable*>(x))
 template <class T> static void EEScratchMake(void* at) { ::new (at) T(); }
@@ -195,17 +161,10 @@ public:
     unsigned long mRowHeight;
 };
 extern "C" {
-void ee_screenscpp_um_new_editor(uintptr_t inManager) { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
-void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
-uintptr_t ee_screenscpp_um_base_create_form(uintptr_t inManager, uintptr_t inData) { return (uintptr_t)new UIForm(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData), true); }
-uintptr_t ee_screenscpp_um_new_main_game(uintptr_t inManager, uintptr_t inData) { return (uintptr_t)static_cast<UIForm*>(new EEUIFMainGame(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData))); }
-uintptr_t ee_screenscpp_ct_new_cb_list_box(uintptr_t inTable, uintptr_t inForm, uintptr_t inStrings) { return (uintptr_t)static_cast<UIControl*>(new EECBUIListBox(UMCT(inTable), UMCT(inTable).GetID(), *reinterpret_cast<std::vector<UWideString>*>(inStrings), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), UMCT(inTable).GetStartChecked())); }
 uintptr_t ee_screenscpp_ct_new_rooms_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 uintptr_t ee_screenscpp_ct_new_games_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-int64_t ee_screenscpp_shell(void*, uint32_t inOp, int64_t a, int64_t b, float*) { return inOp == EE_SCREENS_SH_PAINT_NEW ? (int64_t)static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b)) : 0; }
 }
-#undef UMG
 #undef UMF
 #undef UMCT
 
@@ -224,12 +183,11 @@ extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {
     static const intptr_t kOffsets[] = {
         0, 0, 0, 0, 0, 0, 0, 0,
-        EE_REC(EEUIManager, EeScreensUiManagerFields), EE_REC(EEUIFMainGame, EeScreensMainFormFields),
-        EE_REC(EEUIFMainGame, EeScreensMainFormObjects), EE_REC(EEARust, EeScreensGaFields),
+        0, 0, 0, EE_REC(EEARust, EeScreensGaFields),
         0, EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
         EE_REC(EEButtonObject, EeDataButtonFields), 0,
         EE_REC(EESelectedGroup, EeUnitsGroup), EE_REC(EEGhostUnit, EeUnitsGhostFields),
-        0, 0, 0, EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName), EE_MEM(EEUIFMainGame, mStrings)};
+        0, 0, 0, EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName), 0};
     return kOffsets[inKind];
 }
 #undef EE_REC
@@ -246,8 +204,6 @@ static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == s
 static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*) && sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs");
 static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*) &&
               offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "fx & tile");
-static_assert(offsetof(EEUIFMGFormCall, mText) == sizeof(EeScreensFormCallObjects) &&
-              offsetof(EEUIFErrorCallbackData, mData) == sizeof(void*) && sizeof(EEUIFErrorCallbackData) == 2 * sizeof(void*), "screens records");
 static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter) &&
               sizeof(EEAction) == sizeof(UReferenceCounter) + sizeof(void*) && offsetof(EEARust, mKind) == sizeof(EEAction) &&
               offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields) &&

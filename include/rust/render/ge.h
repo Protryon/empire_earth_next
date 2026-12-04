@@ -1535,24 +1535,30 @@ EeGeTextureSet *ee_ge_game_tset_new(unsigned long width,
                                     unsigned long height,
                                     unsigned long coverage);
 
+/// `GETerrainMesh()` over the game's Rust host (frees Rust-allocated `GETextureSet*`s).
+///
+/// # Safety
+/// `owner` is the live `GETerrainMesh*`.
+EeGeTerrainMesh *ee_ge_tm_game_new(void *owner);
+
 /// `GERasterizer(name)` over the game's Rust hosts and 2D draw callback.
 ///
 /// # Safety
 /// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
 EeGeRasterizer *ee_ge_game_rast_new(void *owner, const void *name);
 
-/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode` and `ESDebugOut` error logging).
+/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode`, `ESDebugOut` error logging, and Rust
+/// `GEWindow` allocation).
 ///
 /// # Safety
-/// `title` is a NUL-terminated C string; `out_window` is a valid pointer; `new_window` allocates a `GEWindow`.
+/// `title` is a NUL-terminated C string; `out_window` is a valid pointer.
 int32_t ee_dx7sc_game_create_window(float x,
                                     float y,
                                     unsigned long width,
                                     unsigned long height,
                                     const char *title,
                                     unsigned long style,
-                                    void **out_window,
-                                    EeDx7NewWindowFn new_window);
+                                    void **out_window);
 
 /// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust hosts.
 ///

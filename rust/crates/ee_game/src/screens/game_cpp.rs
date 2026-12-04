@@ -998,12 +998,12 @@ shims! {
     fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
     fn um_new_wns_open() -> usize = ui_make::um_new_wns_open;
     fn um_new_wns_cancel() -> usize = ui_make::um_new_wns_cancel;
-    fn um_new_editor(manager: usize) = ee_screenscpp_um_new_editor;
-    fn um_delete_editor(manager: usize) = ee_screenscpp_um_delete_editor;
+    fn um_new_editor(manager: usize) = ui_make::um_new_editor;
+    fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
     fn um_form_data_id(data: usize) -> u32 = uit_direct::um_form_data_id;
-    fn um_base_create_form(manager: usize, data: usize) -> usize = ee_screenscpp_um_base_create_form;
-    fn um_new_main_game(manager: usize, data: usize) -> usize = ee_screenscpp_um_new_main_game;
+    fn um_base_create_form(manager: usize, data: usize) -> usize = ui_make::um_base_create_form;
+    fn um_new_main_game(manager: usize, data: usize) -> usize = ui_make::um_new_main_game;
     fn bt_type(table: usize) -> u32 = uit_lobby::bt_type;
     fn bt_form_id(table: usize) -> u32 = uit_lobby::bt_form_id;
     fn bt_attribute1(table: usize) -> bool = uit_lobby::bt_attribute1;
@@ -1029,7 +1029,7 @@ shims! {
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;
-    fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui15a_direct::ct_new_cb_list_box;
+    fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui_make::ct_new_cb_list_box;
     fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
     fn ct_new_games_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_games_box;
     fn ct_new_stat_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_stat_box;

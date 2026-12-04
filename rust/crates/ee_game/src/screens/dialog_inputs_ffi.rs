@@ -23,11 +23,13 @@ fn inputs() -> Inputs {
     *INPUTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `EEUIFErrorShow` (`EEUIFErrorDisplay` through the game's UI table): the new box `dialog` (its `UIForm*`) shown as
-/// `kind` with the message, its alignment, the callbacks and their data, the form Cancel closes and the flag.
+/// `EEUIFErrorShow` (`UIManager::DisplayMessage` / `DisplayPasswordPrompt`): allocates a dialog shell form
+/// for `manager` and shows it as `kind` with the message, its alignment, the callbacks and their data, the form
+/// Cancel closes and the flag.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_screens_dialog_show(
-    dialog: *mut c_void,
+    manager: *mut c_void,
     kind: u32,
     message: *const c_void,
     alignment: u32,
@@ -37,22 +39,39 @@ pub unsafe extern "C" fn ee_screens_dialog_show(
     close: *mut c_void,
     flag: bool,
 ) {
-    *INPUTS.lock().unwrap_or_else(|e| e.into_inner()) = Inputs {
-        message: message as usize,
-        data: data as usize,
-        callbacks: [first as usize, second as usize],
-        close: close as usize,
-    };
-    // SAFETY: the box is a live shell (its kind registered at its Make)
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            dialog,
-            EE_SCREENS_SKOP_DIALOG_SHOW,
-            i64::from(kind),
-            i64::from(alignment) | i64::from(flag) << 32,
-            core::ptr::null_mut(),
-        );
+    #[cfg(not(test))]
+    {
+        // SAFETY: `manager` is a live `UIManager*`
+        let dialog = unsafe {
+            crate::screens::ui_make::make_shell_form(
+                manager,
+                crate::screens::shells_dialog::EE_SCREENS_SK_DIALOG,
+                &[],
+                7,
+                1,
+                u32::MAX as core::ffi::c_ulong,
+                true,
+            )
+        };
+        *INPUTS.lock().unwrap_or_else(|e| e.into_inner()) = Inputs {
+            message: message as usize,
+            data: data as usize,
+            callbacks: [first as usize, second as usize],
+            close: close as usize,
+        };
+        // SAFETY: the box is a live shell (its kind registered at its Make)
+        unsafe {
+            crate::screens::shells_ffi::ee_screens_shell_op_at(
+                dialog,
+                EE_SCREENS_SKOP_DIALOG_SHOW,
+                i64::from(kind),
+                i64::from(alignment) | i64::from(flag) << 32,
+                core::ptr::null_mut(),
+            );
+        }
     }
+    #[cfg(test)]
+    let _ = (manager, kind, message, alignment, data, first, second, close, flag);
 }
 
 /// The box's callback `index` (0 OK/Yes, 1 No).

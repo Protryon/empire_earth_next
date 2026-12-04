@@ -7,8 +7,7 @@
 #include "rust/game/records.h"
 class LLE_API UIManager : public EeScreensUiManagerFields {
 public:
-    UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen, const UString& inUnused);
-    ~UIManager();
+    ~UIManager() {}
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
     UIForm* GetFormByID(unsigned long id) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)id)); }
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }

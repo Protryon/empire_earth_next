@@ -533,7 +533,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         #[cfg(not(test))]
         O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
         O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
+        #[cfg(not(test))]
         O::AlignmentHas => i64::from(crate::screens::editor_hosts::seet_alignment_has(p)),
+        #[cfg(not(test))]
         O::AlignmentGet => i64::from(crate::screens::editor_hosts::seet_alignment_get(p)),
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
     };

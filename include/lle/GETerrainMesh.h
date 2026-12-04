@@ -5,10 +5,8 @@
 #include "lle/LLEForward.h"
 class LLE_API GETerrainMesh {
 public:
-    GETerrainMesh();
+    GETerrainMesh() : mRust(ee_ge_tm_game_new(this)) {}
     ~GETerrainMesh() { ee_ge_tm_destroy(this->mRust); }
-    void GetClosestTile(const GE3DPoint& inPoint, long& outX, long& outY) const { ee_ge_tm_closest_tile_point(this->mRust, GERust(inPoint), &outX, &outY); }
-    float GetMeshZ(float inX, float inY) const { return ee_ge_tm_mesh_z(this->mRust, inX, inY); }
     URust<EeGeTerrainMesh> mRust;
 };
 #endif
