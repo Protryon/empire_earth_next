@@ -8,16 +8,7 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 #include "rust/data/records.h"
-#include "lle/LowLevelEngineCore.h"
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GE3DLine.h"
-#include "lle/GERectangle.h"
-#include "lle/GETransformation.h"
-#include "lle/GEColor.h"
-#include "lle/U2DPoint.h"
-#include "lle/UString.h"
-#include "lle/UWideString.h"
+#include "lle/LowLevelEngine.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
