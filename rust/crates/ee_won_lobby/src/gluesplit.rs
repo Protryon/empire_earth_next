@@ -508,14 +508,17 @@ pub mod game {
         ee_won_gui::guistring::narrow(&crate::lobbytext::units(data), ws)
     }
 
+    /// `((LobbyGame*)game)->MAddr(LobbyMF::GameAddress).GetHostString(true)`.
+    pub fn game_address_host(game: isize) -> Vec<u8> {
+        let a = crate::modelobj::get(game, crate::modelobj::EeWonModelField::GameAddress);
+        // SAFETY: the model's live address
+        unsafe { (*(a as *const ee_won_net::ipobj::EeWonIpAddr)).host_string(true) }
+    }
+
     /// `GetMyLobbyGame()->GetAddress().GetHostString(true)` (empty without a staging game).
     pub fn my_game_host() -> Vec<u8> {
         let Some(g) = crate::lobbyprv::my_game() else { return Vec::new() };
-        let m = crate::modelobj::shell_model(g) as *const crate::modelobj::EeWonModel;
-        // SAFETY: the live game's model; its address is borrowed for the read
-        let a = unsafe { crate::modelobj::ee_won_model_get(m, crate::modelobj::EeWonModelField::GameAddress) };
-        // SAFETY: the model's live address
-        unsafe { (*(a as *const ee_won_net::ipobj::EeWonIpAddr)).host_string(true) }
+        game_address_host(g)
     }
 
     /// `GetMyLobbyClient()->GetName()`'s UTF-8 bytes (empty without a staging client).

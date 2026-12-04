@@ -18,6 +18,8 @@ namespace WONAPI {
 // (rust/crates/ee_won_net/src/text.rs, the one place WON's text is converted: docs/RUST_PLAN.md D6).
 
 #include EE_WON_DRV(Buffer_ns) // the drivers' members
+inline const uint8_t* WonBytes(const std::string& inText)
+{ return reinterpret_cast<const uint8_t*>(inText.data()); }
 // the UTF-16 little-endian bytes of a wide string, appended to outBytes
 inline void WonAppendSink(void* inBytes, const uint8_t* inData, size_t inLength)
 { static_cast<std::string*>(inBytes)->append(reinterpret_cast<const char*>(inData), inLength); }

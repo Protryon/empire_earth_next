@@ -1,127 +1,37 @@
 // TEST ONLY: minimal C++ host bridge for the in-process UI fixture (ee_game::fixture, ee_game::test_fixture)
 // and EE-SIM drivers (ee_game::sim_driver). Does nothing unless EE_TEST_UI or EE-SIM invokes it.
-#include <windows.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string>
 #include <map>
-#include <typeinfo>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GERasterizer.h"
-#include "lle/UIListBox.h"
 #include "lle/UILBString.h"
 #include "lle/UIEditBox.h"
-#include "lle/UICheckBox.h"
-#include "lle/UIRadioButton.h"
 #include "lle/UIComboBox.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EmpireEarth.h"
 #include "ee/EEARust.h"
 #include "ee/EEMessage.h"
-#include "ee/EEUserInterface.h"
-#include "ee/EEUIManager.h"
-#include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/EEUGRust.h"
-#include "ee/EEUnitPicker.h"
-#include "ee/EEUIFMGStatusButton.h"
-#include "ee/EEUICSelectUnits.h"
-#include "ee/EEScreenEvent.h"
-#include "ee/EECombatGoals.h"
-#include "ee/EEScenarioManager.h"
-#include "ee/EEUIShell.h"
-#include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
 #include "ee/EESEARust.h"
 #include "ee/EESEUnit.h"
-#include "ee/EEGhostUnit.h"
 #include "ee/EEUIFSETerrain.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPersistentTag.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECBUIListBox.h"
-#include "ee/EECivilizationBuilder.h"
+#include "ee/EmpireEarth.h"
 #include "rust/game/fixture.h"
 #include "rust/game/sim_driver.h"
 #include "rust/game/screens.h"
-#include "rust/sim/units.h"
-#include "rust/sim/app.h"
-#include "rust/render/ge.h"
-
-namespace {
-
-const unsigned long kTriggerEvent = 0x3f0;
-
-template <class T> T* As(uint64_t inHandle) { return reinterpret_cast<T*>((uintptr_t)inHandle); }
-int64_t Handle(const void* inObject) { return (int64_t)(uintptr_t)inObject; }
-
-#define FORM As<UIForm>(c->h)
-#define CONTROL As<UIControl>(c->h)
-#define GOAL static_cast<EEUGRust*>(As<EEUnitGoal>(c->h))
-#define BUTTON As<EEUIFMGStatusButton>(c->h)
-#define SELECT As<EEUICSelectUnits>(c->h)
-
-static_assert(kGoalGather == 6 && kGoalLocation == 1 && kGoalAttackUnit == 2 && kGoalAttackGround == 3 && kGoalPatrol == 9
-              && kGoalBuildRepair == 4 && kGoalExplore == 10, "ee_game fixture compound.rs FIXTURE_GOAL_KINDS");
-
-// Remaining C++-only UI fixture operations (direct Rust ops are answered in ee_game::test_fixture).
-int64_t EEFixtureHost(EeFixtureCall* c)
-{
-    const int64_t* i = c->i;
-    EEComplexUnit* u = As<EEComplexUnit>(c->h);
-    switch (c->op) {
-    case EeFixtureOp::Chat: gUserInterface->AddChatLogEntry(UWideString("TEST chat line: the chat display (EEUICChatLine)"), 0);
-        return 1;
-    case EeFixtureOp::SelectControl:
-        return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? UIControlAs<EEUICSelectUnits>(FORM->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits) : NULL);
-    case EeFixtureOp::PlayerUnit: return Handle(As<EEPlayer>(c->h)->GetUnit((unsigned long)i[0]));
-    case EeFixtureOp::CanGather: return u->CanGather(As<EEUnit>(c->h2), i[0], i[1], i[2] != 0, i[3] != 0) ? 1 : 0;
-    case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
-    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || ee_units_gq_len(u->mGoalQueues[0].mGoals) == 0 ? 0 : (int64_t)ee_units_gq_get(u->mGoalQueues[0].mGoals, ee_units_gq_len(u->mGoalQueues[0].mGoals) - 1);
-    case EeFixtureOp::FxScreenCount: return gUIManager->GetRasterizer()->GetScreenCount();
-    case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
-    case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);
-    case EeFixtureOp::FxWindowHeight: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, true);
-    case EeFixtureOp::FxScreenEventOf: return CONTROL->GetTriggerEvent(kTriggerEvent) != NULL && CONTROL->GetTriggerEvent(kTriggerEvent)->mEventKind == EeUiEventKind::Screen ? (int64_t)CONTROL->GetTriggerEvent(kTriggerEvent)->mEventArgs[0] : -1;
-    case EeFixtureOp::FxSelectCaptured: return SELECT->GetForm()->GetIsMouseCaptured();
-    case EeFixtureOp::FxSelectDragging: return SELECT->GetIsDragging();
-    case EeFixtureOp::FxSelectDragX: c->f[0] = SELECT->GetDragEnd().GetX();
-        return 0;
-    case EeFixtureOp::FxSelectDragY: c->f[0] = SELECT->GetDragEnd().GetY();
-        return 0;
-    case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
-        return 0;
-    case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
-    case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
-        return 0;
-    case EeFixtureOp::FxStatusButtonShows: return BUTTON->mIsCommand && BUTTON->mButton == (unsigned long)i[0] && BUTTON->GetDisplayMode() == kDisplayModeShown;
-    case EeFixtureOp::FxStatusButtonCenter: c->f[0] = i[0] == 0 ? (BUTTON->GetRectangle().GetLeft() + BUTTON->GetRectangle().GetRight()) * 0.5f : (BUTTON->GetRectangle().GetTop() + BUTTON->GetRectangle().GetBottom()) * 0.5f;
-        return 0;
-    case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
-    case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
-    case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
-    default:
-        break;
-    }
-    return 0;
-}
-
-}   // namespace
 
 static void EETestFixtureConfigure()
 {
-    ee_fixture_configure(EEFixtureHost);
+    ee_fixture_configure(NULL);
 }
 extern void (*gEETestFixtureConfigure)();
 static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFixtureConfigure, true);
@@ -133,79 +43,16 @@ static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFi
 
 // ------------------------------------------------------------------------------------------------ EE-SIM's host
 
-#define P64(x) ((int64_t)(intptr_t)(x))
-static const char* EEFixtureFormTypeName(UIForm* inForm)
-{
-    switch (inForm->GetKind()) {
-    case EeUiFormKind::MainGame: return typeid(EEUIFMainGame).name();
-    case EeUiFormKind::ScenarioEditor: return typeid(EEUIFScenarioEditor).name();
-    case EeUiFormKind::Shell: return typeid(EEUIShellForm).name();
-    default: return typeid(UIForm).name();
-    }
-}
-#define UF ((UIForm*)p)
-#define PL ((EEPlayer*)p)
-#define CX ((EEComplexUnit*)p)
-
 extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t* a, const float* f, const char* s)
 {
     typedef EeSimDriverSim O;
     switch (inOp) {
-    case O::FormShellOf: return P64(EEUIShell::Of(UF));
-    case O::PlayerAddPendingUnits: PL->AddPendingUnits(false, true);
-        break;
-    case O::SetScenarioDialogs: gScenarioSimDialogs = a[0] != 0;
-        break;
-    case O::ComplexSetLocation: CX->mPhysicalModel.SetLocation(*(const GETransformation*)a[0]);
-        break;
-    case O::DialogShowing:
-        return gScenarioSimDialogs && gWorld.mScenarioManager != NULL && gWorld.mScenarioManager->mIsShowingDialog;
-    case O::DmCxWpCount: return ee_units_waypoints_len(CX->mWaypoints);
-    case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();
-    case O::DmCxQueues: return (long)CX->GetNumGoalQueues();
-    case O::DmCxQueueSize: return ee_units_gq_len(CX->mGoalQueues[(long)a[0]].mGoals);
-    case O::DmCxGoal: return (int64_t)ee_units_gq_get(CX->mGoalQueues[(long)a[0]].mGoals, (size_t)a[1]);
-    case O::DmGoalDump: ((EEUnitGoal*)p)->DumpOutOfSynch((FILE*)a[0]);
-        break;
-    case O::DmCxContactHead: return P64(CX->mContacts.mHead);
-    case O::DmNodeNext: return P64(((UListNode<EEComplexUnit*>*)p)->mNext);
-    case O::DmNodeUnitId: return ((UListNode<EEComplexUnit*>*)p)->mData != NULL ? (unsigned long)((UListNode<EEComplexUnit*>*)p)->mData->GetUnitID() : 0UL;
     case O::DmCxSize: return sizeof(EEComplexUnit);
     case O::DmUnitSize: return sizeof(EEUnit);
     default: break;
     }
     return 0;
 }
-
-extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int64_t a)
-{
-    typedef EeSimDriverSim O;
-    static std::string sText;
-    switch (inOp) {
-    case O::FormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
-    default: break;
-    }
-    return NULL;
-}
-
-extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeSimDriverSim O;
-    switch (inOp) {
-    case O::DmCxWpX: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[0];
-    case O::DmCxWpY: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[1];
-    case O::DmCxWpZ: return ee_units_waypoints_at(CX->mWaypoints, a[0])->location[2];
-    case O::DmCxWpDistance: return ee_units_waypoints_at(CX->mWaypoints, a[0])->distance;
-    case O::DmCxWpStart: return ee_units_waypoints_at(CX->mWaypoints, a[0])->start_distance;
-    default: break;
-    }
-    return 0.0;
-}
-
-#undef P64
-#undef UF
-#undef PL
-#undef CX
 
 extern std::map<const void*, unsigned long> gSeetAlignments;
 static_assert(sizeof(GERectangle) == 16 && sizeof(GEColor) == 12 && sizeof(GETransformation) == 64, "plain layouts");
@@ -214,27 +61,8 @@ static_assert(sizeof(GERectangle) == 16 && sizeof(GEColor) == 12 && sizeof(GETra
 
 namespace {
 
-class EESimEditorAction : public EEAction {
-public:
-    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) { this->mClass = kEEActionSimStep; }
-    void* mState;
-};
-static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
-
-struct ButtonAccess : UIButton {
-    static void Up(UIButton* inButton) { (inButton->*(&ButtonAccess::ButtonUp))(); }
-};
-struct ComboAccess : UIComboBox {
-    static void Change(UIComboBox* inBox) { (inBox->*(&ComboAccess::ChangeSelection))(); }
-};
 struct EditAccess : UIEditBox {
     static void Enter(UIEditBox* inBox) { (inBox->*(&EditAccess::ProcessEnterKey))(); }
-};
-struct CivListAccess : UILBString {
-    static unsigned long Index(const UILBString* inList) { return (inList->*(&CivListAccess::GetSelectionIndex))(); }
-    static bool Auto(const UILBString* inList) { return (inList->*(&CivListAccess::GetAutoSelect))(); }
-    static bool Copied(const UILBString* inList) { return (inList->*(&CivListAccess::GetCopiedHasSelection))(); }
-    static unsigned long Drawn(const UILBString* inList) { return (inList->*(&CivListAccess::GetDrawCount))(); }
 };
 
 std::string sText;
@@ -248,13 +76,9 @@ std::string sText;
 #define CMB static_cast<UIComboBox*>(CTL)
 #define TTL static_cast<EESEUITerrainTypeLB*>(CTL)
 #define TCL static_cast<EESEUITerrainColorLB*>(CTL)
-#define ACT ((EEAction*)p)
-#define RUST static_cast<EEARust*>(ACT)
-#define GH ((EEGhostUnit*)p)
-#define SP ((FSFileSpec*)p)
+#define RUST static_cast<EEARust*>((EEAction*)p)
 #define MF ((FSMemoryFile*)p)
 #define SU ((EESEUnit*)p)
-#define UF ((UIForm*)p)
 #define CL static_cast<EECBUIListBox*>(CTL)
 
 extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t* a, const float* f, const char* s)
@@ -266,36 +90,11 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SelectedUnitId: return ED->GetSelectedUnit((unsigned long)a[0])->GetUnitID();
     case O::FormSetLoadText: ED->SetLoadText(UWideString(s));
         break;
-    case O::TriggerStoring: return gB4C3220;
-    case O::ControlType: return CTL->GetType();
-    case O::ControlBgColor: CTL->GetBgColor(*(GEColor*)a[0]);
-        break;
-    case O::RadioCheck: static_cast<UIRadioButton*>(CTL)->Check();
-        break;
-    case O::ButtonUp: ButtonAccess::Up(static_cast<UIButton*>(CTL));
-        break;
     case O::ComboTextLabel: return P64(CMB->GetTextLabel());
-    case O::ComboChange: ComboAccess::Change(CMB);
-        break;
-    case O::FileComboSelect: return EEUIFileComboSelect(CTL, UWideString(s));
-    case O::ListCopyData: LBS->CopyData();
-        break;
     case O::ListGeText: return P64(LBS->GetGEText());
-    case O::EditSetText: static_cast<UIEditBox*>(CTL)->SetText(UWideString(s));
-        break;
-    case O::EditSetNumber: static_cast<UIEditBox*>(CTL)->SetText((unsigned long)a[0]);
-        break;
     case O::EditEnter: EditAccess::Enter(static_cast<UIEditBox*>(CTL));
         break;
-    case O::TextFgColor: return P64(&((GEText*)p)->GetFgColor());
-    case O::TextIsTransparent: return ee_ge_text_transparent(static_cast<const GEText*>(((GEText*)p))->mRust);
-    case O::TextFont: return P64(((GEText*)p)->GetFont());
-    case O::FontHeight: return ((GEFont*)p)->GetHeight();
     case O::BitmapGeBitmap: return P64(static_cast<UIBitmap*>(CTL)->GetBitmap());
-    case O::GeBitmapCorners:
-        ((GEBitmap*)p)->GetColorPerVertex(((GEColor*)a[0])[0], ((GEColor*)a[0])[1], ((GEColor*)a[0])[2], ((GEColor*)a[0])[3]);
-        break;
-    case O::GeBitmapTexture: return P64(((GEBitmap*)p)->GetTexture(0));
     case O::TerrainTypeCount: return TTL->GetLineCount();
     case O::TerrainTypeSelection: return TTL->GetCurrentSelection(*(unsigned long*)a[0]);
     case O::TerrainTypeTexture: return P64(TTL->GetData((unsigned long)a[0]).mTexture);
@@ -314,7 +113,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::BrushHighlight: return ((EEUIFSEBrushGroup*)p)->mIsHighlightShown;
     case O::BrushCentered: return ((EEUIFSEBrushGroup*)p)->mIsCentered;
     case O::BrushSize: return ((EEUIFSEBrushGroup*)p)->mBrushSize;
-    case O::EdgeScrollEdges: return P64(&((EEAScroll*)p)->mEdges);
     case O::LoadThreadPostDone: return ((EESELoadThread*)p)->mThread->Post(EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE, NULL, NULL, true);
     case O::LoadThreadWaitDone: ((EESELoadThread*)p)->mMessageQueueDone->Wait(kTSWaitInfinite);
         break;
@@ -322,42 +120,19 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::UnitBuildWall: return P64(&SU->mBuildWall);
     case O::UnitBuildGate: return P64(&SU->mBuildGate);
-    case O::C12ActionNew: return P64(static_cast<EEAction*>(new EESimEditorAction((void*)p)));
     case O::SeaNew:
         return P64(static_cast<EEAction*>(
             new EESEARust((uint32_t)a[0], (void*)p, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4])));
     case O::PaintNew: return P64(static_cast<EEAction*>(new EESEAPaintRust((uint32_t)a[0], (int32_t)a[1], (int32_t)a[2])));
-    case O::PostAction: gUserInterface->PostAction(ACT);
-        break;
     case O::ClickNew: return P64(static_cast<EEAction*>(new EESEAMouseClick));
     case O::TsClickNew: return P64(static_cast<EEAction*>(new EESETSAMouseClick));
-    case O::ClickSetMessage: RUST->SetMessage((EEMessage*)a[0]);
-        break;
     case O::ClickExecute: RUST->Execute(f[0], f[1], false, 0, a[0] != 0, 0.0f, false);
         break;
     case O::LassoNew: return P64(static_cast<EEAction*>(new EESEALasso));
     case O::LassoSetSelect: RUST->mMessage = EENewSelectUnits(GERectangle(f[0], f[1], f[2], f[3]), (long)a[0], (unsigned char)a[1]);
         break;
-    case O::LassoSelectInRectangle: RUST->SelectInRectangle(GERectangle(f[0], f[1], f[2], f[3]), 0);
-        break;
     case O::QuickSaveNew: return P64(static_cast<EEAction*>(new EESEAQuickSaveLoad(UString(s))));
     case O::TerrainColorType: return EETerrainTable::Get((long)a[0])->mColorType;
-    case O::ViewportRect: return P64(&gViewport.GetViewRectangle());
-    case O::GhostSetPosition: GH->mTransformation.SetPosition(GE3DPoint(f[0], f[1], f[2]));
-        break;
-    case O::GhostSetTransformation: GH->mTransformation = *(const GETransformation*)a[0];
-        break;
-    case O::SpecNew: return P64(new FSFileSpec());
-    case O::SpecSetDirectoryStartup: SP->SetDirectory(gStartupDirectory + s);
-        break;
-    case O::SpecSetFile: SP->SetFile(UString(s));
-        break;
-    case O::SpecOpenWrite: return SP->Open(kFileAccessWrite);
-    case O::SpecFOpen: return SP->FOpen(const_cast<char*>(s));
-    case O::SpecWrite: return SP->Write((const unsigned char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
-    case O::SpecGets: return P64(fgets((char*)a[0], (int)a[1], (FILE*)*SP));
-    case O::SpecPuts: fputs(s, (FILE*)*SP);
-        break;
     case O::MemNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (unsigned long)a[2]));
     case O::MemFree: delete MF;
         break;
@@ -370,21 +145,12 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         return ((FSChunk*)p)->SavePersistentToChunk(kSaveGameMajorVersion, kSaveGameMinorVersion, (EEPersistent*)a[0]);
     case O::ChunkSaveToFile: return ((FSChunk*)p)->SaveChunkToFile(*(FSMemoryFile*)a[0]);
     case O::ChunkLoadFromFile: return ((FSChunk*)p)->LoadChunkFromFile(*(FSMemoryFile*)a[0]);
-    case O::UiFormShellOf: return P64(EEUIShell::Of(UF));
-    case O::CivListReset: CL->ResetSelection();
-        break;
     case O::CivListTabbedTo: CL->TabbedTo();
         break;
     case O::CivListCopyData: return CL->CopyData();
     case O::ControlTabable: return CTL->GetTabable();
-    case O::ListAutoSelect: return CivListAccess::Auto(LBS);
-    case O::ListSelectionIndex: return CivListAccess::Index(LBS);
-    case O::ListCopiedHasSelection: return CivListAccess::Copied(LBS);
-    case O::ListDrawCount: return CivListAccess::Drawn(LBS);
     case O::ListDataEquals: return LBS->GetData((unsigned long)a[0]) == s;
-    case O::CivTimer: return EEProcessTimerExpired();
     case O::EditorCivilization: return P64(&ED->mC1A0);
-    case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::WideNew: return P64(new UWideString());
     default: break;
     }
@@ -396,13 +162,8 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     typedef EeSimDriverSed O;
     switch (inOp) {
     case O::ListData: return (sText = (const char*)LBS->GetData((unsigned long)a)).c_str();
-    case O::EditText: return (sText = static_cast<UIEditBox*>(CTL)->GetText((unsigned long)a)).c_str();
-    case O::LabelText: return (sText = (const char*)static_cast<UITextLabel*>(CTL)->GetText((unsigned long)a)).c_str();
-    case O::TextText: return (sText = (const char*)((GEText*)p)->GetText()).c_str();
     case O::TerrainTypeName: return (sText = (const char*)TTL->GetData((unsigned long)a).mName).c_str();
-    case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
-    case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
     case O::EditorSaveName:
         return (sText = (const char*)GetSaveTextName(UString("EEQuickSave") + gScenarioExtension, true)).c_str();
     default: break;
