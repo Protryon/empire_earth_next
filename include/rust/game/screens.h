@@ -17397,6 +17397,9 @@ void ee_screens_sci_set_blinking(bool blinking);
 /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
 void ee_screens_sba_construct(size_t bar, size_t rect, size_t form, bool editor, bool large_icon);
 
+/// `EEUIFMGStatusBox::LoadIcons`.
+void ee_screens_sb_load_icons();
+
 /// `EEUIFMGStatusBox::UnloadIcons`.
 void ee_screens_sb_unload_icons();
 

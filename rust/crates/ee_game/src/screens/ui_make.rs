@@ -614,14 +614,7 @@ pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
 }
 
 /// `new EEUICSelectUnits(form, id, index, click, lasso, trigger)`.
-pub(crate) fn make_select_units(
-    form: usize,
-    id: u32,
-    index: u32,
-    click: usize,
-    lasso: usize,
-    trigger: bool,
-) -> usize {
+pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, lasso: usize, trigger: bool) -> usize {
     let view = crate::screens::obj_direct::view_rect();
     let rect = UiRect::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
     let rc_kind = if trigger { EE_SCREENS_RC_TRIGGER_SELECT_UNITS } else { EE_SCREENS_RC_SELECT_UNITS };

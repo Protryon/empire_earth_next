@@ -2719,6 +2719,50 @@ pub(crate) fn mg_box_fill(group: usize, unit: usize) {
     });
 }
 
+/// `EEUIFMGStatusBox::LoadIcons()`.
+pub(crate) fn sb_load_icons() {
+    with_box_call(core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut(), |c| {
+        crate::screens::status_box_ffi::ee_screens_status_box_load_icons(c);
+    });
+}
+
+/// `form->mMainGroup = new EEUIFMGMainGroup(form)`.
+pub(crate) fn mfb_group_main(form: usize) {
+    use crate::screens::main_form_fields::{
+        ee_screens_main_group_fields, ee_screens_status_box_init, EeScreensMainGroupFields, EeScreensStatusBoxFields,
+    };
+    // SAFETY: `Box::into_raw` allocates status box and main group; freed in `mfb_group_delete`
+    unsafe {
+        let box_ = Box::into_raw(Box::new(core::mem::zeroed::<EeScreensStatusBoxFields>()));
+        ee_screens_status_box_init(box_, form as *mut c_void);
+        let group = Box::into_raw(Box::new(MainGroupHead {
+            fields: core::mem::zeroed::<EeScreensMainGroupFields>(),
+            m_owner: form as *mut c_void,
+            m_status_box: box_ as *mut c_void,
+        }));
+        ee_screens_main_group_fields(group as *mut c_void, core::ptr::addr_of_mut!((*group).fields));
+        (*crate::screens::uit_direct::rec::<MfO>(form, Rec::MainFormObjects)).mMainGroup = group.cast();
+    }
+}
+
+/// `delete form->mMainGroup`.
+pub(crate) fn mfb_group_delete(form: usize) {
+    use crate::screens::main_form_fields::EeScreensStatusBoxFields;
+    // SAFETY: `mMainGroup` was allocated by `mfb_group_main`
+    unsafe {
+        let slot = &mut (*crate::screens::uit_direct::rec::<MfO>(form, Rec::MainFormObjects)).mMainGroup;
+        if !slot.is_null() {
+            let group = *slot as *mut MainGroupHead;
+            *slot = core::ptr::null_mut();
+            let box_ = (*group).m_status_box as *mut EeScreensStatusBoxFields;
+            if !box_.is_null() {
+                drop(Box::from_raw(box_));
+            }
+            drop(Box::from_raw(group));
+        }
+    }
+}
+
 pub(crate) fn mg_box_refresh(group: usize, unit: usize) {
     let box_ = mg_head(group).m_status_box;
     with_box_call(box_, unit as *mut c_void, core::ptr::null_mut(), |c| {

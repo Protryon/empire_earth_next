@@ -3051,7 +3051,7 @@ shims! {
     fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
     fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
-    fn mfb_group_main(form: usize) = ee_screenscpp_mfb_group_main;
+    fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_unit_info(form: usize) -> usize = uit_direct::mfb_unit_info;
     fn mfb_background_visible(background: usize) -> bool = tk_direct::mfb_background_visible;
     fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = tk_direct::mfb_background_contains;
@@ -3063,7 +3063,7 @@ shims! {
     fn mfb_mouse_click_dereference(form: usize) = obj_direct::mfb_mouse_click_dereference;
     fn mfb_lasso_dereference(form: usize) = obj_direct::mfb_lasso_dereference;
     fn mfb_destroy_error_section(form: usize) = ui15a_direct::mfb_destroy_error_section;
-    fn mfb_group_delete(form: usize) = ee_screenscpp_mfb_group_delete;
+    fn mfb_group_delete(form: usize) = ui15a_direct::mfb_group_delete;
     fn mfb_poll_delete(form: usize) = ui14a_direct::mfb_poll_delete;
     fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
     fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;

@@ -31,11 +31,9 @@
 #include "lle/NESynchronousCommunications.h"
 #include "ee/EEMessage.h"
 #include "ee/EECommunications.h"
-#include "ee/EEUIFMGMainGroup.h"
 #include "ee/EEGhostUnit.h"
 #include "lle/NESynchronousServer.h"
 #include "ee/EEServer.h"
-#include "ee/EEUIFMGStatusBox.h"
 #include "lle/UIControlsTable.h"
 #include "ee/EECBUIListBox.h"
 #include "lle/UIBackgroundTable.h"
@@ -135,28 +133,9 @@ extern "C" void ee_screenscpp_mf_preview_wall_call(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mTechnology, static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mPlayer); }
 extern "C" void ee_screenscpp_mf_preview_wall_form(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), MF(inRec)->mBuildWall.mTechnology, MF(inRec)->mBuildWall.mPlayer); }
-
-#define MFB(f) ((EEUIFMainGame*)(f))
-extern "C" void ee_screenscpp_mfb_group_main(uintptr_t inForm)
-{ MFB(inForm)->mMainGroup = new EEUIFMGMainGroup(MFB(inForm)); }
-extern "C" void ee_screenscpp_mfb_group_delete(uintptr_t inForm) { delete MFB(inForm)->mMainGroup; }
 #undef MF
-#undef MFB
 
 // ==== EEUIFMGMainGroup.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGMainGroup.cpp (__FILE__ 0x4cdc20, ESVERIFY lines 415/462). The
-// main game form's main group (RTTI EEUIFMGMainGroup > EEUIFMGGroup; vtable 0x44ac84): 0x267ec8..0x2691b2 (ctor,
-// Virtual10 (inline), ??_G, dtor, Virtual04, the selection members, EEUIEMGHotKeyStatusButton's ??_G after its first
-// user, Virtual14, then the inline COMDATs EETechTreeNode::GetHotKey, EEComplexUnit::GetCitizenBuildTarget and
-// EEButtonObject::GetHotKey; the two GetHotKeys are their classes' units' now: the command buttons named this unit
-// for them). Unit flags: the exe module set.
-// Creates the main game form's main panel group with its status box, no unit shown
-EEUIFMGMainGroup::EEUIFMGMainGroup(EEUIFMainGame* inOwner)
-    : EeScreensMainGroupFields(), mOwner(inOwner), mStatusBox(new EEUIFMGStatusBox(inOwner))
-{
-    ee_screens_main_group_fields(this, static_cast<EeScreensMainGroupFields*>(this));   // (the record zeroed)
-}
-
 extern "C" int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit)
 { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
 extern "C" int64_t ee_screenscpp_mg_research_tech(uintptr_t inUnit, int64_t inIndex)
@@ -168,9 +147,9 @@ static const bool sShowCommandsRegistered =
 
 // ==== EEUIFMGStatusBox.cpp ==========================================================================================
 // the icons' load, unload and reload as the game's media calls them (Empire Earth.cpp: ee/EEGameUI.h)
-static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = EEUIFMGStatusBox::LoadIcons,
-                                      gEEGameUI.mUnloadIcons = EEUIFMGStatusBox::UnloadIcons,
-                                      gEEGameUI.mReloadIcons = EEUIFMGStatusBox::ReloadIcons, true);
+static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = ee_screens_sb_load_icons,
+                                      gEEGameUI.mUnloadIcons = ee_screens_sb_unload_icons,
+                                      gEEGameUI.mReloadIcons = []() { return (long)ee_screens_sb_reload_icons(); }, true);
 
 // ==== EEUIManager.cpp ===============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIManager.cpp (file name inferred: no __FILE__; RTTI class
