@@ -236,7 +236,6 @@ void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation)
 }
 
 static EEUIFMGFormCall* R(uintptr_t inRec) { return reinterpret_cast<EEUIFMGFormCall*>(inRec); }
-static UIControl* C(uintptr_t inControl) { return reinterpret_cast<UIControl*>(inControl); }
 extern "C" void ee_screenscpp_post_cinematic_screen_shot() { gUserInterface->PostScreenShot(-1, true, false); }
 
 #define MF(inRec) static_cast<EEUIFMainGame*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm))
@@ -317,9 +316,6 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
     ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
 }
 
-extern "C" void ee_screenscpp_sbt_hot_key_name(uintptr_t inRec, uintptr_t inHotKey)
-{ reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(inRec)->mText); }
-
 // ==== EEUIManager.cpp ===============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIManager.cpp (file name inferred: no __FILE__; RTTI class
 // EEUIManager, vtable 0x44ae90). The game's UI manager: 0x271319..0x2753b1 (EEUIMiniMap.cpp's chains follow). The
@@ -383,58 +379,21 @@ UIEvent* EECreateFormEvent(UIManager* inManager, unsigned long inID) { return re
 // Creates the WON server select form's cancel event; NULL for other ids
 UIEvent* EECreateWonNetServerSelectEvent(UIForm* inForm, unsigned long inID) { return reinterpret_cast<UIEvent*>(ee_screens_um_wns_event((uint32_t)inID)); }
 
-// The Rust's calls on the manager, the toolkit, the world and the threads (EE_SCREENS_UM_OP_*, ui_manager_ffi.rs
-// picks), each the original's
-extern "C" void ee_screenscpp_um_music(void* inCall)
-{ static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->SetMusicVolume(!gGamePreferences.mSettings.mMusicEnabled ? 0.0f : gGamePreferences.mSettings.mMusicVolume); }
-extern "C" int64_t ee_screenscpp_um_base_keyboard(void* inCall)
-{ return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->Call(EeUiManagerCall::UpdateKeyboard); }
-extern "C" int64_t ee_screenscpp_um_base_mouse(void* inCall)
-{ const GE2DPoint& m = *static_cast<const GE2DPoint*>(static_cast<EEUIManagerCall*>(inCall)->mMouse);
-  return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->CallPoint(EeUiManagerCall::UpdateMouse, m.GetX(), m.GetY()); }
-
-// ---- the one-statement shims of ee_screens ui_manager_calls.rs (UI lane round 8): each one call, no logic
-#define UMCALL(x) (*reinterpret_cast<EEUIManagerCall*>(x))
+// ---- the remaining C++ factory shims of ee_screens ui_manager_calls.rs
 #define UMG(x) reinterpret_cast<EEUIManager*>(x)
 #define UMF(x) reinterpret_cast<UIForm*>(x)
 #define UMCT(x) (*reinterpret_cast<UIControlsTable*>(x))
 #define UMBT(x) (*reinterpret_cast<const UIBackgroundTable*>(x))
-#define UMCTL(x) (*reinterpret_cast<const EeScreensManagerControl*>(x))
-#define UMMOVE(x) (*reinterpret_cast<const EeScreensManagerMove*>(x))
-static const unsigned long kUMKeys[] = {kKeyEscape, kKeyReturn, kKeySpace, kKeyF9};
-// (ui_manager_calls.rs' ids equal the headers': hud_cpp_consts_tests.rs)
 extern "C" void ee_screenscpp_um_register_game_event(uintptr_t inManager)
 { UMG(inManager)->RegisterControlEventCallback(EECreateGameEvent); }
 extern "C" void ee_screenscpp_um_register_wns_event(uintptr_t inManager)
 { UMG(inManager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent); }
 extern "C" void ee_screenscpp_um_register_form_event(uintptr_t inManager)
 { UMG(inManager)->RegisterFormEventCallback(EECreateFormEvent); }
-extern "C" void ee_screenscpp_um_load_database(uintptr_t inManager)
-{ UMG(inManager)->LoadDatabase(gDataPath, UString()); }
-extern "C" int64_t ee_screenscpp_um_add_like(uintptr_t inManager, uintptr_t inControl)
-{ return UIControlsTable::AddControlLike(UMG(inManager), UMCTL(inControl).template_id, UMCTL(inControl).id, UMCTL(inControl).form_index, UMCTL(inControl).group, UMCTL(inControl).left, UMCTL(inControl).right, UMCTL(inControl).top, UMCTL(inControl).bottom, UMCTL(inControl).string_begin, UMCTL(inControl).string_end, UMCTL(inControl).help); }
-extern "C" int64_t ee_screenscpp_um_move(uintptr_t inMoves)
-{ return UIControlsTable::MoveControlsHorizontally(UMMOVE(inMoves).form, UMMOVE(inMoves).first, UMMOVE(inMoves).last, UMMOVE(inMoves).left_delta, UMMOVE(inMoves).right_delta); }
-extern "C" void ee_screenscpp_um_save_form_set_activate(uintptr_t inManager, uintptr_t inEvent)
-{ UMG(inManager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(reinterpret_cast<UIEvent*>(inEvent)); }
-extern "C" void ee_screenscpp_comms_delete() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
-extern "C" void ee_screenscpp_um_name_human(uintptr_t inCall)
-{ gResource->GetString(IDS_SE_HUMAN, UMCALL(inCall).mNames[0]); }
-extern "C" void ee_screenscpp_um_name_computer(uintptr_t inCall)
-{ gResource->GetString(IDS_COMPUTER, UMCALL(inCall).mNames[1]); }
-extern "C" void ee_screenscpp_lobby_player_reset(uint32_t inSlot)
-{ gWorld.GetLobbyOptions().mPlayers[inSlot] = EEGameOptionsPlayer(); }
-extern "C" void ee_screenscpp_um_lobby_player_set_name(uintptr_t inCall, uint32_t inSlot, uint32_t inName)
-{ gWorld.GetLobbyOptions().mPlayers[inSlot].mName = UMCALL(inCall).mNames[inName]; }
-extern "C" void ee_screenscpp_um_key_load(uint32_t inKey) { gISKeyboard->GetEntity(kUMKeys[inKey], EEScratch<ISEntity*>(kScratchUMKey)); }
-extern "C" bool ee_screenscpp_um_key_just_pressed() { return EEScratch<ISEntity*>(kScratchUMKey)->JustPressed(); }
 extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
 { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_CANCEL, inForm)); }
-// the events' bodies (cpp_events.rs)
-extern "C" bool ee_screenscpp_uh_in_game_form()
-{ return gUIManager->GetCurrentForm() != NULL && (gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame || gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::ScenarioEditor); }
 extern "C" uintptr_t ee_screenscpp_um_new_wns_open() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsOpen)); }
 extern "C" uintptr_t ee_screenscpp_um_new_wns_cancel() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsCancel)); }
 extern "C" void ee_screenscpp_um_new_editor(uintptr_t inManager)
@@ -446,8 +405,6 @@ extern "C" uintptr_t ee_screenscpp_um_new_main_game(uintptr_t inManager, uintptr
 { return (uintptr_t)static_cast<UIForm*>(new EEUIFMainGame(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData))); }
 extern "C" uintptr_t ee_screenscpp_um_new_generic_background(uintptr_t inManager, uintptr_t inTable, uintptr_t inForm, uint32_t inFlags)
 { return (uintptr_t)static_cast<UIBackground*>(new EEUIBGenericBackground(UMBT(inTable).GetBackgroundID(), UMBT(inTable).GetTextureFile(), GETextureDescription{1, 0, UMG(inManager)->GetUITextureBitDepth(), 0, false, false, UMBT(inTable).GetHasAlpha(), true}, UMBT(inTable).GetLayout(), UMF(inForm), UMBT(inTable).GetDrawPriority(), UMBT(inTable).GetColor(), UMBT(inTable).GetVisible(), UMBT(inTable).GetOpacity(), 1.0f, 1.0f, inFlags)); }
-extern "C" void ee_screenscpp_ct_layout_rectangle(uintptr_t inTable, uintptr_t inForm)
-{ UMCT(inTable).GetLayout().CalculateRectangle(EEScratch<GERectangle>(kScratchUMParent), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm)->GetUseExclusiveCoords()); }
 extern "C" void ee_screenscpp_ct_strings(uintptr_t inManager, uintptr_t inTable)
 { ee_ui_table_setup_strings(&UMCT(inTable), static_cast<UIManager*>(UMG(inManager)), &(EEScratch<std::vector<UWideString>>(kScratchUMStrings))); }
 extern "C" void ee_screenscpp_um_strings_clear() { EEScratch<std::vector<UWideString>>(kScratchUMStrings).clear(); }
@@ -467,8 +424,6 @@ extern "C" uintptr_t ee_screenscpp_ct_new_command_units(uintptr_t inManager, uin
 { return (uintptr_t)static_cast<UIControl*>(new EEUICCommandUnits(UMF(inForm), UMCT(inTable).GetID(), UMCT(inTable).GetFormIndex(), static_cast<EEAMouseClick*>(UMG(inManager)->GetMainGameForm()->mMouseClick))); }
 extern "C" uintptr_t ee_screenscpp_ct_new_portrait(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EEUICPortrait(UMF(inForm), EEScratch<GERectangle>(kScratchUMRect), UMCT(inTable).GetID(), UMCT(inTable).GetFormIndex(), false)); }
-extern "C" void ee_screenscpp_ct_setup_font(uintptr_t inManager, uintptr_t inTable)
-{ UMCT(inTable).SetupFont(UMG(inManager), EEScratch<GERectangle>(kScratchUMRect), true); }
 extern "C" uintptr_t ee_screenscpp_ct_new_cb_list_box(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EECBUIListBox(UMCT(inTable), UMCT(inTable).GetID(), EEScratch<std::vector<UWideString>>(kScratchUMStrings), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), UMCT(inTable).GetStartChecked())); }
 extern "C" uintptr_t ee_screenscpp_ct_new_rooms_box(uintptr_t inTable, uintptr_t inForm)
@@ -479,16 +434,8 @@ extern "C" uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t 
 { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 extern "C" uintptr_t ee_screenscpp_ct_new_saved_group(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIButton*>(new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, UMCT(inTable).GetID(), NULL, NULL, NULL, EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), 0)); }
-extern "C" uintptr_t ee_screenscpp_ct_normal_bitmap(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)UMCT(inTable).CreateNormalBitmap(UMF(inForm)->GetManager(), EEScratch<GERectangle>(kScratchUMRect)); }
-extern "C" uintptr_t ee_screenscpp_ct_pressed_bitmap(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)UMCT(inTable).CreatePressedBitmap(UMF(inForm)->GetManager(), EEScratch<GERectangle>(kScratchUMRect)); }
 extern "C" uintptr_t ee_screenscpp_ct_new_pgs_graph(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new UIGraph(UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), EeUiGraphKind::PostGame, ee_screens_pgs_format)); }
-extern "C" void ee_screenscpp_ct_graph_font(uintptr_t inGraph, uintptr_t inTable)
-{ reinterpret_cast<UIGraph*>(inGraph)->SetFont(UMCT(inTable).GetFont()); }
-extern "C" void ee_screenscpp_ct_graph_font_color(uintptr_t inGraph, uintptr_t inTable)
-{ reinterpret_cast<UIGraph*>(inGraph)->SetFontColor(UMCT(inTable).GetTextForeground()); }
 extern "C" uintptr_t ee_screenscpp_ct_new_ping(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EEUICPing(UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), UMF(inForm), UMCT(inTable).GetFormIndex())); }
 
@@ -503,78 +450,18 @@ extern "C" uintptr_t ee_screenscpp_sf_icon_bar_new(uintptr_t inTable, uintptr_t 
 { return (uintptr_t)static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, std::vector<int64_t>(), UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), 0)); }
 extern "C" uintptr_t ee_screenscpp_sf_chat_line_new(uintptr_t inTable, uintptr_t inForm, int64_t inOpacityBits)
 { return (uintptr_t)static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, std::vector<int64_t>(1, inOpacityBits), UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-#undef UMCALL
 #undef UMG
 #undef UMF
 #undef UMCT
 #undef UMBT
-#undef UMCTL
-#undef UMMOVE
 
 // ==== EEUIMiniMap.cpp ===============================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIMiniMap.cpp (file name inferred: no __FILE__; RTTI class
-// EEUIMiniMap). The mini-map control: 0x2753b1..0x276442 (the `$E` chains of sBounds and the two flare colours, ctor,
-// ??_G, dtor, then the members in address order, EEAMiniMap's inline ctor after its first user). Unit flags: the exe
-// module set.
-// (EEMSendFlare's inline ctor: ee/EEMessage.h)
-
-// ---- the one-statement shims of ee_screens mini_map_calls.rs (UI lane round 8): each one call, no logic
-#define MM(x) reinterpret_cast<EEUIMiniMap*>(x)
-extern "C" void ee_screenscpp_mm_save_view_rect(uintptr_t inMap)
-{ EEScratch<GERectangle>(kScratchMMViewRect) = MM(inMap)->GetRasterizer()->GetViewport(gScreenIndex).GetViewRectangle(); }
-extern "C" void ee_screenscpp_mm_viewport_load(uintptr_t inMap)
-{ EEScratch<GEViewport>(kScratchMMViewport) = MM(inMap)->GetRasterizer()->GetViewport(gScreenIndex); }
-extern "C" void ee_screenscpp_mm_viewport_clip(float inLeft, float inTop, float inRight, float inBottom)
-{ EEScratch<GEViewport>(kScratchMMViewport).SetViewRectangle(GERectangle(inLeft, inTop, inRight, inBottom)); }
-extern "C" void ee_screenscpp_mm_viewport_saved() { EEScratch<GEViewport>(kScratchMMViewport).SetViewRectangle(EEScratch<GERectangle>(kScratchMMViewRect)); }
-extern "C" void ee_screenscpp_mm_viewport_apply(uintptr_t inMap)
-{ MM(inMap)->GetRasterizer()->SetViewport(EEScratch<GEViewport>(kScratchMMViewport), gScreenIndex); }
-extern "C" void ee_screenscpp_mm_action_point(uintptr_t inMap, float inX, float inY)
-{ static_cast<EEAMiniMap*>(MM(inMap)->mAction)->mPoint = GE2DPoint(inX, inY); }
-extern "C" void ee_screenscpp_mm_set_transformation(uintptr_t inMinimap)
-{ gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(inMinimap)->mPixelToMap; }
-
 // the media and the update as the game calls them (Empire Earth.cpp, the world, the mini map: ee/EEGameUI.h)
 static const bool sMiniMapRegistered = (gEEGameUI.mMiniMapLoadMedia = EEUIMiniMap::LoadMedia,
                                         gEEGameUI.mMiniMapUnloadMedia = EEUIMiniMap::UnloadMedia,
                                         gEEGameUI.mMiniMapUpdate = EEUIMiniMap::Update, true);
-#undef MM
 
 // ==== EEUserInterface.cpp ===========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUserInterface.cpp (__FILE__ 0x4cf450). The UI thread: 0x276631..0x27a37e
-// (EEUIPGSLineGraph.cpp ends at 0x276631). The ctor, ??_G, dtor, the thread's handlers (in address order), Run,
-// HandleMessage (the 0x401..0x443 switch), the Post* members, the window procedure, then the template COMDATs of
-// the message vector. Unit flags: the exe module set. Names are provisional unless the header says otherwise.
-// free functions of other units (declared where they are used, as their own units do) (provisional names)
-// CivBuilderEditCivilization 0x280faf, CivBuilderCreateCivilization 0x280ffd: ee/EECivilizationBuilder.h; EESetCivBuilderButtonBlinking 0x27fcf0: ee/EmpireEarth.h
-extern bool gSightUpdatesEnabled;           // 0x4c76ec (set before the tested scenario starts) (provisional name)
-#include "rust/game/physics.h"
-#include "rust/game/preload.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
-#include "rust/sim/ai.h"
-
-// LeaveMap, CancelGame, CloseScenarioEditor, EnterScenarioEditor, StartLoadingFromEditor, ShowCivilizationBuilder and
-// RestartGame are Rust's whole (ee_screens ui_game.rs; the thread's messages run them by ee_screens_ui_member).
-// The UI thread's game starts' host (EE_SCREENS_UG_OP_*): Rust's (ui_game_calls.rs and the modules before it)
-// over the one-statement shims below (UI lane round 11)
-extern "C" void ee_screenscpp_ug_path_reset() { gPathManager.Reset(); }
-extern "C" void ee_screenscpp_ug_physics_post(uint64_t inMessage)
-{ gPhysics->mThread->Post((unsigned long)inMessage, NULL, NULL, true); }
-extern "C" int64_t ee_screenscpp_ug_save_scenario()
-{ return SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\") + UString("Scenarios\\")); }
-extern "C" void ee_screenscpp_ug_save_error()
-{ gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true); }
-extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
-{ return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().GetLength(); }
-extern "C" uint64_t ee_screenscpp_ug_file_scenario_at(uintptr_t inFile)
-{ return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().Find(gScenarioExtension, 0); }
-extern "C" void ee_screenscpp_ug_post_load(bool inA, bool inB) { gDataPreLoading->PostLoadGame(inA, inB); }
-extern "C" void ee_screenscpp_ug_delete_file(uintptr_t inFile) { FSDeleteFile(reinterpret_cast<FSFile*>(inFile)); }
-extern "C" bool ee_screenscpp_ug_sim_run() { return gPlatSimRun; }
-extern "C" int64_t ee_screenscpp_ug_load_scendefault()
-{ return EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\") + UString("Scenarios\\"), 0); }
-
 // The action queues' host (actions_ffi.rs picks): an action's reference and release (the run and the undoable flag:
 // the Rust's, by the action's class: its head, then the class's members)
 static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter)
@@ -586,79 +473,17 @@ static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGa
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields),
               "screens ui15a_direct.rs ghost_transform");
 
-// The UI thread's message host (EE_SCREENS_UI_OP_*): Rust's (ui_message_calls.rs and the modules before it) over
-// the one-statement shims below (UI lane round 11)
-#define UIM_CAP(c) reinterpret_cast<EEScreenCapture*>(c)
-#define UIM_CHAT(e) reinterpret_cast<EeScreensChatEntry*>(e)
-extern "C" void ee_screenscpp_uim_post_load_game() { gDataPreLoading->PostLoadGame(false, false); }
-extern "C" bool ee_screenscpp_uim_capture_event(uintptr_t inCapture)
-{ return TSScheduler::CreateEvent(UIM_CAP(inCapture)->mCaptureComplete) == keseOK; }
-extern "C" void ee_screenscpp_uim_capture_wait(uintptr_t inCapture)
-{ UIM_CAP(inCapture)->mCaptureComplete->Wait(kTSWaitInfinite); }
-extern "C" void ee_screenscpp_uim_capture_event_free(uintptr_t inCapture)
-{ TSScheduler::DestroyEvent(UIM_CAP(inCapture)->mCaptureComplete); }
-extern "C" int64_t ee_screenscpp_uim_capture_width(uintptr_t inCapture) { return (int64_t)UIM_CAP(inCapture)->mWidth; }
-extern "C" void ee_screenscpp_uim_capture_surface_release(uintptr_t inCapture)
-{ UIM_CAP(inCapture)->mSurface->Dereference(); }
-extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete UIM_CAP(inCapture); }
-extern "C" void ee_screenscpp_uim_verify(uint32_t inLine)
-{ ESVerify(__FILE__, inLine, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK"); }
+// The remaining C++ delete/factory shims of ee_game/src/screens/game_cpp.rs
+extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete reinterpret_cast<EEScreenCapture*>(inCapture); }
 extern "C" void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
-extern "C" void ee_screenscpp_uim_chat_show(uintptr_t inMain, uintptr_t inEntry)
-{ ((EEUIFMainGame*)inMain)->DisplayChat(GEColor(UIM_CHAT(inEntry)->head.colour[0], UIM_CHAT(inEntry)->head.colour[1], UIM_CHAT(inEntry)->head.colour[2]), UWideString(UIM_CHAT(inEntry)->name), UWideString(UIM_CHAT(inEntry)->text), UIM_CHAT(inEntry)->head.time, UIM_CHAT(inEntry)->head.kind); }
-extern "C" void ee_screenscpp_uim_show_information(uintptr_t inMain, uintptr_t inInfo)
-{ ((EEUIFMainGame*)inMain)->ShowInformation(reinterpret_cast<EEUIFMGInformation*>(inInfo)); }
-extern "C" void ee_screenscpp_uim_select_tab(uint8_t inTab, int64_t inB)
-{ gUIManager->GetScenarioEditorForm()->SelectTab(inTab, inB); }
-extern "C" void ee_screenscpp_uim_saved_group(uintptr_t inMain, uint64_t inControl)
-{ EEUIShell::Op(((EEUIFMainGame*)inMain)->GetControl((unsigned long)inControl), EE_SCREENS_SKOP_SG_REFRESH); }
 extern "C" void ee_screenscpp_uim_delete_wstring(uintptr_t inText) { delete reinterpret_cast<UWideString*>(inText); }
-
-// The window events' one-call ops (EE_SCREENS_UI_EV_*; ui_calls.rs ui_event): the globals' NULL tests, the lobby, the
-// volumes, the input devices, the mouse pointer's thread, the input method
-extern "C" void ee_screenscpp_ui_set_music_volume(float inVolume) { gConductor->GetConductor().SetVolume(inVolume); }
-
-// ---- the shims of the moved code (UI lane round 7: ee_game screens ui_calls.rs, game_cpp.rs), each one C++
-// statement
-// (C: the main game form section's)
-extern "C" void ee_screenscpp_pointer_post_surface(uint32_t inMessage)
-{ ee_rts_mouse_pointer_post(inMessage, gRasterizer->GetPrimarySurface(gScreenIndex)); }
-extern "C" void ee_screenscpp_rasterizer_release_screen(uint32_t inIndex)
-{ gRasterizer->GetScreen(inIndex)->Release(gGameWindow); }
-extern "C" void ee_screenscpp_verify_rasterizer_deactivated(int32_t inResult) { ESVERIFY_AT(inResult == keseOK, 252); }
-extern "C" void ee_screenscpp_rasterizer_select(int32_t inIndex) { gRasterizer = GERasterizer::GetRasterizer(inIndex); }
 extern "C" uintptr_t ee_screenscpp_select_server_event_new()
 { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::SsOpenScreen)); }
-extern "C" void ee_screenscpp_won_password_from_edit(uintptr_t inEdit)
-{ gGamePreferences.mSettings.mWonNetPassword = UString(static_cast<UIEditBox*>(C(inEdit))->GetText(0)); }
-extern "C" void ee_screenscpp_multiplayer_string_from_edit(uintptr_t inEdit)
-{ gMultiplayerString = UString(static_cast<UIEditBox*>(C(inEdit))->GetText(0)); }
-extern "C" void ee_screenscpp_continents_clear() { gContinentManager.Clear(gWorld.mMap); }
-extern "C" void ee_screenscpp_continents_build_regions() { gContinentManager.BuildRegions(gWorld.mMap); }
-extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)
-{ gWorld.mGameOptions.mMapType = EEShimText(inName); }
-extern "C" void ee_screenscpp_options_map_type_from_file(uintptr_t inFile)
-{ gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(inFile)->GetFile()); }
 extern "C" void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }
-extern "C" void ee_screenscpp_music_pause() { gMusicManager->Pause(); }
 extern "C" uintptr_t ee_screenscpp_boot_client_host_gone_new()
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame(IDS_HOST_OF_THIS_GAME_HAS_GONE)); }
-extern "C" float ee_screenscpp_conductor_volume() { return gConductor->GetConductor().GetVolume(); }
-
-// the posts' references and the graphics thread's resume (ee_screens ui_objects_ffi.rs)
-#undef UIM_CAP
-#undef UIM_CHAT
-
-// ==== EEWonNetAvailableGameFormManager.cpp ==========================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEWonNetAvailableGameFormManager.cpp (file name inferred: no __FILE__;
-// RTTI class EEWonNetAvailableGameFormManager). 0x27a37e..0x27aa0b: the WON game room form's manager (ctor, ??_G,
-// dtor, Get), then the game's free UI helpers in address order (EETranslateString, EEDisplayScenarioIntro, message
-// 0x41b, the resource reference parser; the flare effect, the selection and tile lookups and EEExitGame, which the
-// rest of the game calls, are Empire Earth/EEGameUtilities.cpp's). The helpers' names are provisional. Unit flags: the exe module set.
-// the scenario intro's media from the running scenario (ui_helpers.rs display_scenario_intro)
-extern "C" void ee_screenscpp_uh_intro_media_copy() { reinterpret_cast<EESMMediaStrings&>(reinterpret_cast<EeScreensSciForm*>(ee_screens_sci_get())->mMediaStrings) = ::gWorld.mScenarioManager->mMediaStrings; }
 
 // ==== EEUIShell.cpp =================================================================================================
 // New (port; UI cluster round 3): the generic C++ shells' base calls and their host (ee/EEUIShell.h; ee_game screens

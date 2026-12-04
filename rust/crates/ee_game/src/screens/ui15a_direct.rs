@@ -81,6 +81,10 @@ mod sys {
         ) -> *mut c_void;
         /// `UIControlsTable::SetupGEText` (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
         pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
+        /// `UIHotKey::GetHotKeyName` (`ee_ui::hotkey_ffi`).
+        pub fn ee_ui_hotkey_display_name(rec: *const ee_ui::hotkeyobj::EeUiHotKeyFields) -> *const core::ffi::c_char;
+        /// `UIManager::LoadDatabase` (`ee_ui::lle_manager`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_manager_load_database(manager: *mut c_void, path: *mut c_void, directory: *const c_void);
         /// `UIFontTable`'s host (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
         pub fn ee_ui_font_table_host(
             obj: *mut c_void,
@@ -3120,5 +3124,702 @@ pub(crate) fn sbt_load_dither(manager: usize) -> usize {
     unsafe {
         let ge_scr = (*ee_ge_rast_screen(rast_rust(rast), scr)).screen as *const CppGeScreen;
         ee_ge_texman_load(*(*ge_scr).m_texture_manager, c"textures\\Dither".as_ptr(), &desc) as usize
+    }
+}
+
+// ================================================================================================
+// Batch 4: sbt_hot_key_name, UIManager (um_*, ct_*), MiniMap (mm_*), UI thread (ug_*, uim_*, ui_*,
+// misc window/world/rasterizer/music/intro shims)
+// ================================================================================================
+
+/// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
+pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
+    // SAFETY: live FormCallHead and UIHotKey
+    unsafe {
+        let fc = rec as *mut crate::screens::hud_direct::FormCallHead;
+        let name = sys::ee_ui_hotkey_display_name(hk as *const ee_ui::hotkeyobj::EeUiHotKeyFields);
+        ee_base::ustring::ee_uwstring_assign_text((*fc).text.rec, name);
+    }
+}
+
+/// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
+pub(crate) fn um_music(call: *mut c_void) {
+    // SAFETY: live EEUIManagerCall
+    let mgr = unsafe { (*(call as *const ManagerCallHead)).o.mManager };
+    let s = r::settings();
+    let vol = if !s.mMusicEnabled { 0.0 } else { s.mMusicVolume };
+    let mut f = [vol, 0.0, 0.0, 0.0];
+    direct::manager_call_f(mgr, M::SetMusicVolume, 0, 0, 0, &mut f);
+}
+
+/// `UIManager::Call(EeUiManagerCall::UpdateKeyboard)`.
+pub(crate) fn um_base_keyboard(call: *mut c_void) -> i64 {
+    // SAFETY: live EEUIManagerCall
+    let mgr = unsafe { (*(call as *const ManagerCallHead)).o.mManager };
+    direct::manager_call(mgr, M::UpdateKeyboard, 0, 0, 0) as i64
+}
+
+/// `UIManager::CallPoint(EeUiManagerCall::UpdateMouse, m.x, m.y)`.
+pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
+    // SAFETY: live EEUIManagerCall with live mouse point
+    let (mgr, pt) = unsafe {
+        let c = &*(call as *const ManagerCallHead);
+        (c.o.mManager, *(c.o.mMouse as *const ee_base::math::types::Ge2DPoint))
+    };
+    let mut f = [pt.x, pt.y, 0.0, 0.0];
+    direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
+}
+
+/// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
+pub(crate) fn um_load_database(manager: usize) {
+    let mut empty = EeUStringObj::blank();
+    let path = get!(gDataPath);
+    // SAFETY: live UIManager, gDataPath, and temporary UString
+    unsafe {
+        sys::ee_ui_manager_load_database(manager as *mut c_void, path, (&empty as *const EeUStringObj).cast());
+        empty.free();
+    }
+}
+
+/// `UIControlsTable::AddControlLike(...)`.
+pub(crate) fn um_add_like(manager: usize, control: usize) -> i64 {
+    // SAFETY: live EeScreensManagerControl
+    let c = unsafe { &*(control as *const crate::screens::ui_manager::EeScreensManagerControl) };
+    let like = ee_ui::tableobj::EeUiTableLike {
+        template_id: c.template_id as c_long,
+        id: c.id as c_long,
+        form_index: c.form_index as c_long,
+        group: c.group as c_ulong,
+        left: c.left,
+        right: c.right,
+        top: c.top,
+        bottom: c.bottom,
+        string_table_begin: c.string_begin as c_long,
+        string_table_end: c.string_end as c_long,
+        help_string_id: c.help as c_ulong,
+    };
+    // SAFETY: static UIControlsTable dispatcher
+    unsafe {
+        ee_ui::tableobj::ee_ui_controls_tables(
+            ee_ui::tableobj::EeUiTablesCall::AddControlLike,
+            manager as isize,
+            (&like as *const ee_ui::tableobj::EeUiTableLike) as isize,
+            None,
+            core::ptr::null_mut(),
+        ) as c_long as i64
+    }
+}
+
+/// `UIControlsTable::MoveControlsHorizontally(...)`.
+pub(crate) fn um_move(moves: usize) -> i64 {
+    // SAFETY: live EeScreensManagerMove
+    let m = unsafe { &*(moves as *const crate::screens::ui_manager::EeScreensManagerMove) };
+    let packed = (m.first as u32 as u64) | ((m.last as u32 as u64) << 32);
+    let mut f = [m.left_delta, m.right_delta, 0.0, 0.0];
+    // SAFETY: static UIControlsTable dispatcher
+    unsafe {
+        ee_ui::tableobj::ee_ui_controls_tables(
+            ee_ui::tableobj::EeUiTablesCall::MoveControlsHorizontally,
+            m.form as c_long as isize,
+            packed as isize,
+            None,
+            f.as_mut_ptr(),
+        ) as c_long as i64
+    }
+}
+
+/// `UMG(manager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(event)`.
+pub(crate) fn um_save_form_set_activate(manager: usize, event: usize) {
+    let form = direct::form_by_id(manager as Cpp, crate::screens::ui_ids::EEFormID::kFormSaveGame as c_ulong);
+    direct::form_call(form, ee_ui::formobj::EeUiFormCall::SetEvent, 14, event as isize);
+}
+
+/// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.
+pub(crate) fn um_name_human(call: usize) {
+    if let Some(s) = crate::screens::hud_direct::resource_string(20552) {
+        // SAFETY: live ManagerCallHead
+        unsafe { crate::screens::hud_direct::wide_assign(&mut (*(call as *mut ManagerCallHead)).names[0], s) };
+    }
+}
+
+/// `gResource->GetString(IDS_COMPUTER, UMCALL(call).mNames[1])`.
+pub(crate) fn um_name_computer(call: usize) {
+    if let Some(s) = crate::screens::hud_direct::resource_string(30241) {
+        // SAFETY: live ManagerCallHead
+        unsafe { crate::screens::hud_direct::wide_assign(&mut (*(call as *mut ManagerCallHead)).names[1], s) };
+    }
+}
+
+/// `gWorld.GetLobbyOptions().mPlayers[slot] = EEGameOptionsPlayer()`.
+pub(crate) fn lobby_player_reset(slot: u32) {
+    let o = r::lobby_options_ptr();
+    // SAFETY: live lobby options slot
+    unsafe {
+        let p = crate::gamecpp::global_objects::opt_slot(o, slot)
+            as *mut crate::app::game_options::EeAppOptionsPlayerFields;
+        *p = crate::app::game_options::player_default();
+        let name =
+            *(crate::gamecpp::global_objects::opt_slot_name(o, slot) as *const *mut ee_base::ustring::EeUWideString);
+        ee_base::ustring::ee_uwstring_assign_text(name, c"".as_ptr());
+    }
+}
+
+/// `gWorld.GetLobbyOptions().mPlayers[slot].mName = UMCALL(call).mNames[name]`.
+pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
+    let o = r::lobby_options_ptr();
+    // SAFETY: live ManagerCallHead and lobby options slot
+    unsafe {
+        let src = (*(call as *const ManagerCallHead)).names[name as usize].rec;
+        let dst =
+            *(crate::gamecpp::global_objects::opt_slot_name(o, slot) as *const *mut ee_base::ustring::EeUWideString);
+        ee_base::ustring::ee_uwstring_assign(dst, src);
+    }
+}
+
+/// `gISKeyboard->GetEntity(kUMKeys[key], EEScratch<ISEntity*>(kScratchUMKey))`.
+pub(crate) fn um_key_load(key: u32) {
+    use ee_base::lle_enums::ISKeyCode;
+    const KEYS: [c_ulong; 4] = [
+        ISKeyCode::kKeyEscape as c_ulong,
+        ISKeyCode::kKeyReturn as c_ulong,
+        ISKeyCode::kKeySpace as c_ulong,
+        ISKeyCode::kKeyF9 as c_ulong,
+    ];
+    let slot = plain::<*const ee_base::input::ffi::EeInputEntity>(S::kScratchUMKey);
+    // SAFETY: live system keyboard and scratch slot
+    unsafe {
+        ee_base::input::ffi::ee_input_keyboard_entity(
+            ee_base::input::system::system_keyboard(),
+            KEYS[key as usize],
+            slot,
+        );
+    }
+}
+
+/// `EEScratch<ISEntity*>(kScratchUMKey)->JustPressed()`.
+pub(crate) fn um_key_just_pressed() -> bool {
+    let slot = plain::<*const ee_base::input::ffi::EeInputEntity>(S::kScratchUMKey);
+    // SAFETY: entity loaded by um_key_load
+    unsafe { ee_base::input::ffi::ee_input_entity_just_pressed(*slot) }
+}
+
+/// `gUIManager->GetCurrentForm() != NULL && (GetKind() == MainGame || GetKind() == ScenarioEditor)`.
+pub(crate) fn uh_in_game_form() -> bool {
+    let mgr = get!(gUIManager);
+    let form = direct::manager_call(mgr, M::CurrentForm, 0, 0, 0) as Cpp;
+    if form.is_null() {
+        return false;
+    }
+    let rust = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+    if rust.is_null() {
+        return false;
+    }
+    // SAFETY: live form's Rust state
+    let kind = unsafe { ee_ui::formobj::ee_ui_form_kind(rust) };
+    matches!(kind, ee_ui::formobj::EeUiFormKind::MainGame | ee_ui::formobj::EeUiFormKind::ScenarioEditor)
+}
+
+/// `UMCT(table).GetLayout().CalculateRectangle(kScratchUMParent, kScratchUMRect, form->GetUseExclusiveCoords())`.
+pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
+    let exclusive = direct::form_call(form as Cpp, ee_ui::formobj::EeUiFormCall::UseExclusiveCoords, 0, 0) != 0;
+    let parent = plain::<ee_ui::rect::UiRect>(S::kScratchUMParent);
+    let out = plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
+    // SAFETY: live UIControlsTable and scratch rectangles
+    unsafe {
+        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let d = ee_ui::tableobj::ee_ui_controls_table_data(rust);
+        let rect = (*d).layout.calculate(&parent.read(), exclusive);
+        out.write(rect);
+    }
+}
+
+/// `UMCT(table).SetupFont(manager, kScratchUMRect, true)`.
+pub(crate) fn ct_setup_font(manager: usize, table: usize) {
+    let rect = plain::<f32>(S::kScratchUMRect);
+    // SAFETY: live UIControlsTable and scratch rectangle (`mBottom` is at offset 0)
+    unsafe {
+        let rust = *(table as *const *mut ee_ui::tableobj::EeUiControlsTable);
+        ee_ui::tableobj::ee_ui_controls_table_call(
+            rust,
+            ee_ui::tableobj::EeUiTableCall::SetupFont,
+            manager as isize,
+            1,
+            rect,
+        );
+    }
+}
+
+/// `UMCT(table).CreateNormalBitmap(form->GetManager(), kScratchUMRect)`.
+pub(crate) fn ct_normal_bitmap(table: usize, form: usize) -> usize {
+    let mgr = direct::manager_of(form as Cpp) as usize;
+    // SAFETY: scratch rectangle
+    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
+    table_create_bitmap(table, mgr, rect, false)
+}
+
+/// `UMCT(table).CreatePressedBitmap(form->GetManager(), kScratchUMRect)`.
+pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
+    let mgr = direct::manager_of(form as Cpp) as usize;
+    // SAFETY: scratch rectangle
+    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
+    table_create_bitmap(table, mgr, rect, true)
+}
+
+/// `reinterpret_cast<UIGraph*>(graph)->SetFont(UMCT(table).GetFont())`.
+pub(crate) fn ct_graph_font(graph: usize, table: usize) {
+    // SAFETY: live UIControlsTable and UIGraph
+    unsafe {
+        let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let font = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).font;
+        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
+        ee_ui::graphobj::ee_ui_graph_call(
+            g_rust,
+            ee_ui::graphobj::EeUiGraphCall::SetFont,
+            font as isize,
+            0,
+            0,
+            core::ptr::null_mut(),
+        );
+    }
+}
+
+/// `reinterpret_cast<UIGraph*>(graph)->SetFontColor(UMCT(table).GetTextForeground())`.
+pub(crate) fn ct_graph_font_color(graph: usize, table: usize) {
+    // SAFETY: live UIControlsTable and UIGraph
+    unsafe {
+        let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let c = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).text_foreground;
+        let mut f = [c.red, c.green, c.blue, 0.0];
+        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
+        ee_ui::graphobj::ee_ui_graph_call(
+            g_rust,
+            ee_ui::graphobj::EeUiGraphCall::SetFontColor,
+            0,
+            0,
+            0,
+            f.as_mut_ptr(),
+        );
+    }
+}
+
+// ---- EEUIMiniMap.cpp's 7 shims
+
+fn ctl_rasterizer(ctl: usize) -> *mut c_void {
+    let form = direct::with_fields(ctl as Cpp, |f| f.mForm).unwrap_or(core::ptr::null_mut());
+    let mgr = direct::manager_of(form);
+    direct::manager_call(mgr, M::Rasterizer, 0, 0, 0) as *mut c_void
+}
+
+/// `kScratchMMViewRect = MM(map)->GetRasterizer()->GetViewport(gScreenIndex).GetViewRectangle()`.
+pub(crate) fn mm_save_view_rect(map: usize) {
+    let rast = ctl_rasterizer(map) as usize;
+    let screen = crate::gamecpp::rast::screen_index();
+    let dst = plain::<ee_base::math::types::GeRectangle>(S::kScratchMMViewRect);
+    // SAFETY: live rasterizer screen and scratch rectangle
+    unsafe { *dst = (*ee_ge_rast_screen(rast_rust(rast), screen)).viewport.view_rectangle };
+}
+
+/// `kScratchMMViewport = MM(map)->GetRasterizer()->GetViewport(gScreenIndex)`.
+pub(crate) fn mm_viewport_load(map: usize) {
+    let rast = ctl_rasterizer(map) as usize;
+    let screen = crate::gamecpp::rast::screen_index();
+    let dst = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
+    // SAFETY: live rasterizer screen and scratch viewport
+    unsafe { *dst = (*ee_ge_rast_screen(rast_rust(rast), screen)).viewport };
+}
+
+/// `kScratchMMViewport.SetViewRectangle(GERectangle(left, top, right, bottom))`.
+pub(crate) fn mm_viewport_clip(left: f32, top: f32, right: f32, bottom: f32) {
+    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
+    // SAFETY: scratch viewport
+    unsafe { (*vp).view_rectangle = ee_base::math::types::GeRectangle { bottom, left, right, top } };
+}
+
+/// `kScratchMMViewport.SetViewRectangle(kScratchMMViewRect)`.
+pub(crate) fn mm_viewport_saved() {
+    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
+    let saved = plain::<ee_base::math::types::GeRectangle>(S::kScratchMMViewRect);
+    // SAFETY: scratch viewport and saved rectangle
+    unsafe { (*vp).view_rectangle = *saved };
+}
+
+/// `MM(map)->GetRasterizer()->SetViewport(kScratchMMViewport, gScreenIndex)`.
+pub(crate) fn mm_viewport_apply(map: usize) {
+    let rast = ctl_rasterizer(map);
+    let screen = crate::gamecpp::rast::screen_index();
+    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
+    crate::gamecpp::rast::rast_of(rast, screen).set_viewport(vp);
+}
+
+/// `static_cast<EEAMiniMap*>(MM(map)->mAction)->mPoint = GE2DPoint(x, y)`.
+pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {
+    let action = with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |f| f.mAction as usize);
+    // SAFETY: live EEARust action
+    unsafe { (*ga_tail(action)).point = ee_base::math::types::Ge2DPoint { x, y } };
+}
+
+/// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
+pub(crate) fn mm_set_transformation(minimap: usize) {
+    extern "C" {
+        #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
+        #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
+        static mut gMiniMapTransformation: ee_base::math::types::GeTransformation;
+    }
+    // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base) and global transformation
+    unsafe { gMiniMapTransformation = (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap };
+}
+
+// ---- EEUserInterface.cpp's UI thread game host (ug_*)
+
+/// `gPathManager.Reset()`.
+pub(crate) fn ug_path_reset() {
+    crate::gamecpp::app_direct::path_manager_call(2);
+}
+
+/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
+pub(crate) fn ug_physics_post(message: u64) {
+    es_direct::physics_post(message as u32);
+}
+
+fn scenario_extension_rec() -> *const ee_base::ustring::EeUString {
+    // SAFETY: `gScenarioExtension` is a live UString (first word is its record pointer)
+    unsafe { *(core::ptr::addr_of!(crate::gamecpp::global_objects::gScenarioExtension) as *const *const _) }
+}
+
+fn scen_default_name() -> EeUStringObj {
+    let name = EeUStringObj::blank();
+    // SAFETY: live `gScenarioExtension` and fresh UString
+    unsafe {
+        ee_ustring_init_text(name.rec, c"ScenDefault".as_ptr());
+        let ext = scenario_extension_rec();
+        ee_base::ustring::ee_ustring_append_text(name.rec, (*ext).string);
+    }
+    name
+}
+
+/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
+pub(crate) fn ug_save_scenario() -> i64 {
+    let mut name = scen_default_name();
+    let mut dir = EeUStringObj::blank();
+    // SAFETY: temporary UStrings and live save helper
+    unsafe {
+        ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
+        let r = crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
+            (&name as *const EeUStringObj).cast(),
+            ee_base::time::ee_time_get(),
+            true,
+            (&dir as *const EeUStringObj).cast(),
+        ) as i64;
+        dir.free();
+        name.free();
+        r
+    }
+}
+
+/// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
+pub(crate) fn ug_save_error() {
+    extern "C" {
+        #[cfg_attr(windows, link_name = "?gLoadSaveErrorMessage@@3VUWideString@@A")]
+        #[cfg_attr(not(windows), link_name = "gLoadSaveErrorMessage")]
+        static mut gLoadSaveErrorMessage: u8;
+    }
+    crate::gamecpp::server_direct::display_message(
+        core::ptr::addr_of_mut!(gLoadSaveErrorMessage) as usize,
+        false,
+        true,
+    );
+}
+
+/// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
+pub(crate) fn ug_file_name_length(file: usize) -> u64 {
+    // SAFETY: live FSFile (its spec's `file` UString)
+    unsafe { (*(*(file as *const ee_base::fs::spec::EeFsSpec)).file.usc()).length as u64 }
+}
+
+/// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
+pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
+    // SAFETY: live FSFile and `gScenarioExtension`
+    unsafe {
+        let s = (*(file as *const ee_base::fs::spec::EeFsSpec)).file.usc();
+        let ext = scenario_extension_rec();
+        ee_base::ustring::ee_ustring_find(s, (*ext).string, (*ext).length, 0, false) as u64
+    }
+}
+
+/// `gDataPreLoading->PostLoadGame(a, b)`.
+pub(crate) fn ug_post_load(a: bool, b: bool) {
+    let pre = get!(gDataPreLoading) as *const crate::preload::EePreloadFields;
+    // SAFETY: live EEDataPreLoading's thread
+    unsafe {
+        ee_base::ts::ee_ts_thread_post(
+            (*pre).mThread.cast(),
+            0x402,
+            usize::from(a) as *mut c_void,
+            usize::from(b) as *mut c_void,
+            true,
+        );
+    }
+}
+
+/// `gPlatSimRun`.
+pub(crate) fn ug_sim_run() -> bool {
+    ee_base::plat_core::sim::gPlatSimRun.get() != 0
+}
+
+/// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
+pub(crate) fn ug_load_scendefault() -> i64 {
+    let mut name = scen_default_name();
+    let mut dir = EeUStringObj::blank();
+    // SAFETY: temporary UStrings and live loader
+    unsafe {
+        ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
+        let r = crate::gamecpp::persist_save::ee_gamecpp_ps_load_from_directory(
+            (&name as *const EeUStringObj).cast(),
+            true,
+            true,
+            (&dir as *const EeUStringObj).cast(),
+            false,
+        ) as i64;
+        dir.free();
+        name.free();
+        r
+    }
+}
+
+// ---- EEUserInterface.cpp's UI thread message host (uim_*)
+
+/// `gDataPreLoading->PostLoadGame(false, false)`.
+pub(crate) fn uim_post_load_game() {
+    ug_post_load(false, false);
+}
+
+/// `TSScheduler::CreateEvent(UIM_CAP(capture)->mCaptureComplete) == keseOK`.
+pub(crate) fn uim_capture_event(capture: usize) -> bool {
+    let cap = crate::gamecpp::render_to::capture_of(capture);
+    // SAFETY: live EEScreenCapture::mCaptureComplete out-slot
+    unsafe { ee_base::ts::ee_ts_event_new((&mut cap.done as *mut *mut c_void).cast(), true) == 0 }
+}
+
+/// `UIM_CAP(capture)->mCaptureComplete->Wait(kTSWaitInfinite)`.
+pub(crate) fn uim_capture_wait(capture: usize) {
+    let cap = crate::gamecpp::render_to::capture_of(capture);
+    // SAFETY: live capture event
+    unsafe { ee_base::ts::ee_ts_event_wait(cap.done.cast(), 0xffff_ffff) };
+}
+
+/// `TSScheduler::DestroyEvent(UIM_CAP(capture)->mCaptureComplete)`.
+pub(crate) fn uim_capture_event_free(capture: usize) {
+    let cap = crate::gamecpp::render_to::capture_of(capture);
+    // SAFETY: live capture event
+    unsafe { ee_base::ts::ee_ts_event_free(cap.done.cast()) };
+}
+
+/// `UIM_CAP(capture)->mWidth`.
+pub(crate) fn uim_capture_width(capture: usize) -> i64 {
+    crate::gamecpp::render_to::capture_of(capture).width as i64
+}
+
+/// `UIM_CAP(capture)->mSurface->Dereference()`.
+pub(crate) fn uim_capture_surface_release(capture: usize) {
+    let surface = crate::gamecpp::render_to::capture_of(capture).surface as usize;
+    crate::screens::obj_direct::ref_release(surface);
+}
+
+/// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
+pub(crate) fn uim_verify(line: u32) {
+    // SAFETY: C string literals
+    unsafe {
+        ee_base::error::ee_error_verify(
+            c"C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp".as_ptr(),
+            line as c_ulong,
+            c"TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK".as_ptr(),
+        );
+    }
+}
+
+/// `((EEUIFMainGame*)main)->DisplayChat(colour, name, text, time, kind)`.
+pub(crate) fn uim_chat_show(main: usize, entry: usize) {
+    if direct::control(main as Cpp, crate::screens::ui_ids::EEMainGameControl::kMainGameChatLine7 as c_ulong).is_null()
+    {
+        return;
+    }
+    // SAFETY: live EeScreensChatEntry and EEUIFMainGame
+    unsafe {
+        let e = &*(entry as *const crate::screens::chat_log_ffi::EeScreensChatEntry);
+        let color = e.head.colour;
+        let mut fc: crate::screens::hud_direct::FormCallHead = core::mem::zeroed();
+        fc.o.mForm = main as *mut c_void;
+        fc.o.mColor = color.as_ptr().cast();
+        fc.o.mFlags = e.head.time as c_ulong;
+        fc.text = EeUWideStringObj { rec: ee_uwstring_new() };
+        fc.name = EeUWideStringObj { rec: ee_uwstring_new() };
+        fc.chat = EeUWideStringObj { rec: ee_uwstring_new() };
+        if !e.name.is_null() {
+            ee_base::ustring::ee_uwstring_assign_text(fc.name.rec, e.name);
+        }
+        if !e.text.is_null() {
+            ee_base::ustring::ee_uwstring_assign_text(fc.chat.rec, e.text);
+        }
+        crate::screens::main_form_ffi::ee_screens_main_form_chat_line(
+            (&mut fc as *mut crate::screens::hud_direct::FormCallHead).cast(),
+        );
+        ee_uwstring_delete(fc.chat.rec);
+        ee_uwstring_delete(fc.name.rec);
+        ee_uwstring_delete(fc.text.rec);
+    }
+}
+
+/// `((EEUIFMainGame*)main)->ShowInformation(info)`.
+pub(crate) fn uim_show_information(main: usize, info: usize) {
+    with_form_call(
+        main as *mut c_void,
+        |fc| fc.mMessage = info as *const c_void,
+        |ptr| crate::screens::main_form_ffi::ee_screens_main_form_show_information(ptr),
+    );
+}
+
+/// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
+pub(crate) fn uim_select_tab(tab: u8, b: i64) {
+    sh_select_tab(0, tab, b as i32);
+}
+
+/// `EEUIShell::Op(((EEUIFMainGame*)main)->GetControl(control), EE_SCREENS_SKOP_SG_REFRESH)`.
+pub(crate) fn uim_saved_group(main: usize, control: u64) {
+    let ctl = direct::control(main as Cpp, control as c_ulong);
+    // SAFETY: live control (or NULL, which returns 0)
+    unsafe {
+        crate::screens::shells_ffi::ee_screens_shell_op_at(
+            ctl,
+            crate::screens::shells_saved::EE_SCREENS_SKOP_SG_REFRESH,
+            0,
+            0,
+            core::ptr::null_mut(),
+        );
+    }
+}
+
+// ---- EEUserInterface.cpp's window events & misc shims
+
+/// `gConductor->GetConductor().SetVolume(volume)`.
+pub(crate) fn ui_set_music_volume(volume: f32) {
+    crate::gamecpp::persist_save::set_volume(true, volume);
+}
+
+/// `gConductor->GetConductor().GetVolume()`.
+pub(crate) fn conductor_volume() -> f32 {
+    crate::gamecpp::persist_save::volume(true)
+}
+
+/// `ee_rts_mouse_pointer_post(message, gRasterizer->GetPrimarySurface(gScreenIndex))`.
+pub(crate) fn pointer_post_surface(message: u32) {
+    let surf = crate::gamecpp::rast::rast().primary_surface();
+    crate::rts::mouse_pointer::ee_rts_mouse_pointer_post(message, surf);
+}
+
+/// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
+pub(crate) fn rasterizer_release_screen(index: u32) {
+    let scr = crate::gamecpp::rast::rast_on(index as c_ulong).screen_object() as *const CppGeScreen;
+    let win = get!(gGameWindow);
+    // SAFETY: live GEScreen and gGameWindow
+    unsafe { ee_render::dx7::scrobj::ee_dx7sc_release((*scr).m_dx7, win) };
+}
+
+/// `ESVERIFY_AT(result == keseOK, 252)`.
+pub(crate) fn verify_rasterizer_deactivated(result: i32) {
+    if result != 0 {
+        // SAFETY: C string literals
+        unsafe {
+            ee_base::error::ee_error_verify(
+                c"C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp".as_ptr(),
+                252,
+                c"inResult == keseOK".as_ptr(),
+            );
+        }
+    }
+}
+
+/// `gRasterizer = GERasterizer::GetRasterizer(index)`.
+pub(crate) fn rasterizer_select(index: i32) {
+    let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
+    crate::gamecpp::globals::set!(gRasterizer, r);
+}
+
+fn edit_text_0(edit: usize) -> *const c_char {
+    direct::edit_call(edit as Cpp, ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_char
+}
+
+/// `gGamePreferences.mSettings.mWonNetPassword = UString(edit->GetText(0))`.
+pub(crate) fn won_password_from_edit(edit: usize) {
+    let text = edit_text_0(edit);
+    // SAFETY: live gGamePreferences.mSettings.mWonNetPassword and edit text
+    unsafe {
+        let base = core::ptr::addr_of!(crate::gamecpp::global_objects::gGamePreferences) as usize;
+        let rec =
+            *((base + crate::gamecpp::global_objects::SET_WON_NET_PASSWORD) as *const *mut ee_base::ustring::EeUString);
+        ee_base::ustring::ee_ustring_assign_text(rec, text);
+    }
+}
+
+/// `gMultiplayerString = UString(edit->GetText(0))`.
+pub(crate) fn multiplayer_string_from_edit(edit: usize) {
+    let text = edit_text_0(edit);
+    // SAFETY: live gMultiplayerString and edit text
+    unsafe {
+        let rec = *(core::ptr::addr_of!(crate::gamecpp::global_objects::gMultiplayerString)
+            as *const *mut ee_base::ustring::EeUString);
+        ee_base::ustring::ee_ustring_assign_text(rec, text);
+    }
+}
+
+/// `gContinentManager.Clear(gWorld.mMap)`.
+pub(crate) fn continents_clear() {
+    crate::gamecpp::app_direct::continents_clear(r::g_rts().mMap as usize);
+}
+
+/// `gContinentManager.BuildRegions(gWorld.mMap)`.
+pub(crate) fn continents_build_regions() {
+    crate::gamecpp::app_direct::continents_build_regions(r::g_rts().mMap as usize);
+}
+
+/// `gWorld.mGameOptions.mMapType = EEShimText(name)`.
+pub(crate) fn world_options_set_map_type(name: EeScreensShimText) {
+    let c = str_direct::shim_c_text(name);
+    let o = r::world_options_ptr(r::g_world());
+    // SAFETY: live world options' mMapType and C string
+    unsafe {
+        let rec = *((o + crate::gamecpp::global_objects::OPT_MAP_TYPE) as *const *mut ee_base::ustring::EeUWideString);
+        ee_base::ustring::ee_uwstring_assign_text(rec, c.as_ptr().cast());
+    }
+}
+
+/// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
+pub(crate) fn options_map_type_from_file(file: usize) {
+    let o = r::lobby_options_ptr();
+    // SAFETY: live FSFile and lobby options' mMapType
+    unsafe {
+        let s = (*(file as *const ee_base::fs::spec::EeFsSpec)).file.usc();
+        let rec = *((o + crate::gamecpp::global_objects::OPT_MAP_TYPE) as *const *mut ee_base::ustring::EeUWideString);
+        ee_base::ustring::ee_uwstring_assign_text(rec, (*s).string);
+    }
+}
+
+/// `gMusicManager->Pause()`.
+pub(crate) fn music_pause() {
+    let m = get!(gMusicManager) as *const crate::gamecpp::music_io::EeGamecppMusicMembers;
+    // SAFETY: live EEMusicManager's mPause event (`mEvents[3]`)
+    unsafe { ee_base::ts::ee_ts_event_set((*m).mEvents[3].cast()) };
+}
+
+/// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
+pub(crate) fn uh_intro_media_copy() {
+    let scenario = r::g_fields().mScenarioManager;
+    let from = ee_sim::scenario::entry::manager_media(scenario.cast()) as *const *mut ee_base::ustring::EeUWideString;
+    let sci =
+        crate::screens::sci_calls::ffi::ee_screens_sci_get() as *mut crate::screens::form_managers::EeScreensSciForm;
+    // SAFETY: live scenario manager and scenario intro form manager (7 UWideStrings each)
+    unsafe {
+        for i in 0..7 {
+            ee_base::ustring::ee_uwstring_assign((*sci).mMediaStrings[i].rec, *from.add(i));
+        }
     }
 }
