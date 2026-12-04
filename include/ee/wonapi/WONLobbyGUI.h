@@ -15,7 +15,6 @@ public:
     EeWonImage* mRust;
     Image() = delete;
 };
-class Container : public RefCount { public: Container() = delete; };
 class WindowManager : public RefCount {
 public:
     static WindowManager* GetDefaultWindowManager() { return (WindowManager*)ee_won_wm_default(); }

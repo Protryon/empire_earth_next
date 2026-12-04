@@ -17,19 +17,15 @@
 #include "ee/EEWonNet.h"
 #include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyParser.h"
-#include "rust/won_lobby/imgtext.h"
 #include "rust/won_lobby/lobbyalloc.h"
-#include "rust/won_lobby/lobbyprv.h"
 #include "rust/won_lobby/lobbytext.h"
 #include "rust/won_gui/gamewin.h"
 #include "rust/won_gui/gfxrun.h"
 #include "rust/won_gui/compobj.h"
-#include "rust/won_gui/compcfg.h"
 #include "platform/PlatString.h"
 #include "platform/PlatWindow.h"
 #include "rust/won_lobby/eeglue.h"
 #include "rust/game/won_glue.h"
-#include "rust/won_lobby/eesound.h"
 using namespace WONAPI;
 
 // The lobby's 469 resource slots (loaded by resource.rs's glue, R6 WON round 54).
@@ -75,29 +71,20 @@ static_assert(offsetof(EEPSaveGameHeader, mGameOptions) == (sizeof(EeGameSaveHea
 static EEGameOptionsPlayer sEELobbyPlayer;
 static EEGameOptionsPlayer sEELobbyHostMe;
 static UWideString sEELocalAddress;
-static ResourceConfigTablePtr sEELobbyResources;
 
 static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
 {
     typedef EeWonEeGlueOp Op;
     switch (inOp) {
-    case Op::SetProductName: ee_won_lobby_init_auth((const uint16_t*)L"EEAOC", 5, NULL); return 0;
-    case Op::ScreenHold: return (intptr_t)LobbyGetContainer()->CreateRef();
-    case Op::GlueLobbyShutdown: ee_won_lobby_shutdown(); return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false); return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
     case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->MAddr(LobbyMF::GameAddress).GetHostString(true).c_str(); return 0;
     case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
-    case Op::ResInit: sEELobbyResources = WONNewResourceTable(); return (intptr_t)sEELobbyResources->mTable;
-    case Op::ResAddMusic: ee_won_cc_table_add_sound(sEELobbyResources.mPtr, "LobbyGlobal", "LobbyMusic", ee_won_eesound_music()); return 0;
-    case Op::ResAddLoader: ee_won_lobby_add_loader(sEELobbyResources.mPtr, [](void* c) { ee_won_eeglue_call(EeWonEeGlueCall::GetComponents, (intptr_t)c, 0, 0); }); return 0;
-    case Op::ResDone: sEELobbyResources = NULL; return 0;
-    case Op::FindConnectDialog: return (intptr_t)ee_won_lobby_find_dialog_held(reinterpret_cast<void*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", "EELobbyInit.cpp", 329);
-    case Op::FindFileDialog: return (intptr_t)ee_won_lobby_find_dialog_held(reinterpret_cast<void*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", "EELobbyInit.cpp", 328);
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
     case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer);
+    default: break;
     }
     return 0;
 }
