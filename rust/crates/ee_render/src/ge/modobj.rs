@@ -305,12 +305,24 @@ fn unit_box() -> GeBoundingBox {
 ///
 /// # Safety
 /// The operation's objects and arguments are as `EeGeModOp` describes.
-unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize) -> Option<isize> {
+unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isize> {
     if cfg!(test) {
         return None;
     }
     use crate::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
     use crate::ge::texobj_tex::{ee_ge_tex_set_stage, EeGeTexStageField as F, EeGeTexture};
+    #[repr(C)]
+    struct MatSizeLayout {
+        kind: usize,
+        count: c_ulong,
+        n: usize,
+        c: [f32; 3],
+        t: *mut c_void,
+        s: c_ulong,
+        p: [*mut c_void; 2],
+        f: [c_ulong; 4],
+        o: f32,
+    }
     let field = match op {
         // the model's own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
         EeGeModOp::StrNew => return Some(cppobj::owned::str_new() as isize),
@@ -324,6 +336,57 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize) -> Option<isize> {
             // SAFETY: the model's string array, from StrArrayNew
             unsafe { cppobj::owned::str_array_delete(obj) };
             return Some(0);
+        }
+        EeGeModOp::RasterVertexArray => {
+            return Some(cppobj::made::vertex_array_make(a as c_ulong, b as c_ulong) as isize);
+        }
+        EeGeModOp::RasterPolygonArray => return Some(cppobj::made::polygon_array_make(a as c_ulong) as isize),
+        EeGeModOp::VertexDelete => {
+            // SAFETY: from vertex_array_make
+            unsafe { cppobj::made::vertex_array_free(obj as *mut c_void) };
+            return Some(0);
+        }
+        EeGeModOp::PolygonDelete => {
+            // SAFETY: from polygon_array_make
+            unsafe { cppobj::made::polygon_array_free(obj as *mut c_void) };
+            return Some(0);
+        }
+        EeGeModOp::MaterialNew => return Some(cppobj::made::material_make(a as c_ulong, b as c_ulong) as isize),
+        EeGeModOp::MaterialDereference | EeGeModOp::ModelBaseDereference => {
+            // SAFETY: live reference-counted object
+            unsafe { cppobj::release(obj) };
+            return Some(0);
+        }
+        EeGeModOp::MaterialSizeOf => {
+            // SAFETY: live GEMaterial
+            return Some(unsafe {
+                crate::ge::smallobj::ee_ge_mat_size_of(
+                    cppobj::counted(obj),
+                    core::mem::size_of::<MatSizeLayout>(),
+                    core::mem::size_of::<cppobj::CppUString>(),
+                    core::mem::size_of::<*mut c_void>(),
+                    core::mem::size_of::<c_ulong>(),
+                ) as isize
+            });
+        }
+        EeGeModOp::ModelNew => {
+            // SAFETY: live GEModelManager
+            return Some(unsafe { cppobj::made::model_make_empty(obj as *mut c_void) as isize });
+        }
+        EeGeModOp::ManagerRemove => {
+            // SAFETY: live GEModelManager and GEModel
+            unsafe { crate::ge::manobj::ee_ge_modman_remove(cppobj::plain(obj), a as *mut c_void) };
+            return Some(0);
+        }
+        EeGeModOp::TexLoad => {
+            // SAFETY: live GETextureManager, UString and GETextureDescription
+            return Some(unsafe {
+                crate::ge::texobj::ee_ge_texman_load(
+                    cppobj::plain(obj),
+                    cppobj::str_text(a as usize),
+                    b as *const crate::ge::texobj::EeGeTextureDescription,
+                ) as isize
+            });
         }
         EeGeModOp::RasterActive => return Some(ee_ge_rast_active() as isize),
         // SAFETY: a live GERasterizer
@@ -360,7 +423,7 @@ impl EeGeModel {
             return r;
         }
         // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(op, obj, a) } {
+        if let Some(r) = unsafe { direct_op(op, obj, a, b) } {
             return r;
         }
         // SAFETY: the caller's contract (host and owner are copied out before the call)

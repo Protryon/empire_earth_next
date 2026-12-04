@@ -28,7 +28,6 @@ struct Host;
 unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::gamecpp::records::{pl_rts, uc_fields, un_rts};
     use crate::screens::editor_seunx::*;
-    use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
     use ee_sim::world::view::{ClassView, UnitView, WorldRead};
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
@@ -44,15 +43,9 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
         };
         // the unit u's `mUnitClass`
         let class_of = |u: usize| crate::gamecpp::records::un(u).mUnitClass as usize;
-        // the tab p1's placement records (its members' addresses, the C++'s out slot)
-        let placement = |which: u32| {
-            let mut out: usize = 0;
-            let q = [&mut out as *mut usize as *mut c_void, p[1] as *mut c_void, core::ptr::null_mut()];
-            sys::ee_screenscpp_seunx(which, q.as_ptr(), [0i32; 4].as_mut_ptr(), [0f32; 4].as_mut_ptr());
-            out
-        };
-        let gate = || &mut *(placement(EE_SCREENS_SEUNX_GATE_FIELDS) as *mut EeScreensBuildGateFields);
-        let wall = || &mut *(placement(EE_SCREENS_SEUNX_WALL_FIELDS) as *mut EeScreensBuildWallFields);
+        // the tab p1's placement records (its Rust-owned `EeScreensSeUnitParts`)
+        let gate = || crate::screens::editor_more_direct::unit_gate(p[1]);
+        let wall = || crate::screens::editor_more_direct::unit_wall(p[1]);
         Some(match op {
             // the unit class table, a class's and a unit's class's gate category and technology, a player's id
             EE_SCREENS_SEUNX_CLASS_EXISTS => table(i[0]).is_some() as i32,

@@ -313,20 +313,10 @@ macro_rules! shims {
 }
 
 shims! {
-    // UIManager.cpp's (lle_manager.rs); the events file's count is UIHotKey.cpp's
-    fn key_copy(key: usize) = ee_uicpp_key_copy;
-    fn form_translated_key(form: usize, repeat: i32) -> c_long = ee_uicpp_form_translated_key;
-    fn es_verify(line: u32, expression: EeUiShimText) = ee_uicpp_es_verify;
-    fn instance_reference(instance: usize) = ee_uicpp_instance_reference;
-    fn instance_dereference(instance: usize) = ee_uicpp_instance_dereference;
-    fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> c_long = ee_uicpp_db_find;
+    // UIManager.cpp's (lle_manager.rs)
     fn mouse_left_handed() -> bool = ee_ui_mouse_left_handed;
     fn mouse_set_left_handed(left: bool) = ee_ui_mouse_set_left_handed;
-    // UIForm.cpp's (lle_form.rs); the file's open, read and close are UIHotKey.cpp's
-    fn form_help_clear() = ee_uicpp_form_help_clear;
-    fn control_help_string(control: usize) -> bool = ee_uicpp_control_help_string;
-    fn event_uninitialize(event: usize) = ee_uicpp_event_uninitialize;
-    fn event_initialize(event: usize) = ee_uicpp_event_initialize;
+    // UIForm.cpp's (lle_form.rs)
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = ee_uicpp_mgr_create_form;
     // UIControlsTable.cpp's (lle_table.rs)
     fn strings_new() -> usize = ee_uicpp_strings_new;
@@ -334,12 +324,23 @@ shims! {
     fn strings_resize(strings: usize, count: u32) = ee_uicpp_strings_resize;
     fn strings_count(strings: usize) -> u32 = ee_uicpp_strings_count;
     fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = ee_uicpp_mgr_string_at;
-    fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_normal;
-    fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_pressed;
-    fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_focused;
     fn file_list_add_extension(control: usize, strings: usize, index: u32) = ee_uicpp_file_list_add_extension;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
+    // moved from User Interface.cpp to lle_ge.rs
+    fn key_copy(key: usize) = gecalls::key_copy;
+    fn form_translated_key(form: usize, repeat: i32) -> c_long = gecalls::form_translated_key;
+    fn es_verify(line: u32, expression: EeUiShimText) = gecalls::es_verify;
+    fn instance_reference(instance: usize) = gecalls::instance_reference;
+    fn instance_dereference(instance: usize) = gecalls::instance_dereference;
+    fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> c_long = gecalls::db_find;
+    fn form_help_clear() = gecalls::form_help_clear;
+    fn control_help_string(control: usize) -> bool = gecalls::control_help_string;
+    fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
+    fn event_initialize(event: usize) = gecalls::event_initialize;
+    fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_normal;
+    fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_pressed;
+    fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_focused;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
     fn hot_key_set_just_pressed(key: usize, event: usize) = gecalls::hot_key_set_just_pressed;
     fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
