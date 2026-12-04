@@ -32,11 +32,6 @@ public:
     T GetY() const { return this->mY; }
     void SetX(T inX) { this->mX = inX; }
     void SetY(T inY) { this->mY = inY; }
-    // each difference written out twice (a squaring macro's shape): the one form that gives both the float copy
-    // (GETerrainMesh.cpp 0x1002fe6c: y difference first, the squares from st0/st2) and the long copy
-    // (U2DSparseArray.cpp 0x10055899: x and y kept in eax/edx, inPoint in esi)
-    T DistanceToSquared(const U2DPoint& inPoint) const
-        { return (this->mX - inPoint.GetX()) * (this->mX - inPoint.GetX()) + (this->mY - inPoint.GetY()) * (this->mY - inPoint.GetY()); }
     // x and y from (to) an open file, each through its typed call; kErrorNotOpen when it is not open, else the first
     // error (ee_base math u2d.rs; T is long or float)
     long Load(FSFile& inFile) { return ee_u2d_point_io(&inFile, &this->mX, std::is_floating_point<T>::value, false); }

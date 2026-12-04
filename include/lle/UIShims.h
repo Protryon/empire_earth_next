@@ -32,7 +32,4 @@ struct EeUiShimText {
 #define EE_UI_CASE(name) extern "C" intptr_t ee_uicpp_##name(void* inObj, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
 #define EE_UI_VOID(name) extern "C" void ee_uicpp_##name(void* inObj, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
 
-inline UString UIShimString(EeUiShimText inText) { return UString(std::string((const char*)inText.ptr, inText.len).c_str()); }
-inline std::string UIShimStd(EeUiShimText inText) { return std::string((const char*)inText.ptr, inText.len); }
-
 #endif

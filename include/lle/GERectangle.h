@@ -40,9 +40,6 @@ public:
         *this = GERectangle((float)UMFloor(this->mLeft + 0.5f), (float)UMFloor(this->mTop + 0.5f),
                             (float)UMFloor(this->mRight + 0.5f), (float)UMFloor(this->mBottom + 0.5f));
     }
-    // the overlap into outRectangle; false, nothing changed, when they do not overlap
-    bool And(const GERectangle& inRectangle, GERectangle& outRectangle) const
-        { return ee_ge_rect_and(GERust(*this), GERust(inRectangle), GERust(outRectangle)); }
 };
 
 #endif

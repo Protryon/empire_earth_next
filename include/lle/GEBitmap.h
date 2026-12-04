@@ -21,9 +21,6 @@ public:
     // `GEBitmap::Make()` (LLE/UI round 13: Rust-made, cppobj.rs `made`; white, unscaled, one texture slot per screen,
     // one reference). Its last Dereference frees it in Rust (its kind's deletion): no C++ constructor or destructor.
     static GEBitmap* Make() { return static_cast<GEBitmap*>(ee_ge_bitmap_make()); }
-    void ComputeStretchedCoordsAndScale(const GERectangle& inTextureRectangle, const GERectangle& inSourceRectangle,
-                                        const GERectangle& inDestinationRectangle, unsigned long inScreen)
-        { ee_ge_bmp_stretch(this->mRust, R(inTextureRectangle), R(inSourceRectangle), R(inDestinationRectangle), inScreen); }
     void GetColorPerVertex(GEColor& outTopLeft, GEColor& outTopRight, GEColor& outBottomRight,
                            GEColor& outBottomLeft) const
         { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::Colors, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
@@ -32,7 +29,6 @@ public:
         { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::SetColors, &inColor, &inColor, &inColor, &inColor); }
     void SetTexture(GETexture* inTexture, unsigned long inScreen) { ee_ge_bmp_set_texture(this->mRust, inTexture, inScreen); }
     EeGeBitmap* GetRust() const { return this->mRust; }
-    static const EeGeRectangle* R(const GERectangle& inRectangle) { return reinterpret_cast<const EeGeRectangle*>(&inRectangle); }
     // (ComputeRotation 0x1000fbb9 is the Rust object's; the calls on other objects are GEVertexHost's, lle/GELine.h)
 
     URust<EeGeBitmap> mRust;                      // the bitmap (ee_ge bmpobj.rs)

@@ -19,7 +19,6 @@
 #include <string.h>
 #include <utility>
 #include "lle/LowLevelEngine.h"
-#include "lle/User Interface.h"
 #include "lle/GESurface.h"
 #include "lle/GETextureManager.h"
 #include "lle/GETexture.h"

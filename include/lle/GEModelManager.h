@@ -17,10 +17,6 @@ public:
     GEModelManager(FSPath* inPath) { this->mRust = ee_ge_modman_new(&GEModelManager::Host, this, inPath); }
     // removes every unreferenced model, releases the path and the lock
     ~GEModelManager() { ee_ge_modman_free(this->mRust); }
-    // a new model registered under a numbered name ("GEModelManager::CreateModel(name_N)")
-    GEModel* CreateModel(unsigned long inPolygonCount, unsigned long inVertexCount, unsigned long inMaterialCount, unsigned long inTagPointCount,
-                         unsigned long inFrameCount, unsigned long inSubModelCount, const UString& inName, unsigned long inFlags)
-        { return (GEModel*)ee_ge_modman_create(this->mRust, inPolygonCount, inVertexCount, inMaterialCount, inTagPointCount, inFrameCount, inSubModelCount, inName, inFlags); }
     // exported, ICF-folded (0x10040123); the sum of the cached models' SizeOf()
     unsigned long GetMemoryFootprint() { return ee_ge_modman_footprint(this->mRust); }
     // The loaded model of that name, else its glTF (.glb, .gltf) found, stored and registered under the name; NULL when

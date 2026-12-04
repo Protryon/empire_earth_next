@@ -1,28 +1,17 @@
-// C:\EEX\Low-Level Engine\User Interface\UISlider.h (RECONSTRUCTION). A thumb (the UI drag-bar bitmap) moving along
-// a horizontal (style 0) or vertical (style 1) track; the scroll bar's middle part. Vtable 0x10098ddc (UIControl's
-// 34 slots, then ButtonDown, ButtonUp, ChangeRange). The original's sizeof was 0xf8 (the implicit copy ctor
-// 0x1005efdc; the object is never copied).
-//
-// The class is whole in Rust (rust/crates/ee_ui/src/sliderobj.rs, R6 ui round 10): its state and every method are
-// the Rust object mRust; UISlider.cpp holds the forwarders, the ctor and dtor and the host (the op switch). The
-// virtuals stay virtual: EEUIFSEESElevation overrides ChangeRange. Requires lle/UIControl.h.
+// C:\EEX\Low-Level Engine\User Interface\UISlider.h (RECONSTRUCTION). Whole in Rust (ee_ui sliderobj.rs, lle_make.rs).
 #ifndef LLE_UISLIDER_H
 #define LLE_UISLIDER_H
 
 #include "lle/GETextureCoordinate.h"
-#include "lle/GEBitmap.h"      // the units including this header rely on it
+#include "lle/GEBitmap.h"
 #include "rust/ui/sliderobj.h"
-#include "rust/ui/lle_hosts.h"
-
 
 class LLE_API UISlider : public UIControl {
 public:
-    UISlider(unsigned long inId, const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeSlider, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::Slider; this->mRust = ee_ui_slider_new(this, ee_ui_slider_host, inSliderStyle); }
     long GetCurrentRangeValue() const { return (long)this->Call(EeUiSliderCall::CurrentRangeValue); }
     long GetMaxRange() const { return (long)this->Call(EeUiSliderCall::MaxRange); }
-
     intptr_t Call(EeUiSliderCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_slider_call(this->mRust, c, a, b, f); }
-    EeUiSlider* mRust;                      // the state (sliderobj.rs)
+    EeUiSlider* mRust;
 };
 
 #endif

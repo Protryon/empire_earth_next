@@ -17,15 +17,6 @@ public:
     float GetX() const { return this->mX; }  // inline (exported, ICF-folded with GE2DPoint's)
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
-    // the nearest entry of the quantized direction table (a 41 x 41 grid of unit directions on each cube face; the
-    // shared zero vector for (0, 0, 0)): Rust's table (ee_ge_vector_quantized)
-    const GEVector* GetQuantizedVersion() const
-    {
-        const GEVector* theVector = reinterpret_cast<const GEVector*>(ee_ge_vector_quantized(GERust(*this)));
-        ESVERIFY_AT(theVector != NULL, 383);
-        return theVector;
-    }
-    void Normalize() { ee_ge_vector_normalize(GERust(*this)); }
     void Scale(float inScale, GEVector& outVector) const { outVector = GEVector(inScale * this->mX, inScale * this->mY, inScale * this->mZ); }
 };
 
