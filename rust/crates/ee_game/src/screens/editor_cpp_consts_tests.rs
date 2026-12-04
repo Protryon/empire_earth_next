@@ -22,10 +22,9 @@ use crate::screens::editor_tscreen::*;
 use crate::screens::editor_unit::*;
 
 /// The headers the C++ names come from.
-const EE_SCREENS_SECC_HEADERS: [&str; 5] = [
+const EE_SCREENS_SECC_HEADERS: [&str; 4] = [
     "rust/crates/ee_base/src/string_ids.rs",
     "include/rust/render/gestate.h",
-    "include/lle/UIControl.h",
     "include/rust/ui/ids.h",
     "include/rust/sim/unit_ids.h",
 ];

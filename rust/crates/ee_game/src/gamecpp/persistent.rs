@@ -498,15 +498,34 @@ pub struct MemFile(pub P);
 
 impl MemFile {
     pub fn new(block_size: usize, block_count: usize) -> MemFile {
+        Self::new_with(block_size, true, block_count)
+    }
+
+    pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
         use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
         use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
         let mut spec = TempSpec::new().into_inner();
         // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
         unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
         spec.kind = EE_FS_KIND_MEMORY;
-        let state = ee_base::fs::ffi::ee_fs_mem_new(block_size, true, block_count);
+        let state = ee_base::fs::ffi::ee_fs_mem_new(block_size, growable, block_count);
         let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
         MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as P)
+    }
+
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
+    /// `new FSMemoryFile(state, owns_state)`: wraps an existing `EeFsMemFile*`.
+    pub fn from_state(state: *mut c_void, owns_state: bool) -> MemFile {
+        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
+        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        spec.kind = EE_FS_KIND_MEMORY;
+        let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+        MemFile(
+            Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P
+        )
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
@@ -555,6 +574,41 @@ impl Drop for MemFile {
     fn drop(&mut self) {
         // SAFETY: made by `new`, freed once
         unsafe { MemFile::free(self.0) };
+    }
+}
+
+/// `FSPersistentList::RegisterPersistent(p)` in pure Rust (registers the Rust `EeFsCppCalls` table first).
+///
+/// # Safety
+/// `p` is a live persistent object prototype from `persistent.rs`.
+pub unsafe fn register_persistent(p: *mut c_void) -> c_long {
+    use ee_base::fs::cppobj::{ee_fs_cpp_register, ee_fs_persistent_register_object, EeFsCppCalls};
+    use ee_base::fs::EeFsMemFile;
+
+    unsafe extern "C" fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
+        MemFile::from_state(state.cast(), true).into_raw() as *mut c_void
+    }
+    unsafe extern "C" fn load(p: *mut c_void, ma: c_ulong, mi: c_ulong, d: *mut EeFsMemFile) -> c_long {
+        let mf = MemFile::from_state(d.cast(), false);
+        ee_gamecpp_persistent_load(p, ma, mi, mf.0 as *mut c_void)
+    }
+    unsafe extern "C" fn save(p: *mut c_void, ma: c_ulong, mi: c_ulong, d: *mut EeFsMemFile) -> c_long {
+        let mf = MemFile::from_state(d.cast(), false);
+        ee_gamecpp_persistent_save(p, ma, mi, mf.0 as *mut c_void)
+    }
+
+    static CALLS: EeFsCppCalls = EeFsCppCalls {
+        new_mem_file,
+        create_default: ee_gamecpp_persistent_create_default,
+        load,
+        save,
+        tag: ee_gamecpp_persistent_tag,
+        delete: ee_gamecpp_persistent_delete,
+    };
+    // SAFETY: `CALLS` is `'static` and `p` is a live persistent object
+    unsafe {
+        ee_fs_cpp_register(&CALLS);
+        ee_fs_persistent_register_object(p)
     }
 }
 

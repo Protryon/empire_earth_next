@@ -354,6 +354,13 @@ impl EeGeTexture {
                     unsafe { ee_ge_tex_dereference(crate::ge::cppobj::counted::<Self>(obj)) };
                     return 0;
                 }
+                EeGeTexOp::SurfDereference | EeGeTexOp::TexBaseDereference if !cfg!(test) => {
+                    unsafe { crate::ge::cppobj::release(obj) };
+                    return 0;
+                }
+                EeGeTexOp::TexNew if !cfg!(test) => {
+                    return unsafe { crate::ge::cppobj::made::texture_make(obj as *mut c_void) as isize };
+                }
                 // the decoded file's reads (ee_openformats) and the rasterizer's texture handles (no handle is
                 // needed: CreateTextureHandle is kErrorOK, DestroyTextureHandle does nothing)
                 EeGeTexOp::FileInfo => {

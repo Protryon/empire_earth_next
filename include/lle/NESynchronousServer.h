@@ -1,94 +1,21 @@
-// C:\EEX\Low-Level Engine\Network Engine\NESynchronousServer.h (RECONSTRUCTION; NESynchronousServer.cpp 0x47400..0x4b04f).
-// The lock-step multiplayer server: three threads (main: incoming player inputs and responses; send: the
-// communications tick; xfer: file transfers) over one published NEServer, plus a message manager that tracks which
-// client has answered which message. The game's host answers the callbacks (ee_game gamecpp session_objs.rs).
-// Whole in Rust (ee_net server.rs; PORT_LEARNINGS "LLE Network Engine, round 4"): the class keeps the type callers
-// hold, the base class's fields and Publish's name; every other member forwards to the Rust
-// object. The original layout (sizeof 0x208) is gone with its fields; Publish's name, announcement and adapter went
-// to the Rust object with the protocol calls (round 7).
-#ifndef LLE_NESYNCHRONOUSSERVER_H
-#define LLE_NESYNCHRONOUSSERVER_H
-#include "rust/net/msgid.h"
-
-#include <stddef.h>
-#include <stdint.h>
-#include <vector>
-#include "lle/NESynchronousCommunications.h"
-#include "lle/NEProtocol.h"
+#pragma once
 #include "rust/net/net.h"
-#include "rust/game/lle.h"   // the engine's calls out (ee_game lle nemsg.rs)
-
-
-// (the slot values are NESlot, rust/net/msgid.h; 0xff, no slot, was knessPlayerSlotNotAvailable in the original's
-// assert texts and had no user left.)
-
-class LLE_API NESynchronousServer : public NESynchronousCommunications {
+#include "rust/game/lle.h"
+class NESynchronousCommunications {
 public:
-    // inHost, inMessageManagerHost: the game's (ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host)
-    NESynchronousServer(EeNetSvHostFn inHost, EeNetMmHostFn inMessageManagerHost, unsigned char inMaxPlayers, unsigned long inDefaultSendInterval, unsigned char inPTsPerCT, unsigned long inMaxPhysicsTicksPerSecond,
-                        unsigned long inMinPhysicsTicksPerSecond, float inPhysicsTickCostFactor, unsigned long inMaxSendInterval, unsigned long inSendIntervalIncrement, unsigned long inSendIntervalDecrement,
-                        unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick,
-                        UWideString& inName, bool inAllowNewConnections, bool inAnnounce, unsigned long inNetworkAdapter)
-        : NESynchronousCommunications(inCurrentCommunicationsTick)
-    {
-        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, ee_lle_ne_queue_host, this->mComms,
-                                           inMaxPlayers, inDefaultSendInterval, inPTsPerCT, inMaxPhysicsTicksPerSecond,
-                                           inMinPhysicsTicksPerSecond, inPhysicsTickCostFactor, inMaxSendInterval,
-                                           inSendIntervalIncrement, inSendIntervalDecrement, inCurrentCommunicationsTick,
-                                           inCurrentPhysicsTick, static_cast<const char*>(inName), inAllowNewConnections,
-                                           inAnnounce, inNetworkAdapter);
-    }
+    NESynchronousCommunications(unsigned long cts = 0) : mComms(ee_net_comms_new((uint32_t)cts)) {}
+    EeNetComms* mComms;
+    EeNetServer* mServer = NULL;
+    EeNetClient* mClient = NULL;
 protected:
-    // (not virtual: the game deletes its communications by kind, ee/EECommunications.h)
-    ~NESynchronousServer() { ee_net_sv_free(this->mServer); }
-
-public:
-
-    void AllowNewPlayers(bool inAllow) { ee_net_sv_allow_new_players(this->mServer, inAllow); }
-    long GetClientAddress(unsigned long inIndex, UWideString& outAddress)
-    {
-        return ee_net_pr_client_address(this->Protocol(), ee_net_sv_server(this->mServer), (uint32_t)inIndex, NEProtocol::SetTo<UWideString>,
-                                        &outAddress);
-    }
-    unsigned char GetGameState() const { return (unsigned char)ee_net_sv_get(this->mServer, EeNetSvGet::GameState); }
-    bool GetGameWasPublished() const { return ee_net_sv_get(this->mServer, EeNetSvGet::GameWasPublished) != 0; }
-    void ResetXfer() { ee_net_pr_reset(this->Protocol(), ee_net_sv_server(this->mServer), true, 0); }
-    void SetGameState(unsigned char inState) { ee_net_sv_set(this->mServer, EeNetSvSet::GameState, inState); }
-    void SetSendToSlotForPlayer(unsigned char inPlayer, unsigned char inSlot) { ee_net_sv_set_send_to_slot_for_player(this->mServer, inPlayer, inSlot); }
-    void StartPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 1); }
-    void StartWaitingForReconnects(unsigned long inTime) { ee_net_sv_start_waiting_for_reconnects(this->mServer, (uint32_t)inTime); }
-    void StopPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 0); }
-    // TEST ONLY: the headless simulation (platform/PlatSim.h). The physics thread sends the next communications tick
-    // itself; the send thread sends none while the game runs.
-    // TEST ONLY (platform/PlatSim.h): the headless simulation's next communications tick, sent by the physics thread as
-    // soon as it has run the last one, at the configured maximum rate, never tuned (ee_net server.rs)
-    void SimCommunicationsTick() { ee_net_sv_sim_communications_tick(this->mServer); }
-
-    void AbortXfer(unsigned long inXferID) { ee_net_sv_abort_xfer(this->mServer, (uint32_t)inXferID); }
-    // Collects world checksums per tick; once every human has answered, marks the out-of-sync slots
-    void LogChecksumResponse(NEMRecord* inMessage)   // a world database checksum response
-    {
-        // the world database checksum response: its tick, its checksum
-        ee_net_sv_log_checksum_response(this->mServer, inMessage->Get<uint32_t>(0), inMessage->Get<uint32_t>(1),
-                                        inMessage->GetOriginatingSlot());
-    }
-    long LogResponse(NEMessage* inMessage) { return ee_net_sv_log_response(this->mServer, inMessage); }   // kErrorOK
-    void PauseGame() { ee_net_sv_pause_game(this->mServer, true); }
-    unsigned long SendToAllAndWait(NEMessage* inMessage, unsigned long inTimeout, unsigned long inRetries)
-    {
-        return (unsigned long)ee_net_sv_send_to_all_and_wait(this->mServer, inMessage, (uint32_t)inTimeout, (uint32_t)inRetries);
-    }
-    void UnpauseGame() { ee_net_sv_pause_game(this->mServer, false); }
-    long XferFileToClient(FSFileSpec& inFile, unsigned long inUserData, unsigned char inSlot, unsigned long& outXferID,
-                          bool inP5)
-        { return ee_net_sv_xfer_file_to_client(this->mServer, &inFile, (uint32_t)inUserData, inSlot, &outXferID); }
-
-    void StartThreads() { ee_net_sv_start_threads(this->mServer); }
-
-    // (the server's and its message manager's calls out to the game, the original's pure virtuals, vtable 0x9891c
-    // slots 9..27: the game's hosts, ee_game gamecpp session_objs.rs, then ee_game lle nemsg.rs the engine's)
-
-    EeNetProtocol* Protocol() const { return static_cast<EeNetProtocol*>(ee_net_sv_protocol(this->mServer)); }   // protocol 0 (ee_net ffi_protocol.rs)
+    ~NESynchronousCommunications() { ee_net_comms_free(mComms); }
 };
-
-#endif
+class NESynchronousServer : public NESynchronousCommunications {
+public:
+    NESynchronousServer(EeNetSvHostFn h, EeNetMmHostFn mm, unsigned char mp, unsigned long dsi, unsigned char ppc, unsigned long maxp, unsigned long minp, float pcf,
+                        unsigned long msi, unsigned long sii, unsigned long sid, unsigned long ct, unsigned long pt, UWideString& n, bool anc, bool ann, unsigned long na)
+        : NESynchronousCommunications(ct)
+        { mServer = ee_net_sv_new_game(this, h, mm, ee_lle_ne_queue_host, mComms, mp, dsi, ppc, maxp, minp, pcf, msi, sii, sid, ct, pt, static_cast<const char*>(n), anc, ann, na); }
+protected:
+    ~NESynchronousServer() { ee_net_sv_free(mServer); }
+};

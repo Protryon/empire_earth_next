@@ -22,6 +22,11 @@ pub(super) fn float(op: O, p: P, a: &[i64; 8]) -> Option<f64> {
     imp::float(op, p, a)
 }
 
+#[cfg(not(test))]
+pub(super) fn new_picker_storage() -> P {
+    imp::new_picker_storage()
+}
+
 #[cfg(test)]
 pub(super) fn int(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<i64> {
     None
@@ -30,6 +35,11 @@ pub(super) fn int(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<i64> {
 #[cfg(test)]
 pub(super) fn float(_: O, _: P, _: &[i64; 8]) -> Option<f64> {
     None
+}
+
+#[cfg(test)]
+pub(super) fn new_picker_storage() -> P {
+    0
 }
 
 /// cbindgen:ignore
@@ -93,7 +103,15 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
+    use ee_sim::combat::captured::ee_combat_effect_weapon_point;
+    use ee_sim::combat::geometry::{
+        EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
+    };
+    use ee_sim::units::goal_calls::{ee_units_goal_point, ee_units_location_goal_of};
+    use ee_sim::units::goal_obj::ee_units_goal_call;
+    use ee_sim::units::goals::{ee_units_gq_get, ee_units_gq_len};
     use ee_sim::units::group_host::ee_units_group_unit;
+    use ee_sim::units::rust_goal::{EE_UNITS_GOAL_LOAD_FIELDS, EE_UNITS_GOAL_LOCATION};
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
 
@@ -129,6 +147,12 @@ mod imp {
         count: c_ulong,
         show_hidden: c_long,
         orthographic: bool,
+    }
+
+    pub(super) fn new_picker_storage() -> P {
+        // SAFETY: zero-initialized PickerFields (immediately populated by pz_construct)
+        let boxed: Box<PickerFields> = Box::new(unsafe { std::mem::zeroed() });
+        Box::into_raw(boxed) as P
     }
 
     fn picker<'a>(p: P) -> &'a mut PickerFields {
@@ -383,6 +407,20 @@ mod imp {
 
     fn group(g: P) -> *mut ee_sim::units::group_obj::EeUnitsGroup {
         g as *mut _
+    }
+
+    /// `cx->mGoalQueues[index].mGoals` (the C++ indexed the vector unchecked).
+    fn goal_queue(cx: P, index: i64) -> *const ee_sim::units::goals::EeUnitsGoalQueue {
+        ee_sim::units::goals::unit_queues(cx as u64)[index as usize]
+    }
+
+    /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0.
+    fn goal_cast(goal: P, kind: u8) -> i64 {
+        if goal != 0 && rec::goal(goal).kind as i64 == kind as i64 {
+            goal as i64
+        } else {
+            0
+        }
     }
 
     fn current_player() -> P {
@@ -1146,7 +1184,156 @@ mod imp {
                     );
                     0
                 }
+                O::RoStatsName => (rec::un(p).mStats as usize + object_layout().stats_name as usize) as i64,
+                O::FxWeaponPoint => {
+                    let site = a[0] as i32;
+                    let ee_model = a[1] as P;
+                    let list = a[2] as P;
+                    let has_list = a[3] != 0;
+                    let out_start = a[4] as usize as *mut Ge3DPoint;
+                    let loc =
+                        &*((p + ee_sim::world::layout::layout().complex_location as usize) as *const GeTransformation);
+                    let mut input =
+                        EeCombatWeaponIn { list_present: 1, scale: physical_scale(p), ..Default::default() };
+                    for r in 0..4 {
+                        for c in 0..4 {
+                            input.location[r * 4 + c] = loc.m[r][c];
+                        }
+                    }
+                    let mut chain: Vec<[f32; 16]> = Vec::new();
+                    if !has_list {
+                        input.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
+                        let def = *((ee_model + object_layout().gobj_default_point as usize) as *const Ge3DPoint);
+                        input.top = [def.x, def.y, def.z];
+                    } else {
+                        let tag_idx = rec::cx(p).mWeaponTagPoint as usize;
+                        let point = (*(list as *const EeGfxTagList)).point(tag_idx);
+                        let tp = (ee_model + object_layout().gobj_turret_parts as usize) as *const usize;
+                        if *tp != *tp.add(1) {
+                            input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
+                            let mut part: c_ulong = 0;
+                            if crate::preload_media::ee_preload_find_turret_part(
+                                ee_model as *mut c_void,
+                                point.mModel,
+                                &mut part,
+                            ) == 0
+                            {
+                                input.turret = 1;
+                                let angles =
+                                    *((p + object_layout().complex_turret_angles as usize) as *const *const f32);
+                                input.yaw = *angles.add(part as usize);
+                            }
+                        } else {
+                            input.kind = EE_COMBAT_WEAPON_KIND_POINT;
+                        }
+                        let frame = physical_frame(p) as usize;
+                        let pt_model = point.mModel as P;
+                        let frames =
+                            ee_ge_mod_ptr(model(pt_model), EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint;
+                        let local = *(*frames.add(frame)).add(point.mIndex as usize);
+                        input.point = [local.x, local.y, local.z];
+                        let mut link = pt_model;
+                        while link != 0 {
+                            let step = *(ee_ge_mod_ptr(model(link), EeGeModPtr::InternalTransforms)
+                                as *const GeTransformation)
+                                .add(frame);
+                            let mut mat = [0.0f32; 16];
+                            for r in 0..4 {
+                                for c in 0..4 {
+                                    mat[r * 4 + c] = step.m[r][c];
+                                }
+                            }
+                            chain.push(mat);
+                            link = ee_ge_mod_get(model(link), EeGeModVal::Parent) as P;
+                        }
+                        input.chain = chain.len() as i32;
+                    }
+                    let mut start = [0.0f32; 3];
+                    ee_combat_effect_weapon_point(
+                        site,
+                        &input,
+                        if chain.is_empty() { std::ptr::null() } else { chain.as_ptr() },
+                        start.as_mut_ptr(),
+                    );
+                    *out_start = Ge3DPoint { x: start[0], y: start[1], z: start[2] };
+                    0
+                }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
+                // the selection boxes (the main game's and the editor's) and the editor's brush
+                O::RoEditorSelectUnits => crate::screens::ui_objects::editor_select_units() as i64,
+                O::RoSelectionIsDrawn => (*crate::screens::ui_objects::select_units_fields(p)).mD1 as i64,
+                O::RoSelectionRectangle => {
+                    std::ptr::addr_of!((*crate::screens::ui_objects::select_units_fields(p)).mRA0) as i64
+                }
+                O::SnBrushRectangle => {
+                    let g = &*crate::screens::ui_objects::editor_brush_group();
+                    *(a[0] as usize as *mut GeRectangle) =
+                        GeRectangle { bottom: g.bottom, left: g.left, right: g.right, top: g.top };
+                    0
+                }
+                O::SnBrushHighlightShown => (*crate::screens::ui_objects::editor_brush_group()).highlight_shown as i64,
+                // the terrain's colour under a volcano and a farm
+                O::FxTerrainColor => {
+                    let tile = ee_ge_tm_tile(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong);
+                    *(a[2] as usize as *mut GeColor) =
+                        super::super::db_media::terrain_color((*tile).texture_set_id as c_ulong as c_long);
+                    0
+                }
+                // the sounds
+                O::FxComputeSound => {
+                    ee_sim::units::uu_ffi::ee_units_uu_compute_sound(
+                        f[0],
+                        a[0] as usize as *const [f32; 3],
+                        a[1] as usize as *mut f32,
+                        a[2] as usize as *mut f32,
+                        a[3] as usize as *mut f32,
+                    );
+                    0
+                }
+                O::FxPlayAnimationSound => super::super::utilities::ee_gamecpp_play_animation_sound(
+                    a[0] as usize as *const c_void,
+                    a[1] as usize as *mut c_void,
+                    0,
+                    a[2] as usize as *mut c_void,
+                    a[3] as c_ulong,
+                    a[4] != 0,
+                ) as i64,
+                // the units' goal queues and goals
+                O::FxQueueGoalCount => ee_units_gq_len(goal_queue(p, a[0])) as i64,
+                O::FxQueueGoalAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as usize) as i64,
+                O::FxQueueGoalGetAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as c_ulong as usize) as i64,
+                O::FxLocationGoalCast => goal_cast(p, 1),  // kGoalLocation
+                O::FxAttackUnitCast => goal_cast(p, 2),    // kGoalAttackUnit
+                O::FxLoadGarrisonCast => goal_cast(p, 12), // kGoalLoadGarrison
+                O::FxGoalForcedMove => ee_units_location_goal_of(p as u64).forced_move as i64,
+                O::FxGoalAutoWaypoint => ee_units_location_goal_of(goal_cast(p, 1) as u64).auto_waypoint as i64,
+                O::FxGoalLocation => {
+                    ee_units_goal_point(EE_UNITS_GOAL_LOCATION, p as *const _, 0, a[0] as usize as *mut [f32; 3], true);
+                    0
+                }
+                O::FxGoalLoadContainer => {
+                    ee_units_goal_call(EE_UNITS_GOAL_LOAD_FIELDS, p as *const _, 0, 0, std::ptr::null_mut())
+                }
+                O::FxGoalAttackTarget => ee_sim::combat::goal_attack::ee_combat_attack_of(p as u64).target as i64,
+                // the graphic effects' media
+                O::FwGeffLoad => {
+                    crate::preload_media::ee_preload_effect_load(p as *mut c_void, a[0] != 0);
+                    0
+                }
+                O::FwGeffUnload => {
+                    crate::preload_media::ee_preload_effect_unload(p as *mut c_void);
+                    0
+                }
+                // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)
+                O::FwMemoryNew => {
+                    ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64
+                }
+                O::FwMemoryDelete | O::FxFileSpecDelete => {
+                    if p != 0 {
+                        ee_base::fs::path_obj::delete_found_file(p as *mut c_void);
+                    }
+                    0
+                }
                 _ => return None,
             }
         })
@@ -1197,6 +1384,32 @@ mod imp {
                 // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
                 let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };
                 (e.bottom - e.top) as f64
+            }
+            O::RulesSpeedFactor => {
+                let n = &ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
+                let v = if n.world_row < 0 {
+                    n.float
+                } else {
+                    let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+                    if n.world_value == 0 {
+                        e.mFloatValue
+                    } else {
+                        e.mFloatValue2
+                    }
+                };
+                v as f64
+            }
+            O::DkModelHeight => {
+                // SAFETY: `p` is a live `EEComplexUnit*`, `mModel` precedes `mScale` in `GEPhysicalModel`
+                unsafe {
+                    let model =
+                        *((p + object_layout().complex_scale as usize - core::mem::size_of::<usize>()) as *const usize);
+                    let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
+                    let boxes =
+                        ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes)
+                            as *const ee_base::math::types::GeBoundingBox;
+                    (*boxes).height as f64
+                }
             }
             _ => return None,
         })

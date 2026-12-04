@@ -189,8 +189,8 @@ Stage one round at a time. Each staging moves `origin/rust`, and the lanes merge
 ### The full check and a `main` merge
 
 Every few rounds, the coordinator does the following on a `rust` tip:
-1. Run the full check set (see "The checks"): every capture profile, both saveload runs, every tour,
-   `gates.sh --legacy`, the data gate.
+1. Run the full check set (see "The checks"): every capture profile, both saveload runs, every tour, the data
+   gate. (`gates.sh --legacy` was retired from it on 2026-12-03.)
 2. If it passes, merge that tip into `main`.
 3. Merge `main` back into `rust`, and take a new oracle reference on that tip.
 
@@ -286,7 +286,6 @@ The **full check** before a `main` merge runs all of them.
 | Network | `python -I tools/xbuild.py nettest` and `tcptest` | as the lane's progress file records |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
 | Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
-| Old harness (full check) | `bash tools/gates.sh --legacy` | `STOP <windowed session complete> reached` |
 | UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
 | WON LAN pictures (WON rounds) | `python -I tools/lan_capture_compare.py` | only the known caret and game-name differences |
 

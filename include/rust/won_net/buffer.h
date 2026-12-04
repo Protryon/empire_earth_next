@@ -38,6 +38,15 @@ const uint8_t *ee_won_bytes_data(const EeWonByteBuffer *b);
 /// `b` is valid.
 unsigned long ee_won_bytes_length(const EeWonByteBuffer *b);
 
+/// Adopts an `EeWonByteBuffer*` into a Rust-made `RefCount` (0 references; `WonHooks::CoreBytesAdopt`).
+void *ee_won_bytes_made_adopt(EeWonByteBuffer *bytes);
+
+/// Returns the `EeWonByteBuffer*` held by a Rust-made `ByteBuffer` `RefCount` (`WonHooks::CoreBytesOf`).
+///
+/// # Safety
+/// `buf` must be a live `RefCount` from [`ee_won_bytes_made_adopt`].
+const EeWonByteBuffer *ee_won_bytes_made_of(void *buf);
+
 /// `WriteBuffer(lengthFieldSize, lengthIncludesField)`.
 EeWonWriteBuffer *ee_won_writer_new(uint8_t field_size, bool includes_field);
 

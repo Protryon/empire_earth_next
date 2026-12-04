@@ -71,23 +71,6 @@ fn event_wait(p: P, which: i64) {
 /// `kTSWaitInfinite` (`PLAT_WAIT_INFINITE`)
 const WAIT_INFINITE: u32 = 0xffff_ffff;
 
-/// The pre-loader's calls (p: the `EEDataPreLoading`, or the object a call names).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EePreloadCpp {
-    /// `player->SetUnitClassMedia(a0, 0x7f)`
-    SetUnitClassMedia = 1,
-    LoadUnitClassButtons,
-    UnloadUnitClassMedia,
-    UnloadUnitClassButtons,
-    // ---- the game's load
-    NewOptions,
-    DeleteOptions,
-    DisplayError,
-}
-
-use EePreloadCpp as O;
-
 /// The load's texts (ee/EEStringIDs.h): IDS_LOADING_GLOBAL_MEDIA, IDS_POPULATING_WORLD, IDS_LOADING_COMPLETE,
 /// IDS_WAITING_FOR_PLAYERS.
 const IDS_LOADING_GLOBAL_MEDIA: c_long = 30291;
@@ -95,48 +78,30 @@ const IDS_POPULATING_WORLD: c_long = 30294;
 const IDS_LOADING_COMPLETE: c_long = 30296;
 const IDS_WAITING_FOR_PLAYERS: c_long = 30606;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EePreloadCpp;
-    extern "C" {
-        // EEDataPreLoading.cpp
-        pub fn ee_preloadcpp(op: EePreloadCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-    }
-}
-
-/// The tests run no C++: a call is a bug of the test.
-#[cfg(test)]
-mod sys {
-    use super::EePreloadCpp;
-    pub unsafe fn ee_preloadcpp(op: EePreloadCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-}
-
 type P = usize;
-
-fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
-    let mut ai = [0i64; 4];
-    ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 2];
-    fi[..f.len()].copy_from_slice(f);
-    // SAFETY: the host's operation over the C++ objects the pre-loading thread holds
-    unsafe { sys::ee_preloadcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
-}
-
-fn h(op: O, p: P, a: &[i64]) -> i64 {
-    hf(op, p, a, &[])
-}
 
 /// `player->SetUnitClassMedia(unit_type, 0x7f)` (every media kind; the pre-loader's own case, which the tech tree's
 /// and the calamities' media loads share).
 pub fn set_unit_class_media(player: P, unit_type: i64) {
-    h(O::SetUnitClassMedia, player, &[unit_type]);
+    player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
 }
 
-fn h0(op: O) -> i64 {
-    hf(op, 0, &[], &[])
+#[cfg(not(test))]
+fn player_media(player: P, unit_type: i64, media_op: i32) {
+    // SAFETY: `player` is a live `EEPlayer*`
+    unsafe {
+        ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as c_long, media_op);
+    }
+}
+
+#[cfg(test)]
+fn player_media(_player: P, _unit_type: i64, _media_op: i32) {
+    panic!("no C++ in the tests (player_media)")
+}
+
+/// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
+extern "C" fn load_game_error_done(_form: *mut c_void) {
+    crate::screens::ui_objects::ui_post(0x430, null_mut(), null_mut());
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
@@ -188,11 +153,19 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
                 if class != 0 {
                     let unit_type = crate::gamecpp::records::uc(class).mUnitType as i64;
                     if message == MESSAGE_LOAD_CLASS {
-                        h(O::SetUnitClassMedia, player, &[unit_type]);
-                        h(O::LoadUnitClassButtons, player, &[unit_type]);
+                        player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+                        player_media(
+                            player,
+                            unit_type,
+                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                        );
                     } else {
-                        h(O::UnloadUnitClassMedia, player, &[unit_type]);
-                        h(O::UnloadUnitClassButtons, player, &[unit_type]);
+                        player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+                        player_media(
+                            player,
+                            unit_type,
+                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+                        );
                     }
                 }
             }
@@ -222,7 +195,9 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
 /// the host; on failure the game exits and shows the error.
 fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
-    let options = h0(O::NewOptions);
+    // SAFETY: `gWorld.mLobbyOptions` is live
+    let options =
+        unsafe { crate::gamecpp::global_objects::new_game_options_copy(crate::gamecpp::records::lobby_options_ptr()) };
     // `new UWideString()` (the error text; freed below)
     let error =
         Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() })) as i64;
@@ -300,7 +275,15 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();
-        h(O::DisplayError, error as P, &[]);
+        crate::gamecpp::server_direct::error_display_at(
+            crate::gamecpp::globals::get!(gUIManager),
+            0,
+            error as P as *const c_void,
+            null_mut(),
+            Some(load_game_error_done),
+            None,
+            true,
+        );
     }
     // SAFETY: as above
     unsafe { ee_ts_thread_set_priority(thread(p), priority) };
@@ -309,7 +292,8 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         let mut text = Box::from_raw(error as P as *mut ee_base::ustring::EeUWideStringObj);
         text.free();
     }
-    h(O::DeleteOptions, options as P, &[]);
+    // SAFETY: `options` was allocated by `new_game_options_copy` above
+    unsafe { crate::gamecpp::global_objects::delete_game_options(options) };
 }
 
 /// `FlushQueue`: queueing off, every queued message handled in order, the queue emptied.

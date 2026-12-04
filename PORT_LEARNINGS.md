@@ -46259,118 +46259,42 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Stale watchers pile up.** 48 `tail -f` processes and one `until grep` loop from rounds 1 to 5 were still
   alive on this worktree's logs at the start of the close. Wait with a bounded `until` loop rather than `tail -f`.
 
-## "Age of AI" mapgen: shape the generator's state, not the finished mesh (branch ai-voice-civ, 2026-11-30)
+## UI round 15 (rust-gem1): three-fork UI + LLE header round (-3,722 cpp_lines, 2026-12-03)
 
-- **Post-processing a generated map cannot work.** The first "Age of AI" slice rewrote the mesh's heights and water
-  after `Generate` had run `ApplyHeights`, `PaintTiles`, `MarkFeatures`, `Resources`, `Trees` and `PlaceFeatures`,
-  so the tile heights, shorelines, cliffs, forests and units stayed those of the Continental map underneath: the
-  terrain changed and nothing on it did (the report: "just a broken continental map"). Shape the state the steps
-  read instead: the land/water mask in `PlayerLandWater`, the rivers into `heights` after `SmoothHeights`, the
-  biome textures right after `PaintTiles` (the resources still paint their own ground on top).
-- **`mGridSize` is the working grid, not the map.** `CreateGrids` sets `mMaximumX/Y = tiles << 1` and the grids to
-  the power of two above that, but only `0..=mMaximumX` is valid (`MeshValidPoint`). Using `mGridSize` as the map's
-  extent (the first slice did) puts a third of the map out of reach: every start looked "west", the west continent
-  became one blob around the mean and its eastern twin was centred off the map.
-- **`SmoothHeights` fills a one-tile channel.** It raises the low corners of every tile that straddles the sea
-  level, so a river carved before it disappears; carve after it and before `ApplyHeights` (which keeps a dip below
-  -0.25 elevation and flattens -0.25..0 to land, the fords' trick).
-- **The land mask is `mTiles` with the owner in the low bits**: `p.index + 1` for a player, `index + 0x400` for a
-  neutral (`0x8000` a moon). The flat-area grower tests exactly those values (`is_tile_of_type`), and the resources
-  and forests also need each player's `tiles`, `tile_count` and `clump_centers`: a mask written without them
-  leaves players with no resources and no forests.
+- **Uninitialized EeUStringObj::blank() vs Rust CStr::from_ptr (cross-fork interaction).** Fork A ui15a_direct::um_load_database passed EeUStringObj::blank() (string == NULL, never ee_ustring_init*d) into UIManager::LoadDatabase. It passed alone because C++ User Interface.cpp used UString::operator+ (null-tolerant), while Fork B passed alone because C++ EEUserInterface.cpp passed UString() (non-null empty string). Merged, Fork B lle_ge::db_find called CStr::from_ptr(str_text(directory)) and faulted in strlen. Fix: always call ee_ustring_init_text on temporary EeUStringObj::blank() values and guard str_text(...) for null before CStr::from_ptr.
+- **Rust makers for C++ inheritance chains must replay base constructor calls.** UITiledBackground inherits from UIBitmapBackground, whose C++ constructor ran EeUiBgCall::BitmapInit (allocating mBitmap) before TiledInit. Fork B bgt_make_rust only called TiledInit for kind == 1, leaving mBitmap NULL on tiled backgrounds (sim_editor had none; scenario_check main game form faulted in EeGeBitmap::set_texture).
+- **Disjoint three-fork split (A: EEUserInterface/EEScreens, B: User Interface/EEUIFScenarioEditor/EEGraphics, C: include/lle/** + UI include/ee/** headers)** merged with zero conflicts across 178 files and cut -3,722 cpp_lines (logic -331, classes -5).
 
+## 2026-12-04: Burn-down 31,177 -> 4,381 cpp_lines (Sim 2-7, UI 15-22, WON 56-57, Fix 2-4, Plat 1) & main merge
 
+- **`EeRef` globals (`ee_refs!` in `global_objects.rs`)**: `gPlayerName`, `gWonPlayerName`, `gDifficultyLevel`, etc. are `EeRef(*mut u8)` pointers — always use `.0`, never `addr_of!(gobj::<ref>)` (broke `lan-game` `local 0` until fixed).
+- **`GeTransformation` layout**: translation lives in column 3 (`m[0][3], m[1][3], m[2][3]`), not row 3 (`m[3][0..2]`). `SetOrientationYPR` uses rotation order `4`, not `0`.
+- **C++ multiple-inheritance & subobject offsets**: when calling Rust `extern "C"` fns expecting base records (`EeUnitsUnitClassFields*`, `EeUnitsUnitClassUpgradeFields*`, `EeDataGraphicEffectFields*`, `EeAreaEffectTemplateFields*`, `EeScreensGaFields*`), always pass the adjusted subobject pointer (`rec::uc(...)`, `ga_fields(...)`, `+ layout().graphic_effect_fields`, `+ size_of::<c_long>()` for `EEAreaEffectTemplate`), never raw derived pointers (`FxCenterCameraAt`, `change_level`, `EE_SCENARIO_WX_GFX_GET`).
+- **Zero-allocating structs with non-zero C++ constructors**: replacing `new EEMusicManager` with `mem::zeroed::<EeGamecppMusicMembers>()` left `mRandom.{multiplier,modulus,increment} == 0`, panicking in `random/mod.rs:72` on `tour`/`ai-game`. Always initialize LCG constants (`0x343fd, 0x8000_0000, 0x269ec3`).
+- **`gluesplit.rs` sub-op dispatch & `RcBoxed` refcounts**: `game_op`'s `o()` helper must route through `game_one()` when `is_game()` so `Op::AddResources` sub-ops (`ResInit`, `ResAddMusic`, `ResAddLoader`, `ResDone`) run in Rust; fresh `ee_won_cc_table_made()` starts at refcount `0` and needs `ee_won_rc_add(tbl)` when stored in `RES_TABLE` to prevent a double-free in `ResDone`.
+- **Keep `eedata/specgen.py` structs one field per line**: `specgen.py` parses C++ structs line-by-line; collapsing `EEWorldTableEntry` fields onto comma-separated lines shrunk its parsed layout from 28 to 8 bytes.
+- **Keep extern FFI signatures exact**: calling 4-arg `ee_combat_is_seen_by` through a 3-arg extern decl left `host` NULL (`random-game --orders` RIP=0 fault); use 3-arg `ee_units_cgq_is_seen_by`. Capturing top-of-stack `*(ctx.Rsp)` on RIP=0 faults in `sim_driver/fault.rs` pinpoints null-call bugs immediately.
 
-## The wall button crashed on its own preview: a missing host case (branch rust, 2026-12-01)
+## 2026-12-04: Burn-down 4,384 -> 780 cpp_lines (Sim 8-13, UI 23-28, WON 58) & main merge
 
-- **`EEPreviewWall`'s corner-picker had no host case, so the corner list stayed empty.** `uu_body.rs`'
-  `preview_wall` sends `EE_UNITS_UB_PICK_WALL_PIECES` (one corner per wall tile, which `EEBuildWallGhosts` reads
-  for every tile). The C++ `ee_units_ub_host` had the `CORNERS_CLEAR` and `BUILD_WALL_GHOSTS` cases but not the
-  picker, so `sUbCorners` stayed empty and `EE_UNITS_GHOST_CORNER_AT`'s `(*vector<long>)[i]` read the empty
-  vector's null data pointer: pressing the wall button and moving the mouse over the map crashed. The case calls
-  the Rust `ee_units_uu_pick_wall_pieces(gWorld.mMap, &tiles, sUbCorners.data())` (the original
-  `EEPickWallPieces(tiles, corners, gWorld.mMap)`).
-- **An op implemented in Rust but absent from the C++ switch looks handled.** `uu_body.rs`'s dispatcher falls
-  back to `ee_units_ub_host`, which returns 0 for an unknown case, and the Rust unit tests answer the op on a fake
-  host: only a played game shows the gap. The header's prose (`units.h`, "the tiles at a, the corner list,
-  gWorld.mMap") names the statement the C++ case must run.
-  ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.
+- **Zero C++ `EeGameCpp` cases, zero C++ `UIControl`s, zero virtuals**: ported all remaining `WonFrontHost` cases (131) to `won_front.rs`, deleted `ga_cpp`/`seax_cpp` dispatchers, eliminated `gEEGameUI` and `EEARust` C++ allocation, and deleted 53 more C++/LLE/WON headers.
+- **Frozen test headers vs production headers**: relocating test-only `include/lle/*.h` headers to `tests/lle/include/lle/` (same pattern as `tests/platform/include/`) keeps `xbuild.py wontest` and `xbuild.py test --no-network` green while letting production `include/lle/` drop to 9 files / 142 lines.
+- **Guarding deleted-header layout tests**: `gamecpp::global_objects::tests::offsets_match_the_build_layout` reads `build/clang/layout.json`; when a C++ class header (`EEGameOptions`, `EEGameState`, `EEGameSettings`, `EEWorld`) is deleted so no C++ TU sees its definition, guard its `layout.json` assertions with `if layout.contains_key(...)`.
+- **Tooling-pinned floor (~780 `cpp_lines`)**: the remaining 8 `.cpp` files (~254 lines total) and ~526 header lines are largely pinned by build/harness/data tooling (`EEPlayer::SetGameResult` & `EEPointUnitOrTile` for `HARNESS_HOOKS`, `EEGraphics::Main` Win32 `Sleep(1)` for timeshim, `EEWorldLayout.cpp` for `records_census`, `EEUnitClassRecord.h`/`EEAmbientSound.h` for `eedata/overlay.py`, `EEControlEventID.h`/`EEStringIDs.h` for Rust const-parity tests, `User Interface.cpp`/`EETestFixture.cpp` for `/include:EETest*`).
 
-## A nomad's boat never sailed, and the scenario editor's AI choice never reached the seat (branch rust, 2026-12-02)
+## Merging 287 more upstream commits: the scenario editor's C++ host went away (branch rust, 2026-12-04)
 
-- **The nomad bootstrap unloaded at a shore but never ordered the transport there.** `ai.unload` needs the container
-  beside the beach; with `ai.shore(max = 12)` the boat usually was not, so the citizens stayed aboard and the boat
-  stayed still. `nomad_bootstrap` now finds the nearest shore (40 rings), computes a water tile beside it (the shore's
-  own sea, one of the four sides, then a step out), `ai.move`s the transport there and unloads on arrival; an
-  unexplored coast falls back to moving at the beach, and with no shore in sight the transport explores.
-- **A ship could still be left loaded once the first settlement stood.** `nomad_needed` turns false as soon as a
-  settlement foundation exists, so the bootstrap stopped and the normal AI never unloaded the rest; a 2-tile water
-  target also left the boat too far for `ai.unload`. It now keeps unloading while any container has cargo and the
-  seat has no Town Center or Capitol (a settlement, finished or not, is still a nomad town here), chooses the water
-  side **nearest the boat**, and unloads only when orthogonally beside it.
-- **The settlement must become a town centre.** Classic's garrison check first runs before the bootstrap builds the
-  settlement, then only every `town_center_upgrade_timer` (five minutes), and Age of AI's `garrison.c` rules assume a
-  Town Center/Capitol already stands (30 citizens, a nearby mine). Both now treat a settlement as the town while no
-  Town Center or Capitol stands: classic retries every 20 s and skips the queued-citizen/worker gates, Age of AI
-  scores the settlement like its `kick` producer and bypasses the 30-citizen, mine and excess gates. The citizens
-  sent inside fill its garrison; the engine then upgrades it to a Town Center.
-- **Two more ways the bootstrap could stall:** it anchored on the first citizen in `ai.units{category = "citizen"}`,
-  which includes citizens still inside a transport (tile `-10000,-10000`), so `find_site` failed; and it treated any
-  `view.town_x >= 0` as a town, although the placement's tile can be set by a citizen or a boat before a town exists
-  (the `on_water` guard cannot see a tile it has no map for). It now skips units with `u.inside`, gates only on the
-  settlement/town-centre/capitol units (foundations count), and tries every landed citizen's tile and every boat's
-  shore before giving up. A no-capitol start whose citizens are already ashore skips the sailing and builds at once.
-- **The scenario editor's AI box wrote `mGameOptions.mPlayers[slot].mEngine` but the seat kept its old AI.** The
-  options were right (a decompressed `ScenDefault.scn` had slot 1 engine 4, Classic Lua) while every computer
-  player's saved AI id was `ageofai`. `EEWorld::StartGame` now applies each seat's option (scenario, campaign and
-  scenario-editor load types) through `EECPEngineResolve`; the editor's Test/Save-and-Test applies them too
-  (`EE_SCREENS_UG_OP_APPLY_ENGINES`, before the save so the file names them). A saved game (load type 2) keeps the
-  state it loaded; a scenario's seats start their AI fresh, since the file can carry the editor's previous test.
-- **`engine_set` changed the AI id but not the loaded AI's state.** A seat that had already run ageofai kept its
-  `script = ageofai.main` and Lua memory, so selecting another engine still ran ageofai. `engine_set` now frees
-  `mNextState` and `mUnitsState` when the resolved AI id changes, so the new script is chosen at its next prepare.
-- **`voice.lua` called a local before its declaration.** `say_predefined` is declared after `M.step`, so its use in
-  `M.step` resolved to a nil global: with the LLM enabled, an error or timeout raised
-  `attempt to call a nil value (global 'say_predefined')` and the whole AI step aborted. It is forward declared now.
-- **Checked:** `cargo check`/`clippy -D warnings`/`rustfmt`; `build.py -j 10` (both profiles) and `--sim` link
-  0/0; the fixture editor exercise PASS (its Test/Save-and-Test runs the new op), the 2-AI Hard ai-game PASS with
-  `engines ['classic_lua', 'classic_lua']` (no regression in a normal start); EE-SIM on a copy of `ScenDefault.scn`
-  with only slot 1's engine changed to 4 applies `choice=4 picked=4` (the scenario's own file now says 3, the user
-  re-saved it with Age of AI; patch a copy to test the other choices); EE-SIM `--engine classic_lua,ageofai` runs
-  120 s with no `next.error` (both Lua files parse and step).
-## Alliances & Tributes read the game state's players, not the world's (branch rust, 2026-12-02)
-
-- **The diplomacy form's names, civilizations and colours came from `state::player(index)`.** In a game loaded from a
-  scenario the state's `mPlayers` entries and the world's installed players can diverge (the world's are the live
-  objects the game log and `hud_views::diplomacy_player` use). The form showed its rows with empty name/civilization
-  labels and every icon in the computer grey: `gt_player` returned 0, so the text groups were empty; `player_colour`
-  fell back to white; `player_is_human` found no human. `gt_player`, `player_is_human` and `player_colour` now read
-  `gWorld.GetPlayer(index)` (`records::world_player(records::g_world(), index)`), as the original C++ did. The state
-  list remains the setup/creation source; the views use the world.
-- **Checked:** `cargo test -p ee_game --lib` (1184 pass), `clippy -D warnings`, `rustfmt`; both build profiles link
-  0/0. The UI fixture's tour still passes; the diplomacy capture attempt was aborted before the form (the harness's
-  play loop closes the idle game), so the visual check was left to a played game.
-
-## Merging upstream's rounds (game core 27, LLE/UI 13, player/tech 13, units 22, scenario 6) into rust (branch rust, 2026-12-03)
-
-- **The conflict surface was two files.** 152 upstream commits merged with only PORT_LEARNINGS.md (both sides
-  appended) and `EEUIFScenarioEditor.cpp` (upstream's rewrite against this branch's engine cases) in conflict.
-  Resolution: upstream's file, then this branch's 18 SepxAI lines (the AI/citizens/engine cases) reapplied, and both
-  tails of PORT_LEARNINGS kept. Taking one side wholesale would have dropped a feature. `git diff -w` against the
-  upstream side tells you whether the blend is only your lines.
-- **`build/clang/layout.json` is the last build's, not the sources'.** `offsets_match_the_build_layout` reads it; after
-  a merge that changes a class layout, `cargo test` before `build.py` compares against the old file and fails on a
-  correct tree. LLE/UI round 13's `EEGameState` (no vtable, no TSLockable base, `mLock` in the record) puts
-  `mGameOptions` at 112, not 120: build first, then test.
-- **A name-table feature must update its goldens.** This branch's tribute/help_request events (kinds 5 and 6) changed
-  `event_name`, but `names.rs`'s table test and `golden_ai.txt` still expected the C++'s "unknown". Only `ee_sim`'s
-  tests see it (not `ee_game --lib`), so it survived the feature commit. The golden now names both, with a comment that
-  the C++ named them "?".
-- **`c_long` is 32-bit on Windows.** The same test wrote `kind: names::EVENT_TRIBUTE` (an i64) into `ViewEvent.kind`
-  (`c_long`): fine on the Mac, a type error on Windows. Cast at the literal.
-- **Upstream's new rmap and LLM code had not seen this branch's clippy rules**: `f32::powi`/`sin`/`cos` (G1) in
-  `rmap/generator.rs`, redundant `as u32`/`as i32` casts, a manual range contains, a `?` block, and `configure`'s nine
-  C arguments. The powi became products, sin/cos the rmap UM tables, the casts went, and `configure` carries
-  `#[allow(clippy::too_many_arguments)]` with its reason.
+- **The two modify/delete conflicts were features, not deletions.** Upstream's UI17 deleted `EEUIFScenarioEditor.cpp`
+  (the scenario editor's last ops are Rust now) and the sim burn-down removed `EEFOFindNewTargetNearOldTarget.cpp` (the
+  unit hosts are Rust). Keep the deletions and move our cases into the new hosts: the engine box's get/set/apply became
+  `editor_seunx_direct::sepx`'s `SEPX_OPTIONS_ENGINE`/`SET_OPTIONS_ENGINE`/`APPLY_ENGINE`, and the wall preview's
+  `EE_UNITS_UB_PICK_WALL_PIECES` became `unit_ai_host::ub_host`.
+- **The simplified `EEGamePreferences.h` wins; our `mScenarioAI` stays in the Rust `GameSettingsM`.** The C++ string
+  members are gone (upstream's direction). `read_settings`'s `set`/`set_default` now allocate a member's string record
+  when it is null: the fresh test profile's config reached an unconstructed member and `ee_ustring_assign(_text)`
+  dereferenced null.
+- **Upstream deleted `include/ee/EERules.h` but its `tools/eedata/cppgate` still included it.** The gate now holds an
+  `EeDataRules*` (`ee_data_rules_new`/`load`/`music_from_dbmusic`/`dump`/`free`) and calls the Rust rules directly;
+  `Refresh()` mirrored them into `EERulesData` for C++ readers the gate does not use.
 - **Checked:** both profiles link 0/0; `rust_build.py gate` PASS; `eedata.py check` PASS; `cppgate` PASS (37/37
-  tables and the dumps identical); `gates.sh` PASS (tour, seeded AI game to the time cap, LAN game).
+  tables and the dumps, 146/146 parity, 104 rules cases); `gates.sh` PASS (tour, seeded AI game to the time cap, LAN).

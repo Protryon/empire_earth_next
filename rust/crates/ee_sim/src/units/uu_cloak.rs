@@ -461,8 +461,6 @@ pub(crate) mod game {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use crate::units::sight_host::ee_units_sight_host;
-
     /// the kept effect handle's `mValue` (the C++ `sCkHandle`: `EEAddCloakEffect`'s new effect, the destroyed one)
     static CK_HANDLE: AtomicU32 = AtomicU32::new(0);
 
@@ -476,10 +474,16 @@ pub(crate) mod game {
                 match op {
                     EE_UNITS_CK_CREATE_CLOAK => {
                         // the handle the effect manager writes is the kept one (in f[0]'s bytes)
-                        let at = f.as_mut_ptr().cast::<u32>();
-                        *at = CK_HANDLE.load(Ordering::Relaxed);
-                        let v = ee_units_sight_host(op, 0, a, 0, c, d, f.as_mut_ptr().cast(), std::ptr::null_mut());
-                        CK_HANDLE.store(*at, Ordering::Relaxed);
+                        let mut handle = CK_HANDLE.load(Ordering::Relaxed);
+                        let v = crate::units::host_fwd::create_unit_effect(
+                            a,
+                            crate::units::host_fwd::graphic_effect(
+                                crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape as u32,
+                            ),
+                            std::ptr::addr_of_mut!(handle) as u64,
+                            false,
+                        );
+                        CK_HANDLE.store(handle, Ordering::Relaxed);
                         return v;
                     }
                     // the store of the kept handle (cu_view.rs)
@@ -497,6 +501,19 @@ pub(crate) mod game {
                         CK_HANDLE.store(c as u32, Ordering::Relaxed);
                         return crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]).unwrap_or(0);
                     }
+                    // `EECanPlace(player a, kUnitTypeSpaceDock, &the point f, c, d, 0, 0)` (uu_adapt.rs)
+                    EE_UNITS_CK_CAN_PLACE_DOCK => {
+                        return i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
+                            crate::units::host_fwd::free_camera() != 0,
+                            a,
+                            crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as c_long,
+                            f.as_ptr().cast(),
+                            c as c_long,
+                            d as c_long,
+                            false,
+                            0,
+                        ))
+                    }
                     EE_UNITS_CK_DOCK_FACING => {
                         return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
                             0,
@@ -512,7 +529,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]) {
                     return v;
                 }
-                ee_units_sight_host(op, 0, a, 0, c, d, f.as_mut_ptr().cast(), std::ptr::null_mut())
+                0
             }
         }
     }

@@ -71,18 +71,37 @@ pub fn get_text(m: P, wide: bool) -> Vec<u8> {
 /// A string member set to a text (no NUL inside: the text ends at the first; a `UString` through a `UWideString`
 /// of the text, the same bytes).
 pub fn set_text(m: P, wide: bool, text: &[u8]) {
+    use ee_base::ustring::{ee_ustring_new, ee_uwstring_new, EeUString, EeUWideString};
     if wide {
+        if wstr::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUWideString) = ee_uwstring_new() };
+        }
         wstr::assign(m, text)
     } else {
+        if narrow::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUString) = ee_ustring_new() };
+        }
         narrow::assign(m, text)
     }
 }
 
-/// A string member copied from another of the same kind.
+/// A string member copied from another of the same kind (a member the fixed globals left unconstructed gets its
+/// record first: the simplified `EEGameSettings` has no string members for C++ to construct).
 fn copy(m: P, wide: bool, from: P) {
+    use ee_base::ustring::{ee_ustring_new, ee_uwstring_new, EeUString, EeUWideString};
     if wide {
+        if wstr::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUWideString) = ee_uwstring_new() };
+        }
         wstr::assign_from(m, from)
     } else {
+        if narrow::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUString) = ee_ustring_new() };
+        }
         narrow::assign_from(m, from)
     }
 }
@@ -119,20 +138,15 @@ impl Strings for Members<'_> {
     }
 }
 
-/// `&EEGamePreferences::sDefaultSettings` (Empire Earth.cpp's C++ object).
+/// `&EEGamePreferences::sDefaultSettings` (global_objects.rs).
 #[cfg(not(test))]
-fn default_settings_object() -> P {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?sDefaultSettings@EEGamePreferences@@2VEEGameSettings@@A")]
-        #[cfg_attr(not(windows), link_name = "_ZN17EEGamePreferences16sDefaultSettingsE")]
-        static mut sDefaultSettings: u8;
-    }
-    core::ptr::addr_of_mut!(sDefaultSettings) as P
+pub(crate) fn default_settings_object() -> P {
+    core::ptr::addr_of_mut!(super::global_objects::sDefaultSettings) as P
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
 #[cfg(test)]
-fn default_settings_object() -> P {
+pub(crate) fn default_settings_object() -> P {
     panic!("no C++ settings in the tests")
 }
 

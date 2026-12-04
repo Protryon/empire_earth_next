@@ -117,7 +117,7 @@ pub unsafe extern "C" fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3]
 }
 
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
-pub(crate) fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
+pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
     let n = Note::begin(34);
     n.p(p).f(distance).t(tiles);
     uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
@@ -328,7 +328,7 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
 ///
 /// # Safety
 /// `EEGetUnitsOn` (42): the units of `tiles` appended to `units`; their number.
-pub(crate) fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
+pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(42);
     n.t(tiles).us(units);
     let count = uu::units_on(&mut Game, tiles, units);
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn ee_units_uu_player_units_of_type(unit_type: i32, index:
 ///
 /// # Safety
 /// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44) on `tiles` (as the C++ did).
-pub(crate) fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
+pub fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
     let n = Note::begin(if which == 0 { 36 } else { 44 });
     n.u(unit).t(tiles);
     if which == 0 {
@@ -1150,6 +1150,39 @@ pub unsafe extern "C" fn ee_units_uu_build_wall(group: u64, pieces: *const c_voi
 ///
 /// # Safety
 /// `class` and `player` are live; `out` a live unit vector.
+/// `EEPlanWall` (74) into a Rust `Vec<u64>`.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_wall(
+    start_x: f32,
+    start_y: f32,
+    end_x: f32,
+    end_y: f32,
+    class: u64,
+    player: u64,
+    foundation: bool,
+    skip_player_checks: bool,
+    pieces: &mut Vec<u64>,
+) {
+    let n = Note::begin(74);
+    n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
+    n.i(i64::from(skip_player_checks)).us(pieces);
+    uu_world::plan_wall(
+        &mut Game,
+        [start_x, start_y],
+        [end_x, end_y],
+        class,
+        player,
+        foundation,
+        skip_player_checks,
+        pieces,
+    );
+    n.us(pieces);
+}
+
+/// `EEPlanWall` (74) over a C++ unit vector.
+///
+/// # Safety
+/// `class` and `player` are live; `out` is a live `std::vector<EEUnit*>`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_uu_plan_wall(
@@ -1163,24 +1196,11 @@ pub unsafe extern "C" fn ee_units_uu_plan_wall(
     skip_player_checks: u8,
     out: *mut c_void,
 ) {
-    let n = Note::begin(74);
     // SAFETY: the caller's contract
     unsafe {
         let mut pieces = units_of(out);
-        n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(foundation.into());
-        n.i(skip_player_checks.into()).us(&pieces);
-        uu_world::plan_wall(
-            &mut Game,
-            [start_x, start_y],
-            [end_x, end_y],
-            class,
-            player,
-            foundation != 0,
-            skip_player_checks != 0,
-            &mut pieces,
-        );
+        plan_wall(start_x, start_y, end_x, end_y, class, player, foundation != 0, skip_player_checks != 0, &mut pieces);
         set_units(out, &pieces);
-        n.us(&pieces);
     }
 }
 

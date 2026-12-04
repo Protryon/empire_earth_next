@@ -770,10 +770,11 @@ fn missile_sweep() {
                 let goal = if ((i + k) & 1) == 0 {
                     crate::gamecpp::gameops_direct::new_attack_unit(m, &[target as i64], &[])
                 } else {
-                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[], &at)
+                    // the point goes by pointer (the old sim op's form), not in the float arguments
+                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[at.as_ptr() as i64, 0], &[])
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
-                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
+                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[crate::gamecpp::records::cx(a).mVelocity]);
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
                 if unsafe { (*cx_fields(m)).mFlightTime } == 0 {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
@@ -970,17 +971,7 @@ mod tests {
 
     #[test]
     fn sight_snapshot_is_the_header_kind() {
-        // the sight kinds' enum of ee/EESightCapture.h: kSightTileAdd = 1, then one each
-        let header =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../include/ee/EESightCapture.h"))
-                .expect("the header");
-        let kinds: Vec<&str> = header
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with("kSight"))
-            .map(|l| l.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
-            .collect();
-        assert_eq!(kinds[0], "kSightTileAdd");
-        assert_eq!(kinds.iter().position(|&k| k == "kSightSnapshot").map(|k| k as u32 + 1), Some(SIGHT_SNAPSHOT));
+        // kSightSnapshot was 19 in the deleted ee/EESightCapture.h
+        assert_eq!(SIGHT_SNAPSHOT, 19);
     }
 }

@@ -79,6 +79,8 @@ pub struct EeUiControlFields {
     /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
     /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
     pub mKindRecord: *mut c_void,
+    /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
+    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 /// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
@@ -544,6 +546,7 @@ impl Ctl {
             r.mAlwaysDirty = false;
             r.mControlKind = EeUiControlKind::Plain;
             r.mKindRecord = core::ptr::null_mut();
+            r.mRustFree = None;
             r.mDrawCount = 0;
             r.mIsDirty = true;
             r.mBorderType = 0;

@@ -105,6 +105,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_ADD_CONTROL => {
             direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as c_ulong as isize);
         }
+        EE_SCREENS_SEFMX_NEW_MINI_MAP => {
+            let rect = ee_ui::rect::UiRect::new(f[0], f[1], f[0] + (f[2] - 1.0), f[1] + (f[2] - 1.0));
+            return Some(out(i, crate::screens::ui_make::make_mini_map(rect, p[1], i[0] as u32, 8, 3)));
+        }
         EE_SCREENS_SEFMX_HIDE => {
             let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
             direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
@@ -398,7 +402,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
     let ga = |kind: u32| {
         // SAFETY: a new action of the kind
-        unsafe { sys::ee_screenscpp_ga_new(kind) as usize }
+        unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize }
     };
     match op {
         // ---- the textures and bitmaps
@@ -715,7 +719,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_TEXT_CLOSE => unsafe {
             libc::fclose(p[0] as *mut libc::FILE);
         },
-        _ => return None,
+        _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
     }
     Some(0)
 }
@@ -755,7 +759,6 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_uicpp_texture_load_ui(
             manager: usize,
             name: ee_ui::lle_cpp::EeUiShimText,
@@ -943,7 +946,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 }
 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
-fn see_on(kind: u32, object: usize) -> usize {
+pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
     // SAFETY: a new Rust event, owned by the wrapper made
     unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
@@ -1054,7 +1057,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SETNX_BITMAP_RELEASE => Ffi.bitmap_dereference(p[1]),
         EE_SCREENS_SETNX_TEXTURE_WIDTH => return Some(crate::screens::obj_direct::texture_size(p[1], false) as i32),
         EE_SCREENS_SETNX_TEXTURE_HEIGHT => return Some(crate::screens::obj_direct::texture_size(p[1], true) as i32),
-        _ => return None,
+        _ => return crate::screens::editor_setlb_direct::answer(op, p, i, f),
     }
     Some(0)
 }
@@ -1280,6 +1283,33 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             m.font = get!(gFontTahoma12) as isize;
             let t = &text[..text.len().saturating_sub(1)];
             return Some(out(i, toolkit(ee_ui::tableobj::EeUiTableKind::TextLabel, &m, Some(t))));
+        }
+        EE_SCREENS_SEUPX_NEW_PORTRAIT => {
+            let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
+            return Some(out(i, crate::screens::ui_make::make_portrait(p[1], r, i[0] as u32, i[1] as u32, false)));
+        }
+        EE_SCREENS_SEUPX_NEW_BAR => {
+            let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
+            return Some(out(
+                i,
+                crate::screens::ui_make::make_status_bar(i[0] as u32, i[1] as u32, r, p[1], true, true, false),
+            ));
+        }
+        EE_SCREENS_SEUPX_NEW_ATTRIBUTE => {
+            let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
+            return Some(out(
+                i,
+                crate::screens::ui_make::make_attribute(
+                    get!(gFontTahoma10) as usize,
+                    p[1],
+                    r,
+                    i[1] as u32,
+                    i[0] as u32,
+                    [0.0, 0.0, 0.0],
+                    true,
+                    0,
+                ),
+            ));
         }
         EE_SCREENS_SEUPX_PORTRAIT_RIGHT => f[0] = rect(p[0]).right,
         EE_SCREENS_SEUPX_PORTRAIT_TOP => f[0] = rect(p[0]).top,

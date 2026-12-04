@@ -1157,9 +1157,9 @@ pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
 
-/// `player->mUnitClassUpgrades[kind]` (unchecked, as the C++'s `operator[]`).
+/// `player->mUnitClassUpgrades[kind]` (0 for a missing player or past the vector, as `upgrade`).
 fn class_upgrade(player: usize, kind: i64) -> usize {
-    ee_sim::units::player_upgrades::at(player as u64, kind as c_long as usize) as usize
+    ee_sim::units::player_upgrades::upgrade(player as u64, kind) as usize
 }
 
 /// `gWorld.mPlayers[player]->mUnitClassUpgrades[kind]`.

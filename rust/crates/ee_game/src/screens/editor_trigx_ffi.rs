@@ -17,15 +17,6 @@ use crate::screens::editor_direct::{combo_append, edit_line, edit_set_text, list
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::{label_set_text, resource_string};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_seinx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 /// The `n` bytes at `p`.
 ///
 /// # Safety
@@ -519,6 +510,9 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 if let Some(r) = crate::screens::editor_instructions_ffi::seinx(op, p, i) {
                     return r;
                 }
+                if let Some(r) = crate::screens::editor_instructions_ffi::sein_directories(op, p, i) {
+                    return r;
+                }
                 use crate::screens::editor_hosts as hosts;
                 match op {
                     0..=199 => hosts::seetx(op, p, i, f),
@@ -526,10 +520,32 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                     300..=399 => hosts::setrx(op, p, i, f),
                     400..=499 => hosts::setsx(op, p, i, f),
                     500..=599 => hosts::searx(op, p, i, f),
-                    _ => {
-                        let q = p.map(|v| v as *mut c_void);
-                        sys::ee_screenscpp_seinx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                    _ if op == crate::screens::editor_trigx::EE_SCREENS_SEINX_NEW_FILE_COMBO => {
+                        const IDS: [u32; 3] = [0x44d, 0x44f, 0x451];
+                        let kind = i[0];
+                        let pat = if kind == crate::screens::editor_instructions::EE_SCREENS_SEIN_FILES_MAP {
+                            c"*.jpg"
+                        } else if kind == crate::screens::editor_instructions::EE_SCREENS_SEIN_FILES_MOVIE {
+                            c"*.mpg"
+                        } else {
+                            c"*.mp3"
+                        };
+                        let font = crate::gamecpp::globals::gSeplScreenFont as usize;
+                        let c = crate::screens::ui_make::make_file_combo(
+                            p[0],
+                            pat,
+                            IDS[kind as usize],
+                            font,
+                            f[0],
+                            f[1],
+                            150,
+                            p[1],
+                            i[1] as u32,
+                        );
+                        *(p[2] as *mut usize) = c;
+                        0
                     }
+                    _ => 0,
                 }
             }
         }

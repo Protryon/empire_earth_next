@@ -116,6 +116,24 @@ pub(crate) fn mm_flare_at(x: f32, y: f32) {
     unsafe { ee_ge_bmp_set_location(bitmap(2), &p) }
 }
 
+// ---- the map's origin (`mOrigin`: the record's since UI round 14)
+
+pub(crate) fn mm_set_origin(map: usize, x: f32, y: f32) {
+    with_rec!(map, MiniMap, MmF, |r| r.mOrigin = Ge2DPoint { x, y })
+}
+pub(crate) fn mm_origin_x(map: usize) -> f32 {
+    with_rec!(map, MiniMap, MmF, |r| r.mOrigin.x)
+}
+pub(crate) fn mm_origin_y(map: usize) -> f32 {
+    with_rec!(map, MiniMap, MmF, |r| r.mOrigin.y)
+}
+/// `bitmap i->SetLocation(mOrigin)`.
+pub(crate) fn mm_bitmap_at_origin(i: u32, map: usize) {
+    let origin = with_rec!(map, MiniMap, MmF, |r| r.mOrigin);
+    // SAFETY: the slot's live bitmap
+    unsafe { ee_ge_bmp_set_location(bitmap(i), &origin) }
+}
+
 #[cfg(not(test))]
 pub(crate) use round13::*;
 

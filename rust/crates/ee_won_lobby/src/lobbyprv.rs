@@ -398,6 +398,11 @@ pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isi
     Some(0)
 }
 
+/// `LobbyPersist()` for `persistobj.rs`: the game's `EeWonPersist*` (NULL without a lobby).
+pub(crate) fn game_persist() -> *mut crate::persistobj::EeWonPersist {
+    crate::gameprv::game_persist()
+}
+
 /// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
 pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(l)?;

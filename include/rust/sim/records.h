@@ -8,16 +8,7 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 #include "rust/data/records.h"
-#include "lle/LowLevelEngineCore.h"
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GE3DLine.h"
-#include "lle/GERectangle.h"
-#include "lle/GETransformation.h"
-#include "lle/GEColor.h"
-#include "lle/U2DPoint.h"
-#include "lle/UString.h"
-#include "lle/UWideString.h"
+#include "lle/LowLevelEngine.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -776,6 +767,23 @@ struct EeCalamityData {
   int32_t mNameID;
   /// +0xe8 -> +0x24
   bool mUnusedClassFlag;
+};
+
+/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
+/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
+///
+struct EeUnitsGoalBase {
+  bool mIsActive;
+  uint8_t mKind;
+  /// `mAction` (the action the goal starts: `kActionIdle` when made)
+  unsigned long mAction;
+  unsigned long mStartTime;
+  unsigned long mCreationTime;
+  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
+  unsigned long mID;
+  long mPathAttempts;
+  bool mB1C;
+  bool mB1D;
 };
 
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
@@ -2632,23 +2640,6 @@ struct EeUnitsComplexUnitFields {
   EeAreaEffectList mAreaEffects;
   /// the effects acting on the unit (likewise)
   EeAreaEffectList mAffectingAreaEffects;
-};
-
-/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
-/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
-///
-struct EeUnitsGoalBase {
-  bool mIsActive;
-  uint8_t mKind;
-  /// `mAction` (the action the goal starts: `kActionIdle` when made)
-  unsigned long mAction;
-  unsigned long mStartTime;
-  unsigned long mCreationTime;
-  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
-  unsigned long mID;
-  long mPathAttempts;
-  bool mB1C;
-  bool mB1D;
 };
 
 /// `EEMap`'s plain members (ee/EEMap.h), in the class's order.

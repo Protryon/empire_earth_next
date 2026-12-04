@@ -313,72 +313,73 @@ macro_rules! shims {
 }
 
 shims! {
-    // UIManager.cpp's (lle_manager.rs); the events file's count is UIHotKey.cpp's
-    fn file_read_count(file: usize, count: EeUiShimULongOut) -> c_long = ee_uicpp_file_read_count;
-    fn mgr_rasterizer_screen(m: usize) = ee_uicpp_mgr_rasterizer_screen;
-    fn mgr_window(m: usize) -> usize = ee_uicpp_mgr_window;
-    fn window_origin_x(w: usize) -> f32 = ee_uicpp_window_origin_x;
-    fn window_origin_y(w: usize) -> f32 = ee_uicpp_window_origin_y;
-    fn window_width(w: usize) -> u32 = ee_uicpp_window_width;
-    fn window_height(w: usize) -> u32 = ee_uicpp_window_height;
-    fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) = ee_uicpp_mgr_blending;
-    fn key_copy(key: usize) = ee_uicpp_key_copy;
-    fn form_translated_key(form: usize, repeat: i32) -> c_long = ee_uicpp_form_translated_key;
-    fn callback_manager(callback: usize, m: usize, id: u32) -> usize = ee_uicpp_callback_manager;
-    fn callback_form(callback: usize, form: usize, id: u32) -> usize = ee_uicpp_callback_form;
-    fn mgr_texture_manager(m: usize) -> usize = ee_uicpp_mgr_texture_manager;
-    fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui;
-    fn texture_stage_alpha(t: usize, mode: u32) = ee_uicpp_texture_stage_alpha;
-    fn texture_stage_color(t: usize, mode: u32) = ee_uicpp_texture_stage_color;
-    fn texture_stage_min(t: usize, mode: u32) = ee_uicpp_texture_stage_min;
-    fn texture_stage_mag(t: usize, mode: u32) = ee_uicpp_texture_stage_mag;
-    fn texture_stage_mip(t: usize, mode: u32) = ee_uicpp_texture_stage_mip;
-    fn texture_stage_bias(t: usize, bias: f32) = ee_uicpp_texture_stage_bias;
-    fn texture_stage_address(t: usize, mode: u32) = ee_uicpp_texture_stage_address;
-    fn texture_width(t: usize) -> u32 = ee_uicpp_texture_width;
-    fn texture_height(t: usize) -> u32 = ee_uicpp_texture_height;
-    fn bitmap_new() -> usize = ee_uicpp_bitmap_new;
-    fn bitmap_set_texture(b: usize, t: usize, screen: u32) = ee_uicpp_bitmap_set_texture;
-    fn bitmap_texture(b: usize, screen: u32) -> usize = ee_uicpp_bitmap_texture;
-    fn bitmap_set_opacity(b: usize, opacity: f32) = ee_uicpp_bitmap_set_opacity;
-    fn bitmap_uvs(b: usize, uvs: EeUiShimF32Out) = ee_uicpp_bitmap_uvs;
-    fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = ee_uicpp_bitmap_set_uvs;
-    fn es_verify(line: u32, expression: EeUiShimText) = ee_uicpp_es_verify;
-    fn instance_reference(instance: usize) = ee_uicpp_instance_reference;
-    fn instance_dereference(instance: usize) = ee_uicpp_instance_dereference;
-    fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> c_long = ee_uicpp_db_find;
-    fn file_delete(file: usize) = ee_uicpp_file_delete;
+    // UIManager.cpp's (lle_manager.rs)
     fn mouse_left_handed() -> bool = ee_ui_mouse_left_handed;
     fn mouse_set_left_handed(left: bool) = ee_ui_mouse_set_left_handed;
-    // UIForm.cpp's (lle_form.rs); the file's open, read and close are UIHotKey.cpp's
-    fn file_open(file: usize) = ee_uicpp_file_open;
-    fn file_read(file: usize, data: EeUiShimU8Out, length: c_ulong) -> c_long = ee_uicpp_file_read;
-    fn file_close(file: usize) = ee_uicpp_file_close;
-    fn form_help_clear() = ee_uicpp_form_help_clear;
-    fn control_help_string(control: usize) -> bool = ee_uicpp_control_help_string;
-    fn hot_key_set_just_pressed(key: usize, event: usize) = ee_uicpp_hot_key_set_just_pressed;
-    fn hot_key_set_pressed(key: usize, event: usize) = ee_uicpp_hot_key_set_pressed;
-    fn hot_key_set_just_unpressed(key: usize, event: usize) = ee_uicpp_hot_key_set_just_unpressed;
-    fn hot_key_set_double_pressed(key: usize, event: usize) = ee_uicpp_hot_key_set_double_pressed;
-    fn event_uninitialize(event: usize) = ee_uicpp_event_uninitialize;
-    fn event_initialize(event: usize) = ee_uicpp_event_initialize;
-    fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = ee_uicpp_mgr_create_form;
-    // UIControlsTable.cpp's (lle_table.rs)
-    fn strings_new() -> usize = ee_uicpp_strings_new;
-    fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
-    fn strings_resize(strings: usize, count: u32) = ee_uicpp_strings_resize;
-    fn strings_count(strings: usize) -> u32 = ee_uicpp_strings_count;
-    fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = ee_uicpp_mgr_string_at;
-    fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_normal;
-    fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_pressed;
-    fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_focused;
-    fn file_list_add_extension(control: usize, strings: usize, index: u32) = ee_uicpp_file_list_add_extension;
-    fn mgr_texture_manager_by_screen(m: usize) -> usize = ee_uicpp_mgr_texture_manager_by_screen;
-    fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui_string;
-    fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) = ee_uicpp_bitmap_stretch;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
-    fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = crate::lle_hosts::hook_create_form;
+    // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
+    fn strings_new() -> usize = crate::lle_make::strings_new;
+    fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
+    fn strings_resize(strings: usize, count: u32) = crate::lle_make::strings_resize;
+    fn strings_count(strings: usize) -> u32 = crate::lle_make::strings_count;
+    fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = crate::lle_make::mgr_string_at;
+    fn file_list_add_extension(control: usize, strings: usize, index: u32) = crate::lle_make::file_list_add_extension;
+    // moved from User Interface.cpp to lle_ge.rs
+    fn key_copy(key: usize) = gecalls::key_copy;
+    fn form_translated_key(form: usize, repeat: i32) -> c_long = gecalls::form_translated_key;
+    fn es_verify(line: u32, expression: EeUiShimText) = gecalls::es_verify;
+    fn instance_reference(instance: usize) = gecalls::instance_reference;
+    fn instance_dereference(instance: usize) = gecalls::instance_dereference;
+    fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> c_long = gecalls::db_find;
+    fn form_help_clear() = gecalls::form_help_clear;
+    fn control_help_string(control: usize) -> bool = gecalls::control_help_string;
+    fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
+    fn event_initialize(event: usize) = gecalls::event_initialize;
+    fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_normal;
+    fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_pressed;
+    fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_focused;
+    // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
+    fn hot_key_set_just_pressed(key: usize, event: usize) = gecalls::hot_key_set_just_pressed;
+    fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
+    fn hot_key_set_just_unpressed(key: usize, event: usize) = gecalls::hot_key_set_just_unpressed;
+    fn hot_key_set_double_pressed(key: usize, event: usize) = gecalls::hot_key_set_double_pressed;
+    fn callback_manager(callback: usize, m: usize, id: u32) -> usize = gecalls::callback_manager;
+    fn callback_form(callback: usize, form: usize, id: u32) -> usize = gecalls::callback_form;
+    fn mgr_rasterizer_screen(m: usize) = gecalls::mgr_rasterizer_screen;
+    fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
+    fn window_origin_x(w: usize) -> f32 = gecalls::window_origin_x;
+    fn window_origin_y(w: usize) -> f32 = gecalls::window_origin_y;
+    fn window_width(w: usize) -> u32 = gecalls::window_width;
+    fn window_height(w: usize) -> u32 = gecalls::window_height;
+    fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) = gecalls::mgr_blending;
+    fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
+    fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
+    fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui_string;
+    fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = gecalls::bg_texture_load;
+    fn texture_stage_alpha(t: usize, mode: u32) = gecalls::texture_stage_alpha;
+    fn texture_stage_color(t: usize, mode: u32) = gecalls::texture_stage_color;
+    fn texture_stage_min(t: usize, mode: u32) = gecalls::texture_stage_min;
+    fn texture_stage_mag(t: usize, mode: u32) = gecalls::texture_stage_mag;
+    fn texture_stage_mip(t: usize, mode: u32) = gecalls::texture_stage_mip;
+    fn texture_stage_bias(t: usize, bias: f32) = gecalls::texture_stage_bias;
+    fn texture_stage_address(t: usize, mode: u32) = gecalls::texture_stage_address;
+    fn texture_width(t: usize) -> u32 = gecalls::texture_width;
+    fn texture_height(t: usize) -> u32 = gecalls::texture_height;
+    fn bitmap_new() -> usize = gecalls::bitmap_new;
+    fn bitmap_set_texture(b: usize, t: usize, screen: u32) = gecalls::bitmap_set_texture;
+    fn bitmap_texture(b: usize, screen: u32) -> usize = gecalls::bitmap_texture;
+    fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
+    fn bitmap_uvs(b: usize, uvs: EeUiShimF32Out) = gecalls::bitmap_uvs;
+    fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
+    fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) = gecalls::bitmap_stretch;
+    fn file_open(file: usize) = gecalls::file_open;
+    fn file_read_count(file: usize, count: EeUiShimULongOut) -> c_long = gecalls::file_read_count;
+    fn file_read(file: usize, data: EeUiShimU8Out, length: c_ulong) -> c_long = gecalls::file_read;
+    fn file_close(file: usize) = gecalls::file_close;
+    fn file_delete(file: usize) = gecalls::file_delete;
+    fn mgr_texture_manager_by_screen(m: usize) -> usize = gecalls::mgr_texture_manager;
     // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
     fn combo_set_rust(combo: usize, rust: usize) = crate::lle_hosts::chains::combo_set_rust;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = crate::lle_hosts::chains::list_selected_color;
@@ -512,10 +513,15 @@ shims! {
     fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
 
+/// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
+#[cfg(not(any(test, feature = "no_cpp")))]
+#[path = "lle_ge.rs"]
+pub(crate) mod gecalls;
+
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
 /// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).
 #[cfg(not(any(test, feature = "no_cpp")))]
-mod own {
+pub(crate) mod own {
     use core::ffi::{c_long, c_ulong};
 
     use ee_base::input::ffi::{self as input, EeInputEntity};
@@ -537,7 +543,7 @@ mod own {
     }
     /// `m->GetStringTable()->GetString(id, *string)` (`UResourceFile::GetString` reads no member: the language
     /// table's string `(uint16_t)(long)id`, the string untouched when it is missing).
-    pub(super) fn mgr_string(_m: usize, id: u32, string: usize) {
+    pub(crate) fn mgr_string(_m: usize, id: u32, string: usize) {
         if string == 0 {
             return;
         }

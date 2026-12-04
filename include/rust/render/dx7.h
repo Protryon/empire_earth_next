@@ -145,9 +145,6 @@ enum class EeDx7RastColor : uint32_t {
   Debug,
 };
 
-/// The rasterizer.
-struct EeDx7Rasterizer;
-
 /// The screen.
 struct EeDx7Screen;
 

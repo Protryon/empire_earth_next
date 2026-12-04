@@ -54,7 +54,7 @@ def build_proxy(directory):
     from ee import CLANG, LLD_LINK, RUNTIME_LIBS, lib_paths, modern_dirs
     msvc, sdk, _, _ = modern_dirs()
     env = dict(os.environ, INCLUDE=';'.join(str(p) for p in [ROOT/'toolchain/dx7sdk/include', msvc/'include', sdk/'ucrt',
-                                                            sdk/'um', sdk/'shared', ROOT/'include/winsdk']))
+                                                            sdk/'um', sdk/'shared']))
     source = pathlib.Path(__file__).with_suffix('.c')
     obj = work/'rdp_modes.obj'
     subprocess.run([str(CLANG), '--target=x86_64-pc-windows-msvc', '/nologo', '/c', '/O1', '/MT', '/GS-', '-Wno-everything',

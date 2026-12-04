@@ -139,23 +139,15 @@ pub enum EeCampaignCpp {
 
 use EeCampaignCpp as O;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EeCampaignCpp;
-    extern "C" {
-        // EECampaignProgress.cpp
-        pub fn ee_campaigncpp(op: EeCampaignCpp, p: usize, a: *const i64) -> i64;
-    }
-}
-
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-mod sys {
-    use super::EeCampaignCpp;
-    pub unsafe fn ee_campaigncpp(op: EeCampaignCpp, _: usize, _: *const i64) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
+fn h_impl(op: O, _: P, _: &[i64; 4]) -> i64 {
+    panic!("no C++ in the tests ({op:?})")
+}
+
+#[cfg(not(test))]
+fn h_impl(op: O, p: P, a: &[i64; 4]) -> i64 {
+    crate::campaign_host::answer(op, p, a)
 }
 
 type P = usize;
@@ -169,8 +161,7 @@ fn mbs_icmp(a: i64, b: i64) -> i32 {
 fn h(op: O, p: P, a: &[i64]) -> i64 {
     let mut ai = [0i64; 4];
     ai[..a.len()].copy_from_slice(a);
-    // SAFETY: the host's operation over the C++ objects the caller holds
-    unsafe { sys::ee_campaigncpp(op, p, ai.as_ptr()) }
+    h_impl(op, p, &ai)
 }
 
 /// The text sink the C++ fills (`ee_campaign_text_push`).

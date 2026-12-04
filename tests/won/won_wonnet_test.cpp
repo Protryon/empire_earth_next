@@ -86,7 +86,7 @@ static EEUICWNRBLine sRoomLine;
 static SmartPtr<RustServerOp> sUpdateOp;
 static intptr_t WideOut(const std::wstring& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, inText.data(), inText.length(), sizeof(wchar_t)); return 0; }
 static intptr_t BytesOut(const std::string& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, inText.data(), inText.length(), 1); return 0; }
-static intptr_t BytesOut(const UWideString& inText, intptr_t inSink) { ee_won_wonnet_sink((void*)inSink, (const char*)inText, inText.GetTCHARLength(), 1); return 0; }
+static intptr_t BytesOut(const UWideString& inText, intptr_t inSink) { const char* s = (const char*)inText; ee_won_wonnet_sink((void*)inSink, s, strlen(s), 1); return 0; }
 static intptr_t DataOut(const ByteBufferPtr& inData, intptr_t inSink) { return inData.get() == NULL ? 0 : (ee_won_wonnet_sink((void*)inSink, inData->data(), inData->length(), 1), 1); }
 static intptr_t TextOut(long inId, intptr_t inSink)
 {
@@ -187,7 +187,7 @@ public:
     EeWonFrontCall mCall;
 };
 static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new EEUIEWonNetEvent(inCall); }
-#include "ee/EEWonFrontHost.inl"
+#include "won_front_host.inl" // (ee/EEWonFrontHost.inl until R6 WON round 58: the driver's only)
 static int sFrontHits[256];   // the host's ops the sequences reached
 static intptr_t FrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t c) { sFrontHits[(int)inOp & 255]++; return WonFrontHost(inOp, a, b, c); }
 // the units' forwards, as the game has them now

@@ -57,6 +57,8 @@ IS_LINUX = sys.platform.startswith("linux")
 IS_MACOS = sys.platform == "darwin"
 
 PLATFORM_HEADERS = ROOT / "include"
+TEST_PLATFORM_HEADERS = ROOT / "tests" / "platform" / "include"
+TEST_LLE_HEADERS = ROOT / "tests" / "lle" / "include"
 # the platform layer that is still C++; the rest is Rust (rust/crates/ee_base/src/plat_core and ee_plat_sys, in ee_rust:
 # rust_libs below)
 POSIX_IMPL = []
@@ -383,7 +385,7 @@ def cmd_test(a):
         sys.exit(f"{t.name}: {why}")
     srcs = [*platform_sources(t), ROOT / "tests" / "platform" / "plat_test.cpp"]
     libs = rust_libs(t)
-    exe = build_program(t, "plat_test", srcs, includes=[PLATFORM_HEADERS], libs=libs)
+    exe = build_program(t, "plat_test", srcs, includes=[TEST_PLATFORM_HEADERS, PLATFORM_HEADERS], libs=libs)
     print(f"built {exe}")
     if a.no_run:
         return 0
@@ -404,7 +406,7 @@ def cmd_fonttest(a):
         sys.exit(f"{t.name}: {why}")
     # PlatFont is Rust (rust/crates/ee_base/src/plat_ui, in ee_rust); nothing else of the library pulls SDL in
     srcs = [ROOT / "tests" / "platform" / "font_test.cpp"]
-    exe = build_program(t, "font_test", srcs, includes=[PLATFORM_HEADERS], libs=rust_libs(t))
+    exe = build_program(t, "font_test", srcs, includes=[TEST_PLATFORM_HEADERS, PLATFORM_HEADERS], libs=rust_libs(t))
     print(f"built {exe}")
     if a.no_run:
         return 0
@@ -429,7 +431,7 @@ def cmd_tcptest(a):
     exe = out / ("tcp_test" + t.exe_suffix)
     game = [*TCP_ENGINE_UNITS, ROOT / "tools" / "tcp_test" / "tcp_test.cpp"]
     # the game's include path and dialect (tools/clang_build.py; on POSIX the census's, include/compat/ first)
-    inc = [ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [TEST_PLATFORM_HEADERS, TEST_LLE_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     defs = ["EE_STATIC", "WIN32", "NDEBUG", "_WINDOWS"]
     # the engine units with the engine's module define (tools/ee.py MODULE_FLAGS "lle")
     unit_defs = lambda src: [*defs, *(["LOWLEVELENGINE_EXPORTS"] if src in TCP_ENGINE_UNITS else [])]
@@ -1051,7 +1053,7 @@ TEST_LINK_LOOSE = {"windows": ["/FORCE:UNRESOLVED"], "linux": ["-Wl,--unresolved
 
 def test_include_path(first_inc=None):
     """The include path of a tests/won or tests/net program's game units."""
-    inc = [*([first_inc] if first_inc else []), ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [*([first_inc] if first_inc else []), TEST_PLATFORM_HEADERS, TEST_LLE_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     # the original units' copies (tests/net/orig_*) include the Rust headers by the names they had before the crate
     # restructure: forwarding headers to the module headers, after the include path
     inc.append(ROOT / "tests" / "net" / "rust_names")
@@ -1361,7 +1363,7 @@ def cmd_sdltest(a):
     if t.os == "linux":
         libs += ["-lm", "-ldl"]
     exe = build_program(t, "sdl_test", srcs,
-                        includes=[sdl_prefix(t) / "include", *([COMPAT] if t.posix else []), PLATFORM_HEADERS],
+                        includes=[sdl_prefix(t) / "include", *([COMPAT] if t.posix else []), TEST_PLATFORM_HEADERS, PLATFORM_HEADERS],
                         libs=libs, defines=["SDL_MAIN_HANDLED"])
     print(f"built {exe}")
     if a.no_run:
@@ -1460,10 +1462,8 @@ def cmd_census(a):
     # the include path of the Windows build (verify.include_paths) minus the MSVC/SDK directories, with the compat
     # headers first; the platform layer's POSIX implementation replaces src/Platform/Win32 (compiled as units here)
     inc = [COMPAT, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
-    if (TC / "src" / f"SDL3-{SDL_VERSION}" / "include").exists():   # the window layer (src/Platform/SDL)
+    if (TC / "src" / f"SDL3-{SDL_VERSION}" / "include").exists():   # the window layer
         inc.append(TC / "src" / f"SDL3-{SDL_VERSION}" / "include")
-    if (TC / "fonts").exists():   # the built-in fonts for compilers without #embed
-        inc.append(font_arrays(t))
     have = {pathlib.Path(j[1]).resolve() for j in jobs}
     for s in platform_sources(t):
         if pathlib.Path(s).resolve() not in have:
@@ -1740,11 +1740,8 @@ def cmd_game(a):
     for s in platform_sources(t):
         if pathlib.Path(s).resolve() not in have:
             jobs.append(("platform", s, ""))
-    # the window icon's pixels (the generated gen/PlatIconData.h) handed to the Rust window layer at start-up
-    jobs.append(("platform", ROOT / "src" / "Platform" / "SDL" / "PlatWindowIcon.c", ""))
     inc = [COMPAT, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS],
-           sdl_prefix(t) / "include", font_arrays(t)]
-    icon_header(t)   # gen/PlatIconData.h, beside the font arrays
+           sdl_prefix(t) / "include"]
     opt = ["-O1"] if not a.debug else ["-O0"]
     san = [f"-fsanitize={a.sanitize}", "-fno-omit-frame-pointer"] if a.sanitize else []
     opt += san

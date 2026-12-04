@@ -69,6 +69,8 @@ pub(crate) fn load_op(
             0
         }
         L::LinesParsed => LINES_PARSED.load(Ordering::Relaxed) as isize,
+        // `new ResourceConfigTable` (Rust-made: R6 WON round 55)
+        L::TableNew => crate::compcfg::ee_won_cc_table_made() as isize,
         // `c->ParseTopLevel(*(ConfigParser*)a, the path b, d bytes)`, `mResourceConfigTable->SafeGlueResources()` and
         // `c->InitComponents()` on the Rust objects (R6 WON round 54; an exception is the channel's)
         L::ParseTopLevel => {
@@ -400,6 +402,58 @@ pub(crate) fn cc_op(
         // `CcGive(WindowManager::GetDefaultWindowManager()->DecodeDelayImage(path a of b bytes))`: the manager's
         // answer carries the caller's reference (R6 WON round 52)
         O::DecodeDelay => crate::gamewin::wm(crate::wmobj::EeWonWmCall::DecodeDelayImage, a, b)?,
+        // `new ComponentConfig((EeWonCfgKind)a)` (no reference), `CcGive(SmartPtr<ConfigObject>(new ResourceConfig))`
+        // (Rust-made: R6 WON round 55)
+        O::NewOfKind => {
+            // SAFETY: a kind the reader names (`EeWonCfgKind`, repr(i32))
+            let k = unsafe { std::mem::transmute::<i32, crate::cfgkind::EeWonCfgKind>(a as i32) };
+            crate::compcfg::ee_won_cfg_made_new(k) as isize
+        }
+        O::NewRes => {
+            let g = crate::compcfg::ee_won_cc_res_made();
+            // SAFETY: the new group, the caller's reference
+            unsafe { ee_won_net::rc::add(g) };
+            g as isize
+        }
+        // a config's `mName` and `mBaseName` appended to the bytes at `a`, `mName` set to the `b` bytes at `a`
+        // (cfgobject.rs's since R6 WON round 55)
+        O::Name | O::BaseName => {
+            // SAFETY: a live game config; the reader's Vec
+            unsafe { (*(a as *mut Vec<u8>)).extend_from_slice(ee_won_net::cfgobject::game_name(c, op == O::BaseName)) };
+            0
+        }
+        O::SetName => {
+            // SAFETY: a live game config; the reader's `b` bytes at `a`
+            let name = if b > 0 { unsafe { std::slice::from_raw_parts(a as *const u8, b as usize) } } else { &[][..] };
+            // SAFETY: as above
+            unsafe { ee_won_net::cfgobject::set_game_name(c, name) };
+            0
+        }
+        // `static_cast<FontConfig*>(c)->GetFont()` (borrowed); `CcGive(SmartPtr<Image>(GetImage()))` of an image
+        // config (the filter's builds its native image); a kind's body `a` of (b, d, e) (their bodies cfgbody.rs's:
+        // R6 WON round 55)
+        O::FontOf => crate::cfgbody::game(c, crate::cfgbody::EeWonCfgBody::FontGet, 0, 0, 0)
+            .unwrap_or(ee_won_net::exc::EE_WON_THROWN),
+        O::ImageOf => {
+            let at = at()?;
+            let i = if i32_at(c as isize, at.kind) == crate::cfgkind::EeWonCfgKind::ImageFilter as i32 {
+                match crate::cfgbody::game(c, crate::cfgbody::EeWonCfgBody::FilterImage, 0, 0, 0) {
+                    Some(i) => i,
+                    None => return Some(ee_won_net::exc::EE_WON_THROWN),
+                }
+            } else {
+                member(c as isize, at.image)
+            };
+            if i != 0 {
+                crate::gamewin::rf(i, true)?;
+            }
+            i
+        }
+        O::Body => {
+            // SAFETY: a body the reader names (`EeWonCfgBody`, repr(i32))
+            let which = unsafe { std::mem::transmute::<i32, crate::cfgbody::EeWonCfgBody>(a as i32) };
+            crate::cfgbody::game(c, which, b, d, e).unwrap_or(ee_won_net::exc::EE_WON_THROWN)
+        }
         // `ee_won_skin_ensure(ee_won_guicpp_shell_call)`: the game's skin made when there is none
         O::SkinEnsure => z(crate::skinobj::ee_won_skin_ensure(crate::shell::game_host()) as isize),
         // `WONShellNew((EeWonShellKind)a, b, d, e)`
@@ -1468,7 +1522,8 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
         B::ImagePtr => member(k, at()?.image),
         B::PercentNotFound => {
             let mut name: Vec<u8> = b"Component not found: ".to_vec();
-            crate::compcfg::game_cx(k)?.call(O::Name, k as *mut c_void, &mut name as *mut Vec<u8> as isize, 0, 0, 0);
+            // SAFETY: the live game config
+            name.extend_from_slice(unsafe { ee_won_net::cfgobject::game_name(k as *mut c_void, false) });
             // SAFETY: the live parser `x`
             unsafe { ee_won_net::cfgparser::ee_won_cfgp_set_error(x as *mut _, name.as_ptr(), name.len(), false) };
             0
@@ -1548,6 +1603,86 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
             }
             // SAFETY: the config's live font's platform font
             unsafe { crate::platfont::ee_won_plat_font_metric(rust, 0) as isize }
+        }
+        // the font config's font's descriptor against its own (the face without case), its font fetched from the
+        // default window by its descriptor, its descriptor taken from font `x`; the filter's image = its raw
+        // image's native image on the default window; the percent layout made of holder `x`'s config and added to
+        // the container under the layout id; the percent config's target looked up by its name in its parent
+        // (WindowManager.cpp's CfgBodyHost until R6 WON round 55)
+        B::FontStale | B::FontFetch | B::TakeDescriptor => {
+            let a = at()?;
+            let c = crate::compcfg::obj_of(k);
+            if c.is_null() {
+                return Some(0);
+            }
+            // SAFETY: the config's live Rust object
+            let mut face = unsafe { (*c).face.borrow_mut() };
+            let (style, size) = (i32_at(k, a.desc_style), i32_at(k, a.desc_size));
+            let font = if op == B::TakeDescriptor { x } else { member(k, a.font) };
+            // SAFETY: a live game font (Rust-made: platfont.rs), or none
+            let font = unsafe { (font as *const crate::platfont::EeWonMadeFont).as_ref() };
+            match (op, font) {
+                (B::FontStale, Some(f)) => isize::from(
+                    f.size != size || f.style != style || ee_won_net::strcase::compare_no_case(f.face(), &face) != 0,
+                ),
+                (B::TakeDescriptor, Some(f)) => {
+                    *face = f.face().to_vec();
+                    put_i32_at(k, a.desc_style, f.style);
+                    put_i32_at(k, a.desc_size, f.size);
+                    0
+                }
+                (B::FontFetch, _) => {
+                    let w = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow)?;
+                    let f = crate::gamewin::window_font(w, &face, style, size)?;
+                    drop(face);
+                    assign_ptr(k, a.font, f);
+                    0
+                }
+                _ => 0,
+            }
+        }
+        B::FilterNative => {
+            let a = at()?;
+            let w = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow)?;
+            let ctx = member_at(w, crate::records::EE_WON_WINDOW_CONTEXT_AT);
+            // a new handle with one reference, held by the config's image member
+            let n = image_call(member(k, a.raw_image), crate::imgobj::EeWonImageCall::Native, ctx, 0, 0, 0);
+            assign_ptr(k, a.image, n);
+            if n != 0 {
+                crate::gamewin::rf(n, false);
+            }
+            0
+        }
+        B::PercentAdd => {
+            let a = at()?;
+            let pct = member(x, 0) as usize;
+            let ct = crate::compmem::get(member(k, a.container)).ct as *const crate::ctobj::EeWonContainer;
+            // SAFETY: the percent config's target (before its four references), references and eight parameters;
+            // a new instruction (no reference yet) the live container holds
+            unsafe {
+                let init = crate::layoutobj::ee_won_layout_init_percent(
+                    *((pct + a.refs - PTR) as *const *mut c_void),
+                    (pct + a.refs) as *const *mut c_void,
+                    (pct + a.params) as *const i32,
+                );
+                let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
+                crate::ctobj::ee_won_ct_layout_call(
+                    ct,
+                    crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
+                    l,
+                    crate::layoutobj::rc_lay(l) as isize,
+                    i32_at(k, a.cur_layout_id) as isize,
+                );
+            }
+            0
+        }
+        B::PercentFind => {
+            let a = at()?;
+            // SAFETY: the live game config
+            let name = unsafe { ee_won_net::cfgobject::game_name(k as *mut c_void, false) };
+            let target = crate::compcfg::game_child_component(member(k, a.parent), name) as isize;
+            put(k, a.refs - PTR, target);
+            target
         }
         // the image config's image's size (`unsigned short`)
         B::ImgWidth => image()?.width() as u16 as isize,

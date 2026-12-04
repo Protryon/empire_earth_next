@@ -11,7 +11,9 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::tech::calamity_record::EeCxxCalamityClass;
+use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::units::group_obj::EeUnitsGroup;
+use crate::units::patrol_group::EeUnitsPatrolGroup;
 use crate::world::unit_fields::{EeCxxRtsTile, EeCxxTileUnitNode};
 
 use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
@@ -47,6 +49,58 @@ pub struct EeScenarioRunState {
     pub mCalamity: *mut EeCxxCalamityClass,
     pub mMapTile: *mut EeCxxRtsTile,
     pub mNode: *mut EeCxxTileUnitNode,
+    /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
+    /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
+    /// their statements are host_native.rs's)
+    pub mGoal: *mut EeUnitsGoalBase,
+    pub mGroupGoal: *mut EeUnitsGoalBase,
+    pub mUnitGoal: *mut EeUnitsGoalBase,
+    pub mTown: *mut c_void,
+    pub mPatrol: *mut EeUnitsPatrolGroup,
+    pub mPatrolTarget: *mut c_void,
+    /// the run's Rust lists (null until one is used; freed with the run: [`ee_scenario_run_state_free`])
+    pub mLists: *mut EeScenarioRunLists,
+}
+
+/// The run's lists (were EESMEffectRun's std::vectors): the units Create Units made (their ids), the units a
+/// calamity's tile walk has seen (`EEUnit*`s), the load goal's units and the ones its transport refused
+/// (`EEComplexUnit*`s).
+#[derive(Debug, Default)]
+pub struct EeScenarioRunLists {
+    pub created: Vec<std::os::raw::c_ulong>,
+    pub seen: Vec<usize>,
+    pub load: Vec<u64>,
+    pub rejected: Vec<u64>,
+    pub graphic: usize,
+    pub node_ids: Vec<std::os::raw::c_long>,
+    pub calamities: Vec<std::os::raw::c_long>,
+    pub tiles: Vec<[std::os::raw::c_long; 2]>,
+}
+
+impl EeScenarioRunState {
+    /// The run's lists, made at their first use.
+    pub fn lists(&mut self) -> &mut EeScenarioRunLists {
+        if self.mLists.is_null() {
+            self.mLists = Box::into_raw(Box::default());
+        }
+        // SAFETY: the run's own allocation, live until the run's free
+        unsafe { &mut *self.mLists }
+    }
+}
+
+/// Frees a run's lists (`EESMEffectRun`'s destructor).
+///
+/// # Safety
+/// `s` is a live run's record, freed once.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_run_state_free(s: *mut EeScenarioRunState) {
+    // SAFETY: the caller's contract
+    unsafe {
+        if !(*s).mLists.is_null() {
+            drop(Box::from_raw((*s).mLists));
+            (*s).mLists = std::ptr::null_mut();
+        }
+    }
 }
 
 impl Default for EeScenarioRunState {
@@ -73,6 +127,13 @@ impl Default for EeScenarioRunState {
             mCalamity: std::ptr::null_mut(),
             mMapTile: std::ptr::null_mut(),
             mNode: std::ptr::null_mut(),
+            mGoal: std::ptr::null_mut(),
+            mGroupGoal: std::ptr::null_mut(),
+            mUnitGoal: std::ptr::null_mut(),
+            mTown: std::ptr::null_mut(),
+            mPatrol: std::ptr::null_mut(),
+            mPatrolTarget: std::ptr::null_mut(),
+            mLists: std::ptr::null_mut(),
         }
     }
 }

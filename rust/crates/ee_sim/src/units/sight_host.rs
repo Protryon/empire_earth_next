@@ -27,19 +27,6 @@ pub const EE_UNITS_SIGHT_SHOW_TILE_OFF: i32 = 25;
 /// `gWorld.mMap->RemoveSight(player a, f[0], f[1], the wonder sight radius, false)` (`EE_UNITS_SIGHT_WONDER` the add)
 pub const EE_UNITS_SIGHT_WONDER_OFF: i32 = 26;
 
-extern "C" {
-    pub(crate) fn ee_units_sight_host(
-        op: i32,
-        on: u8,
-        a: u64,
-        b: u64,
-        c: i64,
-        d: i64,
-        f: *mut [f32; 3],
-        unit: *mut EeUnitsSightUnit,
-    ) -> i64;
-}
-
 struct Game;
 
 // the TSGT scopes' kinds (ee/EESightCapture.h)
@@ -71,15 +58,9 @@ fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) ->
 
 impl Game {
     #[allow(clippy::too_many_arguments)] // the switch's operands
-    fn op(&mut self, op: i32, on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
-        let mut unit = EeUnitsSightUnit::default();
-        // SAFETY: the C++ switch reads live objects the body hands it (units round 21: the Rust callees first)
-        unsafe {
-            if let Some(v) = crate::units::host_fwd::sight(op, a, b, c, d, f) {
-                return v;
-            }
-            ee_units_sight_host(op, on as u8, a, b, c, d, f, &mut unit)
-        }
+    fn op(&mut self, op: i32, _on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
+        // SAFETY: the Rust host answers all remaining sight ops
+        unsafe { crate::units::host_fwd::sight(op, a, b, c, d, f).unwrap_or(0) }
     }
     fn q(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         self.op(op, false, a, b, c, d, &mut [0.0; 3])

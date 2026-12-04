@@ -221,6 +221,9 @@ mod ffi {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) use ffi::{ee_rts_map_construct, ee_rts_map_destruct};
+
 #[cfg(test)]
 mod tests {
     use super::*;

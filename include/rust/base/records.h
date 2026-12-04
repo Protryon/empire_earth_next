@@ -16,6 +16,13 @@ struct EeSparseArray;
 /// platform's timer thread, so every field is atomic (the original raced on plain fields).
 struct EeTimeTimer;
 
+/// `TSEvent`: a platform event (manual or automatic reset).
+struct EeTsEvent;
+
+/// `TSThread`: a platform thread with its message-id queue (under the message lock, which callers may hold too) and
+/// its posted-message queue (under the post lock).
+struct EeTsThread;
+
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
 /// C++.
 struct EeUString;
@@ -158,14 +165,6 @@ struct EeTimePoll {
   bool running;
 };
 
-/// A record base as the C++ compiler placed it (`EE_RECORD_BASE(Class, Record)` in `ee/EERecordBase.h`).
-struct EeRecordBase {
-  /// the class's and the record's names (NUL-terminated)
-  const char *class_;
-  const char *record;
-  uint64_t offset;
-};
-
 /// A C++ `UWideString` (lle/UWideString.h): its record's pointer.
 struct EeUWideStringObj {
   EeUWideString *rec;
@@ -183,6 +182,14 @@ struct EeGeColor {
   float mRed;
   float mGreen;
   float mBlue;
+};
+
+/// A record base as the C++ compiler placed it (`EE_RECORD_BASE(Class, Record)` in `ee/EERecordBase.h`).
+struct EeRecordBase {
+  /// the class's and the record's names (NUL-terminated)
+  const char *class_;
+  const char *record;
+  uint64_t offset;
 };
 
 /// `U2DPoint<long>` (x, y; `long` is 32-bit on Windows, 64-bit on LP64), declared as such in a records header.

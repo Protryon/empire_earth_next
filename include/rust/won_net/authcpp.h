@@ -32,6 +32,9 @@ const EeWonAuthCtx *ee_won_authctx_new_default(void *ctx,
                                                void *(*new_cert_op)(void *context),
                                                void *servers);
 
+/// A new Rust-made `AuthContext` (`EeWonRcKind::Boxed`, 0 references; R6 WON round 56).
+void *ee_won_authctx_made_new();
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_NET_AUTHCPP_H

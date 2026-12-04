@@ -708,14 +708,6 @@ pub(crate) fn counted(op: u32, p: [usize; 3]) -> Option<i32> {
 /// One of the C++'s statements (`ee_screenscpp_sepx`), or the toolkit's (`_R_`).
 #[cfg(not(test))]
 fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            pub fn ee_screenscpp_sepx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     if let Some(r) = direct(op, p, i).or_else(|| crate::screens::editor_tech::sepx(op, i, f)) {
         return r;
     }
@@ -725,9 +717,7 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
     if let Some(r) = lists(op, p, i).or_else(|| crate::screens::editor_shells::sepx(op, p, i, f)) {
         return r;
     }
-    let p = p.map(|v| v as *mut core::ffi::c_void);
-    // SAFETY: the statement's live handles
-    unsafe { sys::ee_screenscpp_sepx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+    crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
 }
 
 #[cfg(test)]

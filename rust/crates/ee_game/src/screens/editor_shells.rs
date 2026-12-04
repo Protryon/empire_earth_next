@@ -41,29 +41,10 @@ pub(crate) const EDIT: u32 = 5;
 pub(crate) const SLIDER: u32 = 6;
 pub(crate) const CONTROL: u32 = 7;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    use ee_ui::tableobj::EeUiTableMake;
-
-    extern "C" {
-        pub fn ee_screenscpp_shell_new(
-            m: *const EeUiTableMake,
-            base: u32,
-            kind: u32,
-            args: *const i64,
-            count: u32,
-            lines: *const c_void,
-            line_count: u32,
-        ) -> *mut c_void;
-    }
-}
-
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
-pub(crate) fn args(id: c_ulong, form: usize, index: c_ulong, border: c_ulong, r: [f32; 4]) -> Make {
+pub(crate) fn args(id: u32, form: usize, index: u32, border: c_ulong, r: [f32; 4]) -> Make {
     let rect = UiRect::new(r[0], r[1], r[2], r[3]);
-    Make::of(K::Button, id, form as *mut c_void, index, border, rect)
+    Make::of(K::Button, id as c_ulong, form as *mut c_void, index as c_ulong, border, rect)
 }
 
 /// `GERectangle(GE2DPoint(x, y), w, h)`: the right and bottom edges inside.
@@ -79,9 +60,7 @@ pub(crate) fn shell(base: u32, kind: u32, a: &[i64], m: &Make, text: &[u8], line
     m.chars = t.as_ptr() as *const c_char;
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
     // SAFETY: a record of live arguments, `a` and `v` live for the call (the constructor copies them)
-    let c = unsafe {
-        sys::ee_screenscpp_shell_new(&m, base, kind, a.as_ptr(), a.len() as u32, v.as_ptr().cast(), v.len() as u32)
-    };
+    let c = unsafe { crate::screens::ui_make::make_shell(&m, base, kind, a, v.as_ptr().cast(), v.len() as u32) };
     for s in v.iter_mut() {
         // SAFETY: each temporary freed once (the control copied it)
         unsafe { s.free() };
@@ -280,7 +259,7 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
     let text = TEXT.with(|t| t.borrow().clone());
     let lines = || LINES.with(|l| l.borrow().clone());
     let m = |border: c_ulong| {
-        let mut m = args(c.id as c_ulong, form, c.index as c_ulong, border, *f);
+        let mut m = args(c.id as u32, form, c.index as u32, border, *f);
         m.font = font as isize;
         m
     };
@@ -402,27 +381,27 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::shells_paint::EE_SCREENS_SK_PAINT_ELEVATION;
     use crate::screens::shells_seditor::EE_SCREENS_SK_ACTION_BUTTON;
     let form = p[1];
-    let id = |v: i32| v as c_ulong;
+    let id = |v: i32| v as u32;
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     let c = match op {
         EE_SCREENS_SEFMX_NEW_PLAYER_COMBO => {
-            let mut m = args(0x149, form, i[0] as c_ulong, 2, sized(0.0, 0.0, 140.0, 20.0));
+            let mut m = args(0x149, form, i[0] as u32, 2, sized(0.0, 0.0, 140.0, 20.0));
             (m.font, m.style, m.list_height) = (font!(gU531938) as isize, 1, 400);
             shell(EE_SCREENS_SHELL_COMBO, 0, &[], &m, b"", &[])
         }
         EE_SCREENS_SEFMX_NEW_LOAD_LABEL => {
             let r = sized(500.0, 0.0, 300.0, font_height(font!(gU531930)));
-            let mut m = args(9, form, i[0] as c_ulong, 0, r);
+            let mut m = args(9, form, i[0] as u32, 0, r);
             m.font = font!(gU531930) as isize;
             toolkit(K::TextLabel, &m, Some(b""))
         }
         EE_SCREENS_SEFMX_NEW_HELP_LABEL => {
-            let mut m = args(0x10, form, i[0] as c_ulong, 0, sized(0.0, 0.0, 400.0, 400.0));
+            let mut m = args(0x10, form, i[0] as u32, 0, sized(0.0, 0.0, 400.0, 400.0));
             (m.font, m.style) = (font!(gU531934) as isize, 1);
             toolkit(K::TextLabel, &m, Some(b""))
         }
         EE_SCREENS_SEFMX_NEW_ACTION_BUTTON => {
-            let m = args(id(i[0]), form, i[1] as c_ulong, 0, sized(f[0], f[1], 65.0, 25.0));
+            let m = args(id(i[0]), form, i[1] as u32, 0, sized(f[0], f[1], 65.0, 25.0));
             shell(BUTTON, EE_SCREENS_SK_ACTION_BUTTON, &[p[0] as i64], &m, b"", &[])
         }
         EE_SCREENS_SEFMX_NEW_MAIN_RADIO => {
@@ -433,18 +412,18 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let texture = (t[0] as u32 as u64 | (t[1] as u32 as u64) << 32) as i64;
             let [b0, b1, b2, b3] = bits.map(|v| v as i64);
             let a = [b.flag as u8 as i64, texture, b.tab as i64, b0, b1, b2, b3];
-            let mut m = args(b.id as c_ulong, form, b.index as c_ulong, 0, sized(b.rect[0], b.rect[1], 32.0, 32.0));
+            let mut m = args(b.id as u32, form, b.index as u32, 0, sized(b.rect[0], b.rect[1], 32.0, 32.0));
             (m.font, m.flag_b) = (font!(gU531930) as isize, b.checked != 0);
             shell(RADIO, EE_SCREENS_SK_MAIN_BUTTON, &a, &m, b"", &[])
         }
         EE_SCREENS_SEFMX_NEW_BUTTON => {
-            let mut m = args(id(i[0]), form, i[1] as c_ulong, 0, *f);
+            let mut m = args(id(i[0]), form, i[1] as u32, 0, *f);
             (m.normal, m.pressed) = (p[0] as isize, p[2] as isize);
             toolkit(K::Button, &m, None)
         }
         EE_SCREENS_SEFMX_NEW_HIDE_UI => {
             let r = sized(849.0, 718.0, 20.0, 20.0);
-            let mut m = args(EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as c_ulong, form, i[0] as c_ulong, 0, r);
+            let mut m = args(EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32, form, i[0] as u32, 0, r);
             m.font = font!(gU531934) as isize;
             toolkit(K::CheckBox, &m, Some(b""))
         }
@@ -453,18 +432,18 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
             let w = crate::screens::editor_form::editor_width();
             let r = sized(0.0, 0.0, w, 606.0);
-            let m = args(EE_SCREENS_SE_ELEVATION_PAINT as c_ulong, form, i[0] as c_ulong, 0, r);
+            let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
             shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, b"", &[])
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER) => {
             let r = sized(f[0], f[1], 20.0, f[2] as c_ulong as f32);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as c_ulong, form, i[0] as c_ulong, 2, r);
+            let mut m = args(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as u32, form, i[0] as u32, 2, r);
             m.style = 1;
             shell(SLIDER, EE_SCREENS_SK_ELEVATION_SLIDER, &[], &m, b"", &[])
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER) => {
             let r = sized(f[0], f[1], 20.0, f[2]);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as c_ulong, form, i[0] as c_ulong, 2, r);
+            let mut m = args(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as u32, form, i[0] as u32, 2, r);
             m.style = 1;
             toolkit(K::Slider, &m, None)
         }
@@ -480,12 +459,12 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     use crate::screens::shells_unit::EE_SCREENS_SK_UNIT_TYPE_BUTTON;
     let c = match op {
         EE_SCREENS_SEUNX_TYPE_RADIO => {
-            let mut m = args(i[1] as c_ulong, p[1], i[0] as c_ulong, 0, *f);
+            let mut m = args(i[1] as u32, p[1], i[0] as u32, 0, *f);
             (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[2] != 0);
             shell(RADIO, EE_SCREENS_SK_UNIT_TYPE_BUTTON, &[], &m, b"", &[])
         }
         EE_SCREENS_SEUNX_NEW_BUTTON => {
-            let m = args(i[2] as c_ulong, p[1], i[0] as c_ulong, i[3] as c_ulong, *f);
+            let m = args(i[2] as u32, p[1], i[0] as u32, i[3] as c_ulong, *f);
             shell(BUTTON, i[1] as u32, &[], &m, b"", &[])
         }
         _ => return None,
@@ -495,15 +474,30 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases): its create button on the form p1
-/// (out in i0 and i1).
+/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases): its create button and elevation
+/// file combo box on the form p1 (out in i0 and i1).
 pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_tabsx::EE_SCREENS_SEMPX_NEW_BUTTON;
+    use crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE;
+    use crate::screens::editor_tabsx::{EE_SCREENS_SEMPX_NEW_BUTTON, EE_SCREENS_SEMPX_NEW_FILE_COMBO};
+    if op == EE_SCREENS_SEMPX_NEW_FILE_COMBO {
+        let c = crate::screens::ui_make::make_file_combo(
+            p[0],
+            c"*.dat",
+            EE_SCREENS_SE_MAP_ELEVATION_FILE as u32,
+            font!(gSeplScreenFont),
+            f[0],
+            f[1],
+            200,
+            p[1],
+            i[2] as u32,
+        );
+        return Some(out(i, c));
+    }
     if op != EE_SCREENS_SEMPX_NEW_BUTTON {
         return None;
     }
     let h = (font_height(font!(gSeplScreenFont)) + 10.0) as c_ulong as f32;
-    let m = args(0x65, p[1], i[2] as c_ulong, 2, sized(f[0], f[1], 260.0, h));
+    let m = args(0x65, p[1], i[2] as u32, 2, sized(f[0], f[1], 260.0, h));
     let c = shell(BUTTON, EE_SCREENS_SK_MAP_BUTTON, &[p[2] as i64], &m, b"", &[]);
     Some(out(i, c))
 }
@@ -521,7 +515,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
         let n = *(p[2] as *const i64) as usize;
         core::slice::from_raw_parts((p[2] as *const i64).add(1), n).to_vec()
     };
-    let m = args(205, p[1], i[0] as c_ulong, 0, *f);
+    let m = args(205, p[1], i[0] as u32, 0, *f);
     let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, b"", &[]);
     // SAFETY: p0 the statement's out slot
     unsafe { *(p[0] as *mut usize) = c };
@@ -537,7 +531,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     let form = p[0];
     let c = match op {
         EE_SCREENS_SETSX_NEW_TAB => {
-            let mut m = args(2000 + i[0] as c_ulong, form, i[1] as c_ulong, 2, *f);
+            let mut m = args(2000 + i[0] as u32, form, i[1] as u32, 2, *f);
             (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[0] == 0);
             // SAFETY: p1 holds i2 bytes
             let t = unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize) };
@@ -546,7 +540,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
         }
         EE_SCREENS_SETSX_NEW_IMAGE_BUTTON => {
             let (w, h) = bitmap_size(p[1]);
-            let mut m = args(i[0] as c_ulong, form, i[1] as c_ulong, 0, sized(305.0, f[0], w, h));
+            let mut m = args(i[0] as u32, form, i[1] as u32, 0, sized(305.0, f[0], w, h));
             // SAFETY: p2 the statement's out word, holding the pressed bitmap
             (m.normal, m.pressed) = (p[1] as isize, unsafe { *(p[2] as *const usize) } as isize);
             toolkit(K::Button, &m, None)
@@ -554,7 +548,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
         EE_SCREENS_SETSX_NEW_SHOW_IDS => {
             let (w, h) = bitmap_size(manager_bitmap(form, 13));
             let r = sized(305.0, f[0], w as c_ulong as f32, h as c_ulong as f32);
-            let mut m = args(0x7de, form, i[0] as c_ulong, 0, r);
+            let mut m = args(0x7de, form, i[0] as u32, 0, r);
             m.font = font!(gU531930) as isize;
             shell(CHECK, EE_SCREENS_SK_SHOW_IDS, &[], &m, b"", &[])
         }

@@ -216,6 +216,17 @@ impl EeWonScrollText {
             Op::StringWidth => crate::widgets::graphics_string_width(a, b) as i32 as isize,
             // SAFETY: the game's Graphics (its record first)
             Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
+            // `g.SetFont(GetDefaultFont())`: the root window's manager is the game's one manager
+            Op::SetDefaultFont => {
+                // SAFETY: the game's Graphics (its record first)
+                unsafe {
+                    ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                        a as *mut _,
+                        ee_won_gui::gamewin::default_font() as *mut c_void,
+                    )
+                };
+                0
+            }
             _ => return None,
         })
     }
@@ -364,7 +375,58 @@ pub(crate) fn of_comp<'a>(comp: isize) -> Option<&'a EeWonScrollText> {
     unsafe { p.as_ref() }
 }
 
-/// A new scrolling text for the C++ component `comp`.
+/// `ComponentFlag_Clip`.
+const FLAG_CLIP: isize = 0x2000;
+
+/// The game's scrolling text's layer: `Paint` and `TimerEvent` (always true), the classes below for the rest.
+///
+/// # Safety
+/// `obj` the component's live scrolling text; `a` the paint's Graphics.
+unsafe extern "C" fn scroll_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    // SAFETY: the layer's object (the contract)
+    let st = unsafe { &*(obj as *const EeWonScrollText) };
+    match k {
+        K::Paint => st.call(EeWonScrollTextCall::Paint, a, 0),
+        K::TimerEvent => st.call(EeWonScrollTextCall::Timer, a, 0),
+        _ => {
+            // SAFETY: the dispatch's flag
+            unsafe { *done = false };
+            0
+        }
+    }
+}
+
+/// The scrolling text's end with its component: its lines and the object, then its layer popped.
+///
+/// # Safety
+/// `obj` the component's scrolling text, freed once.
+unsafe fn scroll_sub_free(c: isize, obj: isize) {
+    // SAFETY: the contract
+    unsafe { ee_won_scrolltext_free(obj as *mut EeWonScrollText) };
+    ee_won_gui::compkind::pop(c, Some(scroll_layer));
+}
+
+/// `new ScrollingTextComponent` in the game (R6 WON round 55: no C++ class): a Rust-made Component with its
+/// scrolling text and layer, clipped. No reference to it yet.
+pub(crate) fn make() -> isize {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Component, 0);
+    let st = ee_won_scrolltext_new(c, None);
+    ee_won_gui::compmade::set_sub(c as isize, st as isize, scroll_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(scroll_layer), st as isize);
+    crate::widgets::kcall(c as isize, ee_won_gui::compobj::EeWonCompCall::SetFlags, FLAG_CLIP, 1);
+    c as isize
+}
+
+/// A new scrolling text for the component `comp`.
 #[no_mangle]
 pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> *mut EeWonScrollText {
     let made = Box::into_raw(Box::new(EeWonScrollText::new(comp, host)));

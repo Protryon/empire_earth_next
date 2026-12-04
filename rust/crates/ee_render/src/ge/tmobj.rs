@@ -122,8 +122,19 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
             EeGeTmOp::SetCoverage => ee_ge_tset_size(set(), 2) as isize,
             EeGeTmOp::SetTexture => ee_ge_tset_get(set(), a as c_ulong, b as c_ulong, true) as isize,
             EeGeTmOp::SetTextureAt => ee_ge_tset_get(set(), a as c_ulong, b as c_ulong, false) as isize,
+            EeGeTmOp::Quantize => {
+                let q = ee_base::math::ffi::ee_ge_vector_quantized(a as *const GeVector);
+                if q.is_null() {
+                    ee_base::error::ee_error_verify(c"GE3DPoint.h".as_ptr(), 383, c"theVector != NULL".as_ptr());
+                }
+                q as isize
+            }
             EeGeTmOp::TexReference => {
                 cppobj::reference(obj);
+                0
+            }
+            EeGeTmOp::TexDereference => {
+                crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
                 0
             }
             _ => return None,

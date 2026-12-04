@@ -924,11 +924,10 @@ pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32
 
 /// cbindgen:ignore
 mod sys {
+    #[cfg(not(test))]
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         #[cfg(not(test))]
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         #[cfg(not(test))]
@@ -936,46 +935,42 @@ mod sys {
     }
 }
 
-/// The map tab's statements on `gUserInterface->mRandomSeed` (were `ee_screenscpp_sempx` cases: set to i0, read).
-fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
+/// The map tab's statements answered in Rust (`gUserInterface->mRandomSeed`, `PROCESS_SELECTION`).
+fn sempx_record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
     // SAFETY: the live UI object's record
     unsafe {
         match op {
             EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as c_ulong,
             EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
-            _ => return None,
+            #[cfg(not(test))]
+            _ => return crate::screens::editor_more_direct::sempx(op, p),
+            #[cfg(test)]
+            _ => {
+                let _ = p;
+                return None;
+            }
         }
     }
     Some(0)
 }
 
-macro_rules! statements {
-    ($name:ident, $sys:ident $(, $record:ident)?) => {
-        /// The file's C++ statement host.
-        pub fn $name(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-            $(
-                if let Some(r) = $record(op, i) {
-                    return r;
-                }
-            )?
-            let p = p.map(|v| v as *mut c_void);
-            // SAFETY: the statement's contract (the composer passes each statement's objects)
-            unsafe { sys::$sys(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
-        }
-    };
+/// The map tab's statements: answered whole in Rust (editor_shells.rs / editor_more_direct.rs).
+pub fn sempx_cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+    sempx_record(op, p, i).unwrap_or(0)
 }
-statements!(sempx_cpp, ee_screenscpp_sempx, sempx_record);
-statements!(seupx_cpp, ee_screenscpp_seupx);
 
-/// The upgrade panel's statements: Rust's own (its status box and layout, the deletes; editor_sefmx_direct.rs), else
-/// the C++ host's.
+/// The upgrade panel's statements: answered whole in Rust (editor_sefmx_direct.rs / editor_more_direct.rs).
 pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f) {
+    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f)
+        .or_else(|| crate::screens::editor_more_direct::seupx(op, p))
+    {
         return r;
     }
-    seupx_cpp(op, p, i, f)
+    #[cfg(test)]
+    let _ = (op, p, i, f);
+    0
 }
 
 /// The map tab's statements: the controls made in Rust (editor_shells.rs), else the C++ host's.

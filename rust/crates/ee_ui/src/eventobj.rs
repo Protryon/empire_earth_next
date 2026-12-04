@@ -80,6 +80,37 @@ pub fn fields_of(event: *mut c_void) -> *mut EeUiEventFields {
     (event as *mut u8).wrapping_add(16).cast()
 }
 
+/// A Rust-allocated `UIEvent`: `UReferenceCounter` head (16 bytes: kind word + refcount + padding), then
+/// `EeUiEventFields` at offset 16 (matching `class UIEvent : public UReferenceCounter, public EeUiEventFields`).
+#[repr(C)]
+struct RustEvent {
+    kind: usize,
+    count: c_ulong,
+    fields: EeUiEventFields,
+}
+
+unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
+    // SAFETY: allocated by `event_new`, freed once on the last Dereference
+    unsafe {
+        let mut boxed = Box::from_raw(object as *mut RustEvent);
+        ee_ui_event_drop(&mut boxed.fields);
+    }
+}
+
+/// Allocates a `UIEvent` in Rust (`new UIEvent(kind, a, b, c)`). Freed via `UReferenceCounter::Dereference`.
+pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_void {
+    const _: () = assert!(core::mem::offset_of!(RustEvent, fields) == 16);
+    // SAFETY: `drop_rust_event` deletes a `RustEvent`
+    let ref_kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
+    };
+    Box::into_raw(Box::new(RustEvent {
+        kind: ref_kind,
+        count: 1,
+        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c] },
+    })) as *mut c_void
+}
+
 /// `UIEvent::ProcessEvent(form, entity)` by the event's kind (once its subclasses' virtual).
 ///
 /// # Safety

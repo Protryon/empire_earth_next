@@ -50,8 +50,8 @@ pub struct EeScreensStatusBarFields {
     pub mEnabled: bool,
 }
 
-/// `EEUIMiniMap`'s members but its origin (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the
-/// flare, and the four view edges (`GELine` GE shells the constructor makes and the kind's destructor frees).
+/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
+/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMiniMapFields {
@@ -65,6 +65,8 @@ pub struct EeScreensMiniMapFields {
     /// toggles the flare colour each CopyData
     pub mFlareBlink: bool,
     pub mLines: [*mut c_void; 4],
+    /// the map's top-left (the location plus the border)
+    pub mOrigin: ee_base::math::types::Ge2DPoint,
 }
 
 /// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps

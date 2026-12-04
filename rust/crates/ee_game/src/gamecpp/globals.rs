@@ -117,7 +117,7 @@ ee_globals! {
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
-    val gEEGameUI: [*mut c_void; 9] = [core::ptr::null_mut(); 9] => "?gEEGameUI@@3UEEGameUI@@A";
+    // UI globals (mangled names match C++ declarations)
     val gLocalPlayerOut: bool = false => "?gLocalPlayerOut@@3_NA";
     // TEST ONLY: EE-SIM shows the scenario dialogs (the fixture sets it; was EEScenarioManager.cpp's)
     val gScenarioSimDialogs: bool = false => "?gScenarioSimDialogs@@3_NA";
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 99);
+        assert_eq!(NAMES.len(), 98);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

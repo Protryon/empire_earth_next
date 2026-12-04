@@ -27,12 +27,17 @@
 pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
+pub mod editor_actions_host;
+pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
+pub mod unit_ai_host;
+pub mod unit_class_host;
+pub mod unit_complex_host;
 pub mod world;
 
 // ---- round 9, lane A: the render objects (EERenderObject.cpp, the Graphics Thread's units)
@@ -95,6 +100,10 @@ pub mod msg_capture;
 // ---- round 10, lane D: the Empire Earth directory's managers and utilities
 pub mod camera_host;
 pub mod cheats;
+pub(crate) mod rmap_host;
+/// cbindgen:ignore
+#[cfg(not(test))]
+pub(crate) mod scenario_host;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;
@@ -118,11 +127,17 @@ pub mod map_more;
 pub mod ro_lists;
 pub mod ro_misc;
 pub mod ro_raster;
+pub mod unit_gfx;
+pub mod unit_map;
+pub mod unit_media;
 //
 //
 
 // ---- round 11, lane B: the Empire Earth directory's managers, the camera, the app captures
 pub mod ambient_io;
+pub(crate) mod app_direct;
+#[cfg(not(test))]
+pub(crate) mod app_direct_ops;
 pub mod camera_io;
 pub mod music_io;
 pub mod options;
@@ -214,15 +229,8 @@ pub enum EeGameCpp {
     CampaignProgressDelete,
     CampaignProgressNew,
     CampaignRestoreCivilization,
-    ContinentBuildRegions,
-    ContinentRestoreRegions,
-    DummyHead,
     DumpBlankLines,
     DumpLeakTitle,
-    DumpModels,
-    DumpTextures,
-    EffClearEffects,
-    EnvFnE123D,
     GfxEffectLoad,
     GfxEffectUnload,
     GhostDelete,
@@ -230,33 +238,24 @@ pub enum EeGameCpp {
     GraphicsReleaseScene,
     HumanGetName,
     HumanSetName,
-    InfluenceAddUnit,
     LobbyCampaignNameLength,
     LogAfterGone,
     LogSkipRemoved,
     MemFileDelete,
     MemFileNew,
     MemFileRewind,
-    MeshDereferenceTile,
-    MeshReferenceTile,
     MiniMapDelete,
-    MiniMapSetViewer,
     MusicSetIntensity,
     MusicStart,
     OptionsPlayerDelete,
     OptionsPlayerNew,
-    PathFreePaths,
-    PathRequestPending,
-    PathReset,
     PickerLock,
     PickerUnlock,
     PlAddPendingUnits,
     PlCivSetName,
     PlColorIsPlayerColor,
     PlLoadButtons,
-    PlNumPending,
     PlSetPlayerColor,
-    PlSetStance,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
     PlUpgradeLoadMedia,
@@ -269,10 +268,7 @@ pub enum EeGameCpp {
     PlHerdsPush,
     PlClassName,
     PlDumpCount,
-    RefUnitDereference,
     ReportGameLoaded,
-    SaveHasTowns,
-    ScenarioPrepare,
     SightRevealScopeNew,
     SightScopeDelete,
     SoundObjectLoad,
@@ -288,31 +284,18 @@ pub enum EeGameCpp {
     UiPostPauseInformation,
     UiPostUpdateBackground,
     UnIsFoundation,
-    UpgradeHitPoints,
-    UpgradeUnitType,
-    VariantFactor,
     WCampaignNameLength,
-    WClearContinents,
     WCopyGameOptions,
-    WCreateGhostLock,
     WCreateInfluenceTable,
     WCreateMiniMap,
     WDeleteEnvironment,
     WDeleteInfluence,
     WDeleteScenario,
-    WFirstUnit,
-    WGhostLock,
-    WGhostUnlock,
     WOptionsPlayerColorFix,
     WOptionsPlayerGet,
     WOptionsPlayerSet,
     WSetEffectManager,
-    WSetFirstUnitRaw,
-    WSetGameSpeed,
     WSetMap,
-    WUnitsHead,
-    WWriteLock,
-    WWriteUnlock,
     WorldLayoutRegister,
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
     // the contagion functors (Fn), the cast tests' host
@@ -358,17 +341,10 @@ pub enum EeGameCpp {
     ValidateSaveGameFile,
     PlSetNameFromSlot,
     PlSetCivilizationPoints,
-    ResourceLevelAmount,
     RulesSpeedFactor,
-    VecPlayersNew,
-    VecPlayersDelete,
-    VecPlayersPush,
-    VecPlayersSize,
-    CreateRandomMap,
     LobbyMapTypeScenDefault,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
     NewChatAction,
-    NewTimerExpiredEvent,
 
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
     WindowHide,
@@ -503,21 +479,13 @@ pub enum EeGameCpp {
     UiSetBorderColors,
     NewArtificialIntelligence,
     NewCheatCodes,
-    ContinentsShutdown,
     DeleteCheatCodes,
     DeleteArtificialIntelligence,
     DeleteUIManager,
     DeleteMouse,
-    PathManagerClear,
     TileReleaseUnitListPool,
-    DoppelgangerRelease,
-    DatabaseObjectsClear,
     MusicObjectsClear,
-    TargetingTableUnload,
     TerrainTypesUnload,
-    UpgradeTableUnload,
-    UnitBehaviorUnload,
-    StartingResourcesUnload,
     WorldTableClear,
     CalamityManagerDestroy,
     DeleteResource,
@@ -676,7 +644,6 @@ pub enum EeGameCpp {
     FxGoalLocation,
     FxGoalLoadContainer,
     FxGoalAttackTarget,
-    FxCxFnE123D,
     FxCxGetAnimation,
     FxCxIsCloaked,
     FxCxGetPlayer,
@@ -733,8 +700,6 @@ pub enum EeGameCpp {
     MpTypeCount,
     MpTypeGet,
     MpTypeColorSet,
-    MpColorSetNew,
-    MpColorSetDelete,
     /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
     MpColorAt,
 
@@ -785,9 +750,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane D (EECore9OpD's cases)
     // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
-    SsNewRemovePlayer,
-    SsNewBootClient,
-    SsNewServerMigration,
     //
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
@@ -825,7 +787,6 @@ pub enum EeGameCpp {
     EntrySetPlayerName,
     EntrySetHostGameName,
     EntryPushMainMenu,
-    EntryNewMultiPlayerEvent,
     EntryProcessOnMainMenu,
     EntryDereferenceEvent,
     EntryNewJoinOrHost,
@@ -907,35 +868,22 @@ pub enum EeGameCpp {
     DuSound1,
     DuSound2Frame,
     DuSound2,
-    DuSoundSample,
     DuNodeSample,
     DuNodeLooping,
     DuNodeSetParameters,
     DuNodeStop,
     DuCameraInverseApply,
     DuCameraNormalize,
-    DuCxPosition,
-    DuSetLocal,
-    DuSelectedGroup,
-    DuPickScreenTile,
-    DuTileAt,
-    DuLocationAt,
-    DuMapHeight,
     DuIsClient,
     DuClientConnected,
     DuNotifyDisconnect,
     DuServerState,
-    DuNewRemoveAll,
     // EEEMStorm.cpp (weather.rs)
-    DsRandomPlayer,
-    DsRandomTown,
     DsLargestLand,
     DsLargestAny,
-    DsRandomPoint,
     DsLargestWater,
     DsRandomCliff,
     DsRandomHill,
-    DsRandomLong,
     DsPointsNew,
     DsPointsDelete,
     DsFindPath,
@@ -957,9 +905,6 @@ pub enum EeGameCpp {
     // EECameraControl.cpp (camera_host.rs)
     DkModelCenter,
     DkModelHeight,
-    DkCameraFocus,
-    DkLocationApply,
-    DkSetWorldCamera,
     //
     // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
     // the start screen (start_screen.rs; PrefFullScreen)
@@ -974,8 +919,6 @@ pub enum EeGameCpp {
     UsgFileName,
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
     WsPlayer,
-    WsBase,
-    WsLevel,
     WsStatsSet,
     //
     // ---- round 11, lane A (EECore11OpA's cases)
@@ -1039,18 +982,6 @@ pub enum EeGameCpp {
     // EEPreferences.cpp (preferences.rs)
     // EEGameOptions.cpp (options.rs)
     // EECameraControl.cpp (camera_io.rs; the cases in EECore10OpD7)
-    EcBackPlane,
-    EcContainerId,
-    EcFrontPlane,
-    EcIsSeen,
-    EcLeftPlane,
-    EcLocation,
-    EcLocationOnLine,
-    EcRightPlane,
-    EcScreenLine,
-    EcValidPoint,
-    EcValidTile,
-    EcVelocity,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
     // EEMusicManager.cpp (music_io.rs)
     // EEGameLog.cpp (game_log.rs)
@@ -1071,50 +1002,21 @@ pub enum EeGameCpp {
     // ---- round 12, fork D (EECore11OpB's cases)
     //
     C12GameWindowSize,
-    C12PlayerEnemy,
     //
     // ---- round 13, fork A (EEStartupOp's cases)
     //
     // ---- round 13, fork B (EECore11OpE's cases)
-    C13bGhostLockFree,
     //
     // ---- round 13, fork C (EECore9OpA's cases)
     //
     // ---- round 13, fork D (EECore11OpC2's cases)
     //
     // ---- round 14, fork B (EEStartupOp's cases)
-    TexturesSetPath,
-    ModelsSetPath,
     SoundSetPath,
     // ---- round 14, fork C (EERoViewsOp's cases)
 }
 
 pub use EeGameCpp as O;
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EeGameCpp;
-
-    extern "C" {
-        // Empire Earth.cpp
-        pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-        pub fn ee_gamecpp_f(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> f64;
-    }
-}
-
-/// The tests run no C++: a call is a bug of the test.
-#[cfg(test)]
-mod sys {
-    use super::EeGameCpp;
-
-    pub unsafe fn ee_gamecpp(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-    pub unsafe fn ee_gamecpp_f(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-}
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
@@ -1195,8 +1097,14 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
         return v;
     }
-    // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
-    unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+    #[cfg(not(test))]
+    if let Some(v) = app_direct_ops::int(op, p, &ai, &fi) {
+        return v;
+    }
+    #[cfg(test)]
+    panic!("no C++ in the tests ({op:?})");
+    #[cfg(not(test))]
+    panic!("unhandled EeGameCpp op {op:?}")
 }
 
 /// An operation answering a pointer.
@@ -1215,12 +1123,8 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
-    let (ai, fi) = args(a, f);
-    if let Some(v) = gfxops_direct::float(op, p, &ai) {
-        return v as f32;
-    }
-    // SAFETY: as hf
-    unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    let (ai, _) = args(a, f);
+    gfxops_direct::float(op, p, &ai).unwrap_or_else(|| panic!("unhandled float op {op:?}")) as f32
 }
 
 /// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).

@@ -174,7 +174,7 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
     match o {
         Op::PingsToDo => logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        _ => game_window_op(o, a),
+        _ => game_window_op(o, a).or_else(|| crate::gameprv::run_op(o, a)),
     }
 }
 

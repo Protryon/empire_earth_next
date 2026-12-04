@@ -46,6 +46,14 @@ fn bg_form(bg: usize) -> Cpp {
     unsafe { (*rec).mForm }
 }
 
+/// `form->GetMouseLocation()` for the other direct modules.
+pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
+    form_mouse(ui(form))
+}
+/// `control->GetForm()` for the other direct modules.
+pub(crate) fn sh_control_form(c: usize) -> usize {
+    ctl_form(c) as usize
+}
 /// The control's form (`GetForm()`), NULL for an unknown control.
 fn ctl_form(c: usize) -> Cpp {
     direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut())
@@ -182,16 +190,24 @@ pub(crate) enum Rec {
     ShellSlots = 19,
     /// `EEUICSelectUnits`' handlers
     SelectUnits = 20,
+    /// `EEUnitClass::mName`
+    ClassName = 21,
+    /// `EEUnitClassUpgrade::mName`
+    UpgradeName = 22,
+    /// `EEUIFMainGame::mStrings`
+    MainFormStrings = 23,
 }
 
-extern "C" {
-    fn ee_screenscpp_rec_offset(kind: u32) -> isize;
-}
-
-/// The record `T` of kind `kind` in the C++ object `o` (a pointer to the class `ee_screenscpp_rec_offset` names).
+/// The record `T` of kind `kind` in the object `o`.
 pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
-    // SAFETY: a plain C++ function of a constant answer
-    (o as isize + unsafe { ee_screenscpp_rec_offset(kind as u32) }) as *mut T
+    #[cfg(not(test))]
+    let off = crate::screens::ui_make::rec_offset(kind);
+    #[cfg(test)]
+    let off = {
+        let _ = kind;
+        0isize
+    };
+    (o as isize + off) as *mut T
 }
 
 /// `o`'s record of kind `$kind` read or written: `$e` over `r`.
