@@ -163,14 +163,6 @@ GERasterizer::GERasterizer(const UString& inName, bool inTnL) : GERasterizer(inN
 static GERasterizer gTnLRasterizer(UString("Direct3D Hardware TnL"), true);
 extern "C" void* ee_gecpp_tnl_rasterizer() { return &gTnLRasterizer; }
 
-long GESurface::GetImageFileAttributes(FSFileSpec& inFile, unsigned char inType, unsigned long& outWidth,
-                                       unsigned long& outHeight, unsigned long& outDepth)
-{
-    return ee_of_surf_file_attributes(&inFile, inType, &outWidth, &outHeight, &outDepth);
-}
-long GESurface::Load(FSFileSpec& inFile, unsigned char inType) { return ee_of_surf_file_load(this, &inFile, inType); }
-long GESurface::Save(FSFileSpec& inFile, unsigned char inType) { return ee_of_surf_file_save(this, &inFile, inType); }
-
 GEScreen::GEScreen(void* inMonitor, GXDirectDraw* inDirectDraw, const UString& inName, bool inAttachedToDesktop,
                    bool inSharesPrimary)
 {

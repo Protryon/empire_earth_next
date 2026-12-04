@@ -387,7 +387,7 @@ shims! {
     fn options_map_type_from_intro() = es_direct::options_map_type_from_intro;
     fn options_set_multiplayer(multiplayer: bool) = scr_rec::options_set_multiplayer;
     fn delete_communications() = ui15a_direct::delete_communications;
-    fn new_local_server() = ee_screenscpp_new_local_server;
+    fn new_local_server() = ui15a_direct::new_local_server;
     fn server_start_threads() = es_direct::server_start_threads;
     fn server_set_load_responses(value: bool) = es_direct::server_set_load_responses;
     fn server_stop_ping() = es_direct::server_stop_ping;
@@ -726,7 +726,7 @@ shims! {
     fn communications() -> usize = uit_globals::communications;
     fn new_client() = ee_screenscpp_new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
-    fn boot_client_new(id: i32) -> usize = ee_screenscpp_boot_client_new;
+    fn boot_client_new(id: i32) -> usize = ui15a_direct::boot_client_new;
     fn music_pause() = ui15a_direct::music_pause;
     fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
     fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
@@ -742,7 +742,7 @@ shims! {
     fn chat_log_add(entry: usize) = ee_screens_chat_entry_add;
     fn chat_entry_delete(entry: usize) = ee_screens_chat_entry_delete;
     fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
-    fn boot_client_host_gone_new() -> usize = ee_screenscpp_boot_client_host_gone_new;
+    fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
     fn client_disconnect() = ui14a_direct::client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
@@ -1897,7 +1897,7 @@ shims! {
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
     fn tp_question_delete(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_question_delete;
     fn tp_save_message(text: EeScreensShimText) = es_direct::tp_save_message;
-    fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) = ee_screenscpp_tp_save_action;
+    fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) = ui15a_direct::tp_save_action;
     fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;
     fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
@@ -2009,10 +2009,10 @@ shims! {
     fn mf_tile_y(y: i64) = obj_direct::mf_tile_y;
     fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool = ui15a_direct::mf_find_gate_wall;
     fn mf_clear_ghosts() = cpp_direct::world_clear_ghosts;
-    fn mf_tiles_clear() = ee_screenscpp_mf_tiles_clear;
-    fn mf_tiles_add() = ee_screenscpp_mf_tiles_add;
-    fn mf_preview_wall_call(rec: usize) = ee_screenscpp_mf_preview_wall_call;
-    fn mf_preview_wall_form(rec: usize) = ee_screenscpp_mf_preview_wall_form;
+    fn mf_tiles_clear() = ui15a_direct::mf_tiles_clear;
+    fn mf_tiles_add() = ui15a_direct::mf_tiles_add;
+    fn mf_preview_wall_call(rec: usize) = ui15a_direct::mf_preview_wall_call;
+    fn mf_preview_wall_form(rec: usize) = ui15a_direct::mf_preview_wall_form;
     fn mf_preview_placement_mouse() = ui15a_direct::mf_preview_placement_mouse;
     fn mf_population() -> i64 = ui14a_direct::mf_population;
     fn mf_population_limit() -> i64 = ui15a_direct::mf_population_limit;

@@ -7,6 +7,7 @@
 // keeping its comment (its address range, what is whole in Rust); a reference elsewhere to one of them
 // (EEUIFMainGame.cpp's shims, EEUIShell.cpp's shells, ...) names its section. The includes are one list.
 #include <windows.h>
+#include <list>   // WONRouting.h's std::list
 #include <map>
 #include <vector>
 #include "lle/LowLevelEngine.h"
@@ -46,6 +47,23 @@
 #include "ee/EEClient.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESEARust.h"
+#include "ee/EEGlobalStorage.h"
+#include "ee/EECampaignFormManager.h"
+#include "ee/EECampaignProgress.h"
+#include "ee/EECivilizationManager.h"
+#include "ee/EESaveGameFiles.h"
+#include "ee/EEScreenEvent.h"
+#include "lle/UIEntityGroup.h"
+#include "lle/UIFontTable.h"
+#include "lle/UICheckBox.h"
+#include "lle/UIRadioButton.h"
+#include "lle/UIEditBox.h"
+#include "lle/UIComboBox.h"
+#include "lle/UITextLabel.h"
+#include "lle/UResourceFile.h"
+#include "ee/wonapi/WONRouting.h"
+#include "rust/won_lobby/wonnet.h"
+#include "rust/game/campaign.h"
 #include "rust/ui/lle_table.h"
 #include "rust/game/screens.h"
 
@@ -112,29 +130,6 @@ void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, lo
 // hud_direct.rs FormCallHead has them)
 static_assert(offsetof(EEUIFMGFormCall, mText) == sizeof(EeScreensFormCallObjects), "hud_direct.rs FormCallHead");
 
-// Tracks the mouse in wall placement (ee_screens mouse_modes.rs wall_update): a left click sets the start, then
-// builds each segment and chains from its end; a right click cancels; moving previews the wall ghosts
-void EEUIBuildWallUpdate(EEUIBuildWall* inWall, const GE2DPoint& inLocation)
-{
-    ee_screens_wall_update(EEUIFMGFormCall(gUIManager->GetMainGameForm(), inWall).Ptr(), inWall, inLocation.GetX(), inLocation.GetY());
-}
-
-// Tracks the mouse in gate placement (ee_screens mouse_modes.rs gate_update): a gate ghost on the wall under the
-// mouse, built on a left click, cancelled on a right click
-void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation)
-{
-    ee_screens_gate_update(EEUIFMGFormCall(gUIManager->GetMainGameForm(), inGate).Ptr(), inGate, inLocation.GetX(), inLocation.GetY());
-}
-
-static EEUIFMGFormCall* R(uintptr_t inRec) { return reinterpret_cast<EEUIFMGFormCall*>(inRec); }
-
-#define MF(inRec) static_cast<EEUIFMainGame*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm))
-extern "C" void ee_screenscpp_mf_tiles_clear() { EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles).clear(); }
-extern "C" void ee_screenscpp_mf_tiles_add() { EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles).push_back(EEScratch<EETileCoordinate>(kScratchMFTile)); }
-extern "C" void ee_screenscpp_mf_preview_wall_call(uintptr_t inRec)
-{ EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mTechnology, static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mPlayer); }
-extern "C" void ee_screenscpp_mf_preview_wall_form(uintptr_t inRec)
-{ EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), MF(inRec)->mBuildWall.mTechnology, MF(inRec)->mBuildWall.mPlayer); }
 extern "C" void ee_screenscpp_preview_wall(const long (*inTiles)[2], size_t inCount, long inTechnology, long inPlayer)
 {
     std::vector<EETileCoordinate> v(reinterpret_cast<const EETileCoordinate*>(inTiles), reinterpret_cast<const EETileCoordinate*>(inTiles) + inCount);
@@ -142,7 +137,6 @@ extern "C" void ee_screenscpp_preview_wall(const long (*inTiles)[2], size_t inCo
 }
 std::map<const void*, unsigned long> gSeetAlignments;   // TEST ONLY (EETestFixture.cpp)
 extern "C" void ee_screenscpp_seetx_align_note(const void* inObj, uint32_t inAlign) { gSeetAlignments[inObj] = inAlign; }
-#undef MF
 
 // ==== EEUIFMGMainGroup.cpp ==========================================================================================
 extern "C" int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit)
@@ -284,10 +278,6 @@ static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostField
 // The remaining C++ delete/factory shims of ee_game/src/screens/game_cpp.rs
 extern "C" void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
 extern "C" void ee_screenscpp_new_client() { gCommunications = new EEClient; }
-extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
-{ return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }
-extern "C" uintptr_t ee_screenscpp_boot_client_host_gone_new()
-{ return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame(IDS_HOST_OF_THIS_GAME_HAS_GONE)); }
 
 // ==== EEUIShell.cpp =================================================================================================
 // Remaining C++ shell op (paint action new); all control shells are Rust-allocated (ee_game screens ui_make.rs).
@@ -312,6 +302,48 @@ static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) &&
               "editor_seplx.rs brush group");
 static_assert(offsetof(EEUIFScenarioEditor, mC1A0) == sizeof(void*), "editor_more_direct.rs editor mC1A0");
 static_assert(offsetof(EEARust, mText) == offsetof(EEARust, mPoll) + sizeof(TMPoll), "editor_more_direct.rs ActionWithText");
+
+// ==== EEScreens (folded from UI Events/EEScreens.cpp) ===============================================================
+EE_CONSTRUCT_GLOBAL(UString, gMultiplayerString, (""));
+#define CEC EEScratch<EECampaign>(kScratchCampaignEditorCampaign)
+extern "C" void ee_screenscpp_cem_make(void* inAt) { EEScratchMake<EECampaign>(inAt); }
+static_assert(sizeof(EECampaign) == 88 && offsetof(EECampaign, mAuthorEmail) == 24 && offsetof(EECampaign, mRequiredCiv) == 80, "es_direct.rs CAMPAIGN_*");
+extern "C" void ee_screenscpp_cem_scenarios_clear() { EEScratch<std::vector<UWideString>>(kScratchCEMScenarios).clear(); }
+extern "C" void ee_screenscpp_cem_scenarios_add(EeScreensShimText inText) { EEScratch<std::vector<UWideString>>(kScratchCEMScenarios).push_back(EEShimText(inText)); }
+extern "C" void ee_screenscpp_cem_set_scenarios() { CEC.SetCampaignScenarios(EEScratch<std::vector<UWideString>>(kScratchCEMScenarios)); }
+extern "C" void ee_screenscpp_cem_lines_clear() { EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).clear(); }
+extern "C" uint32_t ee_screenscpp_cem_list()
+{ return (uint32_t)ee_campaign_list_scenario_files(&CEC, &(EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)), &(EEScratch<UWideString>(kScratchCampaignEditorKept)), false, false); }
+extern "C" uint32_t ee_screenscpp_cem_scenario_count() { return (uint32_t)CEC.GetScenarios().size(); }
+extern "C" void ee_screenscpp_cem_scenario(uint32_t inIndex, void* inOut) { EEShimOut(inOut, CEC.GetScenarios()[inIndex]); }
+extern "C" uint32_t ee_screenscpp_cem_line_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).size(); }
+extern "C" void ee_screenscpp_cem_line(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)[inIndex]); }
+extern "C" int32_t ee_screenscpp_open_save_game_file(EeScreensShimText inName, EeScreensShimText inDirectory, uintptr_t* inSpec)
+{ return (int32_t)EEOpenSaveGameFile(EEShimString(inName), EEShimString(inDirectory), *reinterpret_cast<FSFileSpec**>(inSpec)); }
+extern "C" void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).clear(); }
+extern "C" void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((uintptr_t)&(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)), 0, true); }
+extern "C" uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
+extern "C" uint32_t ee_screenscpp_tt_pdcs_civ_name_id(uint32_t inIndex) { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].mNameID; }
+extern "C" void ee_screenscpp_tt_pdcs_civ_file(uint32_t inIndex, void* inOut)
+{ EEShimOut(inOut, UWideString(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].GetFileName())); }
+extern "C" void ee_screenscpp_tt_spec_scan_server(uintptr_t inSpec)
+{ fscanf(*reinterpret_cast<FSFileSpec*>(inSpec), "%s%s", EEScratch<char[32]>(kScratchServerHost), EEScratch<char[20]>(kScratchServerPort)); }
+extern "C" void ee_screenscpp_tt_list_clear() { EEScratch<std::vector<UWideString>>(kScratchTextList).clear(); }
+extern "C" void ee_screenscpp_tt_adapters_enumerate() { EEScratch<NEProtocol*>(kScratchAdaptersProtocol)->EnumerateNetworkAdapters(EEScratch<std::vector<UWideString>>(kScratchTextList)); }
+extern "C" uint32_t ee_screenscpp_tt_list_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchTextList).size(); }
+extern "C" void ee_screenscpp_tt_list_item(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchTextList)[inIndex]); }
+extern "C" void ee_screenscpp_tt_cs_scenarios() { EEScratch<std::vector<UWideString>>(kScratchTextList) = EECampaignOf(EECampaignForm()).GetScenarios(); }
+extern "C" void ee_screenscpp_tt_cs_progress_completed() { ee_campaign_progress_completed(EEScratch<EECampaignProgress*>(kScratchTextProgress)->mRust, &(EEScratch<std::vector<UWideString>>(kScratchTextList))); }
+#undef CEC
+
+// ==== WON Front Host (EEWonFrontHost.inl kept intact) ===============================================================
+static void OnGamePassword(const char* inPassword);
+static WONAPI::AuthContext* WonNetUser() { return static_cast<WONAPI::AuthContext*>(ee_won_wonnet_objects(gWonNet)->user); }
+static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(ee_won_wonnet_objects(gWonNet)->servers); }
+static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(EeUiEventKind::WonFront, (uintptr_t)inCall); }
+#include "ee/EEWonFrontHost.inl"
+static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
+static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }
 extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {
     static const intptr_t kOffsets[] = {

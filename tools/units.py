@@ -36,11 +36,7 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
                        # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
-                       "Empire Earth/Empire Earth/EETestFixture.cpp",
-                       # the host of the screens that are Rust's whole: their event class and toolkit and game calls
-                       # (ee/EEScreenEvent.h; ee_screens menus.rs: the main menu, the editors' menu, single player, play campaign;
-                       # settings_form.rs: the game settings; custom_campaign.rs: the custom campaign form)
-                       "Empire Earth/UI Events/EEScreens.cpp"]}
+                       "Empire Earth/Empire Earth/EETestFixture.cpp"]}
 
 
 def _won_extra_units():
