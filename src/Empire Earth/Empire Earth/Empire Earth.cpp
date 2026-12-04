@@ -136,13 +136,6 @@ EEAmbientSoundManager::~EEAmbientSoundManager()
 // the key list, the units, the terrain mesh, the viewport and the world's switches: ee_game gamecpp camera_io.rs,
 // camera_host.rs). This unit keeps the constructor, MoveTo, EEIsSeen and the host's one-statement cases; callers call
 // the other members' Rust (rust/game/app.h ee_app_camera_*) directly.
-// the camera's Rust mirrors of the GE value classes (they share their storage: the static_assert below), its
-// followed units' ids and its host (ee_app camera_ffi.rs; the context is the camera)
-template <class R, class T> inline const R* EECameraRust(const T& inValue) { return reinterpret_cast<const R*>(&inValue); }
-template <class R, class T> inline R* EECameraRust(T& inValue) { return reinterpret_cast<R*>(&inValue); }
-static uint32_t EECameraID(EEUnit* inUnit) { return inUnit != NULL ? EEUnitHandleID(inUnit) : (uint32_t)EE_APP_CAMERA_NO_UNIT; }
-#define EE_CAMERA_HOST this, this, ee_gamecpp_camera_host
-
 // the GE value classes and their Rust mirrors share their storage (lle/GERust.h)
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
                   sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion) &&
@@ -152,35 +145,11 @@ static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformatio
 // Constructs the game version string "2002.8.17.v1.00" and registers its destructor to run at exit
 UWideString gGameVersion("2002.8.17.v1.00");
 
-extern bool& gFarRearClipping;               // 0x5308d2 (set: the far rear clipping distance; provisional name)
-
-// The limits (0x441e48..0x441eb8), the pitch limits, the clipping distances and the move speeds are Rust's (ee_app
-// camera.rs, ee_gfx camera.rs).
-
 // Creates the camera controller with no followed unit or target point, mode 0, zoom 0.5 and no path
 EECameraControl::EECameraControl()
 {
     ee_gamecpp_camera_new(this, this);
 }
-
-void EECameraControl::MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration,
-                               EEUnit* inUnitB, GE3DPoint inLocationB, bool inFlagB, float inZoom, float inTurnYaw,
-                               float inTurnPitch)
-{
-    EeAppCameraMove theMove = {EECameraID(inUnitA), *EECameraRust<EeGe3DPoint>(inLocationA), inFlagA, inDuration,
-                               EECameraID(inUnitB), *EECameraRust<EeGe3DPoint>(inLocationB), inFlagB, inZoom, inTurnYaw,
-                               inTurnPitch};
-    ee_app_camera_move_to(EE_CAMERA_HOST, &theMove);
-}
-
-// ------------------------------------------------------------------------- round 10, lane D: the camera
-
-
-// (EECore10OpD7 / EECore10OpD7F: all cases ported to Rust)
-#undef EE_CAMERA_HOST
-#undef P64
-#undef CAM
-#undef CX
 
 // ==== EECommandLine.cpp ===========================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EECommandLine.cpp (file name inferred: no __FILE__, no class of its own; the
@@ -355,16 +324,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 // init chain first, then EEGameSettings' dtor and ctor (the defaults), EEGamePreferences' ctor/dtor, IsNotKorean,
 // the resource defaults, Load (+ the game options), Save (+ the game options) and SetLastGameOptions.
 // The settings file calls are the Rust's (ee_game app settings.rs; the original's URegistry member at +0).
-// (gx/GX.h: out of line, for EEScreens.cpp and Empire Earth.cpp, which declare it without the header)
-void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidth, unsigned long* outHeight)
-{
-    gx_game_size(inPercent, inWindowed, outWidth, outHeight);
-}
-
-
-// the settings are kept in config.yaml (platform/PlatConfig.h; the original kept them in the registry key
-// HKCU\Software\Mad Doc Software\EE-AOC and its "Game Options" subkey)
-
 // 0x529b90 (init chain 0x13242b: ctor 0x132435, atexit 0x13243f, guarded dtor 0x13244b)
 EEGameSettings EEGamePreferences::sDefaultSettings;
 
@@ -433,47 +392,6 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
     gMiniMap = new EEMiniMap((static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
     ee_gamecpp_minimap_set_map(gMiniMap, this->mMap);
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
-}
-
-// A file-scope global defined mid-file (its init chain sits between MovePlayerToSlot and UnloadMedia; no reader):
-UString gDefaultCampaignUser("default");
-
-// The end-of-game check's world calls (ee_units game_over.rs reads the players and units through the world views)
-extern "C" int64_t ee_units_game_over_host(int32_t inOp, int64_t inA, int64_t inB)
-{
-    switch (inOp) {
-    case EE_UNITS_GAME_OVER_DEFEAT_RULE: return EEGetRules().mGameOptions.mDefeatWithoutRecovery;
-    case EE_UNITS_GAME_OVER_TEAM_STATE: return ee_gamecpp_wonder_state((size_t)inA);
-    case EE_UNITS_GAME_OVER_IS_HUMAN: return gWorld.mPlayers[inA]->IsHuman();
-    case EE_UNITS_GAME_OVER_REMOVE: ee_gamecpp_world_remove_player(&gWorld, inB != 0, (unsigned long)inA); return 0;
-    case EE_UNITS_GAME_OVER_SET_RESULT: gWorld.mPlayers[inA]->SetGameResult((long)inB); return 0;
-    case EE_UNITS_GAME_OVER_CAN_TRAIN: {
-        // New (gameoptions.yaml defeat_without_recovery): the means to train a citizen
-        EEPlayer* thePlayer = gWorld.mPlayers[inA];
-        EETechTreeNode* theCitizen = thePlayer->mTechnologies != NULL ? thePlayer->mTechnologies->Get(kTechCitizen) : NULL;
-        return theCitizen == NULL || thePlayer->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, theCitizen, kUnitTypeCitizen, 1, true) != 0;
-    }
-    }
-    return 0;
-}
-
-// Updates the physics timing after the game speed changed
-void EEWorld::GameSpeedChanged()
-{
-    gPhysics->UpdateTiming();
-}
-
-// Returns the unit with the id (its top byte is the player), 0 if none
-EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
-{
-    return static_cast<EEUnit*>(static_cast<RTSUnit*>(ee_rts_world_unit(this, inUnitID)));
-}
-
-// The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
-extern "C" {
-EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
-void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
-void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 }
 
 // ------------------------------------------------------------------------- the world bodies' C++ (gamecpp world.rs)
@@ -850,26 +768,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
 // (the bodies: ee_game gamecpp utilities.rs)
 
-// Starts, restarts or updates the sound of a graphic object's animation frame at a location; returns the
-// referenced sound instance now playing (the given one when nothing changes)
-SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObject* inGraphicObject, long inAnimation,
-                           SESMInstanceNode* inSound, unsigned long inFrame, bool inStart)
-{
-    return (SESMInstanceNode*)ee_gamecpp_play_animation_sound(&inLocation, inGraphicObject, inAnimation, inSound, inFrame, inStart);
-}
-
-// ---- the game's helpers the actions, the ghosts and the data loading thread use (they were
-// EEWonNetAvailableGameFormManager.cpp's: in the UI's unit they put the actions and the ghost units in one
-// dependency cycle with the UI; tools/cpp_deps.py, PORT_LEARNINGS "Cycle cuts, round 3")
-
-// Finds the tile under a screen point (picking the visible tile first); false when only the plain map lookup hit
-bool EEPointUnitOrTileXY(const GE2DPoint& inPoint, EETile*& outTile, long& outX, long& outY, bool inFlag)
-{
-    return ee_gamecpp_point_tile_xy(&inPoint, (void**)&outTile, &outX, &outY, inFlag);
-}
-
 // Finds the ground point under a screen point; without a pick it uses the tile centre at terrain height and
-// returns false
+// returns false (kept out of line: tools/build.py HARNESS_HOOKS)
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)
 {
     return ee_gamecpp_point_unit_or_tile(&inPoint, (void**)&outTile, &outPoint, inFlag);
@@ -903,11 +803,6 @@ extern "C" int64_t ee_campaign_vec_op(uint32_t inOp, uintptr_t p, const char* in
     return 0;
 }
 
-long EEProcessTimerExpired() { return ee_screens_cb_timer_expired(); }
-long CivBuilderSaveCivilization(const UString& inName, bool inOverwrite)
-{
-    return ee_screens_cb_save_civilization(reinterpret_cast<const uint8_t*>((const char*)inName), strlen(inName), inOverwrite);
-}
 #include "lle/GETextureSet.h"
 #include "ee/EEDatabaseTables.h"
 
@@ -984,7 +879,6 @@ void EEUnit::MoveTo(long inX, long inY, bool inUpdateTiles) { ee_units_eu_body(E
 void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
 RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
 uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(inUnit); }
-bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
 extern "C" uint64_t ee_units_ghost_new(uint64_t inClass, uint64_t inPlayer, bool inNoMedia) { return (uint64_t)(uintptr_t)new EEGhostUnit(reinterpret_cast<EEUnitClass*>((uintptr_t)inClass)->GetUnitType(), reinterpret_cast<EEPlayer*>((uintptr_t)inPlayer), inNoMedia); }
 extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale) { return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale); }
 extern "C" void ee_units_cu_leaked_push(uintptr_t inUnit);

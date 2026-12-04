@@ -10,11 +10,4 @@ void EEComputeSoundParameters(float inVolume, const GE3DPoint& inLocation, float
 
 extern SESoundManager* gSoundManager;
 
-class GE3DPoint;
-class EEGraphicObject;
-class SESMInstanceNode;
-// 0x1487a3 (cdecl; also declared in ee/EEEffect3D.h, whose include renumbers the 2D effect units' $E chains)
-SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObject* inGraphicObject, long inAnimation,
-                           SESMInstanceNode* inSound, unsigned long inFrame, bool inStart);
-
 #endif

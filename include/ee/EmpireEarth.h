@@ -51,7 +51,6 @@ extern GEWindow* gGameWindow;
 extern GEFont* gFontTahoma10;
 
 bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX, long inY, bool inSkipPlayerChecks, long inIgnoreOwner);
-bool EEPointUnitOrTileXY(const GE2DPoint& inPoint, EETile*& outTile, long& outX, long& outY, bool inFlag);
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag);
 void EELoadSound(const UString& inName, unsigned long inType, unsigned long& outSample, unsigned long& outInstance, unsigned long inFlag);
 

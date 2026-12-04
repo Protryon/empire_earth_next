@@ -40,6 +40,15 @@ mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
         pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
+        pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
+        pub fn ee_units_player_virtual(
+            refs: *const c_void,
+            op: i32,
+            obj: *mut c_void,
+            a: i64,
+            b: i64,
+            base: bool,
+        ) -> i64;
         pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_ui_construct(rec: *mut c_void);
         pub fn ee_screens_ui_destroy(rec: *mut c_void);
@@ -2150,4 +2159,64 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
         &mut |i, rec| unsafe { ee_data::tables::ee_data_list_load(list, i as usize, rec) },
         false,
     )
+}
+
+/// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
+    use ee_sim::units::game_over_host::*;
+    match op {
+        EE_UNITS_GAME_OVER_DEFEAT_RULE => i64::from(ee_data::ffi::game_rules().game_options.defeat_without_recovery),
+        EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
+        EE_UNITS_GAME_OVER_IS_HUMAN => {
+            let pl = rec::g_player(a as usize);
+            i64::from(*(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
+        }
+        EE_UNITS_GAME_OVER_REMOVE => {
+            crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as c_ulong);
+            0
+        }
+        EE_UNITS_GAME_OVER_SET_RESULT => {
+            let pl = rec::g_player(a as usize);
+            sys::ee_units_player_rest(
+                pl as *mut c_void,
+                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+                0,
+                b as c_long as i64,
+                0,
+            );
+            0
+        }
+        EE_UNITS_GAME_OVER_CAN_TRAIN => {
+            let pl = rec::g_player(a as usize);
+            let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
+            let citizen = if tech.is_null() {
+                core::ptr::null_mut()
+            } else {
+                crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
+                    tech.cast(),
+                    ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as c_long,
+                )
+            };
+            if citizen.is_null() {
+                1
+            } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
+                i64::from(
+                    sys::ee_units_player_virtual(
+                        core::ptr::from_ref(&refs).cast(),
+                        ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
+                        citizen,
+                        ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
+                        1,
+                        true,
+                    ) != 0,
+                )
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }

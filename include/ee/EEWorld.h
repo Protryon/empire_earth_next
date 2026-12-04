@@ -11,11 +11,6 @@ typedef EEUnit RTSUnit;
 struct RTSDummyUnit {
     RTSUnit* mFirst = NULL;
 };
-bool RTSIsDummyHead(const void* inLink);
-template <class T> inline RTSDummyUnit* RTSDummyHead(T* inLink)
-{
-    return inLink != NULL && RTSIsDummyHead(inLink) ? reinterpret_cast<RTSDummyUnit*>(inLink) : NULL;
-}
 
 #include "ee/EEDbList.h"
 #include "ee/EECameraControl.h"
@@ -38,10 +33,8 @@ class EEWorld : public EeRtsWorldFields, public EeWorldFields {
 public:
     EEWorld();
     ~EEWorld();
-    void GameSpeedChanged();
     EEPlayer* GetPlayer(unsigned long inIndex) const { return this->mPlayers[inIndex]; }
     EEMap* GetMap() { return this->mMap; }
-    EEUnit* GetUnit(unsigned long inUnitID);
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
     float GetTimeOfDay() const { return this->mTimeOfDay; }
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
