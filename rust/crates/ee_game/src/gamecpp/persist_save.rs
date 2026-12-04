@@ -470,12 +470,12 @@ fn open_save_file(file: P, loading: bool, name: P, directory: P) -> i64 {
 #[cfg(not(test))]
 pub(crate) fn error_message() -> P {
     static INIT: std::sync::Once = std::sync::Once::new();
-    static mut LOAD_SAVE_ERROR_MSG: ee_base::ustring::handle::EeUWideStringObj =
-        ee_base::ustring::handle::EeUWideStringObj { rec: core::ptr::null_mut() };
+    static mut LOAD_SAVE_ERROR_MSG: ee_base::ustring::EeUWideStringObj =
+        ee_base::ustring::EeUWideStringObj { rec: core::ptr::null_mut() };
     INIT.call_once(|| {
         // SAFETY: initialized once before any caller reads or writes LOAD_SAVE_ERROR_MSG.
         unsafe {
-            LOAD_SAVE_ERROR_MSG = ee_base::ustring::handle::EeUWideStringObj::from_bytes(b"");
+            LOAD_SAVE_ERROR_MSG = ee_base::ustring::EeUWideStringObj::from_bytes(b"");
         }
     });
     core::ptr::addr_of_mut!(LOAD_SAVE_ERROR_MSG) as P
