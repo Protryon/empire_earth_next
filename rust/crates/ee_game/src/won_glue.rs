@@ -228,12 +228,8 @@ extern "C" fn pack_shift_host(
     _: isize,
 ) -> isize {
     match op {
-        ee_won_gui::imgobj::EeWonImageHost::PackShift => {
-            if !ee_won_gui::gamewin::ee_won_wm_default().is_null() {
-                ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift() as isize
-            } else {
-                0
-            }
+        ee_won_gui::imgobj::EeWonImageHost::PackShift if !ee_won_gui::gamewin::ee_won_wm_default().is_null() => {
+            ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift() as isize
         }
         _ => 0,
     }

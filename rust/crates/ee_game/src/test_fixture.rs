@@ -97,6 +97,7 @@ mod sys {
         #[cfg(not(test))]
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_screens_ga_set_location(action: *mut c_void, x: i32, y: i32);
+        #[cfg(not(test))]
         pub fn ee_screens_ga_select_in_rectangle(r: *mut c_void, rect: *const c_void);
         pub fn ee_screens_actions_post(action: *mut c_void);
         #[cfg(not(test))]
@@ -415,20 +416,25 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let form = ee_ui::direct::with_fields(c.h as *mut c_void, |r| r.mForm).unwrap_or(null_mut());
             ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::MouseCaptured, 0, 0) as i64
         }
+        #[cfg(not(test))]
         Op::FxSelectDragging => {
             // SAFETY: c.h is a live EEUICSelectUnits*
             i64::from(unsafe { (*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragging })
         }
+        #[cfg(not(test))]
         Op::FxSelectDragX => {
             // SAFETY: c.h is a live EEUICSelectUnits*
             c.f[0] = unsafe { (*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragEnd.x };
             0
         }
+        #[cfg(not(test))]
         Op::FxSelectDragY => {
             // SAFETY: c.h is a live EEUICSelectUnits*
             c.f[0] = unsafe { (*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragEnd.y };
             0
         }
+        #[cfg(test)]
+        Op::FxSelectDragging | Op::FxSelectDragX | Op::FxSelectDragY => 0,
         Op::FxViewSide => {
             let r = crate::screens::obj_direct::view_rect();
             c.f[0] = match i[0] {
