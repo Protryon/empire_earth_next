@@ -1,30 +1,17 @@
-// C:\EEX\Empire Earth\Data Pre-Loading Thread\EEDataPreLoading.h (RECONSTRUCTION; names provisional unless an assert
-// names them). Layout proven: EEDataPreLoading sizeof 0x28 = its new-site size, ctor 0xd3ff4 exact in
-// EEDataPreLoading.cpp. The data pre-loading thread (RTTI EEDataPreLoading, no base; vtable 0x43e4e4: the deleting dtor
-// only). Its thread receives the messages the Post* members send and loads or unloads unit-class and
-// technology media, or a whole game; while queueing is on, messages wait in a queue. The bodies are Rust (ee_game
-// preload.rs, world lane round 1), with the queue and its two flags. Defined by EEDataPreLoading.cpp
-// 0xd3ff4..0xd47a1 (the ctor's asserts name mThreadCreated, mThreadDone, mMessageQueueDone, mThread, Main and
-// inThreadPriority). Requires <vector>.
+// EEDataPreLoading.h
 #ifndef EE_EEDATAPRELOADING_H
 #define EE_EEDATAPRELOADING_H
-
 #include "rust/game/preload.h"
 class UIForm;
 
-// the members are the record EePreloadFields (ee_game preload.rs: the thread and its three events, which Rust drives)
 class EEDataPreLoading : public EePreloadFields {
 public:
     EEDataPreLoading(long inThreadPriority) { ee_preload_construct(this, inThreadPriority); }
-    // 0xd4121 (??_G 0xd4105; port: not virtual, no class derives from it: mThread at 0)
     ~EEDataPreLoading() { ee_preload_destruct(this); }
 
     static void LoadGameErrorDone(UIForm* inForm);          // 0xd4613 (LoadGame's error box callback)
-    // 0xd4723 (0x409)
     void PostUnloadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x409, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
-    // (+0x14 mQueue, +0x24 mQuit, +0x25 mQueueing: the Rust pre-loader's, ee_game preload.rs)
 };
 
 extern EEDataPreLoading* gDataPreLoading;   // 0x531900 (EEMLoadUnitData posts through it; provisional name)
-
 #endif

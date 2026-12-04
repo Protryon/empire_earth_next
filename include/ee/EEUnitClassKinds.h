@@ -1,25 +1,11 @@
-// EEUnitClassKinds.h (new, R5b.4 round 32): the free functions the EEUC* headers declared after their classes.
-// The classes themselves are kinds of EEUnitClass (ee/EEUnit.h; the kind tests are ee/EEUnitKind.h).
+// EEUnitClassKinds.h
 #ifndef EE_EEUNITCLASSKINDS_H
 #define EE_EEUNITCLASSKINDS_H
-
 #include <stdint.h>
 
 #include "ee/EEUnit.h"
 
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion);  // 0x24e7da (the unit itself, passed on to EEMakeUnitCopy/EEAddDeadUnitStatistic)
-// cdecl helpers of the flying classes (provisional names; types inferred)
-// 0x23e530 (cdecl; whether a unit of type inUnitType of inPlayer is blocked on inTile): ee/EEUnitUtilities.h
 
-// an object's address as the Rust bodies take it (a unit's EEUnit*, which every complex unit's address is; a class)
 inline uint64_t EEObj(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
-
-// TEST ONLY: the unit class bodies' record (UCBD, R5b.4 round 33). The outermost noted call on its thread (a
-// dispatcher of the transports, the heights, the arrivals and the surrounding tiles; the landable's flight states
-// and approaches; the gate and building helpers) folds its kind, inputs and outputs (units as ids, classes as unit
-// types, floats as bits, tile lists and paths whole) into the physics tick's FNV-1a 64; the record (the tick, the
-// calls, the digest) is written when a later tick's first call comes. Nothing is noted unless the capture runs.
-// Its golden came from the C++ bodies before they moved (tools/sim_capture.py). The notes are Rust's (ee_sim units
-// ucn_noted.rs, ucbd_note.rs's Note; the C++ EEUCNote went in units round 11).
-
 #endif

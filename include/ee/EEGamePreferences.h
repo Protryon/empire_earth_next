@@ -1,28 +1,13 @@
-// (RECONSTRUCTION; file name inferred; class and member names are provisional). The
-// game settings at 0x530308, kept in config.yaml (the original: the registry; vptr URegistry's after its inline ctor 0x13281e; an EEGameOptions at +4;
-// init chain 0x13eaeb). The lobby's Start stores the started game's options (0x136b49: copies them when it is a new
-// game, then saves).
+// EEGamePreferences.h
 #ifndef EE_EEGAMEPREFERENCES_H
 #define EE_EEGAMEPREFERENCES_H
-
-// Requires ee/EEGameOptions.h (and lle/UString.h, lle/UWideString.h).
 #include "ee/EEGameOptions.h"
 #include "rust/game/records.h"
 
-// The preference values (sizeof 0x5e0 in the original): the ctor 0x1324f8 (the defaults: ee_app settings.rs) and the
-// dtor 0x132466 are out of line in Empire Earth's preferences unit; the copy ctor is implicit (the game settings unit's
-// COMDAT 0x1d720d copies every member: EEGameOptions' copy ctor, 7 UWideString and 8 UString copy ctors, 42 dword and
-// 32 byte moves). The settings events pass it by value. Member types from the ctor's stores (fld vs mov), names from
-// the registry keys of the save 0x135943 where it writes the member, else by offset (provisional name). Several members
-// are
-// also declared as separate globals by other units (the addresses in the comments): they are these members.
 class EEGameSettings : public EeAppSettingsFields {
 public:
     EEGameSettings();
-    // Destroys the game settings (members only)
     ~EEGameSettings() {  }
-    // inline (the local servers' ctor argument is loaded into eax before the other pushes: SIE Start 0x1e8310, SPE
-    // RandomMap 0x1e8d4c; provisional name)
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
     long GetScreenID() const { return this->mScreenID; }  // inline (Empire Earth.cpp loads it into a register first; 0x14382b)
     long GetScreenMode() const { return this->mScreenMode; }  // inline (same sign: 0x14265e ActivateScreen)
@@ -42,35 +27,18 @@ public:
     UString mLastGameFile;                  // +0x4e8 0x5307f4: gLoadSavedGameName
     UString mLastScenarioFile;              // +0x4f8 0x530804: gLoadScenarioName
     UString mWonNetPassword;                // +0x508 "WonNet Password" (encrypted)
-    // the plain members (mMouseSensitivity .. mAudioDevice, the original's +0x518 .. +0x5df and the port's) are
-    // EeAppSettingsFields, the base (rust/ee_app.h; ee_app settings.rs: their names, types, order and defaults)
 };
-
 
 class EEGamePreferences {
 public:
-    // out of line (Empire Earth.cpp's chain 0x13eaeb jumps to them; the vptr is URegistry's, not modelled)
-    // Creates the game preferences with default settings
     EEGamePreferences() {  }
-    // Destroys the game preferences (members only)
     ~EEGamePreferences() {  }
     const EEGameOptions& GetLastGameOptions() const { return this->mSettings.mGameOptions; }
-    // (SetLastGameOptions, the options of a new random-map game kept as the last game options, then the save; Save
-    // 0x135943, every game setting to config.yaml, then the game options: ee_game gamecpp preferences.rs
-    // ee_gamecpp_prefs_set_last_options, ee_gamecpp_prefs_save, called directly)
-    // (provisional names)
-    // (Load, 0x1328dd: ee_game gamecpp preferences.rs ee_gamecpp_prefs_load)
 
-    // (+0x000 in the original: a URegistry member, not a base; the ctor 0x13281e and dtor 0x132834 store only its
-    // vptr. Its port, UConfig, had no data and no caller: the settings file is the Rust's, ee_game app settings.rs.)
     EEGameSettings mSettings;               // +0x004 (was `EEGameOptions mLastGameOptions`: its first member)
 
-    // 0x529b90: the default settings, a CLASS STATIC (its init chain's atexit dtor 0x13244b is guarded; owning class
-    // and provisional name). Its mSoundVolume/mMusicVolume (0x52a0b4/0x52a0b8) are the load's
-    // defaults and the audio tab's comparison values.
     static EEGameSettings sDefaultSettings;
 };
 
 extern EEGamePreferences gGamePreferences;
-
 #endif

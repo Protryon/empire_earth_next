@@ -1,13 +1,6 @@
-// EEDoppelgangerManager.h (RECONSTRUCTION; file name inferred).
-// RTTI EEDoppelgangerManager (vtable 0x446ed8, one slot: the deleting dtor); Units/EEDoppelgangerManager.cpp
-// 0x201fd9..0x20360e. The game's instance is gDoppelgangerManager (0x52a328; Empire Earth.cpp's init chain constructs
-// it). It owns two object pools (the doppelgangers other players see of units they lost sight of) and keeps them on
-// the map's tiles (EETile::mDoppelgangers). Names are provisional. New (units round 11): the bodies are inline
-// here over Rust (ee_sim units dm_body.rs, dm_dop.rs). Requires lle/LowLevelEngine.h; includes
-// lle/UList.h (UMemoryPool).
+// EEDoppelgangerManager.h
 #ifndef EE_EEDOPPELGANGERMANAGER_H
 #define EE_EEDOPPELGANGERMANAGER_H
-
 #include "lle/UList.h"   // UMemoryPool
 #include "rust/sim/units.h"             // the inline bodies' Rust calls (dm_body.rs, dm_dop.rs)
 #include "ee/EEComplexDoppelganger.h"   // the pools' element types (the implicit destructor frees them)
@@ -18,10 +11,7 @@ class FSFile;
 
 class EEDoppelgangerManager {
 public:
-    // (no vtable: the original's one slot, the deleting destructor 0x202012, went with units round 18; the implicit
-    // constructor and destructor make and free the pools)
     void Release() { ee_units_dm_dop(EE_UNITS_DM_DG_DO_MANAGER_RELEASE, NULL, NULL, NULL, NULL); }   // 0x202039: each pool's DumpStats(false), then its Release (dm_dop.rs)
-    // 0x202066: a doppelganger read from inFile (older games: the record is skipped, 0) (provisional name)
     EEDoppelganger* Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return reinterpret_cast<EEDoppelganger*>(static_cast<uintptr_t>(ee_units_dm_body(EE_UNITS_DM_DO_LOAD, &inFile, inMajorVersion, inMinorVersion, 0))); }
 
     UMemoryPool<EEDoppelganger> mPool;              // +0x04 in the original (+0x00 now) (vtable 0x446ee0)
@@ -29,5 +19,4 @@ public:
 };
 
 extern EEDoppelgangerManager gDoppelgangerManager;
-
 #endif

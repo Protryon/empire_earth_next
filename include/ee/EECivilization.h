@@ -1,6 +1,4 @@
-// EECivilization (RECONSTRUCTION; file name inferred; provisional class name). A civilization
-// description handed to the civilization builder: two vectors of 2-byte ids (+0x00, +0x10: the ctor buys them with the 2-byte _Buy 0x18bdf), a name (+0x20), two epoch values and two
-// flags. Ctor 0x12c57d, dtor 0x162677 (both out of line); not polymorphic. sizeof 0x40 (at least).
+// EECivilization.h
 #ifndef EE_EECIVILIZATION_H
 #define EE_EECIVILIZATION_H
 #include "ee/EECivUpgrade.h"
@@ -11,17 +9,9 @@
 
 #include <vector>
 
-
-// every member is the Rust base's (ee_sim player_civ.rs EeGameCivFields; player/tech round 8): the two upgrade lists
-// (Rust-owned arrays: mItems, mCount; were std::vector<EECivUpgrade>), the name (a UWideString handle) and the points
-// and flags
 class EECivilization : public EeGameCivFields {
 public:
-    // an unnamed civilization with no points or upgrades, marked unchanged
     EECivilization() : EeGameCivFields{} { ee_gamecpp_civ_init(this); }
-    // the save keys (EECivilization.cpp's guarded chains 0x12c3eb..0x12c57d, guard byte 0x529a88). EEPlayer holds an
-    // EECivilization by value, so the original EEPlayer.h included this header and every includer saw these statics:
-    // the $E/$S renumbering they cause is names.txt metadata (tools/rebind.py), not a source shape
     ~EECivilization() { ee_civ_free(this); }
     EECivilization(const EECivilization&) = delete;
     EECivilization& operator=(const EECivilization&) = delete;
@@ -34,8 +24,6 @@ public:
         this->mName = inName;
         this->mUnchanged = false;
     }
-    // 0x12c74c, ret12/status: the purchased upgrades, points, flags and name (old versions: a narrow name); the first
-    // read error
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
     {
         return ee_gamecpp_civ_load(this, inMajorVersion, inMinorVersion, &inFile);
@@ -43,7 +31,5 @@ public:
     long Save(FSFile& outFile) { return ee_gamecpp_civ_save(this, &outFile); }   // 0x12c9ee (EEPlayer::Save; provisional name)
     long GetAvailablePoints() { return this->mAvailablePoints; }   // the points left to spend
     long GetMaxPoints() { return this->mMaxPoints; }
-    // (the original's +0x00 mPurchasedUpgrades, +0x10 mDeferredUpgrades, +0x20 mName: the record's)
 };
-
 #endif
