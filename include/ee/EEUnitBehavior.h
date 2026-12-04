@@ -23,7 +23,4 @@ public:
     static constexpr EEDbList<EEUnitBehavior, EeDataList::UnitBehaviors> sTable{};   // Rust's list (ee/EEDbList.h)
 };
 
-// 0x4e8750: the weapon to-hit factors (ee_data tables.rs; provisional name; EEPhysicsModel::Push)
-extern "C" float gWeaponToHitFactors[6][6];
-
 #endif

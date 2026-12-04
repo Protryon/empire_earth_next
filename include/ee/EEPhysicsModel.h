@@ -12,8 +12,6 @@
 #define EE_EEPHYSICSMODEL_H
 
 #include "rust/sim/records.h"
-class EEComplexUnit;
-class GE3DPoint;
 
 class EEPhysicsModel {
 public:

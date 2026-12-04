@@ -5,13 +5,10 @@
 #ifndef EE_RTSUNIT_H
 #define EE_RTSUNIT_H
 
-#include "ee/EEUnitStore.h"   // the members the unit store mirrors (EEUnitStoreField)
 #include "rust/sim/records.h"
 
-class EEPlayer;
-class EEMap;
-class FSFile;
-class EETile;
+void EEUnitStoreMoved(const void* inModel);
+
 // The engine-side unit, folded into EEUnit (units round 19: RTSUnit had no other subclass; its members and record are
 // EEUnit's, ee/EEUnit.h). The RTS layer keeps the name.
 class EEUnit;

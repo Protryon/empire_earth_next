@@ -12,23 +12,11 @@
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
 
-class EECalamity;
-class EEContagionFunctor;
-class EEPlayer;
-class EESoundObject;
-class EEComplexUnit;
-class EEGraphicEffect;
-class EEUnit;
-class GE3DPoint;
 
 // The last argument of EEComputeSoundParameters for a calamity's sound (provisional name). A named const, not a
 // literal: every unit that uses it has its own .rdata copy (EECCAEExtraDamage 0x43c72c, EECCAEMindControl 0x43c790)
 // where a 4.0f literal would be one shared __real COMDAT.
 static const float kCalamitySoundFalloff = 4.0f;
-
-// One record of db\dbcalamity.dat: Rust's EeCalamityData (ee_sim tech calamity_class.rs; the evidence for each field
-// is there)
-typedef EeCalamityData EECalamityData;
 
 // New (port): the class's effects, sounds and numbers in one place for every class (ee_tech calamity_class.rs). The
 // numbers are the Rust record EeCalamityClassFields the class derives from (the base members, then the union of the
@@ -45,9 +33,6 @@ public:
     // PlaySound, UnloadMedia (+0x20..+0x34) and UpdateSound (+0x48) bodies directly; C++ never news or deletes one.
     // 0xadcd9 (every number 0, no effect, sound or functor)
     EECalamityClass() : EeCalamityClassFields() {  }
-    // +0x0c (base 0x1ad67e: none)
-    // +0x10 (0xadceb: mCost)
-    long GetCost() { return this->mCost; }
     // +0x14: what the class is cast at (EE_CALAMITY_TARGET_*: 1 nothing, 2 a location, 3 a unit; its base's)
     // +0x18 GetDefaultTarget: gamecpp ee_gamecpp_calamity_class_default_target
     // +0x1c (0xadcf5: mUnitSet)

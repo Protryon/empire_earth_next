@@ -27,13 +27,8 @@
 #include "rust/sim/records.h"
 #include "rust/sim/unit_ids.h"        // kGoalAttackGround
 
-class EEComplexUnit;
-class EEPlayer;
 class EEUnit;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-class FSFile;
-class GE2DPoint;
-class GE3DPoint;
 class UWideString;
 struct EeUnitsGoalIo;
 

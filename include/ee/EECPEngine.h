@@ -20,25 +20,6 @@
 #ifndef EE_EECPENGINE_H
 #define EE_EECPENGINE_H
 
-#include <cstdint>
-#include <cstdio>
-#include <string>
-
 #include "rust/game/cp_engine.h"
-
-class EEComputerPlayer;
-
-// (EEComputerPlayer::mEngine's kinds, EECPEngineKind, and the lobby's choices, EECPEngineChoice: Rust's enums,
-// rust/game/cp_engine.h)
-
-// an AI of the manifest (Data/ai/ais.json "ais"; its texts live as long as the process): id ([a-z0-9_]+, unique),
-// name (the lobby's text, UTF-8), script (the Lua module: dots are folders under Data/ai), random (the lobby's
-// Random may pick it), sees_all, fills_garrison (the classic's cheats, docs/AI_LUA_UNITS.md §11), classic (the
-// lobby's Classic plays it)
-typedef EeCpAiEntry EECPAIEntry;
-inline std::string EECPAIText(const uint8_t* inText, size_t inLength) { return std::string((const char*)inText, inLength); }
-
-// (the seats' engine, its AI, sees_all, fills_garrison and the AI from a lobby choice: ee_game ai_host.rs and
-// ee_sim next_game.rs; the log line: ee_cp_engine_log)
 
 #endif

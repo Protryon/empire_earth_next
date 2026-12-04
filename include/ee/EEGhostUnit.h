@@ -13,8 +13,6 @@
 class EEGraphicObject;
 typedef EEGraphicObject EEModel;   // ee/EEGraphicObject.h (as ee/EEUnit.h)
 class EEPlayer;
-class EEUnitClass;
-class ESChecksum;
 class FSFile;
 class GE2DPoint;
 
@@ -30,11 +28,9 @@ public:
     static void Create(const GE2DPoint& inLocation, long inUnitType, EEPlayer* inPlayer, float inRotation,
                          bool inIsMove) { ee_units_ghost_create(inUnitType, inPlayer, inRotation, inIsMove); }
     ~EEGhostUnit() { ee_units_ghost_more(EE_UNITS_GHOST_M_DO_DESTROY, this, NULL, 0, 0); }                 // +0x00 0x2036a7 (??_G 0x20368b): unloads the class's media
-    void AddChecksum(ESChecksum& ioChecksum) { ee_units_ghost_more(EE_UNITS_GHOST_M_DO_ADD_CHECKSUM, this, &ioChecksum, 0, 0); }   // +0x04 0x2048f4
     // +0x08 0x2049c0 / +0x0c 0x204a48: the class's type and the player's id (ids between Load and the repair)
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_ghost_more(EE_UNITS_GHOST_M_DO_LOAD, this, &inFile, 0, 0); }
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SAVE, this, &outFile, 0, 0); }
-    static void PreviewGate(const GE2DPoint& inLocation, long& ioDirection) { ee_units_ghost_body(EE_UNITS_GHOST_DO_PREVIEW_GATE, NULL, &inLocation, &ioDirection); }
     // inline in the real header (out-of-line COMDAT 0x10cb62, first emitted elsewhere): the player's model of the
     // class (mPlayer->mU884[type]->mModel); declared out of line here (provisional name)
     EEModel* GetModel();

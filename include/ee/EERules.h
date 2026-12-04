@@ -70,10 +70,6 @@ struct EERules : EERulesData {
     EERules(const EERules&) = delete;
     EERules& operator=(const EERules&) = delete;
 
-    // the songs from dbmusic's per-epoch flags (the binary load): a song row's flag k -> epoch k (k < 14), the 15th
-    // epoch plays the 14th's songs
-    void SetMusicFromFlags(long inSong, const bool* inFlags, unsigned long inCount)
-    { ee_data_rules_set_music_from_flags(this->mRust, (int32_t)inSong, inFlags, inCount); this->Refresh(); }
     // the media of an epoch position (past the list: the last epoch's)
     const EEEpochMedia& Epoch(long inEpoch) const { return *static_cast<const EEEpochMedia*>(ee_data_rules_epoch(static_cast<const EERulesData*>(this), inEpoch)); }
     // the Rust rules the C++ structs snapshot (ee_tech's civilization manager reads them in place)

@@ -6,15 +6,8 @@
 #ifndef EE_EEAIPATHSECTOR_H
 #define EE_EEAIPATHSECTOR_H
 
-#include <map>
 #include <stdint.h>
-#include <vector>
 #include "rust/sim/records.h"
-
-class EEAIPathArea;
-class EEAIPathSubSector;
-
-class EEAIContinent;
 
 // Port: the members are the Rust record EeAStarSectorRecord (ee_sim::astar sector_rec.rs), the private base: +0x04
 // the sub sectors by id (the dtor's _Tree dtor 0x1b6d9), +0x10 the continents touching it, +0x20 the sorted path

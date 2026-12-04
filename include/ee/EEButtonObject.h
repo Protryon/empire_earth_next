@@ -6,7 +6,6 @@
 
 #include <stddef.h>
 
-class GETexture;
 
 #include "rust/data/records.h"
 #include "rust/game/records.h"
@@ -26,8 +25,6 @@ public:
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
     // (provisional name; was EEEvent.cpp's, inline since its unit went)
     static EEButtonObject* Get(unsigned long inIndex) { return inIndex < ee_db_buttons.mSize ? (EEButtonObject*)ee_db_buttons.mData[inIndex] : NULL; }
-    // inline: EEUIBSavedGroup::SetUnit copies them through the FP stack (fld/fstp; provisional names)
-    GETexture* GetTexture() const { return (GETexture*)this->mTexture; }
 };
 static_assert(sizeof(EEButtonObject) == sizeof(EeGameButton) && offsetof(EEButtonObject, mName) == offsetof(EeGameButton, members),
               "EEButtonObject is a view of gamecpp db_media.rs EeGameButton");

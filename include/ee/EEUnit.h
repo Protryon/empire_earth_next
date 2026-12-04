@@ -8,38 +8,27 @@
 
 #include "ee/EEAreaEffect.h"            // the destructor frees the area-effect lists (ee_screens_ael_clear)
 #include "ee/EEEffectManager.h"         // EEComplexUnit holds an EEEffectHandle by value (+0x310)
-#include <deque>
-#include <algorithm>
 #include <vector>
-#include <utility>
 #include "lle/UList.h"                  // EEComplexUnit+0xc4
 #include "lle/U2DPoint.h"               // EEComplexUnit+0x1a4
 #include "lle/GEColor.h"                // EEComplexUnit+0x1ac
 #include "ee/EEResourceType.h"         // kResourceAny (CanTake)
-class GETerrainMesh;
 #include "lle/GEPhysicalModel.h"        // EEComplexUnit+0x130 (it uses GE3DLine/GEViewport by reference)
 
 class EEComplexUnit;
-class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
 template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
-class EEGraphicEffect;
-class SESMInstanceNode;                 // lle/SESMInstanceNode.h (EEComplexUnit::SetSound)
 class EEGraphicObject;                      // ee/EEGraphicObject.h
 typedef EEGraphicObject EEModel;            // (see below: WriteDetailsHook's)
-class EEActiveGroup;
 class EETechTreeNode;
 class EEUnit;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
 #include "ee/EEUnitAction.h"             // EEComplexUnit::mCommand (+0x1e8)
 class EEUnitBehavior;                      // ee/EEUnitBehavior.h (EEComplexUnit+0x208, EEUnitClass+0x118)
 #include "ee/EEUnitVectorItem.h"        // the element of EEComplexUnit::mGoalQueues (inline GetQueueGoals, the destructor)
-class GEModel;
 class EEPlayer;
 class EEUnitClass;
 class EEUnitGoal;
-class EEAIContinent;                        // ee/EEAIContinent.h (EEUnitClass::GetContainerContinent)
 class EEPhysicsModel;                       // ee/EEPhysicsModel.h (EEUnitClass +0x110)
-class EESoundObject;
 
 #include "ee/EEUnitClassImprovement.h"
 #include "ee/EEUnitKind.h"               // EEClassBody (EEUnitClass::IsBuilding, Virtual70)
@@ -54,8 +43,6 @@ class EESoundObject;
 // New (R5b.4, round 28): the plain members (the stats, their inverses, the counts and flags: names, types and order
 // kept) are the Rust record EeUnitsUnitClassUpgradeFields (ee_units stats.rs), read in place by the Rust readers;
 // Init's copies and SetMaxVelocity are Rust. The volatile busy flags stay here.
-class EEButtonObject;
-class FSFileSpec;
 class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
 public:
     EEUnitClassUpgrade(EEUnitClass* inUnitClass);   // 0x23b6ae (then Init)
@@ -73,7 +60,6 @@ public:
     // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
     // inline: EEUGAttackUnit::EvaluateCondition keeps it in a temporary across the GetLineOfSight call (0x21dce8)
     float GetScale() const { return this->mScale; }  // inline (EESGUnitSorter::Compare loads both operands)
-    float GetAttack() const { return this->mAttack; }  // inline (likewise)
     // inline (EEWheel::Update 0x23c957 loads them as values) (provisional names)
     float GetMaxVelocity() const { return this->mMaxVelocity; }
     float GetAcceleration() const { return this->mAcceleration; }  // inline (EEPMMissile::Accelerate 0x55b041 loads it as a value) (provisional name)
@@ -107,7 +93,6 @@ typedef EEUnitClassUpgrade EEUnitStats;
 class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
     void Reference() { this->mReferenceCount++; }
-    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
     // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
     // the class's LastDereference); every caller still calls it out of line
     void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
@@ -175,12 +160,6 @@ public:
 // (the struct: the Rust record EEComplexUnitAttacker, ee_sim world unit_fields.rs EeUnitsIgnoredTarget: the attacked
 // unit's tile mTileX, mTileY, the attacker's mFromX, mFromY, mUnitID and mTime, gPhysics +0xd0 plus 30000; units round 11)
 
-// A queued research/production order (EEComplexUnit::mBuildQueue; 0x1f5f97 pushes (technology, player flag)): the
-// Rust record EEProductionEntry (ee_sim world unit_fields.rs EeUnitsProductionEntry: mTechnology, mFlag; units
-// round 11). std::find(mBuildQueue.begin(), mBuildQueue.end(), inTechnology) in IsResearchQueued 0x937dd compares
-// the first dword with the value (the find COMDAT 0x963ff).
-inline bool operator==(const EEProductionEntry& inEntry, long inTechnology) { return inEntry.mTechnology == inTechnology; }
-
 // New (R5b.4): EEComplexUnit::mPhysicalModel. GEPhysicalModel's layout (no member of its own); its location setters
 // report the new location to the unit store (ee/EEUnitStore.h: the record's x, y, z). Not copied: it lives only in
 // its unit. A write through a GEPhysicalModel reference would bypass it (none does: USCK compares the location)
@@ -220,14 +199,9 @@ public:
     // definition order as listed). Provisional names (from the keys)
     // 0x963198, bit 0x20 (ctor 0x1ffe45 stores UMemoryPool<EEComplexUnit>'s vtable; dtor 0x121790)
     static UMemoryPool<EEComplexUnit> sMemoryPool;
-    // inline: the calamities load it into a register before their GetCost() call (EECalamityClass 0xadf12, cloaking
-    // 0xafd57)
-    long GetPower() const { return this->mPower; }
-    EEUnitGoal* GetGoal() const { return this->mGoalState; }  // inline (EEMAddPatrolPoint)
     void SetPower(long inValue) { if (this->mPower != inValue) this->mPower = inValue; }  // inline (the cast-calamity goal's cost)
 
     void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
-    void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
@@ -237,8 +211,6 @@ public:
     bool IsRepairable() { return this->mHitPoints > 0 && this->mHitPoints < this->GetStats()->mMaxHitPoints && this->mIsBuilt; }                    // 0x1fbd5f (can be healed)
     void SetAnimationTime(unsigned long inValue) { if (this->mAnimationTime != inValue) this->mAnimationTime = inValue; }  // (EEUnitAI.cpp action 5000)
     float GetGrowth() const { return this->mGrowth; }  // inline (EEHerd::GrowUnit 0xa31fd loads it as a value) (provisional name)
-    // inline setters (EEUGBuildRepair::BeginBuilding)
-    void SetFlightTime(long inValue) { if (this->mFlightTime != inValue) this->mFlightTime = inValue; }  // inline (meteor storm 0xb29ac)
     // inline (COMDAT 0xb3976, first emitted by EECCTeleport.cpp) (provisional name)
     void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }
     // time warp (provisional names)
@@ -266,16 +238,9 @@ public:
     // 0x1fb18f: Init (provisional name; types inferred)
     void Init(EEUnitClass* inClass, const GETransformation& inPlacement,
                          EEPlayer* inPlayer, unsigned long inGoalQueueCount);
-    // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
-    // mCitizenBuildQueue[inIndex] (provisional name)
-    EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue.mData[inIndex]; }
-    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.mData, this->mBuildQueue.mData + this->mBuildQueue.mCount, inTechnology) != this->mBuildQueue.mData + this->mBuildQueue.mCount; }  // 0x937dd (the main group's technology buttons) (provisional name)
-    void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     // inline setters (EEUnitClass::UnitCreated 0x23511e) (provisional name)
-    void SetAmmunition(unsigned long inValue) { if (this->mAmmunition != inValue) this->mAmmunition = inValue; }
     void SetBehavior(EEUnitBehavior* inValue) { if (this->mBehavior != inValue) this->mBehavior = inValue; }
     void SetTrailEffectTimer(long inValue) { if (this->mTrailEffectTimer != inValue) this->mTrailEffectTimer = inValue; }  // (EEUnitClass::UpdateTrail)
-    void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
     // 0x1ff7f8 UpdateAreaEffects (EEAEManager 0x27b693: the area effects at the unit's 2D location): ae_direct.rs
     // (HasSwimAnimation 0x1566e5, IsSwimming 0x156681: ee_sim units pm_host.rs, game core round 27)
 
@@ -356,10 +321,8 @@ public:
     // 0x22f317 (out of line; every EEUC* ctor calls it with 1, its record and its class's global) (provisional names)
     EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel);
     ~EEUnitClass();  // +0x00 0x2305ee (dereferences the effects and classes)
-    bool IsBuilding() { return EEClassBody(this, EE_UNITS_BODY_IS_BUILDING) == 1; }   // +0x48
     bool IsLandBuilding();  // +0x54
     bool CanBeAttacked() { return !this->mIsFlare; }  // +0x68 inline (COMDAT 0x216d81; the Hero unit tests al)
-    long GetPopulationCost() { return this->mWeight; }  // +0x6c (mL258)
     // inline (COMDAT 0x221b9, first emitted by EEAIContinentManager.cpp; every caller passes it to an EEDebugTrace
     // and calls it out of line) (provisional name)
     const UString& GetName() { return this->mName; }
@@ -378,9 +341,6 @@ public:
     long GetUnitType() const { return this->mUnitType; }  // inline (conscription 0xafed3: loaded before GetUnitSet())
     long GetTileSize() const { return this->mTileSize; }  // inline (the teleport loads it before the other pushes) (provisional name)
     float GetCruiseAltitude() const { return this->mCruiseAltitude; }  // inline (the airplanes' scale by height loads it as a value: fld; fdivp; EEPMAirplane 0x55726c) (provisional name)
-    // inline: its COMDAT 0x1cf0a2 follows its first user EETechTreeNode::GetCost (`push 1; pop eax` of an ||
-    // chain) (provisional name)
-    bool HasRallyPoint() { return (this->IsLandBuilding() && this->mCanSetRallyPoint) || ((this->mCategory == kUnitCategoryNavalBuilding || this->mCategory == kUnitCategorySpaceBuilding) && this->mAirTrafficType != 0) || this->mUnitType == kUnitTypeCpMissileBase; }
     // 0x211747: the last unit of inUnit's +0x1d0 chain; 0x211723: that unit's +0x1cc (the logic bomb; ecx unused)
     // (provisional names)
     EEComplexUnit* GetLastLinked(EEComplexUnit* inUnit);
@@ -398,7 +358,6 @@ public:
     // (provisional name)
     float GetScale() const { return this->mScale; }
     float GetMaxVelocity() const { return this->mMaxVelocity; }  // inline (read as a value)
-    long GetAttack() const { return this->mAttack; }  // inline (EESMEffect 0x5c2507's free sites)
     float GetAcceleration() const { return this->mAcceleration; }  // inline (read as a value)
     volatile bool mIsMediaLoaded;           // +0x328 the ctor stores it (volatile: VirtualB4 0x638432 clears it with `mov byte`, not `and`)
 };

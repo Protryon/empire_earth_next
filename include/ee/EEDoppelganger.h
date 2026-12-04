@@ -14,14 +14,9 @@
 
 #include "rust/sim/units.h"             // the inline bodies' Rust calls
 
-class EEComplexDoppelganger;
 class EEGraphicObject;
 typedef EEGraphicObject EEModel;   // ee/EEGraphicObject.h (as ee/EEUnit.h)
 class EEPlayer;
-class EEUnit;
-class FSFile;
-class EETile;
-class GETransformation;
 
 class EEDoppelganger : public EeUnitsDopFields {
 public:

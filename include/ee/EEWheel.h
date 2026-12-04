@@ -6,7 +6,6 @@
 #define EE_EEWHEEL_H
 
 class EEComplexUnit;
-class EEPlayer;
 class GEModel;
 
 class EEWheel {

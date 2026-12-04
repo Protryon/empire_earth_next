@@ -3,7 +3,6 @@
 #ifndef EE_EEMAP_H
 #define EE_EEMAP_H
 
-#include <stdio.h>
 #include <vector>
 #include "lle/U2DRectangle.h"           // RTSColoredRectangle holds one by value
 #include "lle/GEColor.h"               // RTSColoredRectangle holds one by value
@@ -15,8 +14,6 @@ class EEDoppelganger;
 class EEPlayer;
 template <class T> class U2DPoint;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
-class GE2DPoint;
-class TSCriticalSection;
 class GE3DPoint;
 class EEMap;
 
@@ -91,7 +88,6 @@ public:
 };
 typedef EETile EEMapTile;
 
-class GE3DLine;
 class GEColor;
 
 
@@ -119,11 +115,6 @@ public:
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     ~EEMap();
 
-    // inline (the volcano's Virtual4C 0xb523e; bool return: push 1; pop edx; fourth test reuses +0x195610)
-    bool IsEdgeTile(long inX, long inY) const
-        { return inX + inY == this->mL195608 || inY - inX == this->mL195610 || inX + inY == this->mL19560C || inX - inY == this->mL195610; }
-    // inline: the ctor copies mF1955F4 to gMapTileSize through the FPU (fld/fstp: an accessor value) (provisional name)
-    float GetF1955F4() const { return this->mF1955F4; }
     // inline (RTSMap.cpp expands it: 0x1225fa, 0x122c9b, ...; the out-of-line COMDAT is 0x2f85, EEAMiniMap.cpp, ~190
     // sites): 0 off the map
     EEMapTile* GetTile(unsigned long inX, unsigned long inY)

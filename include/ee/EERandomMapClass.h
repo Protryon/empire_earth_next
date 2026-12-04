@@ -23,11 +23,9 @@ public:
     // object.rs' generator list (ee/EERandomMapGenerators.h)
 };
 
-// other units' functions the random map calls (cdecl; provisional names)
-class EEComplexUnit;
-template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
+#include "rust/sim/rmap.h"
 
-// the random map generator list (EERandomMap::sRandomMapGenerators; exe-view free functions, ee/EERandomMapGenerators.h)
-#include "ee/EERandomMapGenerators.h"
+inline UWideString EERMGetGeneratorName(unsigned long inIndex) { return UWideString(ee_rmap_generator_text(inIndex, false)); }
+inline long EERMFindGenerator(const UWideString& inName, unsigned long& outIndex) { return ee_rmap_find_generator(inName, &outIndex); }
 
 #endif

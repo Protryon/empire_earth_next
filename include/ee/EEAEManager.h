@@ -20,24 +20,11 @@ public:
     EEAEManager() : EeAreaEffectManagerFields() {}
     // Destroys the manager, releasing every template and effect
     ~EEAEManager() { ee_screens_aem_destroy(this); }
-    // 0x27b4f3: whether an area effect of inKind covers tile (inX, inY) for inPlayer
-    // Tells whether an effect of the kind covers a tile and affects the player
-    bool HasAreaEffect(long inKind, long inX, long inY, long inPlayer)
-    {
-        return ee_screens_aem_find(this, inKind, (float)inX, (float)inY, (unsigned long)inPlayer, false, NULL) != NULL;
-    }
     // 0x27b50d: the same test with the other mode of 0x27b4ce (last argument true)
     // Tells whether an immunity effect of the kind covers a tile against the player
     bool HasAreaEffect2(long inKind, long inX, long inY, long inPlayer)
     {
         return ee_screens_aem_find(this, inKind, (float)inX, (float)inY, (unsigned long)inPlayer, true, NULL) != NULL;
-    }
-    // 0x27b4a2: whether 0x27b3d2 finds an area effect of inKind at (inX, inY) for inPlayer
-    // (EEE2DMarchingIcons::IsIconShown passes its unit's list) (provisional name; types inferred)
-    // Tells whether any active effect of the kind covers the point for the player
-    bool HasEffect(long inKind, float inX, float inY, unsigned long inPlayer, bool inMode, EeAreaEffectList* inList)
-    {
-        return static_cast<EEAreaEffect*>(ee_screens_aem_find(this, inKind, inX, inY, inPlayer, inMode, inList)) != NULL;
     }
     // 0x27ae3a: the unit's area effects over inRadius around inLocation (EEComplexUnit::ApplyAreaEffects) (provisional
     // name)
@@ -51,9 +38,5 @@ public:
 };
 
 extern EEAEManager gAEManager;
-
-// port (save version 0.256, EEPWorldHelper): the units' own area effects' locations, the effects acting on each unit
-// and the active list (EEAEManager.cpp), which the original rebuilt only at the next area-effect tick
-inline void EEAESaveRunningState(FSFile& outFile) { ee_screens_aes_save(&outFile); }
 
 #endif

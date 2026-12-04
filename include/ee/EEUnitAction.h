@@ -9,7 +9,6 @@
 
 #include "rust/sim/records.h"
 
-class UString;
 
 class EEUnitAction {
 public:

@@ -13,7 +13,6 @@
 class EEUnitClass;
 class EEUnitClassUpgrade;
 class FSFile;
-class UWideString;
 
 // port (the groups lane, round 2): the constructor, CopyLevelsTo, Reapply, Load and Save are Rust (ee_units
 // improvement.rs) over the levels and the points; the C++ they call is EEImprovementHost (ChangeLevel, the upgrade's

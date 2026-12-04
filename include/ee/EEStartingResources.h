@@ -7,7 +7,6 @@
 #include "ee/EEDbList.h"
 #include "rust/data/records.h"
 
-class FSFileSpec;
 
 // mAmounts and mNameID are EeDataStartingResourcesFields (rust/crates/ee_data tables.rs: the record and its copy); the
 // table is Rust's list (ee/EEDbList.h)
@@ -18,9 +17,6 @@ public:
     // leaves round 1: the class is its record and the list.)
     template <class F> static long Load(F* inFile) { return EEDbLoadList(inFile, EeDataList::StartingResources); }
     static void Unload() { EEStartingResources::sTable.clear(); }
-
-    // inline (the lobby's LobbyOpen 0x1df5ef loads it before GetString's other argument; was EEU1318E6Entry::GetU18)
-    long GetNameID() const { return this->mNameID; }
 
     static constexpr EEDbList<EEStartingResources, EeDataList::StartingResources> sTable{};
     static EEStartingResources* Get(unsigned long inIndex) { return EEStartingResources::sTable[inIndex]; }  // inline (lobby 0x5dde02) (provisional name)

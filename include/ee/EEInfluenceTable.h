@@ -11,7 +11,6 @@
 #include "rust/sim/cp.h"
 #include "lle/U2DRectangle.h"
 
-class EEUnit;
 class EEWorld;
 extern EEWorld gWorld;
 

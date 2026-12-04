@@ -12,13 +12,8 @@
 class EEAIForest : public EEAIArea, private EeAStarForestRecord {
 public:
     // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
-    bool RegrowTrees(const U2DPoint<long>& inTile, long inRadius, long inCount) { return ee_astar_forest_regrow((uint64_t)(uintptr_t)this, inTile.mX, inTile.mY, inRadius, inCount); }
-    // +0x28 0x29e17: EEAIArea's, then the removed tile's resource kind (EEAIHasResourceUnit) leaves its count
     EeAStarForestRecord* Record() { return this; }
     const EeAStarForestRecord* Record() const { return this; }
-    long GetResourceKind() const { return this->resource_kind; }
-    unsigned long GetNextRenewal() const { return this->next_renewal; }
-    void SetNextRenewal(unsigned long inTime) { this->next_renewal = inTime; }
     unsigned short GetID() const { return this->id; }
 
 private:

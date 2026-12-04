@@ -10,7 +10,6 @@
 #include "rust/sim/records.h"
 #include "lle/LLEForward.h"
 #include "lle/GEColor.h"
-template <class T> class U2DPoint;
 
 // The numbers (mState .. mIsEnabled) and the storms (mStorms: a Rust vector of ee_game gamecpp weather.rs' storms, the
 // class EEEMStorm before game core round 25) are the Rust record EeEnvironmentFields (ee_sim records.rs).
@@ -19,8 +18,6 @@ template <class T> class U2DPoint;
 class EEEnvironmentManager : public EeEnvironmentFields {
 public:
     EEEnvironmentManager();                 // 0x12ed4e (tag 0xc)
-    // (ICF-folded into 0xe123d: an empty body)
-    void FnE123D() {  }
     // Reads the storms, state, wind and timing from a saved game; returns the first read error
     // +0x04 0x12ef75
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);

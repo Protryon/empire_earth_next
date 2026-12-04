@@ -3,8 +3,4 @@
 // unsigned (`cmp x, [0x530d34]; jae`: EECPILocation 0x80a57; 19 functions read them).
 #ifndef EE_EEMAPDIMENSIONS_H
 #define EE_EEMAPDIMENSIONS_H
-
-extern unsigned long& gMapWidth;
-extern unsigned long& gMapHeight;
-
 #endif

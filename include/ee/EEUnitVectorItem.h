@@ -10,7 +10,6 @@
 
 #include "rust/sim/records.h"
 
-class EEUnitGoal;
 
 class EEComplexUnit;
 

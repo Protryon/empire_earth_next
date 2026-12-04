@@ -7,10 +7,4 @@
 
 #include "rust/data/world_constants.h"
 
-// the research times of the unit improvements: one row per improvement kind, from improvement_time_area_effect
-inline EEWorldConstant EEWorldImprovementTime(long inKind)
-{
-    return static_cast<EEWorldConstant>(kWorldImprovementTimeAreaEffect + inKind);
-}
-
 #endif

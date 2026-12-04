@@ -6,16 +6,9 @@
 #ifndef EE_EEAIPATHSUBSECTOR_H
 #define EE_EEAIPATHSUBSECTOR_H
 
-#include <map>
 #include <stdint.h>
-#include <vector>
 #include "rust/sim/records.h"
-#include "ee/EECPASGFlags.h"
 #include "lle/U2DSparseArray.h"
-
-class EEAIPathSector;
-class EEComplexUnit;
-struct EECPASGFlags;
 
 // Port: every member but the tiles is the Rust record EeAStarSubSectorRecord (ee_sim::astar sector_rec.rs), the
 // private base: +0x04 the links by the other's id (node 0x1c: word key, two pointers; GetLinks/RemoveLinks take
@@ -28,7 +21,6 @@ public:
 
     EeAStarSubSectorRecord* Record() { return this; }
     const EeAStarSubSectorRecord* Record() const { return this; }
-    const U2DPoint<long>& GetLocation() const { return reinterpret_cast<const U2DPoint<long>&>(this->location); }
 
     U2DSparseArrayPointContainer mTiles;    // +0x10 (0x1c)
 

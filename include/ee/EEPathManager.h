@@ -9,16 +9,12 @@
 #define EE_EEPATHMANAGER_H
 
 #include <vector>
-#include <deque>
 #include <initializer_list>
 #include <stdint.h>
 #include "ee/EEAIListView.h"      // EEAIClearList
 #include "rust/sim/astar.h"         // the manager (pm.rs)
 #include "rust/game/path_host.h"     // its host
-#include <stdio.h>                      // FILE
 
-class UReferenceCounter;
-class FSFile;
 struct EECPASGFlags;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 class EEAutoPathRequest;                    // ee/EEAutoPathRequest.h
@@ -27,8 +23,6 @@ class EEMap;
 template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAreaUtilities.h
 struct EeAStarModifier;                  // rust/sim/astar.h (a goal's modifier or route planner: modifier_obj.rs)
-class GE3DPoint;
-class EEAIPathSubSector;
 struct EePathManager;                   // rust/sim/astar.h
 
 // a path list FindPath fills
@@ -43,21 +37,6 @@ public:
     // Destroys the path manager (Clear, then the Rust manager freed)
     ~EEPathManager() { this->mRust = ee_path_manager_destroy(this->mRust); }
     void CancelAutoPathRequest(EEAutoPathRequest* inRequest) { this->Call(8, H(inRequest)); }
-    // FILE*: 0xa639b (ret 4; EEPhysics's out-of-synch dump) (provisional name); the text is pm.rs's
-    void DumpOutOfSynch(FILE* inFile) { ee_path_manager_dump_file(this->mRust, 1, inFile); }
-    // TEST ONLY (EE-SIM's state dumps): the searches in progress, pending requests, timers
-    void DumpSim(FILE* inFile) { ee_path_manager_dump_file(this->mRust, 0, inFile); }
-    // port (save version 0.278, EESaveHasGraphSearches): the graph searches in progress as they are: node, machine,
-    // goal, modifier, request and storage. The original saved none: their owners (attack sub groups, units) asked
-    // again at the loaded game's first tick. LoadGraphSearches takes their units out of the pending ones; at the
-    // first tick the searches go back to the queue's front and each request to the owner that waited for it
-    // (EEAwaitAutoPathRequest: ee_sim::astar request.rs)
-    void AddPending(unsigned long inUnitID, const EETileCoordinate& inTile)   // a loaded unit asks its path at StartGame
-        { this->Call(17, 0, 0, {(int64_t)inUnitID, inTile.mX, inTile.mY}); }
-    void Update() { this->Call(1); }    // 0xa8db8 (EEPhysics::Tick, every tick) (provisional name)
-    void Reset() { this->Call(2); }     // 0xa8778 (before a scenario starts; provisional name)
-    void RequestPendingPaths(EEMap* inMap) { this->Call(5); }  // 0xa8582 (EEWorld::StartGame; provisional name)
-    // 0xa62ce CompleteAutoPath, 0xa634b CompletePath: Rust's (RefreshPath, waypoints.rs)
     // 0xa6948 (EEGroup::Fn206581: the owner's player id, the target tile, the units' flags, 1, -1, 0, 0; returns a new
     // ee/EEAutoPathRequest.h) (provisional name)
     EEAutoPathRequest* RequestPath(unsigned long inPlayerID, const EETileCoordinate& inFrom, const EETileCoordinate& inTo,
@@ -70,11 +49,7 @@ public:
                   const EEAIAStarBounds& inBounds, std::vector<U2DPoint<long> >& outPath, long inType, long inRevs,
                   EeAStarModifier* inModifier, std::vector<U2DPoint<long> >* outVisited)   // 0x12e2c9 passes &local (the storm's tile list)
         { ee_path_find_path_into(this->mRust, H(inUnit), H(inMap), reinterpret_cast<const EeHullPoint*>(&inFrom), reinterpret_cast<const EeHullPoint*>(&inTo), reinterpret_cast<const EeHullRect*>(&inBounds), inType, inRevs, H(inModifier), &outPath, outVisited, EEPathPushTile, EEAIClearList<std::vector<U2DPoint<long> > >); }
-    bool GetPathGoal(EEComplexUnit* inUnit, U2DPoint<long>& outTile)
-        { return ee_path_manager_path_goal(this->mRust, H(inUnit), &outTile.mX); }
     void CancelPaths(EEComplexUnit* inUnit, bool inAutoPaths) { this->Call(7, H(inUnit), 0, {inAutoPaths}); }
-    void Clear() { this->Call(3); }
-    void FreePaths() { this->Call(4); }   // 0xa5f39 (both queues in progress)
     // 0xa71c9 FindBoundedPath: Rust (ee_sim::astar pm_entry.rs find_bounded_path; its callers are Rust)
 
     // the Rust manager's host (EEPathManager.cpp): what stays C++ (provisional names; addresses are the bodies).
