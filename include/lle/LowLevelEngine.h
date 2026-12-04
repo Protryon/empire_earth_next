@@ -76,7 +76,6 @@ public:
     GE3DLine() : EeGe3DLine{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}} {}
     GE3DLine(const GE3DPoint& a, const GE3DPoint& b) : EeGe3DLine{a, {b.mX - a.mX, b.mY - a.mY, b.mZ - a.mZ}} {}
     GE3DLine(const GE3DPoint& a, const GEVector& d) : EeGe3DLine{a, d} {}
-    void Define(const GE3DPoint& a, const GE3DPoint& b) { *this = GE3DLine(a, b); }
 };
 struct GE3DPlane : EeGe3DPlane { GE3DPlane() : EeGe3DPlane{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}} {} };
 class GEOrientation : public EeGeOrientation { public: GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {} };

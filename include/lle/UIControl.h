@@ -26,7 +26,6 @@ public:
     GERasterizer* GetRasterizer() const { return this->GetForm()->GetManager()->GetRasterizer(); }
     bool GetTabable() const { return ee_ui_control_slot(const_cast<UIControl*>(this), EeUiControlSlot::GetTabable, 0, 0, NULL) != 0; }
     unsigned long GetType() const { return ee_ui_control_type(this); }
-    void ButtonUp() { ee_ui_control_slot(this, EeUiControlSlot::ButtonUp, 0, 0, NULL); }
     void SetBgColor(const GEColor& c) { ee_ui_control_virt(this, 1, UIF4(c)); }
     void SetDisplayMode(unsigned long m) { this->Call(EeUiControlCall::SetDisplayMode, m); }
     void SetTriggerEvent(unsigned long e, UIEvent* t) { this->Call(EeUiControlCall::SetTrigger, e, (intptr_t)t); }

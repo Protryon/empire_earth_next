@@ -10,9 +10,7 @@ public:
     FSArchive(const FSArchive& a) : mArchiveFile(a.mArchiveFile) { ee_fs_arch_init_copy(Rec(this), Rec(&a)); }
     FSArchive& operator=(const FSArchive& a) { ee_fs_arch_assign(Rec(this), Rec(&a)); return *this; }
     long Close() { return ee_fs_arch_close(Rec(this)); }
-    long GetTag(const UWideString& n, UWideString& v) const { return ee_fs_archive_get_tag(this->mTable, (const char*)n, AssignTag, &v); }
     long Open() { return ee_fs_arch_open(Rec(this)); }
-    static void AssignTag(void* v, const char* t) { *static_cast<UWideString*>(v) = t; }
     static EeFsArchiveObj* Rec(FSArchive* a) { return reinterpret_cast<EeFsArchiveObj*>(a); }
     static const EeFsArchiveObj* Rec(const FSArchive* a) { return reinterpret_cast<const EeFsArchiveObj*>(a); }
     FSFileSpec mArchiveFile;

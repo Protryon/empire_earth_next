@@ -12,7 +12,6 @@ protected:
 public:
     unsigned long GetDetectedGameCount() const { return ee_net_cl_detected_game_count(mClient); }
     void SendStartConnectMessage(NEMessage* m) { ee_net_cl_send_start_connect_message(mClient, m); }
-    void SetMaxNumConnectionTrys(unsigned long m) { ee_net_cl_set_max_num_connection_trys(mClient, (uint32_t)m); }
     void SetMySendToSlot(unsigned char s) { ee_net_cl_set_my_send_to_slot(mClient, s); }
     long Connect(const UString& n, const UString& h, const UWideString& a) { return ee_net_cl_connect_text(mClient, n, h, a); }
     long GetDetectedGame(unsigned long i, UString& n, UString& h, UWideString& a)

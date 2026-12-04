@@ -13,7 +13,6 @@ public:
                        const UString& inClassName, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
                        GEWindow* inParent);
     long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
-    GETextureManager* GetTextureManager() const { return this->mTextureManager; }
     GETextureManager* mTextureManager = NULL;
     unsigned long mRasterizerIndex = 0;
     EeDx7Screen* mDX7;
