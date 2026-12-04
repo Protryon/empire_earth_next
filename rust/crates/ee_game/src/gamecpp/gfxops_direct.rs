@@ -1369,6 +1369,32 @@ mod imp {
                 let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };
                 (e.bottom - e.top) as f64
             }
+            O::RulesSpeedFactor => {
+                let n = &ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
+                let v = if n.world_row < 0 {
+                    n.float
+                } else {
+                    let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+                    if n.world_value == 0 {
+                        e.mFloatValue
+                    } else {
+                        e.mFloatValue2
+                    }
+                };
+                v as f64
+            }
+            O::DkModelHeight => {
+                // SAFETY: `p` is a live `EEComplexUnit*`, `mModel` precedes `mScale` in `GEPhysicalModel`
+                unsafe {
+                    let model =
+                        *((p + object_layout().complex_scale as usize - core::mem::size_of::<usize>()) as *const usize);
+                    let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
+                    let boxes =
+                        ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes)
+                            as *const ee_base::math::types::GeBoundingBox;
+                    (*boxes).height as f64
+                }
+            }
             _ => return None,
         })
     }
