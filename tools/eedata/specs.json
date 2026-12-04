@@ -12117,7 +12117,7 @@
   },
   "EEWorldTableEntry": {
    "name": "EEWorldTableEntry",
-   "size": 28,
+   "size": 8,
    "source": "include/ee/EEDatabaseTables.h",
    "size_check": [
     28,
@@ -12125,54 +12125,9 @@
    ],
    "fields": [
     {
-     "name": "mFloatValue",
-     "member": "mFloatValue",
-     "off": 0,
-     "type": "f32",
-     "count": 1,
-     "cls": "named",
-     "comment": ""
-    },
-    {
-     "name": "mFloatValue2",
-     "member": "mFloatValue2",
-     "off": 4,
-     "type": "f32",
-     "count": 1,
-     "cls": "named",
-     "comment": ""
-    },
-    {
-     "name": "mUnusedDatabaseID",
-     "member": "mUnusedDatabaseID",
-     "off": 8,
-     "type": "raw",
-     "count": 4,
-     "cls": "unused",
-     "comment": ""
-    },
-    {
-     "name": "mUnusedIndex",
-     "member": "mUnusedIndex",
-     "off": 12,
-     "type": "raw",
-     "count": 4,
-     "cls": "unused",
-     "comment": ""
-    },
-    {
-     "name": "mLongValue",
-     "member": "mLongValue",
-     "off": 16,
-     "type": "s32",
-     "count": 1,
-     "cls": "named",
-     "comment": ""
-    },
-    {
      "name": "mLongValue2",
      "member": "mLongValue2",
-     "off": 20,
+     "off": 0,
      "type": "u32",
      "count": 1,
      "cls": "named",
@@ -12181,7 +12136,7 @@
     {
      "name": "mUnused",
      "member": "mUnused",
-     "off": 24,
+     "off": 4,
      "type": "raw",
      "count": 4,
      "cls": "unused",
