@@ -141,6 +141,151 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
     Some(0)
 }
 
+/// The game's `ServerNew` callback (constructs `EEServer` via C++ `new` so `EEDeleteCommunications` can `delete` it).
+#[cfg(not(test))]
+static SERVER_NEW: AtomicUsize = AtomicUsize::new(0);
+
+/// Rust-owned `EEGameOptionsPlayer` (`EeAppOptionsPlayerFields` followed by `UWideString`).
+#[cfg(not(test))]
+#[repr(C)]
+struct LobbyPlayer {
+    fields: EeAppOptionsPlayerFields,
+    name: *mut ee_base::ustring::EeUWideString,
+}
+
+#[cfg(not(test))]
+fn static_lobby_player(cell: &std::sync::OnceLock<usize>) -> isize {
+    *cell.get_or_init(|| {
+        let mut fields = EeAppOptionsPlayerFields::default();
+        // SAFETY: initializing a fresh player record
+        unsafe { crate::app::ffi::ee_app_options_player_default(&mut fields) };
+        let name = ee_base::ustring::ee_uwstring_new();
+        Box::into_raw(Box::new(LobbyPlayer { fields, name })) as usize
+    }) as isize
+}
+
+#[cfg(not(test))]
+fn lobby_player_record() -> isize {
+    static PLAYER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static_lobby_player(&PLAYER)
+}
+
+#[cfg(not(test))]
+fn lobby_host_me() -> isize {
+    static HOST_ME: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static_lobby_player(&HOST_ME)
+}
+
+/// Rust-owned `UWideString` (`EeUWideString*` wrapper) for `sEELocalAddress` / `NEProtocol::GetLocalAddress`.
+#[cfg(not(test))]
+fn static_wide_string(cell: &std::sync::OnceLock<usize>) -> usize {
+    *cell.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::ee_uwstring_new())) as usize)
+}
+
+/// Rust-owned `EEAction` subclass with one pointer payload (`EEALobbyAction` or `EESimEditorAction`).
+#[repr(C)]
+struct RefCounterLayout {
+    kind: usize,
+    ref_count: c_ulong,
+}
+
+#[repr(C)]
+struct ActionHeadLayout {
+    counter: RefCounterLayout,
+    is_undoable: bool,
+    class: u8,
+}
+
+#[repr(C)]
+struct RustSimpleAction {
+    head: ActionHeadLayout,
+    payload: usize,
+}
+
+unsafe extern "C" fn free_rust_simple_action(p: *mut c_void) {
+    // SAFETY: allocated by `new_rust_simple_action` with `Box::into_raw`
+    drop(unsafe { Box::from_raw(p.cast::<RustSimpleAction>()) });
+}
+
+/// Allocates a counted `EEAction` (`EeRefKind::Action`) with `class` (`kEEActionLobbyCall` = 1 or `kEEActionSimStep` = 2)
+/// and one pointer-sized payload (`mFunc` or `mState`).
+pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
+    // SAFETY: registers our Box destructor for `EeRefKind::Action`
+    let kind = unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::Action, free_rust_simple_action) };
+    Box::into_raw(Box::new(RustSimpleAction {
+        head: ActionHeadLayout { counter: RefCounterLayout { kind, ref_count: 1 }, is_undoable: false, class },
+        payload,
+    })) as usize
+}
+
+/// `WonPackShiftHost`: answers `EeWonImageHost::PackShift` in the game.
+#[cfg(not(test))]
+extern "C" fn pack_shift_host(
+    op: ee_won_gui::imgobj::EeWonImageHost,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: isize,
+) -> isize {
+    match op {
+        ee_won_gui::imgobj::EeWonImageHost::PackShift => {
+            if !ee_won_gui::gamewin::ee_won_wm_default().is_null() {
+                ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift() as isize
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// `WonGuiRef`: `AddRef`/`Release` on a `RefCount*`.
+#[cfg(not(test))]
+unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
+    // SAFETY: live RefCount
+    unsafe { ee_won_net::rc::hold(p, hold != 0) };
+}
+
+/// `ImgTextBrowse`: opens a URL from a `GUIStringData*`.
+#[cfg(not(test))]
+unsafe extern "C" fn img_text_browse(in_text: *mut c_void) -> isize {
+    extern "C" {
+        fn PlatOpenURL(url: *const std::ffi::c_char) -> core::ffi::c_int;
+    }
+    let mut url = ee_won_lobby::gluesplit::game::utf8_of(in_text as isize);
+    url.push(0);
+    // SAFETY: NUL-terminated UTF-8 URL
+    (unsafe { PlatOpenURL(url.as_ptr().cast()) } != 0) as isize
+}
+
+/// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
+#[no_mangle]
+pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
+    #[cfg(not(test))]
+    {
+        SERVER_NEW.store(server_new.map_or(0, |f| f as usize), Ordering::Release);
+        ee_won_lobby::resource::init_rust_slots();
+        ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
+        ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
+        ee_won_gui::compobj::ee_won_comp_host_register(Some(ee_won_gui::compobj::ee_won_comp_game_host));
+        ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
+        let alloc_hosts = ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts {
+            ctl: None,
+            dialog: None,
+            browse: Some(img_text_browse),
+        };
+        // SAFETY: valid struct pointer for the duration of the call
+        unsafe { ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts) };
+        ee_won_lobby::lobbytext::ee_won_lobbytext_dialog_at(1, ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
+        ee_won_lobby::gluesplit::set_field_layer(field);
+        ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
+        ee_won_lobby::eegame::set_game_layer(eegame_layer);
+        ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(Some(glue_host));
+    }
+    #[cfg(test)]
+    let _ = server_new;
+}
+
 /// `ee_won_eeglue_set_game_host(host)` with the field ops bound to the game's records, every op first answered by
 /// the game host layer ([`host`]: EELobbyGlueHost.cpp's cases on the game's Rust objects, R6 WON lobby and network
 /// round 45), and the lobby's sounds' host (the sounds' ops are all the game's Rust: [`sound_host`]).
@@ -447,7 +592,7 @@ fn clear_player(p: usize) -> isize {
 /// players being made, the map type's generator; the server's and the client's Rust objects (gamecpp net.rs); the
 /// lobby's surfaces; the UI thread's quit post and action queue.
 #[cfg(not(test))]
-fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
+fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
     use crate::gamecpp::global_objects as gobj;
     use crate::gamecpp::globals::get;
     use crate::gamecpp::records::{g_rts, lobby_options_ptr, server_fields};
@@ -486,12 +631,55 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
             let name = p(a) + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
             crate::gamecpp::preferences::get_text(name, true).is_empty() as isize
         }
-        Op::PlayerNew => clear_player(p(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0))),
-        Op::HostMeNew => clear_player(p(out(Op::HostMe, 0, 0, 0, 0, 0, 0))),
-        Op::PlayerCommit => {
-            copy_player(gobj::opt_slot(lobby_options_ptr(), a as u32), p(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0)))
+        Op::PlayerNew => clear_player(lobby_player_record() as usize),
+        Op::HostMeNew => clear_player(lobby_host_me() as usize),
+        Op::PlayerCommit => copy_player(gobj::opt_slot(lobby_options_ptr(), a as u32), lobby_player_record() as usize),
+        Op::PlayerCopyTo => copy_player(p(a), lobby_player_record() as usize),
+        Op::PlayerRecord => lobby_player_record(),
+        Op::HostMe => lobby_host_me(),
+        Op::ServerNew => {
+            let f = SERVER_NEW.load(Ordering::Acquire);
+            if f != 0 {
+                // SAFETY: callback registered by `ee_app_won_glue_init`
+                unsafe { std::mem::transmute::<usize, unsafe extern "C" fn()>(f)() };
+            }
+            0
         }
-        Op::PlayerCopyTo => copy_player(p(a), p(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0))),
+        Op::ProtocolLocalAddress => {
+            static PROTO_ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+            unsafe extern "C" fn set_wide(ctx: *mut c_void, bytes: *const u8, len: usize) {
+                // SAFETY: valid slice from `ee_net_pr_local_address`
+                let s = unsafe { std::slice::from_raw_parts(bytes, len) };
+                crate::gamecpp::wstr::assign(ctx as usize, s);
+            }
+            let addr = static_wide_string(&PROTO_ADDR);
+            // SAFETY: live `NEProtocol*` and our static `UWideString`
+            unsafe {
+                ee_net::net::ffi_protocol::ee_net_pr_local_address(
+                    a as *const ee_net::net::ffi_protocol::EeNetProtocol,
+                    b as u32,
+                    set_wide,
+                    addr as *mut c_void,
+                );
+            }
+            addr as isize
+        }
+        Op::GameAddressSet | Op::GameAddressRef => {
+            static LOCAL_ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+            let addr = static_wide_string(&LOCAL_ADDR);
+            if op == Op::GameAddressSet {
+                let host = ee_won_lobby::gluesplit::game::game_address_host(a);
+                crate::gamecpp::wstr::assign(addr, &host);
+                0
+            } else {
+                addr as isize
+            }
+        }
+        Op::ActionNew => new_rust_simple_action(1, a as usize) as isize,
+        Op::ActionDereference => {
+            crate::screens::obj_direct::ref_release(a as usize);
+            0
+        }
         // the map type: a generator's name, a name's generator
         Op::OptionMapTypeGenerator => {
             let name = ee_sim::rmap::object::ee_rmap_generator_text(a as c_ulong, false);
@@ -808,7 +996,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::PlayerSetName => {
-            let p = cpp_out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0) as usize;
+            let p = lobby_player_record() as usize;
             crate::gamecpp::wstr::assign(p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0), &lobby_game::utf8_of(a));
             0
         }
@@ -896,7 +1084,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         | Op::RootAddScreen => lobby_window(op, a),
         // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
         Op::HostRequest => {
-            let me = gobj::opt_player_name(cpp_out(Op::HostMe, 0, 0, 0, 0, 0, 0) as usize);
+            let me = gobj::opt_player_name(lobby_host_me() as usize);
             let m = connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
             crate::gamecpp::net::global().local_input(m as *mut c_void, 0xff);
             0
@@ -1420,5 +1608,14 @@ mod tests {
         // SAFETY: the test's own record, no other reference live
         let r = unsafe { &*pl.get() };
         assert_eq!((r.mColor, r.mIsReady), (5, true));
+    }
+
+    #[test]
+    fn rust_simple_action_matches_action_head_layout() {
+        use crate::screens::actions::ActionHead;
+        assert_eq!(std::mem::size_of::<ActionHeadLayout>(), std::mem::size_of::<ActionHead>());
+        assert_eq!(std::mem::offset_of!(ActionHeadLayout, is_undoable), std::mem::offset_of!(ActionHead, mIsUndoable));
+        assert_eq!(std::mem::offset_of!(ActionHeadLayout, class), std::mem::offset_of!(ActionHead, mClass));
+        assert_eq!(std::mem::offset_of!(RustSimpleAction, payload), std::mem::size_of::<ActionHead>());
     }
 }

@@ -214,13 +214,6 @@ static_assert(sizeof(GERectangle) == 16 && sizeof(GEColor) == 12 && sizeof(GETra
 
 namespace {
 
-class EESimEditorAction : public EEAction {
-public:
-    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) { this->mClass = kEEActionSimStep; }
-    void* mState;
-};
-static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
-
 struct ButtonAccess : UIButton {
     static void Up(UIButton* inButton) { (inButton->*(&ButtonAccess::ButtonUp))(); }
 };
@@ -322,7 +315,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::UnitBuildWall: return P64(&SU->mBuildWall);
     case O::UnitBuildGate: return P64(&SU->mBuildGate);
-    case O::C12ActionNew: return P64(static_cast<EEAction*>(new EESimEditorAction((void*)p)));
     case O::SeaNew:
         return P64(static_cast<EEAction*>(
             new EESEARust((uint32_t)a[0], (void*)p, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4])));
