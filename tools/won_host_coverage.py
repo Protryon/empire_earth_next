@@ -85,7 +85,7 @@ CHECKS = [
                # R6 WON round 52: a new image's handle Rust-made, the offscreen image and the decode gamewin.rs's
                (RS / "ee_won_gui" / "src" / "imgobj.rs", "wrap", True),
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "image_game_op", True),
-               (RS / "ee_game" / "src" / "won_glue.rs", "pack_shift_host")], allowed={}),
+               (RS / "ee_game" / "src" / "won_glue.rs", "pack_shift_host", True)], allowed={}),
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
     dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
