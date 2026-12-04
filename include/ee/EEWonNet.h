@@ -1,9 +1,8 @@
 // WON front end and RefCount/SmartPtr/IPAddr/DirList views for the game build (full header frozen in tests/won/drv/won_frozen_drv_EEWonNet.h).
-#ifndef EE_EEWONNET_H
-#define EE_EEWONNET_H
 #ifdef EE_WON_DRIVER
 #include "won_frozen_drv_EEWonNet.h"
-#else
+#elif !defined(EE_EEWONNET_H)
+#define EE_EEWONNET_H
 #include <stdint.h>
 #include <string>
 #include <utility>
@@ -63,5 +62,4 @@ struct EeWonNet;
 extern EeWonNet* gWonNet;
 extern UWideString& gHostedGameName;
 bool EEIsValidName(const UWideString& inName);
-#endif
 #endif

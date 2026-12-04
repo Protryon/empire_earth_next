@@ -1,9 +1,8 @@
 // WONAPI wide->narrow string helper for the game build (full header frozen in tests/won/drv/won_frozen_drv_WONStringCompare.h).
-#ifndef EE_WONAPI_WONSTRINGCOMPARE_H
-#define EE_WONAPI_WONSTRINGCOMPARE_H
 #ifdef EE_WON_DRIVER
 #include "won_frozen_drv_WONStringCompare.h"
-#else
+#elif !defined(EE_WONAPI_WONSTRINGCOMPARE_H)
+#define EE_WONAPI_WONSTRINGCOMPARE_H
 #include <string>
 #include <wchar.h>
 #include "rust/won_net/ffi.h"
@@ -18,5 +17,4 @@ inline std::string WStringToString(const std::wstring& inText)
     return aResult;
 }
 }
-#endif
 #endif
