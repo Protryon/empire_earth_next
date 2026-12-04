@@ -27,9 +27,6 @@ public:
     static void Hide(EEUICSelectUnits* inBox) { inBox->StoreDisplayMode(kDisplayModeHidden); }
     // 0x259ec5: a left press at inLocation starts a selection (EEUIFMainGame, the scenario editor)
     void StartSelection(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_SU_DO_START, &inLocation); }
-    // inline accessors (EERenderObject::FillRenderLists picks the units in the drawn box; provisional names)
-    bool GetIsDrawn() const { return this->mD1; }
-    const GERectangle& GetSelectionRectangle() const { return *reinterpret_cast<const GERectangle*>(&this->mRA0); }
     // New (port), TEST ONLY readers for the UI fixture's box selection (EETestFixture.cpp)
     bool GetIsDragging() const { return this->mDragging; }
     const GE2DPoint& GetDragEnd() const { return *reinterpret_cast<const GE2DPoint*>(&this->mDragEnd); }

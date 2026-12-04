@@ -17,11 +17,9 @@
 
 #include "lle/UIForm.h"
 #include "ee/EECivilization.h"
-class EEAScroll;
 class EESELoadThread;
 class EEUIFSEBrushGroup;
 class EEUnit;
-class EEUICSelectUnits;
 
 // the form's trigger tab: the jump to a combo box's right-clicked entry (EESETSTrigger.cpp; inKind the combo's screen)
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
@@ -60,16 +58,9 @@ public:
     {
         return ee_screens_sefm_call(this->mRust, inWhat, inA, inP, inR);
     }
-    // 0x19f6e9: leaves the editor through the load thread (EESEATestScenario passes true, EESEAExitScenario false)
-    void ExitEditor(bool inTestScenario) { this->Call(EE_SCREENS_SEFM_EXIT_EDITOR, inTestScenario ? 1 : 0); }
-    void RefreshCurrentGroup() { this->Call(EE_SCREENS_SEFM_STORE_GROUP); }   // 0x19fc97: the current group's Store
     void ResumeCurrentGroup() { this->Call(EE_SCREENS_SEFM_RESUME_GROUP); }   // 0x19f757: resumed, its Load
-    // the selection: cleared (the cargo panel and the unit status hidden), its first unit or inUnit removed, inUnit
-    // added (the cargo panel for a placed carrier, the status of a lone unit)
+    // the selection: cleared (the cargo panel and the unit status hidden)
     void ClearSelection() { this->Call(EE_SCREENS_SEFM_CLEAR_SELECTION); }
-    void DeselectFirstUnit() { this->Call(EE_SCREENS_SEFM_DESELECT_FIRST); }   // 0x19fab9 (EESEADeleteUnit)
-    void SelectUnit(EEUnit* inUnit) { this->Call(EE_SCREENS_SEFM_SELECT_UNIT, 0, inUnit); }
-    void DeselectUnit(EEUnit* inUnit) { this->Call(EE_SCREENS_SEFM_DESELECT_UNIT, 0, inUnit); }
     // 0x19f615 (EEUIFSEMainButton::Check): full view entered or left, the tab's controls enabled, its group entered
     void SelectTab(unsigned char inFlag, long inTab) { this->Call(EE_SCREENS_SEFM_SELECT_TAB, (int32_t)(inFlag | (inTab << 8))); }
     // 0x19fd09 (EESEAChangeLoadText): the top label's text, hidden for an empty one
@@ -96,31 +87,21 @@ public:
     // the trigger tab's members (EE_SCREENS_SETS_*), its name or description box, its sub-screens' own calls with
     // their selections where their classes passed them (EE_SCREENS_SETR_*, _SESC_*, _SEOB_*, _SEAR_*) and slots
     void TriggerCall(uint32_t inWhat, uint32_t inA = 0) const { ee_screens_sets_call(this->GetTriggerTab(), inWhat, inA, 0.0f, 0.0f, NULL); }
-    UIEditBox* GetTriggerBox(bool inText) const
-    {
-        return (UIEditBox*)ee_screens_sets_control(this->GetTriggerTab(),
-                                                   inText ? EE_SCREENS_SETS_TEXT_EDIT : EE_SCREENS_SETS_NAME_EDIT, 0);
-    }
     uint32_t TriggerSubOp(long inScreen, uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const
     {
         return ee_screens_sets_sub_op(this->GetTriggerTab(), (uint32_t)inScreen, inWhat, inA, inB);
     }
     void TriggerSubSlot(long inScreen, int32_t inSlot) const { ee_screens_sets_sub_call(this->GetTriggerTab(), (uint32_t)inScreen, inSlot, 0.0f, 0.0f); }
     // the unit tab's members (EE_SCREENS_SEUN_*) and the state read from outside it (the move and placement actions,
-    // the boarding finder, the render's lasso: the unit under the mouse while placing, -1 none; the selection tool)
+    // the boarding finder, the render's lasso: the unit under the mouse while placing, -1 none)
     void UnitCall(uint32_t inWhat, int32_t inA = 0, void* inP = NULL) const { ee_screens_seun_call(this->GetUnitTab(), inWhat, inA, 0.0f, 0.0f, inP); }
     long GetUnitUnderMouse() const { return ee_screens_seun_get(this->GetUnitTab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE); }
-    EEUICSelectUnits* GetSelectUnits() const { return (EEUICSelectUnits*)ee_screens_seun_handle(this->GetUnitTab(), EE_SCREENS_SEUN_GET_SELECT_UNITS); }
     // the player tab's members (EE_SCREENS_SEPL_*)
     uint32_t PlayerCall(uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const { return ee_screens_sepl_call(this->GetPlayerTab(), inWhat, inA, inB); }
     EEUIFSEBrushGroup* GetBrushGroup() const { return (EEUIFSEBrushGroup*)this->GetSlot(EE_SCREENS_SEFM_BRUSH_GROUP); }
     EESELoadThread* GetLoadThread() const { return (EESELoadThread*)this->GetSlot(EE_SCREENS_SEFM_LOAD_THREAD); }
     GETexture* GetButtonTexture() const { return (GETexture*)this->GetSlot(EE_SCREENS_SEFM_BUTTON_TEXTURE); }
-    EEAScroll* GetEdgeScroll() const { return (EEAScroll*)this->GetSlot(EE_SCREENS_SEFM_EDGE_SCROLL); }
-    GEBitmap* GetPanelBackground() const { return (GEBitmap*)this->GetSlot(EE_SCREENS_SEFM_PANEL_BACKGROUND); }
     UIComboBox* GetPlayerComboBox() const { return (UIComboBox*)this->GetSlot(EE_SCREENS_SEFM_PLAYER_COMBO); }
-    bool GetIsUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_UI_HIDDEN) != 0; }
-    bool GetWasUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0; }
 
     EECivilization mC1A0;                   // +0x1a0 (the civilization builder's)
     EeScreensSeForm* mRust;                 // the form (editor_form.rs)

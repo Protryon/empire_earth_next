@@ -19,7 +19,6 @@ public:
         this->mKindRecord = static_cast<EeScreensPingFields*>(this);
         ee_screens_ping_init(this, this->Host(), inLocation.GetX(), inLocation.GetY());
     }
-    void SetPing(float inPing) { ee_screens_ping_set(this, this->Host(), inPing); }
 };
 
 #endif

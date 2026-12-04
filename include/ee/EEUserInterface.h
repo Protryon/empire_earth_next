@@ -22,15 +22,12 @@
 #include "lle/UIEvent.h"
 
 class EEAction;
-struct EEUIFErrorCallbackData;               // ee/EEUIManager.h
 class EECivilization;
 class FSFileSpec;
 class TSThread;
 struct PlatInputEvent;
 class GEColor;
-class UIEvent;
 class UIForm;
-class UReferenceCounter;
 class UWideString;
 
 class EEUserInterface : public EeScreensUserInterfaceFields {
@@ -49,15 +46,12 @@ public:
     // the posts (thread message ids; provisional names by message number)
     long OpenCivilizationBuilder(EECivilization* inCivilization, bool inFlag) { return this->Post(0x420, inCivilization, (void*)inFlag); }
     long CloseForm(UIForm* inForm) { return this->Post(0x419, inForm); }
-    long OpenForm(UIForm* inForm) { return this->Post(0x40d, inForm); }
     long SwitchToForm(UIForm* inForm) { return this->Post(0x414, inForm); }
     void UpdateJITManufacturing() { this->Post(0x416); }
     void PostPauseInformation(bool inFlag) { this->Post(0x427, (void*)inFlag); }
     void PostUpdateBackgroundMedia() { this->Post(0x403); }
-    void PostSelectEditorTab(long inX, long inY) { this->Post(0x421, (void*)(intptr_t)inX, (void*)(intptr_t)inY); }
     void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
     void PostHideMessages() { this->Post(0x432); }
-    void PostErrorClosed(UIForm* inForm, EEUIFErrorCallbackData* inData) { this->Post(0x417, inForm, inData); }
     void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
     void PostLoginDone() { this->Post(0x441); }   // DEAD-IN-AOC (base exe 0x661aef; only EEWonNet's MOTD callback)
     // the load percentage (0x40a; in multiplayer also EEMLoadPercent at every 20 percent step)
@@ -102,29 +96,6 @@ public:
         ee_screens_ui_event(inEvent.mType, inEvent.mKey.mVirtualKey, inEvent.mText.mText, inEvent.mText.mCursor,
                             inEvent.mText.mLength);
     }
-    // (the members below are Rust's: ee_game screens ui_calls.rs)
-    // Switches to another rasterizer: hides the cursor, releases the screens, deactivates the old rasterizer and
-    // resizes the game screen to 1024x768
-    void ChangeRasterizer(long inRasterizer, long inScreen) { ee_screens_ui_change_rasterizer(inRasterizer, inScreen); }  // 0x276804 (message 0x41e)
-    // Resizes the game screen (unless the size is unchanged and not forced), relays out the forms and redraws the
-    // mini map
-    void ResizeGameScreen(unsigned long inWidth, unsigned long inHeight, bool inForce, bool inFlag)
-    {
-        ee_screens_ui_resize_game_screen((uint32_t)inWidth, (uint32_t)inHeight, inForce, inFlag);
-    }
-    // Shows the WON game and system messages of the day on the multiplayer form when it is visible
-    void ShowMessageOfTheDay(const UWideString& inGame, const UWideString& inSystem)
-    {
-        ee_screens_ui_show_motd(&inGame, &inSystem);
-    }  // 0x276a38 (message 0x440)
-    // Opens the WON server selection, remembering the password when asked
-    void OpenSelectServer() { ee_screens_ui_open_select_server(); }                // 0x27783c (message 0x441)
-    // Pauses the graphics thread and waits until it is paused
-    void PauseGraphics() { ee_screens_ui_pause_graphics(); }
-    // Resumes the graphics thread and waits until it runs
-    void ResumeGraphics() { ee_screens_ui_resume_graphics(); }
-    // Updates the interface: keyboard and mouse input, the UI under the world read lock, then the queued actions
-    void UpdateInterface() { ee_screens_ui_update_interface(); }                 // 0x278ed3 (input, UpdateUI, the actions)
 };
 
 // 0x27fa40 (no arguments; returns a status): what EEUIEProcessTimerExpired's event does (provisional name)

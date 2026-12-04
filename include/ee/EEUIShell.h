@@ -33,32 +33,16 @@ public:
     {
         return ee_screens_shell_op_at(inControl, inOp, inA, inB, ioF);
     }
-    static int64_t Op(UIForm* inForm, uint32_t inOp, int64_t inA = 0, int64_t inB = 0, float* ioF = NULL)
-    {
-        return ee_screens_shell_op_at(inForm, inOp, inA, inB, ioF);
-    }
     // the toolkit base a shell is over (Make sets the control's kind by it: EEUIShellAs casts a control shell to its
     // class by the kind). No vtable of its own: Text (the control's text: inWhich 0 its own GEText, 1 its label's) and
     // a form shell's BaseCall and SelfCall are each concrete shell's plain members
     enum Base : uint32_t { kButton, kRadio, kCheck, kCombo, kList, kEdit, kSlider, kControl, kForm };
-    // the kind's destructor body now (a most derived class whose kind still needs its own members)
-    void Free() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
     void Make(uint32_t inKind, Base inBase, void* inControl, const std::vector<int64_t>& inArgs)
     {
         if (inBase != kForm) static_cast<UIControl*>(inControl)->mControlKind = (EeUiControlKind)((uint32_t)EeUiControlKind::ShellButton + inBase);
         ee_screens_shell_make(&this->mState, &this->mOver, inKind, inControl, inArgs.data(), (uint32_t)inArgs.size());
     }
-    bool Over(uint32_t inVirtual) const { return ((this->mOver >> inVirtual) & 1) != 0; }
-    int64_t Virt(uint32_t inVirtual, int64_t inA = 0, int64_t inB = 0, float* ioF = NULL) const
-    {
-        return ee_screens_shell_virtual(this->mState, inVirtual, inA, inB, ioF);
-    }
-    // a point's or a rectangle's floats for Virt (x, y; left, top, right, bottom), and a rectangle from them
-    struct F4 { float f[4]; };
-    static F4 PointF(const GE2DPoint& inPoint) { return {{inPoint.GetX(), inPoint.GetY(), 0.0f, 0.0f}}; }
-    static F4 RectF(const GERectangle& inR) { return {{inR.GetLeft(), inR.GetTop(), inR.GetRight(), inR.GetBottom()}}; }
-    static GERectangle Rect(const float* inF) { return inF ? GERectangle(inF[0], inF[1], inF[2], inF[3]) : GERectangle(); }
 
     EeScreensShell* mState = NULL;
     uint64_t mOver = 0;
@@ -67,8 +51,6 @@ public:
 // The shell over the toolkit control B (D the most derived shell, whose constructor makes the kind). No member of
 // its own: the control's once-virtual members ask the kind in Rust (LLE/UI round 11: ee_screens ctl_slots.rs, the
 // kind's override when its mask has it, else the base's body), and so do the base calls a kind makes.
-#define EE_SHELL_IS(V) this->Over(EE_SCREENS_SV_##V)
-#define EE_SHELL_TO(V, ...) this->Virt(EE_SCREENS_SV_##V, ##__VA_ARGS__)
 template <class B, class D> class EEUIShellOf : public B, public EEUIShell {
 public:
     using B::B;
@@ -180,7 +162,6 @@ public:
     {
         this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
     }
-    const GE2DPoint& MouseLocation() const { return this->GetMouseLocation(); }
     void Capture() { this->CaptureMouse(); }
 };
 
@@ -214,7 +195,6 @@ inline EEUIShell* EEUIShell::Of(UIForm* inForm)
 // extensions; CreateEntries refills it, SelectFile selects the line of a name (else "none": kErrorNotFound)
 UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsigned long inId, GEFont* inFont,
                                   const GE2DPoint& inLocation, unsigned long inWidth, UIForm* inForm, unsigned long inIndex);
-inline void EEUIFileComboEntries(UIControl* inList) { EEUIShell::Op(inList, EE_SCREENS_SKOP_FILE_ENTRIES); }
 inline long EEUIFileComboSelect(UIControl* inList, const UWideString& inName)
 {
     return (long)EEUIShell::Op(inList, EE_SCREENS_SKOP_FILE_SELECT, (int64_t)&inName);

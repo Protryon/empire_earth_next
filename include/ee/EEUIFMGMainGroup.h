@@ -7,7 +7,6 @@
 #include "rust/game/records.h"
 #include "rust/game/screens.h"   // EeScreensMainGroupFields
 
-class EEUnit;
 class EEUIFMainGame;
 class EEUIFMGStatusBox;
 
@@ -26,7 +25,6 @@ public:
     // (??_G 0x267f1c)
     ~EEUIFMGMainGroup() { delete this->mStatusBox; }
     void Reset() { this->mReset = true; }  // 0x267f17 (inline provisional name)
-    bool WantsRefresh() { return ee_screens_main_group_member(this, EE_SCREENS_MGR_DO_WANTS_REFRESH, NULL, 0) != 0; }
     // (SetUnit 0x268070, ShowCommandButton 0x2682ea, ShowSpecialButtons 0x268dee, Update 0x268f3f: Rust's whole,
     // ee_screens main_group.rs)
 
