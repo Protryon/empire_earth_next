@@ -1,19 +1,16 @@
 // Sound Engine (SESMInstanceNode, SEConductor, SEMixer, SESoundManager): whole in Rust (ee_audio).
 #ifndef LLE_SESOUNDMANAGER_H
 #define LLE_SESOUNDMANAGER_H
-
 #include "rust/base/lle_enums.h"
 #include "rust/audio/sound.h"
 #include "rust/audio/mixer.h"
 #include "lle/LLEForward.h"
-
 class LLE_API SESMInstanceNode : URustView {
 public:
     void Reference() { ee_sound_node_reference(Rec()); }
     void Dereference() { ee_sound_node_dereference(Rec()); }
     EeSoundNode* Rec() { return reinterpret_cast<EeSoundNode*>(this); }
 };
-
 class LLE_API SEConductor : URustView {
 public:
     long LoadScore(const UWideString& inName, long& outID)
@@ -27,18 +24,15 @@ public:
     long SetVolume(float inVolume) { return ee_sound_conductor_set_volume(Rust(), inVolume); }
     const EeSoundConductor* Rust() const { return reinterpret_cast<const EeSoundConductor*>(this); }
 };
-
 class LLE_API SEMixer : URustView {
 public:
     SEConductor& GetConductor() { return *reinterpret_cast<SEConductor*>(ee_sound_mixer_conductor(Rust())); }
     EeSoundMixer* Rust() const { return reinterpret_cast<EeSoundMixer*>(const_cast<SEMixer*>(this)); }
 };
-
 inline unsigned long EeSoundWide(uint32_t inValue)
 {
     return inValue >= 0xfffffffeu ? (unsigned long)(long)(int32_t)inValue : (unsigned long)inValue;
 }
-
 class LLE_API SESoundManager : URustView {
 public:
     unsigned long GetSampleID(SESMInstanceNode* inNode) { return EeSoundWide(ee_sound_manager_node_sample_id(Rust(), Node(inNode))); }
@@ -49,5 +43,4 @@ public:
     EeSoundManager* Rust() { return reinterpret_cast<EeSoundManager*>(this); }
     static EeSoundNode* Node(SESMInstanceNode* inNode) { return reinterpret_cast<EeSoundNode*>(inNode); }
 };
-
 #endif

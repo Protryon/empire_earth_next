@@ -2,12 +2,9 @@
 #ifndef EE_EEBUTTONOBJECT_H
 #define EE_EEBUTTONOBJECT_H
 #include <stddef.h>
-
 #include "rust/data/records.h"
 #include "rust/game/records.h"
-
 extern "C" EeDbPtrTable ee_db_buttons;
-
 class EEButtonObject : public EeDataButtonFields, public EeDataMediaUse, public EeGameButtonMembers {
 public:
     EEButtonObject() = delete;   // made by the load (Rust)

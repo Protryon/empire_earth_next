@@ -1,7 +1,6 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GERasterizer.h (RECONSTRUCTION). Whole in Rust (ee_render ge/dx7 rastobj.rs).
 #ifndef LLE_GERASTERIZER_H
 #define LLE_GERASTERIZER_H
-
 #include "rust/render/gestate.h"
 #include "rust/render/ge.h"
 #include "rust/render/dx7.h"
@@ -12,7 +11,6 @@
 #include "lle/GESurface.h"
 #include "lle/GETerrainMesh.h"
 #include "GEWindow.h"
-
 class LLE_API GERasterizer {
 public:
     long ActivateScreen(unsigned long inScreen, GETextureManager* inManager, GEWindow* inWindow,
@@ -36,10 +34,8 @@ public:
     explicit GERasterizer(const UString& inName);
     ~GERasterizer() { ee_dx7r_destroy_all(this, this->mRust, this->mDX7); }
     long ActivateRasterizer() { return this->mDX7 != NULL ? ee_dx7r_activate_rasterizer(this->mDX7) : kErrorOK; }
-
     URust<EeGeRasterizer> mRust;
     EeDx7Rasterizer* mDX7 = NULL;
 };
 static_assert(sizeof(GERasterizer) == 2 * sizeof(void*) && offsetof(GERasterizer, mDX7) == sizeof(void*), "gamecpp rast.rs");
-
 #endif

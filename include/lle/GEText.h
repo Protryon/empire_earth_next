@@ -1,22 +1,14 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GEText.h (RECONSTRUCTION; added for the User Interface units).
-// A string drawn with a GEFont at a location, in a foreground and a background colour, with its measured extent.
-// port (R4.3, sixteenth part): the text is a whole Rust object (ee_ge smallobj.rs; GEText.cpp deleted): its only
-// member is the object, the methods forward, and GEObjectHost (GEBitmap.cpp) makes the calls on the string, the font
-// and the platform's text functions. The original's implicit copy (which shared the font without a reference) is
-// deleted; nothing used it.
 #ifndef LLE_GETEXT_H
 #define LLE_GETEXT_H
 #include "lle/LLEForward.h"
 #include "lle/GEColor.h"     // the colour setters assign one
-
 #include "lle/UWideString.h"
 #include "lle/GEFont.h"
 #include "rust/render/gestate.h"
 #include "rust/render/ge.h"      // ee_ge_text_make, ee_ge_text_free
-
 class LLE_API GEText {
 public:
-    // `GEText::Make(font)` and its `delete` (LLE/UI round 13: Rust-made and freed, cppobj.rs `made`)
     static GEText* Make(GEFont* inFont) { return static_cast<GEText*>(ee_ge_text_make(inFont)); }
     static void Free(GEText* inText) { ee_ge_text_free(inText); }
     GEText() = delete;
@@ -36,5 +28,4 @@ public:
     EeGeText* GetRust() const { return this->mRust; }
     URust<EeGeText> mRust;                        // the text (ee_ge smallobj.rs)
 };
-
 #endif

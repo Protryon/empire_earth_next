@@ -8,12 +8,10 @@
 #include "ee/EECivilization.h"
 class EESELoadThread;
 class EEUnit;
-
 extern GEFont* gSeplScreenFont;
 extern GEViewport gViewport;
 void EEPreviewPlacement(const GE2DPoint& inLocation);
 extern bool gB4C3220;
-
 class EEUIFScenarioEditor : public UIForm {
 public:
     EEUIFScenarioEditor(UIManager* inManager) : UIForm(1000, 0xf, inManager, -1, true)
@@ -46,11 +44,8 @@ public:
         return ee_screens_sets_sub_op(this->GetTriggerTab(), (uint32_t)inScreen, inWhat, inA, inB);
     }
     void UnitCall(uint32_t inWhat, int32_t inA = 0, void* inP = NULL) const { ee_screens_seun_call(this->GetUnitTab(), inWhat, inA, 0.0f, 0.0f, inP); }
-    long GetUnitUnderMouse() const { return ee_screens_seun_get(this->GetUnitTab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE); }
     EESELoadThread* GetLoadThread() const { return (EESELoadThread*)this->GetSlot(EE_SCREENS_SEFM_LOAD_THREAD); }
-
     EECivilization mC1A0;
     EeScreensSeForm* mRust;
 };
-
 #endif

@@ -1,13 +1,11 @@
 // Low-Level Engine umbrella header.
 #ifndef LLE_LOWLEVELENGINE_H
 #define LLE_LOWLEVELENGINE_H
-
 #include "lle/LowLevelEngineCore.h"
 #include "lle/UString.h"
 #include "lle/UWideString.h"
 #include <stdint.h>
 #include <vector>
-
 class LLE_API ESChecksum {
 public:
     ESChecksum(bool inVerbose = true) : mRust(ee_error_checksum_new(inVerbose)) {}
@@ -24,9 +22,7 @@ public:
     static void PushText(void* inErrors, const char* inText) { static_cast<std::vector<UString>*>(inErrors)->push_back(UString(inText)); }
     EeErrorChecksum* mRust;
 };
-
 inline void UWideString::GetChecksum(ESChecksum& ioChecksum) { ee_error_checksum_add_wide(ioChecksum.GetRust(), this->mState); }
-
 #include "rust/base/random.h"
 class LLE_API URandom {
 public:
@@ -37,13 +33,11 @@ public:
     uint32_t mSeed, mMultiplier, mModulus, mIncrement;
 };
 static_assert(sizeof(URandom) == 16, "URandom: four 32-bit words");
-
 class LLE_API URandomIntegers : public URandom {
 public:
     URandomIntegers() {}
     long Generate(long inMinimum, long inMaximum) { return ee_urandom_generate_int(reinterpret_cast<EeURandom*>(this), inMinimum, inMaximum); }
 };
-
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
 #include "lle/GE3DLine.h"
@@ -51,17 +45,14 @@ public:
 #include "lle/GETransformation.h"
 #include "platform/PlatThread.h"
 #include "rust/base/ts.h"
-
 const unsigned long kTSWaitInfinite = PLAT_WAIT_INFINITE;
 enum TSWaitResult { kTSWaitTimeout = PLAT_WAIT_TIMEOUT, kTSWaitFailed = PLAT_WAIT_FAILED };
-
 class LLE_API TSCriticalSection : URustView {
 public:
     void Enter() { ee_ts_section_enter(this->Rust()); }
     void Leave() { ee_ts_section_leave(this->Rust()); }
     const EeTsSection* Rust() const { return reinterpret_cast<const EeTsSection*>(this); }
 };
-
 class LLE_API TSEvent : URustView {
 public:
     long Set() { return ee_ts_event_set(this->Rust()); }
@@ -69,11 +60,9 @@ public:
     long Wait(unsigned long inTimeout) { return ee_ts_event_wait(this->Rust(), (uint32_t)inTimeout); }
     const EeTsEvent* Rust() const { return reinterpret_cast<const EeTsEvent*>(this); }
 };
-
 #ifdef Yield
 #undef Yield
 #endif
-
 class LLE_API TSThread : URustView {
 public:
     long Post(unsigned long inMessage, void* inParameter1, void* inParameter2, bool inQueue)
@@ -81,7 +70,6 @@ public:
     void SetName(const char* inName) { ee_ts_thread_set_name(this->Rust(), inName); }
     const EeTsThread* Rust() const { return reinterpret_cast<const EeTsThread*>(this); }
 };
-
 class LLE_API TSScheduler {
 public:
     static long CreateCriticalSection(TSCriticalSection*& outSection) { outSection = reinterpret_cast<TSCriticalSection*>(ee_ts_section_new()); return kErrorOK; }
@@ -91,7 +79,6 @@ public:
                              unsigned long inStackSize = 0, bool inSuspended = false)
         { return ee_ts_thread_new(reinterpret_cast<EeTsThread**>(&outThread), inFunction, inParameter, (uint32_t)inStackSize, inSuspended); }
 };
-
 #include "lle/UReferenceCounter.h"
 #include "lle/FSFile.h"
 #include "lle/FSFileSpec.h"
@@ -99,5 +86,4 @@ public:
 #ifndef LOWLEVELENGINE_EXPORTS
 #include "lle/SESoundManager.h"
 #endif
-
 #endif

@@ -2,7 +2,6 @@
 #ifndef LLE_LOWLEVELENGINECORE_H
 #define LLE_LOWLEVELENGINECORE_H
 #include "rust/base/lle_enums.h"
-
 #if defined(LOWLEVELENGINE_EXPORTS)
 #define LLE_API __declspec(dllexport)
 #elif defined(EE_STATIC)
@@ -10,7 +9,6 @@
 #else
 #define LLE_API __declspec(dllimport)
 #endif
-
 #include <math.h>
 #if defined(_M_X64) || defined(__x86_64__)
 #include <xmmintrin.h>
@@ -24,18 +22,14 @@
 #include "rust/base/time.h"
 #include "rust/base/util.h"
 #include "rust/base/math.h"
-
 enum { keseOK = kErrorOK };
-
 #include "lle/LLEForward.h"
 #include "rust/base/ustring.h"
 inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
 inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
-
 inline void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression) { ee_error_verify(inFile, inLine, inExpression); }
 inline uint32_t UFloatBits(float inValue) { return __builtin_bit_cast(uint32_t, inValue); }
 inline float UBitsFloat(intptr_t inBits) { return __builtin_bit_cast(float, (uint32_t)inBits); }
-
 #if defined(__clang__)
 #define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
 #else
@@ -63,13 +57,10 @@ inline void ESDebugEnd(void*, char* inText, unsigned long inSize) { ee_error_deb
 template <class... A> LLE_PRINTF_TEMPLATE(1, 2) inline void ESDebugOut(const char* inFormat, A... inArguments)
     { UFormat<void>(NULL, ee_error_debug_buffer, ESDebugEnd, inFormat, inArguments...); }
 #pragma clang diagnostic pop
-
 #define ESVERIFY(expr) if (!(expr)) ESVerify(__FILE__, __LINE__, #expr)
 #define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
-
 inline unsigned long TMGetTime() { return ee_time_get(); }
 inline long URegisterShutdown(void (*inFunction)(bool)) { return ee_util_register_shutdown(inFunction); }
-
 inline long UMRint(float inValue)
 {
 #if defined(_M_X64) || defined(__x86_64__)
@@ -85,5 +76,4 @@ inline long UMFloor(float inValue)
         theResult--;
     return theResult;
 }
-
 #endif

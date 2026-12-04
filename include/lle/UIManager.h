@@ -1,72 +1,37 @@
 // C:\EEX\Low-Level Engine\User Interface\UIManager.h (RECONSTRUCTION). The UI root: the forms and the form stack,
-// the visible forms, the queued form events, the shared control bitmaps, the music, and the rasterizer/sound/
-// string-table handles. UIManager.cpp (0x10078c81..0x1007ba37, __FILE__ asserts) held the ctor and the out-of-line
-// members; the inline members were emitted first by UIBackground.cpp (0x10059fdb..0x1005a269, declaration order).
-// Vtable 0x10098b70 (13 slots, exported names). The original's sizeof was 0x12c (??_E stride, 0x1005a70d); its
-// members are the Rust manager's now (see the class). Requires lle/UIForm.h (CreateForm).
 #ifndef LLE_UIMANAGER_H
 #define LLE_UIMANAGER_H
-
 #include <stdint.h>
-
 #include "lle/UIEvent.h"
 #include "lle/UIForm.h"
 #include "rust/ui/managerobj.h"
 #include "rust/game/records.h"   // EeScreensUiManagerFields
-
-
-// The UI database file names (exported globals; defined in Utilities, 0x1012ec10..)
-
-
-// The class is whole in Rust (rust/crates/ee_ui/src/managerobj.rs, R6 ui round 17): its state (the event factories,
-// the stack, the forms, the visible and copied forms, the queued events, the fonts, the music, the UI texture and the
-// control bitmaps, the candidate window, the locks, the handles, the counts and flags) and every method but the
-// database's are the Rust object mRust; UIManager.cpp holds the forwarders, the ctor and the dtor, the database's
-// LoadDatabase, CreateBackgrounds and RemoveDatabase, the mouse buttons' statics and the host (the op switch,
-// HostOp: a member, so that it has the friendship UIForm gives UIManager). Since LLE/UI round 10 it is the game's
-// manager too (once EEUIManager, its one subclass: ee/EEUIManager.h), with no vtable: the game's members are its own.
 class LLE_API UIManager : public EeScreensUiManagerFields {   // (the game's members: ee_screens ui_objects.rs)
 public:
-    // Creates the game's UI manager (EEUserInterface.cpp): the Rust manager (its locks, the UIControls texture and the
-    // bitmaps cut from it, the shared mouse buttons, no music), then the game's event factories, UI database and forms
-    // (ee_screens ui_manager.rs); inUnused is unused
     UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen, const UString& inUnused);
-    // Destroys it: the scenario editor form, the game's members, then the Rust manager (the music, locks, texture,
-    // bitmaps, forms, hot keys, IME window and database)
     ~UIManager();
-    // Marks a rectangle dirty: on the top form directly, else on that form and every visible form above that overlaps it
     void AddDirtyRectangle(const GERectangle& inRectangle, UIForm* inForm) { this->CallRect(EeUiManagerCall::AddDirtyRectangle, (intptr_t)inForm, inRectangle); }
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
     UIForm* GetFormByID(unsigned long inID) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)inID)); }
     GERasterizer* GetRasterizer() const { return reinterpret_cast<GERasterizer*>(this->Call(EeUiManagerCall::Rasterizer)); }
     unsigned long GetScreen() const { return (unsigned long)this->Call(EeUiManagerCall::Screen); }
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }
-    // Closes the top form, re-shows the forms it covered, redraws its area and activates the form below; returns OK
     long Pop() { return (long)this->Call(EeUiManagerCall::Pop); }
-    // Opens a form on top of the stack (unless already stacked), deactivating the old top; returns OK
     long Push(UIForm* inForm) { return (long)this->Call(EeUiManagerCall::Push, (intptr_t)inForm); }
     void SetMusicVolume(float inVolume) { this->CallPoint(EeUiManagerCall::SetMusicVolume, inVolume, 0.0f); }
-    // Loads and starts a music track unless it is the current one (names compared lower-cased)
     void StartMusic(const UWideString& inFileName) { this->Call(EeUiManagerCall::StartMusic, (intptr_t)(const char*)inFileName); }
     void UnlockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 1); }
-    // The game's message boxes and scenario editor (ee/EEUIManager.h)
     void DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inCallback)(UIForm*),
                         bool inFlag);
     void DisplayPasswordPrompt(const UWideString& inMessage, unsigned long inAlignment,
                                void (*inCallback)(const char*), bool inFlag);
     void DisplayQuestion(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inYes)(UIForm*),
                          void (*inNo)(UIForm*));
-    // the record's forms as their classes (+0x12c GetFormByID(0xb) in the ctor; +0x130 CreateScenarioEditor's)
     class EEUIFScenarioEditor* GetScenarioEditorForm() const { return (class EEUIFScenarioEditor*)this->mScenarioEditorForm; }
     class EEUIFMainGame* GetMainGameForm() const { return (class EEUIFMainGame*)this->mMainGameForm; }
-    // the Rust manager's calls out that are not Rust's (ee_ui lle_manager.rs: ee_ui_manager_host comes first)
-    // the forwarders' one call into the Rust manager (with a rectangle, with two floats)
     intptr_t Call(EeUiManagerCall inCall, intptr_t inA = 0, intptr_t inB = 0, intptr_t inC = 0, float* ioF = NULL) const { return ee_ui_manager_call(this->mRust, inCall, inA, inB, inC, ioF); }
     intptr_t CallRect(EeUiManagerCall inCall, intptr_t inA, const GERectangle& inRectangle) const { return this->Call(inCall, inA, 0, 0, UIF4(inRectangle)); }
     intptr_t CallPoint(EeUiManagerCall inCall, float inX, float inY) const { return this->Call(inCall, 0, 0, 0, UIF4(inX, inY)); }
-
     URust<EeUiManager> mRust;                     // the state (managerobj.rs)
-    // (the original's sMouseLeftHanded is Rust's: ee_ui lle_manager.rs, ee_ui_mouse_left_handed)
 };
-
 #endif

@@ -6,7 +6,6 @@
 #include <stdint.h>
 #include "rust/net/net.h"
 #include "lle/LLEForward.h"
-
 class LLE_API NESynchronousCommunications {
 public:
     NESynchronousCommunications(unsigned long inNumberOfCTsProcessedInPhysics = 0)
@@ -23,13 +22,10 @@ public:
                              : ee_net_cl_search_for_game(this->mClient, inStart);
     }
     unsigned long GetNumberOfCTsProcessedInPhysics() { return ee_net_comms_get(this->mComms, EeNetCommsField::CtsProcessed); }
-
     URust<EeNetComms> mComms;
     EeNetServer* mServer = NULL;
     EeNetClient* mClient = NULL;
-
 protected:
     ~NESynchronousCommunications() { ee_net_comms_free(this->mComms); }
 };
-
 #endif

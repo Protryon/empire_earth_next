@@ -1,33 +1,20 @@
 // C:\EEX\Empire Earth\Scenario Editor\EEUIFSETerrain.h (RECONSTRUCTION; file name inferred). The
-// scenario editor's terrain tab (EEUIFSETerrain.cpp 0x1aaad4..0x1ac48b, __FILE__ 0x4c561c in the ctor's ESVERIFYs) and
-// its controls: the terrain type and colour list boxes, the paint control, the colour/type change events and the paint
-// type radio button (its ctor/??_G live in EEUIFSETRBPaintType.cpp). Names are provisional (RTTI names where there is
-// one).
-// Requires lle/UIListBox.h, lle/UIRadioButton.h, lle/GEText.h, lle/GEBitmap.h,
-// ee/EEUIFSEMainGroup.h, ee/EESEAPaint.h, <vector>.
 #ifndef EE_EEUIFSETERRAIN_H
 #define EE_EEUIFSETERRAIN_H
-
 #include "rust/game/screens.h"   // ee_screens_setlb_call
 #include "lle/UIListBox.h"
 #include "lle/GEText.h"
 #include "lle/GEBitmap.h"
-
-// one line of the terrain type list (0x1c bytes: UIListBox<EESEUITTData>, the dtor's 0x1c stride)
 struct EESEUITTData {
-    // (the user ctor, vector::resize(n)'s `_Ty()` 0x1ade81, zeroes +0x18 then +0x14: the initializers)
     UWideString mName;                      // +0x00
     GETexture* mTexture = NULL;             // +0x14 (referenced; the dtor dereferences it)
     long mColorSet = 0;                     // +0x18 the colour list's line for this terrain
 };
-
 static_assert(sizeof(EESEUITTData) == sizeof(EeScreensSeTerrainLine) &&
                   offsetof(EESEUITTData, mTexture) == offsetof(EeScreensSeTerrainLine, texture) &&
                   offsetof(EESEUITTData, mColorSet) == offsetof(EeScreensSeTerrainLine, color_set) &&
                   sizeof(std::vector<GEColor>) == 3 * sizeof(void*),
               "editor_setlb_direct.rs's lines");
-
-// the terrain colour list (RTTI EESEUITerrainColorLB > UIListBox<vector<GEColor> >; vtable 0x445b24, sizeof 0x134)
 class EESEUITerrainColorLB : public UIListBox<std::vector<GEColor> > {
 public:
     EESEUITerrainColorLB(unsigned long inId, std::vector<std::vector<GEColor> >& inData, unsigned long inLineHeight,
@@ -37,26 +24,13 @@ public:
                                             inBorderThickness, EeUiListKind::TerrainColor)
     {
     }
-    // CopyData (+0x14 0x1ac31d, inline COMDAT: the base's, the copied focus set) and DrawPolygons (+0x18 0x1aaad4: each
-    // line's colours as rhombi) are its kind's, EeUiListKind::TerrainColor (ee_game screens list_kinds.rs)
 };
-
-// the terrain type list (RTTI EESEUITerrainTypeLB > UIListBox<EESEUITTData>; vtable 0x445c2c, sizeof 0x144)
 class EESEUITerrainTypeLB : public UIListBox<EESEUITTData> {
 public:
-    // inline (COMDAT 0x1ac350, refused at its first user, EEUIFSETerrain's ctor)
     EESEUITerrainTypeLB(unsigned long inId, std::vector<EESEUITTData>& inData,
                         const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                         unsigned long inBorderThickness)
         : UIListBox<EESEUITTData>(inId, inData, 0x10, false, inRectangle, inForm, inIndex, inBorderThickness,
                                   EeUiListKind::TerrainType) {}
-    // (CopyData, DrawPolygons and DrawTextA are its kind's, EeUiListKind::TerrainType; its two texts, its bitmap and
-    // its frame flag are Rust's, by the list: ee_game screens editor_setlb_direct.rs)
 };
-
-// (the colour and type lists' selection events, RTTI EEUIETerrainColorChange and EEUIETerrainTypeChange, are
-// EESEERust kinds: ee/EESEARust.h, ee_screens editor_events.rs)
-
-// whole in Rust (ee_screens editor_terrain.rs): the class holds its object (the in-editor terrains and colour types,
-// the controls ids 0xc8 .. 0xcf and 205, the selected terrain)
 #endif

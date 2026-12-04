@@ -1,20 +1,7 @@
 // C:\EEX\Low-Level Engine\User Interface\UIControl.h (RECONSTRUCTION). Abstract base of every form control.
-// UIControl.cpp holds the ctor, dtor and the out-of-line members; the inline members are emitted first by
-// UIBackground.cpp (0x10058f73..0x100594ef, declaration order). Virtual slot order from the vtable (0x10098a74,
-// 34 slots; the pure slots named from the UIButton/UIDualButton overrides). sizeof 0xa0 (??_E stride 0x100594a5).
-// Requires lle/GEColor.h, lle/GERhombus.h (UIEntity: lle/UIObjHost.h).
-//
-// The members are EeUiControlFields (rust/crates/ee_ui/src/controlobj.rs, R6 ui round 19), the class's private base:
-// the record's field names are the members', the inline getters read them in place, and the base's logic (the
-// constructor's state, CopyData, SetDirty, SetDisplayMode, SetLocation, SetRectangle, the trigger events, the captures,
-// the help string) runs in Rust over it, calling out through HostOp. The two background rhombi are C++ GERhombus
-// objects the record holds by address; the trigger events a Rust map. A Rust caller reaches a control's record
-// through GetFields().
 #ifndef LLE_UICONTROL_H
 #define LLE_UICONTROL_H
-
 #include <map>
-
 #include "lle/ISEntity.h"
 #include "rust/ui/records.h"
 #include "rust/ui/controlobj.h"   // EeUiControlCall, ee_ui_control_call
@@ -24,42 +11,32 @@
 #include "lle/UIManager.h"
 #include "lle/GERhombus.h"
 #include "rust/ui/lle_hosts.h"
-
-
-// winspool.h maps GetForm to GetFormA; the export is ?GetForm@UIControl@@
 #ifdef GetForm
 #undef GetForm
 #endif
-
 class LLE_API UIControl : public UIEntity, public EeUiControlFields {
 public:   // (public: the toolkit's shims, UIControl.cpp)
-    // the once-virtual members (LLE/UI round 11): the body of the control's kind, by a Rust match (ee_ui ctlslots.rs)
     long CopyData() { return (long)this->Slot(EeUiControlSlot::CopyData); }
     void GetBgColor(GEColor& outColor) const { static_cast<GERhombus*>(this->mBgRhombus)->GetColorPerVertex(outColor, outColor, outColor, outColor); }
     unsigned long GetDisplayMode() const { return this->mDisplayMode; }
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
     bool GetHelpString(UWideString& outString) const { return this->Slot(EeUiControlSlot::GetHelpString, (intptr_t)&outString) != 0; }
-    // Returns the UI manager's rasterizer
     GERasterizer* GetRasterizer() const { return this->GetForm()->GetManager()->GetRasterizer(); }
     const GERectangle& GetRectangle() const { return *reinterpret_cast<const GERectangle*>(&this->mRectangle); }
     bool GetTabable() const { return this->Slot(EeUiControlSlot::GetTabable) != 0; }
     UIEvent* GetTriggerEvent(unsigned long inEvent) { return (UIEvent*)this->Call(EeUiControlCall::TriggerEvent, inEvent); }
-    // the control's type (by its kind: the check boxes and the radio button answer their own, ee_ui controlobj.rs)
     unsigned long GetType() const { return ee_ui_control_type(this); }
     void ButtonDown() { this->Slot(EeUiControlSlot::ButtonDown); }
     void ButtonUp() { this->Slot(EeUiControlSlot::ButtonUp); }
     void SetBgColor(const GEColor& inColor) { ee_ui_control_virt(this, 1, UIF4(inColor)); }
     void SetDirty(bool inDirty) { this->KindVirt(EeUiControlSlot::SetDirty, inDirty) || this->Call(EeUiControlCall::SetDirty, inDirty); }
     void SetDisplayMode(unsigned long inMode) { this->Call(EeUiControlCall::SetDisplayMode, inMode); }
-    // (a text label's its own: by the kind, ee_ui controlobj.rs)
     void SetRectangle(const GERectangle& inRectangle) { ee_ui_control_set_rectangle(this, this, UIF4(inRectangle)); }
     void SetTriggerEvent(unsigned long inEvent, UIEvent* inTriggerEvent) { this->Call(EeUiControlCall::SetTrigger, inEvent, (intptr_t)inTriggerEvent); }
     void TabbedTo() { this->Slot(EeUiControlSlot::TabbedTo); }
     long UpdateMouse(const GE2DPoint& inLocation) { return ee_ui_control_update_mouse(this, &inLocation); }
     ~UIControl() { ee_ui_control_destruct(this); }
     static void operator delete(void* inObject) { if (!ee_ui_control_free_mem(inObject)) ::operator delete(inObject); }
-    // Creates a shown, dirty control with a transparent black background and its two rhombi; the first one looks up
-    // the shared UI keys (ee_ui lle_control.rs, controlobj.rs)
     UIControl(unsigned long inType, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm,
               unsigned long inIndex, unsigned long inBorderThickness, unsigned long inBorderType = 0)
         : UIEntity(1)
@@ -68,20 +45,13 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
                                 inBorderThickness, inBorderType);
     }
     intptr_t Call(EeUiControlCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_call(const_cast<UIControl*>(this), inCall, a, b, f); }
-    // the control's class (EeUiControlKind, set by each constructor; LLE/UI round 10): IsA answers dynamic_cast's
-    // question, KindVirt runs the kind's override of a once-virtual member (false: the caller runs the class's body)
     EeUiControlKind GetKind() const { return this->mControlKind; }
     bool IsA(EeUiControlKind inClass) const { return ee_ui_control_is(this, inClass); }
     bool KindVirt(EeUiControlSlot inSlot, intptr_t inA = 0) { return ee_ui_control_kind_virt(this, this, inSlot, inA); }
-    // a once-virtual member by the kind (LLE/UI round 11), and a base class's body of one (a qualified call)
     intptr_t Slot(EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_slot(const_cast<UIControl*>(this), inSlot, a, b, f); }
     intptr_t BaseSlot(EeUiControlKind inBase, EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_control_base_slot(this, inBase, inSlot, a, b, f); }
 };
-
-// dynamic_cast<T*>(inControl) by the control's kind (IsA; game core round 25): T is inKind's class
 template <class T> inline T* UIControlAs(UIControl* inControl, EeUiControlKind inKind)
     { return inControl != NULL && inControl->IsA(inKind) ? static_cast<T*>(inControl) : NULL; }
-
 #include "platform/PlatString.h"   // GetMultiByteChar
-
 #endif

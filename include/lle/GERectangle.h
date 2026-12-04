@@ -1,14 +1,10 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GERectangle.h (RECONSTRUCTION). Requires GE2DPoint.h and windows.h (tagRECT). The members below the getters
-// are emitted at 0x1000e39e.. by the unit after GE3DPoint.cpp (src/.../GEBitmap.cpp).
 #ifndef LLE_GERECTANGLE_H
 #define LLE_GERECTANGLE_H
-
 #include <vector>
 #include "lle/GERust.h"
-
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
-
 class GERectangle : public EeGeRectangle {   // the Rust record (mBottom, mLeft, mRight, mTop; rust/base/math.h)
 public:
     float GetBottom() const { return this->mBottom; }
@@ -21,7 +17,6 @@ public:
     void SetRight(float inRight) { this->mRight = inRight; }
     void SetLeft(long inLeft) { this->mLeft = (float)inLeft; }
     void SetRight(long inRight) { this->mRight = (float)inRight; }
-
     GERectangle() : EeGeRectangle{0.0f, 0.0f, 0.0f, 0.0f} {}
     GERectangle(const GE2DPoint& inTopLeft, const GE2DPoint& inBottomRight)
         : EeGeRectangle{inBottomRight.mY, inTopLeft.mX, inBottomRight.mX, inTopLeft.mY} {}
@@ -32,5 +27,4 @@ public:
         { return inPoint.mX >= this->mLeft && inPoint.mX <= this->mRight && inPoint.mY >= this->mTop && inPoint.mY <= this->mBottom; }
     GE2DPoint GetTopLeft() const { return GE2DPoint(this->mLeft, this->mTop); }
 };
-
 #endif

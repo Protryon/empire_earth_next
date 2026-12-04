@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <list>
 #include <map>
+#include <new>
+#include <type_traits>
 #include <vector>
 #include "rust/game/campaign.h"
 #include "rust/game/gamecpp.h"
@@ -26,9 +28,7 @@
 #include "lle/UIButton.h"
 #include "lle/UICheckBox.h"
 #include "lle/UIComboBox.h"
-#include "lle/UIControlsTable.h"
 #include "lle/UIEditBox.h"
-#include "lle/UIEntityGroup.h"
 #include "lle/UIFontTable.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
@@ -59,7 +59,6 @@
 #include "ee/EEPlayer.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEScreenEvent.h"
-#include "ee/EEScreensShims.h"
 #include "ee/EESEARust.h"
 #include "ee/EEServer.h"
 #include "ee/EEStringIDs.h"
@@ -194,6 +193,12 @@ static const bool sGameUIRegistered = (
 #define UMF(x) reinterpret_cast<UIForm*>(x)
 #define UMCT(x) (*reinterpret_cast<UIControlsTable*>(x))
 #define CEC EEScratch<EECampaign>(kScratchCampaignEditorCampaign)
+struct EeScreensShimText { const uint8_t* ptr; size_t len; };
+static inline UWideString EEShimText(EeScreensShimText t) { return UWideString(std::string((const char*)t.ptr, t.len).c_str()); }
+static inline UString EEShimString(EeScreensShimText t) { return UString(std::string((const char*)t.ptr, t.len).c_str()); }
+static inline void EEShimOut(void* o, const UWideString& t) { ee_screens_shim_out(o, (const uint8_t*)(const char*)t, t.GetTCHARLength()); }
+template <class T> static void EEScratchMake(void* at) { ::new (at) T(); }
+template <class T> static T& EEScratch(EeScreensScratch slot) { return *static_cast<T*>(ee_screens_scratch(slot, sizeof(T), alignof(T), std::is_trivially_default_constructible<T>::value ? nullptr : EEScratchMake<T>)); }
 
 extern "C" {
 void ee_screenscpp_pl_gate_load_media(int32_t inPlayer, EEUnitClass* inClass) { gWorld.GetPlayer(inPlayer)->SetUnitClassMedia(inClass->mUnitType, 0x7f); }

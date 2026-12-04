@@ -1,51 +1,25 @@
 // C:\EEX\Low-Level Engine\File System\FSFile.h (file name inferred): the abstract file interface.
-// Requires LLE_API (lle/LowLevelEngineCore.h).
-//
-// The original's vtable 0x10097390 (RTTI .?AVFSFile@@): every slot pure (_purecall) except Pop/PushIndentHint (an empty
-// inline body). The classes have no vtable since game core round 24; the members keep the slot offsets as comments.
-//
-// Value widths in a file are fixed on every data model (LP64 too, where long is 8 bytes): 4 bytes for the
-// int32_t/uint32_t overloads and for long/unsigned long (non-virtual adapters below: a long is written as its low
-// 32 bits and read back sign-extended, an unsigned long zero-extended), 2 for short, 1 for char and bool, 4/8 for
-// float/double. Saved games, record files and network buffers are the same bytes on every platform.
 #ifndef LLE_FSFILE_H
 #define LLE_FSFILE_H
 #include "rust/base/lle_enums.h"
 #include "rust/base/fs.h"
-
 #include <stdint.h>
 #include <stdio.h>
 #include <type_traits>
 #include "platform/PlatFile.h"
 #include "lle/UString.h"       // their Load and Save (below)
 #include "lle/UWideString.h"
-
 static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 && sizeof(bool) == 1,
               "FSFile value widths");
-
-// (Open()'s access modes are FSFileAccess, rust/base/lle_enums.h: kFileAccessRead 1, kFileAccessWrite 2; the original's
-// assert texts spelled them kfsaRead and kfsaWrite.)
-
 #include "lle/LLEForward.h"
-
-// The file classes are one class (LLE round 12): FSFile holds what FSBasicFile (the names, access, version, open flag)
-// and FSFileSpec (a file on disk: the platform handle and stream) had, its members whole in Rust
-// (rust/crates/ee_base/src/fs/spec.rs) over the object from its first word on (EeFsSpec; the layout is pinned in
-// lle/FSFileSpec.h). FSFileSpec keeps its constructors (FSBasicFile went). The original's FSFile was abstract (every
-// slot pure) and FSMemoryFile overrode the slots; since game core round 24 the three classes have no vtable: each
-// member is one call of an ee_fs_file_* function (ee_base fs cppfile.rs), which runs the spec's or the memory file's
-// body by mKind, and an object whose class is not known is deleted by FSDeleteFile (lle/FSMemoryFile.h). The comments'
-// offsets are the original's slots.
 class LLE_API FSFile {
 public:
     long Delete() { return ee_fs_file_delete(Rec()); }                         // +0x10
-    const UString& GetDirectory() const { return this->mDirectory; }           // +0x14
     const UString& GetFile() const { return this->mFile; }                     // +0x1c
     const UString& GetVolume() const { return this->mVolume; }                 // +0x28
     void SetDirectory(const UString& inDirectory) { this->mDirectory = inDirectory; }     // +0x68
     void SetFile(const UString& inFile) { this->mFile = inFile; }             // +0x6c
     void SetVolume(const UString& inVolume) { this->mVolume = inVolume; }     // +0x70
-
     long Close() { return ee_fs_file_close(Rec()); }
     long Create() { return ee_fs_file_create(Rec()); }
     long FOpen(char* inMode) { return ee_fs_file_fopen(Rec(), inMode); }
@@ -62,11 +36,6 @@ public:
     long Write(const char* inData, unsigned long inLength, unsigned long& outWritten)
         { return ee_fs_file_write(Rec(), reinterpret_cast<const unsigned char*>(inData), inLength, &outWritten); }
     operator FILE*() const { return this->mStream; }
-
-    // The scalars (uint32_t, int32_t, unsigned short, short, unsigned char, signed char, float, double, bool): their
-    // bytes through ReadBytes/WriteBytes, a file's two scalar calls (the original's eighteen slots, one per type and
-    // direction: +0x3c..+0x5c, +0x74..+0x94; LLE/UI round 2); kErrorFailed on a short read. A value promoted to int (a
-    // char, an enum) is written as the int32_t, as the overloads chose.
     template <class T> using Scalar = std::integral_constant<bool, std::is_same<T, uint32_t>::value ||
         std::is_same<T, int32_t>::value || std::is_same<T, unsigned short>::value || std::is_same<T, short>::value ||
         std::is_same<T, unsigned char>::value || std::is_same<T, signed char>::value || std::is_same<T, float>::value ||
@@ -80,33 +49,22 @@ public:
     long Read(unsigned long& outValue) { return ee_fs_read_ulong(this, &outValue); }
     long Write(const long& inValue) { return this->Write(static_cast<int32_t>(inValue)); }
     long Write(const unsigned long& inValue) { return this->Write(static_cast<uint32_t>(inValue)); }
-
     EeFsSpec* Rec() { return reinterpret_cast<EeFsSpec*>(this); }
     const EeFsSpec* Rec() const { return reinterpret_cast<const EeFsSpec*>(this); }
     static EeFsSpec* Spec(FSFileSpec* inSpec) { return reinterpret_cast<EeFsSpec*>(inSpec); }
     static const EeFsString* Startup(const UString* inPath) { return reinterpret_cast<const EeFsString*>(inPath); }
-
-    // On the Itanium ABI (clang on Linux and macOS), `new` needs an accessible operator delete: a throwing
-    // constructor has to be able to free the memory. This is the global deallocation, which is what FSDeleteFile's
-    // `::delete` already uses, and it is public so a `new FSFileSpec` outside the class can see it. The MSVC ABI
-    // (clang-cl, which also defines __clang__) does not need it, so there the operator stays deleted: a plain
-    // delete of an FSFile* or FSFileSpec* does not compile and goes through FSDeleteFile.
 #if !defined(_MSC_VER)
     static void operator delete(void* inObject) { ::operator delete(inObject); }
 #endif
-
 protected:
     FSFile() : mVolume(256), mDirectory(256), mFile(256) { ee_fs_basic_init(Rec()); }
-    // the names copied; access, version and the open flag reset; no handle or stream
     FSFile(const FSFile& inFile) : mHandle(NULL), mStream(NULL) { ee_fs_basic_init_copy(Rec(), inFile.Rec()); }
     ~FSFile() {}   // (never deleted as an FSFile: FSDeleteFile)
 #if defined(_MSC_VER)
     static void operator delete(void*) = delete;
 #endif
-
 public:
     void* mReserved = nullptr;                        // +0x00: the original's vtable pointer's word, kept so that
-                                                      // EeFsSpec and every embedding record keep their offsets
     UString mVolume;                                  // +0x04
     UString mDirectory;                               // +0x14
     UString mFile;                                    // +0x24
@@ -114,11 +72,7 @@ public:
     unsigned long mVersion;                           // +0x38
     bool mIsOpen;                                     // +0x3c
     unsigned char mKind;                              // new (LLE/UI round 7): EE_FS_KIND_SPEC or _MEMORY: which class
-                                                      // the object is (the members and FSDeleteFile dispatch by it)
     void* mHandle;                                    // +0x40: the open PlatFile*, or a search's PlatFind*
-                                                      // (a Win32 HANDLE in the original)
     FILE* mStream;                                    // +0x44: FOpen's stream (Close: fclose)
 };
-
-
 #endif
