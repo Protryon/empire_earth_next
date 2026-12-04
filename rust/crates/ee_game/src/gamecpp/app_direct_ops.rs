@@ -1547,11 +1547,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let dmg_scale = ee_data::tables::ee_data_world_entry(
                         ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
                     );
-                    let ptr = if v.is_empty() {
-                        core::ptr::null()
-                    } else {
-                        v.as_ptr() as *const [i32; COLS]
-                    };
+                    let ptr = if v.is_empty() { core::ptr::null() } else { v.as_ptr() as *const [i32; COLS] };
                     ee_sim::combat::damage_table::ee_combat_damage_table_load(
                         ptr,
                         total_count,
@@ -1617,10 +1613,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundsPoolInit => 0,
             O::NewMusicManager => {
                 let mut m = Box::new(core::mem::zeroed::<super::music_io::EeGamecppMusicMembers>());
-                m.mConductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(
-                    (*addr_of!(g::gConductor)).cast(),
-                )
-                .cast();
+                m.mConductor =
+                    ee_audio::sound::mixerobj::ee_sound_mixer_conductor((*addr_of!(g::gConductor)).cast()).cast();
                 let ptr = Box::into_raw(m) as *mut c_void;
                 super::music_io::ee_gamecpp_music_init(ptr, 0);
                 *core::ptr::addr_of_mut!(g::gMusicManager) = ptr;
@@ -1635,7 +1629,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::NewDataPreLoading => {
-                let ptr = Box::into_raw(Box::new(core::mem::zeroed::<crate::preload::EePreloadFields>())) as *mut c_void;
+                let ptr =
+                    Box::into_raw(Box::new(core::mem::zeroed::<crate::preload::EePreloadFields>())) as *mut c_void;
                 crate::preload::ee_preload_construct(ptr, 0);
                 *core::ptr::addr_of_mut!(g::gDataPreLoading) = ptr;
                 0
@@ -1675,9 +1670,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::NewUserInterface => {
-                let ptr =
-                    Box::into_raw(Box::new(core::mem::zeroed::<crate::screens::ui_objects::EeScreensUserInterfaceFields>()))
-                        .cast();
+                let ptr = Box::into_raw(Box::new(core::mem::zeroed::<
+                    crate::screens::ui_objects::EeScreensUserInterfaceFields,
+                >()))
+                .cast();
                 sys::ee_screens_ui_construct(ptr);
                 *core::ptr::addr_of_mut!(g::gUserInterface) = ptr;
                 0
@@ -1925,10 +1921,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::OptionsPlayerNew => {
-                let mut slot = Box::new(OptPlayerObj {
-                    fields: core::mem::zeroed(),
-                    name: EeUWideStringObj::from_bytes(b""),
-                });
+                let mut slot =
+                    Box::new(OptPlayerObj { fields: core::mem::zeroed(), name: EeUWideStringObj::from_bytes(b"") });
                 crate::app::ffi::ee_app_options_player_default(&mut slot.fields);
                 Box::into_raw(slot) as usize as i64
             }
@@ -1939,33 +1933,33 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             // ---- entry / net / sight / tech / picker / minimap / tile ops (sim round 5)
-            O::EntrySpecVecNew => Box::into_raw(Box::new(Vec::<EeFsSpec>::new())) as usize as i64,
+            O::EntrySpecVecNew => Box::into_raw(Box::new(Vec::<*mut EeFsSpec>::new())) as usize as i64,
             O::EntrySpecVecDelete => {
                 if p != 0 {
-                    let v = Box::from_raw(p as *mut Vec<EeFsSpec>);
-                    for mut s in *v {
-                        ee_base::fs::spec::ee_fs_spec_finish(&mut s);
+                    let v = Box::from_raw(p as *mut Vec<*mut EeFsSpec>);
+                    for s in *v {
+                        ee_base::fs::path_obj::delete_found_file(s.cast());
                     }
                 }
                 0
             }
             O::EntrySpecVecPush => {
-                let mut s = core::mem::zeroed::<EeFsSpec>();
-                ee_base::fs::spec::ee_fs_spec_init_copy(&mut s, a[0] as usize as *const EeFsSpec);
-                (&mut *(p as *mut Vec<EeFsSpec>)).push(s);
+                let s = ee_base::fs::path_obj::spec_object_new() as *mut EeFsSpec;
+                ee_base::fs::spec::ee_fs_spec_init_copy(s, a[0] as usize as *const EeFsSpec);
+                (&mut *(p as *mut Vec<*mut EeFsSpec>)).push(s);
                 0
             }
             O::EntrySpecVecSort => {
-                (&mut *(p as *mut Vec<EeFsSpec>)).sort_by(|x, y| {
-                    let bx = CStr::from_ptr(ee_ustring_text(x.file.rec)).to_bytes();
-                    let by = CStr::from_ptr(ee_ustring_text(y.file.rec)).to_bytes();
+                (&mut *(p as *mut Vec<*mut EeFsSpec>)).sort_by(|x, y| {
+                    let bx = CStr::from_ptr(ee_ustring_text((**x).file.rec)).to_bytes();
+                    let by = CStr::from_ptr(ee_ustring_text((**y).file.rec)).to_bytes();
                     bx.cmp(by)
                 });
                 0
             }
-            O::EntrySpecVecSize => (&*(p as *const Vec<EeFsSpec>)).len() as i64,
+            O::EntrySpecVecSize => (&*(p as *const Vec<*mut EeFsSpec>)).len() as i64,
             O::EntrySpecVecGet => {
-                let src = &(&*(p as *const Vec<EeFsSpec>))[a[0] as usize];
+                let src = (&*(p as *const Vec<*mut EeFsSpec>))[a[0] as usize];
                 ee_base::fs::spec::ee_fs_spec_assign(a[1] as usize as *mut EeFsSpec, src);
                 0
             }
