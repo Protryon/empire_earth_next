@@ -281,7 +281,7 @@ pub(crate) fn error_display(
 }
 
 /// As [`error_display`], over a `UWideString*`.
-fn error_display_at(
+pub(crate) fn error_display_at(
     manager: *mut c_void,
     kind: u32,
     text: *const c_void,

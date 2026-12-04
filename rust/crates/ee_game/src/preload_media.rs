@@ -22,70 +22,392 @@ use ee_render::gfx::effect_reads::{layout as gfx, Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
 use ee_sim::world::layout;
 
-/// The media objects' calls (p: the object a call names).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EePreloadMediaCpp {
-    /// `delete static_cast<EEGraphicObject*>((EEMedia*)p)`
-    GraphicDelete = 1,
-    EffectKind,
-    // ---- the tables' loads and the media uses (round 12)
-    /// `new EEGraphicObject`
-    GraphicNew,
-    /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`
-    EffectNew,
-    /// `new EEMusicObject((const unsigned char*)a0)`
-    MusicNew,
-    /// `static_cast<EeDataMediaUse*>(p)`
-    MusicUse,
-    /// `gConductor->GetConductor().LoadScore(mFileName, *(long*)a0)`
-    MusicLoadScore,
-    /// `mScoreID = a0`
-    MusicSetScore,
-    /// `gConductor->GetConductor().UnloadScore(mScoreID)`
-    MusicUnloadScore,
-    /// `mMediaCount = 1`, then the graphic object's `UnloadMedia`
-    MediaForceUnload,
-    /// the graphic's part lists (a0: 0 mOrbitals, 1 mTurretParts, 2 mWheels): `size()`, `delete [a1]`, `clear()`
-    PartsCount,
-    PartDelete,
-    PartsClear,
-}
-
-use EePreloadMediaCpp as O;
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EePreloadMediaCpp;
-    extern "C" {
-        // EESoundObject.cpp
-        pub fn ee_preload_mediacpp(op: EePreloadMediaCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-    }
-}
-
-/// The tests run no C++: a call is a bug of the test.
-#[cfg(test)]
-mod sys {
-    use super::EePreloadMediaCpp;
-    pub unsafe fn ee_preload_mediacpp(op: EePreloadMediaCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-}
-
 type P = usize;
 
-fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
-    let mut ai = [0i64; 4];
-    ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    // SAFETY: the host's operation over the C++ objects the caller holds
-    unsafe { sys::ee_preload_mediacpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+// ---- Rust-allocated EEGraphicObject, EEGraphicEffect, EEMusicObject
+
+/// `UReferenceCounter` (lle/UReferenceCounter.h): kind word + reference count.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeRefCounter {
+    pub mRefKind: usize,
+    pub mReferenceCount: c_ulong,
 }
 
-fn h(op: O, p: P, a: &[i64]) -> i64 {
-    hf(op, p, a, &[])
+/// 3-word pointer vector matching MSVC `std::vector<T*>` (`first`, `last`, `end`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EePtrVec3 {
+    pub first: *mut *mut c_void,
+    pub last: *mut *mut c_void,
+    pub end: *mut *mut c_void,
+}
+
+impl EePtrVec3 {
+    const EMPTY: Self = Self { first: std::ptr::null_mut(), last: std::ptr::null_mut(), end: std::ptr::null_mut() };
+
+    unsafe fn push(&mut self, item: *mut c_void) {
+        let (len, cap) = if self.first.is_null() {
+            (0, 0)
+        } else {
+            (self.last.offset_from(self.first) as usize, self.end.offset_from(self.first) as usize)
+        };
+        let mut v = if cap == 0 { Vec::new() } else { Vec::from_raw_parts(self.first, len, cap) };
+        v.push(item);
+        let ptr = v.as_mut_ptr();
+        let new_len = v.len();
+        let new_cap = v.capacity();
+        std::mem::forget(v);
+        self.first = ptr;
+        self.last = ptr.add(new_len);
+        self.end = ptr.add(new_cap);
+    }
+
+    unsafe fn clear_with<T>(&mut self) {
+        if self.first.is_null() {
+            return;
+        }
+        let len = self.last.offset_from(self.first) as usize;
+        let cap = self.end.offset_from(self.first) as usize;
+        let v = Vec::from_raw_parts(self.first, len, cap);
+        for item in v {
+            if !item.is_null() {
+                drop(Box::from_raw(item as *mut T));
+            }
+        }
+        self.first = std::ptr::null_mut();
+        self.last = std::ptr::null_mut();
+        self.end = std::ptr::null_mut();
+    }
+}
+
+/// `EETurretPart` (ee/EEGraphicObject.h).
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeTurretPart {
+    pub mPosition: ee_base::math::types::Ge3DPoint,
+    pub mTransformation: ee_base::math::types::GeTransformation,
+    pub mModel: *mut c_void,
+}
+
+/// `EEOrbital` (ee/EEGraphicObject.h).
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeOrbital {
+    pub mModel: *mut c_void,
+    pub mSpeed: f32,
+    pub mAngle: f32,
+}
+
+/// `EEWheel` (ee/EEWheel.h).
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeWheel {
+    pub mModel: *mut c_void,
+    pub mRadius: f32,
+    pub mAngle: f32,
+}
+
+/// `EEGraphicObject` (ee/EEGraphicObject.h): exact C++ layout, Rust-allocated.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameGraphicObject {
+    pub media_kind: usize,
+    pub fields: ee_data::tables::EeDataGraphicObjectFields,
+    pub usage: EeDataMediaUse,
+    pub mTurretParts: EePtrVec3,
+    pub mOrbitals: EePtrVec3,
+    pub mWheels: EePtrVec3,
+    pub mTagPoints: [*mut c_void; 14],
+    pub mTags: *mut c_void,
+    pub mDefaultPoint: ee_base::math::types::Ge3DPoint,
+    pub mTopPoint: ee_base::math::types::Ge3DPoint,
+    pub mBar: ee_base::math::types::Ge3DPoint,
+    pub mFileName: *mut c_void,
+    pub mTextureName: *mut c_void,
+    pub mShadowModelName: *mut c_void,
+    pub mShadowTextureName: *mut c_void,
+    pub mModelNames: [*mut c_void; 14],
+    pub mTextureNames: [*mut c_void; 14],
+    pub mTextures: [*mut c_void; 14],
+    pub mModels: [*mut c_void; 14],
+    pub mModel: *mut c_void,
+    pub mTexture: *mut c_void,
+    pub mShadowModel: *mut c_void,
+    pub mShadowTexture: *mut c_void,
+    pub mSounds1: [*mut c_void; 14],
+    pub mSounds2: [*mut c_void; 14],
+}
+
+/// `EEGraphicEffect` (ee/EEGraphicEffect.h): exact C++ layout, Rust-allocated.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameGraphicEffect {
+    pub ref_count: EeRefCounter,
+    pub media_kind: usize,
+    pub fields: EeDataGraphicEffectFields,
+    pub mGraphicObject: *mut c_void,
+    pub mLinkedEffect1: *mut c_void,
+    pub mLinkedEffect2: *mut c_void,
+    pub mLinkedEffect3: *mut c_void,
+    pub mNumLoads: c_long,
+}
+
+/// `EEMusicObject` (ee/EEMusicObject.h): exact C++ layout, Rust-allocated.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameMusicObject {
+    pub ref_count: EeRefCounter,
+    pub media_kind: usize,
+    pub fields: ee_data::tables::EeDataMusicFields,
+    pub usage: EeDataMediaUse,
+    pub mFileName: ee_base::ustring::EeUWideStringObj,
+    pub mScoreID: c_long,
+}
+
+fn graphic_obj<'a>(object: P) -> &'a mut EeGameGraphicObject {
+    // SAFETY: a live graphic object allocated by `graphic_new`
+    unsafe { &mut *(object as *mut EeGameGraphicObject) }
+}
+
+fn music_obj<'a>(song: P) -> &'a mut EeGameMusicObject {
+    // SAFETY: a live song allocated by `music_new`
+    unsafe { &mut *(song as *mut EeGameMusicObject) }
+}
+
+fn graphic_new() -> P {
+    let mut obj = Box::new(EeGameGraphicObject {
+        media_kind: EE_MEDIA_KIND_GRAPHIC,
+        // SAFETY: all-zeros is valid for `EeDataGraphicObjectFields`, initialized below by `ee_data_graphic_object_default`
+        fields: unsafe { core::mem::zeroed() },
+        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        mTurretParts: EePtrVec3::EMPTY,
+        mOrbitals: EePtrVec3::EMPTY,
+        mWheels: EePtrVec3::EMPTY,
+        mTagPoints: [std::ptr::null_mut(); 14],
+        mTags: std::ptr::null_mut(),
+        mDefaultPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+        mTopPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+        mBar: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+        mFileName: std::ptr::null_mut(),
+        mTextureName: std::ptr::null_mut(),
+        mShadowModelName: std::ptr::null_mut(),
+        mShadowTextureName: std::ptr::null_mut(),
+        mModelNames: [std::ptr::null_mut(); 14],
+        mTextureNames: [std::ptr::null_mut(); 14],
+        mTextures: [std::ptr::null_mut(); 14],
+        mModels: [std::ptr::null_mut(); 14],
+        mModel: std::ptr::null_mut(),
+        mTexture: std::ptr::null_mut(),
+        mShadowModel: std::ptr::null_mut(),
+        mShadowTexture: std::ptr::null_mut(),
+        mSounds1: [std::ptr::null_mut(); 14],
+        mSounds2: [std::ptr::null_mut(); 14],
+    });
+    // SAFETY: newly allocated `fields`
+    unsafe { ee_data::tables::ee_data_graphic_object_default(&mut obj.fields) };
+    Box::into_raw(obj) as P
+}
+
+fn graphic_delete(object: P) {
+    if object == 0 {
+        return;
+    }
+    graphic_free(object);
+    clear_parts(object as *mut c_void);
+    // SAFETY: allocated by `graphic_new` and no longer referenced
+    unsafe { drop(Box::from_raw(object as *mut EeGameGraphicObject)) };
+}
+
+extern "C" fn effect_free(p: *mut c_void) {
+    if !p.is_null() {
+        // SAFETY: allocated by `effect_new`
+        unsafe { drop(Box::from_raw(p as *mut EeGameGraphicEffect)) };
+    }
+}
+
+fn effect_new(fields: EeDataGraphicEffectFields, media_index: u64) -> P {
+    // SAFETY: `effect_free` matches `EeGameGraphicEffect`
+    let kind =
+        unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free) };
+    Box::into_raw(Box::new(EeGameGraphicEffect {
+        ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
+        media_kind: EE_MEDIA_KIND_EFFECT,
+        fields,
+        mGraphicObject: media_get(media_index) as *mut c_void,
+        mLinkedEffect1: std::ptr::null_mut(),
+        mLinkedEffect2: std::ptr::null_mut(),
+        mLinkedEffect3: std::ptr::null_mut(),
+        mNumLoads: 0,
+    })) as P
+}
+
+extern "C" fn music_free(p: *mut c_void) {
+    if !p.is_null() {
+        // SAFETY: allocated by `music_new`
+        let mut obj = unsafe { Box::from_raw(p as *mut EeGameMusicObject) };
+        // SAFETY: its own handle
+        unsafe { obj.mFileName.free() };
+    }
+}
+
+fn music_new(record: *const u8) -> P {
+    // SAFETY: `music_free` matches `EeGameMusicObject`
+    let kind =
+        unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::MusicObject, music_free) };
+    let mut fields = ee_data::tables::EeDataMusicFields::default();
+    // SAFETY: a whole dbmusic record; `name.text` has `name.length` bytes
+    let name = unsafe { ee_data::tables::ee_data_music_from_record(record, &mut fields) };
+    let raw = if name.text.is_null() {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(name.text.cast::<u8>(), name.length) }
+    };
+    let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    let mut bytes = Vec::with_capacity(len + 4);
+    bytes.extend_from_slice(&raw[..len]);
+    bytes.extend_from_slice(b".sgt");
+    Box::into_raw(Box::new(EeGameMusicObject {
+        ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
+        media_kind: EE_MEDIA_KIND_MUSIC,
+        fields,
+        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        mFileName: ee_base::ustring::EeUWideStringObj::from_bytes(&bytes),
+        mScoreID: -1,
+    })) as P
+}
+
+extern "C" fn song_deref(song: *mut c_void) {
+    crate::screens::obj_direct::ref_release(song as P);
+}
+
+/// `EEMusicObject::ClearAll`: releases every song and empties all epoch song lists and shuffled lists.
+pub fn clear_songs() {
+    ee_data::tables::ee_data_songs_clear(song_deref);
+}
+
+extern "C" fn gobj_sound_load(sound: *mut c_void) {
+    sound_load_media(sound as P);
+}
+
+extern "C" fn gobj_sound_unload(sound: *mut c_void) {
+    sound_unload_media(sound as P);
+}
+
+extern "C" fn gobj_add_turret(
+    object: *mut c_void,
+    position: *const ee_base::math::types::Ge3DPoint,
+    at: *const ee_base::math::types::GeTransformation,
+    model: *mut c_void,
+) {
+    // SAFETY: `object` is a live `EeGameGraphicObject`, `position` and `at` are valid
+    unsafe {
+        let part = Box::into_raw(Box::new(EeTurretPart { mPosition: *position, mTransformation: *at, mModel: model }));
+        graphic_obj(object as P).mTurretParts.push(part.cast());
+    }
+}
+
+extern "C" fn gobj_add_orbital(object: *mut c_void, model: *mut c_void) {
+    // SAFETY: `object` is a live `EeGameGraphicObject`, `model` is a live `GEModel*`
+    unsafe {
+        let orb = Box::into_raw(Box::new(EeOrbital { mModel: std::ptr::null_mut(), mSpeed: 0.0, mAngle: 0.0 }));
+        crate::gamecpp::ro_misc::ee_gamecpp_ov_orbital_init(orb.cast(), model);
+        graphic_obj(object as P).mOrbitals.push(orb.cast());
+    }
+}
+
+extern "C" fn gobj_add_wheel(object: *mut c_void, model: *mut c_void) -> bool {
+    // SAFETY: `model` is a live `GEModel*`
+    unsafe {
+        let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model as usize);
+        let name =
+            ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Name) as *const EeUStringObj;
+        let bytes = (*name).bytes();
+        if bytes.len() < 5 || !bytes[..5].eq_ignore_ascii_case(b"wheel") {
+            return false;
+        }
+        let boxes = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes)
+            as *const ee_base::math::types::GeBoundingBox;
+        let radius = (*boxes).height * 0.5;
+        let wheel = Box::into_raw(Box::new(EeWheel { mModel: model, mRadius: radius, mAngle: 0.0 }));
+        graphic_obj(object as P).mWheels.push(wheel.cast());
+        true
+    }
+}
+
+const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gobj_media::EeGfxGobjHost {
+    sound_load: gobj_sound_load,
+    sound_unload: gobj_sound_unload,
+    add_turret: gobj_add_turret,
+    add_orbital: gobj_add_orbital,
+    add_wheel: gobj_add_wheel,
+    clear_parts,
+};
+
+extern "C" fn graphic_load_step(object: *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    {
+        let model_manager = crate::gamecpp::globals::get!(gModelManager);
+        let texture_manager = crate::gamecpp::globals::get!(gTextureManager);
+        // SAFETY: the game's live managers and preferences
+        unsafe {
+            let pixel_depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
+            let mip_levels_to_drop = *(crate::gamecpp::global_objects::gTextureMipLevelsToDrop.0 as *const c_ulong);
+            let trilinear = *(crate::gamecpp::global_objects::gTrilinearFilter.0 as *const bool);
+            let load = ee_render::gfx::gobj_media::EeGfxGobjLoad {
+                model_manager,
+                texture_manager,
+                pixel_depth,
+                mip_levels_to_drop,
+                trilinear,
+                host: &GOBJ_HOST,
+            };
+            ee_render::gfx::gobj_media::ee_gfx_gobj_load(object, &load)
+        }
+    }
+    #[cfg(test)]
+    {
+        let _ = object;
+        panic!("no graphics in the tests")
+    }
+}
+
+extern "C" fn graphic_unload_step(object: *mut c_void) -> c_long {
+    // SAFETY: a live `EeGameGraphicObject`
+    unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
+    1
+}
+
+/// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
+pub fn graphic_load_media(object: P) -> c_long {
+    let usage: *mut EeDataMediaUse = &mut graphic_obj(object).usage;
+    let load = step(object as *mut c_void, graphic_load_step);
+    // SAFETY: the graphic object's live use; the steps outlive the call
+    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, false) }
+}
+
+/// `EEGraphicObject::UnloadMedia`: releases the models, textures, sounds and parts on last use; 0.
+pub fn graphic_unload_media(object: P) -> c_long {
+    let usage: *mut EeDataMediaUse = &mut graphic_obj(object).usage;
+    let unload = step(object as *mut c_void, graphic_unload_step);
+    // SAFETY: as `graphic_load_media`
+    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &unload) };
+    0
+}
+
+#[cfg(not(test))]
+fn conductor() -> *const ee_audio::sound::conductorobj::EeSoundConductor {
+    // SAFETY: the game's live mixer (`gConductor`)
+    unsafe {
+        let mixer = *core::ptr::addr_of!(crate::gamecpp::globals::gConductor)
+            .cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
+        ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    }
+}
+
+#[cfg(test)]
+fn conductor() -> *const ee_audio::sound::conductorobj::EeSoundConductor {
+    panic!("no conductor in the tests")
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
@@ -249,7 +571,7 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: c_long) -> Vec<u8> {
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
 pub fn delete_media_table() {
     for i in 0..media().len() {
-        h(O::GraphicDelete, media().at(i) as P, &[]);
+        graphic_delete(media().at(i) as P);
     }
     media().resize(0);
 }
@@ -565,7 +887,7 @@ pub fn load_graphic_objects(file: P) -> c_long {
             true
         },
         |index| {
-            object.set(h(O::GraphicNew, 0, &[]) as P);
+            object.set(graphic_new());
             media().set(index as usize, object.get() as *mut c_void);
             // SAFETY: the scratch name's own handle (here and below); the caller's open file
             unsafe { ee_ustring_load_file(name.us(), file as *mut c_void) };
@@ -604,7 +926,7 @@ pub fn load_graphic_objects(file: P) -> c_long {
                 }
             }
             if graphic_fields(o).mMediaIndex as i64 == 0 {
-                h(O::GraphicDelete, media().at(index as usize) as P, &[]);
+                graphic_delete(media().at(index as usize) as P);
                 media().set(index as usize, std::ptr::null_mut());
             }
         },
@@ -634,12 +956,7 @@ pub fn load_effects(file: P) -> c_long {
             // SAFETY: a whole record; the outputs are locals
             let is_effect =
                 unsafe { ee_data::tables::ee_data_graphic_effect_from_record(record.as_ptr(), &mut fields, link) };
-            let effect = if is_effect {
-                let at = &fields as *const EeDataGraphicEffectFields as usize as i64;
-                h(O::EffectNew, 0, &[at, link.media as i64]) as P
-            } else {
-                0
-            };
+            let effect = if is_effect { effect_new(fields, link.media as u64) } else { 0 };
             effects.borrow_mut()[index as usize] = effect;
         },
     );
@@ -667,7 +984,7 @@ pub fn load_music(file: P) -> c_long {
             |_| true,
             |_| {},
             |index, row| {
-                songs.borrow_mut().push(h(O::MusicNew, 0, &[row.as_ptr() as usize as i64]) as P);
+                songs.borrow_mut().push(music_new(row.as_ptr()));
                 let mut flags = [false; 14];
                 // SAFETY: a whole record; room for its 14 flags
                 unsafe { ee_data::tables::ee_data_music_epoch_flags(row.as_ptr(), flags.as_mut_ptr()) };
@@ -686,7 +1003,7 @@ pub fn load_music(file: P) -> c_long {
         );
         add_epoch_songs(&songs.into_inner());
     } else {
-        add_song_to_every_epoch(h(O::MusicNew, 0, &[record.as_ptr() as usize as i64]) as P);
+        add_song_to_every_epoch(music_new(record.as_ptr()));
     }
     result
 }
@@ -696,7 +1013,8 @@ pub fn load_music(file: P) -> c_long {
 /// `~EEGraphicObject`: its media unloaded if loaded, its names freed.
 pub fn graphic_free(object: P) {
     if table::media_count(object) != 0 {
-        h(O::MediaForceUnload, object, &[]);
+        graphic_obj(object).usage.mMediaCount = 1;
+        graphic_unload_media(object);
     }
     for slot in 0..GRAPHIC_NAMES {
         // `delete *slot` (the loader's `new UString`)
@@ -756,12 +1074,12 @@ pub fn sound_delete(sound: P) {
 /// The graphic's orbitals, turret parts and wheels deleted and their lists emptied (ee_gfx gobj_media.rs'
 /// `clear_parts`).
 pub extern "C" fn clear_parts(object: *mut c_void) {
-    let object = object as P;
-    for list in 0..3 {
-        for i in 0..h(O::PartsCount, object, &[list]) {
-            h(O::PartDelete, object, &[list, i]);
-        }
-        h(O::PartsClear, object, &[list]);
+    let gobj = graphic_obj(object as P);
+    // SAFETY: each list holds Box-allocated elements of its type
+    unsafe {
+        gobj.mOrbitals.clear_with::<EeOrbital>();
+        gobj.mTurretParts.clear_with::<EeTurretPart>();
+        gobj.mWheels.clear_with::<EeWheel>();
     }
 }
 
@@ -789,18 +1107,6 @@ fn step(context: *mut c_void, call: extern "C" fn(*mut c_void) -> c_long) -> EeD
 }
 
 const NO_STEP: EeDataMediaStep = EeDataMediaStep { context: std::ptr::null_mut(), call: None };
-
-fn acquire(usage: O, object: P, load: EeDataMediaStep, reset_on_failure: bool) -> c_long {
-    let usage = h(usage, object, &[]) as *mut EeDataMediaUse;
-    // SAFETY: the object's live use; the steps outlive the call
-    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, reset_on_failure) }
-}
-
-fn release(usage: O, object: P, unload: EeDataMediaStep) {
-    let usage = h(usage, object, &[]) as *mut EeDataMediaUse;
-    // SAFETY: as `acquire`
-    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &unload) }
-}
 
 extern "C" fn sound_load_step(sound: *mut c_void) -> c_long {
     if sound_obj(sound as P).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound as P) as i64) {
@@ -836,10 +1142,18 @@ pub fn sound_unload_media(sound: P) -> c_long {
 }
 
 extern "C" fn music_load_step(song: *mut c_void) -> c_long {
-    let mut id: c_long = 0;
-    let result = h(O::MusicLoadScore, song as P, &[&mut id as *mut c_long as usize as i64]) as c_long;
+    let m = music_obj(song as P);
+    let mut id: i32 = 0;
+    // SAFETY: live conductor and song file name
+    let result = unsafe {
+        ee_audio::sound::conductorobj::ee_sound_conductor_load_score(
+            conductor(),
+            ee_base::ustring::ee_uwstring_text(m.mFileName.rec),
+            &mut id,
+        )
+    } as c_long;
     if result == 0 {
-        h(O::MusicSetScore, song as P, &[i64::from(id)]);
+        m.mScoreID = id as c_long;
     }
     result
 }
@@ -853,24 +1167,35 @@ struct MusicUnload {
 extern "C" fn music_unload_step(context: *mut c_void) -> c_long {
     // SAFETY: `music_unload_score`'s local
     let unload = unsafe { &mut *(context as *mut MusicUnload) };
-    unload.result = h(O::MusicUnloadScore, unload.song, &[]) as c_long;
+    let m = music_obj(unload.song);
+    // SAFETY: live conductor
+    #[allow(clippy::unnecessary_cast)]
+    let score_id = m.mScoreID as i32;
+    unload.result =
+        unsafe { ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) } as c_long;
     if unload.result == 5 {
         return 0;
     }
-    h(O::MusicSetScore, unload.song, &[-1]);
+    m.mScoreID = -1;
     1
 }
 
 /// `EEMusicObject::LoadScore`: the score loaded on first use (a failed load leaves the count at 0).
 pub fn music_load_score(song: P) -> c_long {
-    acquire(O::MusicUse, song, step(song as *mut c_void, music_load_step), true)
+    let usage: *mut EeDataMediaUse = &mut music_obj(song).usage;
+    let load = step(song as *mut c_void, music_load_step);
+    // SAFETY: the song's live use; the steps outlive the call
+    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, true) }
 }
 
 /// `EEMusicObject::UnloadScore`: the last use unloads the score unless the conductor is busy with it (5).
 pub fn music_unload_score(song: P) -> c_long {
     let mut unload = MusicUnload { song, result: 0 };
     let context = &mut unload as *mut MusicUnload as *mut c_void;
-    release(O::MusicUse, song, step(context, music_unload_step));
+    let usage: *mut EeDataMediaUse = &mut music_obj(song).usage;
+    let step = step(context, music_unload_step);
+    // SAFETY: as `music_load_score`
+    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &step) };
     unload.result
 }
 
@@ -1017,29 +1342,8 @@ pub const EE_MEDIA_KIND_MUSIC: usize = 2;
 /// `EEGraphicEffect`.
 pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 
-/// The media kinds' C++ loads (`EEDataPreLoading.cpp` registers them): each `inLoad ? LoadMedia() : UnloadMedia()`
-/// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
-#[repr(C)]
-pub struct EeMediaCppCalls {
-    pub graphic: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
-}
-
-static MEDIA_CALLS: std::sync::atomic::AtomicPtr<EeMediaCppCalls> =
-    std::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-/// The media kinds' C++ loads, registered once at static initialization.
-///
-/// # Safety
-/// `calls` lives as long as the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_media_register(calls: *const EeMediaCppCalls) {
-    MEDIA_CALLS.store(calls as *mut _, std::sync::atomic::Ordering::Release);
-}
-
 /// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
-/// member); a sound's, a song's and an effect's are Rust (a sound's `EEMedia` is its first base: the same address; a
-/// song's and an effect's follows their `UReferenceCounter`, just before their record), a graphic object's the
-/// registered C++.
+/// member); all four kinds are Rust.
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
@@ -1047,25 +1351,22 @@ pub unsafe extern "C" fn ee_media_register(calls: *const EeMediaCppCalls) {
 pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long {
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };
-    let calls = MEDIA_CALLS.load(std::sync::atomic::Ordering::Acquire);
-    // SAFETY: the registered table lives as long as the program; the object is the kind's
-    unsafe {
-        match kind {
-            EE_MEDIA_KIND_SOUND if load => sound_load_media(media as P),
-            EE_MEDIA_KIND_SOUND => sound_unload_media(media as P),
-            EE_MEDIA_KIND_GRAPHIC => ((*calls).graphic)(media, load),
-            EE_MEDIA_KIND_MUSIC if load => music_load_score(record_owner(media, layout::layout().music_fields)),
-            EE_MEDIA_KIND_MUSIC => music_unload_score(record_owner(media, layout::layout().music_fields)),
-            EE_MEDIA_KIND_EFFECT if load => {
-                effect_load(record_owner(media, layout::layout().graphic_effect_fields), false);
-                0
-            }
-            EE_MEDIA_KIND_EFFECT => {
-                effect_unload(record_owner(media, layout::layout().graphic_effect_fields));
-                0
-            }
-            _ => 0,
+    match kind {
+        EE_MEDIA_KIND_SOUND if load => sound_load_media(media as P),
+        EE_MEDIA_KIND_SOUND => sound_unload_media(media as P),
+        EE_MEDIA_KIND_GRAPHIC if load => graphic_load_media(media as P),
+        EE_MEDIA_KIND_GRAPHIC => graphic_unload_media(media as P),
+        EE_MEDIA_KIND_MUSIC if load => music_load_score(record_owner(media, layout::layout().music_fields)),
+        EE_MEDIA_KIND_MUSIC => music_unload_score(record_owner(media, layout::layout().music_fields)),
+        EE_MEDIA_KIND_EFFECT if load => {
+            effect_load(record_owner(media, layout::layout().graphic_effect_fields), false);
+            0
         }
+        EE_MEDIA_KIND_EFFECT => {
+            effect_unload(record_owner(media, layout::layout().graphic_effect_fields));
+            0
+        }
+        _ => 0,
     }
 }
 

@@ -253,6 +253,19 @@ void ee_rts_tile_remove_unit(void *tile, void *unit);
 /// `tile` is a live tile.
 bool ee_rts_tile_has_unit(void *tile, void *unit);
 
+/// `EETile::AddUnit`: takes a unit list node from the pool for `unit` (referencing it) ahead of `next`.
+///
+/// # Safety
+/// `unit` is a live `EEUnit*`; `next` is NULL or a live node.
+void *ee_rts_tile_add_unit(void *unit,
+                           void *next);
+
+/// `EETile::ReleaseUnitListPool`: frees the tile unit list node pool.
+void ee_rts_tile_release_pool();
+
+/// `EETile::SetUnitListPoolSize`: reserves capacity in the tile unit list node pool.
+void ee_rts_tile_set_pool_size(unsigned long chunk_size, unsigned long max_chunks);
+
 /// `RTSResolveUnitID`: the registered unit of an id (NULL for the no-id value or an unregistered id).
 void *ee_rts_unit_resolve(uint32_t id);
 

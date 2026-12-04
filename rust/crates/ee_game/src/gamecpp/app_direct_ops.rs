@@ -891,6 +891,249 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 crate::gamecpp::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64
             }
 
+            O::MusicObjectsClear => {
+                crate::preload_media::clear_songs();
+                0
+            }
+            O::TileSetUnitListPool => {
+                crate::rts::tile::set_unit_list_pool_size(a[0] as c_ulong, a[1] as c_ulong);
+                0
+            }
+            O::TileReleaseUnitListPool => {
+                crate::rts::tile::release_unit_list_pool();
+                0
+            }
+            O::TerrainTypesUnload => {
+                ee_data::tables::ee_data_list_clear(ee_data::tables::EeDataList::TerrainTypes);
+                0
+            }
+            O::WorldTableClear => {
+                ee_data::tables::ee_data_world_clear();
+                0
+            }
+            O::MmUiUpdate => {
+                let f = (*addr_of!(g::gEEGameUI))[7];
+                if !f.is_null() {
+                    let update: extern "C" fn(*mut c_void) = core::mem::transmute(f);
+                    update(p as *mut c_void);
+                }
+                0
+            }
+            O::MmPackDark => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 2, c.as_mut_ptr());
+                ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
+            }
+            O::MmPackColor2 => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 1, c.as_mut_ptr());
+                ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
+            }
+            O::MpTypeCount => ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i64,
+            O::MpTypeGet => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, a[0] as c_ulong as usize)
+                    as usize as i64
+            }
+            O::MpTypeColorSet => {
+                let t = ee_data::tables::ee_data_list_get(
+                    ee_data::tables::EeDataList::TerrainTypes,
+                    a[0] as c_long as c_ulong as usize,
+                ) as *const ee_data::tables::EeDataTerrainTypeFields;
+                (*t).mColorSetID as i64
+            }
+            O::MpColorAt => {
+                let colors = ee_data::db_tables::terrain_colors();
+                let entry = colors.at(a[0] as c_ulong as usize) as *const db_media::EeGameTerrainColor;
+                *(a[1] as usize as *mut ee_base::records::GeColor) = (*entry).mColor;
+                0
+            }
+            O::DkModelCenter => {
+                let model = *((p + ee_render::gfx::effect_reads::layout().complex_scale as usize
+                    - core::mem::size_of::<usize>()) as *const usize);
+                let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
+                let center = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Center)
+                    as *const ee_base::math::types::Ge3DPoint;
+                *(a[0] as usize as *mut ee_base::math::types::Ge3DPoint) = *center;
+                0
+            }
+            O::OptAssign => {
+                super::options::ee_gamecpp_options_assign(p as *mut c_void, a[0] as usize as *const c_void);
+                0
+            }
+            O::UiSetLoadingText => {
+                crate::screens::ui_objects::ui_set_loading_text(a[0] as c_long);
+                0
+            }
+            O::WOptionsPlayerColorFix => {
+                let pl = rec::g_player(a[0] as usize);
+                let color = (*ee_sim::units::player_objects::objects_of(pl as u64)).mColor;
+                let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as c_ulong;
+                let opts = p + layout().world_game_options as usize;
+                let slot =
+                    gobj::opt_slot(opts, (a[0] - 1) as u32) as *mut crate::app::game_options::EeAppOptionsPlayerFields;
+                (*slot).mColor = idx;
+                0
+            }
+            O::PlAddPendingUnits => {
+                let lists = (*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists;
+                crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
+                    p as *mut c_void,
+                    lists as *mut c_void,
+                    a[0] != 0,
+                    a[1] != 0,
+                );
+                0
+            }
+            O::PlLoadButtons => {
+                ee_sim::units::host_fwd::player_class_media(
+                    p as u64,
+                    a[0] as c_long,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                );
+                0
+            }
+            O::PlUnloadClassMedia => {
+                ee_sim::units::host_fwd::player_class_media(
+                    p as u64,
+                    a[0] as c_long,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+                0
+            }
+            O::PlUnloadClassButtons => {
+                ee_sim::units::host_fwd::player_class_media(
+                    p as u64,
+                    a[0] as c_long,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+                );
+                0
+            }
+            O::PlColorIsPlayerColor => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, c.as_mut_ptr());
+                let pl_c = (*ee_sim::units::player_objects::objects_of(p as u64)).mColor;
+                i64::from(c[0] == pl_c.red && c[1] == pl_c.green && c[2] == pl_c.blue)
+            }
+            O::PlSetPlayerColor => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, c.as_mut_ptr());
+                let po = ee_sim::units::player_objects::objects_of(p as u64);
+                ee_sim::units::player_rest::ee_units_player_set_color(
+                    core::ptr::addr_of_mut!((*po).mColor).cast(),
+                    core::ptr::addr_of_mut!((*po).mShadeColor).cast(),
+                    &c,
+                );
+                0
+            }
+            O::WsStatsSet => {
+                super::msg_direct::statistics_record(rec::g_player(a[0] as usize), 0, a[1] as c_long, a[2] as c_long);
+                0
+            }
+            O::ModelsRemoveAll => {
+                let mm = *(*addr_of!(g::gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager);
+                ee_render::ge::manobj::ee_ge_modman_remove_all(mm);
+                0
+            }
+            O::TexturesRemoveAll => {
+                let tm = *(*addr_of!(g::gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+                ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
+                0
+            }
+            O::TexturesRefreshAll => {
+                let tm = *(*addr_of!(g::gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+                ee_render::ge::texobj::ee_ge_texman_refresh_all(tm) as i64
+            }
+            O::ConductorSetChannelGroups => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, a[0] as c_ulong as u32)
+                    as i64
+            }
+            O::ConductorSetState => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, a[0] as c_long as u32) as i64
+            }
+            O::ConductorSetReverb => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(c, a[0] as c_long as u32);
+                0
+            }
+            O::ConductorSetVolumePref => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(c, gobj::pref().mMusicVolume);
+                0
+            }
+            O::ConductorSetIntensity0 => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
+                0
+            }
+            O::ConductorSetMusicFolder => {
+                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+                let text = ee_base::ustring::ee_uwstring_text(super::wstr::state(p));
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64
+            }
+            O::RunFsInitialize => {
+                let mut empty = ee_base::fs::spec::EeFsString::blank();
+                ee_base::fs::spec::ee_fs_initialize(
+                    &empty,
+                    ee_base::ustring::ee_ustring_startup_path(false).cast(),
+                    ee_base::ustring::ee_ustring_startup_path(true).cast(),
+                );
+                empty.free();
+                0
+            }
+            O::DuPlaySound => {
+                let s = &*(p as *const crate::preload_media::EeGameSound);
+                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                ee_audio::sound::managerobj::ee_sound_manager_play(
+                    sm,
+                    s.members.mSampleID as u32,
+                    s.fields.mVolume,
+                    0.0,
+                    1.0,
+                    false,
+                ) as i64
+            }
+            O::DuSound1Frame => {
+                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                go.fields.mSound1Frames[a[0] as usize] as i64
+            }
+            O::DuSound2Frame => {
+                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                go.fields.mSound2Frames[a[0] as usize] as i64
+            }
+            O::DuSound1 => {
+                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                go.mSounds1[a[0] as usize] as usize as i64
+            }
+            O::DuSound2 => {
+                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                go.mSounds2[a[0] as usize] as usize as i64
+            }
+            O::DuNodeSample => {
+                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, p as *mut _) as i64
+            }
+            O::DuNodeLooping => {
+                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, p as *mut _) as i64
+            }
+            O::DuNodeSetParameters => {
+                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, p as *mut _, f[0], f[1], f[2]);
+                0
+            }
+            O::DuNodeStop => {
+                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, p as *mut _, a[0] != 0);
+                0
+            }
             // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
             O::SoundSetPath => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_path(
@@ -1140,6 +1383,110 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let id = rec::rts(p).mUnitID;
                 eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
                 0
+            }
+            O::LogSkipRemoved => {
+                let id = rec::rts(p).mUnitID;
+                let cls = rec::un(p).mUnitClass as usize;
+                let name_ptr = *((cls
+                    + layout().class_links as usize
+                    + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
+                    + core::mem::size_of::<usize>()) as *const *const c_char);
+                let name = if name_ptr.is_null() { "" } else { CStr::from_ptr(name_ptr).to_str().unwrap_or("") };
+                let x = rec::rts(p).mTileX;
+                let y = rec::rts(p).mTileY;
+                eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
+                0
+            }
+            O::UnIsFoundation => {
+                let cx = rec::un(p).mComplexUnit as usize;
+                i64::from(cx != 0 && rec::cx(cx).mIsFoundation)
+            }
+            O::MusicStart => {
+                #[cfg(not(test))]
+                super::music_io::request_start(*addr_of!(g::gMusicManager));
+                0
+            }
+            O::MusicStop => {
+                super::music_io::ee_musiccpp_request_stop(*addr_of!(g::gMusicManager));
+                0
+            }
+            O::MusicSetIntensity => {
+                let m = *addr_of!(g::gMusicManager);
+                ee_audio::sound::music_ffi::ee_music_request_intensity(m.cast(), a[0] as u32);
+                let mem = m as *const super::music_io::EeGamecppMusicMembers;
+                ee_base::ts::ee_ts_event_set((*mem).mEvents[4]);
+                0
+            }
+            O::WindowClientOrigin => {
+                let origin = *ee_render::ge::smallobj::ee_ge_win_origin(game_window_rust());
+                *(a[0] as usize as *mut ee_base::math::types::Ge2DPoint) = origin;
+                0
+            }
+            O::ViewportSetViewRectangle => {
+                ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
+                    core::ptr::addr_of_mut!(gobj::gViewport).cast(),
+                    a[0] as usize as *const ee_base::math::types::GeRectangle,
+                );
+                0
+            }
+            O::IsMouseResume => {
+                ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
+                0
+            }
+            O::IsMouseSuspend => {
+                ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
+                0
+            }
+            O::IsKeyboardResume => {
+                ee_base::input::system::ee_input_keyboard_resume_now(ee_base::input::system::system_keyboard());
+                0
+            }
+            O::IsKeyboardSuspend => {
+                ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
+                0
+            }
+            O::DsEffectReference => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_reference(
+                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
+                );
+                0
+            }
+            O::DsEffectRelease => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_release(
+                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
+                );
+                0
+            }
+            O::DsEffectHandle => {
+                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+                (*(*head).record).handle as i64
+            }
+            O::DsTileCount => {
+                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+                ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count((*head).record) as i64
+            }
+            O::DsRectLoad => {
+                let file = a[0] as usize as *mut c_void;
+                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, false)
+                    as i64
+            }
+            O::DsRectSave => {
+                let file = a[0] as usize as *mut c_void;
+                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, true)
+                    as i64
+            }
+            O::DsPointLoad => {
+                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, false) as i64
+            }
+            O::DsPointSave => {
+                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, true) as i64
+            }
+            O::DuDebugOut => {
+                debug_out_bytes(cbytes(a[0]));
+                0
+            }
+            O::DuClientConnected => {
+                i64::from(!ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client).is_null())
             }
             _ => return None,
         })

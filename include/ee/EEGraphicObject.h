@@ -68,8 +68,9 @@ class EEGraphicObject : public EEMedia, public EeDataGraphicObjectFields, public
 public:
     EEGraphicObject() : EEMedia(EE_MEDIA_KIND_GRAPHIC), EeDataMediaUse() { ee_data_graphic_object_default(this); }
     ~EEGraphicObject() { ee_preload_graphic_free(static_cast<EEMedia*>(this)); }
-    long LoadMedia();
-    long UnloadMedia();
+    long LoadMedia() { return ee_media_load(static_cast<EEMedia*>(this), true); }
+    long UnloadMedia() { return ee_media_load(static_cast<EEMedia*>(this), false); }
+    unsigned long GetOrbitalCount() const { return this->mOrbitals.size(); }
     unsigned long GetWheelCount() const { return this->mWheels.size(); }
 
     std::vector<EETurretPart*> mTurretParts;    // +0x004

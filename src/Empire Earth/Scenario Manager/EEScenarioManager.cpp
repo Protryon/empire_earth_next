@@ -18,45 +18,23 @@
 #include "rust/game/rts.h"
 #include "rust/sim/units.h"
 #include "ee/EEPhysics.h"
-#include "ee/EEDebugTrace.h"
 #include "lle/SESoundManager.h"
-#include "GEWindow.h"
-#include "ee/EEMouse.h"
 #include "ee/EEUserInterface.h"
-#include "lle/UIForm.h"
 #include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
 #include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
-#include "ee/EEUIFMainGame.h"
 #include "ee/EEGameSound.h"
-#include "lle/NESynchronousCommunications.h"
-#include "ee/EECommunications.h"
 #include "ee/EESaveGameFiles.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "rust/sim/app.h"
 #include "ee/EEUnit.h"
 #include "ee/EEUnitGoal.h"
-#include "ee/EECPTrace.h"
-#include "rust/sim/ai.h"
-#include "lle/USingleton.h"
-#include "ee/EECalamityManager.h"   // (also defines DeleteVectorContents)
-#include "ee/EEUnitClassKinds.h"
 #include "ee/EEUGRust.h"
-#include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
-#include "ee/EEAIRandom.h"
-#include "ee/EEStringIDs.h"
-#include "ee/EECombatGoals.h"
 #include "ee/EEAIContinentManager.h"
-#include "ee/EEGraphicObject.h"
-#include "ee/EEButtonObject.h"
-#include "ee/EEEvent.h"
-#include "ee/EEGameVariant.h"
-#include "ee/EEUnitSetManager.h"
+#include "ee/EESoundObject.h"
+#include "ee/EEMap.h"
+#include "ee/EEUnitUtilities.h"
+#include "ee/EEUnitBehavior.h"
 #include "rust/game/app.h"
-#include "rust/sim/units.h"
 
 // ==== the host contexts (once ee/EEScenarioHost.h, folded in with its two units in scenario/RTS round 3) ==========
 // what a read may ask beyond the world: the condition whose chat text EE_SCENARIO_READ_CHAT_CONTAINS reads, the unit
@@ -89,9 +67,6 @@ struct EESMStream {
 // with the functions of EESMDialogMessage.cpp folded in. Unit flags: the exe module set.
 // (gScenarioSimDialogs: ee_game gamecpp globals.rs)
 
-extern float gF4BE374;                       // 0x4be374 (= 1.0f; Update ends the cinematic when it is 1; provisional name)
-extern float& gSideScrollSpeed;               // 0x530828 (MoveCameraToStart's camera step scale; provisional name)
-
 // Creates a scenario holding only the default entries (see Reset)
 EEScenarioManager::EEScenarioManager()
     : EeScenarioManagerFields()
@@ -104,72 +79,14 @@ EEScenarioManager::EEScenarioManager()
 static_assert(offsetof(EEScenarioManager, mK008) == sizeof(EeScenarioManagerFields) && sizeof(EECameraKey) == 0xa4,
               "host_native.rs round_camera: the saved camera key follows the manager's record");
 
-// Update's unit-class media unload/trace (the rest of ee_scenariocpp_round_op is ee_game scenario_host.rs)
-extern "C" int64_t ee_scenariocpp_round_media(EEScenarioManager* theManager, uint32_t inOp, int64_t inA)
-{
-    switch (inOp) {
-    case EE_SCENARIO_ROUND_MEDIA_UNLOAD:
-        gWorld.GetPlayer(theManager->mData.mUnitClassMedia.mData[(size_t)inA].mPlayer)->GetUpgrade(theManager->mData.mUnitClassMedia.mData[(size_t)inA].mUnitClass)->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, gWorld.GetPlayer(theManager->mData.mUnitClassMedia.mData[(size_t)inA].mPlayer), NULL);
-        return 0;
-    case EE_SCENARIO_ROUND_MEDIA_TRACE:
-        EEDebugTrace("Scenario:: Unloading Media for %S for player %d", gWorld.GetPlayer(theManager->mData.mUnitClassMedia.mData[(size_t)inA].mPlayer)->GetUpgrade(theManager->mData.mUnitClassMedia.mData[(size_t)inA].mUnitClass)->GetUnitClass()->GetName(),
-                     theManager->mData.mUnitClassMedia.mData[(size_t)inA].mPlayer);
-        return 0;
-    }
-    return 0;
-}
-
-// ------------------------------------------------------------------------------------------------ the lists
-// The editor's list operations, the name lists and the id searches are ee_scenario lists.rs (with the index upkeep
-// each change makes: the Renumber/Remap broadcasts over every element, the elements' own and EERemapID); the vectors
-// and elements stay here, reached by operation (EESMListOp)
-
-namespace {
-thread_local UWideString sSMListText;   // a resource string read for the lists (the original's local)
-}   // namespace
-
-// (inContext the list host's context: the manager, the name list out)
-extern "C" void* ee_scenariocpp_list_op(EeScenarioListContext* inContext, uint32_t inOp, uint32_t inList, uintptr_t inIndex, void* inElement, const char* inText)
-{
-    EEScenarioManager* m = static_cast<EEScenarioManager*>(inContext->manager);
-    switch (inOp) {
-    case EE_SCENARIO_LIST_OP_RESOURCE: gResource->GetString((unsigned long)inIndex, sSMListText);
-        return NULL;
-    case EE_SCENARIO_LIST_OP_TEXT: return (void*)(const char*)sSMListText;
-    case EE_SCENARIO_LIST_OP_MEDIA: gWorld.GetPlayer(inList)->mUnitClassUpgrades[inIndex]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, 0x7f, gWorld.GetPlayer(inList), NULL);
-        return NULL;
-    }
-    return NULL;
-}
-
-// (ee_scenariocpp_text_op: ee_game gamecpp scenario_host.rs)
+// (ee_scenariocpp_round_op, ee_scenariocpp_list_op, ee_scenariocpp_text_op: ee_game gamecpp scenario_host.rs)
 
 // ==== EESMEffect.cpp ==============================================================================================
 // C:\EEX\Empire Earth\Scenario Manager\EESMEffect.cpp (file name inferred: no __FILE__): the scenario trigger
 // effects, 0x1bb5a5..0x1c1ca9 plus the inline and template COMDATs after them. Unit flags: the exe module set.
 // (Reset, Copy, Load and Save are ee_scenario elements.rs: the effect is a Rust record)
 
-#include "lle/GETerrainMesh.h"
-#include "ee/EEMap.h"
-#include "ee/EEUnitUtilities.h"
-#include "ee/EESoundObject.h"
-
-#include "ee/EEGraphicEffect.h"
-#include "ee/EEEnvironmentManager.h"
-#include "ee/EEMiniMap.h"
-#include "ee/EECalamityClass.h"
-
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
-
-#include "ee/EEUnitBehavior.h"
-
-#include "rust/base/math.h"
-#include "rust/game/gamecpp.h"
-#include "rust/game/screens.h"
-#include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
-#include "rust/sim/tech.h"
 
 // what one effect's run keeps between its world calls (entry.rs makes and frees it: EE_SCENARIO_WORLD_RUN_*) (ee_scenario effect.rs, effect_ai.rs, task.rs): the
 // calamity point and class, the units a calamity found in an area, the graphic effect, the expanded message, the
@@ -179,17 +96,11 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 // (the points and transformations, the group, its found units, the held unit, the calamity class and its tile walk:
 // the Rust record EeScenarioRunState, its second base, ee_scenario run_state.rs)
 struct EESMEffectRun : EESMHostContext, EeScenarioRunState {
-    explicit EESMEffectRun(EESMEffect* inEffect) : EESMHostContext(), EeScenarioRunState(ee_scenario_run_state_new()),
-        mGraphic(NULL) { this->mEffect = inEffect; }
+    explicit EESMEffectRun(EESMEffect* inEffect) : EESMHostContext(), EeScenarioRunState(ee_scenario_run_state_new())
+    { this->mEffect = inEffect; }
     ~EESMEffectRun() { ee_scenario_run_state_free(this); }
-    EEGraphicEffect* mGraphic;
     UWideString mText;
-    std::vector<long> mNodeIDs;
-    std::vector<long> mCalamities;
-    // the weather's tiles (world_compose.rs; the goals, the town patrol, the created and seen units: the record's)
-    std::vector<U2DPoint<long> > mTiles;
-    // Create Units' (on its own run, ee_scenario entry.rs): the units it made, its placement (one for the loop, as the
-    // original's: a placement may answer true without writing it), its wall pieces and its transformation
+    // Create Units' (on its own run, ee_scenario entry.rs): the wall pieces
     std::vector<EEUnit*> mWallPieces;
 };
 static_assert(offsetof(EESMEffectRun, mPoint) == sizeof(EESMHostContext), "run_state.rs: the values after the host context");
@@ -197,11 +108,8 @@ static_assert(offsetof(EESMEffectRun, mPoint) == sizeof(EESMHostContext), "run_s
 namespace {
 
 EEUnit* SMEUnit(int64_t inID) { return gWorld.GetUnit((unsigned long)inID); }
-EEUnit* SMEUnitOrNull(int64_t inID) { return inID < 0 ? NULL : gWorld.GetUnit((unsigned long)inID); }
-EEComplexUnit* SMEComplex(int64_t inID) { return gWorld.GetUnit((unsigned long)inID)->mComplexUnit; }
 EEPlayer* SMEPlayer(int64_t inIndex) { return gWorld.GetPlayer((unsigned long)inIndex); }
 int64_t SMEPtr(const void* inObject) { return (int64_t)(intptr_t)inObject; }
-// a run's value as its GE class (the class derives from the Rust record's field type)
 template<class T, class R> T& SMEGe(R& inValue) { return static_cast<T&>(inValue); }
 
 // the campaign's sound folder ("" outside a campaign)
@@ -238,24 +146,6 @@ extern "C" int64_t ee_scenariocpp_world_class(void*, uint32_t inOp, const int64_
     return 0;
 }
 
-// EEChangeUnit's calls on the context's unit (ee_scenario unit_change.rs EE_SCENARIO_WORLD_CU_*): its values (the
-// statements' reads), the draws and each change's statement
-extern "C" int64_t ee_scenariocpp_world_cu(EESMHostContext* inContext, uint32_t inOp, const int64_t* a)
-{
-    EEUnit* theUnit = inContext->mUnit;
-    if (inOp == EE_SCENARIO_WORLD_CU_RANDOM)
-        return gPhysics->GetRandom((long)a[0], (long)a[1]);
-    EEComplexUnit* theComplex = theUnit != NULL ? theUnit->GetComplexUnit() : NULL;
-    switch (a[0]) {
-    case EE_SCENARIO_CU_HIT_POINTS: theUnit->SetHitPoints((long)a[1]); break;
-    case EE_SCENARIO_CU_SCALE: theComplex->mPhysicalModel.SetScale(ee_scenario_bits_f32(a[1])); break;
-    case EE_SCENARIO_CU_PAUSED:
-        ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, theComplex, (long)(theComplex->mAnimation), (long)(theComplex->mPhysicalModel.GetFrame()), a[1] != 0);
-        break;
-    }
-    return 0;
-}
-
 // Create Units' unit's single statements (world_compose.rs create_unit, EE_SCENARIO_WC_*): the context's object,
 // location, created list, wall pieces and transformation; classes and units are handles the Rust hands back
 extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t inOp, const int64_t* a)
@@ -277,68 +167,10 @@ extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t in
     return 0;
 }
 
-// the effect run's single statements (ee_scenario world_compose.rs EE_SCENARIO_WX_*: the Rust composes the
-// sequences the effects make of them)
-extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp, const int64_t* a)
+// (ee_scenariocpp_world_atom: ee_game gamecpp scenario_host.rs)
+extern "C" void ee_scenariocpp_player_set_result(EEPlayer* inPlayer, unsigned long inResult)
 {
-    switch (inOp) {
-    case EE_SCENARIO_WX_FOUND_CAN_GATHER:
-        return static_cast<EEComplexUnit*>(inRun->mFound[a[0]])->CanGather(SMEUnit(a[1]), SMEUnit(a[1])->GetTileX(), SMEUnit(a[1])->GetTileY(), true, false);
-    case EE_SCENARIO_WX_UGOAL_CAST:
-        return SMEPtr(inRun->mUnitGoal = reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(11, true, EE_UNITS_GOAL_NEW_CALAMITY, EEUnitGoal::H(SMEComplex(a[0])), EEUnitGoal::H(SMEUnitOrNull(a[1])), (long)a[2], (long)a[3], inRun->mCalamities[(size_t)a[4]])));
-    case EE_SCENARIO_WX_UGOAL_FACE:
-        return SMEPtr(inRun->mUnitGoal = (EEUnitGoal*)ee_units_goal_new_location(true, SMEComplex(a[0])->mPhysicalModel.GetLocation().GetX(), SMEComplex(a[0])->mPhysicalModel.GetLocation().GetY(), SMEComplex(a[0])->mPhysicalModel.GetLocation().GetZ(), true, true, ee_scenario_bits_f32(a[1]), false, false));
-    case EE_SCENARIO_WX_ACKNOWLEDGE: ee_gamecpp_play_for_local(SMEPlayer(a[0]), reinterpret_cast<EESoundObject*>((static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetStats())->Media(EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND, -1, NULL, NULL))); return 0;
-    case EE_SCENARIO_WX_QUEUE_ADD_TIME: ee_units_gq_timer(SMEComplex(a[0])->mGoalQueues[(size_t)a[1]].mGoals, 1, (long)a[2]);
-        return 0;
-    case EE_SCENARIO_WX_CAL_CLEAR: inRun->mCalamities.clear();
-        return 0;
-    case EE_SCENARIO_WX_NODE_IDS: { size_t n = inRun->mNodeIDs.size(); inRun->mNodeIDs.resize(n + ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, inRun->mNodeIDs.data() + n, inRun->mNodeIDs.size() - n); }
-        return 0;
-    case EE_SCENARIO_WX_NODE_COUNT: return (int64_t)inRun->mNodeIDs.size();
-    case EE_SCENARIO_WX_NODE_CALAMITY: return (int64_t)SMEPlayer(a[0])->GetTechTree()->Get(inRun->mNodeIDs[(size_t)a[1]])->mData->mCalamity;
-    case EE_SCENARIO_WX_NODE_AVAILABLE: return SMEPlayer(a[0])->GetTechTree()->Get(inRun->mNodeIDs[(size_t)a[1]])->GetIsAvailable();
-    case EE_SCENARIO_WX_CAL_PUSH: inRun->mCalamities.push_back(inRun->mNodeIDs[(size_t)a[0]]);
-        return 0;
-    case EE_SCENARIO_WX_CAL_COUNT: return (int64_t)inRun->mCalamities.size();
-    case EE_SCENARIO_WX_CAL_CONTAINS:
-        return SMEPlayer(a[1])->GetTechTree()->Get(inRun->mCalamities[(size_t)a[2]])->Contains(SMEComplex(a[0])->GetUnitClass()->GetUnitType());
-    case EE_SCENARIO_WX_BEHAVIOR_IS: return SMEComplex(a[0])->mBehavior == EEUnitBehavior::sTable[(size_t)a[1]];
-    case EE_SCENARIO_WX_SET_BEHAVIOR: return SMEPtr(SMEComplex(a[0])->mBehavior = EEUnitBehavior::sTable[(size_t)a[1]]);
-    case EE_SCENARIO_WX_SET_GAME_RESULT: SMEPlayer(a[0])->SetGameResult((unsigned long)a[1]);
-        return 0;
-    case EE_SCENARIO_WX_TECH_REPLACE_QUEUED:
-        EEReplaceQueuedTechnology(SMEPlayer(a[0]), gUnitClassTable[SMEPlayer(a[0])->GetTechTree()->Get(inRun->mEffect->mFields.mTechnology)->mData->mUnitClass], 100000);
-        return 0;
-    case EE_SCENARIO_WX_GFX_GET: return SMEPtr(static_cast<EeDataGraphicEffectFields*>(inRun->mGraphic = EEGraphicEffect::Get((unsigned long)a[0])));
-    case EE_SCENARIO_WX_GFX_LOAD: inRun->mGraphic->Load(false);
-        return 0;
-    case EE_SCENARIO_WX_TILES_CLEAR: inRun->mTiles.clear();
-        return 0;
-    case EE_SCENARIO_WX_TILES_PUSH: inRun->mTiles.push_back(U2DPoint<long>((long)a[0], (long)a[1]));
-        return 0;
-    case EE_SCENARIO_WX_WEATHER_CREATE: gWorld.mEffectManager->CreateWeatherEffect(inRun->mTiles, inRun->mGraphic, NULL);
-        return 0;
-    case EE_SCENARIO_WX_PLACED_CREATE: gWorld.mEffectManager->CreatePlacedEffect(SMEGe<GE3DPoint>(inRun->mPoint), inRun->mGraphic, NULL);
-        return 0;
-
-    case EE_SCENARIO_WX_SET_2D_FROM_T:
-        SMEUnit(a[0])->GetComplexUnit()->Set2DPosition(U2DPoint<float>(SMEGe<GETransformation>(inRun->mTransformation).GetX(), SMEGe<GETransformation>(inRun->mTransformation).GetY()));
-        return 0;
-    case EE_SCENARIO_WX_SELECTED_LOCALLY:
-        return SMEUnit(a[0])->GetComplexUnit()->GetPlayer() == gWorld.GetCurrentPlayer() && ee_units_group_contains(SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mActiveGroup, SMEUnit(a[0])->GetComplexUnit());
-    case EE_SCENARIO_WX_T_ORIENT_HEADING:
-        SMEGe<GETransformation>(inRun->mTransformation).SetOrientationYPR(ee_ge_um_arctan2(SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.GetLocation().mMatrix[1][0], SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.GetLocation().mMatrix[0][0]), inRun->mPitch, inRun->mRoll);
-        return 0;
-    case EE_SCENARIO_WX_T_SET_LOCATION: SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.SetLocation(SMEGe<GETransformation>(inRun->mTransformation));
-        return 0;
-    case EE_SCENARIO_WX_TECH_NEEDS_MEDIA:
-        return ee_gamecpp_tech_needs_unit_media(SMEPlayer(a[0])->GetTechTree()->Get(inRun->mEffect->mFields.mTechnology), true) == true && !SMEPlayer(a[0])->GetTechTree()->Get(inRun->mEffect->mFields.mTechnology)->mIsUnitMediaLoaded;
-    case EE_SCENARIO_WX_TECH_LOAD_MEDIA:
-        SMEPlayer(a[0])->SetUnitClassMedia(SMEPlayer(a[0])->GetTechTree()->Get(inRun->mEffect->mFields.mTechnology)->mData->mUnitClass, 0x7f);
-        return 0;
-    }
-    return 0;
+    inPlayer->SetGameResult(inResult);
 }
 
 // an effect run's world call (ee_scenario effect.rs EE_SCENARIO_WORLD_*): each the original's statement or
@@ -377,39 +209,20 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
     return 0;
 }
 
-extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp, const int64_t* a)
+extern "C" int64_t ee_scenariocpp_host_world_cpp(EESMEffectRun* inRun, uint32_t inOp, const int64_t* a)
 {
     switch (inOp) {
     case EE_SCENARIO_WORLD_RUN_NEW: return SMEPtr(new EESMEffectRun((EESMEffect*)(intptr_t)a[0]));
     case EE_SCENARIO_WORLD_RUN_FREE: delete inRun; return 0;
-    // (the AI military effects' calls went with the C++ attack groups in main's stage 5: ee_scenario effect_ai.rs)
-    case EE_SCENARIO_WORLD_CONVERT: EEConvertUnit(static_cast<EEComplexUnit*>(SMEUnit(a[0])), (long)a[1], 0); return 0;
     case EE_SCENARIO_WORLD_RENAME_UNIT: SMEUnit(a[0])->GetStats()->SetName(inRun->mEffect->mNewName); return 0;
     case EE_SCENARIO_WORLD_RENAME_CLASS: SMEPlayer(a[0])->GetUpgrade(gUnitClassTable[a[1]]->GetUnitType())->SetName(inRun->mEffect->mNewName); return 0;
-
-
-
     case EE_SCENARIO_WORLD_EXPAND_MESSAGE: ee_scenario_en_effect_expand_tokens(inRun->mEffect, &inRun->mEffect->mMessage, &inRun->mText); return 0;
     case EE_SCENARIO_WORLD_DISPLAY_EMPTY: gUIManager->DisplayMessage(UWideString(), 1, NULL, NULL, true); return 0;
-
-    case EE_SCENARIO_WORLD_GFX_BETWEEN: gWorld.mEffectManager->CreateEffectBetweenUnits(SMEUnit(a[0]), SMEUnit(a[1]), inRun->mGraphic, NULL); return 0;
-    case EE_SCENARIO_WORLD_GFX_UNIT: gWorld.mEffectManager->CreateUnitEffect(SMEUnit(a[0]), inRun->mGraphic, NULL, false, 0, 0); return 0;
-    case EE_SCENARIO_WORLD_GFX_END: inRun->mGraphic->Unload(); return 0;
     }
     return 0;
 }
 
 // ==== EESMObject.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Scenario Manager\EESMObject.cpp (file name inferred: no __FILE__): 0x1c5f73..0x1ca4ee,
-// scenario objects and triggers (the trigger entries, once EESMTConditionWrapper.cpp and EESMTEffectWrapper.cpp, are
-// Rust records).
-// Unit flags: the exe module set.
-namespace {
-
-// a unit id handed over as 32 bits (ee_scenario objeval.rs), as the list holds it
-EEUnit* SMUnit(int32_t inID) { return gWorld.GetUnit((unsigned long)(uint32_t)inID); }
-
-}   // namespace
 
 
 // the object reads' single statements (ee_scenario object_reads.rs EE_SCENARIO_WZ_*: the Rust composes the
@@ -457,48 +270,7 @@ extern "C" int64_t ee_scenariocpp_world_object(EESMHostContext* inContext, uint3
 // (EEChangeUnit, the effects' unit change, is ee_scenario entry.rs ee_scenario_en_change_unit, called by path)
 
 // ==== EEScenarioHost.cpp ============================================================================================
-// New (port): the scenario logic's host (ee_scenario, docs/RUST_PLAN.md R5b.5; ee/EEScenarioHost.h). The Rust
-// conditions, player choices and triggers read the world through one callback by operation code
-// (EE_SCENARIO_READ_*, rust/crates/ee_sim/src/scenario/host.rs); each case is the original's expression at its place.
-// The players' and the unit classes' plain members and the context unit's fields are the world views' (ee_scenario
-// unit_views.rs: they never reach this host).
-namespace {
-
-// the world's player slot inA (NULL outside the array, as no original index reached)
-EEPlayer* Player(int32_t inA) { return inA >= 0 && inA < (int32_t)(sizeof(gWorld.mPlayers) / sizeof(gWorld.mPlayers[0])) ? gWorld.mPlayers[inA] : NULL; }
-
-}   // namespace
-
-// the host's callbacks (ee_scenario host.rs EeScenarioHost; entry.rs builds the table in Rust)
-extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_t inOp, int32_t inA, int32_t inB, int32_t inC, int32_t inD)
-{
-    EEPlayer* thePlayer = Player(inA);
-    switch (inOp) {
-    case EE_SCENARIO_READ_RANDOM: return gPhysics->GetRandom((long)inA, (long)inB);
-    case EE_SCENARIO_READ_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, false, false, 0, 0, 0, 0.0f, NULL);
-    case EE_SCENARIO_READ_POPULATION_LIMIT: return thePlayer->GetPopulationLimit(0);
-    case EE_SCENARIO_READ_STATISTIC: return ee_units_stats_value(thePlayer->mSavedGroups.mStats, (unsigned long)inB, 1);
-    case EE_SCENARIO_READ_TIME_OF_DAY: return ee_scenario_f32_bits(gWorld.GetTimeOfDay());
-    case EE_SCENARIO_READ_DIFFICULTY: return gDifficultyLevel;
-    case EE_SCENARIO_READ_CONTINENT: return gContinentManager.GetContinentID(inA, inB);
-    case EE_SCENARIO_READ_TOWN_CONTAINS: return reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer(inA)->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)inB))->HullContains(U2DPoint<long>(inC, inD));
-    case EE_SCENARIO_READ_CATEGORY_IN_SET: return gUnitSetManager.Contains((long)inA, (unsigned long)inB);
-    case EE_SCENARIO_READ_UNIT_SET_COUNT: return gUnitSetManager.GetSize();
-    case EE_SCENARIO_READ_UNIT_SEEN_BY: return EECombatIsSeenBy(SMUnit(inA), gWorld.mPlayers[inB], false);   // objeval.rs
-    }
-    return 0;
-}
-
-// a plan's write (ee_scenario player.rs): each the original's statement on player inPlayer
-extern "C" void ee_scenariocpp_host_write(EESMHostContext* theContext, uint32_t inOp, long inPlayer, int64_t inB, int64_t inC, int64_t inD)
-{
-    EEPlayer* thePlayer = Player((int32_t)inPlayer);
-    switch (inOp) {
-    case EE_SCENARIO_WRITE_ADD_TRIBUTE: thePlayer->AddTribute((long)inB, (long)inC, (long)inD); break;
-    case EE_SCENARIO_WRITE_STATISTIC_ADD: thePlayer->mSavedGroups.Reset((long)inB, (long)inC); break;
-    case EE_SCENARIO_WRITE_STATISTIC_SET: thePlayer->mSavedGroups.Set((long)inB, (long)inC); break;
-    }
-}
+// (ee_scenariocpp_host_read, ee_scenariocpp_host_write, ee_scenariocpp_world_read: ee_game gamecpp scenario_host.rs)
 
 // TEST ONLY: a player choice's SMCP record (ee/EEScenarioCapture.h)
 extern "C" void ee_scenariocpp_host_players(void*, int32_t inKind, bool inSingle, int32_t inResult, bool inListed, const int32_t* inPlayers,
@@ -506,19 +278,6 @@ extern "C" void ee_scenariocpp_host_players(void*, int32_t inKind, bool inSingle
 {
     std::vector<long> thePlayers(inPlayers, inPlayers + inCount);
     ee_scenario_cap_players(inKind, inSingle, inResult, inListed ? &thePlayers : NULL, inSeed);
-}
-
-// the reads' and the pending population write's single statements (ee_scenario read_compose.rs EE_SCENARIO_RX_*:
-// the Rust composes the sequences), on handles; reached through the world channel (entry.rs routes it here)
-template<class T> T* SMReadOf(int64_t inHandle) { return (T*)(intptr_t)inHandle; }
-int64_t SMReadPtr(const void* inObject) { return (int64_t)(intptr_t)inObject; }
-extern "C" int64_t ee_scenariocpp_world_read(EESMHostContext* inContext, uint32_t inOp, const int64_t* a)
-{
-    switch (inOp) {
-    case EE_SCENARIO_RX_UNIT_SET: return SMReadPtr(gUnitSetManager.GetSet((unsigned long)a[0]));
-    case EE_SCENARIO_RX_SET_CONTAINS: return SMReadOf<EEUnitSet>(a[0])->Contains((unsigned long)a[1]);
-    }
-    return 0;
 }
 
 // The vector ops of ee_scenariocpp_entry (the rest is ee_game scenario_host.rs)

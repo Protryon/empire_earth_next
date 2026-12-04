@@ -586,8 +586,6 @@ enum class EeGameCpp : uint32_t {
   MpTypeCount,
   MpTypeGet,
   MpTypeColorSet,
-  MpColorSetNew,
-  MpColorSetDelete,
   /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
   MpColorAt,
   MpTileVecClear,
@@ -1414,6 +1412,15 @@ void ee_gamecpp_state_set_environment(void *st, void *manager);
 bool ee_gamecpp_state_create(void *st,
                              void *opt,
                              void *err);
+
+/// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
+void ee_gamecpp_goal_dump(const EeUnitsGoalBase *goal, void *file);
+
+/// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
+void ee_gamecpp_goal_debug_line(const EeUnitsGoalBase *goal, void *text);
+
+/// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
+void *ee_gamecpp_goal_attack_target(const EeUnitsGoalBase *goal);
 
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
 void ee_gamecpp_world_init(void *w);

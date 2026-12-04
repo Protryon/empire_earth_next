@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rust/data/records.h"
+#include "rust/render/gfx.h"
 #include "ee/EEMedia.h"
 
 class EEGraphicObject;
@@ -18,16 +19,14 @@ class EEGraphicEffect : public UReferenceCounter, public EEMedia, public EeDataG
 public:
     // the table of every effect by index (out-of-line COMDAT 0x432f: 0 past the end; vector 0x4e8424) (provisional
     // name); the table (and the per-kind media and the not-preloaded ids) are ee_gfx geffect_table.rs'
-    static EEGraphicEffect* Get(unsigned long inIndex);
+    static EEGraphicEffect* Get(unsigned long inIndex) { return static_cast<EEGraphicEffect*>(ee_gfx_geffect_get(inIndex)); }
     // (inline in the original: COMDAT 0x185a71 after its first user, EESETSETGame.cpp's GraphicEffect::Virtual14 loop)
-    static unsigned long GetCount();
+    static unsigned long GetCount() { return ee_gfx_geffect_count(); }
     // the unit EEGraphicEffect.cpp (0xd6bed..0xd72c1); the ctor copies a database record
     EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : UReferenceCounter(URefKind<EEGraphicEffect>(EeRefKind::GraphicEffect)), EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
     // ??_G 0xd6e5d (EEMedia's adjusting thunk 0xd726c), dtor 0xd6e79
     ~EEGraphicEffect() {  }
     long LoadMedia() { this->Load(false); return 0; }   // EEMedia +0x04 0xd72a9 (as preloaded media)
-    static long LoadTable(FSFile* inFile);  // 0xd6e9e (db\dbgfxeffects.dat)
-    static void SortMediaByKind();
     // 0xd7100 (counts a use at +0x80; on demand, records it as not preloaded) (provisional name): the effect's graphic (or
     // every graphic of its kind) and its linked effects (preload_media.rs)
     void Load(bool inIsOnDemand) { ee_preload_effect_load(this, inIsOnDemand); }

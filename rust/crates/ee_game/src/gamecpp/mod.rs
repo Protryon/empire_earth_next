@@ -33,6 +33,7 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
+pub mod unit_ai_host;
 pub mod world;
 
 // ---- round 9, lane A: the render objects (EERenderObject.cpp, the Graphics Thread's units)
@@ -695,8 +696,6 @@ pub enum EeGameCpp {
     MpTypeCount,
     MpTypeGet,
     MpTypeColorSet,
-    MpColorSetNew,
-    MpColorSetDelete,
     /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
     MpColorAt,
 
@@ -1023,7 +1022,6 @@ mod sys {
     extern "C" {
         // Empire Earth.cpp
         pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-        pub fn ee_gamecpp_f(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> f64;
     }
 }
 
@@ -1033,9 +1031,6 @@ mod sys {
     use super::EeGameCpp;
 
     pub unsafe fn ee_gamecpp(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-    pub unsafe fn ee_gamecpp_f(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
         panic!("no C++ in the tests ({op:?})")
     }
 }
@@ -1143,12 +1138,8 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
-    let (ai, fi) = args(a, f);
-    if let Some(v) = gfxops_direct::float(op, p, &ai) {
-        return v as f32;
-    }
-    // SAFETY: as hf
-    unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    let (ai, _) = args(a, f);
+    gfxops_direct::float(op, p, &ai).unwrap_or_else(|| panic!("unhandled float op {op:?}")) as f32
 }
 
 /// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).

@@ -13,10 +13,8 @@
 // its copy), the third base; the score's use count (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs), the fourth.
 class EEMusicObject : public UReferenceCounter, public EEMedia, public EeDataMusicFields, public EeDataMediaUse {
 public:
-    EEMusicObject(const unsigned char* inRecord);   // a dbmusic record
     // ??_G 0xd9f1c (EEMedia's thunk 0xda3a6), dtor 0xd9f38
     ~EEMusicObject() {  }
-    static void ClearAll();
 
     UWideString mFileName;                  // +0x0c (passed to the conductor's LoadScore)
     long mScoreID;                          // +0x20 (-1 when unloaded)
