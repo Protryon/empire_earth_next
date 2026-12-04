@@ -44,7 +44,7 @@ pub unsafe extern "C" fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts
 }
 
 fn in_game() -> bool {
-    CTL.load(Ordering::Relaxed) != 0
+    BROWSE.load(Ordering::Relaxed) != 0 || CTL.load(Ordering::Relaxed) != 0
 }
 
 /// What a row's component is made with.
