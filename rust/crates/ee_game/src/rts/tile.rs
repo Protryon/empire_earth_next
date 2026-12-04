@@ -17,7 +17,7 @@ ee_base::cpp_shims! {
     fn units_slot(tile: usize) -> *mut usize = rust::units_slot;
     fn node_unit(node: usize) -> usize = rust::node_unit;
     fn node_next_slot(node: usize) -> *mut usize = rust::node_next_slot;
-    fn free_node(node: usize) = ee_rtstcpp_free_node;
+    fn free_node(node: usize) = rust::free_node;
     fn read_float(file: usize, out: ee_base::shim::ShimOut<f32>) -> c_long = rust::read_float;
     fn write_float(file: usize, value: f32) -> c_long = rust::write_float;
     fn read_bytes(file: usize, data: *mut u8, length: c_ulong, done: *mut c_ulong) -> c_long = rust::read_bytes;
@@ -57,6 +57,55 @@ mod rust {
     }
     pub fn node_next_slot(node: usize) -> *mut usize {
         at(node, layout().unit_node_next)
+    }
+    #[repr(C)]
+    struct TileUnitNode {
+        unit: usize,
+        next: usize,
+    }
+    static NODE_POOL: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+
+    pub fn add_unit(unit: usize, next: usize) -> usize {
+        // SAFETY: `unit` is a live refcounted `EEUnit*`
+        unsafe { ee_render::ge::cppobj::reference(unit) };
+        let node = NODE_POOL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop()
+            .unwrap_or_else(|| Box::into_raw(Box::new(TileUnitNode { unit: 0, next: 0 })) as usize);
+        // SAFETY: freshly popped or allocated `TileUnitNode`
+        unsafe {
+            let n = &mut *(node as *mut TileUnitNode);
+            n.unit = unit;
+            n.next = next;
+        }
+        node
+    }
+
+    pub fn free_node(node: usize) {
+        // SAFETY: a live `TileUnitNode` from `add_unit`
+        unsafe {
+            let n = &mut *(node as *mut TileUnitNode);
+            let unit = n.unit;
+            n.unit = 0;
+            n.next = 0;
+            if unit != 0 {
+                crate::screens::obj_direct::ref_release(unit);
+            }
+        }
+        NODE_POOL.lock().unwrap_or_else(|e| e.into_inner()).push(node);
+    }
+
+    pub fn release_pool() {
+        let nodes = std::mem::take(&mut *NODE_POOL.lock().unwrap_or_else(|e| e.into_inner()));
+        for node in nodes {
+            // SAFETY: each entry was allocated by `Box::into_raw` in `add_unit`
+            unsafe { drop(Box::from_raw(node as *mut TileUnitNode)) };
+        }
+    }
+
+    pub fn set_pool_size(chunk_size: c_ulong, _max_chunks: c_ulong) {
+        NODE_POOL.lock().unwrap_or_else(|e| e.into_inner()).reserve(chunk_size as usize);
     }
     pub fn read_float(file: usize, out: ShimOut<f32>) -> c_long {
         // SAFETY: the tile's height slot
@@ -236,6 +285,41 @@ mod ffi {
     pub unsafe extern "C" fn ee_rts_tile_has_unit(tile: *mut c_void, unit: *mut c_void) -> bool {
         unsafe { has_unit(&mut Ffi, tile as usize, unit as usize) }
     }
+
+    /// `EETile::AddUnit`: takes a unit list node from the pool for `unit` (referencing it) ahead of `next`.
+    ///
+    /// # Safety
+    /// `unit` is a live `EEUnit*`; `next` is NULL or a live node.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_rts_tile_add_unit(unit: *mut c_void, next: *mut c_void) -> *mut c_void {
+        rust::add_unit(unit as usize, next as usize) as *mut c_void
+    }
+
+    /// `EETile::ReleaseUnitListPool`: frees the tile unit list node pool.
+    #[no_mangle]
+    pub extern "C" fn ee_rts_tile_release_pool() {
+        rust::release_pool();
+    }
+
+    /// `EETile::SetUnitListPoolSize`: reserves capacity in the tile unit list node pool.
+    #[no_mangle]
+    pub extern "C" fn ee_rts_tile_set_pool_size(chunk_size: c_ulong, max_chunks: c_ulong) {
+        rust::set_pool_size(chunk_size, max_chunks);
+    }
+}
+
+/// `EETile::ReleaseUnitListPool` for Rust callers (`app_direct_ops.rs`).
+pub(crate) fn release_unit_list_pool() {
+    #[cfg(not(test))]
+    rust::release_pool();
+}
+
+/// `EETile::SetUnitListPoolSize` for Rust callers (`app_direct_ops.rs`).
+pub(crate) fn set_unit_list_pool_size(chunk_size: c_ulong, max_chunks: c_ulong) {
+    #[cfg(not(test))]
+    rust::set_pool_size(chunk_size, max_chunks);
+    #[cfg(test)]
+    let _ = (chunk_size, max_chunks);
 }
 
 #[cfg(test)]

@@ -898,6 +898,58 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 crate::preload_media::clear_songs();
                 0
             }
+            O::TileSetUnitListPool => {
+                crate::rts::tile::set_unit_list_pool_size(a[0] as c_ulong, a[1] as c_ulong);
+                0
+            }
+            O::TileReleaseUnitListPool => {
+                crate::rts::tile::release_unit_list_pool();
+                0
+            }
+            O::TerrainTypesUnload => {
+                ee_data::tables::ee_data_list_clear(ee_data::tables::EeDataList::TerrainTypes);
+                0
+            }
+            O::WorldTableClear => {
+                ee_data::tables::ee_data_world_clear();
+                0
+            }
+            O::MmUiUpdate => {
+                let f = (*addr_of!(g::gEEGameUI))[7];
+                if !f.is_null() {
+                    let update: extern "C" fn(*mut c_void) = core::mem::transmute(f);
+                    update(p as *mut c_void);
+                }
+                0
+            }
+            O::MmPackDark => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 2, c.as_mut_ptr());
+                ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
+            }
+            O::MmPackColor2 => {
+                let mut c = [0.0f32; 3];
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 1, c.as_mut_ptr());
+                ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
+            }
+            O::MpTypeCount => ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i64,
+            O::MpTypeGet => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, a[0] as c_ulong as usize)
+                    as usize as i64
+            }
+            O::MpTypeColorSet => {
+                let t = ee_data::tables::ee_data_list_get(
+                    ee_data::tables::EeDataList::TerrainTypes,
+                    a[0] as c_long as c_ulong as usize,
+                ) as *const ee_data::tables::EeDataTerrainTypeFields;
+                (*t).mColorSetID as i64
+            }
+            O::MpColorAt => {
+                let colors = ee_data::db_tables::terrain_colors();
+                let entry = colors.at(a[0] as c_ulong as usize) as *const db_media::EeGameTerrainColor;
+                *(a[1] as usize as *mut ee_base::records::GeColor) = (*entry).mColor;
+                0
+            }
             // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
             O::SoundSetPath => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_path(

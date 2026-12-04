@@ -586,8 +586,6 @@ enum class EeGameCpp : uint32_t {
   MpTypeCount,
   MpTypeGet,
   MpTypeColorSet,
-  MpColorSetNew,
-  MpColorSetDelete,
   /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
   MpColorAt,
   MpTileVecClear,

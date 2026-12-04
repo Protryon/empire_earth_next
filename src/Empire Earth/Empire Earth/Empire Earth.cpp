@@ -1121,17 +1121,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadUpgrade: return EEUCUpgradeTable::Load(SPEC);
     case O::DbLoadCPBehavior: return EECPBehavior::Load(SPEC);
     case O::DbLoadGameVariant: return EEGameVariant::Load(SPEC);
-    case O::TileSetUnitListPool: EETile::SetUnitListPoolSize((unsigned long)a[0], (unsigned long)a[1]);
-        break;
-    case O::TileReleaseUnitListPool: EETile::ReleaseUnitListPool();
-        break;
     case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
-        break;
-    case O::TerrainTypesUnload: EETerrainTypeTable::Unload();
-        break;
-    case O::WorldTableClear: gWorldTable.Clear();
         break;
     case O::CalamityManagerDestroy: USingleton<EECalamityManager>::DestroyInstance();
         break;
@@ -1329,6 +1321,35 @@ long CivBuilderSaveCivilization(const UString& inName, bool inOverwrite)
 {
     return ee_screens_cb_save_civilization(reinterpret_cast<const uint8_t*>((const char*)inName), strlen(inName), inOverwrite);
 }
+#include "lle/GETextureSet.h"
+#include "ee/EEDatabaseTables.h"
+
+EEMap::EEMap() { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct_empty(this); }
+EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain) { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain); }
+EEMap::~EEMap() { ee_gamecpp_map_destroy(this); ee_rts_map_destruct(this); delete this->mTerrainMesh; }
+long EEMap::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_mx_load(this, &inFile, inMajorVersion, inMinorVersion); }
+long EEMap::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_mx_save(this, &outFile, inMajorVersion, inMinorVersion); }
+void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint) { ee_gamecpp_map_ground_point(this->mTerrainMesh->GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint)); }
+EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer) { ee_rts_minimap_construct(this, inPlayer, inScreen); ee_gamecpp_minimap_construct(this, inMap); }
+void EEMiniMap::RefreshView() { if (this->mL12174) ee_gamecpp_minimap_refresh(this); }
+
+int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    case O::MpDeleteTiles: delete[] ((EEMap*)p)->mTileArray; break;
+    case O::MpNewTiles: ((EEMap*)p)->mTileArray = new EETile[a[0]]; break;
+    case O::MpTileVecNew: return (int64_t)(intptr_t)new std::vector<EETileCoordinate>;
+    case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p; break;
+    case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear(); break;
+    case O::MpNewTextureSet: return (int64_t)(intptr_t)new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage);
+    case O::TlLoadImage: return (int64_t)(intptr_t)gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
+    case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]); break;
+    default: return EECommandLineOp(inOp, p, a, f);
+    }
+    return 0;
+}
+
 extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
 

@@ -8,6 +8,7 @@
 #include "lle/GEColor.h"               // RTSColoredRectangle holds one by value
 #include "ee/EESightCapture.h"       // TSGT (TEST ONLY): the sight functions' scope
 #include "rust/sim/records.h"
+#include "rust/game/rts.h"
 #include "lle/GETerrainMesh.h"
 
 class EEDoppelganger;
@@ -28,7 +29,6 @@ class EEUnit;
 // dereferences the unit
 struct EETUnitList {
     EETUnitList() : mUnit(NULL), mNext(NULL) {}
-    ~EETUnitList();
     EEUnit* mUnit;                          // referenced
     EETUnitList* mNext;
 };
@@ -48,9 +48,9 @@ public:
     // the pool)
     // 0x1211f4: inUnit enters the tile: a new node (the pool, inUnit referenced) in front of inNext
     // (EEUCResource::AddToTile stores the result in mUnits) (provisional name)
-    RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext);
-    void RemoveAllUnits();
-    void RemoveUnit(EEUnit* inUnit);
+    RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext) { return (RTSTileUnitNode*)ee_rts_tile_add_unit(inUnit, inNext); }
+    void RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
+    void RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
     // inline (COMDAT 0x2035cf; expanded in EEDoppelgangerManager 0x20266e): player inPlayerID's visibility of the
     // tile, two 16-bit entries per dword (provisional name)
     unsigned long GetVisibility(unsigned long inPlayerID) const
@@ -64,8 +64,8 @@ public:
     void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
     // the node pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0): its stats and release (0x121212, the shutdown
     // 0x1442e0) and its size (0x1216f3, the start-up 0x14318c: 500, 100) (provisional names)
-    static void ReleaseUnitListPool();
-    static void SetUnitListPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks);
+    static void ReleaseUnitListPool() { ee_rts_tile_release_pool(); }
+    static void SetUnitListPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks) { ee_rts_tile_set_pool_size(inChunkSize, inMaxChunks); }
 
     // inline (COMDAT 0x42e2: reads inPlayer's id and +0x465; body not reconstructed yet, so declared out of line
     // here; EECalamityClass::CanCastAt calls it)
@@ -128,7 +128,7 @@ public:
     // GetTileOnLine 0x122ee8, GetLocationOnLine 0x12307d) are ee_ge map_raise.rs' (gamecpp map_more.rs' host)
     // FogSeen 0x1236f3, ExploreUnseen 0x12377f and PrepareSave 0x122517: gamecpp map.rs ee_gamecpp_map_sight_pass
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
-    EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
+    EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY) { this->mTerrainMesh->GetClosestTile(*inPoint, *ioX, *ioY); return this->GetTile(*ioX, *ioY); }
 
     // EEMap.cpp's members (provisional names; PlaceUnitOnGround 0x11bd55: gamecpp map.rs ee_gamecpp_map_place_on_ground)
     // inline: the ground height under inPoint (EEMAttackGround reloads the point's y through the reference)

@@ -695,8 +695,6 @@ pub enum EeGameCpp {
     MpTypeCount,
     MpTypeGet,
     MpTypeColorSet,
-    MpColorSetNew,
-    MpColorSetDelete,
     /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
     MpColorAt,
 

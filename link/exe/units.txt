@@ -1,5 +1,4 @@
 10972b 11a1cc Empire Earth/Graphics Thread/EEGraphics.cpp
-11b844 121c78 Empire Earth/Map/EEMap.cpp
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
