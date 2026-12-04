@@ -1,6 +1,7 @@
 //! `EEComplexUnit.cpp` hosts answered directly in Rust (sim round 4):
 //! `ee_units_cu_host`, `ee_units_eu_host`, and `ee_units_dm_host`.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};

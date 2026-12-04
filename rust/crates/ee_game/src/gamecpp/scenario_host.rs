@@ -1236,8 +1236,10 @@ unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64
             0
         }
         EE_SCENARIO_WORLD_RUN_NEW => {
-            let mut ctx = ee_sim::scenario::entry::EeScenarioHostContext::default();
-            ctx.effect = args[0] as usize as *mut c_void;
+            let ctx = ee_sim::scenario::entry::EeScenarioHostContext {
+                effect: args[0] as usize as *mut c_void,
+                ..Default::default()
+            };
             let obj = Box::new(EeScenarioRunHead {
                 ctx,
                 state: ee_sim::scenario::run_state::ee_scenario_run_state_new(),

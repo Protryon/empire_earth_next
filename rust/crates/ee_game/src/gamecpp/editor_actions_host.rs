@@ -1,5 +1,6 @@
 //! `EESEARust.cpp` host (`ee_screenscpp_seax`) answered directly in Rust (sim round 4).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
@@ -375,7 +376,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
             let u = p as usize;
             let cx = rec::un(u).mComplexUnit as usize;
-            let stats_pow = (*rec::stats(rec::un(u).mStats as usize)).mPower;
+            let stats_pow = rec::stats(rec::un(u).mStats as usize).mPower;
             rec::cx(cx).mPower = stats_pow;
             0
         }

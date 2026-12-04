@@ -1179,6 +1179,10 @@ pub fn plan_wall(
     n.us(pieces);
 }
 
+/// `EEPlanWall` (74) over a C++ unit vector.
+///
+/// # Safety
+/// `class` and `player` are live; `out` is a live `std::vector<EEUnit*>`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_uu_plan_wall(

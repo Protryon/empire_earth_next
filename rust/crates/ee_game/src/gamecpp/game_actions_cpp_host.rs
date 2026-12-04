@@ -1,5 +1,6 @@
 //! `EEARust.cpp` host (`ee_screenscpp_ga`) answered directly in Rust (sim round 4).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
