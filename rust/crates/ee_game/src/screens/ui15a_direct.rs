@@ -919,9 +919,9 @@ pub(crate) fn font_height(font: usize) -> c_long {
     if font == 0 {
         return 0;
     }
-    // SAFETY: live `GEFont` (its first member is `mRust`)
+    // SAFETY: live `GEFont` (`UReferenceCounter` subclass; `mRust` via `cppobj::counted`)
     unsafe {
-        let f = *(font as *const *const EeGeFont);
+        let f = cppobj::counted::<EeGeFont>(font);
         ee_ge_font_value(f, EeGeFontValue::Height)
     }
 }
@@ -1578,9 +1578,9 @@ pub(crate) fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, r
 
 pub(crate) fn sf_bold_font(font: usize) -> usize {
     use ee_render::ge::smallobj::{ee_ge_font_name, ee_ge_font_value, EeGeFont, EeGeFontValue as V};
-    // SAFETY: live `GEFont` (`mRust` at offset 0)
+    // SAFETY: live `GEFont` (`UReferenceCounter` subclass; `mRust` via `cppobj::counted`)
     unsafe {
-        let f = *(font as *const *const EeGeFont);
+        let f = cppobj::counted::<EeGeFont>(font);
         let name = ee_ge_font_name(f);
         let style =
             (ee_ge_font_value(f, V::Style) as c_ulong) | (ee_render::gestate::GEFontStyle::kFontStyleBold as c_ulong);
@@ -2476,7 +2476,7 @@ pub(crate) fn mf_lag_color(call: usize, control: i64, player: i64) {
     unsafe {
         let bmp = (*fields).mBitmap;
         if !bmp.is_null() {
-            let bmp_rust = *(bmp as *const *mut ee_render::ge::bmpobj::EeGeBitmap);
+            let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(bmp as usize);
             let cp = col.as_ptr().cast::<c_void>();
             ee_render::ge::bmpobj::ee_ge_bmp_quad(
                 bmp_rust,
@@ -2913,9 +2913,9 @@ pub(crate) fn sb_stretch(call: usize, icon: i64, rectangle: i64, ctl: i64) {
     };
     let scr = crate::screens::obj_direct::sh_screen_index(sb_control(call, ctl) as usize);
     let ib = crate::screens::hud_fields::ee_screens_icon_bitmap(icon);
-    // SAFETY: live icon bitmap (`GEBitmap` begins with `mRust`)
+    // SAFETY: live icon bitmap (`GEBitmap` derives from `UReferenceCounter`; `mRust` via `cppobj::counted`)
     unsafe {
-        let bmp_rust = *((*ib).mBitmap as *const *mut ee_render::ge::bmpobj::EeGeBitmap);
+        let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*ib).mBitmap as usize);
         ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr);
     }
 }
