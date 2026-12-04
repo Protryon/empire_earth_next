@@ -4,7 +4,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
-use core::ptr::{addr_of, null_mut};
+use core::ptr::{addr_of, addr_of_mut, null_mut};
 
 use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;

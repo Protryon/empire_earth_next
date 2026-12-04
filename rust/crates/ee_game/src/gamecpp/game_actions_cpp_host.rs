@@ -5,7 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use core::mem::offset_of;
-use core::ptr::{addr_of, null_mut};
+use core::ptr::{addr_of, addr_of_mut, null_mut};
 
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
