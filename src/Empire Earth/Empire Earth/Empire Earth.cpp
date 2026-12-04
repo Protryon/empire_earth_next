@@ -376,13 +376,6 @@ EEWorld::~EEWorld()
     ee_rts_world_destruct(this);
 }
 
-// Replaces the world's map, deleting the old one
-void EEWorld::SetMap(EEMap* inMap)
-{
-    delete this->mMap;
-    this->mMap = inMap;
-}
-
 // Replaces the minimap with a new one for the world's map, viewed by the game state's local player
 void EEWorld::CreateMiniMap(EEGameState* inState)
 {
@@ -905,13 +898,9 @@ static unsigned long sSeaxSel;
 extern "C" intptr_t ee_screenscpp_seax_cpp(uint32_t inOp, void* p, void* q, float*, int32_t* i, float*)
 {
     switch (inOp) {
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE: static_cast<EEAMouseClick*>(static_cast<EEAction*>(p))->SetMessage(static_cast<EEMessage*>(q)); return 0;
     case EE_SCREENS_SEAX_RADIO_CHECKED: return static_cast<UIRadioButton*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetIsChecked() == true;
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
-    case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: delete std::exchange(gWorld.mScenarioManager, new EEScenarioManager); return 0;
-    case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: delete std::exchange(gWorld.mEnvironmentManager, new EEEnvironmentManager); return 0;
     case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
-    case EE_SCREENS_SEAX_MAP_SET: gWorld.SetMap(static_cast<EEMap*>(p)); return 0;
     case EE_SCREENS_SEAX_PAINT_NEW: return (intptr_t)static_cast<EEAction*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], EETerrainTable::Get(i[0])->mColorType));
     case EE_SCREENS_SEAX_MINIMAP_UPDATE: EEUIMiniMap::Update(gMiniMap); return 0;
     case EE_SCREENS_SEAX_OPTIONS_NEW: return (intptr_t)new EEGameOptions;
@@ -940,15 +929,7 @@ extern "C" int64_t ee_screenscpp_ga_cpp(uint32_t inOp, EeScreensGaFields* r, voi
     NESynchronousClient* sync = static_cast<NESynchronousClient*>(gCommunications);
     EEServer* srv = static_cast<EEServer*>(gCommunications);
     switch (inOp) {
-    case EE_SCREENS_GA_OP_POST: gUserInterface->PostAction(a); return 0;
     case EE_SCREENS_GA_OP_SELECT_UNITS: return (intptr_t)static_cast<EEMessage*>(EENewSelectUnits(*static_cast<const GERectangle*>(p), i[1], (unsigned char)i[0]));
-    case EE_SCREENS_GA_OP_ACTION: return (intptr_t)static_cast<EEAction*>(a);
-    case EE_SCREENS_GA_OP_MINI_MAP << 8 | EE_SCREENS_GA_MM_APPLY: gMiniMapTransformation.Apply(a->mPoint, *reinterpret_cast<GE2DPoint*>(f)); return 0;
-    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_EDGES: *reinterpret_cast<GERectangle*>(f) = a->mEdges; return 0;
-    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_RUNNING: return a->mPoll.GetIsRunning();
-    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL: return a->mPoll.Poll();
-    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_START: a->mPoll.Start(); return 0;
-    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_STOP: a->mPoll.Stop(); return 0;
     case EE_SCREENS_GAH_N_CHAT_APPEND: chat->AppendText(a->mText); return 0;
     case EE_SCREENS_GAH_N_CHAT_BAR: return (intptr_t)chat->GetScrollBar();
     case EE_SCREENS_GAH_N_CHAT_MAX: return chat->GetScrollBar()->GetSlider()->GetMaxRange();
@@ -958,14 +939,10 @@ extern "C" int64_t ee_screenscpp_ga_cpp(uint32_t inOp, EeScreensGaFields* r, voi
     case EE_SCREENS_GAH_N_SHOW: gUIManager->DisplayMessage(sGaMsg, true, NULL, i[2] ? (void (*)(UIForm*))ee_screens_join_restart_client : NULL, true); return 0;
     case EE_SCREENS_GAH_N_PAUSE: EEServerCast(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_N_UNPAUSE: EEServerCast(gCommunications)->UnpauseGame(); return 0;
-    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_VALID_NAME: return EEIsValidName(i[1] ? a->mGameName : a->mPlayerName);
     case EE_SCREENS_GAH_N_CLIENT_START: static_cast<EEClient*>(gCommunications)->StartThreads(); return 0;
     case EE_SCREENS_GAH_N_NEW_SERVER: gCommunications = new EEServer(a->mGameName, gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, i[1] != 0); return 0;
     case EE_SCREENS_GAH_N_SERVER_START: srv->StartThreads(); return 0;
     case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_PUBLISHED: return srv->GetGameWasPublished();
-    case EE_SCREENS_GAH_N_PLAYER_NAME: gPlayerName = a->mPlayerName; return 0;
-    case EE_SCREENS_GAH_N_HOST_NAME: gGamePreferences.mSettings.mHostGameName = a->mGameName; return 0;
-    case EE_SCREENS_GAH_N_OPT_COPY: gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions(); return 0;
     case EE_SCREENS_GAH_N_FORMAT: gResource->GetString(i[1], sGaFmt); return 0;
     case EE_SCREENS_GAH_N_PRINT_TEXT: sprintf(sGaMsg, sGaFmt, (const char*)a->mText); return 0;
     case EE_SCREENS_GAH_N_PRINT_GAME: sprintf(sGaMsg, sGaFmt, (const char*)a->mGameName); return 0;
@@ -978,38 +955,21 @@ extern "C" int64_t ee_screenscpp_ga_cpp(uint32_t inOp, EeScreensGaFields* r, voi
     case EE_SCREENS_GAH_N_SEND_START: sync->SendStartConnectMessage(static_cast<NEMessage*>(p)); return 0;
     case EE_SCREENS_GAH_N_EVENT: return (intptr_t)EECreateScreenEvent(i[1]);
     case EE_SCREENS_GAH_N_OPEN_EVENT: gUIManager->GetFormByID(kFormLobby)->SetFormOpenEvent(static_cast<UIEvent*>(p)); return 0;
-    case EE_SCREENS_GAH_N_SIERRA_ID: gGamePreferences.mSettings.mSierraUserID = a->mPlayerName; return 0;
     case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED_COUNT: return sync->GetDetectedGameCount();
     case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED: return sync->GetDetectedGame(i[1], a->mFileName, a->mDescription, a->mDetectedName);
-    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED_MATCH: return a->mDescription == "EEService" && a->mDetectedName == a->mGameName;
     case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_CONNECT_DETECTED: return sync->Connect(a->mFileName, a->mDescription, a->mDetectedName);
-    case EE_SCREENS_GAH_N_CLEAR_TEXT: a->mText = UWideString(); return 0;
-    case EE_SCREENS_GAH_N_CLEAR_GAME_NAME: a->mGameName = UWideString(); return 0;
-    case EE_SCREENS_GAH_N_CLEAR_NAME: a->mName = UString(); return 0;
-    case EE_SCREENS_GAH_N_KEEP_TEXT: a->mText = gWorld.mPlayers[i[1]]->mName; return 0;
-    case EE_SCREENS_GAH_N_KEEP_HUMAN: a->mName = gWorld.mPlayers[i[1]]->mHumanName; return 0;
-    case EE_SCREENS_GAH_N_KEEP_GAME_NAME: a->mGameName = gWorld.mPlayers[i[1]]->mName; return 0;
     case EE_SCREENS_GAH_N_NEW_MIGRATED: gCommunications = new EEServer(UWideString("Migrated Server"), gGamePreferences.mSettings.GetNetworkAdapter(), (unsigned long)i[1], (unsigned long)i[2], false, false); return 0;
     case EE_SCREENS_GAH_N_SEND_TO_SERVER: srv->SetSendToSlotForPlayer(gWorld.mCurrentPlayer, kSlotServer); return 0;
     case EE_SCREENS_GAH_N_WAIT_START: srv->StartWaitingForReconnects(i[1]); return 0;
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: sync->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT: return (intptr_t)static_cast<NEMessage*>(EENewNEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
-    case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT: ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)a->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL); return 0;
     case EE_SCREENS_GAH_E_SHOW_UNIT: form->UnitCall(EE_SCREENS_SEUN_SHOW_UNIT, 0, static_cast<EEUnit*>(p)); return 0;
     case EE_SCREENS_GAH_E_HELP: form->UpdateHelpString(); return 0;
-    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_COUNT: return a->mPlayers.size();
-    case EE_SCREENS_GAH_E_APPLY_CIV: ee_screens_civ_apply_file((const char*)gWorld.mPlayers[a->mPlayers[i[1]]]->mCivilizationFile, gWorld.mPlayers[a->mPlayers[i[1]]]); return 0;
     case EE_SCREENS_GAH_E_POST406: form->GetLoadThread()->Post406(reinterpret_cast<void*>(a->mPlayers[i[1]]), reinterpret_cast<void*>(gWorld.mPlayers[a->mPlayers[i[1]]]->GetTechTree()->mStartEpoch)); return 0;
     case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_POST403: form->GetLoadThread()->Post403(reinterpret_cast<void*>(a->mPlayers[i[1]]), false); return 0;
     case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_POST407: form->GetLoadThread()->Post407(reinterpret_cast<void*>(a->mPlayers[i[1]]), reinterpret_cast<void*>(gWorld.mPlayers[a->mPlayers[i[1]]]->GetTechTree()->mStartEpoch)); return 0;
-    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE: return SaveGame(a->mFileName, TMGetTime(), a->mFlag, a->mDescription);
     case EE_SCREENS_GAH_E_PAUSE: static_cast<NESynchronousServer*>(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_E_UNPAUSE: static_cast<NESynchronousServer*>(gCommunications)->UnpauseGame(); return 0;
-    case EE_SCREENS_GAH_E_SPEC_QUICK: static_cast<FSFileSpec*>(p)->SetFile(UString("EEQuickSave") + a->mName); return 0;
-    case EE_SCREENS_GAH_E_SPEC_FILE_NAME: static_cast<FSFileSpec*>(p)->SetFile(a->mFileName); return 0;
-    case EE_SCREENS_GAH_E_TEXT_NAME: a->mFileName = GetSaveTextName(UString("EEQuickSave") + a->mName, true); return 0;
-    case EE_SCREENS_GAH_E_WRITE: ee_gamecpp_ps_write_save(&a->mFileName, TMGetTime(), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p)), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p))); return 0;
-    case EE_SCREENS_GAH_E_SAVE_INTO: static_cast<FSMemoryFile*>(p)->Save(*reinterpret_cast<FSFileSpec*>(i[1])); return 0;
     case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESUME_GROUP: form->ResumeCurrentGroup(); return 0;
     case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_OBJECT_SELECTION: form->TriggerSubOp(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION); return 0;
     case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_LOAD_TEXT: form->SetLoadText(a->mText); return 0;

@@ -38,7 +38,6 @@ public:
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
     float GetTimeOfDay() const { return this->mTimeOfDay; }
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
-    void SetMap(EEMap* inMap);
     void CreateMiniMap(EEGameState* inState);
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }
 
