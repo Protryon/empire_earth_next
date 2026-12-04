@@ -55,7 +55,14 @@ pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) ->
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn hook_update_keyboard(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+pub(crate) unsafe fn hook_update_keyboard(
+    o: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: *mut f32,
+) -> isize {
     // SAFETY: registered hook and live manager pointer
     unsafe { (hooks().update_keyboard)(o as usize) }
 }

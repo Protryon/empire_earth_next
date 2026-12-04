@@ -96,10 +96,8 @@ pub unsafe extern "C" fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerF
     }
     // SAFETY: the contract
     unsafe { ui_objects::ee_screens_ui_manager_fields(rec) };
-    let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects {
-        mManager: rec.cast(),
-        mMouse: core::ptr::null(),
-    };
+    let mut call =
+        crate::screens::hud_fields::EeScreensManagerCallObjects { mManager: rec.cast(), mMouse: core::ptr::null() };
     ee_screens_ui_manager_construct(&mut call as *mut _ as *mut c_void);
 }
 
