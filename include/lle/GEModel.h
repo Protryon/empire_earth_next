@@ -6,7 +6,6 @@
 #include "rust/base/math.h"
 #include "rust/render/ge.h"
 #include "lle/LLEForward.h"
-#include "lle/GERust.h"
 class GEBoundingBox : public EeGeBoundingBox {
 public:
     GEBoundingBox() : EeGeBoundingBox{{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f} { ee_ge_bbox_compute_dimensions(GERust(*this)); }

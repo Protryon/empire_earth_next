@@ -1,7 +1,6 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GE2DPoint.h (RECONSTRUCTION). Requires <vector>.
 #ifndef LLE_GE2DPOINT_H
 #define LLE_GE2DPOINT_H
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
 class GE2DPoint : public EeGe2DPoint {   // the Rust record (mX, mY; rust/base/math.h)

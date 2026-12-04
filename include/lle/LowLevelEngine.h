@@ -82,7 +82,6 @@ public:
 #include "lle/UReferenceCounter.h"
 #include "lle/FSFile.h"
 #include "lle/FSFileSpec.h"
-#include "lle/FSMemoryFile.h"
 #ifndef LOWLEVELENGINE_EXPORTS
 #include "lle/SESoundManager.h"
 #endif

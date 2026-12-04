@@ -1,7 +1,6 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GEColor.h (RECONSTRUCTION). Not included by the plug-in umbrella.
 #ifndef LLE_GECOLOR_H
 #define LLE_GECOLOR_H
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 class GEColor {                     // sizeof 0xc: red, green, blue (GetRed +0, GetGreen +4, GetBlue +8)
 public:

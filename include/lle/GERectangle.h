@@ -1,30 +1,20 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GERectangle.h (RECONSTRUCTION). Requires GE2DPoint.h and windows.h (tagRECT). The members below the getters
 #ifndef LLE_GERECTANGLE_H
 #define LLE_GERECTANGLE_H
-#include <vector>
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
-class GERectangle : public EeGeRectangle {   // the Rust record (mBottom, mLeft, mRight, mTop; rust/base/math.h)
+class GERectangle : public EeGeRectangle {
 public:
-    float GetBottom() const { return this->mBottom; }
-    float GetLeft() const { return this->mLeft; }
-    float GetRight() const { return this->mRight; }
-    float GetTop() const { return this->mTop; }
-    float GetHeight() const { return this->mBottom - this->mTop; }
-    float GetWidth() const { return this->mRight - this->mLeft; }
-    void SetLeft(float inLeft) { this->mLeft = inLeft; }
-    void SetRight(float inRight) { this->mRight = inRight; }
-    void SetLeft(long inLeft) { this->mLeft = (float)inLeft; }
-    void SetRight(long inRight) { this->mRight = (float)inRight; }
+    float GetBottom() const { return mBottom; }
+    float GetLeft() const { return mLeft; }
+    float GetRight() const { return mRight; }
+    float GetTop() const { return mTop; }
+    float GetHeight() const { return mBottom - mTop; }
+    float GetWidth() const { return mRight - mLeft; }
     GERectangle() : EeGeRectangle{0.0f, 0.0f, 0.0f, 0.0f} {}
-    GERectangle(const GE2DPoint& inTopLeft, const GE2DPoint& inBottomRight)
-        : EeGeRectangle{inBottomRight.mY, inTopLeft.mX, inBottomRight.mX, inTopLeft.mY} {}
-    GERectangle(float inLeft, float inTop, float inRight, float inBottom) : EeGeRectangle{inBottom, inLeft, inRight, inTop} {}
-    GERectangle(const GE2DPoint& inTopLeft, float inWidth, float inHeight)
-        : EeGeRectangle{inTopLeft.mY + (inHeight - 1.0f), inTopLeft.mX, inTopLeft.mX + (inWidth - 1.0f), inTopLeft.mY} {}
-    bool Contains(const GE2DPoint& inPoint) const
-        { return inPoint.mX >= this->mLeft && inPoint.mX <= this->mRight && inPoint.mY >= this->mTop && inPoint.mY <= this->mBottom; }
-    GE2DPoint GetTopLeft() const { return GE2DPoint(this->mLeft, this->mTop); }
+    GERectangle(const GE2DPoint& tl, const GE2DPoint& br) : EeGeRectangle{br.mY, tl.mX, br.mX, tl.mY} {}
+    GERectangle(float l, float t, float r, float b) : EeGeRectangle{b, l, r, t} {}
+    GERectangle(const GE2DPoint& tl, float w, float h) : EeGeRectangle{tl.mY + (h - 1.0f), tl.mX, tl.mX + (w - 1.0f), tl.mY} {}
+    bool Contains(const GE2DPoint& p) const { return p.mX >= mLeft && p.mX <= mRight && p.mY >= mTop && p.mY <= mBottom; }
+    GE2DPoint GetTopLeft() const { return GE2DPoint(mLeft, mTop); }
 };
 #endif
