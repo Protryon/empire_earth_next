@@ -3,8 +3,6 @@
 #define EE_RTSUNIT_H
 #include "rust/sim/records.h"
 
-void EEUnitStoreMoved(const void* inModel);
-
 class EEUnit;
 typedef EEUnit RTSUnit;
 extern "C" long ee_units_unit_file(bool inLoad, void* inUnit, int inDepth, unsigned long inMajorVersion, unsigned long inMinorVersion, void* ioFile);

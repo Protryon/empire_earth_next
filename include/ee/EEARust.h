@@ -87,7 +87,6 @@ public:
 class EESEAChangeLoadText : public EEARust {
 public:
     EESEAChangeLoadText() : EEARust(EE_SCREENS_GA_LOAD_TEXT) {}
-    void Post(const UWideString& inText);
 };
 class EESEAPaint : public EEARust {
 public:

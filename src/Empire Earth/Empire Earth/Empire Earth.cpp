@@ -160,7 +160,6 @@ bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& ou
 
 long EEOpenSaveGameFile(const UString& inName, const UString& inDirectory, FSFileSpec*& outFile) { return gDataPath->FindFile(inDirectory + inName, outFile); }
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer) { ee_units_ub_body(EE_UNITS_UB_DO_PREVIEW_WALL, (uint64_t)(uintptr_t)&inTiles, 0, inTechnology, inPlayer, 0); }
-void EESEAChangeLoadText::Post(const UWideString& inText) { this->mText = inText; gUserInterface->PostAction(this); }
 bool EEIsValidName(const UWideString& inName) { return ee_screens_valid_name(inName, inName.GetLength()); }
 RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
 
@@ -168,11 +167,6 @@ RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_r
 EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel) : UReferenceCounter(URefKind<EEUnitClass>(EeRefKind::UnitClass)) { ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
 EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NULL, 0, 0, 0, NULL, NULL); }
 uint64_t EEUnitClassUpgrade::Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue) { EeUnitsUpgradeMedia m = {reinterpret_cast<void**>(&this->mButton), const_cast<bool*>(&this->mIsLoadingMedia), static_cast<EeUnitsUnitClassUpgradeFields*>(this), this, inPlayer}; return ee_units_upgrade_media(&m, inOp, inArg, inValue); }
-void EEUnitStoreMoved(const void* inModel)
-{
-    EEComplexUnit* u = reinterpret_cast<EEComplexUnit*>(const_cast<char*>(static_cast<const char*>(inModel)) - offsetof(EEComplexUnit, mPhysicalModel));
-    if (u->mInUnitStore) { const GETransformation& loc = u->mPhysicalModel.GetLocation(); ee_units_store_set_location((uint32_t)u->mUnitID, (uintptr_t)u, UFloatBits(loc.GetX()), UFloatBits(loc.GetY()), UFloatBits(loc.GetZ())); }
-}
 EEUnitVectorItem::EEUnitVectorItem(EEComplexUnit* inUnit) { this->mGoals = ee_units_gq_new((uint64_t)(uintptr_t)inUnit); }
 EEUnitVectorItem::EEUnitVectorItem(const EEUnitVectorItem& inItem) { this->mGoals = ee_units_gq_copy(inItem.mGoals); }
 EEUnitVectorItem::~EEUnitVectorItem() { ee_units_gq_free(this->mGoals); }
@@ -232,9 +226,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::MpDeleteTiles: delete[] ((EEMap*)p)->mTileArray; break;
     case O::MpNewTiles: ((EEMap*)p)->mTileArray = new EETile[a[0]]; break;
-    case O::MpTileVecNew: return P64(new std::vector<EETileCoordinate>);
-    case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p; break;
-    case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear(); break;
     case O::MpNewTextureSet: return P64(new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage));
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]); break;
     case O::EntryNewClient: gCommunications = new EEClient; break;
@@ -262,12 +253,6 @@ extern "C" int64_t ee_campaign_vec_op(uint32_t inOp, uintptr_t p, const char* in
 }
 extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
-extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
-extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
-extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
-extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
-extern "C" void ee_units_uu_host_tiles_set(void* outTiles, const long (*inTiles)[2], uint32_t inCount) { static_cast<std::vector<U2DPoint<long> >*>(outTiles)->assign(reinterpret_cast<const U2DPoint<long>*>(inTiles), reinterpret_cast<const U2DPoint<long>*>(inTiles) + inCount); }
-extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount) { static_cast<std::vector<EEUnit*>*>(outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount); }
 extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
 extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
 extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
@@ -278,7 +263,6 @@ extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void
     ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, u, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer);
     return (uint64_t)(uintptr_t)u;
 }
-extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale) { return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale); }
 extern "C" void ee_units_cu_leaked_push(uintptr_t inUnit);
 extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
 {

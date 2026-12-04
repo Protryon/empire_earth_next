@@ -2380,6 +2380,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
                 0
             }
+            O::MpTileVecNew => Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())) as usize as i64,
+            O::MpTileVecDelete => {
+                if p != 0 {
+                    drop(Box::from_raw(p as *mut PtrVec<[c_long; 2]>));
+                }
+                0
+            }
+            O::MpTileVecClear => {
+                if p != 0 {
+                    (*(p as *mut PtrVec<[c_long; 2]>)).clear();
+                }
+                0
+            }
             _ => return None,
         })
     }
@@ -2441,6 +2454,170 @@ unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
 
 unsafe extern "C" fn build_ee_msg(memory: *mut u8) -> *mut c_void {
     super::msg_objs::ee_gamecpp_msg_build(memory.cast())
+}
+
+/// Rust-owned `std::vector<T>`-layout buffer (`{ begin, end, cap_end }`), compatible with `{ begin, end }` readers.
+#[repr(C)]
+struct PtrVec<T> {
+    begin: *mut T,
+    end: *mut T,
+    cap_end: *mut T,
+}
+
+impl<T: Copy> PtrVec<T> {
+    fn new() -> Self {
+        Self { begin: core::ptr::null_mut(), end: core::ptr::null_mut(), cap_end: core::ptr::null_mut() }
+    }
+
+    unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
+        let mut v = if self.begin.is_null() {
+            Vec::new()
+        } else {
+            let len = self.end.offset_from(self.begin) as usize;
+            let cap = self.cap_end.offset_from(self.begin) as usize;
+            Vec::from_raw_parts(self.begin, len, cap)
+        };
+        let r = f(&mut v);
+        let mut v = core::mem::ManuallyDrop::new(v);
+        if v.capacity() == 0 {
+            self.begin = core::ptr::null_mut();
+            self.end = core::ptr::null_mut();
+            self.cap_end = core::ptr::null_mut();
+        } else {
+            self.begin = v.as_mut_ptr();
+            self.end = self.begin.add(v.len());
+            self.cap_end = self.begin.add(v.capacity());
+        }
+        r
+    }
+
+    unsafe fn clear(&mut self) {
+        self.with_vec(|v| v.clear());
+    }
+
+    unsafe fn assign(&mut self, src: &[T]) {
+        self.with_vec(|v| {
+            v.clear();
+            v.extend_from_slice(src);
+        });
+    }
+}
+
+impl<T> Drop for PtrVec<T> {
+    fn drop(&mut self) {
+        if !self.begin.is_null() {
+            // SAFETY: owned by `with_vec`
+            unsafe {
+                let len = self.end.offset_from(self.begin) as usize;
+                let cap = self.cap_end.offset_from(self.begin) as usize;
+                drop(Vec::from_raw_parts(self.begin, len, cap));
+            }
+        }
+    }
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
+    Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())).cast()
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
+    if !tiles.is_null() {
+        drop(Box::from_raw(tiles as *mut PtrVec<[c_long; 2]>));
+    }
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32) {
+    let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
+    (*(out as *mut PtrVec<[c_long; 2]>)).assign(slice);
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
+    Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
+    if !units.is_null() {
+        drop(Box::from_raw(units as *mut PtrVec<usize>));
+    }
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
+    let v = &mut *(out as *mut PtrVec<usize>);
+    v.with_vec(|buf| {
+        buf.clear();
+        buf.reserve(count as usize);
+        for i in 0..count as usize {
+            buf.push(*units.add(i) as usize);
+        }
+    });
+}
+
+#[repr(C)]
+struct GePhysicalModelObj {
+    m_location: ee_base::math::types::GeTransformation,
+    m_model: *mut c_void,
+    m_scale: f32,
+    m_frame: c_ulong,
+}
+
+/// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_cgq_intersects(
+    context: *mut c_void,
+    candidate: u64,
+    line: *const [f32; 6],
+    segment: i32,
+    lod: u32,
+    scale: f32,
+) -> i32 {
+    let pm_off = layout().complex_location as usize;
+    let a = &*((*(context as *const usize) + pm_off) as *const GePhysicalModelObj);
+    let b = &*((candidate as usize + pm_off) as *const GePhysicalModelObj);
+    let l = if segment != 0 {
+        let f = *line;
+        Ge3DLine {
+            start: Ge3DPoint { x: f[0], y: f[1], z: f[2] },
+            direction: GeVector { x: f[3], y: f[4], z: f[5] },
+        }
+    } else {
+        core::mem::zeroed()
+    };
+    i32::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
+        ee_render::ge::physical_walk::ee_ge_physical_table(),
+        &a.m_location,
+        a.m_model,
+        a.m_scale,
+        a.m_frame,
+        &b.m_location,
+        b.m_model,
+        b.m_frame,
+        &l,
+        segment != 0,
+        lod as c_ulong,
+        b.m_scale,
+        b.m_scale,
+        b.m_scale * scale,
+    ))
 }
 
 unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {

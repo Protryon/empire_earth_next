@@ -83,15 +83,11 @@ public:
     void SetHitPoints(long inHitPoints);
 };
 
-// EEComplexUnit::mPhysicalModel: GEPhysicalModel layout; location setters notify EEUnitStoreMoved.
 class EEUnitStoreModel : public GEPhysicalModel {
 public:
     EEUnitStoreModel() {}
     EEUnitStoreModel(const EEUnitStoreModel& inOther) = delete;
     EEUnitStoreModel& operator=(const EEUnitStoreModel& inOther) = delete;
-    void SetLocation(const GETransformation& inLocation) { GEPhysicalModel::SetLocation(inLocation); EEUnitStoreMoved(this); }
-    void SetLocationXY(float inX, float inY) { GEPhysicalModel::SetLocationXY(inX, inY); EEUnitStoreMoved(this); }
-    void SetLocationXYZ(const GE3DPoint& inPoint) { GEPhysicalModel::SetLocationXYZ(inPoint); EEUnitStoreMoved(this); }
 };
 
 EEModel* EEGetPlayerClassGraphic(EEPlayer* inPlayer, EEUnitClass* inClass);
