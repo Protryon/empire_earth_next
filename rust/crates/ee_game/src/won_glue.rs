@@ -211,7 +211,9 @@ unsafe extern "C" fn free_rust_simple_action(p: *mut c_void) {
 /// and one pointer-sized payload (`mFunc` or `mState`).
 pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
     // SAFETY: registers our Box destructor for `EeRefKind::Action`
-    let kind = unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::Action, free_rust_simple_action) };
+    let kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::Action, free_rust_simple_action)
+    };
     Box::into_raw(Box::new(RustSimpleAction {
         head: ActionHeadLayout { counter: RefCounterLayout { kind, ref_count: 1 }, is_undoable: false, class },
         payload,
@@ -220,13 +222,7 @@ pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
 
 /// `WonPackShiftHost`: answers `EeWonImageHost::PackShift` in the game.
 #[cfg(not(test))]
-extern "C" fn pack_shift_host(
-    op: ee_won_gui::imgobj::EeWonImageHost,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: isize,
-) -> isize {
+extern "C" fn pack_shift_host(op: ee_won_gui::imgobj::EeWonImageHost, _: isize, _: isize, _: isize, _: isize) -> isize {
     match op {
         ee_won_gui::imgobj::EeWonImageHost::PackShift if !ee_won_gui::gamewin::ee_won_wm_default().is_null() => {
             ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift() as isize
@@ -265,11 +261,8 @@ pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()
         ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
         ee_won_gui::compobj::ee_won_comp_host_register(Some(ee_won_gui::compobj::ee_won_comp_game_host));
         ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
-        let alloc_hosts = ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts {
-            ctl: None,
-            dialog: None,
-            browse: Some(img_text_browse),
-        };
+        let alloc_hosts =
+            ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts { ctl: None, dialog: None, browse: Some(img_text_browse) };
         // SAFETY: valid struct pointer for the duration of the call
         unsafe { ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts) };
         ee_won_lobby::lobbytext::ee_won_lobbytext_dialog_at(1, ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
