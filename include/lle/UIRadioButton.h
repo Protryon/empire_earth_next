@@ -5,7 +5,6 @@
 class LLE_API UIRadioButton : public UIButton {
 public:
     void Check() { this->KindVirt(EeUiControlSlot::Check) || this->SubCall(EeUiButtonCall::RadioCheck); }
-    bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::RadioIsChecked) != 0; }
 };
 class LLE_API UICheckBox : public UIButton {
 public:

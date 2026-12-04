@@ -25,10 +25,6 @@ public:
     FSMemoryFile(EeFsMemFile* s, bool o) : mState(s), mOwnsState(o) { this->mKind = EE_FS_KIND_MEMORY; }
     ~FSMemoryFile() { ee_fs_mem_finish(this->mState, this->mOwnsState, reinterpret_cast<void**>(&this->mStream), reinterpret_cast<const EeFsString*>(&this->mTemporaryFileName)); }
     static void operator delete(void* o) { ::operator delete(o); }
-    long Load(FSFile& f, unsigned long l) { return ee_fs_mem_load(this->mState, &f, l); }
-    long Load(FSFile& f) { return ee_fs_mem_load_prefixed(this->mState, &f); }
-    long Save(FSFile& f, unsigned long l) { return ee_fs_mem_save(this->mState, &f, l); }
-    long Save(FSFile& f) { return ee_fs_mem_save_prefixed(this->mState, &f); }
     UString mTemporaryFileName;
     URust<EeFsMemFile> mState;
     bool mOwnsState;

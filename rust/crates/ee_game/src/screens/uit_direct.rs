@@ -198,19 +198,15 @@ pub(crate) enum Rec {
     MainFormStrings = 23,
 }
 
-extern "C" {
-    fn ee_screenscpp_rec_offset(kind: u32) -> isize;
-}
-
-/// The record `T` of kind `kind` in the C++ object `o` (a pointer to the class `ee_screenscpp_rec_offset` names).
+/// The record `T` of kind `kind` in the object `o`.
 pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
     #[cfg(not(test))]
-    let off = crate::screens::ui_make::rec_offset(kind)
-        // SAFETY: a plain C++ function of a constant answer
-        .unwrap_or_else(|| unsafe { ee_screenscpp_rec_offset(kind as u32) });
+    let off = crate::screens::ui_make::rec_offset(kind);
     #[cfg(test)]
-    // SAFETY: a plain C++ function of a constant answer
-    let off = unsafe { ee_screenscpp_rec_offset(kind as u32) };
+    let off = {
+        let _ = kind;
+        0isize
+    };
     (o as isize + off) as *mut T
 }
 

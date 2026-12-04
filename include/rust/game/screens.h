@@ -17542,8 +17542,6 @@ long ee_screens_ui_post(const EeScreensUserInterfaceFields *rec,
 /// NULL object, as the original's `this != NULL` test).
 void ee_screens_ui_post_icon_bar_once(EeScreensUserInterfaceFields *rec);
 
-extern ptrdiff_t ee_screenscpp_rec_offset(uint32_t kind);
-
 /// `EEUserInterface::HandleEvent`: the window event of type `kind` (its key's `virtual_key`, its zero-terminated
 /// `text`, the composition's `cursor` and `length`).
 ///

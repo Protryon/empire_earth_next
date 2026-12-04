@@ -6,19 +6,13 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/render/dx7.h"
-#include "rust/render/gfx.h"
-#include "rust/sim/units.h"
-#include "rust/ui/lle_table.h"
 #include "rust/won_lobby/wonnet.h"
 #include "rust/won_lobby/wonfront.h"
 #include "rust/won_lobby/records.h"
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEPhysicalModel.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GETexture.h"
-#include "lle/GETextureManager.h"
 #include "lle/GEViewport.h"
 #include "lle/NESynchronousServer.h"
 #include "lle/UIFontTable.h"
@@ -28,27 +22,23 @@
 #include "lle/UIRadioButton.h"
 #include "lle/UIEditBox.h"
 #include "lle/UResourceFile.h"
-#include "platform/PlatSim.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/EEButtonObject.h"
 #include "ee/EECampaignFormManager.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGhostUnit.h"
 #include "ee/EEGlobalStorage.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EEMap.h"
 #include "ee/EEMouse.h"
 #include "ee/EEPlayer.h"
-#include "ee/EESEARust.h"
 #include "ee/EEServer.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIManager.h"
-#include "ee/EEUnit.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEWorld.h"
+#include "ee/EEARust.h"
 #include "ee/wonapi/WONRouting.h"
 
 #if defined(__clang__)
@@ -84,27 +74,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
 int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore9OpB2(inOp, p, a, f); }
-
-// ==== Effects layout registration and EEEffectManager forwarders ====================================================
-#define FW_BASE(D, B) ((uint64_t)(reinterpret_cast<uintptr_t>(static_cast<B*>(reinterpret_cast<D*>((uintptr_t)0x10000))) - 0x10000))
-#define FW_GOBJ(m) offsetof(EEGraphicObject, m)
-#define FW_PHYSICAL(m) (offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, m))
-
-void EEGfxObjectLayoutRegister()
-{
-    const EeGfxObjectLayout theLayout = {
-        sizeof(EeGfxObjectLayout), FW_BASE(EEGraphicObject, EeDataGraphicObjectFields), FW_GOBJ(mModels), FW_GOBJ(mTextures),
-        FW_GOBJ(mTagPoints), FW_GOBJ(mTags), FW_GOBJ(mModel), FW_GOBJ(mDefaultPoint), FW_GOBJ(mTopPoint),
-        FW_GOBJ(mTurretParts), FW_GOBJ(mOrbitals), offsetof(EETurretPart, mModel), offsetof(EEOrbital, mModel),
-        offsetof(EEOrbital, mSpeed), offsetof(EEOrbital, mAngle), FW_BASE(EEGraphicEffect, EeDataGraphicEffectFields),
-        offsetof(EEGraphicEffect, mGraphicObject), FW_PHYSICAL(mScale), FW_PHYSICAL(mFrame), offsetof(EEComplexUnit, mTurretAngles),
-        offsetof(EEUnitClassUpgrade, mModel), offsetof(EEGraphicEffect, mLinkedEffect1), FW_GOBJ(mFileName), FW_GOBJ(mTextureName),
-        FW_GOBJ(mShadowModelName), FW_GOBJ(mShadowTextureName), FW_GOBJ(mModelNames), FW_GOBJ(mTextureNames), FW_GOBJ(mTexture),
-        FW_GOBJ(mShadowModel), FW_GOBJ(mShadowTexture), FW_GOBJ(mSounds1), FW_GOBJ(mSounds2), FW_GOBJ(mBar),
-        FW_BASE(EEGraphicObject, EeDataMediaUse), offsetof(EEGraphicEffect, mNumLoads), offsetof(EEUnitClassUpgrade, mName)};
-    ee_gamecpp_fw_register(&theLayout);
-}
-static const bool kGfxLayoutRegistered = (EEGfxObjectLayoutRegister(), true);
 
 // ==== User Interface Thread shims & WON list boxes ==================================================================
 
@@ -177,25 +146,8 @@ static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(E
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
 static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }
 
-#define EE_REC(C, R) (intptr_t)static_cast<R*>(reinterpret_cast<C*>(0x1000)) - 0x1000
-#define EE_MEM(C, M) ((intptr_t)&(reinterpret_cast<C*>(0x1000)->M) - 0x1000)
-extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
-{
-    static const intptr_t kOffsets[] = {
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, EE_REC(EEARust, EeScreensGaFields),
-        0, EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
-        EE_REC(EEButtonObject, EeDataButtonFields), 0,
-        EE_REC(EESelectedGroup, EeUnitsGroup), EE_REC(EEGhostUnit, EeUnitsGhostFields),
-        0, 0, 0, EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName), 0};
-    return kOffsets[inKind];
-}
-#undef EE_REC
-#undef EE_MEM
-
 // ==== Layout checks =================================================================================================
 static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields) && sizeof(EEGroup) == sizeof(EeUnitsGroup), "mouse & group");
-static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "ghost transform");
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
               sizeof(GERectangle) == sizeof(EeGeRectangle) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
               sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor) &&

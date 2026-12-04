@@ -18,7 +18,6 @@
 #include "rust/ui/lle_form.h"
 #include "rust/ui/ids.h"
 #include "rust/ui/eventobj.h"
-struct UIDbDataForms;
 class LLE_API UIEntity {
 public:
     UIEntity(const UIEntity&) = delete;
@@ -38,7 +37,6 @@ public:
     explicit UIEvent(EeUiEventKind inKind = EeUiEventKind::Plain, uintptr_t inA = 0, uintptr_t inB = 0, uintptr_t inC = 0)
         : UReferenceCounter(URefKind<UIEvent>(EeRefKind::UiEvent)), EeUiEventFields{0, inKind, {inA, inB, inC}} {}
     ~UIEvent() { ee_ui_event_drop(this); }
-    long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return ee_ui_event_process(this, inForm, inEntity); }
 };
 static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, "ee_ui eventobj.rs fields_of");
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && offsetof(GERectangle, mBottom) == offsetof(EeUiRect, bottom) &&
@@ -65,13 +63,10 @@ public:
         { ee_ui_form_add_hot_key(this->mRust, k, m1, m2, m3, jp, p, ju, dp, g, af); }
     long DrawClippedText(const GERectangle& r, GEText* t, UIControl* c) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)t, (intptr_t)c, UIF4(r)); }
     UIControl* GetControl(unsigned long i) const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::Control, (intptr_t)i)); }
-    UIControl* GetControlById(unsigned long id) { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::ControlById, (intptr_t)id)); }
     UIEntityGroup* GetEntityGroup(unsigned long i) const { return reinterpret_cast<UIEntityGroup*>(this->Call(EeUiFormCall::EntityGroup, (intptr_t)i)); }
     UIFormManager* GetFormManager() const { return reinterpret_cast<UIFormManager*>(this->Call(EeUiFormCall::FormManager)); }
     UIEvent* GetFormUpdateEvent() const { return reinterpret_cast<UIEvent*>(this->Call(EeUiFormCall::Event, 13)); }
     UIManager* GetManager() const { return reinterpret_cast<UIManager*>(this->Call(EeUiFormCall::Manager)); }
-    void RemoveHotKey(unsigned long k, unsigned long m1, unsigned long m2, unsigned long m3, unsigned long g)
-        { this->Call(EeUiFormCall::RemoveHotKeyKeys, ee_ui_form_pack_keys(k, m1, m2, m3), (intptr_t)g); }
     void SetFormActivateEvent(UIEvent* e) { this->Call(EeUiFormCall::SetEvent, 14, (intptr_t)e); }
     void SetFormCloseEvent(UIEvent* e) { this->Call(EeUiFormCall::SetEvent, 1, (intptr_t)e); }
     void SetFormDeactivateEvent(UIEvent* e) { this->Call(EeUiFormCall::SetEvent, 15, (intptr_t)e); }
@@ -80,7 +75,6 @@ public:
     void SetFormUpdateEvent(UIEvent* e) { this->Call(EeUiFormCall::SetEvent, 13, (intptr_t)e); }
     void SetTabbing(bool t) { this->Call(EeUiFormCall::SetTabbing, t); }
     bool SetTabStop(unsigned long s) { return this->Call(EeUiFormCall::SetTabStop, (intptr_t)s) != 0; }
-    void UpdateHelpString() { this->Call(EeUiFormCall::UpdateHelpString); }
     intptr_t Call(EeUiFormCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_form_call(this->mRust, c, a, b, f); }
     URust<EeUiForm> mRust;
 };
