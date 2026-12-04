@@ -1414,6 +1414,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 (*links).mModel = crate::units::host_fwd::sys::media_get(rec.mGraphic as c_ulong).cast();
                 0
             }
+            EE_UNITS_UC_ANIMAL_ID => (*(a as usize as *const ee_data::tables::EeDataAnimalFields)).mAnimalID as i64,
             EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
                 crate::units::host_fwd::sys::media_load(p(a), op == EE_UNITS_UC_MODEL_LOAD);
                 0
@@ -1893,6 +1894,54 @@ pub(crate) unsafe fn cls(
                     std::ptr::null(),
                     &mut io.p,
                 );
+                0
+            }
+            crate::units::cls_host::EE_UNITS_CLS_R_HULL_CENTER => {
+                let hc = crate::astar::cm_io::area(b).hull_center;
+                (hc.x as u32 as i64) | ((hc.y as u32 as i64) << 32)
+            }
+            crate::units::cls_host::EE_UNITS_CLS_SHORE_IN_REGION => {
+                extern "C" fn push(ctx: *mut c_void, x: c_long, y: c_long) {
+                    // SAFETY: valid EeUnitsClsListHandle from io.list
+                    unsafe {
+                        crate::units::cls_host::ee_units_cls_push(
+                            ctx as *mut crate::units::cls_host::EeUnitsClsListHandle,
+                            x as i32,
+                            y as i32,
+                        );
+                    }
+                }
+                let id = b as u16;
+                crate::astar::area_shore::ee_astar_continent_shore_in_regions(a, &id, 1, c as c_long, io.list, push);
+                0
+            }
+            crate::units::cls_host::EE_UNITS_CLS_SHORE_NEXT_TO => {
+                extern "C" fn push(ctx: *mut c_void, x: c_long, y: c_long) {
+                    // SAFETY: valid EeUnitsClsListHandle from io.list
+                    unsafe {
+                        crate::units::cls_host::ee_units_cls_push(
+                            ctx as *mut crate::units::cls_host::EeUnitsClsListHandle,
+                            x as i32,
+                            y as i32,
+                        );
+                    }
+                }
+                crate::astar::area_shore::ee_astar_continent_shore_next_to(a, b as u16, io.list, push);
+                0
+            }
+            crate::units::cls_host::EE_UNITS_CLS_ADJACENT_IDS => {
+                if let Some(r) = crate::astar::world_view::cm() {
+                    let cap = r.flags_width.max(0) as usize;
+                    let mut ids = vec![0u16; cap];
+                    let n = crate::astar::cm_queries::ee_astar_cmq_adjacent_ids(r, b as u16, false, ids.as_mut_ptr());
+                    for &id in &ids[..n] {
+                        crate::units::cls_host::ee_units_cls_push(
+                            io.list as *mut crate::units::cls_host::EeUnitsClsListHandle,
+                            i32::from(id),
+                            0,
+                        );
+                    }
+                }
                 0
             }
             _ => return None,

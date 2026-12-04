@@ -176,6 +176,14 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 let epoch = crate::units::host_fwd::player_epoch((*rec::rts(a)).mPlayer as u64);
                 crate::units::host_fwd::epoch_high_tech_tools(epoch)
             }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
+                crate::units::host_fwd::preload_post(
+                    0x409,
+                    (*rec::rts(a)).mPlayer as u64,
+                    (*rec::class(a)).mUnitType as c_long,
+                );
+                0
+            }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
                 crate::units::host_fwd::sys::snd_get(io.i[0] as c_long as c_ulong) as usize as i64
             }

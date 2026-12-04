@@ -185,11 +185,7 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
     })
 }
 
-extern "C" {
-    fn ee_units_cls_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsClsIo) -> i64;
-}
-
-// ---- round 9's statements (3400..3449: EEUnitClassMoveOp's switch, EEUnitClass.cpp, takes every op from 39)
+// ---- round 9's statements (3400..3449)
 /// `p = gWorld.mMap->GetTileLocation(c, d)` (untouched when there is no tile)
 pub const EE_UNITS_CLS_R_TILE_LOCATION: i32 = 3400;
 /// `EELoadTransportGoalCast(unit->GetGoal())`
@@ -278,8 +274,7 @@ impl ClsGame {
         if let Some(v) = unsafe { crate::units::uc_host_fwd::cls(op, a, b, c, d, io) } {
             return v;
         }
-        // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe { ee_units_cls_host(op, a, b, c, d, io) }
+        0
     }
     fn list(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, ab: Tile) -> Vec<Tile> {
         let mut handle = EeUnitsClsListHandle::default();

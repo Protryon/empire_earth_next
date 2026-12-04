@@ -1058,7 +1058,7 @@ use crate::astar::cm_unit::PATH_NON_SPACE;
 ///
 /// # Safety
 /// `player` a live player, the preloading object live.
-unsafe fn preload_post(message: c_ulong, player: u64, value: c_long) {
+pub(crate) unsafe fn preload_post(message: c_ulong, player: u64, value: c_long) {
     // SAFETY: the caller's contract
     unsafe {
         let id = (*crate::world::player_fields::rts_of(player)).mPlayerID as c_long;
@@ -1858,6 +1858,18 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 );
                 0
             }
+            EE_UNITS_CU_TOWN_CONTAINS => {
+                let pt = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
+                i64::from(crate::astar::area_ops::ee_astar_area_hull_contains(crate::astar::cm_io::area(a), pt))
+            }
+            EE_UNITS_CU_TOWN_DISTANCE => {
+                let pt = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
+                let closest =
+                    crate::astar::area_ops::ee_astar_area_hull_closest_outline_point(crate::astar::cm_io::area(a), pt);
+                let dx = pt.x.wrapping_sub(closest.x);
+                let dy = pt.y.wrapping_sub(closest.y);
+                i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
+            }
             EE_UNITS_CU_S_ANIMATION_MODEL => {
                 let m = sys::gobj_model(p(unit_model(unit)), (*cx(unit)).mAnimation as usize);
                 set_unit_pm_model(unit, m);
@@ -2277,6 +2289,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 );
                 0
             }
+            EE_UNITS_EUM_FOREST_TILES => i64::from(crate::astar::cm_io::area_tile_count(a)),
             _ => return None,
         })
     }
@@ -3644,6 +3657,45 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                 );
                 0
             }
+            // case 14: deposit (a container, b carrier, c near, x amount, y carried, f bonus)
+            14 => {
+                crate::units::uu_note::ee_units_uu_note_event(x, c as c_long as i32, 3);
+                let player = (*rts(a)).mPlayer;
+                crate::units::player_kind::ee_units_player_add_resource(
+                    player.cast(),
+                    (*uf(b)).mResourceType as c_long,
+                    x as c_long,
+                );
+                if crate::ai::personality::ee_ai_trace_on() {
+                    let is_comp = !player.is_null()
+                        && *(player as *const crate::units::player_kind::EeUnitsPlayerKindTag)
+                            == crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+                    if is_comp {
+                        let pid = player_id_of(player as u64);
+                        if crate::ai::personality::ee_ai_experiment(u64::from(pid), c"deposits".as_ptr()) {
+                            let msg = format!(
+                                "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}\0",
+                                (*rts(b)).mUnitID,
+                                (*crate::units::rec::class(b)).mUnitType,
+                                (*uf(b)).mResourceType,
+                                y,
+                                x,
+                                f64::from(f),
+                                (*rts(a)).mUnitID,
+                                crate::units::cu_view::game_time(),
+                            );
+                            crate::ai::trace_line::ee_ai_trace_out(
+                                player.cast(),
+                                c"deposit".as_ptr(),
+                                msg.as_ptr().cast(),
+                            );
+                        }
+                    }
+                }
+                0
+            }
+            // case 59: gContinentManager.GetPathAreaAt(x, y)
+            59 => crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, x as c_long, y as c_long),
             _ => return None,
         })
     }
@@ -3716,6 +3768,8 @@ pub(crate) unsafe fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Optio
                 out[2] = pt[2];
                 0
             }
+            // spot 12: ((EEAIPathArea*)unit)->GetID()
+            12 => i32::from(crate::astar::cm_io::path_area(unit).id),
             // spot 13030: wall model box top at its frame
             13030 => {
                 let cxu = (*uf(unit)).mComplexUnit as u64;

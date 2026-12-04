@@ -89,20 +89,7 @@ EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTab
 
 // (FacesPoint and its CBQR record: ucn_noted.rs, inline in ee/EEUnit.h)
 
-// The movement bodies' world (ee_units cls_move_host.rs EE_UNITS_CLS_MV_*: the class bodies' host switch passes them
-// here, where the path manager's and the screens' headers are); one statement a case (round 8: the compound cases
-// split, their choices Rust's)
-int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int64_t inC, int64_t inD, EeUnitsClsIo* io)
-{
-    EEUnitGoal* theGoal = (EEUnitGoal*)(uintptr_t)inB;
-    EEComplexUnit* theOther = (EEComplexUnit*)(uintptr_t)inB;
-    GE3DPoint& p = *reinterpret_cast<GE3DPoint*>(io->p);
-    switch (inOp) {
-    // round 9 (cls_host.rs EE_UNITS_CLS_R_*: the class bodies' compound reads split; b the object)
-    case EE_UNITS_CLS_R_HULL_CENTER: return (int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mX | ((int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mY << 32);
-    }
-    return 0;
-}
+// (EEUnitClassMoveOp: all Rust in uc_host_fwd.rs)
 
 // (Attacked and its CBXA record: ucn_noted.rs, inline in ee/EEUnit.h)
 
@@ -151,7 +138,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_COPY_NAME:
         theClass->mName.Copy((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName, 0, strlen((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName), 0, true);
         return 0;
-    case EE_UNITS_UC_ANIMAL_ID: return EEUcObject<EEAnimal>(inA)->mAnimalID;
     case EE_UNITS_UC_RECORD_TECH_NODE: return EEObj(gTechTree.Get(static_cast<EEUnitClassRecord*>(inUnit)->mTechnology));
     case EE_UNITS_UC_NUM_RESEARCH: return theClass->GetNumResearchTechnologies();
     case EE_UNITS_UC_RESEARCH_TECH_NODE: return EEObj(gTechTree.Get(theClass->mResearchTechnologies[(size_t)inB]));
@@ -237,32 +223,7 @@ long EEGetConversionCost(EEComplexUnit* inUnit)
                                                            (int32_t)inUnit->mStats->mPower});
 }
 
-// The class bodies' host (ee_units cls_host.rs; EE_UNITS_CLS_*): the continent manager's lists, the unit utilities'
-// leaves that keep their records, the path lengths and a unit's reads and trial location (EEUnitClassTransports.cpp's
-// until units round 15; the movement statements: EEUnitClassMoveOp above)
-extern "C" int64_t ee_units_cls_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, EeUnitsClsIo* ioIo)
-{
-    EEComplexUnit* theUnit = (EEComplexUnit*)(uintptr_t)inA;
-    std::vector<U2DPoint<long> > theTiles;
-    if (inOp >= EE_UNITS_CLS_MV_CLOSEST_TILE)
-        return EEUnitClassMoveOp(inOp, theUnit, inB, inC, inD, ioIo);   // EEUnitClass.cpp
-    // (the cargo, container, command, home base, turn speeds, projectile category and map size: cls_host.rs)
-    switch (inOp) {
-    case EE_UNITS_CLS_SHORE_IN_REGION: ((EEAIContinent*)(uintptr_t)inA)->GetShoreInRegion((unsigned short)inB, theTiles, (long)inC); break;
-    case EE_UNITS_CLS_SHORE_NEXT_TO: ((EEAIContinent*)(uintptr_t)inA)->GetShoreNextTo((unsigned short)inB, theTiles); break;
-    case EE_UNITS_CLS_ADJACENT_IDS: {
-        std::vector<unsigned short> theIDs;
-        gContinentManager.GetAdjacentIDs(theIDs, (unsigned short)inB);
-        for (size_t i = 0; i < theIDs.size(); i++)
-            theTiles.push_back(U2DPoint<long>(theIDs[i], 0));
-        break;
-    }
-    // the waypoints' operations: Rust (cls_host.rs waypoint_op)
-    }
-    for (size_t i = 0; i < theTiles.size(); i++)
-        ee_units_cls_push((EeUnitsClsListHandle*)ioIo->list, (int32_t)theTiles[i].mX, (int32_t)theTiles[i].mY);
-    return 0;
-}
+// (ee_units_cls_host: all Rust in uc_host_fwd.rs)
 
 // ---- EEUnitClassShots.cpp (folded in, units round 16; new in R5b.4 round 32): the shots' bodies of EEUnitClass, one
 // class keyed by its kind (ee/EEUnitKind.h). Each EEUC* class was a subclass with these bodies as its overrides; they

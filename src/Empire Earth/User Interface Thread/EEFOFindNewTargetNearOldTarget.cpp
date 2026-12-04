@@ -226,56 +226,12 @@ extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const fl
     ee_units_cu_set_transformation(static_cast<EEComplexUnit*>(UUUnit(inComplex)), &static_cast<const GETransformation&>(GETransformation((const float(*)[4])inMatrix)), true);
 }
 
-// a tile list's questions: all in one area of the kind (inWhich 0), any shore tile
-extern "C" uint8_t ee_units_uu_host_tiles_test(int32_t inWhich, const long (*inTiles)[2], uint32_t inCount, int32_t inKind)
-{
-    return inWhich == 0 ? gContinentManager.InSameArea(std::vector<U2DPoint<long> >(UUPoints(inTiles), UUPoints(inTiles) + inCount), inKind) : gContinentManager.HasShoreTile(std::vector<U2DPoint<long> >(UUPoints(inTiles), UUPoints(inTiles) + inCount));
-}
-
-// the spot searches' questions (ee_units uu_spots.rs): where a unit dropped onto inUnit stands (0), whether a piece is
-// left out (1), the path area at (inX, inY) (2), a gate's two ends (3)
-extern "C" int32_t ee_units_uu_host_spot(int32_t inWhich, uint64_t inUnit, int32_t inX, int32_t inY, float* outPoint)
-{
-    // (the drop point, the path area and the gate's ends: ee_sim units uu_world_ops.rs over these statements)
-    switch (inWhich) {
-    case 12: return ((EEAIPathArea*)(uintptr_t)inUnit)->GetID();
-    }
-    return 0;
-}
-
-// the vectors of tiles and units
-// ---- the round-2 world (ee_units uu_world.rs over uu_host.rs): the questions and writes of the moved bodies ----
-
-// (EEPlanWall's new piece, UUMakeWallPiece: ee_sim units uu_world_ops.rs make_wall_piece over the cases 43-56 below)
-
+// (ee_units_uu_host_tiles_test, ee_units_uu_host_spot: all Rust in uu_host.rs, host_fwd.rs)
 extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64_t inB, uint64_t inC, int32_t inX, int32_t inY, float inF)
 {
     switch (inWhich) {
-    // (the build target, the idle restart, a tile's unit, the ambient clearing, the step aside, the editor's
-    // transport and the wall piece: ee_sim units uu_world_ops.rs over the cases from 20)
-    case 14: {   // the deposit (inA the container, inB the unit, inC near, inX the amount, inY the carried load, inF the bonus)
-        EEComplexUnit* theCarrier = static_cast<EEComplexUnit*>(UUUnit(inB));
-        ee_units_uu_note_event((int32_t)inX, (int32_t)((long)inC), (int32_t)3);   // TEST ONLY (UUTL)
-        ee_units_player_add_resource(static_cast<EEComplexUnit*>(UUUnit(inA))->mPlayer, theCarrier->mResourceType, inX);
-        // TEST ONLY (docs/AI_RESEARCH.md §8.51, EE_AI_TRACE with EE_AI_EXP deposits): each deposit of a computer player,
-        // to time a gatherer's loads (trace only: nothing here changes the game)
-        if (ee_ai_trace_on()) {
-            EEPlayer* theComputer = static_cast<EEComplexUnit*>(UUUnit(inA))->mPlayer;
-            if (theComputer != NULL && theComputer->mKind != EeUnitsPlayerKindTag::Computer)
-                theComputer = NULL;
-            if (theComputer != NULL && ee_ai_experiment(theComputer->mPlayerID, "deposits")) {
-                char theText[640];
-                snprintf(theText, sizeof(theText), "unit=%lu cls=%ld res=%lu carried=%ld amount=%ld bonus=%.3f store=%lu t=%lu",
-                    (unsigned long)theCarrier->GetUnitID(), (long)theCarrier->mUnitClass->mUnitType, theCarrier->mResourceType, (long)inY,
-                    (long)inX, (double)inF, (unsigned long)static_cast<EEComplexUnit*>(UUUnit(inA))->GetUnitID(), (unsigned long)gPhysics->mGameTime);
-                ee_ai_trace_out(theComputer, "deposit", theText);   // ee_ai trace_line.rs
-            }
-        }
-        return 0;
-    }
     case 25: UUTile(inA)->mUnits = UUTile(inA)->AddUnit(UUUnit(inB), UUTile(inA)->mUnits); return 0;
     case 35: return (uint64_t)(int64_t)gUIManager->GetScenarioEditorForm()->GetUnitUnderMouse();
-    case 59: return UUHandle(gContinentManager.GetPathAreaAt(U2DPoint<long>(inX, inY)));
     }
     return 0;
 }

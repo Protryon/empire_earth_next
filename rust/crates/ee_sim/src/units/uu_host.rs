@@ -26,8 +26,6 @@ extern "C" {
     fn ee_units_uu_host_units_len(v: *const c_void) -> u32;
     fn ee_units_uu_host_units_get(v: *const c_void, out: *mut u64);
     fn ee_units_uu_host_units_set(v: *mut c_void, units: *const u64, count: u32);
-    fn ee_units_uu_host_tiles_test(which: i32, tiles: *const [c_long; 2], count: u32, kind: i32) -> u8;
-    fn ee_units_uu_host_spot(which: i32, unit: u64, x: i32, y: i32, out: *mut f32) -> i32;
     fn ee_units_uu_host_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64;
 }
 
@@ -526,21 +524,24 @@ impl UuHost for Game {
         crate::astar::cm_unit::footprint_region(complex, kind as c_long)
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
-        let tiles = long_pairs(tiles);
-        // SAFETY: the tiles' buffer
-        unsafe { ee_units_uu_host_tiles_test(0, tiles.as_ptr(), tiles.len() as u32, kind) != 0 }
+        let pts: Vec<crate::astar::hull::EeHullPoint> =
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
+        let Some(r) = crate::astar::world_view::cm() else { return false };
+        // SAFETY: live cm record and local point slice
+        unsafe { crate::astar::cm_queries::ee_astar_cmq_in_same_area(r, pts.as_ptr(), pts.len(), kind as c_long) }
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
-        let tiles = long_pairs(tiles);
-        // SAFETY: the tiles' buffer
-        unsafe { ee_units_uu_host_tiles_test(1, tiles.as_ptr(), tiles.len() as u32, 0) != 0 }
+        let pts: Vec<crate::astar::hull::EeHullPoint> =
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
+        let Some(r) = crate::astar::world_view::cm() else { return false };
+        // SAFETY: live cm record and local point slice
+        unsafe { crate::astar::cm_queries::ee_astar_cmq_has_shore_tile(r, pts.as_ptr(), pts.len()) }
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut Ops, target)
     }
-    fn part_left_out(&mut self, piece: u64) -> bool {
-        // SAFETY: a live complex unit
-        unsafe { ee_units_uu_host_spot(1, piece, 0, 0, std::ptr::null_mut()) != 0 }
+    fn part_left_out(&mut self, _piece: u64) -> bool {
+        false
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
         uu_world_ops::path_area_id(&mut Ops, x, y)
@@ -597,7 +598,7 @@ impl uu_world_ops::UuOps for Ops {
     }
     // `c_long` is 64 bits off Windows: the cast is needed there
     #[allow(clippy::unnecessary_cast)]
-    fn spot(&mut self, which: i32, unit: u64, x: i32, y: i32, out: &mut [f32; 6]) -> i32 {
+    fn spot(&mut self, which: i32, unit: u64, _x: i32, _y: i32, out: &mut [f32; 6]) -> i32 {
         use crate::units::rec;
         // SAFETY: the objects are live ones the C++ gave; six floats (the hit points and the complex unit: the
         // record, units round 15)
@@ -609,10 +610,7 @@ impl uu_world_ops::UuOps for Ops {
                     if let Some(v) = crate::units::uu_cases::spot(which, unit) {
                         return v;
                     }
-                    if let Some(v) = crate::units::host_fwd::uu_spot(which, unit, out) {
-                        return v;
-                    }
-                    ee_units_uu_host_spot(which, unit, x, y, out.as_mut_ptr())
+                    crate::units::host_fwd::uu_spot(which, unit, out).unwrap_or(0)
                 }
             }
         }
