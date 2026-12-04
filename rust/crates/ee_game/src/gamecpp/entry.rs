@@ -548,12 +548,18 @@ unsafe extern "C" fn panic_line(line: *const c_char) {
 pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
     // SAFETY: panic_line is callable from any thread for the process' life
     unsafe { crate::ee_rust_init(panic_line) }; // first: a panic anywhere after this reaches a log
-                                                // TEST ONLY: the fixture's configure step, which EETestFixture.cpp registers at static initialization (nothing
-                                                // unless EE_TEST_UI is set)
-    let configure = crate::gamecpp::globals::get!(gEETestFixtureConfigure);
-    if !configure.is_null() {
-        // SAFETY: a `void (*)()` the C++ stored
-        unsafe { core::mem::transmute::<*mut core::ffi::c_void, extern "C" fn()>(configure)() };
+    #[cfg(not(test))]
+    {
+        // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
+        // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
+        unsafe {
+            ee_render::geval::viewport_ffi::ee_ge_viewport_default(core::ptr::addr_of_mut!(gobj::gViewport).cast())
+        };
+        crate::won_glue::init_won_glue();
+        unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
+            0
+        }
+        crate::fixture::ffi::ee_fixture_configure(noop_fixture_cb);
     }
     let mut splash = super::start_screen::StartScreen::new(instance as usize);
     let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;

@@ -21,10 +21,7 @@ PART_OF = {m: "exe" for m in MODULES if m != "exe"}
 # PlatFont — including PlatFontRegisterBuiltIn — are Rust: rust/crates/ee_base, linked through ee_rust)
 PLATFORM_UNITS = []
 EXTRA_UNITS = {"lle": PLATFORM_UNITS,
-               "exe": [# the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
-                       "Empire Earth/Units/EEWorldLayout.cpp",
-                       # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
-                       "Empire Earth/Empire Earth/EETestFixture.cpp"]}
+               "exe": []}
 
 
 def _won_extra_units():

@@ -298,6 +298,15 @@ pub unsafe extern "C" fn ee_app_won_front_host(op: u32, a: isize, b: isize, c: i
     unsafe { crate::won_front::front_host(op, a, b, c) }
 }
 
+/// Ensures WON lobby glue & front host are registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn init_won_glue() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        ee_app_won_glue_init(None);
+    });
+}
+
 /// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
 #[no_mangle]
 pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
@@ -683,6 +692,14 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             if f != 0 {
                 // SAFETY: callback registered by `ee_app_won_glue_init`
                 unsafe { std::mem::transmute::<usize, unsafe extern "C" fn()>(f)() };
+            } else {
+                #[cfg(not(test))]
+                // SAFETY: pure-Rust replacement for `EEWonFrontHost.inl`'s `WonLobbyServerNew`
+                unsafe {
+                    let adapter = crate::gamecpp::global_objects::pref().mNetworkAdapter as c_ulong;
+                    *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCommunications) =
+                        crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false);
+                }
             }
             0
         }

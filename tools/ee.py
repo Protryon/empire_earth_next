@@ -133,7 +133,8 @@ def lib_paths():
 
 
 # the static runtime: MSVC CRT + vcruntime + UCRT + the MSVC STL (+ kernel32, which their startup code imports)
-RUNTIME_LIBS = ["libcmt.lib", "libvcruntime.lib", "libucrt.lib", "libcpmt.lib", "oldnames.lib", "kernel32.lib"]
+RUNTIME_LIBS = ["libcmt.lib", "libvcruntime.lib", "libucrt.lib", "legacy_stdio_definitions.lib",
+                "legacy_stdio_wide_specifiers.lib", "libcpmt.lib", "oldnames.lib", "kernel32.lib"]
 
 
 def module_filename(mod):

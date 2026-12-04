@@ -32,8 +32,6 @@ mod sys {
     use core::ffi::{c_char, c_ulong, c_void};
     extern "C" {
         pub fn fwrite(ptr: *const c_void, size: usize, nmemb: usize, stream: *mut c_void) -> usize;
-        pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
-        pub fn ee_units_eu_cpp_delete(unit: *mut c_void);
         pub fn ee_units_dm_dop(what: i32, d: *mut c_void, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64;
         pub fn ee_units_dop_more(what: i32, object: *mut c_void, b: i64, c: i64) -> i64;
         pub fn ee_units_script_action_name(action: u32) -> *const c_char;
@@ -129,7 +127,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         | EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
             #[cfg(not(test))]
             {
-                sys::ee_units_cu_cpp_pool(op, unit, a, b, c)
+                super::unit_objs::complex_pool_op(op, unit, a, b, c)
             }
             #[cfg(test)]
             0
@@ -405,7 +403,7 @@ pub unsafe extern "C" fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _
     match op {
         EE_UNITS_EUM_DELETE => {
             #[cfg(not(test))]
-            sys::ee_units_eu_cpp_delete(unit);
+            super::unit_objs::unit_delete(unit);
             0
         }
         EE_UNITS_EUM_CLASS_NAME => class_name_ptr(rec::un(unit as usize).mUnitClass as usize) as usize as i64,

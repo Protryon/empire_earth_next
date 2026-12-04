@@ -64,12 +64,9 @@ RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:
 # EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs; ee_gamecpp_msg_start_loading,
 # message.rs.)
-HARNESS_HOOKS = [
-    ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
-    ("Empire Earth/Empire Earth/Empire Earth.cpp",
-     "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
-    ("Empire Earth/Graphics Thread/EEGraphics.cpp", "unsigned long EEGraphics::Main(void* inGraphics)"),
-]
+# All harness hooks are now #[inline(never)] Rust exports (EECreateInstanceMutex, ee_gamecpp_startup_sounds,
+# ee_gamecpp_msg_start_loading, EEPlayer::SetGameResult, EEPointUnitOrTile, EEGraphics::Main).
+HARNESS_HOOKS = []
 for _unit, _decl in HARNESS_HOOKS:
     TEST_PROFILES["windowed-software"].setdefault(_unit, []).append(
         ("\n" + _decl + "\n", "\n__declspec(noinline) " + _decl + "   // TEST PROFILE: harness hook\n", 1))
@@ -124,7 +121,11 @@ def static_libs(rust_lib=None):
 
 
 LINK_FLAGS = ["/INCREMENTAL:NO", "/OPT:REF", "/OPT:ICF", "/MACHINE:X64", "/SUBSYSTEM:WINDOWS", "/NODEFAULTLIB",
-              "/FIXED", "/BASE:0x400000", "/HIGHENTROPYVA:NO", "/ENTRY:WinMainCRTStartup", "/ERRORLIMIT:0", "/DEBUG"]
+              "/FIXED", "/BASE:0x400000", "/HIGHENTROPYVA:NO", "/ENTRY:WinMainCRTStartup", "/ERRORLIMIT:0", "/DEBUG",
+              # TEST ONLY: presentation bridge EETestUI* & EETestComms* symbols (were pragmas in User Interface.cpp / EETestFixture.cpp)
+              "/INCLUDE:EETestUILock", "/INCLUDE:EETestUIFormCount", "/INCLUDE:EETestUIForm", "/INCLUDE:EETestUIFormID",
+              "/INCLUDE:EETestUIFormControlCount", "/INCLUDE:EETestUIFormControl", "/INCLUDE:EETestUIControlIs",
+              "/INCLUDE:EETestCommsRefresh", "/INCLUDE:gEETestComms"]
 # A checkout-independent exe: the same commit gives the same bytes in every worktree (tools/sim_bench.py --cache keys
 # a game on them; PORT_LEARNINGS.md "Checkout-independent builds"). /Brepro writes a hash of the image where the link
 # time was (the COFF header's and the debug directory's time stamps); /PDBALTPATH:%_PDB% names the PDB in the debug
