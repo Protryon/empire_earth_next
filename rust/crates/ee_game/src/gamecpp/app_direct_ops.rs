@@ -333,10 +333,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
 
             // ---- Empire Earth.cpp (EECommandLineOp)
             O::EntrySetPlayerName => {
-                ee_uwstring_assign_text(
-                    wide_global_rec(addr_of!(gobj::gPlayerName).cast()),
-                    a[0] as usize as *const c_char,
-                );
+                ee_uwstring_assign_text(wide_global_rec(gobj::gPlayerName.0.cast()), a[0] as usize as *const c_char);
                 0
             }
             O::EntrySetHostGameName => {
@@ -554,9 +551,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::StPlayerIsLocalName => {
                 let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.rec);
                 let other = if a[0] != 0 {
-                    ee_uwstring_text(wide_global_rec(addr_of!(gobj::gWonPlayerName).cast()))
+                    ee_uwstring_text(wide_global_rec(gobj::gWonPlayerName.0.cast()))
                 } else {
-                    ee_uwstring_text(wide_global_rec(addr_of!(gobj::gPlayerName).cast()))
+                    ee_uwstring_text(wide_global_rec(gobj::gPlayerName.0.cast()))
                 };
                 (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
             }
