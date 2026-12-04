@@ -260,8 +260,8 @@ pub(crate) fn cem_save() -> u32 {
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
 pub(crate) fn cem_find_campaign() -> i64 {
     let paths = plain::<[usize; 2]>(S::kScratchCampaignEditorPaths);
-    // SAFETY: live scratch paths slot; `FSPath` begins with `UReferenceCounter` (16 bytes) then `EeFsPath`
-    let path0 = unsafe { ((*paths)[0] + 16) as *mut EeFsPath };
+    // SAFETY: live scratch paths slot; `FSPath` holds `mRust: *mut EeFsPath` past `UReferenceCounter` (16 bytes)
+    let path0 = unsafe { ee_render::ge::cppobj::counted((*paths)[0]) as *mut EeFsPath };
     let name_w = str_direct::wide_at((cem_campaign() as usize + CAMPAIGN_NAME) as *const c_void);
     let ext_s = str_direct::g_ustring(addr_of_mut!(gobj::gCampaignExtension).cast());
     let mut joined = Vec::new();
