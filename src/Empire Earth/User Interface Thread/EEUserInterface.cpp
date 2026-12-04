@@ -295,32 +295,8 @@ static const bool sErrorDisplayRegistered = (gEEGameUI.mErrorDisplay = EEUIFErro
 #define DLG_BOX(x) reinterpret_cast<UIForm*>(x)
 extern "C" uintptr_t ee_screenscpp_dlg_new_button(uintptr_t inDialog, uint32_t inKind, uint32_t inIndex)
 { return (uintptr_t) new EEUIShellButton(inKind, {}, inIndex, NULL, NULL, NULL, GERectangle(GE2DPoint(0.0f, 0.0f), 50.0f, 20.0f), DLG_BOX(inDialog), inIndex, 1); }
-extern "C" void ee_screenscpp_dlg_box_set_layout(uintptr_t inDialog) { DLG_BOX(inDialog)->SetLayout(EEScratch<UILayoutUtility>(kScratchDialogLayout)); }
 extern "C" uintptr_t ee_screenscpp_dlg_new_background(uintptr_t inDialog)
 { return (uintptr_t) new EEUIBGenericBackground(0, "textures\\EEGenericBack_Gold", GETextureDescription{1, 0, DLG_BOX(inDialog)->GetManager()->GetUITextureBitDepth(), 0, false, false, true, true}, EEScratch<UILayoutUtility>(kScratchDialogLayout), DLG_BOX(inDialog), 0, GEColor(EEScratch<float[9]>(kScratchDialogFloats)[4], EEScratch<float[9]>(kScratchDialogFloats)[5], EEScratch<float[9]>(kScratchDialogFloats)[6]), true, 1.0f, 1.0f, 1.0f, 3); }
-extern "C" void ee_screenscpp_dlg_scale_background(uintptr_t inBackground)
-{ reinterpret_cast<EEUIBGenericBackground*>(inBackground)->SetScale((float)ee_ge_win_size(gGameWindow->mRust, false) * (1.0f / 1024.0f), (float)ee_ge_win_size(gGameWindow->mRust, true) * (1.0f / 768.0f)); }
-
-// The box's host (dialog.rs: EE_SCREENS_DLG_*; shells_dialog.rs the box's own): each op one toolkit call on its
-// controls, the kind's slots (0 the message, 1 OK/Yes, 2 No, 3 Cancel, 4 the edit box, 5 the background); the plain
-// toolkit calls (show, tabbing, password, lines, scroll bar, alignment, text colours, add, enable) are
-// shells_dialog.rs' on the toolkit's Rust objects
-extern "C" uint32_t ee_screenscpp_dialog(void* inDialog, void** ioSlots, uint32_t inOp, uint32_t inA, uint32_t inB)
-{
-#define theBox static_cast<UIForm*>(inDialog)
-#define theControls reinterpret_cast<UIControl**>(ioSlots)
-#define theError static_cast<UITextLabel*>(theControls[0])
-    switch (inOp) {
-    case EE_SCREENS_DLG_MESSAGE_SIZE: theError->SetRectangle(GERectangle(GE2DPoint(0.0f, 0.0f), (float)inA, (float)inB)); break;
-    case EE_SCREENS_DLG_SWITCH: gUserInterface->SwitchToForm(theBox); break;
-    case EE_SCREENS_DLG_PLACE: theControls[inA]->SetRectangle(EEScratch<GERectangle>(kScratchDialogRectangle)); break;
-    case EE_SCREENS_DLG_LINE_HEIGHT: return (uint32_t)gFontTahoma12->GetHeight();
-    }
-    return 0;
-}
-#undef theBox
-#undef theControls
-#undef theError
 #undef DLG_BOX
 
 // ==== EEUIFMainGame.cpp =============================================================================================
@@ -996,6 +972,11 @@ extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter)
                   && sizeof(EEAction) == sizeof(UReferenceCounter) + sizeof(void*) && offsetof(EEARust, mKind) == sizeof(EEAction),
               "screens actions_ffi.rs ActionHead, RustAction");
+static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields)
+                  && offsetof(EEARust, mEdges) == offsetof(EEARust, mPoint) + sizeof(GE2DPoint),
+              "screens ui15a_direct.rs GaTail");
+static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields),
+              "screens ui15a_direct.rs ghost_transform");
 
 // The UI thread's message host (EE_SCREENS_UI_OP_*): Rust's (ui_message_calls.rs and the modules before it) over
 // the one-statement shims below (UI lane round 11)
@@ -1071,45 +1052,9 @@ extern "C" float ee_screenscpp_conductor_volume() { return gConductor->GetConduc
 // the scenario intro's media from the running scenario (ui_helpers.rs display_scenario_intro)
 extern "C" void ee_screenscpp_uh_intro_media_copy() { reinterpret_cast<EESMMediaStrings&>(reinterpret_cast<EeScreensSciForm*>(ee_screens_sci_get())->mMediaStrings) = ::gWorld.mScenarioManager->mMediaStrings; }
 
-// ==== EEUIRustControl.cpp ===========================================================================================
-// New (port): the host of the game's controls whose logic is Rust (ee/EEUIRustControl.h; ee_screens hud_ctl.rs):
-// any control's ops, and the scenario editor's command control's (its rotation, the pick, the deletion; command_units.rs).
-extern "C" int64_t ee_screenscpp_hud_ctl(void* inControl, uint32_t inOp, int64_t inA, int64_t inB, float* ioF)
-{
-    return EEUIRustControl::HostOp(static_cast<EEUIRustControl*>(inControl), inOp, inA, inB, ioF);
-}
-
-// a rectangle from the op's floats (left, top, right, bottom)
-static GERectangle EEHudRect(const float* inF) { return GERectangle(inF[0], inF[1], inF[2], inF[3]); }
-
-int64_t EEUIRustControl::HostOp(EEUIRustControl* inControl, uint32_t inOp, int64_t inA, int64_t inB, float* ioF)
-{
-    switch (inOp) {
-    case EE_SCREENS_HC_SET_RECTANGLE: inControl->SetRectangle(EEHudRect(ioF)); break;
-    case EE_SCREENS_HC_SET_BG_RECTANGLE: inControl->SetBgRectangle(EEHudRect(ioF)); break;
-    case EE_SCREENS_HC_UPDATE_MOUSE: return inControl->UpdateMouse(GE2DPoint(ioF[0], ioF[1]));
-    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(static_cast<EESEARust*>(static_cast<EEUICCommandUnits*>(inControl)->mRotateAction)->mAction, ioF[0]); break;
-    case EE_SCREENS_CU_DELETE: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, reinterpret_cast<EEUnit*>(inA)->mUnitID))->Dereference(); break;
-    }
-    return 0;
-}
-
 // ==== EEUIShell.cpp =================================================================================================
 // New (port; UI cluster round 3): the generic C++ shells' base calls and their host (ee/EEUIShell.h; ee_game screens
-// shells.rs): the game's C++ each kind's Rust calls, one case per step of the deleted classes' code.
-// The icon bar kind's own ops (the old RustOp: a unit's class flags and goals, the selection message, the sounds,
-// the keys, the mouse, the icons and the frame) are icon_bar_ops.rs' over the one-statement shims below (UI lane
-// round 11)
-#define IB(p) static_cast<EEUIShellControl*>((EEUIRustControl*)(p))
-#define IB_CU(u) ((EEComplexUnit*)(u))
-extern "C" bool ee_screenscpp_ib_queued_goal(uintptr_t inUnit, uint64_t inGoal)
-{ return IB_CU(inUnit)->GetQueuedGoal((unsigned long)inGoal) != NULL; }
-extern "C" uintptr_t ee_screenscpp_ib_select_these(uintptr_t inIds, uint64_t inCount)
-{ return (uintptr_t) EENewMRecord(kMessageSelectTheseUnits, {std::vector<long>((const int32_t*)inIds, (const int32_t*)inIds + inCount)}); }
-extern "C" void ee_screenscpp_ib_icon_texture(uintptr_t inP, uintptr_t inButton)
-{ static_cast<GEBitmap*>(IB(inP)->mSlots[0])->SetTexture(((EEButtonObject*)inButton)->GetTexture(), IB(inP)->GetScreenIndex()); }
-extern "C" void ee_screenscpp_ib_icon_face(uintptr_t inP, uintptr_t inButton, float inLeft, float inTop, float inRight, float inBottom)
-{ const GERectangle theRect(inLeft, inTop, inRight, inBottom); ee_gamecpp_db_button_bitmap(((EEButtonObject*)inButton), true, static_cast<GEBitmap*>(IB(inP)->mSlots[0]), &theRect, gScreenIndex); }
+// shells.rs): the remaining C++ ops (paint action new, scenario editor diplomacy callback) and file combo maker.
 
 // A new file combo box (EEUIFileComboBox: the editor's map, sound and elevation lists): the path referenced, the
 // list filled by the kind (shells_files.rs)
@@ -1121,117 +1066,15 @@ UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsi
                               inFont, GERectangle(inLocation, (float)inWidth, 20.0f), 400, inForm, inIndex, 0, 2);
 }
 
-static EEUIFScenarioEditor* EEShellTriggers() { return gUIManager->GetScenarioEditorForm(); }
-
 extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a, int64_t b, float* f)
 {
     UIControl* c = static_cast<UIControl*>(inControl);
     switch (inOp) {
-    case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEColorTable::GetColor((unsigned long)a)); break;
-    case EE_SCREENS_SH_SELECTION_INDEX: return (int64_t)(uint32_t)static_cast<EEUIShellCombo*>(c)->Selection();
-    case EE_SCREENS_SH_PLAYER_PAGE: static_cast<EEUIFScenarioEditor*>(c->GetForm())->PlayerCall(EE_SCREENS_SEPL_SELECT_PAGE, (uint32_t)a); break;
-    case EE_SCREENS_SH_FILL_TECH_LISTS: gUIManager->GetScenarioEditorForm()->PlayerCall(EE_SCREENS_SEPL_FILL_TECH_LISTS); break;
-    case EE_SCREENS_SH_SET_PLAYER_COUNT: static_cast<EEUIFScenarioEditor*>(c->GetForm())->PlayerCall(EE_SCREENS_SEPL_SET_PLAYER_COUNT, (uint32_t)a); break;
-    // the tech lists' (EESEUITechListBox; their list members are Rust's: shells_ffi.rs list_member)
-    // the unit tab's (EEUIFSELBUnitList, EEUIFSELBCargoList, EEUIFSEBRotation)
-    case EE_SCREENS_SH_UNIT_SELECT_TYPE: static_cast<EEUIFScenarioEditor*>(c->GetForm())->UnitCall(EE_SCREENS_SEUN_SELECT); break;
-    case EE_SCREENS_SH_ENTER_KEY: return EEUIShellList::EnterKey();
-    case EE_SCREENS_SH_DELETE_UNIT: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, (int32_t)a))->Dereference(); break;
-    case EE_SCREENS_SH_EDITOR_TEXTURE: return (int64_t) static_cast<EEUIFScenarioEditor*>(c->GetForm())->GetButtonTexture();
-    // the message box's buttons' (shells_dialog.rs)
-    case EE_SCREENS_SH_CLOSE_FORM: gUserInterface->CloseForm(reinterpret_cast<UIForm*>(a)); break;
-    // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
-    // the chat line's (shells_chat.rs): its texts deleted, as its destructor did
-    // the paint areas' (shells_paint.rs)
-    case EE_SCREENS_SH_MAP_HALF: f[0] = gWorld.GetMap()->GetF1955F4(); break;
-    case EE_SCREENS_SH_SCROLL_EDGES: reinterpret_cast<EEAScroll*>(a)->mEdges = GERectangle(f[0], f[1], f[2], f[3]); break;
-    case EE_SCREENS_SH_CAPTURE_MOUSE: static_cast<EEUIShellControl*>(c)->Capture(); break;
     case EE_SCREENS_SH_PAINT_NEW: return (int64_t) static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b));
-    case EE_SCREENS_SH_ACTION_POST: gUserInterface->PostAction(reinterpret_cast<EESEAPaint*>(a)); break;
-    // the scenario editor lane's (0xa0..): the diplomacy buttons' state, an action's post and release
     case EE_SCREENS_SH_SE_DIPLOMACY: gEEUIShellDiplomacyShow(static_cast<UIButton*>(c), (unsigned long)a, b != 0); break;
-    case EE_SCREENS_SH_SE_ACTION_POST: gUserInterface->PostAction(reinterpret_cast<EEAction*>(a)); break;
-    case EE_SCREENS_SH_BRUSH_HIGHLIGHT: ee_screens_sebr_group_highlight(reinterpret_cast<EeScreensSeBrushGroup*>(gUIManager->GetScenarioEditorForm()->GetBrushGroup()), f[0], f[1], a != 0); break;
-    case EE_SCREENS_SH_BRUSH_GROUP_SIZE: return reinterpret_cast<EEUIFSEBrushGroup*>(a)->mBrushSize;
-    case EE_SCREENS_SH_TERRAIN_RUST: return (int64_t)ee_screens_segr_tab(reinterpret_cast<EeScreensSeGroup*>(a));
-    // the game's
-    case EE_SCREENS_SH_TRIGGER_REFRESH: EEShellTriggers()->TriggerSubSlot((long)a, EE_SCREENS_SETS_SCREEN_REFRESH); break;
-    case EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: EEShellTriggers()->TriggerCall(EE_SCREENS_SETS_REFRESH_SCREEN); break;
-    case EE_SCREENS_SH_TRIGGER_JUMP: ee_screens_trgx_trigger_jump((unsigned long)a, (unsigned long)b); break;
-    case EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: EEShellTriggers()->TriggerSubOp(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION); break;
-    case EE_SCREENS_SH_OBJECT_STORE: EEShellTriggers()->TriggerSubSlot(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT, EE_SCREENS_SETS_SCREEN_STORE); break;
-    case EE_SCREENS_SH_COPY_FIRST_TO_ALL: static_cast<EEUIFScenarioEditor*>(c->GetForm())->PlayerCall(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL); break;
-    case EE_SCREENS_SH_BRUSH_SIZE: reinterpret_cast<EEUIFSEBrushGroup*>(a)->mBrushSize = (long)b; break;
     }
     return 0;
 }
-
-// ---- the shims of the moved cases (UI lane round 7: ee_game screens shell_calls.rs, game_cpp.rs), each one C++
-// statement on the shell's control or the world
-// (C: the main game form section's)
-static GEText* EEShellText(UIControl* inControl, uint32_t inWhich)
-{ return (GEText*)EEUIShellAs(inControl, [&](auto* s) { return (intptr_t)s->Text(inWhich); }); }
-extern "C" void ee_screenscpp_shell_text_fg(uintptr_t inControl, uint32_t inWhich, float inRed, float inGreen, float inBlue)
-{ EEShellText(C(inControl), inWhich)->SetFgColor(GEColor(inRed, inGreen, inBlue)); }
-extern "C" void ee_screenscpp_shell_text_transparent(uintptr_t inControl, uint32_t inWhich)
-{ EEShellText(C(inControl), inWhich)->SetIsTransparent(true); }
-extern "C" void ee_screenscpp_button_set_face(uintptr_t inButton, uintptr_t inBitmap, uintptr_t inControl)
-{ ee_gamecpp_db_button_bitmap(reinterpret_cast<EEButtonObject*>(inButton), true, reinterpret_cast<GEBitmap*>(inBitmap), &(C(inControl)->GetRectangle()), gScreenIndex); }
-extern "C" float ee_screenscpp_shim_tile_height() { return EEScratch<EETile*>(kScratchUIShellShimTile)->GetHeight(); }
-extern "C" void ee_screenscpp_map_tile_load(uint32_t inX, uint32_t inY)
-{ EEScratch<EEMapTile*>(kScratchShimMapTile) = gWorld.mMap->GetTile((unsigned long)inX, (unsigned long)inY); }
-extern "C" bool ee_screenscpp_shim_map_tile_exists() { return EEScratch<EEMapTile*>(kScratchShimMapTile) != NULL; }
-extern "C" float ee_screenscpp_shim_map_tile_height() { return EEScratch<EEMapTile*>(kScratchShimMapTile)->GetHeight(); }
-
-// ---- the rest of the multi-statement cases (UI lane round 9: shell_calls.rs), each one statement, and the
-// cases' locals (EEShellTree and EEShellRotate are Rust's)
-#define TREE(inTree) reinterpret_cast<EETechTree*>(inTree)
-static const unsigned long kShKeys[] = {kKeyComma, kKeyPeriod, kKeySpace};
-extern "C" void ee_screenscpp_sh_editor_player(unsigned long* inSelection)
-{ gUIManager->GetScenarioEditorForm()->GetPlayerComboBox()->GetCurrentSelection(*inSelection); }
-extern "C" void ee_screenscpp_sh_tech_tree_move(int32_t inA, int32_t inB, int32_t inC, bool inFlag)
-{ (new EESEARust(EE_SCREENS_SEW_TECH_TREE, NULL, inA, inB, inC, inFlag))->Dereference(); }
-extern "C" void ee_screenscpp_sh_select_tab(uintptr_t inControl, uint8_t inTab, int32_t inPage)
-{ static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm())->SelectTab((unsigned char)inTab, (long)inPage); }
-extern "C" void ee_screenscpp_sh_tree_mark_player(uintptr_t inTree)
-{ gUIManager->GetScenarioEditorForm()->PlayerCall(EE_SCREENS_SEPL_MARK_CHANGED, TREE(inTree)->GetPlayer()->mPlayerID, false); }
-extern "C" void ee_screenscpp_sh_list_insert(uintptr_t inControl, uintptr_t inText, int64_t inIndex)
-{ static_cast<UILBString*>(C(inControl))->InsertLine(UWideString(reinterpret_cast<const char*>(inText)), (unsigned long)inIndex, EEScratch<UILBNoSort<UWideString>>(kScratchShNoSort)); }
-extern "C" bool ee_screenscpp_sh_ghost_turns(uint32_t inIndex)
-{ return gUnitClassTable[static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mUnitClass->mUnitType]->mAngularAcceleration > 0.0f; }
-extern "C" void ee_screenscpp_sh_tr_from_ghost(uint32_t inIndex)
-{ EEScratch<GETransformation>(kScratchShTransformation) = static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mTransformation; }
-extern "C" void ee_screenscpp_sh_tr_orient(float inAngle) { EEScratch<GETransformation>(kScratchShTransformation).SetOrientationYPR(inAngle, 0.0f, 0.0f); }
-extern "C" void ee_screenscpp_sh_tr_to_ghost(uint32_t inIndex)
-{ static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mTransformation = EEScratch<GETransformation>(kScratchShTransformation); }
-extern "C" uint32_t ee_screenscpp_sh_editor_selected_count(uintptr_t inControl)
-{ return (uint32_t)(unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm()))->mRust, -1); }
-extern "C" uintptr_t ee_screenscpp_sh_editor_selected(uintptr_t inControl, uint32_t inIndex)
-{ return (uintptr_t)static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm())->GetSelectedUnit(inIndex); }
-extern "C" void ee_screenscpp_sh_tr_from_unit(uintptr_t inUnit)
-{ EEScratch<GETransformation>(kScratchShTransformation) = reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit->mPhysicalModel.GetLocation(); }
-extern "C" void ee_screenscpp_sh_tr_to_unit(uintptr_t inUnit)
-{ ee_units_cu_set_transformation(reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit, &EEScratch<GETransformation>(kScratchShTransformation), true); }
-extern "C" int64_t ee_screenscpp_sh_key_load(uint32_t inWhich)
-{ return (int64_t)gISKeyboard->GetEntity(kShKeys[inWhich], EEScratch<ISEntity*>(kScratchShKey)); }
-extern "C" bool ee_screenscpp_sh_key_just_pressed() { return EEScratch<ISEntity*>(kScratchShKey)->JustPressed() != 0; }
-extern "C" bool ee_screenscpp_sh_key_just_unpressed() { return EEScratch<ISEntity*>(kScratchShKey)->JustUnpressed() != 0; }
-extern "C" int64_t ee_screenscpp_sh_key_value() { return (int64_t)EEScratch<ISEntity*>(kScratchShKey)->GetValue(); }
-extern "C" void ee_screenscpp_sh_screen_line(float inX, float inY)
-{ ee_gamecpp_map_screen_line(GERust(GE2DPoint(inX, inY)), GERust(EEScratch<GE3DLine>(kScratchShLine))); }
-
-// the icon bar's and chat line's factories and the tech list's bars: shell_factories.rs over these (UI lane round 12)
-#define SFT(t) reinterpret_cast<UIControlsTable*>(t)
-extern "C" uintptr_t ee_screenscpp_sf_normal_bitmap(uintptr_t inTable, uintptr_t inForm, float inLeft, float inTop, float inRight, float inBottom)
-{ return (uintptr_t)SFT(inTable)->CreateNormalBitmap(((UIForm*)inForm)->GetManager(), GERectangle(inLeft, inTop, inRight, inBottom)); }
-extern "C" uintptr_t ee_screenscpp_sf_bold_font(uintptr_t inFont)
-{ return (uintptr_t)UIFontTable::FindOrCreateFont(((GEFont*)inFont)->GetFontName(), ((GEFont*)inFont)->GetFontStyle() | kFontStyleBold, ((GEFont*)inFont)->GetFontQuality(), ((GEFont*)inFont)->GetFontSize()); }
-extern "C" void ee_screenscpp_sf_table_setup_text(uintptr_t inTable, uintptr_t inText)
-{ SFT(inTable)->SetupGEText((GEText*)inText); }
-extern "C" void ee_screenscpp_bars_copy_text_rect(uintptr_t inControl, float* inOut)
-{ UIObjHost::PutRect(inOut, static_cast<EEUIShellList*>(reinterpret_cast<UIControl*>(inControl))->GetCopyTextRectangle()); }
-extern "C" uint64_t ee_screenscpp_bars_line_height(uintptr_t inControl)
-{ return (uint64_t)static_cast<EEUIShellList*>(reinterpret_cast<UIControl*>(inControl))->GetLineHeight(); }
 
 // ==== the game classes' Rust records ================================================================================
 // The offset of each class's Rust record (its second base), for uit_direct.rs's reads and writes of the members

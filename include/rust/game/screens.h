@@ -16913,8 +16913,6 @@ EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
 /// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
 EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
 
-extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
-
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
 void ee_screens_ping_init(EeScreensPingFields *rec, void *ctl, float x, float y);
 

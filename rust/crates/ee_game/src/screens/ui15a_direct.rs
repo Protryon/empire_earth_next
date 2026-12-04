@@ -67,6 +67,30 @@ mod sys {
     extern "C" {
         /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
+        /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
+        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
+        /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
+        pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
+        /// `UIControlsTable::CreateBitmap` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_table_create_bitmap(
+            manager: *mut c_void,
+            rect: *const c_void,
+            name: *const c_void,
+            alpha: bool,
+            texture_rect: *const c_void,
+        ) -> *mut c_void;
+        /// `UIControlsTable::SetupGEText` (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
+        /// `UIFontTable`'s host (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_font_table_host(
+            obj: *mut c_void,
+            op: ee_ui::obj::EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
         /// `EEScratchMake<EECampaign>(at)` (EEScreens.cpp).
         pub fn ee_screenscpp_cem_make(at: *mut c_void);
         /// `EEOpenSaveGameFile(name, directory, *spec)` (EEScreens.cpp).
@@ -810,4 +834,746 @@ pub(crate) fn rc_start_editor(manager: usize) {
         ee_uwstring_delete(call.names[0].rec);
         ee_uwstring_delete(call.names[1].rec);
     }
+}
+
+// ---- Batch 2: dialog, hud_ctl, shell host cases, icon bar, shell/bars/sf shims
+
+/// `gScreenIndex`.
+pub(crate) fn screen_index() -> c_ulong {
+    // SAFETY: live C++ global `unsigned long gScreenIndex`
+    unsafe { *(gobj::gScreenIndex.0 as *const c_ulong) }
+}
+
+/// `UIControl::SetRectangle(GERectangle(left, top, right, bottom))`.
+pub(crate) fn control_set_rect(ctl: Cpp, left: f32, top: f32, right: f32, bottom: f32) {
+    let fields = direct::fields(ctl);
+    if fields.is_null() {
+        return;
+    }
+    let mut f = [bottom, left, right, top];
+    // SAFETY: live control and its record
+    unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(fields, ctl, f.as_mut_ptr()) };
+}
+
+/// `UIControl::SetRectangle(r)`.
+pub(crate) fn control_set_rect_ge(ctl: Cpp, r: ee_base::math::types::GeRectangle) {
+    control_set_rect(ctl, r.left, r.top, r.right, r.bottom);
+}
+
+/// `gUserInterface->SwitchToForm(form)` (`Post(0x414, form)`).
+pub(crate) fn ui_switch_to_form(form: Cpp) {
+    ui_post(0x414, form as usize, 0);
+}
+
+/// `gUserInterface->CloseForm(form)` (`Post(0x419, form)`).
+pub(crate) fn ui_close_form(form: Cpp) {
+    ui_post(0x419, form as usize, 0);
+}
+
+/// `font->GetHeight()` (`ee_ge_font_value(font->mRust, Height)`).
+pub(crate) fn font_height(font: usize) -> c_long {
+    use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFont, EeGeFontValue};
+    if font == 0 {
+        return 0;
+    }
+    // SAFETY: live `GEFont` (its first member is `mRust`)
+    unsafe {
+        let f = *(font as *const *const EeGeFont);
+        ee_ge_font_value(f, EeGeFontValue::Height)
+    }
+}
+
+/// `EE_SCREENS_DLG_LINE_HEIGHT`: `gFontTahoma12->GetHeight()`.
+pub(crate) fn dlg_line_height() -> u32 {
+    font_height(get!(gFontTahoma12) as usize) as u32
+}
+
+/// `EE_SCREENS_DLG_PLACE`: `slot->SetRectangle(EEScratch<GERectangle>(kScratchDialogRectangle))`.
+pub(crate) fn dlg_place(ctl: Cpp) {
+    // SAFETY: plain scratch rectangle slot
+    let r = unsafe { *plain::<ee_base::math::types::GeRectangle>(S::kScratchDialogRectangle) };
+    control_set_rect_ge(ctl, r);
+}
+
+/// `dialog->SetLayout(EEScratch<UILayoutUtility>(kScratchDialogLayout))`.
+pub(crate) fn dlg_box_set_layout(dialog: usize) {
+    // SAFETY: plain scratch layout slot (`UILayoutUtility` derives solely from `ee_ui::Layout`)
+    let l = unsafe { *plain::<ee_ui::Layout>(S::kScratchDialogLayout) };
+    let packed = ee_ui::lle_form::ee_ui_form_pack_types(l.left_type, l.right_type, l.top_type, l.bottom_type);
+    let mut f = [l.left_offset, l.right_offset, l.top_offset, l.bottom_offset];
+    direct::form_call_f(dialog as Cpp, ee_ui::formobj::EeUiFormCall::SetLayout, packed, 0, &mut f);
+}
+
+/// `bg->SetScale(win_w / 1024.0, win_h / 768.0)`.
+pub(crate) fn dlg_scale_background(background: usize) {
+    let sx = crate::screens::obj_direct::window_size(false) as f32 * (1.0 / 1024.0);
+    let sy = crate::screens::obj_direct::window_size(true) as f32 * (1.0 / 768.0);
+    with_rec!(background, Background, crate::screens::hud_fields::EeScreensBackgroundFields, |r| {
+        r.mScaleX = sx;
+        r.mScaleY = sy;
+    });
+}
+
+/// `(new EESEARust(kind, NULL, args[0..4]))->Dereference()`.
+fn sea_new_and_release(kind: u32, args: [i32; 4]) {
+    // SAFETY: C++ action constructor and ref-release
+    unsafe {
+        let a = sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), args.as_ptr());
+        crate::screens::obj_direct::ref_release(a as usize);
+    }
+}
+
+/// `EEARust`'s `mPoint` and `mEdges` immediately follow `EeScreensGaFields` (`EEUserInterface.cpp` static_assert).
+#[repr(C)]
+struct GaTail {
+    point: Ge2DPoint,
+    edges: ee_base::math::types::GeRectangle,
+}
+
+fn ga_tail(action: usize) -> *mut GaTail {
+    let base = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action) as usize;
+    (base + core::mem::size_of::<crate::screens::game_actions::EeScreensGaFields>()) as *mut GaTail
+}
+
+/// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
+pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    // SAFETY: live `EEARust`
+    unsafe { (*ga_tail(action)).edges = ee_base::math::types::GeRectangle { bottom, left, right, top } };
+}
+
+/// `ee_screenscpp_hud_ctl`'s remaining 5 cases (`EEUIRustControl::HostOp`).
+pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
+    use crate::screens::command_units::{EE_SCREENS_CU_DELETE, EE_SCREENS_CU_ROTATE};
+    use crate::screens::hud_ctl::{
+        EE_SCREENS_HC_SET_BG_RECTANGLE, EE_SCREENS_HC_SET_RECTANGLE, EE_SCREENS_HC_UPDATE_MOUSE,
+    };
+    Some(match op {
+        EE_SCREENS_HC_SET_RECTANGLE => {
+            control_set_rect(ctl, f[0], f[1], f[2], f[3]);
+            0
+        }
+        EE_SCREENS_HC_SET_BG_RECTANGLE => {
+            let mut r = [f[3], f[0], f[2], f[1]];
+            direct::control_call_f(ctl, ee_ui::controlobj::EeUiControlCall::SetBgRectangle, 0, 0, &mut r);
+            0
+        }
+        EE_SCREENS_HC_UPDATE_MOUSE => {
+            let p = Ge2DPoint { x: f[0], y: f[1] };
+            // SAFETY: live control and point
+            unsafe { sys::ee_ui_control_update_mouse(ctl, (&p as *const Ge2DPoint).cast()) as i64 }
+        }
+        EE_SCREENS_CU_ROTATE => {
+            let act =
+                with_rec!(ctl as usize, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |r| r
+                    .mRotateAction
+                    as usize);
+            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction);
+            // SAFETY: live editor rotation action
+            unsafe { crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]) };
+            0
+        }
+        EE_SCREENS_CU_DELETE => {
+            let id = r::rts(a as usize).mUnitID as i32;
+            sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0]);
+            0
+        }
+        _ => return None,
+    })
+}
+
+/// The live scenario editor form's Rust object (`EEUIFScenarioEditor::mRust`).
+fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
+    crate::screens::editor_form_ffi::editor_rust()
+}
+
+/// `editor->GetTab(tab_index)` (`ee_screens_segr_tab(GetSlot(GROUP + tab))`).
+fn se_tab(tab_index: i32) -> *mut c_void {
+    use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
+    // SAFETY: live editor form's tab group slot
+    unsafe {
+        let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
+            se_rust(),
+            EE_SCREENS_SEFM_GROUP.wrapping_add(tab_index as u32),
+        );
+        crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _)
+    }
+}
+
+fn se_player_call(what: u32, a: u32, b: u32) {
+    let tab = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
+    // SAFETY: live player tab
+    unsafe {
+        crate::screens::editor_players_ffi::ee_screens_sepl_call(tab.cast(), what, a, b);
+    }
+}
+
+fn se_unit_call(what: u32, a: i32, p: *mut c_void) {
+    let tab = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS);
+    // SAFETY: live unit tab
+    unsafe {
+        crate::screens::editor_unit_ffi::ee_screens_seun_call(tab.cast(), what, a, 0.0, 0.0, p);
+    }
+}
+
+fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab {
+    se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS).cast()
+}
+
+/// `ee_screenscpp_shell`'s Rust-answerable cases (25 of 27; only `PAINT_NEW` and `SE_DIPLOMACY` stay C++).
+pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
+    use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
+    use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
+    use crate::screens::editor_players_ffi::{
+        EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
+        EE_SCREENS_SEPL_SET_PLAYER_COUNT,
+    };
+    use crate::screens::editor_seplx::EeScreensSeBrushGroup;
+    use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
+    use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
+    use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
+    use crate::screens::shells::{
+        EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_BRUSH_SIZE, EE_SCREENS_SH_COPY_FIRST_TO_ALL,
+        EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
+        EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+    };
+    use crate::screens::shells_dialog::EE_SCREENS_SH_CLOSE_FORM;
+    use crate::screens::shells_editor::{
+        EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
+    };
+    use crate::screens::shells_paint::{
+        EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
+        EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_SCROLL_EDGES, EE_SCREENS_SH_TERRAIN_RUST,
+    };
+    use crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_POST;
+    use crate::screens::shells_unit::{
+        EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_EDITOR_TEXTURE, EE_SCREENS_SH_ENTER_KEY,
+        EE_SCREENS_SH_UNIT_SELECT_TYPE,
+    };
+    let ctl = c as Cpp;
+    Some(match op {
+        EE_SCREENS_SH_BG_PLAYER_COLOR => {
+            let mut rgb = [0.0f32; 3];
+            // SAFETY: 3 floats for RGB colour
+            unsafe { ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, rgb.as_mut_ptr()) };
+            direct::control_set_bg(ctl, true, [rgb[0], rgb[1], rgb[2], 0.0]);
+            0
+        }
+        EE_SCREENS_SH_SELECTION_INDEX => {
+            direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
+        }
+        EE_SCREENS_SH_PLAYER_PAGE => {
+            se_player_call(EE_SCREENS_SEPL_SELECT_PAGE, a as u32, 0);
+            0
+        }
+        EE_SCREENS_SH_FILL_TECH_LISTS => {
+            se_player_call(EE_SCREENS_SEPL_FILL_TECH_LISTS, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_SET_PLAYER_COUNT => {
+            se_player_call(EE_SCREENS_SEPL_SET_PLAYER_COUNT, a as u32, 0);
+            0
+        }
+        EE_SCREENS_SH_UNIT_SELECT_TYPE => {
+            se_unit_call(EE_SCREENS_SEUN_SELECT, 0, core::ptr::null_mut());
+            0
+        }
+        EE_SCREENS_SH_ENTER_KEY => {
+            // SAFETY: UIControl::Key(EeUiKey::Enter) is a live ISEntity*
+            let key = unsafe { *ee_ui::lle_control::ee_ui_key_slot(ee_ui::lle_control::EeUiKey::Enter) };
+            (ee_input_entity_value(key.cast()) != 0) as i64
+        }
+        EE_SCREENS_SH_DELETE_UNIT => {
+            sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
+            0
+        }
+        EE_SCREENS_SH_EDITOR_TEXTURE => {
+            // SAFETY: live editor form's button texture slot
+            unsafe {
+                crate::screens::editor_form_ffi::ee_screens_sefm_get(
+                    se_rust(),
+                    crate::screens::editor_form::EE_SCREENS_SEFM_BUTTON_TEXTURE,
+                ) as i64
+            }
+        }
+        EE_SCREENS_SH_CLOSE_FORM => {
+            ui_close_form(a as Cpp);
+            0
+        }
+        EE_SCREENS_SH_MAP_HALF => {
+            f[0] = r::world_map_rts().mF1955F4;
+            0
+        }
+        EE_SCREENS_SH_SCROLL_EDGES => {
+            ga_set_edges(a as usize, f[0], f[1], f[2], f[3]);
+            0
+        }
+        EE_SCREENS_SH_CAPTURE_MOUSE => {
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CaptureMouse, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_ACTION_POST | EE_SCREENS_SH_SE_ACTION_POST => {
+            crate::screens::actions_ffi::ee_screens_actions_post(a as *mut c_void);
+            0
+        }
+        EE_SCREENS_SH_BRUSH_HIGHLIGHT => {
+            let bg = crate::screens::editor_form_ffi::manager_editor_brush_group() as *mut EeScreensSeBrushGroup;
+            // SAFETY: live brush group
+            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(bg, f[0], f[1], a != 0) };
+            0
+        }
+        EE_SCREENS_SH_BRUSH_GROUP_SIZE => {
+            // SAFETY: live brush group
+            unsafe { (*(a as *const EeScreensSeBrushGroup)).brush_size as i64 }
+        }
+        EE_SCREENS_SH_TERRAIN_RUST => {
+            // SAFETY: live editor tab group
+            unsafe { crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64 }
+        }
+        EE_SCREENS_SH_TRIGGER_REFRESH => {
+            // SAFETY: live trigger tab
+            unsafe {
+                crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
+                    se_trigger_tab(),
+                    a as c_long as u32,
+                    EE_SCREENS_SETS_SCREEN_REFRESH,
+                    0.0,
+                    0.0,
+                );
+            }
+            0
+        }
+        EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN => {
+            // SAFETY: live trigger tab
+            unsafe {
+                crate::screens::editor_tscreen_ffi::ee_screens_sets_call(
+                    se_trigger_tab(),
+                    EE_SCREENS_SETS_REFRESH_SCREEN,
+                    0,
+                    0.0,
+                    0.0,
+                    core::ptr::null_mut(),
+                );
+            }
+            0
+        }
+        EE_SCREENS_SH_TRIGGER_JUMP => {
+            crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(a as c_ulong, b as c_ulong);
+            0
+        }
+        EE_SCREENS_SH_OBJECT_UPDATE_SELECTION => {
+            // SAFETY: live trigger tab
+            unsafe {
+                crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_op(
+                    se_trigger_tab(),
+                    EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
+                    EE_SCREENS_SEOB_UPDATE_SELECTION,
+                    0,
+                    0,
+                );
+            }
+            0
+        }
+        EE_SCREENS_SH_OBJECT_STORE => {
+            // SAFETY: live trigger tab
+            unsafe {
+                crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
+                    se_trigger_tab(),
+                    EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
+                    EE_SCREENS_SETS_SCREEN_STORE,
+                    0.0,
+                    0.0,
+                );
+            }
+            0
+        }
+        EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
+            se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_BRUSH_SIZE => {
+            // SAFETY: live brush group
+            unsafe { (*(a as *mut EeScreensSeBrushGroup)).brush_size = b as c_long as c_ulong };
+            0
+        }
+        _ => return None,
+    })
+}
+
+// ---- icon bar shims
+
+pub(crate) fn ib_queued_goal(unit: usize, goal: u64) -> bool {
+    ee_sim::units::goals::ee_units_unit_queued_goal(unit as u64, goal as u32) != 0
+}
+
+pub(crate) fn ib_select_these(ids: usize, count: u64) -> usize {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+    // SAFETY: caller passes `count` valid `i32` unit ids
+    let src =
+        if count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(ids as *const i32, count as usize) } };
+    let longs: Vec<c_long> = src.iter().map(|&x| x as c_long).collect();
+    let v = V {
+        list: longs.as_ptr().cast(),
+        list_count: longs.len(),
+        list_element: core::mem::size_of::<c_long>(),
+        ..V::integer(0)
+    };
+    new_record(ee_sim::message_ids::EEMessageID::kMessageSelectTheseUnits as u8, &[v])
+}
+
+/// `button->GetTexture()` (`EeGameButton.members.mTexture`).
+pub(crate) fn button_texture(button: usize) -> usize {
+    // SAFETY: live `EEButtonObject` (`EeGameButton`)
+    unsafe { (*(button as *const crate::gamecpp::db_media::EeGameButton)).members.mTexture as usize }
+}
+
+pub(crate) fn ib_icon_texture(p: usize, button: usize) {
+    let bmp = crate::screens::uit_direct::shell_slot(p, 0);
+    let scr = crate::screens::obj_direct::sh_screen_index(p);
+    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(button), scr);
+}
+
+pub(crate) fn ib_icon_face(p: usize, button: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    let bmp = crate::screens::uit_direct::shell_slot(p, 0);
+    let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
+    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
+        button as *mut c_void,
+        true,
+        bmp as *mut c_void,
+        (&rect as *const ee_base::math::types::GeRectangle).cast(),
+        screen_index(),
+    );
+}
+
+// ---- shell / bars / sf shims
+
+/// `EEShellText(control, which)`: the shell control's `GEText*` by its `EeUiControlKind`.
+fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeText {
+    use ee_ui::buttonobj::EeUiButtonCall as B;
+    use ee_ui::controlobj::EeUiControlKind as K;
+    let c = control as Cpp;
+    let kind = direct::with_fields(c, |r| r.mControlKind).unwrap_or(K::Plain);
+    let ge_text_cpp: usize = match kind {
+        K::ShellButton => direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize,
+        K::ShellRadio | K::ShellCheck => {
+            if which != 0 {
+                let lbl = direct::button_call(c, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
+                direct::label_call(lbl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize
+            } else {
+                direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize
+            }
+        }
+        K::ShellCombo => {
+            let combo = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
+            if combo.is_null() {
+                0
+            } else {
+                // SAFETY: live combo box
+                unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(combo) as usize }
+            }
+        }
+        K::ShellList => {
+            let list = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
+            if list.is_null() {
+                0
+            } else {
+                // SAFETY: live string list
+                unsafe { (*list).text(0) }
+            }
+        }
+        K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
+        _ => 0,
+    };
+    if ge_text_cpp == 0 {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: live `GEText` (its one member: its Rust `*mut EeGeText`)
+    unsafe { *(ge_text_cpp as *const *mut ee_render::ge::smallobj::EeGeText) }
+}
+
+pub(crate) fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) {
+    let t = shell_text(control, which);
+    if t.is_null() {
+        return;
+    }
+    // SAFETY: live `EeGeText`
+    unsafe {
+        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
+        *c = red;
+        *c.add(1) = green;
+        *c.add(2) = blue;
+    }
+}
+
+pub(crate) fn shell_text_transparent(control: usize, which: u32) {
+    let t = shell_text(control, which);
+    if !t.is_null() {
+        // SAFETY: live `EeGeText`
+        unsafe { ee_render::ge::smallobj::ee_ge_text_set_transparent(t, true) };
+    }
+}
+
+pub(crate) fn button_set_face(button: usize, bitmap: usize, control: usize) {
+    let rect = direct::with_fields(control as Cpp, |r| r.mRectangle).unwrap_or_default();
+    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
+        button as *mut c_void,
+        true,
+        bitmap as *mut c_void,
+        (&rect as *const ee_ui::rect::UiRect).cast(),
+        screen_index(),
+    );
+}
+
+fn tile_height(tile: usize) -> f32 {
+    let off = ee_sim::world::layout::layout().tile_height as usize;
+    // SAFETY: live `EETile`
+    unsafe { *((tile + off) as *const f32) }
+}
+
+pub(crate) fn shim_tile_height() -> f32 {
+    tile_height(ptr_slot(S::kScratchUIShellShimTile))
+}
+
+pub(crate) fn map_tile_load(x: u32, y: u32) {
+    let map = r::world_rts(r::g_world()).mMap as usize;
+    let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64);
+    // SAFETY: plain pointer scratch slot
+    unsafe { *plain::<usize>(S::kScratchShimMapTile) = tile };
+}
+
+pub(crate) fn shim_map_tile_exists() -> bool {
+    ptr_slot(S::kScratchShimMapTile) != 0
+}
+
+pub(crate) fn shim_map_tile_height() -> f32 {
+    tile_height(ptr_slot(S::kScratchShimMapTile))
+}
+
+pub(crate) fn sh_editor_player(selection: EeScreensShimULongOut) {
+    // SAFETY: live editor form's player combo box
+    unsafe {
+        let combo_cpp = crate::screens::editor_form_ffi::ee_screens_sefm_get(
+            se_rust(),
+            crate::screens::editor_form::EE_SCREENS_SEFM_PLAYER_COMBO,
+        ) as Cpp;
+        let combo = direct::find(direct::Kind::Combo, combo_cpp) as *const ee_ui::comboobj::EeUiCombo;
+        if !combo.is_null() {
+            ee_ui::comboobj::ee_ui_combo_current_selection(combo, selection.0);
+        }
+    }
+}
+
+pub(crate) fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) {
+    sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE, [a, b, c, i32::from(flag)]);
+}
+
+pub(crate) fn sh_select_tab(_control: usize, tab: u8, page: i32) {
+    // SAFETY: live editor form
+    unsafe {
+        crate::screens::editor_form_ffi::ee_screens_sefm_call(
+            se_rust(),
+            crate::screens::editor_form::EE_SCREENS_SEFM_SELECT_TAB,
+            (tab as i32) | (page << 8),
+            core::ptr::null_mut(),
+            core::ptr::null(),
+        );
+    }
+}
+
+pub(crate) fn sh_tree_mark_player(tree: usize) {
+    // SAFETY: live tech tree's player record
+    let player = unsafe { (*crate::tech_tree::objects::tree_fields(tree)).mPlayer as u64 };
+    // SAFETY: live player's RTS record
+    let pid = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID as u32 };
+    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_MARK_CHANGED, pid, 0);
+}
+
+pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
+    let list = direct::find(direct::Kind::List, control as Cpp) as *const ee_ui::listobj::EeUiList;
+    if !list.is_null() {
+        // SAFETY: live string list and NUL-terminated C string `text`
+        unsafe { (*list).insert_text(text as *const c_char, index as c_ulong as usize, false) };
+    }
+}
+
+pub(crate) fn sh_ghost_turns(index: u32) -> bool {
+    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
+    let uc_ptr = r::ghost(g).mUnitClass as usize;
+    let unit_type = r::uc(uc_ptr).mUnitType as usize;
+    r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
+}
+
+fn ghost_transform(index: u32) -> *mut ee_base::math::types::GeTransformation {
+    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
+    (g + core::mem::size_of::<ee_sim::units::obj_fields::EeUnitsGhostFields>())
+        as *mut ee_base::math::types::GeTransformation
+}
+
+pub(crate) fn sh_tr_from_ghost(index: u32) {
+    // SAFETY: live ghost transformation and plain scratch slot
+    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = *ghost_transform(index) };
+}
+
+pub(crate) fn sh_tr_orient(angle: f32) {
+    // SAFETY: plain scratch transformation slot
+    unsafe {
+        (*plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation)).set_orientation(
+            ee_base::math::transform::RotationOrder::Ypr,
+            angle,
+            0.0,
+            0.0,
+        );
+    }
+}
+
+pub(crate) fn sh_tr_to_ghost(index: u32) {
+    // SAFETY: live ghost transformation and plain scratch slot
+    unsafe { *ghost_transform(index) = *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+}
+
+pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {
+    // SAFETY: live editor form
+    unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) }
+}
+
+pub(crate) fn sh_editor_selected(_control: usize, index: u32) -> usize {
+    // SAFETY: live editor form
+    let id = unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), index as isize) };
+    ee_sim::units::ffi::ee_units_resolve(id) as usize
+}
+
+pub(crate) fn sh_tr_from_unit(unit: usize) {
+    let cx = r::un(unit).mComplexUnit as usize;
+    let off = ee_sim::world::layout::layout().complex_location as usize;
+    // SAFETY: live complex unit's `mPhysicalModel.mLocation` and plain scratch slot
+    unsafe {
+        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) =
+            *((cx + off) as *const ee_base::math::types::GeTransformation);
+    }
+}
+
+pub(crate) fn sh_tr_to_unit(unit: usize) {
+    let cx = r::un(unit).mComplexUnit;
+    let tr = plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation);
+    // SAFETY: live complex unit and transformation
+    unsafe { ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx.cast(), tr.cast(), true) };
+}
+
+const SH_KEYS: [c_ulong; 3] = [
+    ee_base::lle_enums::ISKeyCode::kKeyComma as c_ulong,
+    ee_base::lle_enums::ISKeyCode::kKeyPeriod as c_ulong,
+    ee_base::lle_enums::ISKeyCode::kKeySpace as c_ulong,
+];
+
+pub(crate) fn sh_key_load(which: u32) -> i64 {
+    let slot = plain::<*const EeInputEntity>(S::kScratchShKey);
+    // SAFETY: live system keyboard and scratch slot
+    unsafe {
+        ee_base::input::ffi::ee_input_keyboard_entity(
+            ee_base::input::system::system_keyboard(),
+            SH_KEYS[which as usize],
+            slot,
+        ) as i64
+    }
+}
+
+pub(crate) fn sh_key_just_pressed() -> bool {
+    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
+    ee_base::input::ffi::ee_input_entity_just_pressed(e)
+}
+
+pub(crate) fn sh_key_just_unpressed() -> bool {
+    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
+    ee_base::input::ffi::ee_input_entity_just_unpressed(e)
+}
+
+pub(crate) fn sh_key_value() -> i64 {
+    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
+    ee_input_entity_value(e) as i64
+}
+
+pub(crate) fn sh_screen_line(x: f32, y: f32) {
+    let p = Ge2DPoint { x, y };
+    let line = plain::<ee_base::math::types::Ge3DLine>(S::kScratchShLine);
+    crate::gamecpp::map::ee_gamecpp_map_screen_line(&p, line);
+}
+
+/// `UIControlsTable::CreateBitmap(manager, rect, name_cstr, alpha, tex_rect)`.
+pub(crate) fn table_create_bitmap(
+    table: usize,
+    manager: usize,
+    rect: &ee_base::math::types::GeRectangle,
+    pressed: bool,
+) -> usize {
+    // SAFETY: live `UIControlsTable` (its sole member is `URust<EeUiControlsTable>`)
+    unsafe {
+        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let d = &*ee_ui::tableobj::ee_ui_controls_table_data(rust);
+        let (name_cstr, alpha, tex_rect) = if pressed {
+            (d.names[1], d.fields.pressed_has_alpha, &d.pressed_rect)
+        } else {
+            (d.names[0], d.fields.normal_has_alpha, &d.normal_rect)
+        };
+        let mut s = EeUStringObj::blank();
+        ee_ustring_init_text(s.rec, name_cstr);
+        let bmp = sys::ee_ui_table_create_bitmap(
+            manager as *mut c_void,
+            (rect as *const ee_base::math::types::GeRectangle).cast(),
+            (&s as *const EeUStringObj).cast(),
+            alpha,
+            (tex_rect as *const ee_ui::rect::UiRect).cast(),
+        ) as usize;
+        s.free();
+        bmp
+    }
+}
+
+pub(crate) fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
+    let mgr = direct::manager_of(form as Cpp) as usize;
+    let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
+    table_create_bitmap(table, mgr, &rect, false)
+}
+
+pub(crate) fn sf_bold_font(font: usize) -> usize {
+    use ee_render::ge::smallobj::{ee_ge_font_name, ee_ge_font_value, EeGeFont, EeGeFontValue as V};
+    // SAFETY: live `GEFont` (`mRust` at offset 0)
+    unsafe {
+        let f = *(font as *const *const EeGeFont);
+        let name = ee_ge_font_name(f);
+        let style =
+            (ee_ge_font_value(f, V::Style) as c_ulong) | (ee_render::gestate::GEFontStyle::kFontStyleBold as c_ulong);
+        let quality = ee_ge_font_value(f, V::Quality) as c_ulong;
+        let size = ee_ge_font_value(f, V::Size) as c_ulong;
+        ee_ui::fonttableobj::ee_ui_font_tables(
+            ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
+            name as isize,
+            style as isize,
+            quality as isize,
+            size as isize,
+            Some(sys::ee_ui_font_table_host),
+        ) as usize
+    }
+}
+
+pub(crate) fn sf_table_setup_text(table: usize, text: usize) {
+    // SAFETY: live `UIControlsTable` and `GEText`
+    unsafe { sys::ee_ui_table_setup_text(table as *mut c_void, text as *mut c_void) };
+}
+
+pub(crate) fn bars_copy_text_rect(control: usize, out: crate::screens::game_cpp::EeScreensShimF32Out) {
+    let ptr = direct::list_call(control as Cpp, EeUiListCall::CopyTextRectangle, 0, 0).unwrap_or(0)
+        as *const ee_base::math::types::GeRectangle;
+    if !ptr.is_null() {
+        // SAFETY: live rectangle and caller's 4-float out buffer (`PutRect` writes `[left, top, right, bottom]`)
+        unsafe {
+            let r = *ptr;
+            *out.0 = r.left;
+            *out.0.add(1) = r.top;
+            *out.0.add(2) = r.right;
+            *out.0.add(3) = r.bottom;
+        }
+    }
+}
+
+pub(crate) fn bars_line_height(control: usize) -> u64 {
+    direct::list_call(control as Cpp, EeUiListCall::LineHeight, 0, 0).unwrap_or(0) as c_ulong as u64
 }
