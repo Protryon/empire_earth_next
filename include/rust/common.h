@@ -178,6 +178,11 @@ void gx_set_texture_filtering(unsigned long mode);
 
 void gx_set_brightness(float gamma);
 
+void gx_game_size(unsigned long percent,
+                  bool windowed,
+                  unsigned long *out_width,
+                  unsigned long *out_height);
+
 }  // extern "C"
 
 #endif  // EE_RUST_COMMON_H

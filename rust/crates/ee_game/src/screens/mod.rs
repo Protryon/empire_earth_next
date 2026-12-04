@@ -499,6 +499,8 @@ pub(crate) mod tk_direct;
 mod toolkit;
 #[cfg(not(test))]
 pub(crate) mod ui14a_direct;
+#[cfg(not(test))]
+pub(crate) mod ui15a_direct;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
