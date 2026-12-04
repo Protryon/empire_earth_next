@@ -149,7 +149,6 @@ void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation)
 }
 
 static EEUIFMGFormCall* R(uintptr_t inRec) { return reinterpret_cast<EEUIFMGFormCall*>(inRec); }
-extern "C" void ee_screenscpp_post_cinematic_screen_shot() { gUserInterface->PostScreenShot(-1, true, false); }
 
 #define MF(inRec) static_cast<EEUIFMainGame*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm))
 extern "C" void ee_screenscpp_mf_tiles_clear() { EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles).clear(); }
@@ -184,16 +183,10 @@ extern "C" int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit)
 { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
 extern "C" int64_t ee_screenscpp_mg_research_tech(uintptr_t inUnit, int64_t inIndex)
 { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->mResearchTechnologies[inIndex]; }
-extern "C" uintptr_t ee_screenscpp_mg_hot_key_event_new(uintptr_t inButton, bool inPressed)
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_HOT_KEY, inButton, inPressed)); }
 
 // the command buttons as the rest of the game shows them (the saved group's selection: ee/EEGameUI.h)
 static const bool sShowCommandsRegistered =
     (gEEGameUI.mShowCommands = [](EEUIFMGMainGroup* inGroup, EEUnit* inUnit) { ee_screens_mg_show_commands((uintptr_t)inGroup, (uintptr_t)inUnit); }, true);
-
-// ==== EEUIFMGStatusBar.cpp ==========================================================================================
-extern "C" void ee_screenscpp_sba_font_bitmap_new(uintptr_t inFont, uintptr_t inForm)
-{ (new GEFontBitmap(reinterpret_cast<UIForm*>(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), reinterpret_cast<UIForm*>(inForm)->GetManager()->GetScreen()))->Dereference(); }
 
 // ==== EEUIFMGStatusBox.cpp ==========================================================================================
 // the icons' load, unload and reload as the game's media calls them (Empire Earth.cpp: ee/EEGameUI.h)
@@ -289,10 +282,6 @@ extern "C" void ee_screenscpp_um_register_form_event(uintptr_t inManager)
 { UMG(inManager)->RegisterFormEventCallback(EECreateFormEvent); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
-extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_CANCEL, inForm)); }
-extern "C" uintptr_t ee_screenscpp_um_new_wns_open() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsOpen)); }
-extern "C" uintptr_t ee_screenscpp_um_new_wns_cancel() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsCancel)); }
 extern "C" void ee_screenscpp_um_new_editor(uintptr_t inManager)
 { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 extern "C" void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
@@ -345,11 +334,7 @@ static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostField
               "screens ui15a_direct.rs ghost_transform");
 
 // The remaining C++ delete/factory shims of ee_game/src/screens/game_cpp.rs
-extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete reinterpret_cast<EEScreenCapture*>(inCapture); }
 extern "C" void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
-extern "C" void ee_screenscpp_uim_delete_wstring(uintptr_t inText) { delete reinterpret_cast<UWideString*>(inText); }
-extern "C" uintptr_t ee_screenscpp_select_server_event_new()
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::SsOpenScreen)); }
 extern "C" void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }

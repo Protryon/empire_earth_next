@@ -325,7 +325,7 @@ macro_rules! shims {
 
 shims! {
     // EEScreens.cpp's (game_calls.rs)
-    fn slider_event_new(form: usize, label: u32) -> usize = ee_screenscpp_slider_event_new;
+    fn slider_event_new(form: usize, label: u32) -> usize = ui_make::slider_event_new;
     fn control_set_range_trigger(form: usize, control: u32, event: usize) = scr_direct::control_set_range_trigger;
     fn slider_event_add_string(event: usize, text: EeScreensShimText) = scr_direct::slider_event_add_string;
     fn event_dereference(event: usize) = obj_direct::ref_release;
@@ -665,7 +665,7 @@ shims! {
     fn manager_form_visible(form: u32) -> bool = uit_direct::manager_form_visible;
     fn control_set_display_mode(control: usize, mode: u32) = obj_direct::control_set_display_mode;
     fn label_append_wide(label: usize, text: usize) = tk_direct::label_append_wide;
-    fn select_server_event_new() -> usize = ee_screenscpp_select_server_event_new;
+    fn select_server_event_new() -> usize = ui_make::select_server_event_new;
     fn manager_form_set_open_event(form: u32, event: usize) = uit_direct::manager_form_set_open_event;
     fn manager_form_set_close_event(form: u32, event: usize) = uit_direct::manager_form_set_close_event;
     fn check_box_checked(check: usize) -> bool = obj_direct::check_box_checked;
@@ -811,7 +811,7 @@ shims! {
     fn mf_mouse_y(rec: usize) -> f32 = obj_direct::mf_mouse_y;
     fn mf_mouse_mode(rec: usize) -> i64 = uit_direct::mf_mouse_mode;
     fn cinematic_ending() -> bool = ui15a_direct::cinematic_ending;
-    fn post_cinematic_screen_shot() = ee_screenscpp_post_cinematic_screen_shot;
+    fn post_cinematic_screen_shot() = ui_make::post_cinematic_screen_shot;
     fn end_cinematic_event_new() -> usize = ui14a_direct::end_cinematic_event_new;
     fn mf_start_selection(rec: usize) = ui15a_direct::mf_start_selection;
     fn mf_start_command(rec: usize) = ui15a_direct::mf_start_command;
@@ -994,10 +994,10 @@ shims! {
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
-    fn um_new_cancel(form: usize) -> usize = ee_screenscpp_um_new_cancel;
+    fn um_new_cancel(form: usize) -> usize = ui_make::um_new_cancel;
     fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
-    fn um_new_wns_open() -> usize = ee_screenscpp_um_new_wns_open;
-    fn um_new_wns_cancel() -> usize = ee_screenscpp_um_new_wns_cancel;
+    fn um_new_wns_open() -> usize = ui_make::um_new_wns_open;
+    fn um_new_wns_cancel() -> usize = ui_make::um_new_wns_cancel;
     fn um_new_editor(manager: usize) = ee_screenscpp_um_new_editor;
     fn um_delete_editor(manager: usize) = ee_screenscpp_um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
@@ -1263,7 +1263,7 @@ shims! {
     fn mg_hot_key_copy(group: usize, key: usize) -> usize = ui15a_direct::mg_hot_key_copy;
     fn mg_hot_key_shift(key: usize) = tk_direct::mg_hot_key_shift;
     fn mg_hot_key_delete(key: usize) = tk_direct::mg_hot_key_delete;
-    fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize = ee_screenscpp_mg_hot_key_event_new;
+    fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize = ui_make::mg_hot_key_event_new;
     fn mg_hot_key_pressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_pressed_event;
     fn mg_hot_key_unpressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
@@ -1622,7 +1622,7 @@ shims! {
     fn sba_closest_font(height: u32) -> usize = obj_direct::sba_closest_font;
     fn sba_font_has_bitmap(font: usize) -> bool = tk_direct::sba_font_has_bitmap;
     fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
-    fn sba_font_bitmap_new(font: usize, form: usize) = ee_screenscpp_sba_font_bitmap_new;
+    fn sba_font_bitmap_new(font: usize, form: usize) = ui_make::sba_font_bitmap_new;
     fn sba_font_dereference(font: usize) = obj_direct::ref_release;
     fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
     fn sba_value_verify(bar: usize) = ui15a_direct::sba_value_verify;
@@ -2834,7 +2834,7 @@ shims! {
     fn uim_capture_event_free(capture: usize) = ui15a_direct::uim_capture_event_free;
     fn uim_capture_width(capture: usize) -> i64 = ui15a_direct::uim_capture_width;
     fn uim_capture_surface_release(capture: usize) = ui15a_direct::uim_capture_surface_release;
-    fn uim_capture_delete(capture: usize) = ee_screenscpp_uim_capture_delete;
+    fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
     fn uim_verify(line: u32) = ui15a_direct::uim_verify;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     fn uim_error_has_callback(data: usize) -> bool = uit_globals::uim_error_has_callback;
@@ -2854,7 +2854,7 @@ shims! {
     fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
     fn uim_select_server(ui: usize) = ui14a_direct::uim_select_server;
     fn uim_motd(ui: usize, a: usize, b: usize) = ui14a_direct::uim_motd;
-    fn uim_delete_wstring(text: usize) = ee_screenscpp_uim_delete_wstring;
+    fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     fn ug_path_reset() = ui15a_direct::ug_path_reset;
@@ -3197,5 +3197,5 @@ shims! {
     fn uh_intro_set_in_game(value: bool) = es_direct::uh_intro_set_in_game;
     fn uh_switch_to_form(form: usize) = es_direct::uh_switch_to_form;
     fn uh_in_game_form() -> bool = ui15a_direct::uh_in_game_form;
-    fn uh_post_screen_shot(size: i32, plain: bool) = ee_screenscpp_uh_post_screen_shot;
+    fn uh_post_screen_shot(size: i32, plain: bool) = ui_make::uh_post_screen_shot;
 }

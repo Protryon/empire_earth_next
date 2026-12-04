@@ -97,24 +97,18 @@ const FORM_EVENT_KEYBOARD: isize = 16;
 
 // ---- the screens' events (`EEScreenEvent`s: C++ objects, made and released by the host's one helper)
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        /// a new `EEScreenEvent(code)` (`EECreateScreenEvent`: NULL for code 0; UI Events/EEScreens.cpp)
-        pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void;
-    }
-}
 #[cfg(not(test))]
 fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
-    // SAFETY: the host's helpers; `event` is one they made (op 0: a new one of `code`; 1 its reference, 2 its release)
-    unsafe {
-        match op {
-            0 => return sys::ee_screenscpp_event_new(code),
-            1 => crate::screens::obj_direct::ref_reference(event as usize),
-            _ => crate::screens::obj_direct::ref_release(event as usize),
+    match op {
+        0 => {
+            return if code == 0 {
+                core::ptr::null_mut()
+            } else {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, code as usize, 0, 0)
+            };
         }
+        1 => crate::screens::obj_direct::ref_reference(event as usize),
+        _ => crate::screens::obj_direct::ref_release(event as usize),
     }
     core::ptr::null_mut()
 }

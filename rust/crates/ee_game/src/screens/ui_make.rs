@@ -1017,3 +1017,105 @@ pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> 
     // SAFETY: live form
     unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_CHAT_LINE, &[opacity_bits], ptr::null(), 0) as usize }
 }
+
+// ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
+
+/// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
+///
+/// cbindgen:ignore
+#[no_mangle]
+pub extern "C" fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
+    if code == 0 {
+        ptr::null_mut()
+    } else {
+        ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, code as usize, 0, 0)
+    }
+}
+
+pub(crate) fn slider_event_new(form: usize, label: u32) -> usize {
+    let ctl = direct::form_call(form as Cpp, EeUiFormCall::Control, label as isize, 0) as *mut c_void;
+    let sc = ee_ui::slider_change::ee_ui_slider_change_new(ctl, 1.0, 0) as usize;
+    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SliderChange, sc, 0, 0) as usize
+}
+
+pub(crate) fn um_new_cancel(form: usize) -> usize {
+    ee_ui::eventobj::event_new(
+        ee_ui::eventobj::EeUiEventKind::Screen,
+        crate::screens::cpp_events::EE_SCREENS_EV_CANCEL as usize,
+        form,
+        0,
+    ) as usize
+}
+
+pub(crate) fn um_new_wns_open() -> usize {
+    ee_ui::eventobj::event_new(
+        ee_ui::eventobj::EeUiEventKind::WonFront,
+        ee_won_lobby::wonfront::EeWonFrontCall::StatsOpen as usize,
+        0,
+        0,
+    ) as usize
+}
+
+pub(crate) fn um_new_wns_cancel() -> usize {
+    ee_ui::eventobj::event_new(
+        ee_ui::eventobj::EeUiEventKind::WonFront,
+        ee_won_lobby::wonfront::EeWonFrontCall::StatsCancel as usize,
+        0,
+        0,
+    ) as usize
+}
+
+pub(crate) fn select_server_event_new() -> usize {
+    ee_ui::eventobj::event_new(
+        ee_ui::eventobj::EeUiEventKind::WonFront,
+        ee_won_lobby::wonfront::EeWonFrontCall::SsOpenScreen as usize,
+        0,
+        0,
+    ) as usize
+}
+
+pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
+    ee_ui::eventobj::event_new(
+        ee_ui::eventobj::EeUiEventKind::Screen,
+        crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY as usize,
+        button,
+        usize::from(pressed),
+    ) as usize
+}
+
+pub(crate) fn sba_font_bitmap_new(font: usize, form: usize) {
+    let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
+    let rast = direct::manager_call(mgr, EeUiManagerCall::Rasterizer, 0, 0, 0) as *mut c_void;
+    let screen = direct::manager_call(mgr, EeUiManagerCall::Screen, 0, 0, 0) as c_ulong;
+    // SAFETY: live rasterizer and font; release the initial reference immediately as C++ did
+    let fb = unsafe { ee_render::ge::cppobj::made::font_bitmap_make(rast, font as *mut c_void, screen) };
+    crate::screens::obj_direct::ref_release(fb as usize);
+}
+
+pub(crate) fn uim_delete_wstring(text: usize) {
+    // SAFETY: `text` is NULL or a `UWideString*` allocated by `owned::wstr_new` / `new UWideString`
+    unsafe { ee_render::ge::cppobj::owned::wstr_delete(text) };
+}
+
+pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
+    let cap = Box::into_raw(Box::new(crate::gamecpp::render_to::ScreenCapture {
+        width: size as core::ffi::c_long,
+        surface: ptr::null_mut(),
+        done: ptr::null_mut(),
+        post_game: false,
+    })) as usize;
+    // SAFETY: `gUserInterface` is the live UI thread
+    let ui = unsafe { crate::gamecpp::globals::gUserInterface as usize };
+    crate::screens::editor_selt_direct::post(ui, 0x41b, cap, usize::from(plain));
+}
+
+pub(crate) fn post_cinematic_screen_shot() {
+    uh_post_screen_shot(-1, true);
+}
+
+pub(crate) fn uim_capture_delete(capture: usize) {
+    if capture != 0 {
+        // SAFETY: `capture` was allocated by `uh_post_screen_shot`
+        drop(unsafe { Box::from_raw(capture as *mut crate::gamecpp::render_to::ScreenCapture) });
+    }
+}
