@@ -93,6 +93,10 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
+    use ee_sim::combat::captured::ee_combat_effect_weapon_point;
+    use ee_sim::combat::geometry::{
+        EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
+    };
     use ee_sim::units::goal_calls::{ee_units_goal_point, ee_units_location_goal_of};
     use ee_sim::units::goal_obj::ee_units_goal_call;
     use ee_sim::units::goals::{ee_units_gq_get, ee_units_gq_len};
@@ -1162,6 +1166,80 @@ mod imp {
                         orthographic(),
                         a[1] as usize as *mut Ge3DPlane,
                     );
+                    0
+                }
+                O::RoStatsName => (rec::un(p).mStats as usize + object_layout().stats_name as usize) as i64,
+                O::FxWeaponPoint => {
+                    let site = a[0] as i32;
+                    let ee_model = a[1] as P;
+                    let list = a[2] as P;
+                    let has_list = a[3] != 0;
+                    let out_start = a[4] as usize as *mut Ge3DPoint;
+                    let loc =
+                        &*((p + ee_sim::world::layout::layout().complex_location as usize) as *const GeTransformation);
+                    let mut input =
+                        EeCombatWeaponIn { list_present: 1, scale: physical_scale(p), ..Default::default() };
+                    for r in 0..4 {
+                        for c in 0..4 {
+                            input.location[r * 4 + c] = loc.m[r][c];
+                        }
+                    }
+                    let mut chain: Vec<[f32; 16]> = Vec::new();
+                    if !has_list {
+                        input.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
+                        let def = *((ee_model + object_layout().gobj_default_point as usize) as *const Ge3DPoint);
+                        input.top = [def.x, def.y, def.z];
+                    } else {
+                        let tag_idx = rec::cx(p).mWeaponTagPoint as usize;
+                        let point = (*(list as *const EeGfxTagList)).point(tag_idx);
+                        let tp = (ee_model + object_layout().gobj_turret_parts as usize) as *const usize;
+                        if *tp != *tp.add(1) {
+                            input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
+                            let mut part: c_ulong = 0;
+                            if crate::preload_media::ee_preload_find_turret_part(
+                                ee_model as *mut c_void,
+                                point.mModel,
+                                &mut part,
+                            ) == 0
+                            {
+                                input.turret = 1;
+                                let angles =
+                                    *((p + object_layout().complex_turret_angles as usize) as *const *const f32);
+                                input.yaw = *angles.add(part as usize);
+                            }
+                        } else {
+                            input.kind = EE_COMBAT_WEAPON_KIND_POINT;
+                        }
+                        let frame = physical_frame(p) as usize;
+                        let pt_model = point.mModel as P;
+                        let frames =
+                            ee_ge_mod_ptr(model(pt_model), EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint;
+                        let local = *(*frames.add(frame)).add(point.mIndex as usize);
+                        input.point = [local.x, local.y, local.z];
+                        let mut link = pt_model;
+                        while link != 0 {
+                            let step = *(ee_ge_mod_ptr(model(link), EeGeModPtr::InternalTransforms)
+                                as *const GeTransformation)
+                                .add(frame);
+                            let mut mat = [0.0f32; 16];
+                            for r in 0..4 {
+                                for c in 0..4 {
+                                    mat[r * 4 + c] = step.m[r][c];
+                                }
+                            }
+                            chain.push(mat);
+                            link = ee_ge_mod_get(model(link), EeGeModVal::Parent) as P;
+                        }
+                        input.chain = chain.len() as i32;
+                    }
+                    let mut start = [0.0f32; 3];
+                    ee_combat_effect_weapon_point(
+                        site,
+                        &input,
+                        if chain.is_empty() { std::ptr::null() } else { chain.as_ptr() },
+                        start.as_mut_ptr(),
+                    );
+                    *out_start = Ge3DPoint { x: start[0], y: start[1], z: start[2] };
                     0
                 }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,

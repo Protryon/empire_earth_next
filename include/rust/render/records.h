@@ -888,6 +888,8 @@ struct EeGfxObjectLayout {
   /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
   uint64_t gobj_media_use;
   uint64_t geffect_num_loads;
+  /// `EEUnitClassUpgrade::mName` (the stats' `UWideString` name)
+  uint64_t stats_name;
 };
 
 /// One vertex of a built mesh: `set` names the values a builder wrote.
