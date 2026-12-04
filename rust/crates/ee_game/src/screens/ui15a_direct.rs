@@ -3176,6 +3176,7 @@ pub(crate) fn um_load_database(manager: usize) {
     let path = get!(gDataPath);
     // SAFETY: live UIManager, gDataPath, and temporary UString
     unsafe {
+        ee_ustring_init_text(empty.rec, c"".as_ptr());
         sys::ee_ui_manager_load_database(manager as *mut c_void, path, (&empty as *const EeUStringObj).cast());
         empty.free();
     }

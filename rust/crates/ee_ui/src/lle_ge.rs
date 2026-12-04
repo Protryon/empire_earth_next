@@ -652,7 +652,8 @@ pub(crate) unsafe fn db_find(
 ) -> c_long {
     // SAFETY: the contract
     unsafe {
-        let dir = core::ffi::CStr::from_ptr(str_text(directory)).to_bytes();
+        let p = str_text(directory);
+        let dir = if p.is_null() { &[] } else { core::ffi::CStr::from_ptr(p).to_bytes() };
         let tail = c_text(name);
         let mut combined = Vec::with_capacity(dir.len() + tail.as_bytes().len() + 1);
         combined.extend_from_slice(dir);
