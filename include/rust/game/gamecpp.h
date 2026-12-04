@@ -3688,6 +3688,8 @@ extern int64_t ee_units_player_body_host(int32_t op,
                                          int64_t c,
                                          void *swaps);
 
+extern void ee_units_uu_host_units_set(void *v, const uint64_t *units, uint32_t count);
+
 }  // extern "C"
 
 #endif  // EE_RUST_GAME_GAMECPP_H

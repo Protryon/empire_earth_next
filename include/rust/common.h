@@ -183,6 +183,12 @@ void gx_game_size(unsigned long percent,
                   unsigned long *out_width,
                   unsigned long *out_height);
 
+extern void ee_units_uu_host_tiles_delete(void *v);
+
+extern void ee_units_uu_host_units_delete(void *v);
+
+extern void ee_units_uu_host_tiles_set(void *v, const long (*tiles)[2], uint32_t count);
+
 }  // extern "C"
 
 #endif  // EE_RUST_COMMON_H

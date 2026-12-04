@@ -61,7 +61,6 @@ mod sys {
             y: core::ffi::c_long,
             scale: f32,
         ) -> u64;
-        pub fn ee_units_ghost_new(cls: u64, player: u64, no_media: bool) -> u64;
         pub fn ee_screens_sefm_get(form: *const core::ffi::c_void, slot: u32) -> usize;
         pub fn ee_screens_segr_tab(g: usize) -> usize;
         pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32;
@@ -1007,7 +1006,19 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
         EE_UNITS_GHOST_NEW => {
             #[cfg(not(test))]
             {
-                sys::ee_units_ghost_new(a, b as u64, c != 0) as i64
+                let unit_type = rec::uc(a as usize).mUnitType;
+                let obj = Box::into_raw(Box::new(EeGhostUnitObj {
+                    fields: core::mem::zeroed(),
+                    m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
+                }));
+                ee_sim::units::ghost_more::ee_units_ghost_more(
+                    ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
+                    obj.cast(),
+                    b as usize as *mut c_void,
+                    i64::from(unit_type),
+                    c,
+                );
+                obj as usize as i64
             }
             #[cfg(test)]
             0
@@ -1020,4 +1031,12 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
         EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
         _ => 0,
     }
+}
+
+/// Rust-allocated `EEGhostUnit` (`EeUnitsGhostFields` base + `GETransformation mTransformation`).
+#[cfg(not(test))]
+#[repr(C)]
+pub(crate) struct EeGhostUnitObj {
+    pub fields: ee_sim::records::EeUnitsGhostFields,
+    pub m_transformation: ee_base::math::types::GeTransformation,
 }

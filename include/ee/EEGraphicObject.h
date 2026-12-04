@@ -4,7 +4,6 @@
 #include "ee/EEMedia.h"
 #include "rust/data/records.h"
 #include "rust/data/tables.h"
-#include "rust/game/preload_media.h"
 #include "rust/game/records.h"
 #include "rust/render/gfx.h"
 struct EeGfxGraphicTags;
@@ -18,8 +17,7 @@ struct EETurretPart { GE3DPoint mPosition; GETransformation mTransformation; GEM
 struct EEOrbital { GEModel* mModel; float mSpeed, mAngle; };
 class EEGraphicObject : public EEMedia, public EeDataGraphicObjectFields, public EeDataMediaUse {
 public:
-    EEGraphicObject() : EEMedia(EE_MEDIA_KIND_GRAPHIC), EeDataMediaUse() { ee_data_graphic_object_default(this); }
-    ~EEGraphicObject() { ee_preload_graphic_free(static_cast<EEMedia*>(this)); }
+    EEGraphicObject() = delete;
     std::vector<EETurretPart*> mTurretParts;
     std::vector<EEOrbital*> mOrbitals;
     std::vector<EEWheel*> mWheels;

@@ -501,6 +501,7 @@ mod toolkit;
 pub(crate) mod ui14a_direct;
 #[cfg(test)]
 pub(crate) mod ui14a_direct {
+    #[allow(dead_code)]
     pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
         0
     }

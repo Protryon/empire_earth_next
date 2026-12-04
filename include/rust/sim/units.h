@@ -20510,22 +20510,14 @@ uint64_t ee_units_gather_next_tree(uint64_t unit, uint64_t resource);
 /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
 extern void *ee_units_uu_host_tiles_new();
 
-extern void ee_units_uu_host_tiles_delete(void *v);
-
 /// a fresh `std::vector<EEUnit*>`, and its end
 extern void *ee_units_uu_host_units_new();
 
-extern void ee_units_uu_host_units_delete(void *v);
-
 extern void ee_units_uu_host_set_transformation(uint64_t complex, const float *m);
-
-extern void ee_units_uu_host_tiles_set(void *v, const long (*tiles)[2], uint32_t count);
 
 extern uint32_t ee_units_uu_host_units_len(const void *v);
 
 extern void ee_units_uu_host_units_get(const void *v, uint64_t *out);
-
-extern void ee_units_uu_host_units_set(void *v, const uint64_t *units, uint32_t count);
 
 extern uint64_t ee_units_uu_host_world(int32_t which,
                                        uint64_t a,
