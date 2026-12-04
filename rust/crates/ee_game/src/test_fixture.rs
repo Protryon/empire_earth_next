@@ -486,8 +486,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         #[cfg(test)]
         Op::FxNewCenterCamera => 0,
         Op::FxCenterCameraAt => {
-            // SAFETY: c.h is a live EEACenterCamera*
-            unsafe { sys::ee_screens_ga_set_location(c.h as *mut c_void, i[0] as i32, i[1] as i32) };
+            // SAFETY: c.h is a live EEACenterCamera* (EEARust); ee_screens_ga_set_location takes EeScreensGaFields*
+            unsafe {
+                sys::ee_screens_ga_set_location(
+                    crate::screens::actions::ga_fields(c.h as usize).cast(),
+                    i[0] as i32,
+                    i[1] as i32,
+                )
+            };
             0
         }
         Op::FxStatusButtonShows => {
