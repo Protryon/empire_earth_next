@@ -355,6 +355,28 @@ pub fn register_form_kinds(f: FormKindFn) {
     let _ = FORM_KINDS.set(f);
 }
 
+/// Drops a Rust-allocated `UIForm` (`ee_game` registers this at start).
+pub type FormDropFn = unsafe fn(*mut c_void);
+
+static FORM_DROP: std::sync::OnceLock<FormDropFn> = std::sync::OnceLock::new();
+
+/// Registers the form destructor/deallocator (once).
+pub fn register_form_drop(f: FormDropFn) {
+    let _ = FORM_DROP.set(f);
+}
+
+/// Drops a live `UIForm*` through the registered form deallocator.
+///
+/// # Safety
+/// `form` is NULL or a live Rust-allocated `UIForm*`.
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn drop_form(form: *mut c_void) {
+    if let Some(f) = FORM_DROP.get() {
+        // SAFETY: caller's contract
+        unsafe { f(form) };
+    }
+}
+
 fn at(v: &[isize], i: c_long) -> isize {
     if i < 0 {
         return 0;

@@ -13,8 +13,6 @@
 #endif
 class LLE_API GERhombus {
 public:
-    GERhombus() : mRust(ee_ge_game_prim_new(this, EeGePrimKind::Rhombus)) {}
-    ~GERhombus() { ee_ge_prim_destroy(this->mRust); }
     void SetColor(const GEColor& c) { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexSetColor, &c, &c, &c, &c); }
     URust<EeGePrim> mRust;
 };
@@ -33,8 +31,6 @@ public:
 };
 class LLE_API UIButton : public UIControl {
 public:
-    UIButton(unsigned long id, GEBitmap* n, GEBitmap* f, GEBitmap* p, const GERectangle& r, UIForm* fm, unsigned long idx, unsigned long b)
-        : UIControl(kControlTypeButton, id, r, fm, idx, b, 1), mRust(ee_ui_button_new(this, ee_ui_button_host, n, f, p)) { this->mControlKind = EeUiControlKind::Button; }
     GEText* GetGEText() { return (GEText*)this->Call(EeUiButtonCall::Text); }
     void SetText(const UWideString& t, GEFont* f) { this->Call(EeUiButtonCall::SetText, (intptr_t)&t, (intptr_t)f); }
     intptr_t Call(EeUiButtonCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_button_call(this->mRust, c, a, b, f); }

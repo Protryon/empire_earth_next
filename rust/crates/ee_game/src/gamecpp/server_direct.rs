@@ -292,21 +292,20 @@ pub(crate) fn error_display_at(
 ) {
     #[cfg(not(test))]
     {
-        type Display = extern "C" fn(
-            *mut c_void,
-            c_ulong,
-            *const c_void,
-            c_ulong,
-            *mut c_void,
-            Option<Callback>,
-            Option<Callback>,
-            *mut c_void,
-            bool,
-        );
-        let f = get!(gEEGameUI)[0];
-        // SAFETY: ee/EEGameUI.h's mErrorDisplay, stored by the UI's static initialization
-        let display = unsafe { core::mem::transmute::<*mut c_void, Display>(f) };
-        display(manager, kind as c_ulong, text, 1, data, first, second, core::ptr::null_mut(), flag);
+        // SAFETY: `manager` is a live `UIManager*` and `text` is a live `UWideString*`
+        unsafe {
+            crate::screens::dialog_inputs_ffi::ee_screens_dialog_show(
+                manager,
+                kind,
+                text,
+                1,
+                data,
+                first.map_or(core::ptr::null(), |f| f as *const c_void),
+                second.map_or(core::ptr::null(), |f| f as *const c_void),
+                core::ptr::null_mut(),
+                flag,
+            );
+        }
     }
     #[cfg(test)]
     let _ = (manager, kind, text, data, first, second, flag);

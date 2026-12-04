@@ -17085,9 +17085,10 @@ void ee_screens_group_call(size_t rec,
                            uint32_t kind,
                            uint32_t call);
 
-/// `EEUIFErrorShow` (`EEUIFErrorDisplay` through the game's UI table): the new box `dialog` (its `UIForm*`) shown as
-/// `kind` with the message, its alignment, the callbacks and their data, the form Cancel closes and the flag.
-void ee_screens_dialog_show(void *dialog,
+/// `EEUIFErrorShow` (`UIManager::DisplayMessage` / `DisplayPasswordPrompt`): allocates a dialog shell form
+/// for `manager` and shows it as `kind` with the message, its alignment, the callbacks and their data, the form
+/// Cancel closes and the flag.
+void ee_screens_dialog_show(void *manager,
                             uint32_t kind,
                             const void *message,
                             uint32_t alignment,

@@ -50,7 +50,6 @@ public:
     long GetID() const { return ee_ui_controls_table_data(this->mRust)->fields.id; }
     long GetFormIndex() const { return ee_ui_controls_table_data(this->mRust)->fields.form_index; }
     long GetBorderThickness() const { return ee_ui_controls_table_data(this->mRust)->fields.border_thickness; }
-    bool GetStartChecked() const { return ee_ui_controls_table_data(this->mRust)->fields.start_checked; }
     URust<EeUiControlsTable> mRust;
 };
 class LLE_API UIEntityGroup {
@@ -62,11 +61,6 @@ public:
 };
 class LLE_API UIForm {
 public:
-    UIForm(unsigned long inControlCount, unsigned long inControlGroupCount, UIManager* inManager, unsigned long inFormID, bool inUseGDIForText)
-        : mRust(ee_ui_form_new(this, ee_ui_form_host, inControlCount, inControlGroupCount, inManager, inFormID, inUseGDIForText)) {}
-    UIForm(UIManager* inManager, const UIDbDataForms& inData, bool inUseGDIForText)
-        : mRust(ee_ui_form_new_db(this, ee_ui_form_host, inManager, &inData, inUseGDIForText)) {}
-    ~UIForm() { ee_ui_form_virtual(this, EeUiFormSlot::Destroy, 0, 0, NULL); ee_ui_form_free(this->mRust); }
     void AddHotKey(unsigned long k, unsigned long m1, unsigned long m2, unsigned long m3, UIEvent* jp, UIEvent* p, UIEvent* ju, UIEvent* dp, unsigned long g, bool af)
         { ee_ui_form_add_hot_key(this->mRust, k, m1, m2, m3, jp, p, ju, dp, g, af); }
     long DrawClippedText(const GERectangle& r, GEText* t, UIControl* c) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)t, (intptr_t)c, UIF4(r)); }

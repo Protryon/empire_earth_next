@@ -27,7 +27,6 @@ enum { keseOK = kErrorOK };
 inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
 inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
 inline void ESVerify(const char* f, unsigned long l, const char* e) { ee_error_verify(f, l, e); }
-inline uint32_t UFloatBits(float v) { return __builtin_bit_cast(uint32_t, v); }
 #define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
 #if defined(__clang__)
 #define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))

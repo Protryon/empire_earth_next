@@ -213,6 +213,38 @@ pub extern "C" fn ee_ge_game_tset_new(
     crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference)
 }
 
+/// Allocates a C++-compatible `GETextureSet*` (`Box::into_raw(Box::new(EeGeTextureSet*))`) in Rust.
+pub fn tset_make(width: c_ulong, height: c_ulong, coverage: c_ulong) -> *mut c_void {
+    Box::into_raw(Box::new(ee_ge_game_tset_new(width, height, coverage))).cast()
+}
+
+unsafe extern "C" fn tm_game_host(
+    _: *mut c_void,
+    op: crate::ge::tmobj::EeGeTmOp,
+    obj: *mut c_void,
+    _: isize,
+    _: isize,
+) -> isize {
+    if op == crate::ge::tmobj::EeGeTmOp::SetDelete && !obj.is_null() {
+        // SAFETY: `obj` was allocated by `tset_make`
+        unsafe {
+            let ts = *Box::from_raw(obj as *mut *mut crate::ge::texset::EeGeTextureSet);
+            crate::ge::texset::ee_ge_tset_free(ts);
+        }
+    }
+    0
+}
+
+/// `GETerrainMesh()` over the game's Rust host (frees Rust-allocated `GETextureSet*`s).
+///
+/// # Safety
+/// `owner` is the live `GETerrainMesh*`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ge_tm_game_new(owner: *mut c_void) -> *mut crate::ge::tmobj::EeGeTerrainMesh {
+    // SAFETY: `tm_game_host` and `owner` satisfy `ee_ge_tm_new`'s contract
+    unsafe { crate::ge::tmobj::ee_ge_tm_new(tm_game_host, owner) }
+}
+
 #[cfg(not(test))]
 unsafe extern "C" fn noop_rast_host(
     _: *mut c_void,
@@ -364,13 +396,13 @@ unsafe extern "C" fn dx7_game_obj_host(
     }
 }
 
-/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode` and `ESDebugOut` error logging).
+/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode`, `ESDebugOut` error logging, and Rust
+/// `GEWindow` allocation).
 ///
 /// # Safety
-/// `title` is a NUL-terminated C string; `out_window` is a valid pointer; `new_window` allocates a `GEWindow`.
+/// `title` is a NUL-terminated C string; `out_window` is a valid pointer.
 #[cfg(not(test))]
 #[no_mangle]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_dx7sc_game_create_window(
     x: f32,
     y: f32,
@@ -379,7 +411,6 @@ pub unsafe extern "C" fn ee_dx7sc_game_create_window(
     title: *const std::ffi::c_char,
     style: c_ulong,
     out_window: *mut *mut c_void,
-    new_window: crate::dx7::scrobj::EeDx7NewWindowFn,
 ) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
@@ -392,9 +423,24 @@ pub unsafe extern "C" fn ee_dx7sc_game_create_window(
             title,
             style,
             out_window,
-            new_window,
+            probe_new_window,
             dx7_window_error,
         )
+    }
+}
+
+/// Deletes a Rust-allocated `GEWindow*` (from `ee_dx7sc_game_create_window` / `probe_new_window`).
+///
+/// # Safety
+/// `win` is NULL or a live `GEWindow*` allocated by `probe_new_window`.
+#[cfg(not(test))]
+pub unsafe fn ge_win_delete(win: *mut c_void) {
+    if !win.is_null() {
+        // SAFETY: `win` was allocated by `probe_new_window`
+        unsafe {
+            let w = *Box::from_raw(win as *mut *mut crate::ge::smallobj::EeGeWin);
+            crate::ge::smallobj::ee_ge_win_destroy(w);
+        }
     }
 }
 

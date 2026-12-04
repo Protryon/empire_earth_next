@@ -7,8 +7,6 @@ class EESELoadThread; class EEUnit;
 extern GEViewport gViewport;
 class EEUIFScenarioEditor : public UIForm {
 public:
-    EEUIFScenarioEditor(UIManager* inManager) : UIForm(1000, 0xf, inManager, -1, true)
-        { ee_screens_sefm_construct(this, &this->mRust); ee_ui_form_set_kind(this->UIForm::mRust, EeUiFormKind::ScenarioEditor); }
     int32_t Call(uint32_t inWhat, int32_t inA = 0, void* inP = NULL, const float* inR = NULL) const { return ee_screens_sefm_call(this->mRust, inWhat, inA, inP, inR); }
     void ResumeCurrentGroup() { this->Call(EE_SCREENS_SEFM_RESUME_GROUP); }
     void ClearSelection() { this->Call(EE_SCREENS_SEFM_CLEAR_SELECTION); }

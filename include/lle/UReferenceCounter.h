@@ -5,7 +5,6 @@
 #include "rust/base/util.h"   // ee_ref_kind, ee_ref_delete
 class LLE_API UReferenceCounter {
 public:
-    void Reference() { this->mReferenceCount++; }
     void Dereference() { if (--this->mReferenceCount == 0) ee_ref_delete(this); }
     explicit UReferenceCounter(uintptr_t inKind) : mRefKind(inKind), mReferenceCount(1) {}
     uintptr_t mRefKind;                       // +0x00 (the original's vtable): the class's EeRefKind

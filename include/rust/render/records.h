@@ -1020,12 +1020,6 @@ struct EeGfxRaster {
   void *(*rasterizer)(void **base);
 };
 
-/// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
-using EeDx7NewWindowFn = void*(*)(void *window,
-                                  unsigned long width,
-                                  unsigned long height,
-                                  unsigned long style);
-
 /// `GEColor`: red, green, blue.
 struct EeGeRastColor {
   float red;

@@ -66,7 +66,6 @@ mod sys {
     extern "C" {
         /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        pub fn ee_uicpp_mgr_form_delete(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
         pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
         pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
         /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
@@ -449,9 +448,9 @@ pub(crate) fn new_client() {
 }
 
 pub(crate) fn uim_delete_form(form: usize) {
-    // SAFETY: `form` is a live `UIForm*` (same C++ `delete (UIForm*)` as `ee_uicpp_mgr_form_delete`)
+    // SAFETY: `form` is a live Rust-allocated `UIForm*`
     unsafe {
-        sys::ee_uicpp_mgr_form_delete(core::ptr::null_mut(), form as isize, 0, 0, 0, core::ptr::null_mut());
+        crate::screens::ui_make::drop_form(form as *mut c_void);
     }
 }
 
@@ -1208,7 +1207,8 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
     };
     use crate::screens::shells_paint::{
         EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
-        EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_SCROLL_EDGES, EE_SCREENS_SH_TERRAIN_RUST,
+        EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
+        EE_SCREENS_SH_TERRAIN_RUST,
     };
     use crate::screens::shells_seditor::{EE_SCREENS_SH_SE_ACTION_POST, EE_SCREENS_SH_SE_DIPLOMACY};
     use crate::screens::shells_unit::{
@@ -1298,6 +1298,16 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         EE_SCREENS_SH_TERRAIN_RUST => {
             // SAFETY: live editor tab group
             unsafe { crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64 }
+        }
+        EE_SCREENS_SH_PAINT_NEW => {
+            // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record
+            unsafe {
+                let p = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+                let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
+                (*fields).mPaint =
+                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0);
+                p as i64
+            }
         }
         EE_SCREENS_SH_TRIGGER_REFRESH => {
             // SAFETY: live trigger tab
@@ -4039,7 +4049,7 @@ pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
     }
 }
 
-fn um_strings_slot() -> usize {
+pub(crate) fn um_strings_slot() -> usize {
     use core::sync::atomic::{AtomicUsize, Ordering};
     static SLOT: AtomicUsize = AtomicUsize::new(0);
     let p = SLOT.load(Ordering::Acquire);
@@ -4068,15 +4078,6 @@ pub(crate) fn ct_strings(manager: usize, table: usize) {
 /// Clears `um_strings`.
 pub(crate) fn um_strings_clear() {
     ee_ui::lle_make::strings_clear(um_strings_slot());
-}
-
-/// `new EECBUIListBox(..., um_strings, ...)`.
-pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
-    extern "C" {
-        fn ee_screenscpp_ct_new_cb_list_box(table: usize, form: usize, strings: usize) -> usize;
-    }
-    // SAFETY: live table, form, and RustWideVec (binary-compatible with `const std::vector<UWideString>&`)
-    unsafe { ee_screenscpp_ct_new_cb_list_box(table, form, um_strings_slot()) }
 }
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------

@@ -2349,19 +2349,39 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewUIManager => {
                 let pr = gobj::pref();
-                let f = (*addr_of!(g::gEEGameUI))[2];
-                if !f.is_null() {
-                    let db = TempUStr::from_bytes(b"db\\");
-                    let make: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *const c_void) -> *mut c_void =
-                        core::mem::transmute(f);
-                    *addr_of_mut!(g::gUIManager) = make(
-                        *addr_of!(g::gRasterizer),
-                        (pr.mScreenMode + 1) as c_ulong,
-                        pr.mScreenID as c_ulong,
-                        core::ptr::from_ref(&db.0).cast(),
-                    );
-                }
+                *addr_of_mut!(g::gUIManager) = crate::screens::ui_make::ui_manager_new(
+                    *addr_of!(g::gRasterizer),
+                    (pr.mScreenMode + 1) as c_ulong,
+                    pr.mScreenID as c_ulong,
+                );
                 0
+            }
+            O::DeleteUIManager => {
+                let mgr = core::ptr::replace(addr_of_mut!(g::gUIManager), core::ptr::null_mut());
+                crate::screens::ui_make::ui_manager_delete(mgr);
+                0
+            }
+            O::CreateGameWindow => ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
+                f[0],
+                f[1],
+                a[0] as c_ulong,
+                a[1] as c_ulong,
+                c"Empire Earth: The Art of Conquest".as_ptr(),
+                a[2] as c_ulong,
+                addr_of_mut!(g::gGameWindow),
+            ) as i64,
+            O::DeleteGameWindow => {
+                let win = core::ptr::replace(addr_of_mut!(g::gGameWindow), core::ptr::null_mut());
+                ee_render::ge::game_hosts::ge_win_delete(win);
+                0
+            }
+            O::MpNewTextureSet => {
+                let t = &*(p as *const ee_data::tables::EeDataTerrainFields);
+                ee_render::ge::game_hosts::tset_make(
+                    t.mColumns as c_ulong,
+                    t.mRows as c_ulong,
+                    t.mTextureTileCoverage as c_ulong,
+                ) as usize as i64
             }
             O::FontCreate => ee_ui::fonttableobj::ee_ui_font_tables(
                 ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
