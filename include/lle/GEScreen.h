@@ -1,20 +1,10 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GEScreen.h (RECONSTRUCTION). Whole in Rust (ee_render dx7 scrobj.rs).
 #ifndef LLE_GESCREEN_H
 #define LLE_GESCREEN_H
 #include "rust/render/dx7.h"
-#include "rust/render/ge.h"
 #include "lle/LLEForward.h"
-#include "lle/GE2DPoint.h"
-#include "lle/UString.h"
 typedef EeDx7VideoMode GEVideoMode;
-class GXDirectDraw;
 class LLE_API GEScreen {
 public:
-    ~GEScreen() { ee_dx7sc_destroy(this->mDX7); }
-    long CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
-                       const UString&, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle, GEWindow*)
-        { return ee_dx7sc_game_create_window(inOrigin.GetX(), inOrigin.GetY(), inWidth, inHeight, inTitle, inStyle, reinterpret_cast<void**>(&outWindow)); }
-    long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
     GETextureManager* mTextureManager = NULL;
     unsigned long mRasterizerIndex = 0;
     EeDx7Screen* mDX7;

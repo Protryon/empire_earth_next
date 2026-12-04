@@ -8,9 +8,6 @@
 #include "rust/render/ge.h"
 class LLE_API GEFont : public UReferenceCounter {
 public:
-    GEFont(const UString& n, unsigned long sz, unsigned long st, unsigned long q)
-        : UReferenceCounter(URefKind<GEFont>(EeRefKind::GeFont)), mRust(ee_ge_game_font_new(this, &n, sz, st, q)) {}
-    ~GEFont() { ee_ge_font_destroy(this->mRust); }
     const UString& GetFontName() const { return *static_cast<const UString*>(ee_ge_font_name(this->mRust)); }
     unsigned long GetFontQuality() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Quality); }
     unsigned long GetFontSize() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Size); }

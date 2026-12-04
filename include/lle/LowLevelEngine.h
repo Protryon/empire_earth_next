@@ -72,12 +72,11 @@ typedef EeGe3DPlane GE3DPlane;
 typedef EeGeOrientation GEOrientation;
 class GETransformation : public EeGeTransformation {
 public:
-    GETransformation() { ee_ge_t_identity(GERust(*this)); }
+    GETransformation() { ee_ge_t_identity(this); }
     GETransformation(bool) {}
     float GetX() const { return mMatrix[0][3]; }
     float GetY() const { return mMatrix[1][3]; }
     float GetZ() const { return mMatrix[2][3]; }
-    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
 };
 inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
 class LLE_API TSCriticalSection : URustView {

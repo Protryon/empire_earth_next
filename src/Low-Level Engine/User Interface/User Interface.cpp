@@ -4,7 +4,6 @@
 #include "lle/LowLevelEngine.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GETextureSet.h"
 #include "lle/GEPhysicalModel.h"
 #include "lle/U2DPoint.h"
 #include "lle/UResourceFile.h"
@@ -29,8 +28,7 @@ extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t,
 #pragma comment(linker, "/include:EETestUIControlIs")
 #endif
 static_assert(sizeof(GEFont) == 3 * sizeof(void*), "cppobj.rs CppCounted");
-static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
-              sizeof(GERhombus) == sizeof(void*) &&
+static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GERhombus) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
 static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*), "cppobj.rs CppUString");
 static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX7) == 2 * sizeof(void*), "cppobj.rs CppScreen");

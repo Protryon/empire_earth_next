@@ -24,11 +24,4 @@ template <class T> struct URust {
     T* mObject;
 };
 struct URustView { URustView() = delete; ~URustView() = delete; };
-#define LLE_GERUST_MIRROR(C, R) \
-    inline const R* GERust(const C& in) { return reinterpret_cast<const R*>(&in); } \
-    inline R* GERust(C& in) { return reinterpret_cast<R*>(&in); }
-LLE_GERUST_MIRROR(GE2DPoint, EeGe2DPoint) LLE_GERUST_MIRROR(GE3DPoint, EeGe3DPoint) LLE_GERUST_MIRROR(GEVector, EeGeVector)
-LLE_GERUST_MIRROR(GE3DLine, EeGe3DLine) LLE_GERUST_MIRROR(GETransformation, EeGeTransformation)
-LLE_GERUST_MIRROR(GEQuaternion, EeGeQuaternion) LLE_GERUST_MIRROR(GERectangle, EeGeRectangle) LLE_GERUST_MIRROR(GEViewport, EeGeViewport)
-#undef LLE_GERUST_MIRROR
 #endif
