@@ -3824,3 +3824,68 @@ pub(crate) fn uh_intro_media_copy() {
         }
     }
 }
+
+/// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
+pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
+    // SAFETY: live EEUIFMGMainGroup and UIHotKey
+    unsafe { ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, key as *const c_void) as usize }
+}
+
+/// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.
+pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
+    // SAFETY: live UIControlsTable and kScratchUMRect
+    unsafe {
+        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let d = &*ee_ui::tableobj::ee_ui_controls_table_data(rust);
+        let rect = *plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
+        ee_ui::lle_make::make_graph(
+            d.fields.id as core::ffi::c_ulong,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as core::ffi::c_ulong,
+            d.fields.border_thickness as core::ffi::c_ulong,
+            ee_ui::graphobj::EeUiGraphKind::PostGame,
+            Some(crate::screens::post_game_ffi::ee_screens_pgs_format),
+        ) as usize
+    }
+}
+
+fn um_strings_slot() -> usize {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static SLOT: AtomicUsize = AtomicUsize::new(0);
+    let p = SLOT.load(Ordering::Acquire);
+    if p != 0 {
+        return p;
+    }
+    let fresh = ee_ui::lle_make::strings_new();
+    match SLOT.compare_exchange(0, fresh, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => fresh,
+        Err(existing) => existing,
+    }
+}
+
+/// `ee_ui_table_setup_strings(&table, manager, &um_strings)`.
+pub(crate) fn ct_strings(manager: usize, table: usize) {
+    // SAFETY: live UIControlsTable, UIManager, and RustWideVec
+    unsafe {
+        ee_ui::lle_table::ee_ui_table_setup_strings(
+            table as *const c_void,
+            manager as *mut c_void,
+            um_strings_slot() as *mut c_void,
+        );
+    }
+}
+
+/// Clears `um_strings`.
+pub(crate) fn um_strings_clear() {
+    ee_ui::lle_make::strings_clear(um_strings_slot());
+}
+
+/// `new EECBUIListBox(..., um_strings, ...)`.
+pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
+    extern "C" {
+        fn ee_screenscpp_ct_new_cb_list_box(table: usize, form: usize, strings: usize) -> usize;
+    }
+    // SAFETY: live table, form, and RustWideVec (binary-compatible with `const std::vector<UWideString>&`)
+    unsafe { ee_screenscpp_ct_new_cb_list_box(table, form, um_strings_slot()) }
+}

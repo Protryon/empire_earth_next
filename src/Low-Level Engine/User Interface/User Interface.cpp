@@ -41,9 +41,7 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/UIFontTable.h"
-#include "lle/UIHotKey.h"
 #include "lle/UIComboBox.h"
-#include "lle/UIFileListBox.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
 #include "rust/ui/form_state.h"
 
@@ -56,7 +54,6 @@ static_assert(sizeof(UIBackgroundTable) ==
                   offsetof(UIBackgroundTable, mTextureFile) ==
                       ((sizeof(EeUiBgTableFields) + alignof(UString) - 1) & ~(alignof(UString) - 1)),
               "lle_ge.rs RustBgTable");
-static_assert(sizeof(UIHotKey) == sizeof(EeUiHotKeyFields) + 8, "lle_ge.rs RustHotKey");
 
 EE_UI_CASE(bgt_make_user) { return (intptr_t)static_cast<UIManager*>(inObj)->CreateUserDefinedBackground(*static_cast<UIBackgroundTable*>(reinterpret_cast<EeUiBgTableFields*>(a))); }
 
@@ -67,19 +64,7 @@ static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.r
 
 // C:\EEX\Low-Level Engine\User Interface\UIControlsTable.cpp (tableobj.rs, lle_table.rs)
 #define MGR(x) reinterpret_cast<UIManager*>(x)
-#define CTL(x) reinterpret_cast<UIControl*>(x)
-#define STRINGS(x) reinterpret_cast<std::vector<UWideString>*>(x)
-extern "C" uintptr_t ee_uicpp_strings_new() { return (uintptr_t) new std::vector<UWideString>; }
-extern "C" void ee_uicpp_strings_clear(uintptr_t inStrings) { STRINGS(inStrings)->clear(); }
-extern "C" void ee_uicpp_strings_resize(uintptr_t inStrings, uint32_t inCount) { STRINGS(inStrings)->resize(inCount); }
-extern "C" uint32_t ee_uicpp_strings_count(uintptr_t inStrings) { return (uint32_t)STRINGS(inStrings)->size(); }
-extern "C" void ee_uicpp_mgr_string_at(uintptr_t inM, int32_t inId, uintptr_t inStrings, uint32_t inIndex)
-{ MGR(inM)->GetStringTable()->GetString((long)inId, (*STRINGS(inStrings))[inIndex]); }
-extern "C" void ee_uicpp_file_list_add_extension(uintptr_t inControl, uintptr_t inStrings, uint32_t inIndex)
-{ static_cast<UIFileListBox*>(CTL(inControl))->AddValidExtension(UString((const char*)(*STRINGS(inStrings))[inIndex])); }
-
 #define TM reinterpret_cast<UIManager*>(d)
-EE_UI_VOID(tbl_strings_delete) { delete reinterpret_cast<std::vector<UWideString>*>(a); }
 EE_UI_CASE(tbl_user_defined) { return (intptr_t)TM->CreateUserDefinedControl(*static_cast<UIControlsTable*>(inObj)); }
 #undef TM
 
@@ -89,9 +74,6 @@ extern "C" uintptr_t ee_uicpp_mgr_create_form(uintptr_t inM, EeUiShimText inData
 
 EE_UI_VOID(form_delete_part) { delete reinterpret_cast<UIControl*>(a); }
 EE_UI_VOID(form_bg_delete) { delete reinterpret_cast<UIBackground*>(a); }
-EE_UI_CASE(form_hot_key_copy) { return (intptr_t) new UIHotKey(static_cast<UIForm*>(inObj), *reinterpret_cast<UIHotKey*>(a)); }
-EE_UI_VOID(form_hot_key_delete) { delete reinterpret_cast<UIHotKey*>(a); }
-EE_UI_CASE(form_hot_key_new) { return (intptr_t) new UIHotKey; }
 
 EE_UI_VOID(mgr_form_delete) { delete reinterpret_cast<UIForm*>(a); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }

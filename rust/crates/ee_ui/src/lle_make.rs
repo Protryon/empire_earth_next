@@ -14,7 +14,8 @@ use core::mem::{offset_of, size_of};
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{
-    ee_uwstring_assign, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text,
+    ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text,
+    ee_uwstring_text,
 };
 use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
 use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
@@ -25,9 +26,10 @@ use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
 use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
-use crate::filelistobj::{ee_ui_file_list_new, EeUiFileList};
+use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall};
 use crate::formobj::EeUiFormCall;
 use crate::graphobj::{ee_ui_graph_new, EeUiGraph, EeUiGraphFormatFn, EeUiGraphKind};
+use crate::hotkeyobj::{ee_ui_hotkey_call, ee_ui_hotkey_copy, ee_ui_hotkey_init, EeUiHotKeyCall, EeUiHotKeyFields};
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{
@@ -39,7 +41,8 @@ use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_hosts::{
     ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host, ee_ui_graph_host,
-    ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host,
+    ee_ui_hotkey_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
+    ee_ui_status_bar_host,
 };
 use crate::managerobj::EeUiManagerCall;
 use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
@@ -742,6 +745,230 @@ pub(crate) unsafe fn delete_part(o: *mut c_void, a: isize, b: isize, c: isize, d
         }
         // SAFETY: C++-allocated subclass control
         unsafe { ee_uicpp_form_delete_part(o, a, b, c, d, f) };
+    }
+    0
+}
+
+// ---- Rust-allocated UIHotKey (replaces UIHotKey.h / form_hot_key_* / mg_hot_key_copy) ----
+
+#[repr(C)]
+struct RustHotKey {
+    entity_type: c_ulong,
+    fields: EeUiHotKeyFields,
+}
+
+/// `new UIHotKey`.
+pub unsafe fn hot_key_new() -> *mut c_void {
+    // SAFETY: zeroed storage initialized immediately below
+    let hk = Box::into_raw(Box::new(RustHotKey { entity_type: 0, fields: unsafe { core::mem::zeroed() } }));
+    // SAFETY: freshly allocated RustHotKey
+    unsafe { ee_ui_hotkey_init(addr_of_mut!((*hk).fields), Some(ee_ui_hotkey_host), hk.cast()) };
+    hk.cast()
+}
+
+/// `new UIHotKey(form, *other)`.
+///
+/// # Safety
+/// `form` is a live `UIForm*`, `other` is a live `UIHotKey*`.
+pub unsafe fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
+    // SAFETY: zeroed storage initialized immediately below
+    let hk = Box::into_raw(Box::new(RustHotKey { entity_type: 0, fields: unsafe { core::mem::zeroed() } }));
+    let src = other as *mut RustHotKey;
+    // SAFETY: freshly allocated RustHotKey; `src` is a live RustHotKey
+    unsafe {
+        ee_ui_hotkey_copy(
+            addr_of_mut!((*hk).fields),
+            Some(ee_ui_hotkey_host),
+            addr_of_mut!((*src).fields),
+            form,
+            hk.cast(),
+        );
+    }
+    hk.cast()
+}
+
+/// `delete (UIHotKey*)key`.
+///
+/// # Safety
+/// `key` is NULL or a `UIHotKey*` allocated by [`hot_key_new`] / [`hot_key_copy`], not used again.
+pub unsafe fn hot_key_delete(key: *mut c_void) {
+    if !key.is_null() {
+        let hk = key as *mut RustHotKey;
+        // SAFETY: the contract
+        unsafe {
+            ee_ui_hotkey_call(addr_of_mut!((*hk).fields), EeUiHotKeyCall::Release, 0, 0);
+            drop(Box::from_raw(hk));
+        }
+    }
+}
+
+pub(crate) unsafe fn form_hot_key_copy(
+    o: *mut c_void,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    _d: isize,
+    _f: *mut f32,
+) -> isize {
+    // SAFETY: `o` is a live `UIForm*`, `a` is a live `UIHotKey*`
+    unsafe { hot_key_copy(o, a as *const c_void) as isize }
+}
+
+pub(crate) unsafe fn form_hot_key_delete(
+    _o: *mut c_void,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    _d: isize,
+    _f: *mut f32,
+) -> isize {
+    // SAFETY: `a` is NULL or a live `UIHotKey*`
+    unsafe { hot_key_delete(a as *mut c_void) };
+    0
+}
+
+// ---- Rust-allocated std::vector<UWideString> layout (UIControlsTable strings) ----
+
+#[repr(C)]
+struct RustWideVec {
+    begin: *mut CppUWideString,
+    end: *mut CppUWideString,
+    cap: *mut CppUWideString,
+}
+
+impl RustWideVec {
+    unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<CppUWideString>) -> R) -> R {
+        let (len, cap) = if self.begin.is_null() {
+            (0, 0)
+        } else {
+            let elem = size_of::<CppUWideString>();
+            ((self.end as usize - self.begin as usize) / elem, (self.cap as usize - self.begin as usize) / elem)
+        };
+        let mut v = if cap == 0 {
+            Vec::new()
+        } else {
+            // SAFETY: `begin/len/cap` came from a Rust `Vec<CppUWideString>`
+            unsafe { Vec::from_raw_parts(self.begin, len, cap) }
+        };
+        let out = f(&mut v);
+        let mut v = core::mem::ManuallyDrop::new(v);
+        if v.capacity() == 0 {
+            self.begin = ptr::null_mut();
+            self.end = ptr::null_mut();
+            self.cap = ptr::null_mut();
+        } else {
+            let p = v.as_mut_ptr();
+            // SAFETY: `len <= cap` within allocation
+            unsafe {
+                self.begin = p;
+                self.end = p.add(v.len());
+                self.cap = p.add(v.capacity());
+            }
+        }
+        out
+    }
+
+    unsafe fn clear_elems(&mut self) {
+        // SAFETY: `self` owns its elements
+        unsafe {
+            self.with_vec(|v| {
+                for s in v.drain(..) {
+                    ee_uwstring_delete(s.rec);
+                }
+            });
+        }
+    }
+}
+
+/// Allocates an empty `RustWideVec` (binary-compatible with `const std::vector<UWideString>&`).
+pub fn strings_new() -> usize {
+    Box::into_raw(Box::new(RustWideVec { begin: ptr::null_mut(), end: ptr::null_mut(), cap: ptr::null_mut() })) as usize
+}
+
+/// Clears all strings in a `RustWideVec`.
+pub fn strings_clear(strings: usize) {
+    if strings != 0 {
+        // SAFETY: live `RustWideVec`
+        unsafe { (*(strings as *mut RustWideVec)).clear_elems() };
+    }
+}
+
+/// Resizes a `RustWideVec` to `count` elements.
+pub fn strings_resize(strings: usize, count: u32) {
+    let target = count as usize;
+    // SAFETY: live `RustWideVec`
+    unsafe {
+        (*(strings as *mut RustWideVec)).with_vec(|v| {
+            while v.len() > target {
+                if let Some(s) = v.pop() {
+                    ee_uwstring_delete(s.rec);
+                }
+            }
+            while v.len() < target {
+                v.push(CppUWideString { rec: ee_uwstring_new() });
+            }
+        });
+    }
+}
+
+/// Returns the number of strings in a `RustWideVec`.
+pub fn strings_count(strings: usize) -> u32 {
+    if strings == 0 {
+        return 0;
+    }
+    // SAFETY: live `RustWideVec`
+    unsafe {
+        let v = &*(strings as *const RustWideVec);
+        if v.begin.is_null() {
+            0
+        } else {
+            ((v.end as usize - v.begin as usize) / size_of::<CppUWideString>()) as u32
+        }
+    }
+}
+
+/// Loads string `id` from manager `m`'s string table into `strings[index]`.
+pub fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) {
+    // SAFETY: live `RustWideVec` with `index < len`
+    unsafe {
+        let v = &*(strings as *const RustWideVec);
+        let elem = v.begin.add(index as usize);
+        crate::lle_cpp::own::mgr_string(m, id as u32, elem as usize);
+    }
+}
+
+/// `static_cast<UIFileListBox*>(control)->AddValidExtension(strings[index])`.
+pub fn file_list_add_extension(control: usize, strings: usize, index: u32) {
+    // SAFETY: live `RustWideVec` with `index < len`, live `UIFileListBox`
+    unsafe {
+        let v = &*(strings as *const RustWideVec);
+        let elem = v.begin.add(index as usize);
+        let text = ee_uwstring_text((*elem).rec);
+        let fl = direct::find(direct::Kind::FileList, control as Cpp);
+        if !fl.is_null() {
+            ee_ui_file_list_call(fl.cast(), EeUiFileListCall::AddExtension, text as isize);
+        }
+    }
+}
+
+/// Deletes a `RustWideVec` allocated by [`strings_new`].
+pub(crate) unsafe fn tbl_strings_delete(
+    _o: *mut c_void,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    _d: isize,
+    _f: *mut f32,
+) -> isize {
+    if a != 0 {
+        // SAFETY: `a` was allocated by `strings_new`
+        unsafe {
+            let mut boxed = Box::from_raw(a as *mut RustWideVec);
+            boxed.clear_elems();
+            boxed.with_vec(|v| {
+                v.shrink_to_fit();
+            });
+        }
     }
     0
 }

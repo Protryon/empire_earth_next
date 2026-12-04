@@ -1016,8 +1016,8 @@ shims! {
     fn form_exclusive_coords(form: usize) -> bool = obj_direct::form_exclusive_coords;
     fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) = obj_direct::um_parent_set;
     fn ct_layout_rectangle(table: usize, form: usize) = ui15a_direct::ct_layout_rectangle;
-    fn ct_strings(manager: usize, table: usize) = ee_screenscpp_ct_strings;
-    fn um_strings_clear() = ee_screenscpp_um_strings_clear;
+    fn ct_strings(manager: usize, table: usize) = ui15a_direct::ct_strings;
+    fn um_strings_clear() = ui15a_direct::um_strings_clear;
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ee_screenscpp_ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_error_log;
@@ -1027,7 +1027,7 @@ shims! {
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ee_screenscpp_ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;
-    fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_cb_list_box;
+    fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui15a_direct::ct_new_cb_list_box;
     fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
     fn ct_new_games_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_games_box;
     fn ct_new_stat_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_stat_box;
@@ -1037,7 +1037,7 @@ shims! {
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
     fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_pgs_graph;
+    fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ui15a_direct::ct_new_pgs_graph;
     fn ct_graph_font(graph: usize, table: usize) = ui15a_direct::ct_graph_font;
     fn ct_graph_font_color(graph: usize, table: usize) = ui15a_direct::ct_graph_font_color;
     fn ct_new_ping(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_ping;
@@ -1258,7 +1258,7 @@ shims! {
     fn mg_node_allowed(node: usize) -> bool = uit_direct::mg_node_allowed;
     fn mg_hot_key_always_fire(key: usize) = tk_direct::mg_hot_key_always_fire;
     fn mg_add_hot_key(group: usize, key: usize) = ui15a_direct::mg_add_hot_key;
-    fn mg_hot_key_copy(group: usize, key: usize) -> usize = ee_screenscpp_mg_hot_key_copy;
+    fn mg_hot_key_copy(group: usize, key: usize) -> usize = ui15a_direct::mg_hot_key_copy;
     fn mg_hot_key_shift(key: usize) = tk_direct::mg_hot_key_shift;
     fn mg_hot_key_delete(key: usize) = tk_direct::mg_hot_key_delete;
     fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize = ee_screenscpp_mg_hot_key_event_new;

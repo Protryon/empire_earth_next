@@ -356,7 +356,7 @@ unsafe fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize,
 unsafe fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
     unsafe {
-        let k = ee_uicpp_form_hot_key_new(o, 0, 0, 0, 0, f);
+        let k = crate::lle_make::hot_key_new() as isize;
         chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
         chains::form_hot_key_set_key(o, k, a, 0, 0, f);
         k
@@ -1545,16 +1545,14 @@ pub(crate) mod makers {
 
     /// `delete key` (a `UIHotKey*`).
     pub(crate) fn hot_key_delete(key: *mut c_void) {
-        let null = core::ptr::null_mut();
-        // SAFETY: the case reads only its hot key, live and not used again (the caller's)
-        unsafe { super::ee_uicpp_form_hot_key_delete(null, key as isize, 0, 0, 0, null as *mut f32) }
+        // SAFETY: live Rust-allocated UIHotKey
+        unsafe { crate::lle_make::hot_key_delete(key) }
     }
 
     /// `new UIHotKey` (a form's hot key, made empty).
     pub(crate) fn hot_key_new() -> *mut c_void {
-        let null = core::ptr::null_mut();
-        // SAFETY: the case reads none of its arguments
-        unsafe { super::ee_uicpp_form_hot_key_new(null, 0, 0, 0, 0, null as *mut f32) as *mut c_void }
+        // SAFETY: allocates a Rust UIHotKey
+        unsafe { crate::lle_make::hot_key_new() }
     }
 
     /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.

@@ -318,15 +318,15 @@ shims! {
     fn mouse_set_left_handed(left: bool) = ee_ui_mouse_set_left_handed;
     // UIForm.cpp's (lle_form.rs)
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = ee_uicpp_mgr_create_form;
-    // UIControlsTable.cpp's (lle_table.rs)
-    fn strings_new() -> usize = ee_uicpp_strings_new;
-    fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
-    fn strings_resize(strings: usize, count: u32) = ee_uicpp_strings_resize;
-    fn strings_count(strings: usize) -> u32 = ee_uicpp_strings_count;
-    fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = ee_uicpp_mgr_string_at;
-    fn file_list_add_extension(control: usize, strings: usize, index: u32) = ee_uicpp_file_list_add_extension;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
+    // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
+    fn strings_new() -> usize = crate::lle_make::strings_new;
+    fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
+    fn strings_resize(strings: usize, count: u32) = crate::lle_make::strings_resize;
+    fn strings_count(strings: usize) -> u32 = crate::lle_make::strings_count;
+    fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = crate::lle_make::mgr_string_at;
+    fn file_list_add_extension(control: usize, strings: usize, index: u32) = crate::lle_make::file_list_add_extension;
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> c_long = gecalls::form_translated_key;
@@ -522,7 +522,7 @@ pub(crate) mod gecalls;
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
 /// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).
 #[cfg(not(any(test, feature = "no_cpp")))]
-mod own {
+pub(crate) mod own {
     use core::ffi::{c_long, c_ulong};
 
     use ee_base::input::ffi::{self as input, EeInputEntity};
@@ -544,7 +544,7 @@ mod own {
     }
     /// `m->GetStringTable()->GetString(id, *string)` (`UResourceFile::GetString` reads no member: the language
     /// table's string `(uint16_t)(long)id`, the string untouched when it is missing).
-    pub(super) fn mgr_string(_m: usize, id: u32, string: usize) {
+    pub(crate) fn mgr_string(_m: usize, id: u32, string: usize) {
         if string == 0 {
             return;
         }
