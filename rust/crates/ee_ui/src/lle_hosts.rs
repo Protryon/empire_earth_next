@@ -121,23 +121,19 @@ unsafe fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: 
     // SAFETY: the contract
     let e = unsafe { *(a as *const crate::bgtableobj::EeUiBgTableFields) };
     let mut f = [0.0f32; 4];
-    let tiled = |tiling: T, f: &mut [f32; 4]| {
+    let tiled = |tiling: T, across: f32, down: f32| {
         // SAFETY: the contract
-        unsafe { ee_uicpp_bgt_make_tiled(o, a, b, c, tiling as isize, f.as_mut_ptr()) }
+        unsafe { crate::lle_cpp::gecalls::bgt_make_rust(1, a, b, c, tiling as isize, across, down) }
     };
     // SAFETY: the contract
     unsafe {
         match e.mBackgroundType {
-            0 => ee_uicpp_bgt_make_bitmap(o, a, b, c, 0, f.as_mut_ptr()),
-            1 => tiled(T::kTilingBoth, &mut f),
-            2 => ee_uicpp_bgt_make_full(o, a, b, c, 0, f.as_mut_ptr()),
-            3 => tiled(T::kTilingLeftRight, &mut f),
-            4 => tiled(T::kTilingTopBottom, &mut f),
-            5 => {
-                f[0] = e.mTileWidthPercent;
-                f[1] = e.mTileHeightPercent;
-                tiled(T::kTilingStretched, &mut f)
-            }
+            0 => crate::lle_cpp::gecalls::bgt_make_rust(0, a, b, c, 0, 0.0, 0.0),
+            1 => tiled(T::kTilingBoth, 0.0, 0.0),
+            2 => crate::lle_cpp::gecalls::bgt_make_rust(2, a, b, c, 0, 0.0, 0.0),
+            3 => tiled(T::kTilingLeftRight, 0.0, 0.0),
+            4 => tiled(T::kTilingTopBottom, 0.0, 0.0),
+            5 => tiled(T::kTilingStretched, e.mTileWidthPercent, e.mTileHeightPercent),
             _ => ee_uicpp_bgt_make_user(o, a, b, c, 0, f.as_mut_ptr()),
         }
     }
@@ -462,25 +458,6 @@ unsafe fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d:
     0
 }
 
-/// `UIScalableButton`'s slice stretch: the source rectangle's floats come packed two per number in `c` and `d`
-/// (variantobj.rs); the shim reads the destination and the source from eight floats.
-///
-/// # Safety
-/// The host contract: `f` four live floats (the destination).
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-    }
-    let pair = |v: isize| [f32::from_bits((v as u64 >> 32) as u32), f32::from_bits(v as u64 as u32)];
-    let (s0, s1) = (pair(c), pair(d));
-    // SAFETY: the contract: f holds the destination's four floats
-    let mut buf = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3), s0[0], s0[1], s1[0], s1[1]] };
-    // SAFETY: buf is the shim's eight floats
-    unsafe { ee_uicpp_button_bitmap_stretch(o, a, b, c, d, buf.as_mut_ptr()) };
-    0
-}
-
 /// `RadioOf`: the Rust button of the form's control `a` when it is a radio button, else 0 (the C++'s
 /// `GetType() == kControlTypeRadioButton` test: only `UIRadioButton` answers it, and only its record is a radio's).
 ///
@@ -702,23 +679,6 @@ pub unsafe extern "C" fn ee_ui_background_full_host(
     unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
 }
 
-/// The file lists' `FlDirFirst`: directory `c` of the path `b` into the search `a`, then its first file.
-///
-/// # Safety
-/// The host contract.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn file_dir_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_fl_dir_get(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
-        fn ee_uicpp_fl_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize;
-    }
-    // SAFETY: the contract
-    unsafe {
-        ee_uicpp_fl_dir_get(o, a, b, c, d, f);
-        ee_uicpp_fl_first(o, a, b, c, d, f)
-    }
-}
-
 /// The file lists' `FlDeleteFile`: the file named by the bytes at `a` found on the path `b` and deleted; `f[0]`'s
 /// bits whether it was found; the find's (or the delete's) result.
 ///
@@ -726,12 +686,9 @@ unsafe fn file_dir_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize,
 /// The host contract: `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
 unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_fl_find_file(name: isize, path: isize, file: *mut *mut c_void) -> isize;
-    }
     let mut file = core::ptr::null_mut();
     // SAFETY: the contract; file is the find's out
-    let mut result = unsafe { ee_uicpp_fl_find_file(a, b, &mut file) };
+    let mut result = unsafe { crate::lle_cpp::gecalls::fl_find_file(a, b, &mut file) };
     let found = result == 0;
     if found {
         // SAFETY: the file the find made

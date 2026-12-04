@@ -122,6 +122,16 @@ pub fn list_text(control: Cpp, index: usize) -> usize {
     unsafe { (*o).text_at(index) }
 }
 
+/// A string list's `mCopyLineArray[index]` (`UWideString*`).
+pub fn list_copy_line(control: Cpp, index: usize) -> usize {
+    let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
+    if o.is_null() {
+        return 0;
+    }
+    // SAFETY: a live list in the registry
+    unsafe { (*o).copy_line_at(index) }
+}
+
 /// Drops the Rust object `obj` of `kind` from the registry (its destructor's step; nothing when unknown).
 pub fn forget(kind: Kind, obj: *const c_void) {
     let mut r = registry();
