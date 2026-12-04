@@ -19,9 +19,6 @@ typedef U2DPoint<long> EETileCoordinate;
 inline bool operator==(const EEEffectHandle& inA, const EEEffectHandle& inB) { return inA.mValue == inB.mValue; }
 inline bool operator!=(const EEEffectHandle& inA, const EEEffectHandle& inB) { return inA.mValue != inB.mValue; }
 
-SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObject* inGraphicObject, long inAnimation,
-                           SESMInstanceNode* inSound, unsigned long inFrame, bool inStart);
-
 class EEEffect {
 public:
     EEEffect() = delete;

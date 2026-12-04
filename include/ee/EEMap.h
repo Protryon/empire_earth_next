@@ -57,8 +57,6 @@ class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapO
 public:
     EEMap();
     EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain);
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     ~EEMap();
 
     EEMapTile* GetTile(unsigned long inX, unsigned long inY)
@@ -68,7 +66,6 @@ public:
     long GetSize() const { return this->mSize; }
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY) { this->mTerrainMesh->GetClosestTile(*inPoint, *ioX, *ioY); return this->GetTile(*ioX, *ioY); }
     float GetHeight(const GE3DPoint& inPoint) { return this->mTerrainMesh->GetMeshZ(inPoint.GetX(), inPoint.GetY()); }
-    void GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint);
 };
 
 #include "rust/sim/game_ids.h"

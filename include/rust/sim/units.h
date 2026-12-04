@@ -17395,8 +17395,6 @@ void ee_units_cast_calamity(void *player,
                             int32_t y,
                             int32_t technology);
 
-extern int64_t ee_units_game_over_host(int32_t op, int64_t a, int64_t b);
-
 /// `EEWorld::CheckGameOver` of the world `world` (`&gWorld`)
 int64_t ee_units_check_game_over(uint64_t world);
 

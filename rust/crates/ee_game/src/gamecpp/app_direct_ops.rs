@@ -40,6 +40,15 @@ mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
         pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
+        pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
+        pub fn ee_units_player_virtual(
+            refs: *const c_void,
+            op: i32,
+            obj: *mut c_void,
+            a: i64,
+            b: i64,
+            base: bool,
+        ) -> i64;
         pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_ui_construct(rec: *mut c_void);
         pub fn ee_screens_ui_destroy(rec: *mut c_void);
@@ -2067,6 +2076,152 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 a[1],
                 0,
             ),
+            // ---- Sim Round 6: remaining EeGameCpp ops from Empire Earth.cpp
+            O::StChecksumReset => {
+                let c = *((p + gobj::STATE_CHECKSUM) as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                ee_base::error::checksum::ee_error_checksum_clear(c);
+                ee_base::error::checksum::ee_error_checksum_set_verbose(c, false);
+                0
+            }
+            O::WSetMap => {
+                let rts = p as *mut ee_sim::records::EeRtsWorldFields;
+                let old = (*rts).mMap as P;
+                if old != 0 {
+                    super::h(O::StDeleteMap, old, &[]);
+                }
+                (*rts).mMap = (a[0] as usize as *mut c_void).cast();
+                0
+            }
+            O::PlUpgradeLoadMedia => {
+                let upg = ee_sim::units::player_upgrades::at(p as u64, a[0] as usize)
+                    as *mut super::unit_class_host::EeUnitClassUpgradeObj;
+                if !upg.is_null() {
+                    super::unit_class_host::upgrade_media(
+                        upg,
+                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        a[1] as c_long,
+                        p as *mut c_void,
+                        core::ptr::null_mut(),
+                    );
+                }
+                0
+            }
+            O::PlUpgradeUnloadMedia => {
+                let upg = ee_sim::units::player_upgrades::at(p as u64, a[0] as usize)
+                    as *mut super::unit_class_host::EeUnitClassUpgradeObj;
+                if !upg.is_null() {
+                    super::unit_class_host::upgrade_media(
+                        upg,
+                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                        0,
+                        p as *mut c_void,
+                        core::ptr::null_mut(),
+                    );
+                }
+                0
+            }
+            O::PlDumpCount => {
+                let upg = p as *const super::unit_class_host::EeUnitClassUpgradeObj;
+                let count = (*upg).fields.mMediaCount;
+                if count > 0 {
+                    let cls = (*upg).links.mUnitClass as usize;
+                    let name_ptr = ee_ustring_text((*super::unit_class_host::uc_name(cls)).rec);
+                    let name = if name_ptr.is_null() { b"" } else { CStr::from_ptr(name_ptr).to_bytes() };
+                    let file = (*(a[0] as usize as *const EeFsSpec)).stream as P;
+                    let mut out = Vec::with_capacity(name.len() + 40);
+                    out.push(b'\t');
+                    out.extend_from_slice(name);
+                    out.extend_from_slice(format!(" has a media count of {count}\n").as_bytes());
+                    fwrite_bytes(file, &out);
+                }
+                0
+            }
+            O::WsPlayer => {
+                let pl = rec::g_player(a[0] as usize);
+                let pl_name_obj = (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, names))
+                    as *const EeUWideStringObj;
+                let cmp_name_obj = a[1] as usize as *const EeUWideStringObj;
+                let pl_text = ee_uwstring_text((*pl_name_obj).rec);
+                let cmp_text = ee_uwstring_text((*cmp_name_obj).rec);
+                let same_name = if pl_text.is_null() || cmp_text.is_null() {
+                    pl_text.is_null() && cmp_text.is_null()
+                } else {
+                    CStr::from_ptr(pl_text).to_bytes() == CStr::from_ptr(cmp_text).to_bytes()
+                };
+                let stats_ptr = *((pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, statistics))
+                    as *const *mut ee_sim::units::player_stats::EeUnitsPlayerStats);
+                let out = a[2] as usize as *mut ee_sim::app::statistics_ffi::EeAppStatsPlayer;
+                *out = ee_sim::app::statistics_ffi::EeAppStatsPlayer {
+                    id: (*rec::pl_rts(pl)).mPlayerID,
+                    human: *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                        == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
+                    default_name: same_name,
+                    observer: (*rec::pl_rts(pl)).mObserverMode,
+                    disconnected: (*rec::pl_saved(pl)).mDisconnected,
+                    result: (*rec::pl_saved(pl)).mGameResult,
+                    stats: stats_ptr,
+                };
+                0
+            }
+            O::PrefSetRasterizerName => {
+                let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
+                let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
+                    as *const EeUStringObj;
+                let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
+                ee_ustring_assign_text((*dst).rec, ee_ustring_text((*rname).rec));
+                0
+            }
+            O::RasterizerIsPreferred => {
+                let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
+                let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
+                    as *const EeUStringObj;
+                let pref = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
+                let a_ptr = ee_ustring_text((*rname).rec);
+                let b_ptr = ee_ustring_text((*pref).rec);
+                let eq = if a_ptr.is_null() || b_ptr.is_null() {
+                    a_ptr.is_null() && b_ptr.is_null()
+                } else {
+                    CStr::from_ptr(a_ptr).to_bytes() == CStr::from_ptr(b_ptr).to_bytes()
+                };
+                i64::from(eq)
+            }
+            O::RastActivateScreen => {
+                let rast = *addr_of!(g::gRasterizer) as *const [*mut c_void; 2];
+                let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
+                let win = *addr_of!(g::gGameWindow);
+                let win_rust = game_window_rust();
+                let pr = gobj::pref();
+                ee_render::dx7::rastobj::ee_dx7r_activate_screen(
+                    dx7,
+                    pr.mScreenID as c_ulong,
+                    *addr_of!(g::gTextureManager),
+                    win,
+                    ee_ge_win_size(win_rust, false),
+                    ee_ge_win_size(win_rust, true),
+                    pr.mScreenMode as u32,
+                    a[0] != 0,
+                    a[1] as u32,
+                ) as i64
+            }
+            O::ScreenCapture => {
+                let pr = gobj::pref();
+                ee_render::dx7::scrobj::ee_dx7sc_capture(
+                    screen_dx7_at(pr.mScreenID as c_ulong),
+                    *addr_of!(g::gGameWindow),
+                    pr.mFullScreen,
+                ) as i64
+            }
+            O::ScreenReleaseWindow => {
+                let pr = gobj::pref();
+                ee_render::dx7::scrobj::ee_dx7sc_release(
+                    screen_dx7_at(pr.mScreenID as c_ulong),
+                    *addr_of!(g::gGameWindow),
+                );
+                0
+            }
+            O::RegisterShutdownPersistents => {
+                ee_base::util::system::ee_util_register_shutdown(shutdown_persistents) as i64
+            }
             _ => return None,
         })
     }
@@ -2130,6 +2285,17 @@ extern "C" fn du_push_error(ctx: *mut c_void, text: *const c_char) {
     unsafe { (*(ctx as *mut Vec<std::ffi::CString>)).push(cstr) };
 }
 
+unsafe extern "C" fn shutdown_persistents(_: bool) {
+    loop {
+        let p = ee_base::fs::persistent_list::ee_fs_persistent_take();
+        if p.is_null() {
+            break;
+        }
+        // SAFETY: live persistent object registered via FSPersistentList
+        super::persistent::ee_gamecpp_persistent_delete(p);
+    }
+}
+
 /// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
 fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
     db_media::read_records(
@@ -2144,4 +2310,64 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
         &mut |i, rec| unsafe { ee_data::tables::ee_data_list_load(list, i as usize, rec) },
         false,
     )
+}
+
+/// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
+/// cbindgen:ignore
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
+    use ee_sim::units::game_over_host::*;
+    match op {
+        EE_UNITS_GAME_OVER_DEFEAT_RULE => i64::from(ee_data::ffi::game_rules().game_options.defeat_without_recovery),
+        EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
+        EE_UNITS_GAME_OVER_IS_HUMAN => {
+            let pl = rec::g_player(a as usize);
+            i64::from(*(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
+        }
+        EE_UNITS_GAME_OVER_REMOVE => {
+            crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as c_ulong);
+            0
+        }
+        EE_UNITS_GAME_OVER_SET_RESULT => {
+            let pl = rec::g_player(a as usize);
+            sys::ee_units_player_rest(
+                pl as *mut c_void,
+                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+                0,
+                b as c_long as i64,
+                0,
+            );
+            0
+        }
+        EE_UNITS_GAME_OVER_CAN_TRAIN => {
+            let pl = rec::g_player(a as usize);
+            let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
+            let citizen = if tech.is_null() {
+                core::ptr::null_mut()
+            } else {
+                crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
+                    tech.cast(),
+                    ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as c_long,
+                )
+            };
+            if citizen.is_null() {
+                1
+            } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
+                i64::from(
+                    sys::ee_units_player_virtual(
+                        core::ptr::from_ref(&refs).cast(),
+                        ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
+                        citizen,
+                        ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
+                        1,
+                        true,
+                    ) != 0,
+                )
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }

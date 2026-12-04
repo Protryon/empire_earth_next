@@ -8,7 +8,6 @@ class EEMiniMap : public EeRtsMiniMapFields {
 public:
     EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer);
     ~EEMiniMap() { ee_app_minimap_free(this->mRust); ee_rts_minimap_destruct(this); }
-    void RefreshView();
 };
 extern EEMiniMap* gMiniMap;
 #endif

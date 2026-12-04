@@ -196,6 +196,35 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             }
             0
         }
+        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE => {
+            let a = p as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
+            (*a).fields.mMessage = q;
+            0
+        }
+        EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER => {
+            let wf = rec::g_fields();
+            let old = wf.mScenarioManager as P;
+            wf.mScenarioManager =
+                (crate::gamecpp::h(crate::gamecpp::O::StNewScenarioManager, 0, &[]) as usize as *mut c_void).cast();
+            if old != 0 {
+                crate::gamecpp::h(crate::gamecpp::O::StDeleteScenario, old, &[]);
+            }
+            0
+        }
+        EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER => {
+            let wf = rec::g_fields();
+            let old = wf.mEnvironmentManager as P;
+            wf.mEnvironmentManager =
+                (crate::gamecpp::h(crate::gamecpp::O::StNewEnvironmentManager, 0, &[]) as usize as *mut c_void).cast();
+            if old != 0 {
+                crate::gamecpp::h(crate::gamecpp::O::StDeleteEnvironment, old, &[]);
+            }
+            0
+        }
+        EE_SCREENS_SEAX_MAP_SET => {
+            crate::gamecpp::h(crate::gamecpp::O::WSetMap, rec::g_world(), &[p as usize as i64]);
+            0
+        }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE => crate::lle::nemsg::message_type(p as P) as isize,
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT => {
             let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 1, 4) as *const u32;

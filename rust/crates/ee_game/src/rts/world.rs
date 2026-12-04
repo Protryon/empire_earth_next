@@ -13,15 +13,15 @@ use ee_sim::records::EeRtsWorldFields;
 
 ee_base::cpp_shims! {
     trait WorldCpp;
-    fn fields(world: usize) -> *mut EeRtsWorldFields = ee_rtswcpp_fields;
+    fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn player_is_active(player: usize) -> bool = rust::player_is_active;
     fn player_recount(player: usize) = rust::player_recount;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = ee_units_player_clear;
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
     fn player_unit(player: usize, id: c_ulong) -> usize = rust::player_unit;
-    fn map_delete(map: usize) = ee_rtswcpp_map_delete;
-    fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
+    fn map_delete(map: usize) = rust::map_delete;
+    fn checksum_add_world(checksum: usize, players: c_ulong) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
     fn place_queued_units(world: usize) = rust::place_queued_units;
     fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
@@ -31,7 +31,26 @@ ee_base::cpp_shims! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::c_void;
+    use core::ffi::{c_ulong, c_void};
+    use ee_sim::records::EeRtsWorldFields;
+    /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
+    pub fn fields(world: usize) -> *mut EeRtsWorldFields {
+        world as *mut EeRtsWorldFields
+    }
+    /// `delete (EEMap*)map`
+    pub fn map_delete(map: usize) {
+        if map != 0 {
+            crate::gamecpp::h(crate::gamecpp::EeGameCpp::StDeleteMap, map, &[]);
+        }
+    }
+    /// `ioChecksum->AddChecksum("RTSWorld", inPlayers)`
+    pub fn checksum_add_world(checksum: usize, players: c_ulong) {
+        // SAFETY: live `ESChecksum*` (pointer to `EeErrorChecksum` at offset 0)
+        unsafe {
+            let c = *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum);
+            ee_base::error::checksum::ee_error_checksum_add(c, c"RTSWorld".as_ptr(), players);
+        }
+    }
     /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
     pub fn player_delete(player: usize) {
         crate::gamecpp::player_alloc::delete(player)

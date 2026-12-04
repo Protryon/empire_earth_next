@@ -79,13 +79,8 @@ public:
     void GetPosition(GE3DPoint& outPosition);
 
     EEUnit();
-    bool CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount);
-    static EEUnit* Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer);
     static EEUnit* Create() { return new EEUnit; }
-    void Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer);
-    void Init(EEUnitClass* inClass, EEPlayer* inPlayer);
     void SetHitPoints(long inHitPoints);
-    void MoveTo(long inX, long inY, bool inUpdateTiles);
 };
 
 // EEComplexUnit::mPhysicalModel: GEPhysicalModel layout; location setters notify EEUnitStoreMoved.
@@ -116,7 +111,6 @@ public:
     bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
     ~EEComplexUnit();
     EEComplexUnit();
-    void Init(EEUnitClass* inClass, const GETransformation& inPlacement, EEPlayer* inPlayer, unsigned long inGoalQueueCount);
     void SetBehavior(EEUnitBehavior* inValue) { if (this->mBehavior != inValue) this->mBehavior = inValue; }
 
     EeUnitsWaypoints* mWaypoints;               // +0x07c

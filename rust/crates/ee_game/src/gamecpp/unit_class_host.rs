@@ -132,7 +132,7 @@ unsafe fn uc_script_name(cls: usize) -> *mut EeUStringObj {
     uc_tail(cls) as *mut EeUStringObj
 }
 
-unsafe fn uc_name(cls: usize) -> *mut EeUStringObj {
+pub(crate) unsafe fn uc_name(cls: usize) -> *mut EeUStringObj {
     (uc_tail(cls) + core::mem::size_of::<usize>()) as *mut EeUStringObj
 }
 
@@ -226,7 +226,7 @@ unsafe extern "C" fn improvement_host(
     }
 }
 
-unsafe fn upgrade_media(
+pub(crate) unsafe fn upgrade_media(
     upg: *mut EeUnitClassUpgradeObj,
     op: i32,
     arg: c_long,

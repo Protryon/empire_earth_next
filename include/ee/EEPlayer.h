@@ -17,8 +17,6 @@ struct EEPlayerRefs : EeUnitsPlayerRefs {
     EEPlayerRefs(const EEPlayer* inPlayer) : EeUnitsPlayerRefs(ee_units_player_refs(inPlayer)) {}
     operator const EeUnitsPlayerRefs*() const { return this; }
 };
-inline long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false)
-{ return ee_units_player_units(EEPlayerRefs(inPlayer), inWhat, inUnit, inFlag, inFlag2); }
 
 class EEComplexUnit;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
@@ -50,9 +48,6 @@ typedef EeTechNodeDataFields RTSTechTreeNodeData;
 class EETechTreeNode : public EeTechNodeFields {
 public:
     EETechTreeNode() = delete;
-    bool GetIsAvailable() { return this->Walk(EeTechNodeOp::IsAvailable) != 0; }
-    bool Contains(long inUnitClass) { return ee_tech_node_classes_contains(this->mData, inUnitClass); }
-    int32_t Walk(EeTechNodeOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);
 };
 typedef EETechTreeNode EETechnology;
 
@@ -63,23 +58,12 @@ public:
     EETechTree() = delete;
     ~EETechTree() = delete;
     EETechTreeNode* Get(long inID) { return (EETechTreeNode*)ee_gamecpp_tech_obj_get(this, inID); }
-    RTSTechTreeNodeData* GetData(long inID) { return this->Get(inID)->mData; }
-    EEPlayer* GetPlayer() { return (EEPlayer*)ee_gamecpp_tech_tree_player(this); }
-    void ApplySavedState(bool inApplyObsoleted, bool inApplyResearch) { this->Walk(EeTechTreeOp::ApplySavedState, inApplyObsoleted ? 1 : 0, inApplyResearch ? 1 : 0); }
-    int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &ee_gamecpp_tech_host, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
 };
-inline int32_t EETechTreeNode::Walk(EeTechNodeOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
-{
-    return ee_tech_walk_node(this->mTree, &ee_gamecpp_tech_host, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
-}
 
 class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
     EEPlayerStatistics() = delete;
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
-    void Set(long inIndex, long inValue) { this->Record(0, inIndex, inValue); }
-    void Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }
 };
 
 class EEPlayer : public EeUnitsPlayerKind, public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields,
@@ -88,24 +72,16 @@ public:
     EEPlayer() = delete;
     ~EEPlayer() = delete;
     void AddPendingUnits(bool inKeepID, bool inReleasePending);
-    void AddUnit(RTSUnit* inUnit, bool inKeepID) { EEPlayerUnits(this, 0, inUnit, inKeepID); }
     bool IsHuman() const { return this->mKind == EeUnitsPlayerKindTag::Human; }
     long GetPopulationLimit(long inArg);
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
 
     void SetUnitClassMedia(long inUnitClass, long inMediaFlags);
     void UnloadUnitClassMedia(long inUnitClass);
-    void AddWonder(EEComplexUnit* inUnit, bool inIsLoading) { EEPlayerUnits(this, 7, inUnit, inIsLoading); }
     void LoadUnitClassButtons(long inUnitClass);
     void UnloadUnitClassButtons(long inUnitClass);
     void SetGameResult(long inState);
     const UWideString& GetName() { return this->mName; }
-    void AddTribute(long inDirection, long inResource, long inAmount)
-    {
-        this->mTributes[inDirection * 5 + inResource - 2] += inAmount;
-        this->mSavedGroups.Reset((inDirection != 0) + 0x11, inAmount);
-    }
-    EEUnitClassUpgrade* GetUpgrade(long inUnitClass) { return this->mUnitClassUpgrades[inUnitClass]; }
 
     RTSUnit* GetUnit(unsigned long inUnitID);
     unsigned long GetPlayerID() { return this->mPlayerID; }
