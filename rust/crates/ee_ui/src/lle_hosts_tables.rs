@@ -100,7 +100,7 @@ tables! {
         FontNameDelete => x crate::lle_cpp::gecalls::font_name_delete,
         FontCompare => x crate::lle_cpp::gecalls::font_compare,
         FontReference => x chains::ref_reference_a,
-        FontNew => x font_new,
+        FontNew => x crate::lle_cpp::gecalls::font_create_ref,
         FontRelease => x chains::ref_release_a,
     }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
@@ -535,7 +535,7 @@ tables! {
         TblFontGet => x chains::tbl_font_get,
         TblFontClosest => x chains::tbl_font_closest,
         TblFontRelease => x chains::ref_release_a,
-        TblFontBitmapNew => v ee_uicpp_tbl_font_bitmap_new,
+        TblFontBitmapNew => x crate::lle_cpp::gecalls::tbl_font_bitmap_new,
         TblUserDefined => r ee_uicpp_tbl_user_defined,
         TblEventNew => x chains::tbl_event_new,
         TblEventRelease => x chains::ref_release_a,

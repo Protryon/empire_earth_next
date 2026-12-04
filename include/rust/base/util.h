@@ -41,6 +41,18 @@ enum class EeRefKind : uint32_t {
   FsPathRust,
   /// `UIEvent` made in Rust (ee_ui eventobj.rs `event_new`)
   UiEventRust,
+  /// `GEFont` made in Rust (ee_render cppobj.rs `ee_ge_font_make`)
+  GeFontRust,
+  /// `GEFontBitmap` made in Rust (ee_render cppobj.rs `ee_ge_font_bitmap_make`)
+  GeFontBitmapRust,
+  /// `GEMaterial` made in Rust (ee_render cppobj.rs `ee_ge_material_make`)
+  GeMaterialRust,
+  /// `GEModel` made in Rust (ee_render cppobj.rs `ee_ge_model_make_*`)
+  GeModelRust,
+  /// `GETexture` made in Rust (ee_render cppobj.rs `ee_ge_texture_make*`)
+  GeTextureRust,
+  /// `GESurface` made in Rust (ee_render cppobj.rs `ee_ge_surface_make`)
+  GeSurfaceRust,
 };
 
 /// A `U2DFractal`: `dimension` x `dimension` values, column `x` first as the C++'s `mValues[x][y]`.

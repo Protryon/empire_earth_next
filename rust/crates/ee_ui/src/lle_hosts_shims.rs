@@ -10,7 +10,6 @@ shims! {
     r ee_uicpp_mgr_virt_update_mouse;
     v ee_uicpp_obj_delete_part;
     v ee_uicpp_tbl_strings_delete;
-    v ee_uicpp_tbl_font_bitmap_new;
     r ee_uicpp_tbl_user_defined;
     r ee_uicpp_tbl_make_bitmap;
     r ee_uicpp_tbl_make_button;

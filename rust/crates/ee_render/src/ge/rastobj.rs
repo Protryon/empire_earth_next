@@ -360,7 +360,7 @@ fn pixel_width(v: &GeViewport, mut camera: Ge3DPoint, radius: f32, orthographic:
 ///
 /// # Safety
 /// The operation's objects and arguments are as `EeGeRastOp` describes.
-unsafe fn direct_op(op: EeGeRastOp, obj: usize, a: isize, b: isize) -> Option<isize> {
+unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> Option<isize> {
     if cfg!(test) {
         return None;
     }
@@ -380,6 +380,61 @@ unsafe fn direct_op(op: EeGeRastOp, obj: usize, a: isize, b: isize) -> Option<is
     // SAFETY (each call and read): the caller's contract
     unsafe {
         Some(match op {
+            EeGeRastOp::NameNew => cppobj::owned::str_new_copy(a as usize) as isize,
+            EeGeRastOp::NameDelete => {
+                cppobj::owned::str_delete(obj);
+                0
+            }
+            EeGeRastOp::Verify => {
+                if a == 0 {
+                    ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as c_ulong, c"a != 0".as_ptr());
+                }
+                0
+            }
+            EeGeRastOp::FontNew => {
+                let mut name =
+                    cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(c"Arial Bold".as_ptr()) };
+                let f = cppobj::made::font_make(
+                    (&name as *const cppobj::CppUString).cast(),
+                    9,
+                    0,
+                    crate::gestate::GEFontQuality::kFontQualityAntialiased as c_ulong,
+                );
+                name.free();
+                f as isize
+            }
+            EeGeRastOp::FontDereference | EeGeRastOp::SurfaceDereference => {
+                cppobj::release(obj);
+                0
+            }
+            EeGeRastOp::TextureDereference => {
+                crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
+                0
+            }
+            EeGeRastOp::TextNew => cppobj::made::ee_ge_text_make(a as *mut c_void) as isize,
+            EeGeRastOp::TextDelete => {
+                cppobj::made::ee_ge_text_free(obj as *mut c_void);
+                0
+            }
+            EeGeRastOp::ActivateRasterizer => {
+                #[cfg(not(test))]
+                {
+                    let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
+                    if !dx7.is_null() {
+                        crate::dx7::rastobj::ee_dx7r_activate_rasterizer(dx7) as isize
+                    } else {
+                        0
+                    }
+                }
+                #[cfg(test)]
+                {
+                    0
+                }
+            }
+            EeGeRastOp::FontBitmapNew => {
+                cppobj::made::font_bitmap_make(owner as *mut c_void, a as *mut c_void, b as c_ulong);
+                0
+            }
             EeGeRastOp::TextSetAlignment => {
                 ee_ge_text_set_alignment(text(), a as c_ulong);
                 0
@@ -445,8 +500,10 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live; the operation's arguments are as `EeGeRastOp` describes.
     unsafe fn op(p: *mut Self, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> isize {
+        // SAFETY: the caller's contract (host and owner are copied out before the call)
+        let (host, owner) = unsafe { (rs(p).host, rs(p).owner) };
         // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(op, obj, a, b) } {
+        if let Some(r) = unsafe { direct_op(owner, op, obj, a, b) } {
             return r;
         }
         // the drawing lock's creation and destruction end in ee_base (TSScheduler's one call each; the creation is
@@ -467,8 +524,6 @@ impl EeGeRasterizer {
                 _ => {}
             }
         }
-        // SAFETY: the caller's contract (host and owner are copied out before the call)
-        let (host, owner) = unsafe { (rs(p).host, rs(p).owner) };
         // SAFETY: the host's contract
         unsafe { host(owner as *mut c_void, op, obj as *mut c_void, a, b) }
     }

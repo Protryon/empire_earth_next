@@ -1033,23 +1033,6 @@ unsafe fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isiz
     crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as core::ffi::c_ulong) as isize
 }
 
-/// The font table's `FontNew`: a new font (name `a`, size `d`, style `b`, quality `c`), referenced.
-///
-/// # Safety
-/// The host contract: `a` a live UString.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn font_new(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    extern "C" {
-        fn ee_uicpp_font_create(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize;
-    }
-    // SAFETY: the contract; the reference is the new font's
-    unsafe {
-        let font = ee_uicpp_font_create(o, a, b, c, d, f);
-        chains::ref_reference(font as usize);
-        font
-    }
-}
-
 /// UIFontTable's host.
 ///
 /// # Safety
