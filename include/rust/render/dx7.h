@@ -27,6 +27,34 @@ constexpr static const unsigned long CLIP_BOTTOM = 32;
 
 constexpr static const size_t LIGHT_SLOTS = 8;
 
+/// The calls `DX7Screen` and `DX7Surface` make on C++ objects. `obj` is the object called; `a`, `b` as each says.
+enum class EeDx7ObjOp : uint32_t {
+  /// `new UString(*(const UString*)obj)`.
+  NameNew = 1,
+  /// `delete (UString*)obj`.
+  NameDelete,
+  /// `new DX7Surface((GXSurface*)obj, *(const GESurfaceDescription*)a, (DX7Screen*)b)`, as its `GESurface*`.
+  SurfaceNew,
+  /// The object of `static_cast<DX7Surface*>((GESurface*)obj)`.
+  SurfaceObject,
+  /// `obj->Reference()` (a surface).
+  SurfaceReference,
+  /// `obj->Dereference()` (a surface).
+  SurfaceDereference,
+  /// `obj->GetAllocatedSize()`.
+  SurfaceAllocatedSize,
+  /// `*(LogicalMetrics*)a`: the surface's logical-size members and its pixel size.
+  SurfaceMetrics,
+  /// `((DX7Screen*)obj)->CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", *(GEWindow**)a, 2, NULL)`.
+  ProbeWindow,
+  /// `((GEWindow*)obj)->GetOSRepresentation()`.
+  WindowOs,
+  /// `delete (GEWindow*)obj`.
+  WindowDelete,
+  /// `TSThread::DispatchWindowEvents()`.
+  DispatchEvents,
+};
+
 /// The calls the rasterizer makes on other C++ objects. `obj` is the object called; `a`, `b` as each says.
 enum class EeDx7RastOp : uint32_t {
   /// `new DX7Screen(NULL, (GXDirectDraw*)obj, (const char*)a, b & 1, b & 2)`, as its `GEScreen*`.
@@ -123,6 +151,9 @@ struct EeDx7Screen;
 /// The surface.
 struct EeDx7Surface;
 
+/// The host of the screen and surface objects.
+using EeDx7ObjHostFn = ptrdiff_t(*)(EeDx7ObjOp op, void *obj, ptrdiff_t a, ptrdiff_t b);
+
 /// `GESurfaceDescription` (`lle/GESurface.h`: the GE's `EeGeSurfaceDescription`, pinned below).
 struct EeDx7SurfaceDescription {
   unsigned long mType;
@@ -146,12 +177,6 @@ struct EeDx7VideoMode {
   unsigned long mBitCount;
   unsigned long mPixelFormat;
 };
-
-/// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
-using EeDx7NewWindowFn = void*(*)(void *window,
-                                  unsigned long width,
-                                  unsigned long height,
-                                  unsigned long style);
 
 using EeDx7WindowErrorFn = void(*)(const char *error);
 

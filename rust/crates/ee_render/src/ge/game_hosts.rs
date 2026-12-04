@@ -298,21 +298,116 @@ unsafe extern "C" fn noop_dx7r_host(
     0
 }
 
-/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust host and `obj_host` (`ProbeWindow`/`WindowDelete`).
+#[cfg(not(test))]
+unsafe extern "C" fn dx7_window_error(error: *const std::ffi::c_char) {
+    // SAFETY: `error` is a NUL-terminated error string from `PlatWindowLastError` (or NULL).
+    let msg = unsafe {
+        if error.is_null() { "" } else { std::ffi::CStr::from_ptr(error).to_str().unwrap_or("") }
+    };
+    let mut line = Vec::with_capacity(16 + msg.len() + 2);
+    line.extend_from_slice(b"CreateAWindow: ");
+    line.extend_from_slice(msg.as_bytes());
+    line.extend_from_slice(b"\n\0");
+    // SAFETY: `line` is NUL-terminated.
+    unsafe { ee_base::error::ee_error_debug_out(line.as_ptr().cast(), core::ptr::null(), core::ptr::null()) };
+}
+
+#[cfg(not(test))]
+unsafe extern "C" fn probe_new_window(
+    window: *mut c_void,
+    width: c_ulong,
+    height: c_ulong,
+    style: c_ulong,
+) -> *mut c_void {
+    let b = Box::into_raw(Box::new(core::ptr::null_mut::<crate::ge::smallobj::EeGeWin>()));
+    // SAFETY: `b` is live until `WindowDelete` frees it.
+    unsafe { *b = crate::ge::game_hosts::ee_ge_game_win_new(b.cast(), window, width, height, style, true) };
+    b.cast()
+}
+
+#[cfg(not(test))]
+unsafe extern "C" fn dx7_game_obj_host(
+    op: crate::dx7::surfobj::EeDx7ObjOp,
+    obj: *mut c_void,
+    a: isize,
+    _: isize,
+) -> isize {
+    use crate::dx7::surfobj::EeDx7ObjOp;
+    // SAFETY: `ProbeWindow` passes `GEWindow**` in `a`; `WindowDelete` passes a probe window from `probe_new_window`.
+    unsafe {
+        match op {
+            EeDx7ObjOp::ProbeWindow => crate::dx7::scrobj::ee_dx7sc_create_window(
+                ee_base::plat_core::sim::gPlatSimMode.get() != 0,
+                0.0,
+                0.0,
+                16,
+                16,
+                b"\0".as_ptr().cast(),
+                2,
+                a as *mut *mut c_void,
+                probe_new_window,
+                dx7_window_error,
+            ) as isize,
+            EeDx7ObjOp::WindowDelete => {
+                if !obj.is_null() {
+                    let w = *Box::from_raw(obj as *mut *mut crate::ge::smallobj::EeGeWin);
+                    crate::ge::smallobj::ee_ge_win_destroy(w);
+                }
+                0
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode` and `ESDebugOut` error logging).
 ///
 /// # Safety
-/// `owner` and `base` are live; `obj_host` handles `ProbeWindow` and `WindowDelete`.
+/// `title` is a NUL-terminated C string; `out_window` is a valid pointer; `new_window` allocates a `GEWindow`.
+#[cfg(not(test))]
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ee_dx7sc_game_create_window(
+    x: f32,
+    y: f32,
+    width: c_ulong,
+    height: c_ulong,
+    title: *const std::ffi::c_char,
+    style: c_ulong,
+    out_window: *mut *mut c_void,
+    new_window: crate::dx7::scrobj::EeDx7NewWindowFn,
+) -> i32 {
+    // SAFETY: the caller's contract
+    unsafe {
+        crate::dx7::scrobj::ee_dx7sc_create_window(
+            ee_base::plat_core::sim::gPlatSimMode.get() != 0,
+            x,
+            y,
+            width,
+            height,
+            title,
+            style,
+            out_window,
+            new_window,
+            dx7_window_error,
+        )
+    }
+}
+
+/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust hosts.
+///
+/// # Safety
+/// `owner` and `base` are live.
 #[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_ge_game_dx7r_new(
     owner: *mut c_void,
     base: *mut crate::ge::rastobj::EeGeRasterizer,
     tnl: bool,
-    obj_host: crate::dx7::surfobj::EeDx7ObjHostFn,
 ) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
     // SAFETY: the caller's contract
     unsafe {
-        crate::dx7::surfobj::set_game_obj_host(obj_host);
+        crate::dx7::surfobj::set_game_obj_host(dx7_game_obj_host);
         crate::dx7::rastobj::ee_dx7r_new_direct(noop_dx7r_host, owner, base, tnl)
     }
 }

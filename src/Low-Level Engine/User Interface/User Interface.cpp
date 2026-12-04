@@ -1,12 +1,6 @@
 // C:\EEX\Low-Level Engine\User Interface\User Interface.cpp (file name inferred, by analogy with
 #include <windows.h>
-#include <algorithm>
-#include <mbstring.h>
 #include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <utility>
 #include "lle/LowLevelEngine.h"
 #include "lle/GESurface.h"
 #include "lle/GETextureManager.h"
@@ -19,7 +13,6 @@
 #include "lle/GEModelManager.h"
 #include "lle/GEPhysicalModel.h"
 #include "lle/U2DPoint.h"
-#include "platform/PlatSim.h"
 #include "lle/UResourceFile.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
@@ -77,35 +70,14 @@ GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long in
                    bool inIsFullScreen)
     : mRust(ee_ge_game_win_new(this, inWindow, inWidth, inHeight, inDepth, inIsFullScreen)) {}
 static intptr_t TerrainMeshHost(void*, EeGeTmOp inOp, void* inObj, intptr_t, intptr_t)
-{
-    if (inOp == EeGeTmOp::SetDelete) delete static_cast<GETextureSet*>(inObj);
-    return 0;
-}
+{ return inOp == EeGeTmOp::SetDelete ? (delete static_cast<GETextureSet*>(inObj), 0) : 0; }
 GETerrainMesh::GETerrainMesh() { this->mRust = ee_ge_tm_new(TerrainMeshHost, this); }
-static intptr_t DX7ObjectHost(EeDx7ObjOp inOp, void* inObj, intptr_t a, intptr_t)
-{
-    if (inOp == EeDx7ObjOp::ProbeWindow) {
-        UString theClassName("TestWindowClass"), theTitle("");
-        return static_cast<GEScreen*>(inObj)->CreateAWindow(GE2DPoint(0.0f, 0.0f), 16, 16, theClassName, theTitle,
-                                                             *reinterpret_cast<GEWindow**>(a), 2, NULL);
-    }
-    if (inOp == EeDx7ObjOp::WindowDelete) delete static_cast<GEWindow*>(inObj);
-    return 0;
-}
 GERasterizer::GERasterizer(const UString& inName) : mRust(ee_ge_game_rast_new(this, &inName)) {}
-GERasterizer::GERasterizer(const UString& inName, bool inTnL) : GERasterizer(inName)
-{
-    this->mDX7 = ee_ge_game_dx7r_new(this, this->mRust, inTnL, DX7ObjectHost);
-}
+GERasterizer::GERasterizer(const UString& inName, bool inTnL) : GERasterizer(inName) { this->mDX7 = ee_ge_game_dx7r_new(this, this->mRust, inTnL); }
 static GERasterizer gTnLRasterizer(UString("Direct3D Hardware TnL"), true);
 extern "C" void* ee_gecpp_tnl_rasterizer() { return &gTnLRasterizer; }
 static void* DX7NewWindow(void* inWindow, unsigned long inWidth, unsigned long inHeight, unsigned long inStyle)
 { return new GEWindow(static_cast<PlatWindow*>(inWindow), inWidth, inHeight, inStyle, true); }
-static void DX7WindowError(const char* inError) { ESDebugOut("CreateAWindow: %s\n", inError); }
 long GEScreen::CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
-                             const UString&, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
-                             GEWindow*)
-{
-    return ee_dx7sc_create_window(gPlatSimMode != 0, inOrigin.GetX(), inOrigin.GetY(), inWidth, inHeight, inTitle, inStyle,
-                                  reinterpret_cast<void**>(&outWindow), DX7NewWindow, DX7WindowError);
-}
+                             const UString&, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle, GEWindow*)
+{ return ee_dx7sc_game_create_window(inOrigin.GetX(), inOrigin.GetY(), inWidth, inHeight, inTitle, inStyle, reinterpret_cast<void**>(&outWindow), DX7NewWindow); }

@@ -1541,14 +1541,24 @@ EeGeTextureSet *ee_ge_game_tset_new(unsigned long width,
 /// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
 EeGeRasterizer *ee_ge_game_rast_new(void *owner, const void *name);
 
-/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust host and `obj_host` (`ProbeWindow`/`WindowDelete`).
+/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode` and `ESDebugOut` error logging).
 ///
 /// # Safety
-/// `owner` and `base` are live; `obj_host` handles `ProbeWindow` and `WindowDelete`.
-EeDx7Rasterizer *ee_ge_game_dx7r_new(void *owner,
-                                     EeGeRasterizer *base,
-                                     bool tnl,
-                                     EeDx7ObjHostFn obj_host);
+/// `title` is a NUL-terminated C string; `out_window` is a valid pointer; `new_window` allocates a `GEWindow`.
+int32_t ee_dx7sc_game_create_window(float x,
+                                    float y,
+                                    unsigned long width,
+                                    unsigned long height,
+                                    const char *title,
+                                    unsigned long style,
+                                    void **out_window,
+                                    EeDx7NewWindowFn new_window);
+
+/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust hosts.
+///
+/// # Safety
+/// `owner` and `base` are live.
+EeDx7Rasterizer *ee_ge_game_dx7r_new(void *owner, EeGeRasterizer *base, bool tnl);
 
 /// `GELight()`.
 ///
