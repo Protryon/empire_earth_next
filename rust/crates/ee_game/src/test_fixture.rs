@@ -194,11 +194,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = rec::g_mouse_rts().mPosition.y;
             0
         }
-        Op::FxModifierState => {
-            i64::from(
-                ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2),
-            )
-        }
+        Op::FxModifierState => i64::from(
+            ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2),
+        ),
         Op::FxTileSeenByLocal => {
             i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
         }
@@ -245,7 +243,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 i[2] as c_ulong,
             ))
         }
-        Op::FxCalamityCount => gc::calamity_objects::mgr(gc::calamity_objects::calamity_manager()).mCalamities.mCount as i64,
+        Op::FxCalamityCount => {
+            gc::calamity_objects::mgr(gc::calamity_objects::calamity_manager()).mCalamities.mCount as i64
+        }
         Op::FxCalamityEnumAt => {
             let m = gc::calamity_objects::calamity_manager();
             // SAFETY: caller checked index against FxCalamityCount
@@ -843,7 +843,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4]) -> O
                 ) as i64
             }
         }
-        O::C12DoneNew => ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64,
+        O::C12DoneNew => {
+            ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64
+        }
         O::MouseSetPosition => {
             rec::g_mouse_rts().mPosition = Ge2DPoint { x: f[0], y: f[1] };
             0
