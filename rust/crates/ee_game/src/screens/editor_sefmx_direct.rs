@@ -105,6 +105,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_ADD_CONTROL => {
             direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as c_ulong as isize);
         }
+        EE_SCREENS_SEFMX_NEW_MINI_MAP => {
+            let rect = ee_ui::rect::UiRect::new(f[0], f[1], f[0] + (f[2] - 1.0), f[1] + (f[2] - 1.0));
+            return Some(out(i, crate::screens::ui_make::make_mini_map(rect, p[1], i[0] as u32, 8, 3)));
+        }
         EE_SCREENS_SEFMX_HIDE => {
             let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
             direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);

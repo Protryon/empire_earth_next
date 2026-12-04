@@ -1020,12 +1020,12 @@ shims! {
     fn ct_layout_rectangle(table: usize, form: usize) = ui15a_direct::ct_layout_rectangle;
     fn ct_strings(manager: usize, table: usize) = ui15a_direct::ct_strings;
     fn um_strings_clear() = ui15a_direct::um_strings_clear;
-    fn ct_new_mini_map(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_mini_map;
-    fn ct_new_status_button(manager: usize, table: usize) -> usize = ee_screenscpp_ct_new_status_button;
+    fn ct_new_mini_map(table: usize, form: usize) -> usize = ui_make::ct_new_mini_map;
+    fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
     fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
     fn ct_new_status_bar(table: usize, form: usize) -> usize = ui_make::ct_new_status_bar;
-    fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ee_screenscpp_ct_new_select_units;
+    fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;

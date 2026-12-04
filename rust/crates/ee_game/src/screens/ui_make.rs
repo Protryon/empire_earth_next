@@ -48,18 +48,23 @@ use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
 use crate::screens::hud_ctl::{
-    ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE,
-    EE_SCREENS_RC_PING, EE_SCREENS_RC_PORTRAIT,
+    ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP,
+    EE_SCREENS_RC_NONE, EE_SCREENS_RC_PING, EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RC_SELECT_UNITS,
+    EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
 };
-use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_ping_init};
+use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_ping_init, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields, EeScreensBackgroundFields, EeScreensCommandUnitsObjects, EeScreensPortraitFields,
-    EeScreensShellSlots, EeScreensStatusBarFields, EeScreensUpgradeFields,
+    EeScreensAttributeFields, EeScreensBackgroundFields, EeScreensCommandUnitsObjects, EeScreensMiniMapFields,
+    EeScreensPortraitFields, EeScreensSelectUnitsObjects, EeScreensShellSlots, EeScreensStatusBarFields,
+    EeScreensStatusButtonObjects, EeScreensUpgradeFields,
 };
 use crate::screens::hud_more_ffi::ee_screens_att_construct;
+use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
+use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::ping::EeScreensPingFields;
 use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::{EeScreensShell, EE_SCREENS_SK_ERROR_LOG};
 use crate::screens::shells_chat::EE_SCREENS_SK_CHAT_LINE;
 use crate::screens::shells_ffi::ee_screens_shell_make;
@@ -67,6 +72,7 @@ use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::shells_saved::EE_SCREENS_SK_SAVED_GROUP;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
+use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
 use crate::screens::str_direct;
 use crate::screens::uit_direct::Rec;
 use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
@@ -161,16 +167,44 @@ pub(crate) struct RustShellControl {
     pub slots: EeScreensShellSlots,
 }
 
+/// `EEUIMiniMap`: `EEUIRustControl` + `EeScreensMiniMapFields`.
+#[repr(C)]
+pub(crate) struct RustMiniMap {
+    pub head: RustControlHead,
+    pub fields: EeScreensMiniMapFields,
+}
+
+/// `EEUICSelectUnits`: `EEUIRustControl` + `EeScreensSelectUnitsFields` + `EeScreensSelectUnitsObjects`.
+#[repr(C)]
+pub(crate) struct RustSelectUnits {
+    pub head: RustControlHead,
+    pub fields: EeScreensSelectUnitsFields,
+    pub objects: EeScreensSelectUnitsObjects,
+}
+
+/// `EEUIFMGStatusButton`: `UIButton` + `EeScreensStatusButtonFields` + `EeScreensStatusButtonObjects`.
+#[repr(C)]
+pub(crate) struct RustStatusButton {
+    pub head: RustControlHead,
+    pub rust: *mut EeUiButton,
+    pub fields: EeScreensStatusButtonFields,
+    pub objects: EeScreensStatusButtonObjects,
+}
+
 /// Record offsets for Rust-allocated game UI types (replaces `ee_screenscpp_rec_offset` for these kinds).
 pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
     Some(match kind {
         Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
+        Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
         Rec::Attribute => offset_of!(RustAttribute, attribute) as isize,
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
+        Rec::StatusButton => offset_of!(RustStatusButton, fields) as isize,
+        Rec::StatusButtonObjects => offset_of!(RustStatusButton, objects) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
+        Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         _ => return None,
     })
 }
@@ -548,6 +582,132 @@ pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) ->
             ))
             .mMouseClick as usize;
         make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click, false)
+    }
+}
+
+/// `new EEUIMiniMap(rect, form, index, id, border)`.
+pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, border: u32) -> usize {
+    // SAFETY: `Box::into_raw` allocates a zeroed `RustMiniMap`; `mRustFree` pairs with `free_box::<RustMiniMap>`
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustMiniMap>()));
+        init_rust_control::<RustMiniMap>(
+            ctl as *mut c_void,
+            addr_of_mut!((*ctl).head),
+            id as c_ulong,
+            rect,
+            form as *mut c_void,
+            index as c_ulong,
+            border as c_ulong,
+            EE_SCREENS_RC_MINI_MAP,
+            ptr::null_mut(),
+        );
+        ee_screens_mm_construct(ctl as usize, &rect as *const UiRect as usize, border);
+        ctl as usize
+    }
+}
+
+/// `new EEUIMiniMap(kScratchUMRect, form, table.index, table.id, 0)`.
+pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable`
+    let d = unsafe { table_data(table) };
+    make_mini_map(scratch_um_rect(), form, d.fields.form_index as u32, d.fields.id as u32, 0)
+}
+
+/// `new EEUICSelectUnits(form, id, index, click, lasso, trigger)`.
+pub(crate) fn make_select_units(
+    form: usize,
+    id: u32,
+    index: u32,
+    click: usize,
+    lasso: usize,
+    trigger: bool,
+) -> usize {
+    let view = crate::screens::obj_direct::view_rect();
+    let rect = UiRect::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
+    let rc_kind = if trigger { EE_SCREENS_RC_TRIGGER_SELECT_UNITS } else { EE_SCREENS_RC_SELECT_UNITS };
+    // SAFETY: `Box::into_raw` allocates a zeroed `RustSelectUnits`; `mRustFree` pairs with `free_box::<RustSelectUnits>`
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustSelectUnits>()));
+        (*ctl).objects = EeScreensSelectUnitsObjects { mClick: click as *mut c_void, mLasso: lasso as *mut c_void };
+        init_rust_control::<RustSelectUnits>(
+            ctl as *mut c_void,
+            addr_of_mut!((*ctl).head),
+            id as c_ulong,
+            rect,
+            form as *mut c_void,
+            index as c_ulong,
+            0,
+            rc_kind,
+            addr_of_mut!((*ctl).fields) as *mut c_void,
+        );
+        ee_screens_su_construct(ctl as *mut c_void);
+        if trigger {
+            (*ctl).fields.mTrigger = true;
+            (*ctl).fields.mRightButton = false;
+        }
+        ctl as usize
+    }
+}
+
+/// `new EEUICSelectUnits(form, table.id, table.index, main_form->mMouseClick, main_form->mLasso, false)`.
+pub(crate) fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize {
+    // SAFETY: live `UIManager` and `UIControlsTable`
+    unsafe {
+        let d = table_data(table);
+        let main_form = (*crate::screens::uit_direct::rec::<crate::screens::ui_objects::EeScreensUiManagerFields>(
+            manager,
+            Rec::UiManager,
+        ))
+        .mMainGameForm as usize;
+        let objs = &*crate::screens::uit_direct::rec::<crate::screens::main_form_fields::EeScreensMainFormObjects>(
+            main_form,
+            Rec::MainFormObjects,
+        );
+        make_select_units(
+            form,
+            d.fields.id as u32,
+            d.fields.form_index as u32,
+            objs.mMouseClick as usize,
+            objs.mLasso as usize,
+            false,
+        )
+    }
+}
+
+/// `new EEUIFMGStatusButton(manager, kScratchUMRect, table)`.
+pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
+    let rect = scratch_um_rect();
+    let rf = rect_floats(rect);
+    // SAFETY: live `UIManager` and `UIControlsTable`; `mRustFree` pairs with `free_box::<RustStatusButton>`
+    unsafe {
+        let d = table_data(table);
+        let form = direct::manager_call(manager as Cpp, EeUiManagerCall::FormById, d.fields.form_id as isize, 0, 0)
+            as *mut c_void;
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusButton>()));
+        (*ctl).head.entity_type = 1;
+        ee_ui_control_construct(
+            addr_of_mut!((*ctl).head.fields),
+            ctl as *mut c_void,
+            UIControlType::kControlTypeButton as c_ulong,
+            d.fields.id as c_ulong,
+            rf.as_ptr(),
+            form,
+            d.fields.form_index as c_ulong,
+            0,
+            1,
+        );
+        (*ctl).head.fields.mRustFree = Some(free_box::<RustStatusButton>);
+        (*ctl).rust = ee_ui_button_new(
+            ctl as *mut c_void,
+            Some(ee_ui_button_host),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        (*ctl).head.fields.mControlKind = EeUiControlKind::StatusButton;
+        ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
+        ee_screens_sbt_construct(ctl as usize, manager, &rect as *const UiRect as usize, table);
+        ctl as usize
     }
 }
 

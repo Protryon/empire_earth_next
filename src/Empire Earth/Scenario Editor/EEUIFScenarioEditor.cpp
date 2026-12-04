@@ -9,9 +9,7 @@
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESEARust.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EEUICSelectUnits.h"
 #include "ee/EESEUnit.h"
-#include "ee/EEUIMiniMap.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EEUIFSETerrain.h"
 #include "ee/EETerrainColorTable.h"
@@ -36,27 +34,16 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     return 0;
 }
 
-extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i, float*)
-{
-    void** theOut = static_cast<void**>(p[2]);
-    if (inOp == EE_SCREENS_SEOBX_NEW_SELECT)
-        *theOut = new EEUICSelectUnits(static_cast<UIForm*>(p[0]), EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS, (unsigned long)i[0], static_cast<EESETSAMouseClick*>(p[1]), static_cast<EESETSALasso*>(*theOut), true);
-    return 0;
-}
-
 // ==== EESEUnit ====================================================================================================
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer);
 
 namespace {
-EESEAMouseClick* SeunClick(void* inAction) { return static_cast<EESEAMouseClick*>(static_cast<EEAction*>(inAction)); }
-EESEALasso* SeunLasso(void* inAction) { return static_cast<EESEALasso*>(static_cast<EEAction*>(inAction)); }
 std::vector<EETileCoordinate> sSeunxTiles;
 }   // namespace
 
 extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i, float*)
 {
     switch (inOp) {
-    case EE_SCREENS_SEUNX_SELECT_UNITS: EESEOutSlot(p) = new EEUICSelectUnits(EESEForm(p), 0x3f6, i[0], SeunClick(static_cast<void* const*>(p[2])[0]), SeunLasso(static_cast<void* const*>(p[2])[1])); return 0;
     case EE_SCREENS_SEUNX_TILES_CLEAR: sSeunxTiles.clear(); return 0;
     case EE_SCREENS_SEUNX_TILES_PUSH: sSeunxTiles.push_back(EETileCoordinate((long)i[0], (long)i[1])); return 0;
     case EE_SCREENS_SEUNX_PREVIEW_WALL: EEPreviewWall(sSeunxTiles, static_cast<EESEUnit*>(p[1])->mBuildWall.mTechnology, static_cast<EESEUnit*>(p[1])->mBuildWall.mPlayer); return 0;
@@ -65,12 +52,9 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EEUIFScenarioEditor / EEUIFSEMap / EEUIFSEUpgradePanel ======================================================
-extern "C" int32_t ee_screenscpp_sefmx(uint32_t inOp, void* const* p, int32_t* i, float* f)
+extern "C" int32_t ee_screenscpp_sefmx(uint32_t inOp, void* const*, int32_t* i, float*)
 {
-    switch (inOp) {
-    case EE_SCREENS_SEFMX_NEW_MINI_MAP: return EESEOut(i, static_cast<UIControl*>(new EEUIMiniMap(GERectangle(GE2DPoint(f[0], f[1]), f[2], f[2]), static_cast<EEUIFScenarioEditor*>(p[1]), (unsigned long)i[0], 8, 3)));
-    case EE_SCREENS_SEFMX_NEW_QUICK_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEAQuickSaveLoad(gScenarioExtension)));
-    }
+    if (inOp == EE_SCREENS_SEFMX_NEW_QUICK_ACTION) return EESEOut(i, static_cast<EEAction*>(new EESEAQuickSaveLoad(gScenarioExtension)));
     return 0;
 }
 
