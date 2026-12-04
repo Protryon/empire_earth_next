@@ -1,7 +1,8 @@
 // EEAEManager.h
 #ifndef EE_EEAEMANAGER_H
 #define EE_EEAEMANAGER_H
-#include "ee/EEAreaEffect.h"
+#include "rust/sim/records.h"
+#include "rust/game/screens.h"
 
 class EEAEManager : public EeAreaEffectManagerFields {
 public:

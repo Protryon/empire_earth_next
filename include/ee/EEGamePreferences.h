@@ -8,7 +8,6 @@ class EEGameSettings : public EeAppSettingsFields {
 public:
     EEGameSettings();
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
-    long GetScreenID() const { return this->mScreenID; }
 
     EEGameOptions mGameOptions;
     UWideString mHostGameName, mLoadGameName, mLastQuickSave, mLastAutoSave, mPlayerName, mSierraUserID, mSierraGameName;

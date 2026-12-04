@@ -20,7 +20,6 @@ class EETile {
 public:
     EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
     ~EETile() { ee_rts_tile_remove_all_units(this); }
-    void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
 
     long mTerrainType;
     RTSTileUnitNode* mUnits;

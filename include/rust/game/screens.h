@@ -17083,9 +17083,6 @@ int32_t ee_screenscpp_civl_length(size_t s,
 long ee_screens_civm_load(size_t file,
                           uint32_t which);
 
-/// `GetCivilizations(out)` (`all`) / `GetCivilizationsOfType(out, era)`.
-void ee_screens_civm_civilizations(size_t out, int32_t era, bool all);
-
 /// `EECivPowersManager::HasPower(player, id)` (`player` an `EEPlayer*`).
 bool ee_screens_civm_has_power(size_t player, long id);
 

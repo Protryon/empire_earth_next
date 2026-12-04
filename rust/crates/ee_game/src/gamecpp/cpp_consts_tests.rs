@@ -6,13 +6,12 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 9] = [
+const HEADERS: [&str; 8] = [
     "include/rust/sim/unit_ids.h",
     "include/rust/sim/game_ids.h",
     "include/rust/sim/tech_consts.h",
     "include/rust/render/gestate.h",
     "include/ee/EEMap.h",
-    "include/ee/EEUnitGoal.h",
     "include/rust/sim/tech_tree_ids.h",
     "include/ee/EEStringIDs.h",
     "include/ee/EETechTreeTechID.h",
@@ -158,4 +157,39 @@ fn tech_tree_load_rs_constants() {
         ("kTechFirstNodeID", 1000),
         ("IDS_PREHISTORIC_AGE", 30145),
     ]);
+}
+
+/// Once Empire Earth.cpp's static_asserts for calamity.rs, startup.rs, and EEPlayer.cpp's EeCpBehavior check.
+#[test]
+fn calamity_startup_and_cp_behavior_invariants() {
+    check(&[
+        ("kActionAttackEnemyUnit", 2001),
+        ("kActionCalamityPreCast", 2030),
+        ("kActionSpecialLocation", 2032),
+        ("kActionIdle", 5000),
+        ("kActionOpen", 15000),
+        ("kMovementAir", 1),
+        ("kMovementSea", 4),
+        ("kUnitTypeCapitol", 0x29),
+        ("kUnitCategoryGate", 0x19),
+        ("kGoalCastCalamity", 11),
+        ("kTechConscriptionSpell", 1920),
+        ("kEffect2DLightning", 0x8),
+        ("kEffect3DDisease", 0x23),
+        ("kEffect3DTracerBeam", 0x40),
+        ("kCalamityStartSound", 2),
+        ("IDS_ARIAL", 1),
+        ("IDS_TIMES_NEW_ROMAN", 2),
+        ("IDS_COURIER_NEW", 3),
+        ("IDS_TAHOMA", 4),
+        ("IDS_CIVILIZATIONS", 29783),
+        ("IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND", 5865),
+        ("IDS_ERROR_CANT_RUN_16EA", 5866),
+        ("kSoundHotKeyAlarm", 0x3c2),
+        ("kPixelFormatZPrefer16", 12),
+    ]);
+    assert_eq!(
+        core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(),
+        core::mem::size_of::<ee_data::tables::EeDataCpBehavior>(),
+    );
 }

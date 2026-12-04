@@ -92,7 +92,7 @@ mod sys {
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        pub fn ee_world_layout_register();
+        pub fn ee_world_layout_fill(out: *mut ee_sim::world::EeWorldLayout);
         pub fn ee_units_unit_new() -> u64;
         pub fn ee_units_dm_cpp(op: i32, a: u64, b: i64, c: i64) -> i64;
         pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
@@ -2558,7 +2558,31 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
             // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
             O::WorldLayoutRegister => {
-                sys::ee_world_layout_register();
+                use crate::gamecpp::scenario_host::EeScenarioManagerLayout;
+                use crate::gamecpp::unit_class_host::EeUnitClassUpgradeObj;
+                use crate::preload_media::{
+                    EeGameGraphicEffect, EeGameGraphicObject, EeGameMusicObject, EeGameSound, EeGameSoundMembers,
+                };
+                use core::mem::{offset_of, size_of};
+                use ee_sim::scenario::elements::EeScenarioManagerData;
+                let mut layout = ee_sim::world::EeWorldLayout::default();
+                sys::ee_world_layout_fill(&mut layout);
+                layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
+                layout.stats_links = offset_of!(EeUnitClassUpgradeObj, links) as u64;
+                layout.stats_fields = offset_of!(EeUnitClassUpgradeObj, fields) as u64;
+                layout.upgrade_levels = offset_of!(EeUnitClassUpgradeObj, mLevels) as u64;
+                layout.scenario_last_chat = (offset_of!(EeScenarioManagerLayout, mData)
+                    + offset_of!(EeScenarioManagerData, mLastChatText))
+                    as u64;
+                layout.graphic_effect_fields = offset_of!(EeGameGraphicEffect, fields) as u64;
+                layout.graphic_object_fields = offset_of!(EeGameGraphicObject, fields) as u64;
+                layout.music_fields = offset_of!(EeGameMusicObject, fields) as u64;
+                layout.sound_sample_id =
+                    (offset_of!(EeGameSound, members) + offset_of!(EeGameSoundMembers, mSampleID)) as u64;
+                assert!(
+                    ee_sim::world::layout::set(layout),
+                    "EE-WORLD-LAYOUT: Rust refused the layout (stale rust/sim/world.h or second different layout)"
+                );
                 0
             }
             O::PlHerdsPush => {

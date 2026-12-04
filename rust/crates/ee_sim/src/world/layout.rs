@@ -276,6 +276,10 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());
     fill(&mut l.build_entry_technology, 0, offset_of!(EeUnitsProductionEntry, mTechnology));
     fill(&mut l.build_entry_flag, 0, offset_of!(EeUnitsProductionEntry, mFlag));
+    // an active group is a Rust object headed by EeUnitsGroup (sim round 11)
+    use crate::units::group_obj::EeUnitsGroup;
+    fill(&mut l.active_group_fields, 0, offset_of!(EeUnitsGroup, mFields));
+    fill(&mut l.active_group_goal, 0, offset_of!(EeUnitsGroup, mGoal));
 }
 
 /// The registered layout (None before the C++ registered it, as in the unit tests).
