@@ -603,7 +603,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::StrComputerName => {
-                wstr::resource(p, ee_base::string_ids::EEStringID::IDS_COMPUTER as i64);
+                wstr::resource(p, ee_base::string_ids::IDS_COMPUTER as i64);
                 0
             }
             O::GfxEffectLoad => {
