@@ -1954,12 +1954,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let v = Box::from_raw(p as *mut Vec<EeFsSpec>);
                     for mut s in *v {
                         ee_base::fs::spec::ee_fs_spec_finish(&mut s);
+                        s.volume.free();
+                        s.directory.free();
+                        s.file.free();
                     }
                 }
                 0
             }
             O::EntrySpecVecPush => {
                 let mut s = core::mem::zeroed::<EeFsSpec>();
+                s.volume = EeFsString::blank();
+                s.directory = EeFsString::blank();
+                s.file = EeFsString::blank();
                 ee_base::fs::spec::ee_fs_spec_init_copy(&mut s, a[0] as usize as *const EeFsSpec);
                 (&mut *(p as *mut Vec<EeFsSpec>)).push(s);
                 0
