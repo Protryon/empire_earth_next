@@ -13,9 +13,6 @@
 #include "lle/GEText.h"
 #include "lle/GEBitmap.h"
 
-// the terrain tab's statements (editor_setnx.rs: the list boxes' draws and copies are composed in Rust)
-extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i, float* f);
-
 // one line of the terrain type list (0x1c bytes: UIListBox<EESEUITTData>, the dtor's 0x1c stride)
 struct EESEUITTData {
     // (the user ctor, vector::resize(n)'s `_Ty()` 0x1ade81, zeroes +0x18 then +0x14: the initializers)

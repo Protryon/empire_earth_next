@@ -964,15 +964,6 @@ fn button(x: &mut Sefmx, out: usize, form: usize, b: &EeScreensSefmButton) -> i3
 
 // ---- the C ABI
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_sefmx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 /// A statement that only reads or stores a member of a Rust record or calls Rust (were `ee_screenscpp_sefmx` cases):
 /// the unit p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
 /// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
@@ -1115,9 +1106,8 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
         return r;
     }
-    let p = p.map(|v| v as *mut c_void);
-    // SAFETY: the statement's contract (the composer passes each statement's objects)
-    unsafe { sys::ee_screenscpp_sefmx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+    let _ = (op, p, i, f);
+    0
 }
 
 /// `EEUIFScenarioEditor::Close` (the C++ member forwards here with the form).

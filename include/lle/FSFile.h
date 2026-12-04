@@ -46,40 +46,22 @@ public:
     void SetFile(const UString& inFile) { this->mFile = inFile; }             // +0x6c
     void SetVolume(const UString& inVolume) { this->mVolume = inVolume; }     // +0x70
 
-    long Close() { return ee_fs_file_close(Rec()); }                            // +0x08
-    long Copy(const UString& inDestination, bool inOverwrite, bool inKeepTimes)   // +0x0c
-        { return ee_fs_file_copy(Rec(), inDestination, inOverwrite, inKeepTimes); }
-    long Create() { return ee_fs_file_create(Rec()); }                          // +0x04
-    long CreateDirectory() { return ee_fs_spec_create_directory(Rec()); }      // +0xa0 (a memory file's too)
-    long DeleteDirectory() { return ee_fs_file_delete_directory(Rec()); }      // +0xa4
-    long FOpen(char* inMode) { return ee_fs_file_fopen(Rec(), inMode); }       // +0xa8
-    long GetFirstFile(FSFileSpec& outFile) { return this->GetFirstFile(UString("*.*"), outFile); }   // +0xb0 0x13e8
-    long GetFirstFile(const UString& inPattern, FSFileSpec& outFile)           // +0xac
-    {
-        return ee_fs_file_first_file(Rec(), inPattern, Spec(&outFile), Startup(&gStartupVolume),
-                                     Startup(&gStartupDirectory));
-    }
-    bool GetIsOpen() const { return this->mKind == EE_FS_KIND_MEMORY || this->mIsOpen; }   // +0x24 (a memory file: always)
-    long GetLength(unsigned long& outLength) const { return ee_fs_file_get_length(Rec(), &outLength); }   // +0xb4
-    long GetNextFile(FSFileSpec& outFile) { return ee_fs_file_next_file(Rec(), Spec(&outFile)); }   // +0xb8
-    void GetParentDirectory(FSFileSpec& outDirectory) const { ee_fs_file_parent(Rec(), Spec(&outDirectory)); }   // +0xbc
-    long GetPosition(long& outPosition) const { return ee_fs_file_get_position(Rec(), &outPosition); }   // +0xc0
-    bool IsDirectory() const { return ee_fs_file_is_directory(Rec()); }        // +0xc4
-    long Lock() { return ee_fs_file_lock(Rec(), false); }                       // +0xc8
-    long Open(unsigned long inAccess) { return ee_fs_file_open(Rec(), inAccess); }   // +0x30
-    long Read(unsigned char* outData, unsigned long inLength, unsigned long& outRead)   // +0x64
+    long Close() { return ee_fs_file_close(Rec()); }
+    long Create() { return ee_fs_file_create(Rec()); }
+    long FOpen(char* inMode) { return ee_fs_file_fopen(Rec(), inMode); }
+    bool GetIsOpen() const { return this->mKind == EE_FS_KIND_MEMORY || this->mIsOpen; }
+    long GetLength(unsigned long& outLength) const { return ee_fs_file_get_length(Rec(), &outLength); }
+    long GetPosition(long& outPosition) const { return ee_fs_file_get_position(Rec(), &outPosition); }
+    long Open(unsigned long inAccess) { return ee_fs_file_open(Rec(), inAccess); }
+    long Read(unsigned char* outData, unsigned long inLength, unsigned long& outRead)
         { return ee_fs_file_read(Rec(), outData, inLength, &outRead); }
-    long Read(char* outData, unsigned long inLength, unsigned long& outRead)             // +0x60 0x1420
+    long Read(char* outData, unsigned long inLength, unsigned long& outRead)
         { return ee_fs_file_read(Rec(), reinterpret_cast<unsigned char*>(outData), inLength, &outRead); }
-    long SetLength(unsigned long& ioLength, bool inTruncate) { return ee_fs_file_set_length(Rec(), ioLength); }   // +0xcc
-    long SetPosition(long inOffset, unsigned long inOrigin, bool inExtend)     // +0xd0
-        { return ee_fs_file_set_position(Rec(), inOffset, inOrigin, inExtend); }
-    long Unlock() { return ee_fs_file_lock(Rec(), true); }                      // +0xd4
-    long Write(const unsigned char* inData, unsigned long inLength, unsigned long& outWritten)   // +0x9c
+    long Write(const unsigned char* inData, unsigned long inLength, unsigned long& outWritten)
         { return ee_fs_file_write(Rec(), inData, inLength, &outWritten); }
-    long Write(const char* inData, unsigned long inLength, unsigned long& outWritten)           // +0x98 0x1434
+    long Write(const char* inData, unsigned long inLength, unsigned long& outWritten)
         { return ee_fs_file_write(Rec(), reinterpret_cast<const unsigned char*>(inData), inLength, &outWritten); }
-    operator FILE*() const { return this->mStream; }  // exported ??BFSFileSpec@@QBEPAU_iobuf@@XZ (inline; ESFilterDebugOutput)
+    operator FILE*() const { return this->mStream; }
 
     // The scalars (uint32_t, int32_t, unsigned short, short, unsigned char, signed char, float, double, bool): their
     // bytes through ReadBytes/WriteBytes, a file's two scalar calls (the original's eighteen slots, one per type and

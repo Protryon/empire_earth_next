@@ -2,7 +2,6 @@
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
-16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
 1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp

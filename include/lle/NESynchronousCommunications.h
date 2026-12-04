@@ -1,39 +1,17 @@
-// C:\EEX\Low-Level Engine\Network Engine\NESynchronousCommunications.h (RECONSTRUCTION; NESynchronousCommunications.cpp
-// 0x47301..0x47400). The abstract base of the lock-step multiplayer server and client: game-session flags, physics
-// tick bookkeeping and the bytes-per-second meters over protocol 0. The game subclasses the server/client.
-// Inline members are exported COMDATs emitted by NEMessageManager.cpp (0x4012f..0x4027f, declaration order).
+// C:\EEX\Low-Level Engine\Network Engine\NESynchronousCommunications.h (RECONSTRUCTION). Whole in Rust (ee_net comms.rs).
 #ifndef LLE_NESYNCHRONOUSCOMMUNICATIONS_H
 #define LLE_NESYNCHRONOUSCOMMUNICATIONS_H
 #include "rust/net/msgid.h"
-
 #include <stddef.h>
 #include <stdint.h>
 #include "rust/net/net.h"
-
 #include "lle/LLEForward.h"
 
-// Its state is Rust's (ee_net comms.rs; PORT_LEARNINGS "LLE Network Engine, round 5"): the class keeps the type the
-// game holds, its pure virtuals and one-line forwarders. The original layout (sizeof 0x30) went with its fields;
-// the debug lock and the two bytes-per-second meters (no caller) went too.
 class LLE_API NESynchronousCommunications {
 public:
-    // the shared client/server state (ee_net comms.rs): the CTs processed given, the last tick received -2, the rest
-    // 0; the destructor gives up the base's reference (the Rust server or client, freed first, held its own)
-    NESynchronousCommunications(unsigned long inNumberOfCTsProcessedInPhysics = 0)   // default arg: ??_F 0x4021b
+    NESynchronousCommunications(unsigned long inNumberOfCTsProcessedInPhysics = 0)
         : mComms(ee_net_comms_new((uint32_t)inNumberOfCTsProcessedInPhysics)) {}
-    // the server's and the client's members, on whichever Rust object the subclass made
-    unsigned long GetCurrentCommunicationsTick() const
-    {
-        return this->mServer ? ee_net_sv_get(this->mServer, EeNetSvGet::CurrentCommunicationsTick)
-                             : ee_net_cl_current_communications_tick(this->mClient);
-    }
-    bool IsClient() const { return this->mClient != NULL; }
     bool IsServer() const { return this->mServer != NULL; }
-    long ProcessGuaranteedLocalUserInput(NEMessage* inMessage, unsigned char inPlayer)
-    {
-        return this->mServer ? ee_net_sv_process_local_user_input(this->mServer, inMessage, inPlayer)
-                             : ee_net_cl_process_user_input(this->mClient, inMessage, inPlayer, true);
-    }
     long ProcessLocalUserInput(NEMessage* inMessage, unsigned char inPlayer)
     {
         return this->mServer ? ee_net_sv_process_local_user_input(this->mServer, inMessage, inPlayer)
@@ -44,24 +22,13 @@ public:
         return this->mServer ? ee_net_sv_search_for_game(this->mServer, inStart)
                              : ee_net_cl_search_for_game(this->mClient, inStart);
     }
+    unsigned long GetNumberOfCTsProcessedInPhysics() { return ee_net_comms_get(this->mComms, EeNetCommsField::CtsProcessed); }
 
-    unsigned long GetAveragePhysicsUpdateTime() { return this->Get(EeNetCommsField::AveragePhysicsUpdateTime); }
-    bool GetIsGamePaused() { return this->Get(EeNetCommsField::IsGamePaused) != 0; }
-    unsigned long GetNumberOfCTsProcessedInPhysics() { return this->Get(EeNetCommsField::CtsProcessed); }
-    // (the calls out of the lag simulator and the recorder that do not reach their owner: ee_game lle nemsg.rs
-    // ee_lle_ne_queue_host, which reads mComms at the object's address for the server's responses)
-
-    URust<EeNetComms> mComms;                     // the fields (the subclass hands them to its Rust server or client)
-                                                  // (no vtable: at 0, where gamecpp net.rs and nemsg.rs read it)
-    EeNetServer* mServer = NULL;            // NESynchronousServer's Rust object (ee_net server.rs), else NULL
-    EeNetClient* mClient = NULL;            // NESynchronousClient's (ee_net client.rs), else NULL
-
-    uint32_t Get(EeNetCommsField inField) const { return ee_net_comms_get(this->mComms, inField); }
+    URust<EeNetComms> mComms;
+    EeNetServer* mServer = NULL;
+    EeNetClient* mClient = NULL;
 
 protected:
-    // (port: no vtable. The original's slot 0 (the destructor) and slot 1 (ExecuteRemovePlayer, EEServer 0xcb8f6 /
-    // EEClient 0xb7722) dispatched to the game's server or client: the game deletes its communications by kind
-    // (ee/EECommunications.h) and a removal is gamecpp session_objs.rs remove_player)
     ~NESynchronousCommunications() { ee_net_comms_free(this->mComms); }
 };
 

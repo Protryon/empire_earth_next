@@ -8,15 +8,6 @@ use core::ffi::c_void;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_unit::UnitTab;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_seunx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
@@ -194,15 +185,12 @@ impl SeplHost for Host {
                             *(p[0] as *mut usize) = get(player_tree(p[1]), i[0] as core::ffi::c_long);
                             return 0;
                         }
-                        let p = p.map(|v| v as *mut c_void);
-                        sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                        0
                     };
                     let q = p.map(|v| v as usize);
                     match crate::screens::editor_seunx::compose(&mut x, &mut sew, op, q, i, f) {
                         Some(r) => r,
-                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f).unwrap_or_else(|| {
-                            sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
-                        }),
+                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f).unwrap_or(0),
                     }
                 })
             } else {

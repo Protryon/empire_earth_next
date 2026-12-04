@@ -1,60 +1,36 @@
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.h (RECONSTRUCTION; file name inferred).
-// The scenario editor's main form: RTTI EEUIFScenarioEditor > UIForm, vtable 0x445084, sizeof 0x2b8 (`new` at
-// 0x273e8e, EEUIManager::CreateScenarioEditor), ctor 0x19d615. The game reaches it as
-// gUIManager->GetScenarioEditorForm() (+0x130), and the editor's UI events get it as their ProcessEvent's inForm
-// (`(EEUIFScenarioEditor*)inForm`). EEUIFScenarioEditor.cpp is about 0x19cc39..0x1a0315 (its events' handlers, the
-// ctor, the members, then the inline event classes).
-// Layout: the ctor 0x19d615 (member ctors in order: EECivilization +0x1a0, three floats +0x1e0, +0x1ec, four floats
-// +0x1f0, the two vectors +0x208/+0x218) and a field census over 0x16f892..0x1cba2f.
-// Method names are provisional. Whole in Rust (ee_screens editor_form.rs, R6 editor round 7): the form's controls,
-// events, state and selection are the Rust object's slots (EE_SCREENS_SEFM_*), read by the accessors below; the class
-// keeps its civilization (the builder's) and forwards. Requires lle/UIForm.h, ee/EECivilization.h.
+// C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.h (RECONSTRUCTION). Whole in Rust (ee_screens editor_form.rs).
 #ifndef EE_EEUIFSCENARIOEDITOR_H
 #define EE_EEUIFSCENARIOEDITOR_H
 #include <string.h>
 #include "ee/EEUnitHandle.h"
 #include "rust/game/screens.h"
-
 #include "lle/UIForm.h"
 #include "ee/EECivilization.h"
 class EESELoadThread;
 class EEUnit;
 
-// the form's trigger tab: the jump to a combo box's right-clicked entry (EESETSTrigger.cpp; inKind the combo's screen)
-// and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
-// the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
-extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
+extern GEFont* gSeplScreenFont;
 extern GEViewport gViewport;
-void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (EEGhostUnit.cpp: the ghost at the mouse)
-
-// The editor statement hosts' helpers: a made object's handle into i0 (low 32 bits) and i1 (high)
-inline int32_t EESEOut(int32_t* i, const void* inObject) { memcpy(i, &inObject, sizeof(inObject)); return 0; }
+void EEPreviewPlacement(const GE2DPoint& inLocation);
 extern bool gB4C3220;
 
 class EEUIFScenarioEditor : public UIForm {
 public:
-    // 0x19d615 (EEUIManager::CreateScenarioEditor news 0x2b8 bytes)
     EEUIFScenarioEditor(UIManager* inManager) : UIForm(1000, 0xf, inManager, -1, true)
     {
         ee_screens_sefm_construct(this, &this->mRust);
         ee_ui_form_set_kind(this->UIForm::mRust, EeUiFormKind::ScenarioEditor);
     }
-    // its once-virtual members (UpdateKeyboard, Open, DrawBackground, Close, CopyData, UpdateMouse, the destructor
-    // body) are its Rust object's by the form's kind (ee_screens editor_form_ffi.rs editor_slot)
-    // the form's members (editor_form.rs EE_SCREENS_SEFM_*): one call each
     int32_t Call(uint32_t inWhat, int32_t inA = 0, void* inP = NULL, const float* inR = NULL) const
     {
         return ee_screens_sefm_call(this->mRust, inWhat, inA, inP, inR);
     }
-    void ResumeCurrentGroup() { this->Call(EE_SCREENS_SEFM_RESUME_GROUP); }   // 0x19f757: resumed, its Load
-    // the selection: cleared (the cargo panel and the unit status hidden)
+    void ResumeCurrentGroup() { this->Call(EE_SCREENS_SEFM_RESUME_GROUP); }
     void ClearSelection() { this->Call(EE_SCREENS_SEFM_CLEAR_SELECTION); }
-    // 0x19fd09 (EESEAChangeLoadText): the top label's text, hidden for an empty one
     void SetLoadText(const UWideString& inText)
     {
         this->Call(EE_SCREENS_SEFM_SET_LOAD_TEXT, inText.GetLength() > 0 ? 1 : 0, const_cast<UWideString*>(&inText));
     }
-
     EEUnit* GetSelectedUnit(unsigned long inIndex) const
     {
         EEUnit* theUnit;
@@ -62,8 +38,6 @@ public:
         return theUnit;
     }
     size_t GetSlot(uint32_t inSlot) const { return ee_screens_sefm_get(this->mRust, inSlot); }
-    // the tab groups (ee_screens editor_groups_ffi.rs; once EEUIFSEMainGroup and its seven subclasses) and their tabs'
-    // Rust objects (kEditorTab*: an EeScreensSeMap* .. EeScreensSeInstructions*)
     void* GetTab(long inGroup) const { return ee_screens_segr_tab((EeScreensSeGroup*)this->GetSlot(EE_SCREENS_SEFM_GROUP + inGroup)); }
     EeScreensSeTriggerTab* GetTriggerTab() const { return (EeScreensSeTriggerTab*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS); }
     EeScreensSeUnit* GetUnitTab() const { return (EeScreensSeUnit*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_UNITS); }
@@ -71,14 +45,12 @@ public:
     {
         return ee_screens_sets_sub_op(this->GetTriggerTab(), (uint32_t)inScreen, inWhat, inA, inB);
     }
-    // the unit tab's members (EE_SCREENS_SEUN_*) and the state read from outside it (the move and placement actions,
-    // the boarding finder, the render's lasso: the unit under the mouse while placing, -1 none)
     void UnitCall(uint32_t inWhat, int32_t inA = 0, void* inP = NULL) const { ee_screens_seun_call(this->GetUnitTab(), inWhat, inA, 0.0f, 0.0f, inP); }
     long GetUnitUnderMouse() const { return ee_screens_seun_get(this->GetUnitTab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE); }
     EESELoadThread* GetLoadThread() const { return (EESELoadThread*)this->GetSlot(EE_SCREENS_SEFM_LOAD_THREAD); }
 
-    EECivilization mC1A0;                   // +0x1a0 (the civilization builder's)
-    EeScreensSeForm* mRust;                 // the form (editor_form.rs)
+    EECivilization mC1A0;
+    EeScreensSeForm* mRust;
 };
 
 #endif

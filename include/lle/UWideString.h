@@ -28,15 +28,11 @@ public:
     void CopyString(const char* inString, unsigned long inCount) { ee_uwstring_copy_text(this->mState, inString, inCount); }
     char operator[](int inIndex) const { return ee_uwstring_at(this->mState, inIndex); }
     UWideString& operator+=(const char* inString) { return this->Do(ee_uwstring_append, inString); }
-    void Export(unsigned char* outData) const { ee_uwstring_export(this->mState, outData); }
     unsigned long Find(const UWideString& inString, unsigned long inStart) const { return ee_uwstring_find(this->mState, inString.mState, inStart); }
     unsigned long Find(const char* inString, unsigned long inStart) const { return ee_uwstring_find_text(this->mState, inString, inStart); }
-    // adds a checksum of the characters (weighted by position, times the length) named after the text (ESChecksum)
     void GetChecksum(ESChecksum& ioChecksum);
-    unsigned long GetExportSize() const { return ee_uwstring_export_size(this->mState); }
     UWideString GetIndexedSubstring(unsigned long inFirst, unsigned long inLast) const
         { return UWideString(kUnset, ee_uwstring_indexed_substring, this->mState, inFirst, inLast); }
-    unsigned long Import(unsigned char* inData) { return ee_uwstring_import(this->mState, inData); }
     void InsertString(const char* inString, unsigned long inPosition, bool inReplace) { ee_uwstring_insert(this->mState, inString, inPosition, inReplace); }
     // the byte size and the bytes, both counting the terminator (lle/FSFile.h: on a failed read the string is left
     // empty and the error returned; an old Windows-1252 string is converted, D6)

@@ -67,6 +67,13 @@ mod sys {
     extern "C" {
         /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
+        pub fn ee_screenscpp_um_new_server();
+        pub fn ee_screenscpp_preview_wall(
+            tiles: *const [core::ffi::c_long; 2],
+            count: usize,
+            technology: core::ffi::c_long,
+            player: core::ffi::c_long,
+        );
         /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
@@ -444,6 +451,96 @@ pub(crate) fn user_pause_new() -> usize {
 pub(crate) fn player_event_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(kind)`
     unsafe { sys::ee_screenscpp_ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize }
+}
+
+pub(crate) fn new_local_server() {
+    // SAFETY: constructs local EEServer
+    unsafe { sys::ee_screenscpp_um_new_server() }
+}
+
+#[repr(C)]
+struct GaActionStrings {
+    action: crate::screens::actions::RustAction,
+    point: Ge2DPoint,
+    edges: ee_base::math::types::GeRectangle,
+    poll: ee_base::time::EeTimePoll,
+    text: EeUWideStringObj,
+    player_name: EeUWideStringObj,
+    game_name: EeUWideStringObj,
+    file_name: EeUStringObj,
+    description: EeUStringObj,
+}
+
+/// `static_cast<EEAction*>(new EEABootClientFromCanceledGame(id, true))`.
+pub(crate) fn boot_client_new(id: i32) -> usize {
+    // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
+    unsafe {
+        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        (*act).action.ga.mStringID = id;
+        (*act).action.ga.mNoPop = true;
+        act as usize
+    }
+}
+
+/// `static_cast<EEAction*>(new EEABootClientFromCanceledGame(IDS_HOST_OF_THIS_GAME_HAS_GONE))`.
+pub(crate) fn boot_client_host_gone_new() -> usize {
+    // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
+    unsafe {
+        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        (*act).action.ga.mStringID = ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32;
+        (*act).action.ga.mNoPop = false;
+        act as usize
+    }
+}
+
+/// `EEScratch<UIForm*>(kScratchSaveObject) = new EEASaveGame(name, true, description)`.
+pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
+    // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_SAVE_GAME)` and live shim texts
+    unsafe {
+        let act =
+            sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME) as *mut GaActionStrings;
+        (*act).action.ga.mFlag = true;
+        ee_base::ustring::ee_ustring_copy_text((*act).file_name.rec, name.ptr.cast(), 0, name.len as c_ulong, 0, true);
+        ee_base::ustring::ee_ustring_copy_text(
+            (*act).description.rec,
+            description.ptr.cast(),
+            0,
+            description.len as c_ulong,
+            0,
+            true,
+        );
+        *plain::<usize>(S::kScratchSaveObject) = act as usize;
+    }
+}
+
+static MF_TILES: std::sync::Mutex<Vec<[c_long; 2]>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn mf_tiles_clear() {
+    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub(crate) fn mf_tiles_add() {
+    // SAFETY: `kScratchMFTile` is an `EETileCoordinate` (`[c_long; 2]`)
+    let tile = unsafe { *plain::<[c_long; 2]>(S::kScratchMFTile) };
+    MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
+}
+
+pub(crate) fn mf_preview_wall_call(rec: usize) {
+    // SAFETY: `fc(rec).o.mWall` is a live `EeScreensBuildWallFields*`
+    unsafe {
+        let wall = &*(fc(rec).o.mWall as *const crate::screens::mouse_modes::EeScreensBuildWallFields);
+        let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
+        sys::ee_screenscpp_preview_wall(tiles.as_ptr(), tiles.len(), wall.technology as c_long, wall.player as c_long);
+    }
+}
+
+pub(crate) fn mf_preview_wall_form(rec: usize) {
+    let wall = &mf_objects(fc(rec).o.mForm).mBuildWall;
+    let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: live wall fields and staged tiles
+    unsafe {
+        sys::ee_screenscpp_preview_wall(tiles.as_ptr(), tiles.len(), wall.technology as c_long, wall.player as c_long);
+    }
 }
 
 /// Copies the seven `UWideString`s of `EESMMediaStrings` from `src` into the scenario intro manager's `mMediaStrings`.

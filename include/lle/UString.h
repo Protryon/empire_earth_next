@@ -40,8 +40,6 @@ public:
     unsigned long Find(const UString& inString, unsigned long inStart) const
         { return ee_ustring_find(this->mState, inString, inString.GetLength(), inStart, false); }
     unsigned long Find(const char* inString, unsigned long inStart) const { return ee_ustring_find(this->mState, inString, strlen(inString), inStart, false); }
-    UString GetSubstring(unsigned long inStart, unsigned long inLength) const
-        { return UString(kUnset, ee_ustring_substring, this->mState, inStart, inLength); }
     UString GetIndexedSubstring(unsigned long inFirst, unsigned long inLast) const
         { return UString(kUnset, ee_ustring_indexed_substring, this->mState, inFirst, inLast); }
     // the length and the characters, both counting the terminator (lle/FSFile.h: on a failed read the string is

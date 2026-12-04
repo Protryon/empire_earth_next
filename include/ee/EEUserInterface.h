@@ -27,13 +27,11 @@ public:
     }
 
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
-    long CloseForm(UIForm* inForm) { return this->Post(0x419, inForm); }
     void UpdateJITManufacturing() { this->Post(0x416); }
     void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
     void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
     void SetLoadingText(long inX) { this->Post(0x40b, (void*)(intptr_t)inX); }
 
-    long PostEvent(UIEvent* inEvent, UIForm* inForm) { return (long)ee_screens_ui_post_event(this, inEvent, inForm); }
     long AddChatLogEntry(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
                          unsigned long inTime, unsigned long inType)
     {

@@ -17,10 +17,8 @@ public:
     float GetTop() const { return this->mTop; }
     float GetHeight() const { return this->mBottom - this->mTop; }
     float GetWidth() const { return this->mRight - this->mLeft; }
-    void SetBottom(float inBottom) { this->mBottom = inBottom; }
     void SetLeft(float inLeft) { this->mLeft = inLeft; }
     void SetRight(float inRight) { this->mRight = inRight; }
-    void SetTop(float inTop) { this->mTop = inTop; }
     void SetLeft(long inLeft) { this->mLeft = (float)inLeft; }
     void SetRight(long inRight) { this->mRight = (float)inRight; }
 
@@ -28,18 +26,11 @@ public:
     GERectangle(const GE2DPoint& inTopLeft, const GE2DPoint& inBottomRight)
         : EeGeRectangle{inBottomRight.mY, inTopLeft.mX, inBottomRight.mX, inTopLeft.mY} {}
     GERectangle(float inLeft, float inTop, float inRight, float inBottom) : EeGeRectangle{inBottom, inLeft, inRight, inTop} {}
-    // a width and height counting the first row and column (the right and bottom edges inside)
     GERectangle(const GE2DPoint& inTopLeft, float inWidth, float inHeight)
         : EeGeRectangle{inTopLeft.mY + (inHeight - 1.0f), inTopLeft.mX, inTopLeft.mX + (inWidth - 1.0f), inTopLeft.mY} {}
-    bool Contains(const GE2DPoint& inPoint) const   // edges included
+    bool Contains(const GE2DPoint& inPoint) const
         { return inPoint.mX >= this->mLeft && inPoint.mX <= this->mRight && inPoint.mY >= this->mTop && inPoint.mY <= this->mBottom; }
     GE2DPoint GetTopLeft() const { return GE2DPoint(this->mLeft, this->mTop); }
-    GE2DPoint GetTopRight() const { return GE2DPoint(this->mRight, this->mTop); }
-    void RoundToNearest()   // each edge to the nearest whole value
-    {
-        *this = GERectangle((float)UMFloor(this->mLeft + 0.5f), (float)UMFloor(this->mTop + 0.5f),
-                            (float)UMFloor(this->mRight + 0.5f), (float)UMFloor(this->mBottom + 0.5f));
-    }
 };
 
 #endif

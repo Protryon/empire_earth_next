@@ -5,8 +5,8 @@
 #ifndef LLE_GERHOMBUS_H
 #define LLE_GERHOMBUS_H
 #include "lle/LLEForward.h"
-
-#include "lle/GELine.h"   // ee_ge prim.rs
+#include "rust/render/ge.h"
+#include "lle/GERust.h"
 
 class LLE_API GERhombus {
 public:

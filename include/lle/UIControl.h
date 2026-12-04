@@ -49,9 +49,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     void ButtonDown() { this->Slot(EeUiControlSlot::ButtonDown); }
     void ButtonUp() { this->Slot(EeUiControlSlot::ButtonUp); }
     void SetBgColor(const GEColor& inColor) { ee_ui_control_virt(this, 1, UIF4(inColor)); }
-    // every control's border colours (ee_ui lle_control.rs; black and white until set)
-    static void SetBorderColors(const GEColor& inDark, const GEColor& inLight) { ee_ui_set_border_colors(UIF4(inDark), UIF4(inLight)); }
-    // (the upgrade buttons' and the shells' their own: by the kind)
     void SetDirty(bool inDirty) { this->KindVirt(EeUiControlSlot::SetDirty, inDirty) || this->Call(EeUiControlCall::SetDirty, inDirty); }
     void SetDisplayMode(unsigned long inMode) { this->Call(EeUiControlCall::SetDisplayMode, inMode); }
     // (a text label's its own: by the kind, ee_ui controlobj.rs)
@@ -59,12 +56,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     void SetTriggerEvent(unsigned long inEvent, UIEvent* inTriggerEvent) { this->Call(EeUiControlCall::SetTrigger, inEvent, (intptr_t)inTriggerEvent); }
     void TabbedTo() { this->Slot(EeUiControlSlot::TabbedTo); }
     long UpdateMouse(const GE2DPoint& inLocation) { return ee_ui_control_update_mouse(this, &inLocation); }
-    // the shared keys and mouse buttons: a Rust record of ISEntity pointers by EeUiKey (ee_ui lle_control.rs; once
-    // the 24 key statics here, UIForm's Tab and Shift and UIManager's mouse buttons and wheel)
-    static ISEntity*& Key(EeUiKey inKey) { return *reinterpret_cast<ISEntity**>(ee_ui_key_slot(inKey)); }
-    // every class's part by the kind, the most derived first, then the base's (ee_ui lle_control.rs): no class below
-    // has a destructor of its own (LLE/UI round 11: the family has no vtable), so a delete through any pointer type is
-    // the whole object's; the deallocation is unsized (the object may be a subclass)
     ~UIControl() { ee_ui_control_destruct(this); }
     static void operator delete(void* inObject) { if (!ee_ui_control_free_mem(inObject)) ::operator delete(inObject); }
     // Creates a shown, dirty control with a transparent black background and its two rhombi; the first one looks up
