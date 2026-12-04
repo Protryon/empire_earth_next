@@ -1216,3 +1216,211 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
 
+void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer) { ee_units_ub_body(EE_UNITS_UB_DO_PREVIEW_WALL, (uint64_t)(uintptr_t)&inTiles, 0, inTechnology, inPlayer, 0); }
+extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
+extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
+extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
+extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
+extern "C" void ee_units_uu_host_tiles_set(void* outTiles, const long (*inTiles)[2], uint32_t inCount) { static_cast<std::vector<U2DPoint<long> >*>(outTiles)->assign(reinterpret_cast<const U2DPoint<long>*>(inTiles), reinterpret_cast<const U2DPoint<long>*>(inTiles) + inCount); }
+extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount) { static_cast<std::vector<EEUnit*>*>(outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount); }
+extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
+
+EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTable, (EEUnitClassCount()));
+EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel) : UReferenceCounter(URefKind<EEUnitClass>(EeRefKind::UnitClass)) { ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
+EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NULL, 0, 0, 0, NULL, NULL); }
+extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
+extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
+extern "C" uint64_t ee_units_uc_cpp_new_class(long inIsComplex, void* inRecord, void* inPM) { return (uint64_t)(uintptr_t)new EEUnitClass(inIsComplex, static_cast<EEUnitClassRecord*>(inRecord), static_cast<EEPhysicsModel*>(inPM)); }
+uint64_t EEUnitClassUpgrade::Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue) { EeUnitsUpgradeMedia m = {reinterpret_cast<void**>(&this->mButton), const_cast<bool*>(&this->mIsLoadingMedia), static_cast<EeUnitsUnitClassUpgradeFields*>(this), this, inPlayer}; return ee_units_upgrade_media(&m, inOp, inArg, inValue); }
+
+#include "rust/sim/world.h"
+#include "ee/EEGhostUnit.h"
+#include "ee/EEComplexDoppelganger.h"
+#include "ee/EEDoppelgangerManager.h"
+UMemoryPool<EEComplexUnit> EEComplexUnit::sMemoryPool;
+void EEUnitStoreMoved(const void* inModel)
+{
+    EEComplexUnit* u = reinterpret_cast<EEComplexUnit*>(const_cast<char*>(static_cast<const char*>(inModel)) - offsetof(EEComplexUnit, mPhysicalModel));
+    if (u->mInUnitStore) { const GETransformation& loc = u->mPhysicalModel.GetLocation(); ee_units_store_set_location((uint32_t)u->mUnitID, (uintptr_t)u, UFloatBits(loc.GetX()), UFloatBits(loc.GetY()), UFloatBits(loc.GetZ())); }
+}
+EEUnitVectorItem::EEUnitVectorItem(EEComplexUnit* inUnit) { this->mGoals = ee_units_gq_new((uint64_t)(uintptr_t)inUnit); }
+EEUnitVectorItem::EEUnitVectorItem(const EEUnitVectorItem& inItem) { this->mGoals = ee_units_gq_copy(inItem.mGoals); }
+EEUnitVectorItem::~EEUnitVectorItem() { ee_units_gq_free(this->mGoals); }
+EEUnitVectorItem& EEUnitVectorItem::operator=(const EEUnitVectorItem& inItem) { ee_units_gq_assign(this->mGoals, inItem.mGoals); return *this; }
+EEComplexUnit::EEComplexUnit() : mWaypoints(ee_units_waypoints_new()) { this->mAreaEffects = EeAreaEffectList(); this->mAffectingAreaEffects = EeAreaEffectList(); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, static_cast<EEUnit*>(this), NULL, 0, 0); }
+EEComplexUnit::~EEComplexUnit() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); ee_units_waypoints_free(this->mWaypoints); }
+void EEComplexUnit::Init(EEUnitClass* inClass, const GETransformation& inPlacement, EEPlayer* inPlayer, unsigned long inGoalQueueCount) { ee_units_cu_init(this, inClass, &inPlacement, inPlayer, (uint32_t)inGoalQueueCount); }
+EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { EEUnit* u = new EEUnit; u->Init(inClass, inX, inY, inPlayer); return u; }
+extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void* inPlayer) { return (uint64_t)(uintptr_t)EEUnit::Create(static_cast<EEUnitClass*>(inClass), inX, inY, static_cast<EEPlayer*>(inPlayer)); }
+EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
+EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); this->mObjectKind.mValue = 0; ESVERIFY_AT(this->mIsValid == false, 62); ee_units_store_remove_object((uint64_t)(uintptr_t)this); delete this->mTileNode; }
+bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount) { return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
+void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }
+void EEUnit::Init(EEUnitClass* inClass, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, this, inClass, 0, (int64_t)(uintptr_t)inPlayer); }
+void EEUnit::MoveTo(long inX, long inY, bool inUpdateTiles) { ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, this, inX, inY, inUpdateTiles); }
+void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
+RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
+uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(inUnit); }
+bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
+extern "C" uint64_t ee_units_ghost_new(uint64_t inClass, uint64_t inPlayer, bool inNoMedia) { return (uint64_t)(uintptr_t)new EEGhostUnit(reinterpret_cast<EEUnitClass*>((uintptr_t)inClass)->GetUnitType(), reinterpret_cast<EEPlayer*>((uintptr_t)inPlayer), inNoMedia); }
+extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale) { return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale); }
+extern "C" void ee_units_cu_leaked_push(uintptr_t inUnit);
+extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
+{
+    EEComplexUnit* u = static_cast<EEComplexUnit*>(inUnit);
+    switch (inOp) {
+    case EE_UNITS_CU_T_POOL_NEW: return (int64_t)(uintptr_t)(inB != 0 ? new EEComplexUnit : EEComplexUnit::sMemoryPool.New());
+    case EE_UNITS_CU_T_NODE_POOL_SET_SIZE: UList<EEComplexUnit*>::sNodePool.SetSize((unsigned long)inB, (unsigned long)inC, 3); return 0;
+    case EE_UNITS_CU_T_POOL_SET_SIZE: return EEComplexUnit::sMemoryPool.SetSize((unsigned long)inB, (unsigned long)inC, 1);
+    case EE_UNITS_CU_T_POOL_DUMP_STATS: EEComplexUnit::sMemoryPool.DumpStats(false); return 0;
+    case EE_UNITS_CU_T_POOL_RELEASE: EEComplexUnit::sMemoryPool.Release(); return 0;
+    case EE_UNITS_CU_S_LEAKED_GET: { std::vector<EEComplexUnit*> v; EEComplexUnit::sMemoryPool.GetUsed(v); for (EEComplexUnit* p : v) ee_units_cu_leaked_push((uintptr_t)p); return 0; }
+    case EE_UNITS_CU_S_POOL_DELETE: EEComplexUnit::sMemoryPool.Delete(u); return 0;
+    case EE_UNITS_CU_CONTACT_ADD_HEAD: u->mContacts.AddHead(reinterpret_cast<EEComplexUnit*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_CU_CONTACTS_CLEAR: u->mContacts.Clear(); return 0;
+    case EE_UNITS_CU_CONTACTS_REMOVE: u->mContacts.Remove(reinterpret_cast<UListNode<EEComplexUnit*>*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_CU_RESET_GOAL_QUEUES: u->mGoalQueues.clear(); return 0;
+    case EE_UNITS_CU_RESIZE_GOAL_QUEUES: u->mGoalQueues.resize((size_t)inB, EEUnitVectorItem(u)); return 0;
+    }
+    return 0;
+}
+extern "C" void ee_units_eu_cpp_delete(void* inUnit) { delete static_cast<EEUnit*>(inUnit); }
+extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int64_t)
+{
+    switch (inOp) {
+    case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(gDoppelgangerManager.mComplexPool.New()) : gDoppelgangerManager.mPool.New());
+    case EE_UNITS_DM_COMPLEX_POOL_DELETE: gDoppelgangerManager.mComplexPool.Delete(reinterpret_cast<EEComplexDoppelganger*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_DM_POOL_DELETE: gDoppelgangerManager.mPool.Delete(reinterpret_cast<EEDoppelganger*>((uintptr_t)inA)); return 0;
+    case EE_UNITS_DM_TILE_ADD: reinterpret_cast<EEMapTile*>((uintptr_t)inA)->AddDoppelganger(reinterpret_cast<EEDoppelganger*>((uintptr_t)inB)); return 0;
+    case EE_UNITS_DM_DG_POOL_DUMP: gDoppelgangerManager.mPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_POOL_RELEASE: gDoppelgangerManager.mPool.Release(); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: gDoppelgangerManager.mComplexPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: gDoppelgangerManager.mComplexPool.Release(); return 0;
+    }
+    return 0;
+}
+
+#include "ee/EESEARust.h"
+#include "ee/EEUIShell.h"
+#include "ee/EEUIFScenarioEditor.h"
+#include "ee/EEUIMiniMap.h"
+void EESEAChangeLoadText::Post(const UWideString& inText) { this->mText = inText; gUserInterface->PostAction(this); }
+extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
+extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs) { return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3])); }
+extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }
+static unsigned long sSeaxSel;
+extern "C" intptr_t ee_screenscpp_seax_cpp(uint32_t inOp, void* p, void* q, float*, int32_t* i, float*)
+{
+    switch (inOp) {
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE: static_cast<EEAMouseClick*>(static_cast<EEAction*>(p))->SetMessage(static_cast<EEMessage*>(q)); return 0;
+    case EE_SCREENS_SEAX_RADIO_CHECKED: return static_cast<UIRadioButton*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetIsChecked() == true;
+    case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
+    case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: delete std::exchange(gWorld.mScenarioManager, new EEScenarioManager); return 0;
+    case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: delete std::exchange(gWorld.mEnvironmentManager, new EEEnvironmentManager); return 0;
+    case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
+    case EE_SCREENS_SEAX_MAP_SET: gWorld.SetMap(static_cast<EEMap*>(p)); return 0;
+    case EE_SCREENS_SEAX_PAINT_NEW: return (intptr_t)static_cast<EEAction*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], EETerrainTable::Get(i[0])->mColorType));
+    case EE_SCREENS_SEAX_MINIMAP_UPDATE: EEUIMiniMap::Update(gMiniMap); return 0;
+    case EE_SCREENS_SEAX_OPTIONS_NEW: return (intptr_t)new EEGameOptions;
+    case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
+    case EE_SCREENS_SEAX_ELEVATION_SELECTION: static_cast<UIComboBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_MAP_ELEVATION_FILE))->GetCurrentSelection(sSeaxSel); return 0;
+    case EE_SCREENS_SEAX_SELECTION_GET: return (intptr_t)sSeaxSel;
+    case EE_SCREENS_SEAX_SPEC_FILE: static_cast<FSFileSpec*>(p)->SetFile(UString(static_cast<UIComboBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_MAP_ELEVATION_FILE))->GetListBox()->GetData(sSeaxSel) + (i[0] != 0 ? ".txt" : ".dat"))); return 0;
+    case EE_SCREENS_SEAX_EDIT_INT: return static_cast<UIEditBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetTextAsInt(0);
+    }
+    return 0;
+}
+
+#include "lle/UITextLabel.h"
+#include "ee/EESELoadThread.h"
+#include "ee/EESaveLoad.h"
+GETransformation gMiniMapTransformation;
+bool EEIsValidName(const UWideString& inName) { return ee_screens_valid_name(inName, inName.GetLength()); }
+extern "C" uintptr_t ee_screenscpp_cbh_reset_players_from(const unsigned long* inPlayers, size_t inCount) { return (uintptr_t) new EEAResetAllPlayerInfo(std::vector<unsigned long>(inPlayers, inPlayers + inCount)); }
+static UWideString sGaMsg, sGaFmt;
+static UString sGaAddr;
+extern "C" int64_t ee_screenscpp_ga_cpp(uint32_t inOp, EeScreensGaFields* r, void* p, int64_t* i, float* f)
+{
+    EEARust* a = static_cast<EEARust*>(r);
+    UITextLabel* chat = static_cast<UITextLabel*>(p);
+    EEUIFScenarioEditor* form = gUIManager->GetScenarioEditorForm();
+    NESynchronousClient* sync = static_cast<NESynchronousClient*>(gCommunications);
+    EEServer* srv = static_cast<EEServer*>(gCommunications);
+    switch (inOp) {
+    case EE_SCREENS_GA_OP_POST: gUserInterface->PostAction(a); return 0;
+    case EE_SCREENS_GA_OP_SELECT_UNITS: return (intptr_t)static_cast<EEMessage*>(EENewSelectUnits(*static_cast<const GERectangle*>(p), i[1], (unsigned char)i[0]));
+    case EE_SCREENS_GA_OP_ACTION: return (intptr_t)static_cast<EEAction*>(a);
+    case EE_SCREENS_GA_OP_MINI_MAP << 8 | EE_SCREENS_GA_MM_APPLY: gMiniMapTransformation.Apply(a->mPoint, *reinterpret_cast<GE2DPoint*>(f)); return 0;
+    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_EDGES: *reinterpret_cast<GERectangle*>(f) = a->mEdges; return 0;
+    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_RUNNING: return a->mPoll.GetIsRunning();
+    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL: return a->mPoll.Poll();
+    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_START: a->mPoll.Start(); return 0;
+    case EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_POLL_STOP: a->mPoll.Stop(); return 0;
+    case EE_SCREENS_GAH_N_CHAT_APPEND: chat->AppendText(a->mText); return 0;
+    case EE_SCREENS_GAH_N_CHAT_BAR: return (intptr_t)chat->GetScrollBar();
+    case EE_SCREENS_GAH_N_CHAT_MAX: return chat->GetScrollBar()->GetSlider()->GetMaxRange();
+    case EE_SCREENS_GAH_N_CHAT_CURRENT: return chat->GetScrollBar()->GetSlider()->GetCurrentRangeValue();
+    case EE_SCREENS_GAH_N_CHAT_START_LINE: chat->SetStartingDisplayLine(i[1]); return 0;
+    case EE_SCREENS_GAH_N_STRING: gResource->GetString(i[1], sGaMsg); return 0;
+    case EE_SCREENS_GAH_N_SHOW: gUIManager->DisplayMessage(sGaMsg, true, NULL, i[2] ? (void (*)(UIForm*))ee_screens_join_restart_client : NULL, true); return 0;
+    case EE_SCREENS_GAH_N_PAUSE: EEServerCast(gCommunications)->PauseGame(); return 0;
+    case EE_SCREENS_GAH_N_UNPAUSE: EEServerCast(gCommunications)->UnpauseGame(); return 0;
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_VALID_NAME: return EEIsValidName(i[1] ? a->mGameName : a->mPlayerName);
+    case EE_SCREENS_GAH_N_CLIENT_START: static_cast<EEClient*>(gCommunications)->StartThreads(); return 0;
+    case EE_SCREENS_GAH_N_NEW_SERVER: gCommunications = new EEServer(a->mGameName, gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, i[1] != 0); return 0;
+    case EE_SCREENS_GAH_N_SERVER_START: srv->StartThreads(); return 0;
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_PUBLISHED: return srv->GetGameWasPublished();
+    case EE_SCREENS_GAH_N_PLAYER_NAME: gPlayerName = a->mPlayerName; return 0;
+    case EE_SCREENS_GAH_N_HOST_NAME: gGamePreferences.mSettings.mHostGameName = a->mGameName; return 0;
+    case EE_SCREENS_GAH_N_OPT_COPY: gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions(); return 0;
+    case EE_SCREENS_GAH_N_FORMAT: gResource->GetString(i[1], sGaFmt); return 0;
+    case EE_SCREENS_GAH_N_PRINT_TEXT: sprintf(sGaMsg, sGaFmt, (const char*)a->mText); return 0;
+    case EE_SCREENS_GAH_N_PRINT_GAME: sprintf(sGaMsg, sGaFmt, (const char*)a->mGameName); return 0;
+    case EE_SCREENS_GAH_N_CHAT_LOG: gUserInterface->AddChatLogEntry(sGaMsg, 0); return 0;
+    case EE_SCREENS_GAH_N_ADDRESS_GAME: sGaAddr = a->mGameName; return 0;
+    case EE_SCREENS_GAH_N_ADDRESS_NAME: sGaAddr = a->mName; return 0;
+    case EE_SCREENS_GAH_N_SEARCH_OFF: gCommunications->SearchForGame(false); return 0;
+    case EE_SCREENS_GAH_N_CONNECT: return sync->Connect(sGaAddr, UString("EEService"), UWideString(""));
+    case EE_SCREENS_GAH_N_NEW_REQUEST: return (intptr_t)EENewNEMRecord(kNetMessageClientConnectionRequest, {i[1] != 0, gBinaryChecksum}, {gGameVersion, a->mPlayerName});
+    case EE_SCREENS_GAH_N_SEND_START: sync->SendStartConnectMessage(static_cast<NEMessage*>(p)); return 0;
+    case EE_SCREENS_GAH_N_EVENT: return (intptr_t)EECreateScreenEvent(i[1]);
+    case EE_SCREENS_GAH_N_OPEN_EVENT: gUIManager->GetFormByID(kFormLobby)->SetFormOpenEvent(static_cast<UIEvent*>(p)); return 0;
+    case EE_SCREENS_GAH_N_SIERRA_ID: gGamePreferences.mSettings.mSierraUserID = a->mPlayerName; return 0;
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED_COUNT: return sync->GetDetectedGameCount();
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED: return sync->GetDetectedGame(i[1], a->mFileName, a->mDescription, a->mDetectedName);
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_DETECTED_MATCH: return a->mDescription == "EEService" && a->mDetectedName == a->mGameName;
+    case EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_CONNECT_DETECTED: return sync->Connect(a->mFileName, a->mDescription, a->mDetectedName);
+    case EE_SCREENS_GAH_N_CLEAR_TEXT: a->mText = UWideString(); return 0;
+    case EE_SCREENS_GAH_N_CLEAR_GAME_NAME: a->mGameName = UWideString(); return 0;
+    case EE_SCREENS_GAH_N_CLEAR_NAME: a->mName = UString(); return 0;
+    case EE_SCREENS_GAH_N_KEEP_TEXT: a->mText = gWorld.mPlayers[i[1]]->mName; return 0;
+    case EE_SCREENS_GAH_N_KEEP_HUMAN: a->mName = gWorld.mPlayers[i[1]]->mHumanName; return 0;
+    case EE_SCREENS_GAH_N_KEEP_GAME_NAME: a->mGameName = gWorld.mPlayers[i[1]]->mName; return 0;
+    case EE_SCREENS_GAH_N_NEW_MIGRATED: gCommunications = new EEServer(UWideString("Migrated Server"), gGamePreferences.mSettings.GetNetworkAdapter(), (unsigned long)i[1], (unsigned long)i[2], false, false); return 0;
+    case EE_SCREENS_GAH_N_SEND_TO_SERVER: srv->SetSendToSlotForPlayer(gWorld.mCurrentPlayer, kSlotServer); return 0;
+    case EE_SCREENS_GAH_N_WAIT_START: srv->StartWaitingForReconnects(i[1]); return 0;
+    case EE_SCREENS_GAH_N_MY_SLOT_NONE: sync->SetMySendToSlot(kSlotNone); return 0;
+    case EE_SCREENS_GAH_N_NEW_RECONNECT: return (intptr_t)static_cast<NEMessage*>(EENewNEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
+    case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT: ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)a->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL); return 0;
+    case EE_SCREENS_GAH_E_SHOW_UNIT: form->UnitCall(EE_SCREENS_SEUN_SHOW_UNIT, 0, static_cast<EEUnit*>(p)); return 0;
+    case EE_SCREENS_GAH_E_HELP: form->UpdateHelpString(); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_COUNT: return a->mPlayers.size();
+    case EE_SCREENS_GAH_E_APPLY_CIV: ee_screens_civ_apply_file((const char*)gWorld.mPlayers[a->mPlayers[i[1]]]->mCivilizationFile, gWorld.mPlayers[a->mPlayers[i[1]]]); return 0;
+    case EE_SCREENS_GAH_E_POST406: form->GetLoadThread()->Post406(reinterpret_cast<void*>(a->mPlayers[i[1]]), reinterpret_cast<void*>(gWorld.mPlayers[a->mPlayers[i[1]]]->GetTechTree()->mStartEpoch)); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_POST403: form->GetLoadThread()->Post403(reinterpret_cast<void*>(a->mPlayers[i[1]]), false); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESET_POST407: form->GetLoadThread()->Post407(reinterpret_cast<void*>(a->mPlayers[i[1]]), reinterpret_cast<void*>(gWorld.mPlayers[a->mPlayers[i[1]]]->GetTechTree()->mStartEpoch)); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE: return SaveGame(a->mFileName, TMGetTime(), a->mFlag, a->mDescription);
+    case EE_SCREENS_GAH_E_PAUSE: static_cast<NESynchronousServer*>(gCommunications)->PauseGame(); return 0;
+    case EE_SCREENS_GAH_E_UNPAUSE: static_cast<NESynchronousServer*>(gCommunications)->UnpauseGame(); return 0;
+    case EE_SCREENS_GAH_E_SPEC_QUICK: static_cast<FSFileSpec*>(p)->SetFile(UString("EEQuickSave") + a->mName); return 0;
+    case EE_SCREENS_GAH_E_SPEC_FILE_NAME: static_cast<FSFileSpec*>(p)->SetFile(a->mFileName); return 0;
+    case EE_SCREENS_GAH_E_TEXT_NAME: a->mFileName = GetSaveTextName(UString("EEQuickSave") + a->mName, true); return 0;
+    case EE_SCREENS_GAH_E_WRITE: ee_gamecpp_ps_write_save(&a->mFileName, TMGetTime(), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p)), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p))); return 0;
+    case EE_SCREENS_GAH_E_SAVE_INTO: static_cast<FSMemoryFile*>(p)->Save(*reinterpret_cast<FSFileSpec*>(i[1])); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_RESUME_GROUP: form->ResumeCurrentGroup(); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_OBJECT_SELECTION: form->TriggerSubOp(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION); return 0;
+    case EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_LOAD_TEXT: form->SetLoadText(a->mText); return 0;
+    }
+    return 0;
+}
+

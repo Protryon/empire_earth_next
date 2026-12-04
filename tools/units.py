@@ -23,17 +23,7 @@ PLATFORM_UNITS = [
                   # the fonts built in (PORT.md step 4.5; the C compiler's #embed, PlatFont itself is Rust)
                   "Platform/Common/PlatFontData.c"]
 EXTRA_UNITS = {"lle": PLATFORM_UNITS,
-               "exe": [# the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
-                       # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
-                       # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0 (the editor's
-                       # command control's 0x197261..0x197393 and the trigger tab's selection control's
-                       # 0x197393..0x19764b are EEUICCommandUnits' and EEUICSelectUnits' kinds: ee/EEUIRustControl.h)
-                       "Empire Earth/Scenario Editor Actions/EESEARust.cpp",
-                       # the host of the game's actions whole in Rust (ee/EEARust.h; ee_screens game_actions.rs): the
-                       # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
-                       # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
-                       "Empire Earth/Actions/EEARust.cpp",
-                       # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
+               "exe": [# the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
                        # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
                        "Empire Earth/Empire Earth/EETestFixture.cpp"]}

@@ -23,7 +23,7 @@ extern bool gScenarioSimDialogs;
 
 class EEScenarioManager : public EeScenarioManagerFields {
 public:
-    EEScenarioManager();
+    EEScenarioManager() : EeScenarioManagerFields() { this->mTimedEffects = ee_scenario_timed_new(); this->mLists = ee_scenario_lists_new(); this->Reset(); }
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_manager_load(this, &inFile, inMajorVersion, inMinorVersion); }
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_manager_save(this, &outFile, inMajorVersion, inMinorVersion); }
     ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
