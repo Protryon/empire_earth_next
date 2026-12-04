@@ -44,6 +44,8 @@ mod sys {
         pub fn ee_screens_mff_set_error(form: usize, index: u32, text: usize);
         pub fn ee_screens_ui_construct(rec: *mut c_void);
         pub fn ee_screens_ui_destroy(rec: *mut c_void);
+        pub fn ee_rts_minimap_destruct(map: *mut c_void);
+        pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
         pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
@@ -1937,9 +1939,157 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
+            // ---- entry / net / sight / tech / picker / minimap / tile ops (sim round 5)
+            O::EntrySpecVecNew => Box::into_raw(Box::new(Vec::<EeFsSpec>::new())) as usize as i64,
+            O::EntrySpecVecDelete => {
+                if p != 0 {
+                    let v = Box::from_raw(p as *mut Vec<EeFsSpec>);
+                    for mut s in *v {
+                        ee_base::fs::spec::ee_fs_spec_finish(&mut s);
+                    }
+                }
+                0
+            }
+            O::EntrySpecVecPush => {
+                let mut s = core::mem::zeroed::<EeFsSpec>();
+                ee_base::fs::spec::ee_fs_spec_init_copy(&mut s, a[0] as usize as *const EeFsSpec);
+                (&mut *(p as *mut Vec<EeFsSpec>)).push(s);
+                0
+            }
+            O::EntrySpecVecSort => {
+                (&mut *(p as *mut Vec<EeFsSpec>)).sort_by(|x, y| {
+                    let bx = CStr::from_ptr(ee_ustring_text(x.file.rec)).to_bytes();
+                    let by = CStr::from_ptr(ee_ustring_text(y.file.rec)).to_bytes();
+                    bx.cmp(by)
+                });
+                0
+            }
+            O::EntrySpecVecSize => (&*(p as *const Vec<EeFsSpec>)).len() as i64,
+            O::EntrySpecVecGet => {
+                let src = &(&*(p as *const Vec<EeFsSpec>))[a[0] as usize];
+                ee_base::fs::spec::ee_fs_spec_assign(a[1] as usize as *mut EeFsSpec, src);
+                0
+            }
+            O::EntryArchiveTimestamp => {
+                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let arch = path_obj::ee_fs_path_archive(path, a[0] as c_ulong);
+                i64::from(
+                    ee_base::fs::ffi::ee_fs_archive_get_tag(
+                        (*arch).table,
+                        c"Timestamp".as_ptr(),
+                        assign_wstr_tag,
+                        p as *mut c_void,
+                    ) == 0,
+                )
+            }
+            O::RunNewResource => {
+                let lang = ee_base::util::strings::ee_util_resource_strings_language();
+                let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
+                let ptr = Box::into_raw(Box::new(ResourceFileObj {
+                    module: a[0] as usize as *mut c_void,
+                    language: lang,
+                    owns_module: false,
+                }))
+                .cast();
+                *core::ptr::addr_of_mut!(g::gResource) = ptr;
+                i64::from(!ptr.is_null())
+            }
+            O::DeleteResource => {
+                let ptr = *addr_of!(g::gResource);
+                if !ptr.is_null() {
+                    drop(Box::from_raw(ptr as *mut ResourceFileObj));
+                }
+                0
+            }
+            O::EntryClientSetTries => {
+                ee_net::net::ffi_client::ee_net_cl_set_max_num_connection_trys(
+                    super::net::global().client,
+                    a[0] as u32,
+                );
+                0
+            }
+            O::EntryClientStartThreads => {
+                ee_net::net::ffi_client::ee_net_cl_start_threads(super::net::global().client);
+                0
+            }
+            O::EntryServerStartThreads => {
+                ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+                0
+            }
+            O::EntryServerStopPing => {
+                super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
+                0
+            }
+            O::SightRevealScopeNew => {
+                crate::sight_capture::ee_app_sight_open_whole(18, core::ptr::null());
+                1
+            }
+            O::SightScopeDelete => {
+                if p != 0 {
+                    crate::sight_capture::ee_app_sight_close();
+                }
+                0
+            }
+            O::PlNewPatrolGoal => ee_sim::units::goal_calls::ee_units_goal_new_io(
+                9,
+                true,
+                ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
+                a[0] as u64,
+                p as u64,
+                core::ptr::null_mut(),
+            ) as usize as i64,
+            O::TechApplySaved => {
+                ee_sim::tech::nodes::ee_tech_walk_tree(
+                    p as *mut _,
+                    crate::tech_tree::host::ee_gamecpp_tech_host,
+                    ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
+                    p as *mut _,
+                    i32::from(rec::g_fields().mLoadingSavedGame),
+                    1,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::PickerLock => {
+                super::h(O::PkLock, super::picker::unit_picker(), &[]);
+                0
+            }
+            O::PickerUnlock => {
+                super::h(O::PkUnlock, super::picker::unit_picker(), &[]);
+                0
+            }
+            O::MiniMapDelete => {
+                let ptr = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
+                if !ptr.is_null() {
+                    crate::app::minimap_ffi::ee_app_minimap_free((*ptr).mRust);
+                    sys::ee_rts_minimap_destruct(ptr.cast());
+                    drop(Box::from_raw(ptr));
+                }
+                0
+            }
+            O::TlLoadImage => sys::ee_units_dm_body(
+                ee_sim::units::dm_body::EE_UNITS_DM_DO_LOAD,
+                a[2] as usize as *mut c_void,
+                a[0],
+                a[1],
+                0,
+            ),
             _ => return None,
         })
     }
+}
+
+#[repr(C)]
+struct ResourceFileObj {
+    module: *mut c_void,
+    language: u16,
+    owns_module: bool,
+}
+
+unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
+    // SAFETY: live UWideString* and NUL-terminated C string from archive tag
+    let ws = *(ctx as *const *mut EeUWideString);
+    ee_uwstring_assign_text(ws, text);
 }
 
 #[repr(C)]

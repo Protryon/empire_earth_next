@@ -216,20 +216,12 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
     switch (inOp) {
     case O::EntryNewClient: gCommunications = new EEClient;
         break;
-    case O::EntryClientSetTries: static_cast<EEClient*>(gCommunications)->SetMaxNumConnectionTrys((long)a[0]);
-        break;
-    case O::EntryClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
-        break;
     case O::EntryDeleteCommunicationsKeep: EEDeleteCommunications(gCommunications);
         break;
     case O::EntryProcessOnMainMenu: ((UIEvent*)p)->ProcessEvent(gUIManager->GetFormByID(kFormMainMenu), NULL);
         break;
     case O::EntryNewJoinOrHost: return P64(static_cast<EEAction*>(new EEAJoinOrHostAGame((long)a[0], UWideString((const char*)a[1]), UWideString((const char*)a[2]))));
     case O::EntryNewServer: gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true);
-        break;
-    case O::EntryServerStartThreads: SERVER->StartThreads();
-        break;
-    case O::EntryServerStopPing: SERVER->StopPing();
         break;
     // "update_saved_games" (gamecpp saved_games.rs)
     default: return EERoUnitsOp(inOp, p, a, f);
@@ -534,7 +526,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
-    case O::PlNewPatrolGoal: return P64((EEUnitGoal*)ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p), NULL));
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
         break;
     case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);
@@ -543,18 +534,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlDumpCount: if (((EEUnitStats*)p)->mMediaCount > 0) fprintf(*(FSFileSpec*)a[0], "\t%s has a media count of %ld\n", (const char*)((EEUnitStats*)p)->mUnitClass->mName, ((EEUnitStats*)p)->mMediaCount);
         break;
-    case O::TechApplySaved: ((EETechTree*)p)->ApplySavedState(gWorld.mLoadingSavedGame, true);
-        break;
     // the map, the managers and the globals
-    case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
-    case O::SightScopeDelete: delete (EESightScope*)p;
-        break;
-    case O::MiniMapDelete: delete gMiniMap;
-        break;
-    case O::PickerLock: gUnitPicker.GetLock()->Enter();
-        break;
-    case O::PickerUnlock: gUnitPicker.GetLock()->Leave();
-        break;
     case O::UiEditorClearSelection: gUIManager->GetScenarioEditorForm()->ClearSelection();
         break;
     case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
@@ -698,18 +678,6 @@ extern HINSTANCE gInstance;                 // 0x5319d8 (WinMain's instance: gam
 // (the loading splash screen, EEStartScreen: ee_game gamecpp start_screen.rs; the start-up and shutdown bodies, the
 // game timer sTimer 0x5319ec and the start-up video mode 0x52a1a8: startup.rs, which calls them by path)
 
-// Sums a checksum over the directory's files matching the pattern (name order, one encrypted name skipped): file
-// bytes, or write time and size when asked
-#include <algorithm>
-// The original's sort helpers (0x547719..) call FSFileSpec's GetFile (vtable +0x1c), then UString's operator<;
-// the comparison object is empty (one byte)
-struct EEFileNameSorter {
-    bool operator()(const FSFileSpec& inFirst, const FSFileSpec& inSecond) const
-    {
-        return inFirst.GetFile() < inSecond.GetFile();
-    }
-};
-
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
@@ -847,8 +815,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
-    case O::DeleteResource: delete gResource;
-        break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
@@ -859,16 +825,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DeleteUIManager: delete std::exchange(gUIManager, nullptr);
         break;
     // the entry's bodies (gamecpp entry.rs)
-    case O::EntrySpecVecNew: return P64(new std::vector<FSFileSpec>);
-    case O::EntrySpecVecDelete: delete SPECS;
-        break;
-    case O::EntrySpecVecPush: SPECS->push_back(*(FSFileSpec*)a[0]);
-        break;
-    case O::EntrySpecVecSort: std::sort(SPECS->begin(), SPECS->end(), EEFileNameSorter());
-        break;
-    case O::EntrySpecVecSize: return (int64_t)SPECS->size();
-    case O::EntrySpecVecGet: *(FSFileSpec*)a[1] = (*SPECS)[(size_t)a[0]];
-        break;
     case O::EntryNeInitialize: return NEInitialize(*SPEC);
     case O::EntryRegisterNeMessages: NEMessage::RegisterKnownMessages();
         break;
@@ -876,9 +832,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // records' deletion (a message's last Dereference: ee_game lle nemsg.rs, by the kind)
     case O::EntryRegisterEeMessages: NEMessage::RegisterBuilder(0x41, 0xfd, [](unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); });
         break;
-    case O::EntryArchiveTimestamp: return gDataPath->GetArchive((unsigned long)a[0]).GetTag(UWideString("Timestamp"), WSTR) == kErrorOK;
-    // round 12, fork D (gamecpp window_pump.rs)
-    case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
     default: return EECore9OpA(inOp, p, a, f);
     }
     return 0;
@@ -985,7 +938,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p; break;
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear(); break;
     case O::MpNewTextureSet: return (int64_t)(intptr_t)new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage);
-    case O::TlLoadImage: return (int64_t)(intptr_t)gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]); break;
     default: return EECommandLineOp(inOp, p, a, f);
     }

@@ -5,7 +5,6 @@
 #include <vector>
 #include "lle/U2DRectangle.h"
 #include "lle/GEColor.h"
-#include "ee/EESightCapture.h"
 #include "rust/sim/records.h"
 #include "rust/game/rts.h"
 #include "lle/GETerrainMesh.h"
