@@ -421,7 +421,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let rect = ee_ui::rect::UiRect { left: f[0], top: f[1], right: f[2], bottom: f[3] };
             // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `g` holds contiguous `EeScreensSeTerrainLine`s
             let ctl = unsafe {
-                ee_ui::lle_make::make_list_box_raw(
+                ee_ui_make_list_box_raw(
                     crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_TERRAIN_TYPE as c_ulong,
                     &TERRAIN_LINE_OPS,
                     g.as_ptr().cast(),
@@ -473,7 +473,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let rect = ee_ui::rect::UiRect { left: f[0], top: f[1], right: f[2], bottom: f[3] };
             // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `views` holds contiguous `ColorLine`s
             let ctl = unsafe {
-                ee_ui::lle_make::make_list_box_raw(
+                ee_ui_make_list_box_raw(
                     crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_TERRAIN_COLOR_TYPE as c_ulong,
                     &COLOR_LINE_OPS,
                     views.as_ptr().cast(),
@@ -501,6 +501,23 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 
 #[repr(transparent)]
 struct StagedTerrainLine(EeScreensSeTerrainLine);
+
+extern "C" {
+    fn ee_ui_make_list_box_raw(
+        id: c_ulong,
+        ops: *const ee_ui::listobj::EeUiLineOps,
+        data: *const c_void,
+        count: usize,
+        line_size: usize,
+        line_height: c_ulong,
+        auto_select: bool,
+        rect: ee_ui::rect::UiRect,
+        form: *mut c_void,
+        index: c_ulong,
+        border: c_ulong,
+        kind: ee_ui::listobj::EeUiListKind,
+    ) -> *mut c_void;
+}
 
 // SAFETY: only accessed under `STAGED_LINES` mutex on the UI thread
 unsafe impl Send for StagedTerrainLine {}

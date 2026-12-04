@@ -7,6 +7,28 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// A list box's class (its constructor sets it; the slots' overrides are a match on it).
+enum class EeUiListKind : uint32_t {
+  /// `UIListBox<T>` itself.
+  Plain = 0,
+  /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
+  String = 1,
+  /// `EECBUIListBox` (a string list: the civilization builder's).
+  CivBuilder = 2,
+  /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
+  ShellList = 3,
+  /// `EEUICWonNetGamesBox`.
+  WonGames = 4,
+  /// `EEUICWonNetRoomsBox`.
+  WonRooms = 5,
+  /// `EEUICWonNetStatBox`.
+  WonStat = 6,
+  /// `EESEUITerrainColorLB`.
+  TerrainColor = 7,
+  /// `EESEUITerrainTypeLB`.
+  TerrainType = 8,
+};
+
 /// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
 /// controls, the game's, and the shells over a toolkit control (`EEUIShell`: the kinds' virtuals the game's Rust
 /// answers). [`EeUiControlKind::is_a`] answers what `dynamic_cast` answered.
@@ -1089,6 +1111,32 @@ struct EeUiManager;
 /// The trigger events (`std::map<unsigned long, UIEvent*>`): event id -> the event (referenced), in id order.
 struct EeUiTriggers;
 
+/// A line type's C++ members (`UILineOps<T>::kOps`, lle/UIListBox.h): the list's lines are `new`ed `T`s.
+struct EeUiLineOps {
+  /// `new T` (a slot of the drawn copy).
+  void *(*make)();
+  /// `new T(*line)`.
+  void *(*clone)(const void*);
+  /// `delete line`.
+  void (*free)(void*);
+  /// `*to = *from`.
+  void (*assign)(void*, const void*);
+  /// A `UWideString` line's NUL-terminated bytes (NULL for another line type).
+  const char *(*text)(const void*);
+  /// `new UWideString(bytes)` (NULL for another line type).
+  void *(*from_text)(const char*);
+  /// The line type is `UWideString` (a `UIListBox<UWideString>`: direct.rs `is_string_list`).
+  bool wide;
+};
+
+/// `GERectangle`: the C++ member order, `mBottom` first.
+struct EeUiRect {
+  float bottom;
+  float left;
+  float right;
+  float top;
+};
+
 /// A whole object's host: `(the C++ object, op, a, b, c, d, f)` -> the op's result.
 using EeUiHostFn = ptrdiff_t(*)(void *obj,
                                 EeUiOp op,
@@ -1108,14 +1156,6 @@ struct EeUiLayout {
   unsigned long right_type;
   unsigned long top_type;
   unsigned long bottom_type;
-};
-
-/// `GERectangle`: the C++ member order, `mBottom` first.
-struct EeUiRect {
-  float bottom;
-  float left;
-  float right;
-  float top;
 };
 
 /// `GETextureDescription` (`lle/GETextureManager.h`), copied with the background.

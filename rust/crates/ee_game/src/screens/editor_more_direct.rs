@@ -593,8 +593,9 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
     unsafe {
         match op {
             EE_SCREENS_SEFMX_NEW_QUICK_ACTION => {
-                let act =
-                    crate::screens::editor_seunx_direct::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK);
+                let act = crate::screens::editor_seunx_direct::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
+                );
                 let ext = crate::screens::str_direct::g_ustring(
                     core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gScenarioExtension).cast(),
                 );
