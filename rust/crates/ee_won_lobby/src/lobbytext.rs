@@ -811,6 +811,9 @@ pub(crate) fn combo_edit(combo: isize) -> isize {
 
 /// The shell `logic`'s dialog in slot `k` (`L->mDialog[k].get()`; 0 outside the game).
 fn logic_dialog(logic: isize, k: usize) -> isize {
+    if crate::logicshell::is_made(logic as *const std::ffi::c_void) {
+        return crate::logicshell::dialog_at(logic as *const std::ffi::c_void, k) as isize;
+    }
     let at = LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire);
     if at == 0 || logic == 0 {
         return 0;

@@ -23,7 +23,7 @@ class ConfigParser;
 
 class LobbyPersistentData;
 class LobbyContainer;
-class RustLogic; class WindowEventBase;
+class WindowEventBase;
 class ChatCommandParser;
 // the lobby's private state (0x118 bytes; constructor 0x7628c0, destructor 0x7630a0; created by 0x761fb0).
 // This revision has no BigFileList after mInitError (later SDKs add one). R6 WON lobby and network round 38: the
@@ -47,7 +47,7 @@ public:
     SmartPtr<RustLogic> mStagingLogic; // 0x28
     SmartPtr<RustLogic> mLanLogic; // 0x2c
     SmartPtr<RustLogic> mPingLogic; // 0x30 (a RustLogic of the Ping kind since R6 WON round 39)
-    LobbyLogicMgr mLogicMgr; // 0x34..0x40
+    EeWonLogicMgr* mLogicMgr; // 0x34..0x40 (logicmgr.rs, owned)
     SmartPtr<RefCount> mUDPManager; // 0x40 (a Rust-made UDPManager: netmade.rs)
     SmartPtr<WindowEventBase> mTimerEvent; // 0x44
     // (mLobbyStatus +0x4c, mRunMode +0x50 and mSuspended +0x54 are lobbyprv.rs's since R6 WON lobby/net round 40)

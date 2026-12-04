@@ -260,11 +260,8 @@ impl EeWonPersist {
                 EeWonPersistOp::Now => return time_now() as isize,
                 EeWonPersistOp::FriendNew => {
                     // SAFETY: `a` is `b` u32 code units from `persistobj.rs`
-                    let slice = if b > 0 {
-                        unsafe { std::slice::from_raw_parts(a as *const u32, b as usize) }
-                    } else {
-                        &[]
-                    };
+                    let slice =
+                        if b > 0 { unsafe { std::slice::from_raw_parts(a as *const u32, b as usize) } } else { &[] };
                     return crate::modelobj::made_new_friend_held(slice, c as usize);
                 }
                 EeWonPersistOp::FriendRef => {

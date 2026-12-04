@@ -108,6 +108,9 @@ struct EeWonLogicShellCpp {
   void (*set_slot)(void *logic, int32_t slot, void *obj);
 };
 
+/// Maker callback for a Rust-made `RustLogic` shell.
+using EeWonLogicMakerFn = void*(*)(void *self_logic);
+
 /// A route as numbers, for the golden driver (won_shell36_test): the target (0 none, 1 logic, 2 dialog, 3 routing,
 /// 4 staging, 5 LAN), the call's number, its arguments, the answer of a call-less route, and a completion's
 /// `checked`.
@@ -154,6 +157,34 @@ void ee_won_logicshell_done(EeWonLogicShellKind kind,
 
 /// Binds the shell's C++ (a static table; null leaves the binding as it is).
 void ee_won_logicshell_bind(const EeWonLogicShellCpp *cpp);
+
+/// Creates a Rust-made `RustLogic` shell (0 references) of `kind` and initializes its Rust object via `make`.
+void *ee_won_logicshell_made_new(EeWonLogicShellKind kind,
+                                 EeWonLogicMakerFn make);
+
+/// C++ helpers for a Rust-made `RustLogic`.
+void *ee_won_logicshell_made_rust(const void *logic);
+
+void *ee_won_logicshell_made_slot(const void *logic, int32_t slot);
+
+void ee_won_logicshell_made_set_slot(void *logic, int32_t slot, void *obj);
+
+void *ee_won_logicshell_made_dialog(const void *logic, int32_t slot);
+
+bool ee_won_logicshell_made_killed(const void *logic);
+
+void ee_won_logicshell_made_kill(void *logic);
+
+ptrdiff_t ee_won_logicshell_made_virtual(void *logic,
+                                         EeWonLogicShellV v,
+                                         ptrdiff_t a,
+                                         ptrdiff_t b,
+                                         ptrdiff_t c,
+                                         ptrdiff_t d);
+
+void ee_won_logicshell_made_set_text(void *logic, const uint8_t *data, size_t len);
+
+const uint8_t *ee_won_logicshell_made_text(const void *logic, size_t *out_len);
 
 /// `new ShellCompletion(logic, done)` for the LAN kind's C++ host cases (WONLobbyPrv.cpp; the class went in R6 WON
 /// round 52): a Rust-made completion of the shell `logic`, untracked, code 0 (null unbound).
