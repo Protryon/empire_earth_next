@@ -10,16 +10,17 @@
 
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/EEPhysics.h"
-#include "ee/EmpireEarth.h"
-#include "ee/EEGameState.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EEServer.h"
-#include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
+
+template <class Derived, class Base> inline uint64_t EERecordBaseOffset() {
+    Derived* o = reinterpret_cast<Derived*>(static_cast<uintptr_t>(0x10000));
+    return reinterpret_cast<uintptr_t>(static_cast<Base*>(o)) - 0x10000;
+}
+#define EE_RECORD_BASE(Class, Record) EeRecordBase{ #Class, #Record, EERecordBaseOffset<Class, Record>() }
 
 // the classes are not standard-layout; offsetof of a non-virtual base's member is the member's place in every object
 #if defined(__clang__)
@@ -76,7 +77,6 @@ extern "C" void ee_world_layout_fill(EeWorldLayout* outLayout)
         EE_RECORD_BASE(EEMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EEMap, EeUnitsMapFields),
         EE_RECORD_BASE(EEMap, EeMapObjects),
-        EE_RECORD_BASE(EEGameState, EeGameStateFields),
         EE_RECORD_BASE(EEGameOptions, EeAppOptionsFields),
         EE_RECORD_BASE(EEGameOptionsPlayer, EeAppOptionsPlayerFields),
         EE_RECORD_BASE(EEServer, EeServerFields),
@@ -94,20 +94,8 @@ extern "C" void ee_world_layout_fill(EeWorldLayout* outLayout)
 
     EeWorldLayout theLayout = {};
     theLayout.size = sizeof(EeWorldLayout);
-    theLayout.unit_class_fields = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassFields>();
-    theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
-    theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
-    theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
-    theLayout.world_lobby_options = offsetof(EEWorld, mLobbyOptions);
-    theLayout.world_voting = offsetof(EEWorld, mVoting);
-    theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
-    theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
-    theLayout.map_tiles = offsetof(EEMap, mTiles);
-    theLayout.map_tile_array = offsetof(EEMap, mTileArray);
-    theLayout.map_visibility_words = offsetof(EEMap, mVisibilityWords);
-    theLayout.map_unit_regions = offsetof(EEMap, mUnitRegions);
     theLayout.tile_stride = sizeof(EETile);
     theLayout.tile_terrain_type = offsetof(EETile, mTerrainType);
     theLayout.tile_units = offsetof(EETile, mUnits);
@@ -116,12 +104,6 @@ extern "C" void ee_world_layout_fill(EeWorldLayout* outLayout)
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
     theLayout.unit_node_unit = offsetof(EETUnitList, mUnit);
     theLayout.unit_node_next = offsetof(EETUnitList, mNext);
-    theLayout.tech_host = (uint64_t)(uintptr_t)&ee_gamecpp_tech_host;
-    theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;
-    theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();
-    theLayout.physics_random = offsetof(EEPhysics, mRandom);
-    theLayout.physics_inputs = offsetof(EEPhysics, mInputMessagesProcessed);
-    theLayout.effect_detail = (uint64_t)(uintptr_t)&gEffectDetail;
     const size_t theModelAt = offsetof(EEComplexUnit, mPhysicalModel);
     theLayout.complex_waypoints = offsetof(EEComplexUnit, mWaypoints);
     theLayout.complex_contacts_head = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mHead);
@@ -130,7 +112,5 @@ extern "C" void ee_world_layout_fill(EeWorldLayout* outLayout)
     theLayout.contact_node_next = offsetof(UListNode<EEComplexUnit*>, mNext);
     theLayout.complex_scale = theModelAt + GEPhysicalModel::ScaleOffset();
     theLayout.complex_frame = theModelAt + GEPhysicalModel::FrameOffset();
-    theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
-    theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);
     *outLayout = theLayout;
 }

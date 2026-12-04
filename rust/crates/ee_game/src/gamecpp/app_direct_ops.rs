@@ -94,11 +94,7 @@ mod sys {
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_world_layout_fill(out: *mut ee_sim::world::EeWorldLayout);
         pub fn ee_units_unit_new() -> u64;
-        pub fn ee_units_dm_cpp(op: i32, a: u64, b: i64, c: i64) -> i64;
         pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
-        #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
-        #[cfg_attr(not(windows), link_name = "gGameVersion")]
-        pub static gGameVersion: *mut c_void;
     }
 }
 
@@ -879,7 +875,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryStrData => ee_uwstring_text(wstr::state(p)) as usize as i64,
             O::EntryVersionTrim => {
-                let rec = sys::gGameVersion.cast::<EeUWideString>();
+                let rec = *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>();
                 let ptr = ee_uwstring_text(rec);
                 if !ptr.is_null() {
                     let b = CStr::from_ptr(ptr).to_bytes();
@@ -893,7 +889,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryVersionAppend => {
                 ee_base::ustring::ee_uwstring_append(
-                    sys::gGameVersion.cast::<EeUWideString>(),
+                    *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>(),
                     a[0] as usize as *const c_char,
                 );
                 0
@@ -2560,14 +2556,41 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::WorldLayoutRegister => {
                 use crate::gamecpp::scenario_host::EeScenarioManagerLayout;
                 use crate::gamecpp::unit_class_host::EeUnitClassUpgradeObj;
+                use crate::physics::{EePhysicsMembers, EePhysicsObject};
                 use crate::preload_media::{
                     EeGameGraphicEffect, EeGameGraphicObject, EeGameMusicObject, EeGameSound, EeGameSoundMembers,
                 };
                 use core::mem::{offset_of, size_of};
                 use ee_sim::scenario::elements::EeScenarioManagerData;
+                use ee_sim::world::heads::{MapHead, UnitClassHead};
+                use ee_sim::world::map_fields::EeMapObjects;
                 let mut layout = ee_sim::world::EeWorldLayout::default();
                 sys::ee_world_layout_fill(&mut layout);
                 layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
+                layout.unit_class_fields = offset_of!(UnitClassHead, fields) as u64;
+                layout.class_links = offset_of!(UnitClassHead, links) as u64;
+                layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;
+                layout.world_fields = offset_of!(gobj::WorldM, fields) as u64;
+                layout.world_game_options = offset_of!(gobj::WorldM, mGameOptions) as u64;
+                layout.world_lobby_options = offset_of!(gobj::WorldM, mLobbyOptions) as u64;
+                layout.world_voting = offset_of!(gobj::WorldM, mVoting) as u64;
+                layout.world_units_first = offset_of!(gobj::WorldM, mUnits) as u64;
+                layout.world_address = addr_of!(gobj::gWorld) as u64;
+                layout.unit_class_table = addr_of!(gobj::gUnitClassTable) as u64;
+                layout.map_tiles = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTiles)) as u64;
+                layout.map_tile_array = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTileArray)) as u64;
+                layout.map_visibility_words =
+                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mVisibilityWords)) as u64;
+                layout.map_unit_regions =
+                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mUnitRegions)) as u64;
+                layout.tech_host = crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64;
+                layout.physics_pointer = addr_of!(g::gPhysics) as u64;
+                layout.physics_saved = offset_of!(EePhysicsObject, saved) as u64;
+                layout.physics_random = offset_of!(EePhysicsObject, random) as u64;
+                layout.physics_inputs = (offset_of!(EePhysicsObject, members)
+                    + offset_of!(EePhysicsMembers, mInputMessagesProcessed))
+                    as u64;
+                layout.effect_detail = gobj::gEffectDetail.0 as usize as u64;
                 layout.stats_links = offset_of!(EeUnitClassUpgradeObj, links) as u64;
                 layout.stats_fields = offset_of!(EeUnitClassUpgradeObj, fields) as u64;
                 layout.upgrade_levels = offset_of!(EeUnitClassUpgradeObj, mLevels) as u64;
@@ -2631,12 +2654,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::DoppelgangerSetPool => {
-                sys::ee_units_dm_cpp(ee_sim::units::dm_dop::EE_UNITS_DM_DG_POOL_SET_SIZE, a[0] as u64, a[1], 0)
-            }
-            O::DoppelgangerSetComplexPool => {
-                sys::ee_units_dm_cpp(ee_sim::units::dm_dop::EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE, a[0] as u64, a[1], 0)
-            }
+            O::DoppelgangerSetPool | O::DoppelgangerSetComplexPool => 0,
             O::NodePoolDumpStats => sys::ee_units_cu_cpp_pool(
                 ee_sim::units::u12a_small::EE_UNITS_CU_T_NODE_POOL_DUMP_STATS,
                 core::ptr::null_mut(),

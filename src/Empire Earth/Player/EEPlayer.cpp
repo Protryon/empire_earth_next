@@ -1,6 +1,7 @@
 // EEPlayer.cpp: out-of-line harness hook (HARNESS_HOOKS) and layout_gen.py record-layout anchor.
 #include <windows.h>
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 #include "lle/LowLevelEngine.h"
 

@@ -3666,13 +3666,11 @@ pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {
 
 /// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
 pub(crate) fn mm_set_transformation(minimap: usize) {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
-        #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
-        static mut gMiniMapTransformation: ee_base::math::types::GeTransformation;
-    }
     // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base) and global transformation
-    unsafe { gMiniMapTransformation = (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap };
+    unsafe {
+        *core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gMiniMapTransformation) =
+            (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap;
+    }
 }
 
 // ---- EEUserInterface.cpp's UI thread game host (ug_*)

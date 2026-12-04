@@ -234,7 +234,6 @@ pub const HEADS: &[&[RecordBase]] = &[
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
     MapHead::BASES,
-    GameStateHead::BASES,
     GameOptionsHead::BASES,
     GameOptionsPlayerHead::BASES,
     ServerHead::BASES,

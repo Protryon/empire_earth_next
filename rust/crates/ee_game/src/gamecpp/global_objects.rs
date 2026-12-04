@@ -157,6 +157,26 @@ ee_objects! {
     gGameVariants: EE_GAME_SIZE_gGameVariants => "?gGameVariants@@3U?$EEDbList@VEEGameVariant@@$00@@A", "gGameVariants";
 }
 
+/// `gGameVersion` (was Empire Earth.cpp's `UWideString gGameVersion("2002.8.17.v1.00")`).
+#[cfg_attr(windows, export_name = "?gGameVersion@@3VUWideString@@A")]
+#[cfg_attr(not(windows), export_name = "gGameVersion")]
+pub static mut gGameVersion: Storage<{ EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR }> =
+    Storage([0; EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR]);
+
+/// `EEGamePreferences::sDefaultSettings` (was Empire Earth.cpp's static member).
+#[cfg_attr(windows, export_name = "?sDefaultSettings@EEGamePreferences@@2VEEGameSettings@@A")]
+#[cfg_attr(not(windows), export_name = "_ZN17EEGamePreferences16sDefaultSettingsE")]
+pub static mut sDefaultSettings: Storage<{ EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR }> =
+    Storage([0; EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR]);
+
+/// `gMiniMapTransformation` (was Empire Earth.cpp's `GETransformation gMiniMapTransformation`).
+#[cfg_attr(windows, export_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
+#[cfg_attr(not(windows), no_mangle)]
+pub static mut gMiniMapTransformation: ee_base::math::types::GeTransformation =
+    ee_base::math::types::GeTransformation {
+        m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+    };
+
 /// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
 /// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/AI_LUA_PLAN.md S0); 252 the next
 /// engine's state and its script's memory after each computer player (docs/AI_LUA_PLAN.md 3.2); 253 the next engine's
@@ -270,6 +290,18 @@ struct GameStateM {
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
     mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
+}
+
+/// `EEWorld` (ee/EEWorld.h): its two records, the dummy unit head, the two options, the camera control and voting.
+#[repr(C)]
+pub(crate) struct WorldM {
+    pub(crate) rts: ee_sim::records::EeRtsWorldFields,
+    pub(crate) fields: ee_sim::records::EeWorldFields,
+    pub(crate) mUnits: *mut c_void,
+    pub(crate) mGameOptions: GameOptionsM,
+    pub(crate) mLobbyOptions: GameOptionsM,
+    pub(crate) mCameraControl: crate::app::camera::EeAppCameraFields,
+    pub(crate) mVoting: ee_sim::app::voting::EeAppVoting,
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
@@ -497,6 +529,114 @@ pub(crate) unsafe fn delete_game_options(ptr: usize) {
     }
 }
 
+/// Initializes an `EEGameOptions` in place (was `EEGameOptions::EEGameOptions`).
+#[cfg(not(test))]
+unsafe fn init_game_options(o: *mut GameOptionsM) {
+    use ee_base::ustring::ee_uwstring_new;
+    unsafe {
+        for slot in &mut (*o).mPlayers {
+            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot.mName = UWideStringM { rec: ee_uwstring_new() };
+        }
+        (*o).mCampaignName = UWideStringM { rec: ee_uwstring_new() };
+        (*o).mScenarioName = UWideStringM { rec: ee_uwstring_new() };
+        (*o).mMapType = UWideStringM { rec: ee_uwstring_new() };
+        (*o).mMapName = UWideStringM { rec: ee_uwstring_new() };
+        (*o).mLock = core::ptr::null_mut();
+        crate::gamecpp::options::ee_gamecpp_options_init(o.cast());
+    }
+}
+
+/// Initializes an `EEGameSettings` in place (was `EEGameSettings::EEGameSettings`).
+#[cfg(not(test))]
+unsafe fn init_game_settings(s: *mut GameSettingsM) {
+    use ee_base::ustring::{ee_ustring_assign_text, ee_ustring_new, ee_uwstring_new};
+    unsafe {
+        init_game_options(addr_of_mut!((*s).mGameOptions));
+        (*s).mHostGameName = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mLoadGameName = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mLastQuickSave = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mLastAutoSave = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mPlayerName = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mSierraUserID = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mSierraGameName = UWideStringM { rec: ee_uwstring_new() };
+        (*s).mRasterizerName = UStringM { rec: ee_ustring_new() };
+        (*s).mInstalledFromVolume = UStringM { rec: ee_ustring_new() };
+        (*s).mInstalledFromDirectory = UStringM { rec: ee_ustring_new() };
+        (*s).mLastGameFile = UStringM { rec: ee_ustring_new() };
+        (*s).mLastScenarioFile = UStringM { rec: ee_ustring_new() };
+        (*s).mWonNetPassword = UStringM { rec: ee_ustring_new() };
+        crate::app::settings_ffi::ee_app_settings_default(&mut (*s).base);
+        ee_ustring_assign_text((*s).mRasterizerName.rec, c"Direct3D".as_ptr());
+    }
+}
+
+/// Constructs all Rust-owned global objects in original link order (was `EE_CONSTRUCT_GLOBAL` in Empire Earth.cpp).
+/// Called once at startup from `ee_rust_init`.
+#[cfg(not(test))]
+pub(crate) unsafe fn init_globals() {
+    use ee_base::ustring::{ee_ustring_new_text, ee_uwstring_new, ee_uwstring_new_text};
+    unsafe fn init_us(slot: *mut u8, s: &core::ffi::CStr) {
+        unsafe { *slot.cast::<*mut EeUString>() = ee_ustring_new_text(s.as_ptr()) };
+    }
+    unsafe fn init_uws(slot: *mut u8, s: Option<&core::ffi::CStr>) {
+        unsafe {
+            *slot.cast::<*mut EeUWideString>() = match s {
+                Some(t) => ee_uwstring_new_text(t.as_ptr()),
+                None => ee_uwstring_new(),
+            };
+        }
+    }
+    unsafe {
+        init_uws(addr_of_mut!(gGameVersion).cast(), Some(c"2002.8.17.v1.00"));
+        init_game_settings(addr_of_mut!(sDefaultSettings).cast());
+        init_uws(addr_of_mut!(gU530BC8).cast(), None);
+        init_us(addr_of_mut!(gSavedGameExtension).cast(), c".ees");
+        init_us(addr_of_mut!(gScenarioExtension).cast(), c".scn");
+        init_us(addr_of_mut!(gU530B88).cast(), c".ssa");
+        init_us(addr_of_mut!(gCampaignExtension).cast(), c".ssa");
+        init_game_settings(addr_of_mut!(gGamePreferences).cast());
+
+        let w = addr_of_mut!(gWorld).cast::<WorldM>();
+        (*w).mUnits = core::ptr::null_mut();
+        init_game_options(addr_of_mut!((*w).mGameOptions));
+        init_game_options(addr_of_mut!((*w).mLobbyOptions));
+        let cam = addr_of_mut!((*w).mCameraControl);
+        crate::gamecpp::camera_io::ee_gamecpp_camera_new(cam.cast(), cam);
+        crate::rts::world::ffi::ee_rts_world_construct(w.cast());
+        crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
+
+        let pm = addr_of_mut!(gPathManager).cast::<PathManagerM>();
+        (*pm).mRust = ee_sim::astar::pm::ee_path_manager_new(crate::path_host::ee_game_path_host, pm.cast()).cast();
+        (*pm).mLC8 = 5;
+
+        let cm = addr_of_mut!(gContinentManager).cast::<ContinentManagerM>();
+        ee_sim::astar::cm::ee_astar_cm_init(addr_of_mut!((*cm).mRecord));
+        ee_sim::astar::world_view::ee_astar_world_view_set_manager(addr_of_mut!((*cm).mRecord));
+
+        let st = addr_of_mut!(gGameState).cast::<GameStateM>();
+        init_game_options(addr_of_mut!((*st).mGameOptions));
+        (*st).mChecksum = ee_base::error::checksum::ee_error_checksum_new(true);
+        crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
+
+        // gUnitSetManager: empty; gAEManager: already zeroed.
+        crate::gamecpp::ambient_io::init_game();
+        ee_sim::tech::civ::ee_tech_civ_bind_rules(ee_data::ffi::ee_data_rules_game());
+
+        init_uws(addr_of_mut!(gCampaignAOCRoman).cast(), Some(c"AOCRoman"));
+        init_uws(addr_of_mut!(gCampaignAOCPacific).cast(), Some(c"AOCPacific"));
+        init_uws(addr_of_mut!(gCampaignAOCAsian).cast(), Some(c"AOCAsian"));
+        init_uws(addr_of_mut!(gCampaignEEDemo).cast(), Some(c"EEDemo"));
+        init_uws(addr_of_mut!(gCampaignEELearning).cast(), Some(c"EELearningCampaign"));
+        init_uws(addr_of_mut!(gU52A280).cast(), Some(c"een1ve1s_"));
+        init_us(addr_of_mut!(gPhysicsThreadName).cast(), c"Physics");
+        init_us(addr_of_mut!(gGraphicsThreadName).cast(), c"Graphics");
+        init_us(addr_of_mut!(gDataPreLoadingThreadName).cast(), c"DataPreLd");
+        init_us(addr_of_mut!(gMousePointerThreadName).cast(), c"MousePtr");
+        init_us(addr_of_mut!(gScenarioEditorThreadName).cast(), c"ScenEdit");
+    }
+}
+
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).
 #[cfg(test)]
 fn class_of(object: &str) -> &'static str {
@@ -606,6 +746,9 @@ mod tests {
         }
         for (name, object, offset, path, _) in REFS {
             let class = class_of(object);
+            if !layout.contains_key(class) {
+                continue; // class is now 100% Rust-owned (header deleted)
+            }
             assert_eq!(field(class, path), Some(*offset as u64), "{name}: {class}.{path}");
         }
         for (name, bytes, _) in OBJECTS {
@@ -621,11 +764,20 @@ mod tests {
         assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
-        assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
-        assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
-        assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
-        assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
-        assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));
-        assert_eq!(size("EEGameSettings"), core::mem::size_of::<GameSettingsM>() as u64);
+        if layout.contains_key("EEGameState") {
+            assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
+            assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
+        }
+        assert_eq!(size("EEWorld"), core::mem::size_of::<WorldM>() as u64);
+        assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, mGameOptions) as u64));
+        assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, mLobbyOptions) as u64));
+        assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, mCameraControl) as u64));
+        assert_eq!(field("EEWorld", "mVoting"), Some(offset_of!(WorldM, mVoting) as u64));
+        if layout.contains_key("EEGameSettings") {
+            assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
+            assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));
+            assert_eq!(field("EEGamePreferences", "mSettings"), Some(PREFS_SETTINGS as u64));
+            assert_eq!(size("EEGameSettings"), core::mem::size_of::<GameSettingsM>() as u64);
+        }
     }
 }
