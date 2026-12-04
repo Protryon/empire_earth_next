@@ -18,6 +18,7 @@ public:
     float GetOpacity() { return ee_ge_mat_opacity(this->mRust); }
     unsigned long GetPolygonStartingIndex(unsigned long inLOD) { return ee_ge_mat_get(this->mRust, EeGeMatField::PolygonStart, inLOD); }
     unsigned long GetPolygonRangeLength(unsigned long inLOD) { return ee_ge_mat_get(this->mRust, EeGeMatField::PolygonLength, inLOD); }
+    GETexture* GetTexture(unsigned long inScreen) const { return static_cast<GETexture*>(ee_ge_mat_texture(this->mRust, inScreen)); }
     unsigned long GetTextureIndex() { return ee_ge_mat_get(this->mRust, EeGeMatField::TextureIndex, 0); }
     unsigned long GetVertexRangeLength() { return ee_ge_mat_get(this->mRust, EeGeMatField::VertexLength, 0); }
     unsigned long GetVertexStartingIndex() { return ee_ge_mat_get(this->mRust, EeGeMatField::VertexStart, 0); }
@@ -27,6 +28,7 @@ public:
         struct Layout : UReferenceCounter { UString n; GEColor c; void* t; unsigned long s; void* p[2]; unsigned long f[4]; float o; };
         return ee_ge_mat_size_of(this->mRust, sizeof(Layout), sizeof(UString), sizeof(GETexture*), sizeof(unsigned long));
     }
+    EeGeMat* GetRust() const { return this->mRust; }
     ~GEMaterial() { ee_ge_mat_destroy(this->mRust); }
     GEMaterial(unsigned long inScreenCount = 1, unsigned long inLODCount = 1)
         : UReferenceCounter(URefKind<GEMaterial>(EeRefKind::GeMaterial)), mRust(ee_ge_game_mat_new(this, inScreenCount, inLODCount)) {}

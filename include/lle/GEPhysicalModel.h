@@ -13,9 +13,6 @@
 class LLE_API GEPhysicalModel {             // sizeof 0x4c
 public:
     GEPhysicalModel() : mModel(NULL), mScale(1.0f), mFrame(0) {}
-    // a model placed in the world at a location and scale, holding a reference to it, at frame 0
-    GEPhysicalModel(GEModel* inModel, const GETransformation& inLocation, float inScale)
-        : mLocation(inLocation), mModel(NULL), mScale(inScale), mFrame(0) { this->SetModel(inModel); }
     ~GEPhysicalModel() { this->SetModel(NULL); }   // releases its model
     // the model reference, location, scale and frame (ee_ge_pm_assign: the reference first, as the original)
     GEPhysicalModel& operator=(const GEPhysicalModel& inModel) { return ee_ge_pm_assign(this, &inModel), *this; }

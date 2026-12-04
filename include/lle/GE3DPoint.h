@@ -14,14 +14,6 @@ class GEVector : public EeGeVector {   // the Rust record (mX, mY, mZ; rust/base
 public:
     GEVector() : EeGeVector{0.0f, 0.0f, 0.0f} {}
     GEVector(float inX, float inY, float inZ) : EeGeVector{inX, inY, inZ} {}
-    GEVector operator-() const { return GEVector(-this->mX, -this->mY, -this->mZ); }
-    // component by component (each component reads only its own)
-    GEVector& operator+=(const GEVector& inVector)
-        { return *this = GEVector(this->mX + inVector.mX, this->mY + inVector.mY, this->mZ + inVector.mZ); }
-    GEVector& operator-=(const GEVector& inVector)
-        { return *this = GEVector(this->mX - inVector.mX, this->mY - inVector.mY, this->mZ - inVector.mZ); }
-    bool operator==(const GEVector& inVector) const { return this->mX == inVector.mX && this->mY == inVector.mY && this->mZ == inVector.mZ; }
-    bool operator!=(const GEVector& inVector) const { return this->mX != inVector.mX || this->mY != inVector.mY || this->mZ != inVector.mZ; }
     float GetX() const { return this->mX; }  // inline (exported, ICF-folded with GE2DPoint's)
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
@@ -42,22 +34,6 @@ public:
     GE3DPoint() : EeGe3DPoint{0.0f, 0.0f, 0.0f} {}
     GE3DPoint(float inX, float inY, float inZ) : EeGe3DPoint{inX, inY, inZ} {}
     GE3DPoint(const GETransformation& inTransformation);   // at its position (lle/GETransformation.h)
-    // component by component (each component reads only its own: an argument that is this point gives the same)
-    GE3DPoint& operator+=(const GE3DPoint& inPoint)
-        { return *this = GE3DPoint(this->mX + inPoint.mX, this->mY + inPoint.mY, this->mZ + inPoint.mZ); }
-    GE3DPoint& operator+=(const GEVector& inVector)
-        { return *this = GE3DPoint(this->mX + inVector.mX, this->mY + inVector.mY, this->mZ + inVector.mZ); }
-    GE3DPoint& operator-=(const GE3DPoint& inPoint)
-        { return *this = GE3DPoint(this->mX - inPoint.mX, this->mY - inPoint.mY, this->mZ - inPoint.mZ); }
-    GE3DPoint& operator-=(const GEVector& inVector)
-        { return *this = GE3DPoint(this->mX - inVector.mX, this->mY - inVector.mY, this->mZ - inVector.mZ); }
-    bool operator==(const GE2DPoint& inPoint) const { return inPoint.mX == this->mX && inPoint.mY == this->mY; }
-    // inline (GEModel::Verify, GELODMetaVertex::BuildMetaVertexList/CollapseEdge expand it); GE2DPoint.cpp's block
-    // emits the exported copy 0x1000c47e (ICF-folded with GEVector's/GEColor's ==)
-    bool operator==(const GE3DPoint& inPoint) const { return mX == inPoint.mX && mY == inPoint.mY && mZ == inPoint.mZ; }
-    bool operator==(const GETransformation& inTransformation) const;   // (exact; lle/GETransformation.h)
-    // inline (InterpolateTo 0xdae4 expands it); its exported copy is ICF-folded into GEVector's 0x1000c29f
-    bool operator!=(const GE3DPoint& inPoint) const { return mX != inPoint.mX || mY != inPoint.mY || mZ != inPoint.mZ; }
     float GetX() const { return this->mX; }
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }

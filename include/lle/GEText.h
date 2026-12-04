@@ -22,7 +22,6 @@ public:
     GEText() = delete;
     ~GEText() = delete;
     void operator=(const GEText& inText) { ee_ge_text_assign(this->mRust, inText.mRust); }
-    const GEColor& GetBgColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_text_color(this->mRust, false)); }
     const GEColor& GetFgColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_text_color(this->mRust, true)); }
     GEFont* GetFont() const { return static_cast<GEFont*>(ee_ge_text_font(this->mRust)); }
     const GE2DPoint& GetLocation() const { return *reinterpret_cast<const GE2DPoint*>(ee_ge_text_location(this->mRust)); }
@@ -34,7 +33,6 @@ public:
     void SetFont(GEFont* inFont) { ee_ge_text_set_font(this->mRust, inFont); }
     void SetIsTransparent(bool inTransparent) { ee_ge_text_set_transparent(this->mRust, inTransparent); }
     void SetLocation(const GE2DPoint& inLocation) { *reinterpret_cast<GE2DPoint*>(ee_ge_text_location(this->mRust)) = inLocation; }
-    void SetLocation(float inX, float inY) { reinterpret_cast<GE2DPoint*>(ee_ge_text_location(this->mRust))->SetXY(inX, inY); }
     void SetText(const UWideString& inText) { ee_ge_text_set_text(this->mRust, &inText); }
     EeGeText* GetRust() const { return this->mRust; }
     URust<EeGeText> mRust;                        // the text (ee_ge smallobj.rs)

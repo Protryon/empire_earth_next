@@ -11,14 +11,6 @@ class GEViewport : public EeGeViewport {   // sizeof 0x288 (implicit copy ctor 0
 public:
     // identity camera, 90-degree field of view, clipping from 1 to 10
     GEViewport() { ee_ge_viewport_default(this); }
-    // a screen rectangle and a camera, with their projections and clipping planes
-    GEViewport(const GERectangle& inViewRectangle, const GERectangle& inOrthographicRectangle,
-               const GETransformation& inCamera, float inFrontClippingDistance, float inRearClippingDistance,
-               float inFieldOfView)
-    {
-        ee_ge_viewport_init(this, GERust(inViewRectangle), GERust(inOrthographicRectangle), GERust(inCamera),
-                            inFrontClippingDistance, inRearClippingDistance, inFieldOfView);
-    }
     ~GEViewport() {}
     GEViewport& operator=(const GEViewport& inViewport) { ee_ge_viewport_copy(this, &inViewport); return *this; }
 

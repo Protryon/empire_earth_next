@@ -62,9 +62,7 @@ public:
     const UString& GetName() const { return *(const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Name); }
     GEModel* GetParentModel() const { return (GEModel*)ee_ge_mod_get(this->mRust, EeGeModVal::Parent); }
     unsigned long GetPolygonCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::PolygonCount); }
-    unsigned long GetPolygonCount(unsigned long inLOD) const { return ee_ge_mod_polygon_count(this->mRust, inLOD); }
     unsigned long GetSubModelCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::SubModelCount); }
-    const GE3DPoint& GetTagPoint(unsigned long inIndex) const { return this->GetTagPointList()[inIndex]; }
     const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return this->GetFrameTagPoints()[inFrame][inIndex]; }
     unsigned long GetTagPointCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::TagPointCount); }
     GE3DPoint* GetTagPointList() const { return (GE3DPoint*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::TagPoints); }
