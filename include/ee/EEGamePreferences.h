@@ -30,10 +30,6 @@ public:
 
     EEGameOptions mGameOptions;             // +0x000 (the single-player random map starts from it)
     UWideString mHostGameName;              // +0x40c "Host Game Name"
-    // inline: the grab scroll event copies the value to a temporary before its GetValue call (0x1d9a51)
-    float GetGrabScrollSpeed() const { return this->mGrabScrollSpeed; }
-    float GetMaxNumberOfSounds() const { return this->mMaxNumberOfSounds; }  // inline (EEInitializeSounds 0x543557 copies it to a frame temp before GetMaxChannels' call)
-    float GetMusicVolume() const { return this->mMusicVolume; }  // inline (the music fades compare it as a value)
     UWideString mLoadGameName;              // +0x420
     UWideString mLastQuickSave;             // +0x434
     UWideString mLastAutoSave;              // +0x448
@@ -43,9 +39,6 @@ public:
     UString mRasterizerName;                // +0x498 "Rasterizer Name"
     UString mInstalledFromVolume;           // +0x4a8
     UString mInstalledFromDirectory;        // +0x4b8
-    // inline setters (SLE SaveFile's inline budget needs them with EEUIManager::GetInScenarioEditor)
-    void SetLoadSavedGameName(const UString& inName) { this->mLastGameFile = inName; }
-    void SetLoadScenarioName(const UString& inName) { this->mLastScenarioFile = inName; }
     UString mLastGameFile;                  // +0x4e8 0x5307f4: gLoadSavedGameName
     UString mLastScenarioFile;              // +0x4f8 0x530804: gLoadScenarioName
     UString mWonNetPassword;                // +0x508 "WonNet Password" (encrypted)
@@ -62,9 +55,6 @@ public:
     // Destroys the game preferences (members only)
     ~EEGamePreferences() {  }
     const EEGameOptions& GetLastGameOptions() const { return this->mSettings.mGameOptions; }
-    // never inlined: every caller (game settings 0x1d71c9.., 0x9b0db, 0x113685) calls the COMDAT 0x1d99fb
-    // `lea eax, [ecx+4]` (provisional name)
-    EEGameSettings& GetSettings() { return this->mSettings; }
     // (SetLastGameOptions, the options of a new random-map game kept as the last game options, then the save; Save
     // 0x135943, every game setting to config.yaml, then the game options: ee_game gamecpp preferences.rs
     // ee_gamecpp_prefs_set_last_options, ee_gamecpp_prefs_save, called directly)

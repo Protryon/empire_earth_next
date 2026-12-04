@@ -7,12 +7,22 @@
 #define EE_EESCENARIOMANAGER_H
 
 #include "lle/FSFile.h"
-#include "ee/EECameraKey.h"          // (the layout below needs the complete types)
-
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"
 
-class FSFileSpec;
+class EECameraKey {
+public:
+    EECameraKey() {  }
+
+    GETransformation mT00;                  // +0x00
+    GETransformation mT40;                  // +0x40
+    GE3DPoint mOffset;                      // +0x80
+    GE3DPoint mFocus;                       // +0x8c
+    float mWait;                            // +0x98
+    float mRate;                            // +0x9c (1 / duration)
+    bool mChanged;                          // +0xa0
+};
+
 
 
 // TEST ONLY (EE-SIM --scenario): the driver ends each shown dialog message at the next communications tick (as a
@@ -44,23 +54,6 @@ public:
     // object, area and pending effect
     // +0x10 (??_G 0x1afb95)
     ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
-    // own slots +0x1c..+0x48 (after FSPersistent::GetTagID +0x18); the remap and renumber slots +0x20..+0x44 are
-    // ee_scenario lists.rs
-    // Unloads the unit class media loaded before, then preloads the media of each unit class a Create Object effect
-    // makes for one fixed player (objects not selected on the map; which: ee_scenario lists.rs prepare_media)
-    // +0x1c 0x1b28c0 (unloads mUnitClassMedia's media, reloads the effects' media)
-    void Prepare() { ee_scenario_en_manager(this, EE_SCENARIO_MN_PREPARE); }
-    // Replaces a unit ID with another in every scenario object
-    // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
-    void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
-    // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
-    // provisional names)
-    // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end
-    EESMCondition* GetCondition(unsigned long inIndex) { return (EESMCondition*)this->GetEntry(EE_SCENARIO_LIST_CONDITIONS, inIndex); }
-    // inline (COMDAT 0x182d82, emitted by EESETSEffect.cpp; GetCondition's shape): effect inIndex, 0 past the end
-    EESMEffect* GetEffect(unsigned long inIndex) { return (EESMEffect*)this->GetEntry(EE_SCENARIO_LIST_EFFECTS, inIndex); }
-    // the condition screen's slots call these with its +0x04 + 1 (provisional names by address)
-    // the effect screen's slots (provisional names by address)
 
     // EEScenarioManager.cpp's own members (provisional names unless stated)
     // Empties the scenario back to its defaults (an Always True condition, a Do Nothing effect, a None object, the
@@ -69,25 +62,8 @@ public:
     // reset)
     // 0x1afbb1 (the ctor and Load 0x1b4081)
     void Reset() { ee_scenario_en_manager(this, EE_SCENARIO_MN_RESET); }
-    void* NewEntry(unsigned long inList) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_NEW, inList, 0, 0, NULL); }
-    bool DeleteEntry(unsigned long inList, unsigned long inIndex) { return ee_scenario_en_list(this, EE_SCENARIO_LS_DELETE, inList, inIndex, 0, NULL) != 0; }
-    void* DuplicateEntry(unsigned long inList, unsigned long inIndex) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_DUPLICATE, inList, inIndex, 0, NULL); }
-    // 0x1b260a: a scenario player choice (0 nature, 1/3 humans, 2/4 computers, 5/6 random, 7.. player n - 6) as one
-    // player (the result, -1 if none) and the candidate list (provisional name)
-    // 0x1b322d (mID)
-    EESMCondition* FindConditionByID(long inID) { return (EESMCondition*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_CONDITIONS, inID, 0, NULL); }
-    // 0x1b3269 (mID)
-    EESMEffect* FindEffectByID(long inID) { return (EESMEffect*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_EFFECTS, inID, 0, NULL); }
-    // 0x1b32a8 (mL64)
-    EESMObject* FindObjectByID(long inID) { return (EESMObject*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_OBJECTS, inID, 0, NULL); }
-    // inline (COMDATs 0x17da08 / 0x188edd / 0x18ef8a, emitted by the editor's area / object / trigger screens;
-    // GetCondition's shape; provisional names)
     EESMArea* GetArea(unsigned long inIndex) { return (EESMArea*)this->GetEntry(EE_SCENARIO_LIST_AREAS, inIndex); }
     EESMObject* GetScenarioObject(unsigned long inIndex) { return (EESMObject*)this->GetEntry(EE_SCENARIO_LIST_OBJECTS, inIndex); }
-    EESMTrigger* GetTrigger(unsigned long inIndex) { return (EESMTrigger*)this->GetEntry(EE_SCENARIO_LIST_TRIGGERS, inIndex); }
-    // the element lists are Rust's (mLists, ee_scenario manager.rs EeScenarioLists; once six std::vectors at +0x0e4 ..
-    // +0x134): list inList's (EE_SCENARIO_LIST_*) size and element inIndex (NULL past the end)
-    unsigned long GetCount(unsigned long inList) const { return (unsigned long)ee_scenario_lists_len(this->mLists, inList); }
     void* GetEntry(unsigned long inList, unsigned long inIndex) const { return ee_scenario_lists_at(this->mLists, inList, inIndex); }
     // Layout: the ctor 0x1afa90 (member ctors in order) and the Save/Load field census of
     // Vector element types are unproven unless stated (4-byte elements: `_Buy` ICF-folded with vector<long>'s);

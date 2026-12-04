@@ -14,14 +14,11 @@
 #define EE_EECOMBATGOALS_H
 
 #include <stdint.h>
-#include <string.h>
 
 #include "rust/sim/combat.h"
 
 class EEComplexUnit;
 class EEUnit;
-class EEUnitGoal;
-class EEUnitClass;
 class EEPlayer;
 class GE3DPoint;
 

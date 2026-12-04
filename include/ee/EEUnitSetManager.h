@@ -17,9 +17,7 @@ public:
     // 0x136ea5: whether it holds unit type inUnitType (a family set: its families' types but the listed ones; a type
     // set: the listed types; then the included set's; never the excluded set's; an empty set holds every type)
     bool Contains(unsigned long inUnitType) const { return ee_unit_set_contains(this->Rust(), (uint32_t)inUnitType); }
-    bool IsEmpty() const { return ee_unit_set_is_empty(this->Rust()); }   // inline (COMDAT 0x2bae4)
     const char* GetName() const { return ee_unit_set_name(this->Rust()); }   // the record's name (provisional name)
-    bool ShowInEditor() const { return ee_unit_set_show_in_editor(this->Rust()); }
 
 private:
     const EeUnitSet* Rust() const { return reinterpret_cast<const EeUnitSet*>(this); }

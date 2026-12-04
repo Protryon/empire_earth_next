@@ -22,22 +22,9 @@ public:
     // mRightButton set: the original's EESEUICTriggerSelectUnits)
     EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inClick,
                      EEALasso* inLasso, bool inTrigger = false);
-    // Destroys the selection box, releasing its click and lasso handlers (hud_ctl_ffi.rs)
-    // the constructor's hiding (StoreDisplayMode is protected)
-    static void Hide(EEUICSelectUnits* inBox) { inBox->StoreDisplayMode(kDisplayModeHidden); }
-    // 0x259ec5: a left press at inLocation starts a selection (EEUIFMainGame, the scenario editor)
-    void StartSelection(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_SU_DO_START, &inLocation); }
     // New (port), TEST ONLY readers for the UI fixture's box selection (EETestFixture.cpp)
     bool GetIsDragging() const { return this->mDragging; }
     const GE2DPoint& GetDragEnd() const { return *reinterpret_cast<const GE2DPoint*>(&this->mDragEnd); }
-    // CopyData, DrawPolygons, the double click, the release, the drag (EEUIRustControl's overrides by the kind) and
-    // StartSelection: ee_screens select_units.rs (EE_SCREENS_SU_DO_*) over the picker's and actions' ops below (the
-    // lines and the unit's reads: hud_ctl_ffi.rs)
-    long Rust(uint32_t inWhich, const GE2DPoint* inLocation = NULL)
-    {
-        return (long)ee_screens_select_units(this, this->Host(), inWhich, inLocation ? inLocation->GetX() : 0.0f, inLocation ? inLocation->GetY() : 0.0f);
-    }
-
 };
 
 #endif

@@ -25,12 +25,5 @@ inline UString GetSaveTextName(const UString& inName, bool inFlag)
 {
     return UString(ee_gamecpp_save_text_name((const char*)inName, inName.GetLength(), inFlag));   // persist_text.rs
 }
-// (TrimAutoSaves 0x14cbc7, WriteSaveGame 0x14ce06 and GetDateText 0x14ced5: gamecpp persist_save.rs's and persist_text.rs's)
-// loads a saved game (or scenario) by name from a directory (EESaveLoad.cpp; EEMessage.cpp and EECommandLine.cpp
-// declare it too)
-inline long EELoadSavedGameFile(const UString& inFileName, bool inFlag1, bool inFlag2, UString inDirectory, bool inArg)
-{
-    return ee_gamecpp_ps_load_from_directory(&inFileName, inFlag1, inFlag2, &inDirectory, inArg);
-}
 
 #endif

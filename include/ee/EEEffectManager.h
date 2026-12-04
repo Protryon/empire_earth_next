@@ -9,15 +9,59 @@
 #ifndef EE_EEEFFECTMANAGER_H
 #define EE_EEEFFECTMANAGER_H
 
+#include <stdint.h>
 #include <vector>
 #include "lle/LLEForward.h"
-#include "ee/EEEffect.h"
+#include "rust/game/records.h"
+#include "rust/render/gfx.h"
 #include "rust/sim/records.h"
 
 class EEGraphicEffect;
+class EEGraphicObject;
 class EEUnit;
-class GETransformation;
+class GEModel;
+class SESMInstanceNode;
 typedef U2DPoint<long> EETileCoordinate;
+
+inline bool operator==(const EEEffectHandle& inA, const EEEffectHandle& inB) { return inA.mValue == inB.mValue; }
+inline bool operator!=(const EEEffectHandle& inA, const EEEffectHandle& inB) { return inA.mValue != inB.mValue; }
+
+SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObject* inGraphicObject, long inAnimation,
+                           SESMInstanceNode* inSound, unsigned long inFrame, bool inStart);
+
+class EEEffect {
+public:
+    EEEffect() = delete;
+    EEEffect(const EEEffect&) = delete;
+    EEEffect& operator=(const EEEffect&) = delete;
+
+    void Reference() { ee_gfx_effect_reference(this->Head()); }
+    void Release() { ee_gfx_effect_release(this->Head()); }
+    long GetKind() const { return this->mRecord->kind; }
+    EEEffectHandle GetHandle() const { return EEEffectHandle{this->mRecord->handle}; }
+    unsigned long GetTileCount() const { return ee_gfx_storm_tile_count(this->mRecord); }
+
+    EeGfxEffectRecord* mRecord;
+    EEUnit* mUnit;
+    EEGraphicEffect* mGraphicEffect;
+    GEModel* mModel;
+    EEGraphicObject* mGraphicObject;
+    EEGraphicObject* mUnitModel;
+    SESMInstanceNode* mSound;
+    SESMInstanceNode* mRumble;
+    EEUnit* mTarget;
+    GEModel* mVolcanoModel;
+    EEUnit* mFromUnit;
+    EEUnit* mToUnit;
+    uint32_t mReferences;
+    bool mUnitIsSavedID;
+    bool mIs2D;
+
+private:
+    EeGfxEffectHead* Head() { return reinterpret_cast<EeGfxEffectHead*>(this); }
+};
+static_assert(sizeof(EEEffect) == sizeof(EeGfxEffectHead), "ee_gfx effect_obj.rs EeGfxEffectHead");
+static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t), "an effect handle is the record's u32");
 
 class EEEffectManager {
 public:
@@ -28,12 +72,8 @@ public:
     // the effects' file over inFile (gamecpp fx_world.rs; EEEffectHost.cpp)
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // a unit swap (EEPhysics): every effect on inOld moves to inNew
-    void ReplaceUnit(EEUnit* inOld, EEUnit* inNew) { ee_gfx_manager_replace_unit(this->mRust, U(inOld), U(inNew)); }
     EEEffect* GetEffect(EEEffectHandle inHandle)   // 0 if none
         { return reinterpret_cast<EEEffect*>(ee_gfx_manager_find(this->mRust, inHandle.mValue)); }
-    long DestroyEffect(EEEffectHandle inHandle) { ee_gfx_manager_destroy(this->mRust, inHandle.mValue); return 0; }
-    unsigned long Count() const { return ee_gfx_manager_count(this->mRust, false); }
 
     // The entry points (each returns 10 for a kind it does not make or one without the living units it needs, else
     // the set-up's result; outHandle, when given, gets the new effect's handle): on a unit (inKeepsUnit: the light
@@ -49,10 +89,6 @@ public:
     long CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle);
 
     EeGfxEffectManager* mRust;
-
-private:
-    static uint64_t U(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 };
-
 
 #endif

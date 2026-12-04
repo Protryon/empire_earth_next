@@ -14,7 +14,6 @@
 #include "ee/EEAIArea.h"
 #include "rust/sim/records.h"
 
-class EEAIPathArea;
 
 class EEAIContinent : public EEAIArea, private EeAStarContinentRecord {
 public:

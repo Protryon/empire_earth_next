@@ -9,10 +9,6 @@
 #define EE_EECALAMITYMANAGER_H
 #include "lle/USingleton.h"
 
-class EECalamity;
-class EECalamityClass;
-class EEPlayer;
-class FSFileSpec;
 
 // A calamity class's enum (EECalamityEnum; dbcalamity.dat +0x84, EECalamityClass::mClassEnum): Rust's enums (ee_sim game_ids.rs), emitted back as plain C++ enums with their evidence comments.
 #include "rust/sim/game_ids.h"

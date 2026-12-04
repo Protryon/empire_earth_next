@@ -9,9 +9,10 @@
 #include <stdint.h>
 #include <vector>
 #include "ee/EECivUpgrade.h"
-#include "ee/EETileCoordinate.h"
 #include "lle/U2DRectangle.h"
 #include "rust/sim/units.h"
+
+typedef U2DPoint<long> EETileCoordinate;
 
 class EEComplexUnit;
 class EEUnit;
@@ -20,9 +21,7 @@ class EEPlayer;
 class EEUnitGoal;
 typedef EEUnitGoal EEUGRust;
 class EEUnitClassUpgrade;
-class GE2DPoint;
 class GE3DPoint;
-class GETransformation;
 class UWideString;
 // the utilities' handles (ee_units uu.rs): an object's address (a complex unit's EEUnit base is at its address)
 inline uint64_t EEUUHandle(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }

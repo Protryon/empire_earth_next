@@ -10,8 +10,6 @@
 class EEUIFMainGame;
 class EEUIFMGStatusBox;
 
-extern GEFont* gU531930;                    // 0x531930 (a UI font; Empire Earth.cpp's globals; the queue timers' text)
-
 // The original's panel groups (EEUIFMGGroup, vtable 0x44ac48, and the five other kinds EEUIFMGGStatistics,
 // EEUIFMGGChat, EEUIFMGGCivBuilder, EEUIFMGGDiplomacy, EEUIFMGGOptions, 8 bytes each) are gone (UI lane round 16): the
 // main game form holds the main group (mMainGroup); the other five are kinds Rust runs by the form's mCurrentGroup

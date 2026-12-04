@@ -9,12 +9,16 @@
 #define EE_EEUIFMAINGAME_H
 
 #include "lle/GERhombus.h"
-#include "ee/EEUIBuildGate.h"
-#include "ee/EEUIBuildWall.h"
+#include "ee/EETechTreeTechID.h"
+#include "rust/game/screens.h"
 #include "lle/UIForm.h"
 #include "rust/game/records.h"
 
-class EEUIFMGInformation;
+typedef EeScreensBuildWallFields EEUIBuildWall;
+typedef EeScreensBuildGateFields EEUIBuildGate;
+void EEUIBuildWallUpdate(EEUIBuildWall* inWall, const GE2DPoint& inLocation);
+void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation);
+
 class EEUIFMainGame;
 
 // One call of the form's work in Rust (ee_screens main_form.rs, host EEUIFMainGame::HostOp): the Rust record's
@@ -26,12 +30,6 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
     UWideString mName;
     UWideString mChat;
     explicit EEUIFMGFormCall(EEUIFMainGame* inForm) : EeScreensFormCallObjects{inForm} {}
-    // a chat line's (DisplayChatLine), an information message's, a placement's Update
-    EEUIFMGFormCall(EEUIFMainGame* inForm, const GEColor& inColor, const UWideString& inName, const UWideString& inChat,
-                    unsigned long inFlags)
-        : EeScreensFormCallObjects{inForm, NULL, &inColor, inFlags}, mName(inName), mChat(inChat) {}
-    EEUIFMGFormCall(EEUIFMainGame* inForm, const EESMDialogMessage* inMessage)
-        : EeScreensFormCallObjects{inForm, NULL, NULL, 0, inMessage} {}
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildWall* inWall) : EeScreensFormCallObjects{inForm} { this->mWall = inWall; }
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildGate* inGate) : EeScreensFormCallObjects{inForm} { this->mGate = inGate; }
     // the record of a call (a temporary's, for the full expression)
@@ -58,28 +56,9 @@ public:
 
     // 0x2668ee (EEMLoadMainScreen passes 0x11, EEMSavedGroupSelect 0)
     void SetUIState(long inUIState) { ee_screens_main_form_ui_state(EEUIFMGFormCall(this).Ptr(), inUIState); }
-    // (0x264b1f / 0x264b35, BuildGate / BuildWall over the build action +0x514: EEUIBuildGate/EEUIBuildWall::Build
-    // call mBuild's own, ee/EEARust.h)
-
-    // Shows a chat message when the form has its chat lines (ee_screens main_form.rs)
-    void DisplayChat(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
-                     unsigned long inFlags, unsigned long inArg5)
-    {
-        if (this->GetControl(kMainGameChatLine7) != NULL)
-            ee_screens_main_form_chat_line(EEUIFMGFormCall(this, inColor, inName, inText, inFlags).Ptr());
-    }
-    // Switches the bottom panel to another entity group and selects its panel group (ee_screens main_form.rs)
-    void SetEntityGroup(long inGroup) { ee_screens_main_form_entity_group(EEUIFMGFormCall(this).Ptr(), inGroup); }
     void SetErrorString(const UWideString& inText, unsigned long inIndex)   // 0x265ff6 (mStrings, mStringsChanged)
     {
         ee_screens_mff_set_error((uintptr_t)this, (uint32_t)inIndex, (uintptr_t)&inText);   // (hud_more.rs)
-    }
-    // 0x26533e (the scrolling text 0xd3, portrait 0xdf): shows an information message: scrolling text, the speaker's
-    // portrait and its sound; hides the messages without a text control (ee_screens main_form.rs)
-    void ShowInformation(EEUIFMGInformation* inInformation)
-    {
-        ee_screens_main_form_show_information(
-            EEUIFMGFormCall(this, reinterpret_cast<const EESMDialogMessage*>(inInformation)).Ptr());
     }
 
     UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)

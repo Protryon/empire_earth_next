@@ -9,7 +9,6 @@
 #define EE_EECOMBATFORMULAS_H
 
 #include <stdint.h>
-#include <string.h>
 #include <vector>
 
 #include "rust/sim/combat.h"
@@ -58,53 +57,6 @@ template <class In, class Out>
 inline void EECombatChainCapture(unsigned int inTag, const In& inInput, const std::vector<float>& inChain, const Out& inOutput)
 {
     ee_combat_chain_capture(inTag, (const uint8_t*)&inInput, sizeof(In), inChain.data(), inChain.size(), (const uint8_t*)&inOutput, sizeof(Out));
-}
-
-// ---- the impact tests and the effects' weapon points (round 5)
-
-// CBGI (EEUCProjectile/EEUCMissile/EEUCTorpedo::CheckGroundImpact) and CBWI (EEUCProjectile/EEUCMissile::
-// CheckWaterImpact): ee_combat's impact.rs decides over EeCombatImpactIn (the reads the C++ gathers; the lazy ones,
-// written by the test with their flags, through a host table over inUnit, inClass's CanMoveOnTerrain); the record
-// and the outcome are captured. Defined in EEUCMissile.cpp.
-class EEUnitClass;
-class EEComplexUnit;
-
-// CBEW: an effect's start at the shooter's weapon tag point (EEE2DLinearProjectile, EEE2DMuzzleFlash,
-// EEE2DSmokeMuzzleBlast, EEE3DPulseCannonBall, EEE3DTracers): the shooter's model data at its frame as
-// EeCombatWeaponIn (EE_COMBAT_WEAPON_KIND_DEFAULT: no tag point list, the model's default point in `top` under the
-// unscaled location), ee_combat's weapon_point over the model chain; captured with the site. Unit is EEComplexUnit,
-// Model EEModel, List EETagPointList (templates: this header needs no model header)
-template <class Unit, class Model, class List>
-inline void EECombatEffectWeaponPoint(int32_t inSite, Unit* inUnit, Model* inModel, List* inList, bool inHasList,
-                                      GE3DPoint& outStart)
-{
-    EeCombatWeaponIn in = {};
-    std::vector<float> theChain;
-    memcpy(in.location, inUnit->mPhysicalModel.GetLocation().mMatrix, sizeof(in.location));
-    in.list_present = 1;
-    in.scale = inUnit->mPhysicalModel.GetScale();
-    if (!inHasList) {
-        in.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
-        in.top[0] = inModel->mDefaultPoint.GetX();
-        in.top[1] = inModel->mDefaultPoint.GetY();
-        in.top[2] = inModel->mDefaultPoint.GetZ();
-    } else {
-        auto* thePoint = inList->mPoints[inUnit->mWeaponTagPoint];
-        if (inModel->GetNumParts() > 0) {
-            in.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-            unsigned long thePart;
-            if (ee_preload_find_turret_part(inModel, thePoint->mModel, &thePart) == 0) {
-                in.turret = 1;
-                in.yaw = inUnit->mTurretAngles[thePart];
-            }
-        } else
-            in.kind = EE_COMBAT_WEAPON_KIND_POINT;
-        EECombatTagPointChain(thePoint, inUnit->mPhysicalModel.GetFrame(), in.point, theChain, in.chain);
-    }
-    // the point and its CBEW record (the site, the record, the chain, the point): ee_sim combat captured.rs
-    float theStart[3];
-    ee_combat_effect_weapon_point(inSite, &in, theChain.empty() ? NULL : (const float(*)[16])&theChain[0], theStart);
-    outStart = GE3DPoint(theStart[0], theStart[1], theStart[2]);
 }
 
 #endif

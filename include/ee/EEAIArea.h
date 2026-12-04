@@ -24,8 +24,6 @@
 #include "lle/U2DRectangle.h"
 #include "rust/sim/game_ids.h"
 
-class EEInfluenceTable;
-class EEUnit;
 
 class EEAIArea : private EeAStarAreaRecord {
 public:
@@ -54,7 +52,6 @@ public:
     long GetNumTiles() const { return this->mTiles.Size(); }
     // the hull (the record's; U2DConvexHull<long>'s calls, HULL capture records and all)
     const U2DPoint<long>& GetHullCenter() const { return reinterpret_cast<const U2DPoint<long>&>(this->hull_center); }
-    const U2DRectangle<long>& GetHullBounds() const { return reinterpret_cast<const U2DRectangle<long>&>(this->hull_bounds); }
     // BoundedContains: the bounds, then the outline (HULL 6)
     bool HullContains(const U2DPoint<long>& inPoint) { return ee_astar_area_hull_contains(this, EEAIArea::HullPoint(inPoint)); }
     unsigned long GetHullPointCount() const { return (unsigned long)EEAIListView<U2DPoint<long> >(ee_astar_area_hull_points, static_cast<const EeAStarAreaRecord*>(this)).size(); }

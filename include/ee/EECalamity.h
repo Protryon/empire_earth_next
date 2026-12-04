@@ -11,10 +11,6 @@
 
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
-class FSFile;
-class EECalamityClass;
-class EEUnit;
-class SESMInstanceNode;
 
 // New (port): the plain members are the Rust record EeCalamityFields (ee_tech calamity_record.rs: Reset's numbers,
 // the checksum, Load and Save); the members below stay C++

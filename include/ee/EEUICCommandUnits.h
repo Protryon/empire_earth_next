@@ -22,9 +22,6 @@ public:
     // its rotation action, a right click without a drag deletes the unit under the mouse; its ops are HostOp's)
     EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inListener,
                       bool inEditor = false);
-    // Destroys the command control, its arrow model and texture (and the editor's rotation action)
-    // +0x88 0x25829c: a right button press at inLocation (EEUIFMainGame; the editor's 0x197383)
-    void StartCommand(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_CU_DO_START, &inLocation); }
     // ComputeAngle, CopyData, DrawPolygons, the drag, the release (EEUIRustControl's overrides by the kind) and
     // StartCommand: ee_screens command_units.rs (EE_SCREENS_CU_DO_*) over the arrow's, the view's, the selection's
     // and the action's ops below

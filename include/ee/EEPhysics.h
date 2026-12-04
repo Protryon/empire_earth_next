@@ -13,7 +13,6 @@
 #include "rust/game/physics.h"
 
 class FSFile;
-class EEComplexUnit;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 
 // The physics simulation. The original's pair EEPhysics > RTSPhysics (RTSPhysics.cpp, ctor 0x161041, vtable 0x442988;
@@ -46,15 +45,8 @@ public:
     float GetRandom(float inMinimum, float inMaximum) { return this->mRandom.Generate() * (inMaximum - inMinimum) + inMinimum; }
     // 0x1612d3: an integer in [inMinimum, inMaximum] from the same draw (the group messages pick a unit)
     long GetRandom(long inMinimum, long inMaximum) { return ee_rts_physics_random_range(this, inMinimum, inMaximum); }
-    // 0x161774 (EEMRecordFrames passes mF50; provisional name)
-    void SetSpeed(float inSpeed) { ee_rts_physics_set_speed(this, inSpeed); }
-    // inline: EEMRecordFrames stores +0x69 after it has pushed mF50 from the same `this` (provisional name)
-    void SetSlowPlayback(bool inValue) { this->mSlowPlayback = inValue; this->SetSpeed(this->mSpeed); }
 
     float GetTickSeconds() const { return this->mTickSeconds; }  // inline (EEWheel::Update 0x23c99e loads it as a value) (provisional name)
-    float GetGameClock() const { return this->mGameClock; }
-    float GetTickTime() const { return this->mTickTime; }
-    long GetGameTime() const { return this->mGameTime; }
 
     URandom mRandom;                        // (seed 1; provisional name)
 };
@@ -62,8 +54,6 @@ static_assert(sizeof(EEPhysics) == sizeof(EePhysicsObject) && offsetof(EEPhysics
               "EEPhysics is a view of ee_game physics.rs EePhysicsObject");
 
 extern EEPhysics* gPhysics;
-// port, TEST ONLY: the unit EEPhysics::UpdateUnits is stepping (NULL outside the loop); EE-SIM's --rng-trace names it
-extern EEComplexUnit* gPhysicsSteppingUnit;
 // port, TEST ONLY: called by the headless simulation's loop (RTSPhysics::Main) after every physics tick, under the
 // world's write lock (NULL in the game); EE-SIM's --dump-tick
 extern void (*gPhysicsAfterTickHook)(void);

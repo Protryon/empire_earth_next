@@ -15,34 +15,35 @@
 #ifndef EE_EEWORLD_H
 #define EE_EEWORLD_H
 #include <vector>
-#include "ee/RTSDummyHeader.h"
 #include "rust/sim/records.h"
 
 class ESChecksum;
 class EEUnit;
 typedef EEUnit RTSUnit;   // ee/RTSUnit.h
-class TSReadWriteLock;
 
-class EEGhostUnit;
-class EEComplexUnit;
+struct RTSDummyUnit {
+    RTSUnit* mFirst = NULL;
+};
+bool RTSIsDummyHead(const void* inLink);
+template <class T> inline RTSDummyUnit* RTSDummyHead(T* inLink)
+{
+    return inLink != NULL && RTSIsDummyHead(inLink) ? reinterpret_cast<RTSDummyUnit*>(inLink) : NULL;
+}
 
-#include <deque>
-#include <map>
-#include <vector>
 #include "ee/EEDbList.h"               // gGameVariants
 #include "ee/EECameraControl.h"        // held by value (+0x9d0)
 #include "ee/EEGameOptions.h"          // held by value (+0x110, +0x51c)
-#include "ee/EEVoting.h"               // held by value (+0xb5c)
+
+class EEVoting : public EeAppVoting {
+public:
+    EEVoting() : EeAppVoting{} {}          // 0x137b3f: every member 0 (the original left +0x09)
+};
 
 class EEEffectManager;
-class EEEnvironmentManager;
 class EEGameState;
-class EEInfluenceTable;
+class EEGhostUnit;
 class EEMap;
 class EEPlayer;
-class EEScenarioManager;
-class EEUnit;
-class TSCriticalSection;
 
 class EEGameVariant;
 extern EEDbList<EEGameVariant, EeDataList::GameVariants> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
@@ -66,14 +67,12 @@ public:
     void GetChecksum(ESChecksum& ioChecksum);   // 0x1394e7 (RTSWorld's 0x147faf: "RTSWorld", mNumPlayers)
     void GameSpeedChanged();                // 0x13cdb9
     // RTSWorld's non-virtual members (provisional names unless stated)
-    unsigned long GetNumPlayers() const { return this->mNumPlayers; }  // (the diplomacy form reads it through a temporary, EEUIEDSOpen 0x1d4165)
     EEPlayer* GetPlayer(unsigned long inIndex) const { return this->mPlayers[inIndex]; }  // (likewise)
     // inline (its refused copy, COMDAT 0x11428f `mov eax, [ecx+0xbc]`, closes EEROTerrain.cpp: the coloured
     // rectangles' erase; provisional name)
     EEMap* GetMap() { return this->mMap; }
     // inline: EEPWorldHelper's world ctor copies it through the FPU (fld/fstp)
     float GetGameSpeed() const { return this->mGameSpeed; }
-    float GetCameraPitch() const { return this->mCameraPitch; }  // inline (with GetCameraYaw) (provisional name)
     // RTSWorld +0x04 the placement queue (std::vector<RTSWorldUnitEntry>, 8-byte unit/insert-after pairs): Rust's
     // (ee_game rts world.rs QUEUED)
     RTSDummyUnit mUnits;                    // RTSWorld +0x14 (provisional name)
@@ -97,10 +96,6 @@ public:
     void CreateMiniMap(EEGameState* inState);
 
     // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)
-    EEGameOptions& GetGameOptions() { return this->mGameOptions; }
-    // inline (the lobby reaches gGameOptions 0x53125c through it: GetPlayer(i - k) folds into `lea [eax + base -
-    // k*0x38]` only with this from an accessor) (provisional name)
-    EEGameOptions& GetLobbyOptions() { return this->mLobbyOptions; }  // (MGOE OpenOptionsScreen's inline budget)
     EEGameOptions mGameOptions;             // +0x110 (0x530e50; provisional name; 0x1397d7 copies 0x52f680 into it)
     EEGameOptions mLobbyOptions;            // +0x51c (0x53125c: what include/ee/EEGameOptions.h calls gGameOptions)
     // +0x928 .. +0x9a3 (mU928, mU934, mU940, mMoonDirection, mSunDirection, mWindDirection): the record's (EeWorldFields)
@@ -113,7 +108,6 @@ public:
     // Rust object (ee_sim app active.rs; rust/sim/app.h ee_app_active_*): the stepped units' ids in their order, the
     // queues, the stepped set; the units' references stay C++ (EEWorld.cpp's EEActiveRefs)
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }  // inline (callers load it before the arguments)
-    EEScenarioManager* GetScenarioManager() const { return this->mScenarioManager; }
     EEVoting mVoting;                       // +0xb5c (provisional name)
 };
 

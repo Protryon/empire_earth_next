@@ -8,7 +8,6 @@
 
 #include "rust/sim/cp.h"   // EeCpPlacementObj
 
-class EEPlayer;
 
 
 // The placement's record: Rust's (ee_sim::cp placement.rs EeCpPlacementObj: the town centre tile, -10000 none; the

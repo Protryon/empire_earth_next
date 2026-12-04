@@ -8,7 +8,6 @@
 #ifndef EE_EEUISHELL_H
 #define EE_EEUISHELL_H
 
-#include <utility>
 #include <vector>
 #include "lle/UIRadioButton.h"
 #include "lle/UICheckBox.h"
@@ -105,7 +104,6 @@ public:
     {
         this->Make(inKind, kCombo, static_cast<UIComboBox*>(this), inArgs);
     }
-    unsigned long Selection() const { return this->GetSelectionIndex(); }
     GEText* Text(int64_t) { return this->GetGEText(); }
 };
 
@@ -119,11 +117,8 @@ public:
     {
         this->Make(inKind, kList, static_cast<UILBString*>(this), inArgs);
     }
-    // EEUIFMGErrorLog's (the main form's error strings)
-    void SetLine(unsigned long inIndex, const UWideString& inLine) { (this->mData[inIndex] = inLine), this->SetDirty(true); }
     // (ButtonUp and ChangeSelectionIndex: the kind's when its mask has them, EeUiListKind::ShellList)
     GEText* Text(int64_t) { return this->GetGEText(); }
-    static bool EnterKey() { return UIControl::Key(EeUiKey::Enter)->GetValue() != 0; }
 };
 
 class EEUIShellEdit : public EEUIShellOf<UIEditBox, EEUIShellEdit> {
@@ -162,7 +157,6 @@ public:
     {
         this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
     }
-    void Capture() { this->CaptureMouse(); }
 };
 
 // a form (UIForm): its once-virtual members the kind's when it overrides them, else UIForm's (ee_screens list_kinds.rs

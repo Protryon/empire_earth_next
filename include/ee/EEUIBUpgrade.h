@@ -9,14 +9,6 @@
 #include "rust/game/screens.h"
 #include "lle/UIButton.h"
 
-// One call into ee_screens upgrade.rs: the button, the out text (the tooltip, the refusal's reason, the new cost;
-// NULL for none, the call's own mReason for a reason nobody reads), the held text, the mouse location
-struct EEUIBUpgradeCall : public EeScreensUpgradeCallObjects {   // the pointers: the Rust record (hud_fields.rs)
-    UWideString mText;
-    UWideString mReason;
-};
-
-
 // The class and its subclasses (EEUIFMGAttribute, EEUIFMGStatusBar) override nothing (LLE/UI round 11): their
 // members are the kind's in Rust (ee_screens ctl_slots.rs: a subclass kind's mask, then upgrade.rs)
 class EEUIBUpgrade : public UIButton, public EeScreensUpgradeFields {

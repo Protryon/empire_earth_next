@@ -23,8 +23,6 @@ public:
     // (the load, the unload, the media and the destruction: ee_game gamecpp db_media.rs; Find: ee_data_animal_find)
     // inline (out of line COMDAT 0xa53da after its first user EEHerd.cpp: cdecl, sTable[inIndex]) (provisional name)
     static EEAnimal* Get(long inIndex) { return (EEAnimal*)ee_db_animals.mData[inIndex]; }
-    // inline (EEHerd's GetRandom(min, max) calls load both before pushing: 0x4a475f) (provisional names)
-    float GetNewbornGrowth() const { return this->mNewbornGrowth; }
 };
 static_assert(sizeof(EEAnimal) == sizeof(EeGameAnimal) && offsetof(EEAnimal, mMedia) == offsetof(EeGameAnimal, members),
               "EEAnimal is a view of gamecpp db_media.rs EeGameAnimal");

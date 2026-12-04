@@ -4,7 +4,6 @@
 #ifndef EE_EECAMERACONTROL_H
 #define EE_EECAMERACONTROL_H
 
-#include <vector>
 #include "ee/EEUnitHandle.h"
 #include "rust/game/records.h"
 

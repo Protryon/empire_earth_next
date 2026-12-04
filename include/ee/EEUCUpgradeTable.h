@@ -8,10 +8,6 @@
 #include "ee/EEDbRecords.h"
 #include "rust/data/records.h"
 
-class FSFileSpec;
-
-// One upgraded value, scale and offset (Rust's: rust/crates/ee_data tables.rs)
-typedef EeDataUpgradeFactor EEUCUpgradeFactor;
 
 // mFactors (16) and mMaxLevel are EeDataUpgradeFields (ee_data tables.rs: the record, its copy and the defaults)
 class EEUCUpgradeTable : public EeDataUpgradeFields {

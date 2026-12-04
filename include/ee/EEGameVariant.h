@@ -29,22 +29,9 @@ public:
     // ee/EEDbRecords.h). Header-only since the game's leaves round 2 (EEGameVariant.cpp went).
     template <class F> static long Load(F* inFile) { return EEDbLoadList(inFile, EeDataList::GameVariants); }
     static void Unload() { ee_data_list_clear(EeDataList::GameVariants); }
-    // 0xd6b74: the float of the first (set, factor) pair whose unit set holds the type, else 0
-    float GetFactor(long inUnitType) const
-    {
-        for (unsigned long i = 0; i < 10; i++) {
-            if (this->mSets[i] > 0 && ee_unit_sets_contains((size_t)this->mSets[i], (uint32_t)inUnitType))
-                return this->mFactors[i];
-        }
-        return 0.0f;
-    }
-    // inline: the tech tree's cost factors load first, before the other operands (provisional names)
-    float GetCostSetFactor() const { return this->mCostSetFactor; }
 
     // the members are EeDataGameVariantFields (ee_data tables.rs): the pairs' factors and sets, the cost, work-time,
     // morale and earthquake factors, the index, name, cost set and selectable flag
 };
-
-inline EEGameVariant* EEGetGameVariantAt(unsigned long inIndex) { return gGameVariants[inIndex]; }   // inline (lobby 0x5dde02) (provisional name)
 
 #endif

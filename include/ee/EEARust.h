@@ -16,10 +16,6 @@
 #include "rust/game/screens.h"
 
 class EEMessage;
-class EEUnit;
-class EEPlayer;
-class UIForm;
-class EECalamityClass;
 
 // the kinds are Rust's EE_SCREENS_GA_* (ee_game screens game_actions.rs)
 class EEARust : public EEAction, public EeScreensGaFields {
@@ -42,29 +38,8 @@ public:
         ee_screens_ga_select_in_rectangle(this, &inRectangle);
     }
     void SetMessage(EEMessage* inMessage) { this->mMessage = inMessage; }
-    // the build's placements of mTechnology
-    void Build(const GE2DPoint& inLocation) { ee_screens_ga_build(this, inLocation.GetX(), inLocation.GetY()); }
-    void BuildGate(const GE2DPoint& inLocation, long inSide)
-    {
-        ee_screens_ga_build_gate(this, inLocation.GetX(), inLocation.GetY(), (int32_t)inSide);
-    }
-    void BuildWall(const GE2DPoint& inStart, const GE2DPoint& inEnd)
-    {
-        ee_screens_ga_build_wall(this, inStart.GetX(), inStart.GetY(), inEnd.GetX(), inEnd.GetY());
-    }
-    // the calamity's cast and check at a screen point
-    void Cast(const GE2DPoint& inLocation) { ee_screens_ga_cast(this, inLocation.GetX(), inLocation.GetY()); }
-    long Check(const GE2DPoint& inLocation) { return ee_screens_ga_check(this, inLocation.GetX(), inLocation.GetY()); }
-    void SetCalamity(long inTechnology, EECalamityClass* inClass)
-    {
-        this->mTechnology = (int32_t)inTechnology;
-        this->mCalamityClass = inClass;
-    }
-    void SetCasterID(long inCasterID) { this->mCasterID = (int32_t)inCasterID; }
     // the camera's targets (both post the action)
     void SetLocation(long inX, long inY) { ee_screens_ga_set_location(this, (int32_t)inX, (int32_t)inY); }
-    // the edge scroll: which edges the mouse touches; true while it scrolls
-    bool Update(const GE2DPoint& inPoint) { return ee_screens_ga_scroll_update(this, inPoint.GetX(), inPoint.GetY()); }
 
     GE2DPoint mPoint;                       // the mini map's click (the file-static transformation maps it)
     GERectangle mEdges;                     // the edge scroll's inner rectangle (outside it the camera scrolls)
@@ -96,14 +71,6 @@ public:
         this->mNoPop = inNoPop;
     }
 };
-class EEABuild : public EEARust {
-public:
-    EEABuild() : EEARust(EE_SCREENS_GA_BUILD) {}
-};
-class EEACalamity : public EEARust {
-public:
-    EEACalamity() : EEARust(EE_SCREENS_GA_CALAMITY) {}
-};
 class EEACenterCamera : public EEARust {
 public:
     EEACenterCamera() : EEARust(EE_SCREENS_GA_CENTER_CAMERA) {}
@@ -122,25 +89,9 @@ class EEALasso : public EEARust {
 public:
     EEALasso(uint32_t inKind = EE_SCREENS_GA_LASSO) : EEARust(inKind) {}
 };
-class EEAMiniMap : public EEARust {
-public:
-    EEAMiniMap() : EEARust(EE_SCREENS_GA_MINI_MAP) {}
-};
 class EEAMouseClick : public EEARust {
 public:
     EEAMouseClick(uint32_t inKind = EE_SCREENS_GA_MOUSE_CLICK) : EEARust(inKind) {}
-};
-class EEAPlayerEvent : public EEARust {
-public:
-    EEAPlayerEvent() : EEARust(EE_SCREENS_GA_PLAYER_EVENT) {}
-};
-class EEARemovePlayer : public EEARust {
-public:
-    EEARemovePlayer(unsigned char inPlayer, bool inExiting = false) : EEARust(EE_SCREENS_GA_REMOVE_PLAYER)
-    {
-        this->mPlayer = inPlayer;
-        this->mIsExiting = inExiting;
-    }
 };
 class EEAResetAllPlayerInfo : public EEARust {
 public:
@@ -159,31 +110,10 @@ class EEAScroll : public EEARust {
 public:
     EEAScroll() : EEARust(EE_SCREENS_GA_SCROLL) {}
 };
-class EEAServerMigration : public EEARust {
+// the scenario editor's quick save/load: its current tab resumed after
+class EESEAQuickSaveLoad : public EEARust {
 public:
-    EEAServerMigration() : EEARust(EE_SCREENS_GA_MIGRATION) {}
-};
-class EEAUpgradeImprovement : public EEARust {
-public:
-    // posts itself (inRaise: raise, else lower; inIsInGame: by message, else the scenario editor's direct change)
-    EEAUpgradeImprovement(EEUnit* inUnit, long inImprovement, bool inRaise, bool inIsInGame) : EEARust(EE_SCREENS_GA_UPGRADE)
-    {
-        ee_screens_ga_upgrade_begin(this, inUnit, (int32_t)inImprovement, inRaise, inIsInGame);
-    }
-};
-class EEAUserPauseGame : public EEARust {
-public:
-    EEAUserPauseGame() : EEARust(EE_SCREENS_GA_PAUSE) {}
-};
-// the quick save/load of EEQuickSave<inName> (mIsLoad: load, else save; mWriteToFile: the save written to disk)
-class EEAQuickSaveLoad : public EEARust {
-public:
-    EEAQuickSaveLoad(const UString& inName, uint32_t inKind = EE_SCREENS_GA_QUICK) : EEARust(inKind) { this->mName = inName; }
-};
-// the scenario editor's: its current tab resumed after
-class EESEAQuickSaveLoad : public EEAQuickSaveLoad {
-public:
-    EESEAQuickSaveLoad(const UString& inName) : EEAQuickSaveLoad(inName, EE_SCREENS_GA_EDITOR_QUICK) {}
+    EESEAQuickSaveLoad(const UString& inName) : EEARust(EE_SCREENS_GA_EDITOR_QUICK) { this->mName = inName; }
 };
 
 // The scenario editor's (Scenario Editor Actions). The click and lasso apply their message to the editor's

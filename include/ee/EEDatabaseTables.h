@@ -12,18 +12,14 @@
 #include <vector>
 
 #include "ee/EEWorldConstants.h"
-#include "ee/EEGlobalConstants.h"
 #include "ee/EEDbList.h"
 #include "rust/data/records.h"
 #include "rust/game/records.h"
 #include "lle/GEColor.h"
 #include "rust/sim/combat.h"
 
-class FSFileSpec;
-class EEUnitClass;
-class GETerrainMesh;
-class GETexture;
-class GETextureSet;
+const float kHeightEpsilon = 0.01f;
+
 
 // the terrains' and the cliff terrains' tables (Rust's: ee_data db_tables.rs)
 extern "C" EeDbPtrTable ee_db_terrains, ee_db_cliff_terrains;

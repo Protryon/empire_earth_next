@@ -56,11 +56,6 @@ struct EEUIManagerCall : public EeScreensManagerCallObjects {   // the pointers:
 // 0x274df1 DisplayQuestion: inAlignment EEUIFError::Display*'s) and 0x274e69 StartScenarioEditor (a local server
 // with a human in slot 0 and computers in slots 1..15, then loading)
 typedef UIManager EEUIManager;
-inline void UIManager::DisplayYesNoCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm,
-                                          EEUIFErrorCallback inYes, EEUIFErrorCallback inNo)
-{
-    EEUIFErrorDisplay(this, EE_SCREENS_DIALOG_YES_NO_CANCEL, inMessage, inAlignment, inForm, inYes, inNo, NULL, false);
-}
 inline void UIManager::DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm,
                                       EEUIFErrorCallback inCallback, bool inFlag)
 {
@@ -77,7 +72,6 @@ inline void UIManager::DisplayQuestion(const UWideString& inMessage, unsigned lo
 {
     EEUIFErrorDisplay(this, EE_SCREENS_DIALOG_QUESTION, inMessage, inAlignment, inForm, inYes, inNo, NULL, false);
 }
-inline void UIManager::StartScenarioEditor() { ee_screens_ui_manager_start_editor(EEUIManagerCall(this).Ptr()); }
 
 extern EEUIManager* gUIManager;
 

@@ -22,8 +22,6 @@
 #include "lle/UIEvent.h"
 
 class EEAction;
-class EECivilization;
-class FSFileSpec;
 class GEColor;
 class UIForm;
 class UWideString;
@@ -41,9 +39,7 @@ public:
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
 
     // the posts (thread message ids; provisional names by message number)
-    long OpenCivilizationBuilder(EECivilization* inCivilization, bool inFlag) { return this->Post(0x420, inCivilization, (void*)inFlag); }
     long CloseForm(UIForm* inForm) { return this->Post(0x419, inForm); }
-    long SwitchToForm(UIForm* inForm) { return this->Post(0x414, inForm); }
     void UpdateJITManufacturing() { this->Post(0x416); }
     void PostPauseInformation(bool inFlag) { this->Post(0x427, (void*)inFlag); }
     void PostUpdateBackgroundMedia() { this->Post(0x403); }
@@ -63,8 +59,6 @@ public:
     }
     // 0x422 (a copy)
     void PostDialogMessage(const EESMDialogMessage& inMessage) { this->Post(0x422, ee_scenario_message_clone(&inMessage), NULL); }
-    // Posts loading a saved game file (message 0x408)
-    void PostLoadSavedGame(const FSFileSpec& inSpec) { this->Post(0x408, new FSFileSpec(inSpec), NULL); }   // 0x408 (a copy; EEUserInterface.cpp)
     // 0x418: a new chat line (the original's EEChatLogEntry: the Rust EeScreensChatEntry, ee_screens chat_log_ffi.rs)
     // with a name, colour, text, display time and type
     long AddChatLogEntry(const GEColor& inColor, const UWideString& inName, const UWideString& inText,

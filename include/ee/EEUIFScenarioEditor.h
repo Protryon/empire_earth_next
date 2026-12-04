@@ -18,27 +18,17 @@
 #include "lle/UIForm.h"
 #include "ee/EECivilization.h"
 class EESELoadThread;
-class EEUIFSEBrushGroup;
 class EEUnit;
 
 // the form's trigger tab: the jump to a combo box's right-clicked entry (EESETSTrigger.cpp; inKind the combo's screen)
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
 // the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
 extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
-extern GEFont* gU531930;          // 0x531930 (Empire Earth.cpp's font)
 extern GEViewport gViewport;
 void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (EEGhostUnit.cpp: the ghost at the mouse)
 
-// The editor statement hosts' helpers: a made object's handle into i0 (low 32 bits) and i1 (high) (the
-// statements' out integers); a text into the caller's buffer of inCapacity bytes, answering its whole length
+// The editor statement hosts' helpers: a made object's handle into i0 (low 32 bits) and i1 (high)
 inline int32_t EESEOut(int32_t* i, const void* inObject) { memcpy(i, &inObject, sizeof(inObject)); return 0; }
-inline int32_t EESEWrite(void* outBuffer, int32_t inCapacity, const char* inText)
-{
-    size_t theLength = strlen(inText);
-    memcpy(outBuffer, inText, theLength < (size_t)(inCapacity > 0 ? inCapacity : 0) ? theLength : (size_t)inCapacity);
-    return (int32_t)theLength;
-}
-inline int32_t EESEWrite(void* outBuffer, int32_t inCapacity, const UWideString& inText) { return EESEWrite(outBuffer, inCapacity, (const char*)inText); }
 extern bool gB4C3220;
 
 class EEUIFScenarioEditor : public UIForm {
@@ -59,8 +49,6 @@ public:
     void ResumeCurrentGroup() { this->Call(EE_SCREENS_SEFM_RESUME_GROUP); }   // 0x19f757: resumed, its Load
     // the selection: cleared (the cargo panel and the unit status hidden)
     void ClearSelection() { this->Call(EE_SCREENS_SEFM_CLEAR_SELECTION); }
-    // 0x19f615 (EEUIFSEMainButton::Check): full view entered or left, the tab's controls enabled, its group entered
-    void SelectTab(unsigned char inFlag, long inTab) { this->Call(EE_SCREENS_SEFM_SELECT_TAB, (int32_t)(inFlag | (inTab << 8))); }
     // 0x19fd09 (EESEAChangeLoadText): the top label's text, hidden for an empty one
     void SetLoadText(const UWideString& inText)
     {
@@ -73,31 +61,21 @@ public:
         EEUnitHandleResolve(ee_screens_sefm_selected(this->mRust, (ptrdiff_t)inIndex), theUnit);
         return theUnit;
     }
-    EEUnit* GetFirstSelectedUnit() const { return (unsigned long)ee_screens_sefm_selected(this->mRust, -1) == 0 ? NULL : this->GetSelectedUnit(0); }
     size_t GetSlot(uint32_t inSlot) const { return ee_screens_sefm_get(this->mRust, inSlot); }
     // the tab groups (ee_screens editor_groups_ffi.rs; once EEUIFSEMainGroup and its seven subclasses) and their tabs'
     // Rust objects (kEditorTab*: an EeScreensSeMap* .. EeScreensSeInstructions*)
     void* GetTab(long inGroup) const { return ee_screens_segr_tab((EeScreensSeGroup*)this->GetSlot(EE_SCREENS_SEFM_GROUP + inGroup)); }
     EeScreensSeTriggerTab* GetTriggerTab() const { return (EeScreensSeTriggerTab*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS); }
     EeScreensSeUnit* GetUnitTab() const { return (EeScreensSeUnit*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_UNITS); }
-    // the trigger tab's members (EE_SCREENS_SETS_*), its name or description box, its sub-screens' own calls with
-    // their selections where their classes passed them (EE_SCREENS_SETR_*, _SESC_*, _SEOB_*, _SEAR_*) and slots
-    void TriggerCall(uint32_t inWhat, uint32_t inA = 0) const { ee_screens_sets_call(this->GetTriggerTab(), inWhat, inA, 0.0f, 0.0f, NULL); }
     uint32_t TriggerSubOp(long inScreen, uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const
     {
         return ee_screens_sets_sub_op(this->GetTriggerTab(), (uint32_t)inScreen, inWhat, inA, inB);
     }
-    void TriggerSubSlot(long inScreen, int32_t inSlot) const { ee_screens_sets_sub_call(this->GetTriggerTab(), (uint32_t)inScreen, inSlot, 0.0f, 0.0f); }
     // the unit tab's members (EE_SCREENS_SEUN_*) and the state read from outside it (the move and placement actions,
     // the boarding finder, the render's lasso: the unit under the mouse while placing, -1 none)
     void UnitCall(uint32_t inWhat, int32_t inA = 0, void* inP = NULL) const { ee_screens_seun_call(this->GetUnitTab(), inWhat, inA, 0.0f, 0.0f, inP); }
     long GetUnitUnderMouse() const { return ee_screens_seun_get(this->GetUnitTab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE); }
-    // the player tab's members (EE_SCREENS_SEPL_*)
-    uint32_t PlayerCall(uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const { return ee_screens_sepl_call((EeScreensSePlayers*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS), inWhat, inA, inB); }
-    EEUIFSEBrushGroup* GetBrushGroup() const { return (EEUIFSEBrushGroup*)this->GetSlot(EE_SCREENS_SEFM_BRUSH_GROUP); }
     EESELoadThread* GetLoadThread() const { return (EESELoadThread*)this->GetSlot(EE_SCREENS_SEFM_LOAD_THREAD); }
-    GETexture* GetButtonTexture() const { return (GETexture*)this->GetSlot(EE_SCREENS_SEFM_BUTTON_TEXTURE); }
-    UIComboBox* GetPlayerComboBox() const { return (UIComboBox*)this->GetSlot(EE_SCREENS_SEFM_PLAYER_COMBO); }
 
     EECivilization mC1A0;                   // +0x1a0 (the civilization builder's)
     EeScreensSeForm* mRust;                 // the form (editor_form.rs)

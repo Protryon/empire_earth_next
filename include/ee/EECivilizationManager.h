@@ -5,7 +5,6 @@
 #define EE_EECIVILIZATIONMANAGER_H
 
 #include <stdint.h>   // int32_t/uint32_t: the on-disk fields' fixed widths
-#include <string>
 #include <vector>
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
@@ -14,9 +13,6 @@ class FSFile;
 
 #include "ee/EECivUpgrade.h"   // EECivUpgrade: (category << 16) | level
 
-class EECBUIListBox;
-class UString;
-class UWideString;
 
 // One civilization of the list (0x78 bytes: the manager's vector +0x5210, copied by GetCivilizations; operator+
 // 0x17a95e scales by 0x78). Names are provisional. The body is visible to every
@@ -28,10 +24,6 @@ struct EECivilizationEntry : EeTechCivEntry {
     const char* GetFileName() const { return this->mFileName; }
 };
 
-// Actual serialized600-byte category row,35 records at manager+4. Names provisional.
-// The records are Rust's (ee_sim tech civ.rs EeTechCivLevel, EeTechCivCategory, with the size assert).
-typedef EeTechCivCategory EECivilizationCategoryEntry;
-
 // Whole in Rust (ee_tech civ.rs, civ_apply.rs; civilization builder lane, round 2): the tables (the categories and
 // their levels and ids, the powers' category, the premade civilizations and eras) and every query and apply; the
 // class keeps its name and methods (forwarders in EECivilizationManager.cpp, the host of the Rust simulation).
@@ -42,10 +34,6 @@ public:
     // Creates the civilization manager (the tables are Rust's: it binds the game's rules for them)
     EECivilizationManager() { ee_tech_civ_bind_rules(EEGetRules().RustRules()); }
     // (port: no vtable; the original's one slot was the deleting dtor)
-    const EECivilizationEntry& GetCivilization(unsigned long inIndex)
-    {
-        return *reinterpret_cast<const EECivilizationEntry*>(ee_tech_civ_civilization((uint32_t)inIndex));
-    }   // (the original's vector's [])
     bool LookupLevel(EECivUpgrade inUpgrade, float* outValue, float* outBonus)
     {
         return ee_tech_civ_category_level((uint32_t)(unsigned long)(inUpgrade >> kCivUpgradeLevelBits), (uint32_t)(unsigned long)(inUpgrade & kCivUpgradeLevelMask), outValue, outBonus);

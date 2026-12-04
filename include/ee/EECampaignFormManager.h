@@ -16,9 +16,6 @@ public:
     // EECampaign.cpp 0x28befc..0x28d82d (provisional name; the archive tag keys' chains, then the members in
     // alphabetical order); the dtor is implicit (inline COMDAT 0x1317a9). Names are provisional.
     EECampaign();                           // 0x28c08c (+0x74 = gStartupDirectory + "data\")
-    // Returns the campaign name
-    // 0x28c602 (+0x60)
-    const UWideString& GetCampaignName() { return this->mCampaignName; }
     // Saves the campaign: its tags (password encrypted), then the archive of its files; needs a campaign name; returns
     // whether it worked, with an error text otherwise (ee_game campaign.rs campaign_save)
     bool Save(UWideString& outError) { return ee_campaign_save(this, &outError); }

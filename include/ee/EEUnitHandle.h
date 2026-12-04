@@ -27,7 +27,6 @@
 
 class EEUnit;
 typedef EEUnit RTSUnit;   // ee/RTSUnit.h
-class EEUnit;
 class EEComplexUnit;
 
 // The registry (RTSUnit.cpp over ee_units)

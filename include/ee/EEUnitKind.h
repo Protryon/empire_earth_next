@@ -15,22 +15,12 @@
 
 // the tables (kinds.rs; cbindgen exports no statics)
 extern "C" {
-extern const uint32_t EE_UNIT_GOAL_KINDS[256];    // the goal classes of each EEUnitGoal::mKind
 extern const uint64_t EE_UNIT_CLASS_KINDS[256];   // the unit classes of each EEUnitClass::mCategory (below 256)
 extern const uint32_t EE_UNIT_OBJECT_KINDS[256];  // the unit object classes of each RTSUnit::mObjectKind
-extern const uint8_t EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_COUNT][256];  // each virtual's body by category (cls_dispatch.rs)
 }
-
-// The goal classes' test (EEGoalCast<EEUGLocation>) went with the last goal class that was a C++ class of its own:
-// every goal is an EEUGRust tested by its mKind (ee/EEUGRust.h: EELocationGoalCast and the others, R5b.4 round 21).
-// The unit classes went the same way in R5b.4 round 32: the 36 EEUC* subclasses are kinds of one EEUnitClass, tested
-// by these bits (EEUnitClassKinds.cpp's dispatchers run each kind's bodies).
 
 // a class's kind bits (its category's entry: its own kind's EE_CLASS_KIND_* bit and its ancestors')
 template <class C> inline uint64_t EEUnitClassKinds(const C* inClass) { return (unsigned long)inClass->mCategory < 256 ? EE_UNIT_CLASS_KINDS[inClass->mCategory] : 0; }
-
-// the body EEUnitClass's virtual inVirtual (an EE_UNITS_BODY_* row) runs for inClass: 0 the default, n its n-th
-template <class C> inline unsigned EEClassBody(const C* inClass, size_t inVirtual) { return (unsigned long)inClass->mCategory < 256 ? EE_UNIT_CLASS_BODIES[inVirtual][inClass->mCategory] : 0; }
 
 // whether inClass (not NULL) is of kind B (an EE_CLASS_KIND_* bit): what dynamic_cast<EEUC*> tested
 template <uint64_t B, class C> inline bool EEUnitClassIsKind(const C* inClass) { return (EEUnitClassKinds(inClass) & B) != 0; }

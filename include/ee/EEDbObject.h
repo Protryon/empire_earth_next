@@ -5,7 +5,6 @@
 #ifndef EE_EEDBOBJECT_H
 #define EE_EEDBOBJECT_H
 
-class FSFileSpec;
 
 // Since the game's leaves round 2 a record is ee_data's bytes (tables.rs ee_data_objects_*; ee/EEDatabase.h): the
 // class is their layout (the original's vtable, its unread +0x7ac name and its Load went).

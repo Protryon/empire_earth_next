@@ -8,10 +8,7 @@
 #include "rust/game/records.h"
 #include "rust/game/app.h"
 
-class FSFile;
 
-class EEUnit;
-class EEComplexUnit;
 // the ambient sounds' world analyzer (+0x04 of the manager; its vtable is stored by the manager's ctor) (provisional
 // name)
 // name from that vtable's RTTI
@@ -35,7 +32,6 @@ public:
     // ambient_io.rs game_set_enabled, game_stop_sounds, game_restart, game_pause, game_count_frame, game_update)
     // (Load 0x125012, the 0x98-byte sound records: ee_game gamecpp ambient_io.rs ee_gamecpp_ambient_load; ClearSounds:
     // ee_gamecpp_ambient_clear)
-    float Random() { return this->mRandom.Generate(); }   // inline (COMDAT 0x12737c)
 
     EEAmbientWorldAnalyzer mAnalyzer;       // +0x04 (the ctor stored its vtable)
     URandom mRandom;                        // +0x34 (seed 1)

@@ -11,7 +11,6 @@
 
 #include <vector>
 
-class UString;
 
 // every member is the Rust base's (ee_sim player_civ.rs EeGameCivFields; player/tech round 8): the two upgrade lists
 // (Rust-owned arrays: mItems, mCount; were std::vector<EECivUpgrade>), the name (a UWideString handle) and the points
@@ -42,8 +41,6 @@ public:
         return ee_gamecpp_civ_load(this, inMajorVersion, inMinorVersion, &inFile);
     }
     long Save(FSFile& outFile) { return ee_gamecpp_civ_save(this, &outFile); }   // 0x12c9ee (EEPlayer::Save; provisional name)
-    bool GetNoPointsAdded() { return this->mNoPointsAdded; }   // 0x12c6fa (mB3C; EEPlayer::RepairPointers; provisional name)
-    bool GetUnchanged() { return this->mUnchanged; }
     long GetAvailablePoints() { return this->mAvailablePoints; }   // the points left to spend
     long GetMaxPoints() { return this->mMaxPoints; }
     // (the original's +0x00 mPurchasedUpgrades, +0x10 mDeferredUpgrades, +0x20 mName: the record's)

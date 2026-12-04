@@ -24,8 +24,6 @@ public:
         this->mControlKind = ee_screens_rc_control_kind(inKind);
         this->mKindRecord = inFields;
     }
-    // the host (ee_screenscpp_hud_ctl): EE_SCREENS_HC_* and the editor command control's ops
-    static int64_t HostOp(EEUIRustControl* inControl, uint32_t inOp, int64_t inA, int64_t inB, float* ioF);
     void* Host() { return this; }   // the host's object (what ee_screenscpp_hud_ctl casts back)
 };
 

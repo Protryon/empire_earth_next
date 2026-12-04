@@ -13,44 +13,19 @@ class EEUserInterface;
 
 extern UResourceFile* gResource;            // 0x5318ec ("::gResource->GetString(...)" asserts; new'd at 0x140ed6)
 extern EEUserInterface* gUserInterface;     // 0x5318f8 (new EEUserInterface, 0x60 bytes, at 0x141448)
-// 0x5308cd: set by the game-settings form (0x1d812e); the hot-key zoom (0x1d9cc8) and the wheel zoom (0x1e9f46) do
-// nothing while it is clear. Provisional name; probably a field of a game-options global
-extern bool& gZoomEnabled;
-// 0x4e917c: the cursor location the unit picker and the aircraft hot keys use (provisional name)
 // 0x529067: cleared when the unit hot keys move the camera (24 users; provisional name)
 extern bool gCameraFollowing;
-// 0x5308e8 / 0x5308e9 (after gGamePreferences): EEGraphics saves screen shots as jpg while the first is set and
-// redraws the whole UI every frame while the second is set (provisional names)
-extern bool& gTakeJPGScreenshots;
-extern bool& gAntiAliasing;
-// 0x52fa88 is not a global: gGameState.mGameOptions.mIsMultiplayer (ee/EEGameState.h); the main screen sets it
-extern long& gGameStateLoadType;            // 0x52fa58 (= 2 when a local server starts a game: SPLE LoadFile, 0x12ccd0; provisional name)
 // game functions the EEM* messages call (provisional names and argument types)
-class EEComplexUnit;
-class EEUnitClass;
-template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 class GE3DPoint;
 class EEPlayer;
-// 0x244e95 (cdecl): inUnit replaced by a new unit of inClass for inPlayer (EEMPackUnpack; provisional name)
-EEComplexUnit* EEReplaceUnit(EEComplexUnit* inUnit, unsigned long inPlayer, EEUnitClass* inClass);
-// 0x24edf6 (cdecl): places inUnit of inClass for inPlayer at inTile (EEMPackUnpack; provisional name)
-template <class T> class U2DPoint;
-void EEPlaceUnit(EEComplexUnit* inUnit, EEUnitClass* inClass, EEPlayer* inPlayer, const U2DPoint<long>& inTile, bool inArg);
 // 0x24f21d (cdecl): can a unit of inType stand at (inX, inY) (EEMPackUnpack's helper; provisional name)
 bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX, long inY, bool inSkipPlayerChecks, long inIgnoreOwner);
-class EEPlayer;
-class EESoundObject;
-extern unsigned long gCollisionDetectionUnit;   // 0x4c2378 (unsigned: EEPhysics 0x15401e's fidiv) (initialised .data; EEMToggleCollisionDetection sets it)
 class UWideString;
-// 0x280a05 (Civilization Builder; EEMCivUpgradesRequested): requires <vector>
 
 class UString;
-// the saved-game / scenario file extensions and the files the lobby's load screens picked (provisional names; init
-// chains 0x13ea01 ".ees" / 0x13ea33 ".scn"; the lobby reads and assigns the two names)
+// the saved-game / scenario file extensions (provisional names; init chains 0x13ea01 ".ees" / 0x13ea33 ".scn")
 extern UString gSavedGameExtension;        // 0x530ba8 ".ees"
 extern UString gScenarioExtension;         // 0x530b98 ".scn"
-extern UString& gLoadSavedGameName;
-extern UString& gLoadScenarioName;
 extern long& gDifficultyLevel;              // 0x530870 (the lobby difficulty also sets it; provisional name)
 // 0x5319e8: the free camera is on (the mouse revolve/rotate events need it; 10+ users around 0xeda02..0x109eee;
 // provisional name)
@@ -58,14 +33,11 @@ extern bool gFreeCamera;
 extern UWideString& gPlayerName;            // 0x530768 the single player's name (the SP screen's edit box 8; provisional name)
 extern UWideString gGameVersion;           // 0x529a08 (the version a client sends with its connection request; provisional name)
 extern uint32_t gBinaryChecksum;      // 0x5319e4 (likewise, the binary checksum; provisional name)
-extern unsigned long& gNetworkAdapter;      // 0x5308a0 (passed to the local server's ctor by the SP random map; provisional name)
-extern long& gDifficultyLevel2;             // 0x530704 (likewise; provisional name)
 
 // 0x27a432 (User Interface Thread): the text of a resource reference through gResource->GetString, else a copy
 // (provisional name and meaning; the campaign editor shows its fields through it)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 extern unsigned long& gTexturePixelDepth;   // the textures' depth (Empire Earth.cpp)
-class EEUnit;
 // 0x27a737 (cdecl): the tile picked at inPoint (EEMap::PickScreenTile; true) or else the tile under it (false) and its
 // coordinates (the out pointer is an EETile*, both stores come from EEMap tile lookups);
 // EEACalamity::Cast/Check pass (location, &unit, mX, mY, true) (provisional names; types inferred)
@@ -77,10 +49,8 @@ class GE3DPoint;
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag);
 // (0x27a644 EEMakeCalamityEffect, the flare effect at a location for the current player: ee_game gamecpp
 // ee_gamecpp_make_click_effect, called directly)
-class EEComplexUnit;
 // 0x27a7f5 (cdecl): message 0x41b for the keyboard's modifier state in the game / scenario editor forms (0x27518a)
 // (provisional name)
-class EEUIFMainGame;
 extern UString gMultiplayerString;         // 0x562fd8 (EEGlobals.cpp; constructed by UI Events/EEScreens.cpp, ""; provisional name)
 // the built-in campaigns' names (Empire Earth.cpp init chains 0x13eef8..; provisional names)
 extern UWideString gCampaignAOCRoman;      // 0x52a2f8 "AOCRoman"
@@ -112,7 +82,6 @@ extern GEModelManager* gModelManager;
 // 0x21080d (cdecl): EEMBuildGate::Execute's work (the tile of the gate's point, then the message's three longs)
 // (provisional name and argument names)
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
-class GERectangle;
 // (0x140251 EESetGameViewRectangle, the game view rectangle scaled to the game window unless the free camera is on:
 // ee_game gamecpp startup.rs ee_gamecpp_startup_game_view, called directly)
 // (provisional names): what EEDataPreLoading::LoadGame (0xd439f) reads and calls
@@ -123,9 +92,6 @@ void EELoadSound(const UString& inName, unsigned long inType, unsigned long& out
                  unsigned long inFlag);
 extern UString gDataPreLoadingThreadName;  // 0x52a250 "DataPreLd" (the thread's SetName)
 
-// 0x529510: 9 or 10 selects which collision sphere EEMChangeSelectedUnitCollisionSphere grows/shrinks (a debug
-// setting; provisional name)
-extern long gCollisionSphereMode;
 // 0x531908: the game's file search path (74 users; the texture, model and sound managers share it through
 // 0x140d3c; the campaign form adds the campaign's archive to it). (provisional names)
 class FSPath;
@@ -139,17 +105,5 @@ class GEWindow;
 class GEFont;
 extern GEWindow* gGameWindow;
 extern GEFont* gFontTahoma10;              // 0x531998 (EEE3DGoal's countdown; provisional name by the order)
-extern GEFont* gFontTahoma12;
-extern GEFont* gFontTahoma14;
-extern GEFont* gFontTahoma16;
-
-// (0x13f736 EEGetFileChecksum, a byte sum of the files matching a pattern in a directory: ee_game gamecpp
-// ee_gamecpp_entry_file_checksum, called directly)
-
-// Actual existing global531940, original main definition and GamePage reads.
-class GEFont;
-extern GEFont* gFontArial18;
-
-unsigned long EEMenuHeight();
 
 #endif

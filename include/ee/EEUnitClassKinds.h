@@ -4,15 +4,8 @@
 #define EE_EEUNITCLASSKINDS_H
 
 #include <stdint.h>
-#include <vector>
 
 #include "ee/EEUnit.h"
-
-class EEComplexUnit;
-class EEUnit;
-class EESoundObject;
-class EEPhysicsModel;
-template <class T> class U2DPoint;
 
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion);  // 0x24e7da (the unit itself, passed on to EEMakeUnitCopy/EEAddDeadUnitStatistic)
 // cdecl helpers of the flying classes (provisional names; types inferred)

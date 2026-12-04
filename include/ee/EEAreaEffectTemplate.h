@@ -14,17 +14,6 @@
 #include "rust/sim/tech.h"
 #include "rust/game/screens.h"
 
-class EEGraphicEffect;
-class EEMedia;
-class EEComplexUnit;
-class GE2DPoint;
-
-// One area-effect template record as EEAEManager::Load 0x27b079 reads it (0xbc bytes, zeroed first; its name is
-// printed when Init fails: "Error reading area effect template %s"). Field names follow the template members they
-// fill (Init 0x27c489). Provisional name; layout inferred. The Rust EeAreaEffectData has the same layout.
-// the record is the Rust one (ee_sim tech area_effect.rs: the same field names; 188 bytes on every target)
-typedef EeAreaEffectData EEAreaEffectData;
-
 // Inherited from EeAreaEffectTemplateFields (the original's offsets): mKind +0x20 (EEE2DMarchingIcons's area-effect
 // type), mShape +0x24 (1 a square, 2 a circle), mMode +0x28 (AffectsPlayer's relation), mRadius +0x2c, mColorAlpha
 // +0x30, mID +0x34 (EEE2DMarchingIcons::mIconCount), mUnitSet +0x38, mMaxLevel +0x3c, mLevel +0x40, mL44..mL4C, mRed
