@@ -1,0 +1,1150 @@
+//! `EEMap.cpp` (`EECore9OpB2`) and `Empire Earth.cpp` (`EECommandLineOp`, `EEGameStateOp`, `ee_gamecpp`,
+//! `EEStartupOp`, `EECore10OpD`) host cases answered directly in Rust (sim round 2).
+#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
+#![allow(clippy::too_many_lines)]
+
+use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ptr::addr_of;
+
+use ee_base::fs::archive_obj::EeFsArchiveObj;
+use ee_base::fs::cppfile;
+use ee_base::fs::path_obj::{self, EeFsPath};
+use ee_base::fs::spec::{EeFsSpec, EeFsString};
+use ee_base::math::types::{Ge3DLine, GeVector};
+use ee_base::records::{Ge3DPoint, GeColor};
+use ee_base::ustring::{
+    ee_ustring_assign_text, ee_ustring_init_text, ee_ustring_startup_path, ee_ustring_text, ee_uwstring_assign,
+    ee_uwstring_assign_text, ee_uwstring_length, ee_uwstring_text, EeUStringObj, EeUWideString, EeUWideStringObj,
+};
+use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_flag, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
+use ee_render::dx7::surfobj::{
+    ee_dx7sf_bytes_per_row, ee_dx7sf_clear, ee_dx7sf_copy_to, ee_dx7sf_lock, ee_dx7sf_memory, ee_dx7sf_unlock,
+};
+use ee_render::ge::cppobj;
+use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_resize, ee_ge_win_size};
+use ee_render::ge::texobj_tex::{ee_ge_tex_get, EeGeTexVal};
+use ee_render::ge::texture_ffi::ee_ge_pack_color_float;
+use ee_sim::world::layout::layout;
+
+use super::db_media::{self, EeGameTerrain};
+use super::global_objects as gobj;
+use super::globals as g;
+use super::records as rec;
+use super::{wstr, EeGameCpp as O, P};
+use crate::rts::ge_direct as ge;
+use crate::rts::minimap::EeRtsMiniMapFields;
+use crate::screens::fs_direct;
+
+/// cbindgen:ignore
+mod sys {
+    use core::ffi::{c_char, c_long, c_ulong, c_void};
+    extern "C" {
+        pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
+        pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
+        pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
+        pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
+        pub fn ee_gamecpp_ps_validate(file: *mut c_void, error: *mut c_void) -> c_long;
+        pub fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool;
+        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
+        pub fn ee_rts_graphics_shutdown(g: *mut c_void);
+        pub fn ee_rts_graphics_set_surface(g: *mut c_void, s: *mut c_void);
+        pub fn ee_rts_mouse_pointer_post(msg: u32, surface: *mut c_void);
+        pub fn ee_gfx_geffect_sort_media(data: *const *mut c_void, size: usize);
+        pub static ee_db_media: ee_data::db_tables::EeDbPtrTable;
+        pub fn gx_game_size(percent: c_ulong, windowed: bool, out_w: *mut c_ulong, out_h: *mut c_ulong);
+        pub fn PlatWindowShow(win: *mut c_void, show: i32);
+        pub fn PlatWindowRaise(win: *mut c_void);
+        pub fn PlatWindowSetFixedSize(win: *mut c_void, fixed: i32);
+        pub fn PlatTextInputStart(win: *mut c_void, x: i32, y: i32, w: i32, h: i32);
+        pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
+        pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
+        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
+        #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
+        #[cfg_attr(not(windows), link_name = "gGameVersion")]
+        pub static gGameVersion: *mut c_void;
+    }
+}
+
+fn startup(directory: bool) -> *const EeFsString {
+    ee_ustring_startup_path(directory) as *const EeFsString
+}
+
+struct TempUStr(EeFsString);
+impl TempUStr {
+    fn from_cstr(c: *const c_char) -> Self {
+        let mut s = EeFsString::blank();
+        // SAFETY: fresh record + live C string
+        unsafe { ee_ustring_init_text(s.us(), c) };
+        Self(s)
+    }
+    fn from_bytes(b: &[u8]) -> Self {
+        let mut z = b.to_vec();
+        z.push(0);
+        Self::from_cstr(z.as_ptr().cast())
+    }
+}
+impl Drop for TempUStr {
+    fn drop(&mut self) {
+        // SAFETY: owned record
+        unsafe { self.0.free() };
+    }
+}
+
+fn path_of(path: usize) -> *mut EeFsPath {
+    // SAFETY: live `FSPath*`
+    unsafe { cppobj::counted::<EeFsPath>(path) }
+}
+
+fn cbytes(addr: i64) -> &'static [u8] {
+    let p = addr as usize as *const c_char;
+    if p.is_null() {
+        b""
+    } else {
+        // SAFETY: live NUL-terminated string
+        unsafe { CStr::from_ptr(p) }.to_bytes()
+    }
+}
+
+fn ustring_global_bytes(g: *const c_void) -> &'static [u8] {
+    // SAFETY: live global `UString`
+    unsafe {
+        let p = ee_ustring_text((*(g as *const EeUStringObj)).rec);
+        if p.is_null() {
+            b""
+        } else {
+            CStr::from_ptr(p).to_bytes()
+        }
+    }
+}
+
+fn wide_global_rec(g: *const c_void) -> *mut ee_base::ustring::EeUWideString {
+    // SAFETY: live global `UWideString`
+    unsafe { (*(g as *const EeUWideStringObj)).rec }
+}
+
+fn fwrite_bytes(file: P, bytes: &[u8]) {
+    if file != 0 && !bytes.is_empty() {
+        // SAFETY: live `FILE*`
+        unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE) };
+    }
+}
+
+fn tex_surface(tex: *mut c_void) -> P {
+    // SAFETY: live `GETexture*`
+    unsafe { ee_ge_tex_get(cppobj::counted(tex as usize), EeGeTexVal::Surface) as P }
+}
+
+fn mm_fields<'a>(mm: P) -> &'a EeRtsMiniMapFields {
+    // SAFETY: live `EEMiniMap*`
+    unsafe { &*(mm as *const EeRtsMiniMapFields) }
+}
+
+fn pack_a4r4g4b4(c: GeColor) -> i64 {
+    ee_ge_pack_color_float(2, c.red, c.green, c.blue, 1.0) as i64
+}
+
+fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
+    // SAFETY: live `gGameWindow`
+    unsafe { cppobj::plain(*addr_of!(g::gGameWindow) as usize) }
+}
+
+fn screen_dx7_at(id: c_ulong) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
+    // SAFETY: live `gRasterizer`
+    let rast = unsafe { *addr_of!(g::gRasterizer) } as usize;
+    ge::screen_dx7(ge::rs(rast, id).screen as usize)
+}
+
+fn debug_out_bytes(bytes: &[u8]) {
+    let mut cut = bytes[..bytes.len().min(1023)].to_vec();
+    cut.push(0);
+    // SAFETY: NUL-terminated text + startup paths
+    unsafe {
+        ee_base::error::ee_error_debug_out(
+            cut.as_ptr().cast(),
+            ee_ustring_startup_path(false).cast(),
+            ee_ustring_startup_path(true).cast(),
+        )
+    };
+}
+
+/// Answers an `EeGameCpp` op from `EEMap.cpp` or `Empire Earth.cpp` in Rust; `None` falls through to C++.
+pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
+    // SAFETY: each arm mirrors the original C++ statement on live game objects
+    unsafe {
+        Some(match op {
+            // ---- EEMap.cpp (EECore9OpB2)
+            O::MpFileReadUlong => {
+                let mut read: c_ulong = 0;
+                cppfile::file_read(
+                    p as *mut c_void,
+                    a[0] as usize as *mut u8,
+                    core::mem::size_of::<c_ulong>() as c_ulong,
+                    &mut read,
+                ) as i64
+            }
+            O::MpDumpTitle => {
+                fwrite_bytes(
+                    p,
+                    b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
+                );
+                0
+            }
+            O::MpDumpTileTitle => {
+                let s = format!("Tile X({}), Y({})\n", a[0] as c_long, a[1] as c_long);
+                fwrite_bytes(p, s.as_bytes());
+                0
+            }
+            O::MpDumpNewLine => {
+                fwrite_bytes(p, b"\n");
+                0
+            }
+            O::MpTerrainTextureSet => {
+                let t = db_media::terrain_get(a[0] as c_long);
+                (*(t as *const EeGameTerrain)).members.mTextureSetID as c_ulong as i64
+            }
+            O::MpTerrainTextureSetOf => (*(p as *const EeGameTerrain)).members.mTextureSetID as c_ulong as i64,
+            O::MpTerrainAttach => {
+                db_media::ee_gamecpp_db_terrain_attach(p as *mut c_void, a[0] as usize as *mut c_void);
+                0
+            }
+            O::MpTerrainSetTextureSet => {
+                (*(p as *mut EeGameTerrain)).members.mTextureSetID = a[0] as c_ulong as c_long;
+                0
+            }
+            O::MpTileVecData => {
+                let ptrs = p as *const *const c_long;
+                let (begin, end) = (*ptrs, *ptrs.add(1));
+                if begin.is_null() || end <= begin {
+                    0
+                } else {
+                    begin as usize as i64
+                }
+            }
+            O::MpTileVecSize => {
+                let ptrs = p as *const *const [c_long; 2];
+                let (begin, end) = (*ptrs, *ptrs.add(1));
+                if begin.is_null() || end <= begin {
+                    0
+                } else {
+                    end.offset_from(begin) as i64
+                }
+            }
+            O::MpOrthographic => gobj::pref().mB5D6 as i64,
+            O::MpDenormalizePerspective => {
+                let vp = &*super::rast::game_viewport();
+                let pt = *(a[0] as usize as *const Ge3DPoint);
+                *(a[1] as usize as *mut Ge3DPoint) = vp.denormalize_perspective_point(pt, f[0]);
+                0
+            }
+            O::MpDenormalizeOrthographic => {
+                let vp = &*super::rast::game_viewport();
+                let pt = *(a[0] as usize as *const Ge3DPoint);
+                *(a[1] as usize as *mut Ge3DPoint) = vp.denormalize_orthographic_point(pt);
+                0
+            }
+            O::MpLineDefine => {
+                let line = &mut *(a[0] as usize as *mut Ge3DLine);
+                let p0 = *(a[1] as usize as *const Ge3DPoint);
+                let p1 = *(a[2] as usize as *const Ge3DPoint);
+                *line = Ge3DLine { start: p0, direction: GeVector::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z) };
+                0
+            }
+            O::MpLineSolveForZ => {
+                let line = &*(a[0] as usize as *const Ge3DLine);
+                match line.solve_for_z_point(f[0]) {
+                    Some((t, pt)) => {
+                        *(a[1] as usize as *mut f32) = t;
+                        *(a[2] as usize as *mut Ge3DPoint) = pt;
+                        1
+                    }
+                    None => 0,
+                }
+            }
+            O::MmUnitLock => {
+                ee_dx7sf_lock(ge::sf(mm_fields(p).mUnitSurface as usize));
+                0
+            }
+            O::MmUnitUnlock => {
+                ee_dx7sf_unlock(ge::sf(mm_fields(p).mUnitSurface as usize));
+                0
+            }
+            O::MmUnitMemory => ee_dx7sf_memory(ge::sf(mm_fields(p).mUnitSurface as usize)) as usize as i64,
+            O::MmUnitBytesPerRow => ee_dx7sf_bytes_per_row(ge::sf(mm_fields(p).mUnitSurface as usize)) as i64,
+            O::MmUnitCopyToWorld => {
+                let rect = a[0] as usize as *const f32;
+                let dst = tex_surface(mm_fields(p).mWorldTexture.cast());
+                ee_dx7sf_copy_to(ge::sf(mm_fields(p).mUnitSurface as usize), dst as *mut c_void, rect, rect, false);
+                0
+            }
+            O::MmUnitClear => {
+                ee_dx7sf_clear(
+                    ge::sf(mm_fields(p).mUnitSurface as usize),
+                    core::ptr::null(),
+                    a[0] as usize as *const f32,
+                    1.0,
+                );
+                0
+            }
+            O::MmTerrainLock => {
+                let sf = tex_surface(mm_fields(p).mTerrainTexture.cast());
+                ee_dx7sf_lock(ge::sf(sf));
+                0
+            }
+            O::MmTerrainUnlock => {
+                let sf = tex_surface(mm_fields(p).mTerrainTexture.cast());
+                ee_dx7sf_unlock(ge::sf(sf));
+                0
+            }
+            O::MmTerrainMemory => {
+                let sf = tex_surface(mm_fields(p).mTerrainTexture.cast());
+                ee_dx7sf_memory(ge::sf(sf)) as usize as i64
+            }
+            O::MmTerrainBytesPerRow => {
+                let sf = tex_surface(mm_fields(p).mTerrainTexture.cast());
+                ee_dx7sf_bytes_per_row(ge::sf(sf)) as i64
+            }
+            O::MmPackShade => pack_a4r4g4b4((*ee_sim::units::player_objects::objects_of(p as u64)).mShadeColor),
+            O::MmPackPlayerColor => pack_a4r4g4b4((*ee_sim::units::player_objects::objects_of(p as u64)).mColor),
+            O::MmTileDoppCount => super::map::tile_doppelgangers(p).len() as i64,
+            O::MmTileDopp => super::map::tile_doppelgangers(p)[a[0] as usize] as i64,
+            O::MmTerrainColor => {
+                *(a[1] as usize as *mut GeColor) = db_media::terrain_color(a[0] as c_long);
+                0
+            }
+            O::TlImageSetTile => {
+                (*(p as *mut ee_sim::units::obj_fields::EeUnitsDopFields)).mTile = a[0] as usize as *mut _;
+                0
+            }
+            O::TlDumpImage => {
+                let s = format!("Doppelganger {} has unit id of {}\n", a[0] as c_ulong, a[1] as c_ulong);
+                fwrite_bytes(p, s.as_bytes());
+                0
+            }
+            O::TlWriteUlong => {
+                let v = a[0] as c_ulong;
+                let mut written: c_ulong = 0;
+                cppfile::file_write(
+                    p as *mut c_void,
+                    (&v as *const c_ulong).cast(),
+                    core::mem::size_of::<c_ulong>() as c_ulong,
+                    &mut written,
+                ) as i64
+            }
+
+            // ---- Empire Earth.cpp (EECommandLineOp)
+            O::EntrySetPlayerName => {
+                ee_uwstring_assign_text(
+                    wide_global_rec(addr_of!(gobj::gPlayerName).cast()),
+                    a[0] as usize as *const c_char,
+                );
+                0
+            }
+            O::EntrySetHostGameName => {
+                let host = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as P;
+                ee_uwstring_assign_text(wstr::state(host), a[0] as usize as *const c_char);
+                0
+            }
+            O::EntryPushMainMenu => {
+                let mgr = (*addr_of!(g::gUIManager)).cast();
+                let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormMainMenu as c_ulong);
+                ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Push, form as isize, 0, 0);
+                0
+            }
+            O::EntryPostAction => {
+                crate::screens::es_direct::post_action(p);
+                0
+            }
+            O::EntryOpenSavedGame => {
+                let mut full = b"Saved Games\\".to_vec();
+                full.extend_from_slice(cbytes(a[0]));
+                let name = TempUStr::from_bytes(&full);
+                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                path_obj::ee_fs_path_find_file(
+                    path,
+                    &name.0,
+                    a[1] as usize as *mut *mut EeFsSpec,
+                    core::ptr::null_mut(),
+                ) as i64
+            }
+            O::EntryOptionsWriteLock => {
+                let lock = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_LOCK;
+                ee_base::ts::ee_ts_lock_write((*(lock as *const *const c_void)).cast());
+                0
+            }
+            O::EntryOptionsWriteUnlock => {
+                let lock = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_LOCK;
+                ee_base::ts::ee_ts_lock_write_unlock((*(lock as *const *const c_void)).cast());
+                0
+            }
+            O::EntryOptionsMapTypeOf => {
+                let spec = &*(p as *const EeFsSpec);
+                let map_type = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_MAP_TYPE;
+                wstr::assign(map_type, spec.file.bytes());
+                0
+            }
+            O::UsgSetDirectory => {
+                let spec = p as *mut EeFsSpec;
+                let mut dir = (*startup(true)).bytes().to_vec();
+                dir.extend_from_slice(cbytes(a[0]));
+                dir.push(0);
+                ee_ustring_assign_text((*spec).directory.us(), dir.as_ptr().cast());
+                0
+            }
+            O::UsgDelete => {
+                cppfile::file_delete(p as *mut c_void);
+                0
+            }
+            O::UsgCreate => {
+                cppfile::file_create(p as *mut c_void);
+                0
+            }
+            O::UsgFOpenWrite => cppfile::ee_fs_file_fopen(p as *mut EeFsSpec, c"w".as_ptr()) as i64,
+            O::UsgPuts => {
+                let fp = (*(p as *const EeFsSpec)).stream;
+                if !fp.is_null() {
+                    libc::fputs(a[0] as usize as *const c_char, fp.cast());
+                }
+                0
+            }
+            O::UsgFlush => {
+                let fp = (*(p as *const EeFsSpec)).stream;
+                if !fp.is_null() {
+                    libc::fflush(fp.cast());
+                }
+                0
+            }
+            O::UsgFirstFile => cppfile::ee_fs_file_first_file(
+                p as *mut EeFsSpec,
+                a[0] as usize as *const c_char,
+                a[1] as usize as *mut EeFsSpec,
+                startup(false),
+                startup(true),
+            ) as i64,
+            O::UsgFileName => ee_ustring_text((*(p as *const EeFsSpec)).file.rec) as usize as i64,
+
+            // ---- Empire Earth.cpp (EEGameStateOp)
+            O::OptPlayer => gobj::opt_slot(p, a[0] as c_ulong) as i64,
+            O::OptMapType => (p + gobj::OPT_MAP_TYPE) as i64,
+            O::OptCampaignNameLength => ee_uwstring_length(wstr::state(p + gobj::OPT_CAMPAIGN_NAME)) as i64,
+            O::OptCopyCampaignName => {
+                ee_uwstring_assign(
+                    wstr::state(p + gobj::OPT_CAMPAIGN_NAME),
+                    wstr::state(a[0] as usize + gobj::OPT_CAMPAIGN_NAME),
+                );
+                0
+            }
+            O::OptCopyScenarioName => {
+                ee_uwstring_assign(
+                    wstr::state(p + gobj::OPT_SCENARIO_NAME),
+                    wstr::state(a[0] as usize + gobj::OPT_SCENARIO_NAME),
+                );
+                0
+            }
+            O::OptSetMapName => {
+                ee_uwstring_assign(wstr::state(p + gobj::OPT_MAP_NAME), wstr::state(a[0] as usize));
+                0
+            }
+            O::ResString => wstr::resource(p, a[0] as c_long as i64),
+            O::ResStringVerify => {
+                let r = wstr::resource(p, a[0] as c_long as i64);
+                if r != 0 {
+                    ee_base::error::ee_error_verify(
+                        c"Empire Earth.cpp".as_ptr(),
+                        a[1] as c_long as c_ulong,
+                        c"GetString == keseOK".as_ptr(),
+                    );
+                }
+                0
+            }
+            O::StrFormatFileError => {
+                let head = wstr::bytes(p);
+                let tail = wstr::bytes(a[0] as usize);
+                let mut out = head;
+                out.extend_from_slice(b"\n\"");
+                out.extend_from_slice(&tail);
+                out.push(b'"');
+                wstr::assign(p, &out);
+                0
+            }
+            O::StrAssignEmpty => {
+                ee_uwstring_assign_text(wstr::state(p), c"".as_ptr());
+                0
+            }
+            O::ArchiveNew => fs_direct::archive_new() as i64,
+            O::ArchiveDelete => {
+                fs_direct::archive_delete(p);
+                0
+            }
+            O::ArchiveSet => {
+                fs_direct::archive_set(p, a[0] as usize);
+                0
+            }
+            O::DataPathAddArchive => {
+                fs_direct::data_add_archive(p);
+                0
+            }
+            O::DataPathFindFile => {
+                let text = ee_uwstring_text(wstr::state(a[0] as usize));
+                let name = TempUStr::from_cstr(text);
+                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                path_obj::ee_fs_path_find_file(
+                    path,
+                    &name.0,
+                    a[1] as usize as *mut *mut EeFsSpec,
+                    core::ptr::null_mut(),
+                ) as i64
+            }
+            O::FileSpecSetVolumeStartup => {
+                fs_direct::set_volume_startup(p as *mut EeFsSpec);
+                0
+            }
+            O::FileSpecSetStartupData => {
+                let tail: &[u8] = if a[0] != 0 { b"data\\Saved Games\\" } else { b"data\\Scenarios\\" };
+                fs_direct::set_directory_startup(p as *mut EeFsSpec, tail);
+                0
+            }
+            O::FileSpecSetFileW => {
+                let text = ee_uwstring_text(wstr::state(a[0] as usize));
+                ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), text);
+                0
+            }
+            O::CampaignFileName => {
+                let mut full = b"Campaigns\\".to_vec();
+                full.extend_from_slice(&wstr::bytes(a[0] as usize + gobj::OPT_CAMPAIGN_NAME));
+                full.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gCampaignExtension).cast()));
+                wstr::assign(p, &full);
+                0
+            }
+            O::CampaignLoad => {
+                let file = ee_uwstring_text(wstr::state(a[0] as usize));
+                sys::ee_campaign_load(p as *mut c_void, file, a[1] as usize as *mut c_void, false) as i64
+            }
+            O::ValidateSaveGameFile => {
+                sys::ee_gamecpp_ps_validate(p as *mut c_void, a[0] as usize as *mut c_void) as i64
+            }
+            O::PlSetNameFromSlot => {
+                let dst = &(*ee_sim::units::player_objects::names_of(p as u64)).mName;
+                let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
+                let src = wstr::state(a[0] as usize + name_off);
+                ee_uwstring_assign(dst.rec, src);
+                0
+            }
+            O::PlSetCivilizationPoints => {
+                let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
+                civ.mMaxPoints = a[0] as c_ulong;
+                civ.mAvailablePoints = a[0] as c_ulong;
+                0
+            }
+            O::LobbyMapTypeScenDefault => {
+                let mut full = b"ScenDefault".to_vec();
+                full.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gScenarioExtension).cast()));
+                let map_type = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_MAP_TYPE;
+                wstr::assign(map_type, &full);
+                0
+            }
+
+            // ---- Empire Earth.cpp (ee_gamecpp)
+            O::WCampaignNameLength => {
+                ee_uwstring_length(wstr::state(p + layout().world_game_options as usize + gobj::OPT_CAMPAIGN_NAME))
+                    as i64
+            }
+            O::LobbyCampaignNameLength => ee_uwstring_length(wstr::state(
+                rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_CAMPAIGN_NAME,
+            )) as i64,
+            O::StPlayerIsLocalName => {
+                let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.rec);
+                let other = if a[0] != 0 {
+                    ee_uwstring_text(wide_global_rec(addr_of!(gobj::gWonPlayerName).cast()))
+                } else {
+                    ee_uwstring_text(wide_global_rec(addr_of!(gobj::gPlayerName).cast()))
+                };
+                (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
+            }
+            O::ReportGameLoaded => {
+                let checksum = p + gobj::STATE_CHECKSUM;
+                sys::ee_gamecpp_report_load_failure(c"Game loaded.".as_ptr(), false, checksum as *const c_void);
+                0
+            }
+            O::PlEffectMedia => {
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_ulong) as usize;
+                if eff == 0 {
+                    0
+                } else {
+                    (eff + layout().graphic_effect_fields as usize - core::mem::size_of::<usize>()) as i64
+                }
+            }
+            O::PlClassName => {
+                let cls = rec::uc_at(a[0] as usize);
+                let name_off = layout().class_links as usize
+                    + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
+                    + core::mem::size_of::<usize>();
+                ee_ustring_text((*((cls + name_off) as *const EeUStringObj)).rec) as usize as i64
+            }
+            O::PlCivSetName => {
+                let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
+                ee_uwstring_assign(civ.mName.ws(), wstr::state(a[0] as usize));
+                civ.mUnchanged = false;
+                0
+            }
+            O::HumanGetName => {
+                let src = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
+                ee_uwstring_assign(wstr::state(a[0] as usize), src);
+                0
+            }
+            O::HumanSetName => {
+                let dst = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
+                ee_uwstring_assign(dst, wstr::state(a[0] as usize));
+                0
+            }
+            O::UiEditorForm => crate::screens::ui_objects::editor_form() as usize as i64,
+            O::StrNew => {
+                Box::into_raw(Box::new(EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() })) as usize as i64
+            }
+            O::StrFree => {
+                let obj = Box::from_raw(p as *mut EeUWideStringObj);
+                ee_base::ustring::ee_uwstring_delete(obj.rec);
+                0
+            }
+            O::StrComputerName => {
+                wstr::resource(p, 5201); // IDS_COMPUTER
+                0
+            }
+            O::GfxEffectLoad => {
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_long as c_ulong) as usize;
+                if eff != 0 {
+                    crate::preload_media::effect_load(eff, a[1] != 0);
+                }
+                0
+            }
+            O::GfxEffectUnload => {
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_long as c_ulong) as usize;
+                if eff != 0 {
+                    crate::preload_media::effect_unload(eff);
+                }
+                0
+            }
+            O::SoundObjectLoad => {
+                let s = crate::preload_media::sound_get(a[0] as c_long as c_ulong);
+                if s != 0 {
+                    crate::preload_media::ee_media_load(s as *mut c_void, true);
+                }
+                0
+            }
+            O::SoundObjectUnload => {
+                let s = crate::preload_media::sound_get(a[0] as c_long as c_ulong);
+                if s != 0 {
+                    crate::preload_media::ee_media_load(s as *mut c_void, false);
+                }
+                0
+            }
+            O::DumpBlankLines => {
+                let fp = (*(p as *const EeFsSpec)).stream;
+                if !fp.is_null() {
+                    fwrite_bytes(fp as usize, b"\n\n");
+                }
+                0
+            }
+            O::DumpLeakTitle => {
+                let fp = (*(p as *const EeFsSpec)).stream;
+                if !fp.is_null() {
+                    fwrite_bytes(fp as usize, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
+                }
+                0
+            }
+
+            // ---- Empire Earth.cpp (EEStartupOp)
+            O::WindowHide => {
+                sys::PlatWindowShow(ee_ge_win_os(game_window_rust()), 0);
+                0
+            }
+            O::MessageShowError => {
+                let text = ee_uwstring_text(wstr::state(p));
+                let title = ee_uwstring_text(wstr::state(a[0] as usize));
+                // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
+                sys::PlatMessageShow(text, title, 1 | 4 | 8);
+                0
+            }
+            O::PrefFullScreen => gobj::pref().mFullScreen as i64,
+            O::WindowResize => {
+                ee_ge_win_resize(game_window_rust(), a[0] as c_ulong, a[1] as c_ulong);
+                0
+            }
+            O::WindowHeight => ee_ge_win_size(game_window_rust(), true) as i64,
+            O::WindowRaise => {
+                sys::PlatWindowRaise(ee_ge_win_os(game_window_rust()));
+                0
+            }
+            O::WindowSetFixedSize => {
+                sys::PlatWindowSetFixedSize(ee_ge_win_os(game_window_rust()), 1);
+                0
+            }
+            O::WindowTextInputStart => {
+                sys::PlatTextInputStart(ee_ge_win_os(game_window_rust()), 0, 0, 0, 0);
+                0
+            }
+            O::DisplayLogicalSize => sys::PlatWindowGetDisplayLogicalSize(
+                core::ptr::null_mut(),
+                a[0] as usize as *mut i32,
+                a[1] as usize as *mut i32,
+            ) as i64,
+            O::GameSizeFromPreferences => {
+                let pr = (gobj::pref() as *const crate::app::settings::EeAppSettingsFields)
+                    as *mut crate::app::settings::EeAppSettingsFields;
+                sys::gx_game_size(
+                    (*pr).mUIScale as c_ulong,
+                    !(*pr).mFullScreen,
+                    core::ptr::addr_of_mut!((*pr).mGameWindowWidth),
+                    core::ptr::addr_of_mut!((*pr).mGameWindowHeight),
+                );
+                0
+            }
+            O::RectRoundToNearest => {
+                let r = &mut *(a[0] as usize as *mut ee_base::math::types::GeRectangle);
+                r.left = r.left.round_ties_even();
+                r.top = r.top.round_ties_even();
+                r.right = r.right.round_ties_even();
+                r.bottom = r.bottom.round_ties_even();
+                0
+            }
+            O::ScreenModeCount => ee_dx7sc_mode_count(screen_dx7_at(a[0] as c_ulong)) as i64,
+            O::ScreenSetMode => {
+                ee_dx7sc_set_mode(screen_dx7_at(a[0] as c_ulong), a[1] as c_ulong);
+                0
+            }
+            O::ScreenCurrentModeIndex => {
+                ee_dx7sc_current_mode_index(screen_dx7_at(gobj::pref().mScreenID as c_ulong)) as i64
+            }
+            O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as c_ulong), 5) as i64,
+            O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as c_ulong), 6) as i64,
+            O::DebugVideoModeActive => {
+                debug_out_bytes(b"!::EESetVideoMode: Requested video mode is already active.\n");
+                0
+            }
+            O::DebugVideoModeChanged => {
+                let m = &*(a[0] as usize as *const super::utilities::EeGamecppVideoMode);
+                let s = format!(
+                    "!::EESetVideoMode: Video mode changed to {}x{}x{} at {}Hz.\n",
+                    m.width, m.height, m.bit_count, m.refresh_rate
+                );
+                debug_out_bytes(s.as_bytes());
+                0
+            }
+            O::UStrNew => {
+                Box::into_raw(Box::new(EeUStringObj { rec: ee_base::ustring::ee_ustring_new() })) as usize as i64
+            }
+            O::UStrFree => {
+                let obj = Box::from_raw(p as *mut EeUStringObj);
+                ee_base::ustring::ee_ustring_delete(obj.rec);
+                0
+            }
+            O::UStrFromW => {
+                ee_ustring_assign_text(wstr::narrow::state(p), ee_uwstring_text(wstr::state(a[0] as usize)));
+                0
+            }
+            O::FsPathAddArchive => {
+                path_obj::ee_fs_path_add_archive(path_of(p), a[0] as usize as *const EeFsArchiveObj, true);
+                0
+            }
+            O::FsPathAddDirectory => {
+                fs_direct::path_add_directory(p, a[0] as usize);
+                0
+            }
+            O::FileSpecSetArchiveName => {
+                let mut name = b"data".to_vec();
+                name.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                name.push(0);
+                ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), name.as_ptr().cast());
+                0
+            }
+            O::FileSpecSetCivilizationDir => {
+                fs_direct::set_directory_startup(p as *mut EeFsSpec, b"Users\\default\\Civilizations\\");
+                0
+            }
+            O::FileSpecSetUserCivilizationsDir => {
+                let mut tail = b"Users\\default\\".to_vec();
+                tail.extend_from_slice(&wstr::bytes(a[0] as usize));
+                tail.push(b'\\');
+                fs_direct::set_directory_startup(p as *mut EeFsSpec, &tail);
+                0
+            }
+            O::FileSpecIsDirectory => ee_base::fs::spec::ee_fs_spec_is_directory(p as *mut EeFsSpec) as i64,
+            O::FileSpecCreateDirectory => {
+                ee_base::fs::spec::ee_fs_spec_create_directory(p as *mut EeFsSpec);
+                0
+            }
+            O::DataArchivePresent => {
+                let mut path = (*startup(false)).bytes().to_vec();
+                path.extend_from_slice((*startup(true)).bytes());
+                path.extend_from_slice(b"data\\data");
+                path.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                path.push(0);
+                (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
+            }
+            O::SetDataPath => {
+                *core::ptr::addr_of_mut!(g::gDataPath) = p as *mut c_void;
+                0
+            }
+            O::SetCivPath => {
+                *core::ptr::addr_of_mut!(g::gCivilizationDataPath) = p as *mut c_void;
+                0
+            }
+            O::StrFormatMusicFolder => {
+                let mut path = (*startup(false)).bytes().to_vec();
+                path.extend_from_slice((*startup(true)).bytes());
+                path.extend_from_slice(b"Data\\Music\\");
+                wstr::assign(p, &path);
+                0
+            }
+            O::UStrHasSoundExtension => {
+                let b = wstr::narrow::bytes(p);
+                let ok = b.len() > 4
+                    && (b[b.len() - 4..].eq_ignore_ascii_case(b".wav")
+                        || b[b.len() - 4..].eq_ignore_ascii_case(b".mp3"));
+                ok as i64
+            }
+            O::UStrWithExtension => {
+                let mut b = wstr::narrow::bytes(a[0] as usize);
+                b.extend_from_slice(if a[1] != 0 { b".mp3" } else { b".wav" });
+                wstr::narrow::assign(p, &b);
+                0
+            }
+            O::DbLoadGfxEffects => crate::preload_media::ee_preload_load_effects(p as *mut c_void) as i64,
+            O::DbLoadTechTree => {
+                sys::ee_gamecpp_tech_load_file(addr_of!(gobj::gTechTree) as *mut c_void, p as *mut c_void) as i64
+            }
+            O::DbLoadPremadeCivs => sys::ee_screens_civm_load(p, 1) as i64,
+            O::EntrySpecFirstFile => {
+                let pat = ee_ustring_text(wstr::narrow::state(a[0] as usize));
+                cppfile::ee_fs_file_first_file(
+                    p as *mut EeFsSpec,
+                    pat,
+                    a[1] as usize as *mut EeFsSpec,
+                    startup(false),
+                    startup(true),
+                ) as i64
+            }
+            O::EntrySpecNextFile => {
+                cppfile::ee_fs_file_next_file(p as *mut EeFsSpec, a[0] as usize as *mut EeFsSpec) as i64
+            }
+            O::EntrySpecFileIsNot => {
+                let f = ee_ustring_text((*(p as *const EeFsSpec)).file.rec);
+                (ee_base::plat_core::string::PlatStrICmp(f, a[0] as usize as *const c_char) != 0) as i64
+            }
+            O::EntrySpecFullPath => {
+                let s = &*(p as *const EeFsSpec);
+                let mut full = s.volume.bytes().to_vec();
+                full.extend_from_slice(s.directory.bytes());
+                full.extend_from_slice(s.file.bytes());
+                wstr::narrow::assign(a[0] as usize, &full);
+                0
+            }
+            O::EntryUStrData => ee_ustring_text(wstr::narrow::state(p)) as usize as i64,
+            O::EntryUStrSet => {
+                ee_ustring_assign_text(wstr::narrow::state(p), a[0] as usize as *const c_char);
+                0
+            }
+            O::EntryStrData => ee_uwstring_text(wstr::state(p)) as usize as i64,
+            O::EntryVersionTrim => {
+                let rec = sys::gGameVersion.cast::<EeUWideString>();
+                let ptr = ee_uwstring_text(rec);
+                if !ptr.is_null() {
+                    let b = CStr::from_ptr(ptr).to_bytes();
+                    let pos = b.iter().position(|&c| c == b'v').unwrap_or(b.len());
+                    let trimmed = if pos < b.len() { &b[pos..] } else { b"" };
+                    let mut z = trimmed.to_vec();
+                    z.push(0);
+                    ee_uwstring_assign_text(rec, z.as_ptr().cast());
+                }
+                0
+            }
+            O::EntryVersionAppend => {
+                ee_base::ustring::ee_uwstring_append(
+                    sys::gGameVersion.cast::<EeUWideString>(),
+                    a[0] as usize as *const c_char,
+                );
+                0
+            }
+            O::C12GameWindowSize => {
+                let w = *addr_of!(g::gGameWindow);
+                if w.is_null() {
+                    0
+                } else {
+                    ee_ge_win_size(cppobj::plain(w as usize), a[0] != 0) as i64
+                }
+            }
+            O::RunUserInterface => sys::ee_screens_ui_run(*addr_of!(g::gUserInterface)) as i64,
+
+            // ---- Empire Earth.cpp (EECore10OpD)
+            O::DuCameraInverseApply => {
+                let inv = (*super::rast::game_viewport()).camera_inverse;
+                let pt = *(p as *const Ge3DPoint);
+                *(a[0] as usize as *mut Ge3DPoint) = inv.apply_point(pt);
+                0
+            }
+            O::DuCameraNormalize => {
+                let vp = &*super::rast::game_viewport();
+                let pt = *(a[0] as usize as *const Ge3DPoint);
+                let (out, depth) = vp.normalize_camera_point(pt, !gobj::pref().mB5D6);
+                *(a[1] as usize as *mut Ge3DPoint) = out;
+                *(a[2] as usize as *mut f32) = depth;
+                0
+            }
+            O::DuIsClient => (crate::gamecpp::net::global().is_client()) as i64,
+            O::DuServerState => {
+                crate::gamecpp::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64
+            }
+
+            // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
+            O::SoundSetPath => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_path(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gDataPath),
+                );
+                0
+            }
+            O::SoundSetMuted => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_muted(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] != 0,
+                );
+                0
+            }
+            O::NewSoundManager => {
+                *core::ptr::addr_of_mut!(g::gSoundManager) = ee_audio::sound::managerobj::ee_sound_manager_new(
+                    *addr_of!(g::gDataPath),
+                    (*addr_of!(g::gConductor)).cast(),
+                    50,
+                    0,
+                )
+                .cast();
+                0
+            }
+            O::SoundSetMaxChannels => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                );
+                0
+            }
+            O::SoundSetMasterVolumePref => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    gobj::pref().mSoundVolume,
+                );
+                0
+            }
+            O::SoundSetCategoryPriority => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    a[1] as c_long as u32,
+                );
+                0
+            }
+            O::SoundSetCategoryPercentage => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    f[0],
+                );
+                0
+            }
+            O::SoundSetLatency => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_latency(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                );
+                0
+            }
+            O::SoundStopOneShots => {
+                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots((*addr_of!(g::gSoundManager)).cast());
+                0
+            }
+            O::SoundManagerDestroy => {
+                let sm = core::mem::replace(&mut *core::ptr::addr_of_mut!(g::gSoundManager), core::ptr::null_mut());
+                ee_audio::sound::managerobj::ee_sound_manager_free(sm.cast());
+                0
+            }
+            O::SoundPoolDump => 0,
+            O::SoundLoad => {
+                let text = ee_ustring_text(wstr::narrow::state(p));
+                let r = ee_audio::sound::managerobj::ee_sound_manager_load(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    text,
+                    a[0] as c_ulong as u32,
+                    1,
+                );
+                if r >= 0xffff_fffeu32 {
+                    r as i32 as c_long as c_ulong as i64
+                } else {
+                    r as i64
+                }
+            }
+            O::SoundPlaySample => {
+                let r = ee_audio::sound::managerobj::ee_sound_manager_play(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    1.0,
+                    0.0,
+                    1.0,
+                    false,
+                );
+                if r >= 0xffff_fffeu32 {
+                    r as i32 as c_long as c_ulong as i64
+                } else {
+                    r as i64
+                }
+            }
+            O::SoundRegisterOneShot => {
+                ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    a[1] as c_ulong as u32,
+                );
+                0
+            }
+            O::UiPostUpdateBackground => {
+                sys::ee_screens_ui_post(
+                    (*addr_of!(g::gUserInterface)).cast(),
+                    0x403,
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::UiPostPauseInformation => {
+                sys::ee_screens_ui_post(
+                    (*addr_of!(g::gUserInterface)).cast(),
+                    0x427,
+                    (a[0] != 0) as usize as *mut c_void,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::GraphicsReleaseScene => {
+                super::scenario_host::graphics_post(0x504, 0);
+                0
+            }
+            O::GraphicsInitialiseScene => {
+                super::scenario_host::graphics_post(0x503, 0);
+                0
+            }
+            O::GfxShutdown => {
+                sys::ee_rts_graphics_shutdown(*addr_of!(g::gGraphics));
+                0
+            }
+            O::MousePointerPostSurface => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let surf = super::rast::rast_on(sid).primary_surface();
+                sys::ee_rts_mouse_pointer_post(0x405, surf);
+                0
+            }
+            O::GfxSetSecondarySurface => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let surf = super::rast::rast_on(sid).secondary_surface();
+                sys::ee_rts_graphics_set_surface(*addr_of!(g::gGraphics), surf);
+                0
+            }
+            O::RastPrimaryPresent => (!super::rast::rast_on(a[0] as c_ulong).primary_surface().is_null()) as i64,
+            O::RastSecondaryPresent => (!super::rast::rast_on(a[0] as c_ulong).secondary_surface().is_null()) as i64,
+            O::MouseSetWindowBounds => {
+                let win = *addr_of!(g::gGameWindow) as usize;
+                let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
+                let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
+                0
+            }
+            O::MouseSetPositionXY => {
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mPosition = ee_base::records::Ge2DPoint { x: f[0], y: f[1] };
+                ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
+                0
+            }
+            O::MouseSetSensitivityPref => {
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mSensitivity = gobj::pref().mMouseSensitivity;
+                0
+            }
+            O::GfxEffectsSortMedia => {
+                let tbl = &*addr_of!(sys::ee_db_media);
+                sys::ee_gfx_geffect_sort_media(tbl.mData.cast(), tbl.mSize);
+                0
+            }
+            O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(*addr_of!(g::gDataPath) as usize), false) as i64,
+            O::MemFileRewind => {
+                let st = (*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state;
+                ee_base::fs::ffi::ee_fs_mem_set_position(st, 0, 0);
+                0
+            }
+            O::RastPrimaryClear => {
+                let surf = super::rast::rast_on(a[0] as c_ulong).primary_surface() as usize;
+                let rect = *(a[1] as usize as *const [f32; 4]);
+                let black = [0.0f32; 4];
+                ee_dx7sf_clear(
+                    cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
+                    rect.as_ptr(),
+                    black.as_ptr(),
+                    1.0,
+                );
+                0
+            }
+            O::RastSecondaryClear => {
+                let surf = super::rast::rast_on(a[0] as c_ulong).secondary_surface() as usize;
+                let rect = *(a[1] as usize as *const [f32; 4]);
+                let black = [0.0f32; 4];
+                ee_dx7sf_clear(
+                    cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
+                    rect.as_ptr(),
+                    black.as_ptr(),
+                    1.0,
+                );
+                0
+            }
+            O::ScreenCurrentMode => {
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
+                let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
+                *(a[1] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                0
+            }
+            O::ScreenMode => {
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
+                let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, a[1] as c_ulong);
+                *(a[2] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                0
+            }
+            O::ScreenDesktopRect => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let scr = super::rast::screen_dx7(super::rast::rast_on(sid).screen_object());
+                let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
+                core::ptr::copy_nonoverlapping(rect, a[0] as usize as *mut f32, 4);
+                0
+            }
+            O::UiSetLeftHandedPref => {
+                ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!gobj::pref().mRightHandMouseOrientation);
+                0
+            }
+            O::UiSetBorderColors => {
+                let dark = [f[0], f[1], f[2], 1.0f32];
+                let light = [f[3], f[4], f[5], 1.0f32];
+                ee_ui::lle_control::ee_ui_set_border_colors(dark.as_ptr(), light.as_ptr());
+                0
+            }
+            O::PreloadShutdown => {
+                let pre = *addr_of!(g::gDataPreLoading) as *const crate::preload::EePreloadFields;
+                super::startup::ee_gamecpp_startup_quit_thread((*pre).mThread.cast(), (*pre).mThreadDone.cast());
+                0
+            }
+            O::SoundMaxChannels => {
+                ee_audio::sound::managerobj::ee_sound_manager_mixer_value((*addr_of!(g::gSoundManager)).cast(), 0)
+                    as i64
+            }
+            O::LogAfterGone => {
+                let id = rec::rts(p).mUnitID;
+                eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
+                0
+            }
+            _ => return None,
+        })
+    }
+}

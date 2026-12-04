@@ -97,21 +97,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p;
         break;
     // the tiles
-    case O::MpFileReadUlong: return ((FSFile*)p)->Read(*(unsigned long*)a[0]);
-    case O::MpDumpTitle: fprintf((FILE*)p, "OUT OF SYNCH DUMP: ************************************************* MAP "
-                                           "*********************************\n\n");
-        break;
-    case O::MpDumpTileTitle: fprintf((FILE*)p, "Tile X(%ld), Y(%ld)\n", (long)a[0], (long)a[1]);
-        break;
-    case O::MpDumpNewLine: fprintf((FILE*)p, "\n");
-        break;
     // the terrain tables
-    case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
-    case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
-    case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
-        break;
-    case O::MpTerrainSetTextureSet: ((EETerrainTable*)p)->mTextureSetID = (unsigned long)a[0];
-        break;
     case O::MpNewTextureSet: return P64(new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage));
     case O::MpTypeCount: return EETerrainTypeTable::GetCount();
     case O::MpTypeGet: return P64(EETerrainTypeTable::Get((unsigned long)a[0]));
@@ -125,52 +111,15 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
         break;
-    case O::MpTileVecData: return P64(((std::vector<EETileCoordinate>*)p)->empty() ? NULL : &(*(std::vector<EETileCoordinate>*)p)[0].mX);
-    case O::MpTileVecSize: return (int64_t)((std::vector<EETileCoordinate>*)p)->size();
     // the screen line
-    case O::MpOrthographic: return gOrthographicView;
-    case O::MpDenormalizePerspective: gViewport.DenormalizePerspectivePoint(MPPT(0), f[0], MPPT(1));
-        break;
-    case O::MpDenormalizeOrthographic: gViewport.DenormalizeOrthographicPoint(MPPT(0), MPPT(1));
-        break;
-    case O::MpLineDefine: ((GE3DLine*)a[0])->Define(MPPT(1), MPPT(2));
-        break;
-    case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
     // round 11, lane A (gamecpp map_more.rs)
-    case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);
-        break;
-    case O::MmUnitUnlock: (long)ee_dx7sf_unlock(MM->mUnitSurface->mDX7);
-        break;
-    case O::MmUnitMemory: return P64(MM->mUnitSurface->GetMemoryAddress());
-    case O::MmUnitBytesPerRow: return MM->mUnitSurface->GetBytesPerRow();
-    case O::MmUnitCopyToWorld: (long)ee_dx7sf_copy_to(MM->mUnitSurface->mDX7, MM->mWorldTexture->GetSurface(), reinterpret_cast<const float*>((GERectangle*)a[0]), reinterpret_cast<const float*>((GERectangle*)a[0]), false);
-        break;
-    case O::MmUnitClear: MM->mUnitSurface->Clear(*(GEColor*)a[0], 1.0f);
-        break;
-    case O::MmTerrainLock: (long)ee_dx7sf_lock(MM->mTerrainTexture->GetSurface()->mDX7);
-        break;
-    case O::MmTerrainUnlock: (long)ee_dx7sf_unlock(MM->mTerrainTexture->GetSurface()->mDX7);
-        break;
-    case O::MmTerrainMemory: return P64(MM->mTerrainTexture->GetSurface()->GetMemoryAddress());
-    case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();
     case O::MmUiUpdate: gEEGameUI.mMiniMapUpdate(MM);   // EEUIMiniMap::Update (ee/EEGameUI.h)
         break;
     case O::MmPackDark: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetDarkColor((unsigned long)a[0]), 1.0f);
     case O::MmPackColor2: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetColor2((unsigned long)a[0]), 1.0f);
-    case O::MmPackShade: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mShadeColor, 1.0f);
-    case O::MmPackPlayerColor: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mColor, 1.0f);
-    case O::MmTileDoppCount: return ((EETile*)p)->GetNumDoppelgangers();
-    case O::MmTileDopp: return P64(((EETile*)p)->mDoppelgangers[a[0]]);
-    case O::MmTerrainColor: *(GEColor*)a[1] = EETerrainTable::Get((long)a[0])->mColor;
-        break;
     case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
-    case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
-        break;
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
         break;
-    case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
-        break;
-    case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
     default: return EECommandLineOp(inOp, p, a, f);
     }
     return 0;
