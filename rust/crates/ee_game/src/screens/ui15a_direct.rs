@@ -71,6 +71,8 @@ mod sys {
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
         pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
+        /// `UIControlsTable::SetupStringArray` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_table_setup_strings(table: *const c_void, manager: *mut c_void, strings: *mut c_void);
         /// `UIControlsTable::CreateBitmap` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
         pub fn ee_ui_table_create_bitmap(
             manager: *mut c_void,
@@ -3916,7 +3918,7 @@ fn um_strings_slot() -> usize {
 pub(crate) fn ct_strings(manager: usize, table: usize) {
     // SAFETY: live UIControlsTable, UIManager, and RustWideVec
     unsafe {
-        ee_ui::lle_table::ee_ui_table_setup_strings(
+        sys::ee_ui_table_setup_strings(
             table as *const c_void,
             manager as *mut c_void,
             um_strings_slot() as *mut c_void,

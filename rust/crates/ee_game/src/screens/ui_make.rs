@@ -27,15 +27,86 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
 use ee_ui::listobj::EeUiListKind;
-use ee_ui::lle_bg_edit::{ee_ui_background_host, ee_ui_edit_host};
-use ee_ui::lle_combo::ee_ui_combo_construct;
-use ee_ui::lle_control::{ee_ui_control_construct, free_box, RustControlHead};
-use ee_ui::lle_hosts::{ee_ui_button_host, ee_ui_slider_host};
+use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString};
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKind, EeUiTableMake};
+
+/// cbindgen:ignore
+#[allow(improper_ctypes)]
+mod ui_sys {
+    use core::ffi::{c_ulong, c_void};
+    use ee_ui::obj::EeUiOp;
+    use ee_ui::rect::UiRect;
+
+    // `ee_ui` C ABI exports gated off under `ee_ui`'s `no_cpp` feature (dev-dependency feature unification in tests).
+    extern "C" {
+        pub fn ee_ui_background_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_edit_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_button_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_slider_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_combo_construct(
+            combo: *mut c_void,
+            text_box_type: c_ulong,
+            data: *const c_void,
+            font: *mut c_void,
+            rect: *const UiRect,
+            max_list_height: c_ulong,
+            form: *mut c_void,
+            max_chars: c_ulong,
+            border: c_ulong,
+        );
+        pub fn ee_ui_control_construct(
+            fields: *mut ee_ui::controlobj::EeUiControlFields,
+            control: *mut c_void,
+            kind: c_ulong,
+            id: c_ulong,
+            rect: *const f32,
+            form: *mut c_void,
+            index: c_ulong,
+            border: c_ulong,
+            border_type: c_ulong,
+        );
+    }
+}
+use ui_sys::{
+    ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_edit_host,
+    ee_ui_slider_host,
+};
 
 use crate::screens::backgrounds_calls::ffi::ee_screens_gb_construct;
 use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};

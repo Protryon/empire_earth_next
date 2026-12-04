@@ -924,6 +924,7 @@ pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32
 
 /// cbindgen:ignore
 mod sys {
+    #[cfg(not(test))]
     use core::ffi::c_void;
 
     extern "C" {
