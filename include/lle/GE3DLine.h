@@ -1,7 +1,6 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GE3DLine.h (RECONSTRUCTION).
 #ifndef LLE_GE3DLINE_H
 #define LLE_GE3DLINE_H
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
 class GE3DLine : public EeGe3DLine {

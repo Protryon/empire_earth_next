@@ -64,34 +64,6 @@ enum class EeGfxLighting : uint32_t {
   DimUnit = 10,
 };
 
-/// The calls `DX7Screen` and `DX7Surface` make on C++ objects. `obj` is the object called; `a`, `b` as each says.
-enum class EeDx7ObjOp : uint32_t {
-  /// `new UString(*(const UString*)obj)`.
-  NameNew = 1,
-  /// `delete (UString*)obj`.
-  NameDelete,
-  /// `new DX7Surface((GXSurface*)obj, *(const GESurfaceDescription*)a, (DX7Screen*)b)`, as its `GESurface*`.
-  SurfaceNew,
-  /// The object of `static_cast<DX7Surface*>((GESurface*)obj)`.
-  SurfaceObject,
-  /// `obj->Reference()` (a surface).
-  SurfaceReference,
-  /// `obj->Dereference()` (a surface).
-  SurfaceDereference,
-  /// `obj->GetAllocatedSize()`.
-  SurfaceAllocatedSize,
-  /// `*(LogicalMetrics*)a`: the surface's logical-size members and its pixel size.
-  SurfaceMetrics,
-  /// `((DX7Screen*)obj)->CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", *(GEWindow**)a, 2, NULL)`.
-  ProbeWindow,
-  /// `((GEWindow*)obj)->GetOSRepresentation()`.
-  WindowOs,
-  /// `delete (GEWindow*)obj`.
-  WindowDelete,
-  /// `TSThread::DispatchWindowEvents()`.
-  DispatchEvents,
-};
-
 /// A model as `GEModel::StoreLoaded` takes it.
 struct EeGeCemModel;
 
@@ -1048,8 +1020,11 @@ struct EeGfxRaster {
   void *(*rasterizer)(void **base);
 };
 
-/// The host of the screen and surface objects.
-using EeDx7ObjHostFn = ptrdiff_t(*)(EeDx7ObjOp op, void *obj, ptrdiff_t a, ptrdiff_t b);
+/// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
+using EeDx7NewWindowFn = void*(*)(void *window,
+                                  unsigned long width,
+                                  unsigned long height,
+                                  unsigned long style);
 
 /// `GEColor`: red, green, blue.
 struct EeGeRastColor {

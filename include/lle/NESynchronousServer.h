@@ -1,4 +1,3 @@
-// C:\EEX\Low-Level Engine\Network Engine\NESynchronousServer.h (RECONSTRUCTION). Whole in Rust (ee_net server.rs).
 #ifndef LLE_NESYNCHRONOUSSERVER_H
 #define LLE_NESYNCHRONOUSSERVER_H
 #include "lle/NESynchronousCommunications.h"
@@ -6,28 +5,19 @@
 #include "rust/game/lle.h"
 class LLE_API NESynchronousServer : public NESynchronousCommunications {
 public:
-    NESynchronousServer(EeNetSvHostFn inHost, EeNetMmHostFn inMessageManagerHost, unsigned char inMaxPlayers, unsigned long inDefaultSendInterval, unsigned char inPTsPerCT, unsigned long inMaxPhysicsTicksPerSecond,
-                        unsigned long inMinPhysicsTicksPerSecond, float inPhysicsTickCostFactor, unsigned long inMaxSendInterval, unsigned long inSendIntervalIncrement, unsigned long inSendIntervalDecrement,
-                        unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick,
-                        UWideString& inName, bool inAllowNewConnections, bool inAnnounce, unsigned long inNetworkAdapter)
-        : NESynchronousCommunications(inCurrentCommunicationsTick)
-    {
-        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, ee_lle_ne_queue_host, this->mComms,
-                                           inMaxPlayers, inDefaultSendInterval, inPTsPerCT, inMaxPhysicsTicksPerSecond,
-                                           inMinPhysicsTicksPerSecond, inPhysicsTickCostFactor, inMaxSendInterval,
-                                           inSendIntervalIncrement, inSendIntervalDecrement, inCurrentCommunicationsTick,
-                                           inCurrentPhysicsTick, static_cast<const char*>(inName), inAllowNewConnections,
-                                           inAnnounce, inNetworkAdapter);
-    }
+    NESynchronousServer(EeNetSvHostFn h, EeNetMmHostFn mm, unsigned char mp, unsigned long dsi, unsigned char ppc, unsigned long maxp, unsigned long minp, float pcf,
+                        unsigned long msi, unsigned long sii, unsigned long sid, unsigned long ct, unsigned long pt, UWideString& n, bool anc, bool ann, unsigned long na)
+        : NESynchronousCommunications(ct)
+        { mServer = ee_net_sv_new_game(this, h, mm, ee_lle_ne_queue_host, mComms, mp, dsi, ppc, maxp, minp, pcf, msi, sii, sid, ct, pt, static_cast<const char*>(n), anc, ann, na); }
 protected:
-    ~NESynchronousServer() { ee_net_sv_free(this->mServer); }
+    ~NESynchronousServer() { ee_net_sv_free(mServer); }
 public:
-    bool GetGameWasPublished() const { return ee_net_sv_get(this->mServer, EeNetSvGet::GameWasPublished) != 0; }
-    void SetSendToSlotForPlayer(unsigned char inPlayer, unsigned char inSlot) { ee_net_sv_set_send_to_slot_for_player(this->mServer, inPlayer, inSlot); }
-    void StartWaitingForReconnects(unsigned long inTime) { ee_net_sv_start_waiting_for_reconnects(this->mServer, (uint32_t)inTime); }
-    void StopPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 0); }
-    void PauseGame() { ee_net_sv_pause_game(this->mServer, true); }
-    void UnpauseGame() { ee_net_sv_pause_game(this->mServer, false); }
-    void StartThreads() { ee_net_sv_start_threads(this->mServer); }
+    bool GetGameWasPublished() const { return ee_net_sv_get(mServer, EeNetSvGet::GameWasPublished) != 0; }
+    void SetSendToSlotForPlayer(unsigned char p, unsigned char s) { ee_net_sv_set_send_to_slot_for_player(mServer, p, s); }
+    void StartWaitingForReconnects(unsigned long t) { ee_net_sv_start_waiting_for_reconnects(mServer, (uint32_t)t); }
+    void StopPing() { ee_net_sv_set(mServer, EeNetSvSet::Ping, 0); }
+    void PauseGame() { ee_net_sv_pause_game(mServer, true); }
+    void UnpauseGame() { ee_net_sv_pause_game(mServer, false); }
+    void StartThreads() { ee_net_sv_start_threads(mServer); }
 };
 #endif

@@ -1,7 +1,7 @@
 // EESEUnit.h
 #ifndef EE_EESEUNIT_H
 #define EE_EESEUNIT_H
-#include "lle/GERhombus.h"
+#include "lle/UIControl.h"
 #include "ee/EETechTreeTechID.h"
 #include "rust/game/screens.h"
 #include "lle/GEColor.h"

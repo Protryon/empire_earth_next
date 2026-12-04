@@ -1,48 +1,23 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GETransformation.h (RECONSTRUCTION). Requires GE2DPoint.h, GE3DPoint.h
 #ifndef LLE_GETRANSFORMATION_H
 #define LLE_GETRANSFORMATION_H
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
-class GEOrientation : public EeGeOrientation {   // the Rust record (mYaw, mPitch, mRoll; rust/base/math.h)
+class GEOrientation : public EeGeOrientation { public: GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {} };
+class GETransformation : public EeGeTransformation {
 public:
-    GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {}
-};
-class GETransformation : public EeGeTransformation {   // the Rust record (mMatrix: row-major 4x4, the translation in
-public:                                                // column 3; rust/base/math.h)
     GETransformation() { ee_ge_t_identity(GERust(*this)); }
-    GETransformation(bool inInitialize) {}
-    GETransformation(const float inMatrix[4][4]) { ee_ge_t_copy(GERust(*this), reinterpret_cast<const float(*)[4][4]>(inMatrix)); }
-    void Apply(const GE2DPoint& inPoint, GE2DPoint& outPoint) const
-    {
-        outPoint.mX = inPoint.GetY() * this->mMatrix[0][1] + inPoint.GetX() * this->mMatrix[0][0] + this->mMatrix[0][3];
-        outPoint.mY = inPoint.GetX() * this->mMatrix[1][0] + inPoint.GetY() * this->mMatrix[1][1] + this->mMatrix[1][3];
-    }
-    void Apply(const GE3DPoint& inPoint, GE3DPoint& outPoint) const
-    {
-        outPoint.mX = inPoint.GetZ() * this->mMatrix[0][2] + inPoint.GetY() * this->mMatrix[0][1] + inPoint.GetX() * this->mMatrix[0][0] + this->mMatrix[0][3];
-        outPoint.mY = inPoint.GetX() * this->mMatrix[1][0] + inPoint.GetZ() * this->mMatrix[1][2] + inPoint.GetY() * this->mMatrix[1][1] + this->mMatrix[1][3];
-        outPoint.mZ = inPoint.GetX() * this->mMatrix[2][0] + inPoint.GetZ() * this->mMatrix[2][2] + inPoint.GetY() * this->mMatrix[2][1] + this->mMatrix[2][3];
-    }
-    void Apply(const GEVector& inVector, GEVector& outVector) const
-    {
-        outVector.mX = inVector.GetZ() * this->mMatrix[0][2] + inVector.GetY() * this->mMatrix[0][1] + inVector.GetX() * this->mMatrix[0][0];
-        outVector.mY = inVector.GetX() * this->mMatrix[1][0] + inVector.GetZ() * this->mMatrix[1][2] + inVector.GetY() * this->mMatrix[1][1];
-        outVector.mZ = inVector.GetX() * this->mMatrix[2][0] + inVector.GetZ() * this->mMatrix[2][2] + inVector.GetY() * this->mMatrix[2][1];
-    }
-    void Apply(const GETransformation& inTransformation, GETransformation& outTransformation) const
-        { ee_ge_t_compose(GERust(*this), GERust(inTransformation), GERust(outTransformation)); }
-    void GetPosition(GE3DPoint& outPosition) const { outPosition = GE3DPoint(this->GetX(), this->GetY(), this->GetZ()); }
-    float GetX() const { return this->mMatrix[0][3]; }  // exported, ICF-folded (0x10058d38)
-    float GetY() const { return this->mMatrix[1][3]; }
-    float GetZ() const { return this->mMatrix[2][3]; }
-    void Scale(float inX, float inY, float inZ) { ee_ge_t_scale(GERust(*this), inX, inY, inZ); }   // applied before it
-    void SetOrientationYPR(float inYaw, float inPitch, float inRoll) { ee_ge_t_set_orientation(GERust(*this), 4, inYaw, inPitch, inRoll); }
-    void SetPosition(const GE3DPoint& inPosition) { this->SetPosition(inPosition.GetX(), inPosition.GetY(), inPosition.GetZ()); }
-    void SetPosition(float inX, float inY, float inZ) { mMatrix[0][3] = inX; mMatrix[1][3] = inY; mMatrix[2][3] = inZ; }
-    void SetX(float inX) { this->mMatrix[0][3] = inX; }  // exported, ICF-folded
-    void SetY(float inY) { this->mMatrix[1][3] = inY; }
+    GETransformation(bool) {}
+    GETransformation(const float m[4][4]) { ee_ge_t_copy(GERust(*this), reinterpret_cast<const float(*)[4][4]>(m)); }
+    void Apply(const GE2DPoint& p, GE2DPoint& o) const
+        { o.mX = p.GetY() * mMatrix[0][1] + p.GetX() * mMatrix[0][0] + mMatrix[0][3]; o.mY = p.GetX() * mMatrix[1][0] + p.GetY() * mMatrix[1][1] + mMatrix[1][3]; }
+    void GetPosition(GE3DPoint& o) const { o = GE3DPoint(GetX(), GetY(), GetZ()); }
+    float GetX() const { return mMatrix[0][3]; }
+    float GetY() const { return mMatrix[1][3]; }
+    float GetZ() const { return mMatrix[2][3]; }
+    void Scale(float x, float y, float z) { ee_ge_t_scale(GERust(*this), x, y, z); }
+    void SetOrientationYPR(float y, float p, float r) { ee_ge_t_set_orientation(GERust(*this), 4, y, p, r); }
+    void SetPosition(const GE3DPoint& p) { SetPosition(p.GetX(), p.GetY(), p.GetZ()); }
+    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
 };
-inline GE3DPoint::GE3DPoint(const GETransformation& inTransformation)
-    : EeGe3DPoint{inTransformation.GetX(), inTransformation.GetY(), inTransformation.GetZ()} {}
+inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
 #endif

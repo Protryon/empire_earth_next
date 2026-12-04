@@ -1,66 +1,48 @@
-// C:\EEX\Low-Level Engine\Utilities\UWideString.h (RECONSTRUCTION; UWideString.cpp 0x838f7..0x847e1). A multibyte
 #ifndef LLE_UWIDESTRING_H
 #define LLE_UWIDESTRING_H
 #include "platform/PlatString.h"
 #include "rust/base/ustring.h"
-#include "lle/UString.h"           // UFormat
+#include "lle/UString.h"
 #include <string.h>
 #include "lle/LLEForward.h"
-class LLE_API UWideString {                // the original's sizeof 0x14 (TCP NPIMGetStatus stack local)
+class LLE_API UWideString {
 public:
     UWideString() : mState(ee_uwstring_new()) {}
-    UWideString(const UWideString& inString) : mState(ee_uwstring_new_copy(inString.mState)) {}
-    UWideString(const char* inString) : mState(ee_uwstring_new_text(inString)) {}
-    UWideString(unsigned long inLength) : mState(ee_uwstring_new_characters(inLength)) {}
+    UWideString(const UWideString& s) : mState(ee_uwstring_new_copy(s.mState)) {}
+    UWideString(const char* s) : mState(ee_uwstring_new_text(s)) {}
+    UWideString(unsigned long l) : mState(ee_uwstring_new_characters(l)) {}
     ~UWideString() { ee_uwstring_delete(this->mState); }
-    UWideString& operator=(const UWideString& inString) { return this->Do(ee_uwstring_assign, inString.mState); }
-    UWideString& operator=(const char* inString) { return this->Do(ee_uwstring_assign_text, inString); }
+    UWideString& operator=(const UWideString& s) { ee_uwstring_assign(this->mState, s.mState); return *this; }
+    UWideString& operator=(const char* s) { ee_uwstring_assign_text(this->mState, s); return *this; }
     operator const char*() const { return ee_uwstring_text(this->mState); }
-    void CopyString(const UWideString& inString, unsigned long inCount) { ee_uwstring_copy(this->mState, inString.mState, inCount); }
-    void CopyString(const char* inString, unsigned long inCount) { ee_uwstring_copy_text(this->mState, inString, inCount); }
-    char operator[](int inIndex) const { return ee_uwstring_at(this->mState, inIndex); }
-    UWideString& operator+=(const char* inString) { return this->Do(ee_uwstring_append, inString); }
-    unsigned long Find(const UWideString& inString, unsigned long inStart) const { return ee_uwstring_find(this->mState, inString.mState, inStart); }
-    unsigned long Find(const char* inString, unsigned long inStart) const { return ee_uwstring_find_text(this->mState, inString, inStart); }
+    char operator[](int i) const { return ee_uwstring_at(this->mState, i); }
+    UWideString& operator+=(const char* s) { ee_uwstring_append(this->mState, s); return *this; }
+    unsigned long Find(const UWideString& s, unsigned long st) const { return ee_uwstring_find(this->mState, s.mState, st); }
+    unsigned long Find(const char* s, unsigned long st) const { return ee_uwstring_find_text(this->mState, s, st); }
     void GetChecksum(ESChecksum& ioChecksum);
-    UWideString GetIndexedSubstring(unsigned long inFirst, unsigned long inLast) const
-        { return UWideString(kUnset, ee_uwstring_indexed_substring, this->mState, inFirst, inLast); }
-    void InsertString(const char* inString, unsigned long inPosition, bool inReplace) { ee_uwstring_insert(this->mState, inString, inPosition, inReplace); }
-    long Load(FSFile& inFile) { return ee_uwstring_load_file(this->mState, &inFile); }
-    long Save(FSFile& inFile) const { return ee_uwstring_save_file(this->mState, &inFile); }
+    long Load(FSFile& f) { return ee_uwstring_load_file(this->mState, &f); }
+    long Save(FSFile& f) const { return ee_uwstring_save_file(this->mState, &f); }
     unsigned long GetLength() const { return ee_uwstring_length(this->mState); }
     unsigned long GetTCHARLength() const { return ee_uwstring_byte_length(this->mState); }
     void Clear() { ee_uwstring_clear(this->mState); }
-    static const unsigned char* Bytes(const char* inString) { return reinterpret_cast<const unsigned char*>(inString); }
-    enum Unset { kUnset };                  // a result the Rust side initialises
-    template <class F, class... A> UWideString(Unset, F inFill, A... inArguments) : mState(ee_uwstring_blank()) { inFill(this->mState, inArguments...); }
-    template <class F, class... A> UWideString& Do(F inChange, A... inArguments)
-    {
-        inChange(this->mState, inArguments...);
-        return *this;
-    }
-    EeUWideString* mState;                  // the Rust-owned record (the original's mString, mByteLength, mLength,
+    enum Unset { kUnset };
+    template <class F, class... A> UWideString(Unset, F f, A... a) : mState(ee_uwstring_blank()) { f(this->mState, a...); }
+    EeUWideString* mState;
 };
-inline UWideString operator+(const UWideString& inLeft, const UWideString& inRight)
-{
-    return UWideString(UWideString::kUnset, ee_uwstring_concat, inLeft.GetLength() + inRight.GetLength() + 1,
-                       inLeft.mState, (const char*)inRight);
-}
-inline UWideString operator+(const UWideString& inLeft, const char* inRight)
-{
-    return UWideString(UWideString::kUnset, ee_uwstring_concat, inLeft.GetLength() + strlen(inRight) + 1,
-                       inLeft.mState, inRight);
-}
-inline int UWCompare(const char* inLeft, const char* inRight) { return PlatMbsCmp(UWideString::Bytes(inLeft), UWideString::Bytes(inRight)); }
-inline bool operator==(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) == 0; }
-inline bool operator!=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) != 0; }
-inline bool operator<(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) < 0; }
-inline bool operator<=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) <= 0; }
-inline bool operator>(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) > 0; }
-inline bool operator>=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) >= 0; }
+inline UWideString operator+(const UWideString& l, const UWideString& r)
+    { return UWideString(UWideString::kUnset, ee_uwstring_concat, l.GetLength() + r.GetLength() + 1, l.mState, (const char*)r); }
+inline UWideString operator+(const UWideString& l, const char* r)
+    { return UWideString(UWideString::kUnset, ee_uwstring_concat, l.GetLength() + strlen(r) + 1, l.mState, r); }
+inline int UWCompare(const char* l, const char* r) { return PlatMbsCmp(reinterpret_cast<const unsigned char*>(l), reinterpret_cast<const unsigned char*>(r)); }
+inline bool operator==(const UWideString& l, const char* r) { return UWCompare(l, r) == 0; }
+inline bool operator!=(const UWideString& l, const char* r) { return UWCompare(l, r) != 0; }
+inline bool operator<(const UWideString& l, const char* r) { return UWCompare(l, r) < 0; }
+inline bool operator<=(const UWideString& l, const char* r) { return UWCompare(l, r) <= 0; }
+inline bool operator>(const UWideString& l, const char* r) { return UWCompare(l, r) > 0; }
+inline bool operator>=(const UWideString& l, const char* r) { return UWCompare(l, r) >= 0; }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgcc-compat"
-template <class... A> LLE_PRINTF_TEMPLATE(2, 3) inline long sprintf(UWideString& outString, const char* inFormat, A... inArguments)
-    { return UFormat(outString.mState, ee_uwstring_format_buffer, ee_uwstring_format_end, inFormat, inArguments...); }
+template <class... A> LLE_PRINTF_TEMPLATE(2, 3) inline long sprintf(UWideString& s, const char* f, A... a)
+    { return UFormat(s.mState, ee_uwstring_format_buffer, ee_uwstring_format_end, f, a...); }
 #pragma clang diagnostic pop
 #endif

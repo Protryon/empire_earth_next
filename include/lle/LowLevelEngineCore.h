@@ -1,4 +1,3 @@
-// The non-class part of the engine API (LLE_API, ES/TM/U/UM free functions, startup paths).
 #ifndef LLE_LOWLEVELENGINECORE_H
 #define LLE_LOWLEVELENGINECORE_H
 #include "rust/base/lle_enums.h"
@@ -9,15 +8,10 @@
 #else
 #define LLE_API __declspec(dllimport)
 #endif
-#include <math.h>
-#if defined(_M_X64) || defined(__x86_64__)
-#include <xmmintrin.h>
-#endif
 #include <stdint.h>
-#include <vector>
-#include "platform/Platform.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include "platform/Platform.h"
 #include "rust/base/error.h"
 #include "rust/base/time.h"
 #include "rust/base/util.h"
@@ -27,53 +21,31 @@ enum { keseOK = kErrorOK };
 #include "rust/base/ustring.h"
 inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
 inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
-inline void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression) { ee_error_verify(inFile, inLine, inExpression); }
-inline uint32_t UFloatBits(float inValue) { return __builtin_bit_cast(uint32_t, inValue); }
-inline float UBitsFloat(intptr_t inBits) { return __builtin_bit_cast(float, (uint32_t)inBits); }
+inline void ESVerify(const char* f, unsigned long l, const char* e) { ee_error_verify(f, l, e); }
+inline uint32_t UFloatBits(float v) { return __builtin_bit_cast(uint32_t, v); }
+inline float UBitsFloat(intptr_t b) { return __builtin_bit_cast(float, (uint32_t)b); }
 #if defined(__clang__)
 #define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
 #else
 #define LLE_PRINTF_TEMPLATE(f, a)
 #endif
 template <class S>
-inline long UFormat(S* inState, char* (*inBuffer)(S*, unsigned long), void (*inEnd)(S*, char*, unsigned long),
-                    const char* inFormat, ...)
+inline long UFormat(S* st, char* (*buf)(S*, unsigned long), void (*end)(S*, char*, unsigned long), const char* fmt, ...)
 {
-    va_list theArguments, theCopy;
-    va_start(theArguments, inFormat);
-    va_copy(theCopy, theArguments);
-    int theNeeded = vsnprintf(NULL, 0, inFormat, theCopy);
-    va_end(theCopy);
-    unsigned long theSize = theNeeded < 0 ? 0 : (unsigned long)theNeeded + 1;
-    char* theBuffer = inBuffer(inState, theSize);
-    long theResult = vsprintf(theBuffer, inFormat, theArguments);
-    va_end(theArguments);
-    inEnd(inState, theBuffer, theSize);
-    return theResult;
+    va_list a, c; va_start(a, fmt); va_copy(c, a);
+    int n = vsnprintf(NULL, 0, fmt, c); va_end(c);
+    unsigned long sz = n < 0 ? 0 : (unsigned long)n + 1;
+    char* b = buf(st, sz); long r = vsprintf(b, fmt, a); va_end(a);
+    end(st, b, sz); return r;
 }
-inline void ESDebugEnd(void*, char* inText, unsigned long inSize) { ee_error_debug_end(inText, inSize, &gStartupVolume, &gStartupDirectory); }
+inline void ESDebugEnd(void*, char* t, unsigned long s) { ee_error_debug_end(t, s, &gStartupVolume, &gStartupDirectory); }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgcc-compat"
-template <class... A> LLE_PRINTF_TEMPLATE(1, 2) inline void ESDebugOut(const char* inFormat, A... inArguments)
-    { UFormat<void>(NULL, ee_error_debug_buffer, ESDebugEnd, inFormat, inArguments...); }
+template <class... A> LLE_PRINTF_TEMPLATE(1, 2) inline void ESDebugOut(const char* f, A... a)
+    { UFormat<void>(NULL, ee_error_debug_buffer, ESDebugEnd, f, a...); }
 #pragma clang diagnostic pop
 #define ESVERIFY(expr) if (!(expr)) ESVerify(__FILE__, __LINE__, #expr)
 #define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
 inline unsigned long TMGetTime() { return ee_time_get(); }
-inline long URegisterShutdown(void (*inFunction)(bool)) { return ee_util_register_shutdown(inFunction); }
-inline long UMRint(float inValue)
-{
-#if defined(_M_X64) || defined(__x86_64__)
-    if (inValue > -1073741824.0f && inValue < 1073741824.0f)
-        return (long)_mm_cvtss_si32(_mm_set_ss(inValue));
-#endif
-    return lrintf(inValue);
-}
-inline long UMFloor(float inValue)
-{
-    long theResult = (long)UMRint(inValue);
-    if (theResult > inValue)
-        theResult--;
-    return theResult;
-}
+inline long URegisterShutdown(void (*f)(bool)) { return ee_util_register_shutdown(f); }
 #endif

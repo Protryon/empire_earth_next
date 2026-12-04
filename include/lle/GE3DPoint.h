@@ -1,7 +1,6 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GE3DPoint.h (RECONSTRUCTION). Requires GE2DPoint.h, <vector>. GEVector
 #ifndef LLE_GE3DPOINT_H
 #define LLE_GE3DPOINT_H
-#include "lle/GERust.h"
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
 class GEVector : public EeGeVector {   // the Rust record (mX, mY, mZ; rust/base/math.h)
