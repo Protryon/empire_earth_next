@@ -5,13 +5,9 @@
 #include "rust/sim/units.h"
 #include "rust/sim/app.h"
 #include "rust/sim/world.h"
-#include "rust/sim/game_ids.h"
-#include "rust/sim/tech_tree_ids.h"
-#include "rust/sim/tech_consts.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/rts.h"
 #include "rust/render/ge.h"
-#include "rust/render/gestate.h"
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
@@ -30,21 +26,17 @@
 #include "ee/EEPathManager.h"
 #include "ee/EEGameState.h"
 #include "ee/EEAEManager.h"
-#include "ee/EEStringIDs.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
 #include "EEDataTextSpecs.h"
 
-// Layout and constant invariants verified against Rust mirrors.
+// Layout invariants verified against Rust mirrors.
 struct EEAmbientManagerMirror { EeAppAmbientFields mFields; EeAppAmbientCounts mCounts; uint32_t mRandom[4]; void* mSounds[3]; };
 static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused), "ambient_io.rs");
 static_assert(offsetof(EEAmbientSoundManager, mRandom) == offsetof(EEAmbientManagerMirror, mRandom) && sizeof(URandom) == 16 && offsetof(EEAmbientSoundManager, mSounds) == offsetof(EEAmbientManagerMirror, mSounds), "ambient_io.rs");
-static_assert(kUnitCategoryResource == 1 && kTechEpochPrehistoric == 0, "cheats.rs");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion), "GE mirrors");
-static_assert(kActionAttackEnemyUnit == 2001 && kActionCalamityPreCast == 2030 && kActionSpecialLocation == 2032 && kActionIdle == 5000 && kActionOpen == 15000 && kMovementAir == 1 && kMovementSea == 4 && kUnitTypeCapitol == 0x29 && kUnitCategoryGate == 0x19 && kGoalCastCalamity == 11 && kTechConscriptionSpell == 1920 && kEffect2DLightning == 0x8 && kEffect3DDisease == 0x23 && kEffect3DTracerBeam == 0x40 && kCalamityStartSound == 2, "calamity.rs");
 static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry && sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord && sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "EEDT record layouts");
-static_assert(IDS_ARIAL == 1 && IDS_TIMES_NEW_ROMAN == 2 && IDS_COURIER_NEW == 3 && IDS_TAHOMA == 4 && IDS_CIVILIZATIONS == 29783 && IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND == 5865 && IDS_ERROR_CANT_RUN_16EA == 5866 && kSoundHotKeyAlarm == 0x3c2 && kPixelFormatZPrefer16 == 12, "startup.rs");
 static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoint) == 2 * sizeof(float) && sizeof(GERectangle) == sizeof(EeGeRectangle), "startup.rs");
 static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
@@ -104,8 +96,6 @@ bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& ou
     return ee_gamecpp_point_unit_or_tile(&inPoint, (void**)&outTile, &outPoint, inFlag);
 }
 
-bool EEIsValidName(const UWideString& inName) { return ee_screens_valid_name(inName, inName.GetLength()); }
-
 // Unit classes, units, and pools.
 EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel) : UReferenceCounter(URefKind<EEUnitClass>(EeRefKind::UnitClass)) { ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
 EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NULL, 0, 0, 0, NULL, NULL); }
@@ -124,8 +114,6 @@ int64_t EECore9OpB2(EeGameCpp, uintptr_t, const int64_t*, const float*) { return
 int64_t EECore10OpD(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
 
 // Remaining extern "C" C++ allocation / container shims.
-extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
-extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
 extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
 extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
 extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }

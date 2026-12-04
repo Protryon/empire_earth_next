@@ -226,27 +226,18 @@ ee_base::record_head! {
     }
 }
 
-/// Every head's record bases.
+/// Every remaining C++-instantiated head's record bases (checked at start-up by `EEWorldLayout.cpp`).
 pub const HEADS: &[&[RecordBase]] = &[
     UnitHead::BASES,
     ComplexUnitHead::BASES,
     UnitClassHead::BASES,
-    UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
     MapHead::BASES,
-    TechNodeHead::BASES,
-    TechTreeHead::BASES,
-    CalamityHead::BASES,
-    EnvironmentManagerHead::BASES,
     GameStateHead::BASES,
     GameOptionsHead::BASES,
     GameOptionsPlayerHead::BASES,
-    TerrainTableHead::BASES,
     ServerHead::BASES,
-    ClientHead::BASES,
-    AreaEffectHead::BASES,
-    AreaEffectTemplateHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each
