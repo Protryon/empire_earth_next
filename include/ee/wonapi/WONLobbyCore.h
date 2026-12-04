@@ -8,12 +8,7 @@
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "rust/won_lobby/gameprv.h"
 namespace WONAPI {
-inline bool LobbyOnLoginScreen() { return ee_won_lobby_on_login_screen(); }
-inline bool LobbyOnLanScreen() { return ee_won_lobby_on_lan_screen(); }
-inline int LobbyGetGameScreenType() { return ee_won_lobby_game_screen_type(); }
-inline Window* LobbyGetRootWindow() { return (Window*)ee_won_lobby_root_window(); }
 inline Container* LobbyGetContainer() { return (Container*)ee_won_lobby_get_container(); }
-inline WindowManager* GetLobbyWindow() { return WindowManager::GetDefaultWindowManager(); }
 }
 #endif
 #endif

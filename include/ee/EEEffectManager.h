@@ -1,11 +1,4 @@
-// C:\EEX\Empire Earth\Graphics Thread\EEEffectManager.h (RECONSTRUCTION; file name inferred). The graphics
-// thread's effects (vtable 0x4411c0; EEEffectManager.cpp 0x1054ec..0x107616 and EEGraphicalGoalManager.cpp
-// 0x107616..0x10972b): since the graphics + LLE cluster's second round a Rust object (ee_gfx ffi_manager.rs: the
-// effects by handle, the list, the destruction queue, the goal markers, the entry points' plans and registrations,
-// Load, Save, RepairPointers, Update and its TEST ONLY captures). This class is its shell: the saves' object (no vtable
-// since game core round 24: EEPTPRestorable<EEEffectManager> calls Load and Save by type, gamecpp state.rs repairs
-// its pointers through mRust), and the effects' one entry point for the game's other code (the Create methods build the entry's
-// arguments; ee_gfx effect_ctor.rs's constructors make the effect). The game holds one through `gEffectManager`.
+// EEEffectManager.h: EEEffect and EEEffectManager (backed by Rust ee_render::gfx).
 #ifndef EE_EEEFFECTMANAGER_H
 #define EE_EEEFFECTMANAGER_H
 
@@ -68,24 +61,16 @@ public:
     EEEffectManager() : mRust(ee_gfx_manager_new()) {}
     EEEffectManager(const EEEffectManager&) = delete;
     EEEffectManager& operator=(const EEEffectManager&) = delete;
-    ~EEEffectManager() { ee_gfx_manager_free(this->mRust); }   // every effect released, then the markers
-    // the effects' file over inFile (gamecpp fx_world.rs; EEEffectHost.cpp)
+    ~EEEffectManager() { ee_gfx_manager_free(this->mRust); }
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    EEEffect* GetEffect(EEEffectHandle inHandle)   // 0 if none
+    EEEffect* GetEffect(EEEffectHandle inHandle)
         { return reinterpret_cast<EEEffect*>(ee_gfx_manager_find(this->mRust, inHandle.mValue)); }
 
-    // The entry points (each returns 10 for a kind it does not make or one without the living units it needs, else
-    // the set-up's result; outHandle, when given, gets the new effect's handle): on a unit (inKeepsUnit: the light
-    // glow's; inTagPoint: the particle emitter's; inGoalIndex: the command confirmation's goal queue)
     long CreateUnitEffect(EEUnit* inUnit, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, bool inKeepsUnit, long inTagPoint, long inGoalIndex);
-    // from a unit to a unit (muzzle blast, winter breath, tracers, shells, projectile, tracer beam)
     long CreateEffectBetweenUnits(EEUnit* inFrom, EEUnit* inTo, EEGraphicEffect* inEffect, EEEffectHandle* outHandle);
-    // from a unit to a point (muzzle blast, projectile, citizen beam, tracer beam, confirmation, pulse cannon ball)
     long CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex);
     long CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle);
-    // rain or snow over a set of tiles (other kinds: nothing, 0). The entry points' arguments: gamecpp fx_world.rs
-    // (EEEffectHost.cpp)
     long CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle);
 
     EeGfxEffectManager* mRust;

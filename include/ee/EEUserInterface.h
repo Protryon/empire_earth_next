@@ -1,19 +1,10 @@
-// C:\EEX\Empire Earth\User Interface Thread\EEUserInterface.h (RECONSTRUCTION; file name inferred). The UI thread's
-// front end (RTTI EEUserInterface, vtable 0x44ba40; ctor 0x276631, dtor 0x276740, sizeof 0x60; `gUserInterface`).
-// Its members are the Rust record EeScreensUserInterfaceFields (ee_screens ui_objects.rs; the UI cluster lane,
-// round 2), the class's only base, under their names; the constructor, the destructor and the posts are Rust's
-// (each post the original's `mThread->Post(id, p1, p2, true)`), the thread's loop and message switch too
-// (ui_game.rs, ui_thread.rs). EEUserInterface.cpp keeps the handlers that call the game's C++ and the hosts. The
-// posts the rest of the game makes (the chat log's lines, the UI events, the loaded objects, the dialog messages) and
-// the graphics' resume are inline: out of line they put a dozen of the game's units in one dependency cycle with the
-// UI thread (tools/cpp_deps.py; PORT_LEARNINGS "Cycle cuts, round 3"). Requires lle/LowLevelEngine.h (and
-// ee/EEGraphics.h's includes).
+// EEUserInterface.h: gUserInterface (backed by Rust ee_game::screens::ui_objects).
 #ifndef EE_EEUSERINTERFACE_H
 #define EE_EEUSERINTERFACE_H
 
 #include "rust/game/records.h"
-#include "rust/data/tables.h"   // ee_data_world_entry
-#include "rust/game/screens.h"   // EeScreensUserInterfaceFields, the posts, the actions
+#include "rust/data/tables.h"
+#include "rust/game/screens.h"
 #include "ee/EEWorldConstants.h"
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"
@@ -35,39 +26,23 @@ public:
         return ee_screens_ui_post(this, (uint32_t)inMessage, const_cast<void*>(inParameter1), const_cast<void*>(inParameter2));
     }
 
-    // the action queue (ee_screens actions.rs)
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
-
-    // the posts (thread message ids; provisional names by message number)
     long CloseForm(UIForm* inForm) { return this->Post(0x419, inForm); }
     void UpdateJITManufacturing() { this->Post(0x416); }
-    void PostPauseInformation(bool inFlag) { this->Post(0x427, (void*)inFlag); }
-    void PostUpdateBackgroundMedia() { this->Post(0x403); }
     void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
-    void PostHideMessages() { this->Post(0x432); }
     void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
-    // the load percentage (0x40a; in multiplayer also EEMLoadPercent at every 20 percent step)
     void SetLoadingText(long inX) { this->Post(0x40b, (void*)(intptr_t)inX); }
 
-    // the posts that build C++ objects
-    // 0x40e and 0x40c post a reference (ee_screens ui_objects_ffi.rs)
     long PostEvent(UIEvent* inEvent, UIForm* inForm) { return (long)ee_screens_ui_post_event(this, inEvent, inForm); }
-    // 0x41b: a new EEScreenCapture of a width (no surface or completion event yet)
     void PostScreenShot(long inX, bool inFlag1, bool inFlag2)
     {
         this->Post(0x41b, new EEScreenCapture{inX, NULL, NULL, inFlag2}, (void*)inFlag1);
     }
-    // 0x422 (a copy)
-    void PostDialogMessage(const EESMDialogMessage& inMessage) { this->Post(0x422, ee_scenario_message_clone(&inMessage), NULL); }
-    // 0x418: a new chat line (the original's EEChatLogEntry: the Rust EeScreensChatEntry, ee_screens chat_log_ffi.rs)
-    // with a name, colour, text, display time and type
     long AddChatLogEntry(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
                          unsigned long inTime, unsigned long inType)
     {
         return this->Post(0x418, (void*)ee_screens_chat_entry_new(EeScreensChatLogHead{{inColor.mRed, inColor.mGreen, inColor.mBlue}, (uint32_t)inType, (uint32_t)inTime}, (const char*)inName, (const char*)inText), NULL);
     }
-    // a white system line to the chat log, shown three times the usual time (gWorldTable's
-    // kWorldChatLogDisplayTime: ee/EEDatabaseTables.h's GetLongValue)
     long AddChatLogEntry(const UWideString& inText, long inY)
     {
         return this->AddChatLogEntry(GEColor(1.0f, 1.0f, 1.0f), " > ", inText,
@@ -75,10 +50,6 @@ public:
     }
 };
 
-// 0x27fa40 (no arguments; returns a status): what EEUIEProcessTimerExpired's event does (provisional name)
 long EEProcessTimerExpired();
-
-// (EEPumpWindowEvent and EENativeMessageHook, the window's event pump and native message hook: Empire Earth.cpp,
-// which installs them)
 
 #endif
