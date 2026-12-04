@@ -13,9 +13,7 @@ public:
 class EEGameOptions : public EeAppOptionsFields {
 public:
     EEGameOptions();
-    EEGameOptions(const EEGameOptions& inOther);
     ~EEGameOptions();
-    EEGameOptions& operator=(const EEGameOptions& inOther);
 
     EEGameOptionsPlayer mPlayers[16];
     UWideString mCampaignName, mScenarioName, mMapType, mMapName;

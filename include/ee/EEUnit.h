@@ -8,7 +8,6 @@
 #include "lle/GEPhysicalModel.h"
 #include "ee/EEAreaEffect.h"
 #include "ee/EEEffectManager.h"
-#include "ee/EEResourceType.h"
 #include "ee/EEUnitAction.h"
 #include "ee/EEUnitVectorItem.h"
 #include "ee/EEUnitClassImprovement.h"

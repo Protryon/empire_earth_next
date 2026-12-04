@@ -83,6 +83,10 @@ fn apply(upgrade: u32, player: c_long) -> bool {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_init(civilization: *mut c_void) {
     let cv = civilization as P;
+    let f = fields(cv);
+    if f.mName.rec.is_null() {
+        f.mName.rec = ee_base::ustring::ee_uwstring_new();
+    }
     // SAFETY: the live civilization's name (`mName = gEmptyString`)
     unsafe { ee_base::ustring::ee_uwstring_assign_text(name(cv), c"".as_ptr()) };
     *available(cv) = 0;

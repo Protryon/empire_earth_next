@@ -91,6 +91,7 @@ mod sys {
         pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
+        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
         #[cfg_attr(not(windows), link_name = "gGameVersion")]
         pub static gGameVersion: *mut c_void;
@@ -2454,6 +2455,103 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
+            O::PlHotKeyAdd => {
+                let form = rec::ui_manager().mMainGameForm;
+                let form_obj = ee_ui::direct::find(ee_ui::direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+                let ev_id =
+                    crate::screens::hot_keys::ee_screens_hot_key_unit_selection(a[0] as i32, false, false, false);
+                let ev = if ev_id == 0 {
+                    core::ptr::null_mut()
+                } else {
+                    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev_id as usize, 0, 0)
+                };
+                if !form_obj.is_null() {
+                    ee_ui::formobj::ee_ui_form_add_hot_key(
+                        form_obj,
+                        ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        ev,
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        0,
+                        false,
+                    );
+                }
+                0
+            }
+            O::EntryRegisterNeMessages => {
+                unsafe extern "C" fn ne_bytes_new(size: usize) -> *mut u8 {
+                    libc::malloc(size.max(1)).cast()
+                }
+                unsafe extern "C" fn ne_bytes_delete(bytes: *mut u8) {
+                    if !bytes.is_null() {
+                        libc::free(bytes.cast());
+                    }
+                }
+                static NE_CPP_CALLS: crate::lle::nemsg::EeNeCppCalls =
+                    crate::lle::nemsg::EeNeCppCalls { bytes_new: ne_bytes_new, bytes_delete: ne_bytes_delete };
+                crate::lle::nemsg::ee_ne_cpp_register(&NE_CPP_CALLS);
+                #[cfg(not(test))]
+                sys::ee_netmsg_register_builder(0x20, 0x3c, Some(crate::lle::netrecord::ee_ne_record_build));
+                0
+            }
+            O::NewChatAction => {
+                #[cfg(not(test))]
+                {
+                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
+                        as *mut super::game_actions_cpp_host::EeARustObj;
+                    let rec_msg = &*(p as *const super::mrecord::EeGamecppMRecord);
+                    ee_uwstring_assign((*act).text.rec, rec_msg.string.rec);
+                    (*act).fields.mFromLocalPlayer = a[0] != 0;
+                    act as usize as i64
+                }
+                #[cfg(test)]
+                0
+            }
+            O::EntryNewJoinOrHost => {
+                #[cfg(not(test))]
+                {
+                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
+                        as *mut super::game_actions_cpp_host::EeARustObj;
+                    (*act).fields.mJoinMode = a[0] as i32;
+                    ee_uwstring_assign_text((*act).player_name.rec, a[1] as usize as *const c_char);
+                    ee_uwstring_assign_text((*act).game_name.rec, a[2] as usize as *const c_char);
+                    act as usize as i64
+                }
+                #[cfg(test)]
+                0
+            }
+            O::EntryNewClient => {
+                *addr_of_mut!(g::gCommunications) = super::session_objs::client_new();
+                0
+            }
+            O::EntryNewServer => {
+                let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+                *addr_of_mut!(g::gCommunications) =
+                    super::session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true);
+                0
+            }
+            O::CommDelete | O::EntryDeleteCommunicationsKeep => {
+                super::session_objs::comms_delete(*addr_of!(g::gCommunications));
+                0
+            }
+            O::CommDeleteDetached => {
+                let c = core::ptr::replace(addr_of_mut!(g::gCommunications), core::ptr::null_mut());
+                super::session_objs::comms_delete(c);
+                0
+            }
+            O::StDeleteMap => {
+                super::map_more::map_delete(p as *mut c_void);
+                0
+            }
+            O::StNewMap => {
+                let terrain = *addr_of!(g::gDefaultTerrain);
+                super::map_more::map_new(a[0] as c_long, a[1] as c_long, a[2] as c_ulong, terrain) as usize as i64
+            }
+            O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
             _ => return None,
         })
     }

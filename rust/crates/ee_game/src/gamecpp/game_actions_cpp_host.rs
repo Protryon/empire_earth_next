@@ -85,7 +85,6 @@ mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     use ee_base::math::types::GeTransformation;
     extern "C" {
-        pub fn ee_screenscpp_ga_cpp(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64;
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
             other: *mut c_void,
@@ -1027,13 +1026,33 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             }
             0
         }
-        _ => {
-            #[cfg(not(test))]
-            {
-                sys::ee_screenscpp_ga_cpp(op, r, p, i, f)
-            }
-            #[cfg(test)]
+        EE_SCREENS_GAH_N_NEW_SERVER => {
+            let name = ee_uwstring_text((*ga_obj(r)).game_name.rec);
+            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            *addr_of_mut!(crate::gamecpp::globals::gCommunications) =
+                crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0);
             0
         }
+        EE_SCREENS_GAH_N_EVENT => {
+            let ev = iv(1) as usize;
+            if ev == 0 {
+                0
+            } else {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev, 0, 0) as usize as i64
+            }
+        }
+        EE_SCREENS_GAH_N_NEW_MIGRATED => {
+            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            *addr_of_mut!(crate::gamecpp::globals::gCommunications) = crate::gamecpp::session_objs::server_new(
+                c"Migrated Server".as_ptr(),
+                adapter,
+                iv(1) as c_ulong,
+                iv(2) as c_ulong,
+                false,
+                false,
+            );
+            0
+        }
+        _ => 0,
     }
 }

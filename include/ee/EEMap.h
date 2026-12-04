@@ -31,12 +31,7 @@ public:
 };
 typedef EETile EEMapTile;
 
-class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
-public:
-    EEMap();
-    EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain);
-    ~EEMap();
-};
+class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {};
 
 #include "rust/sim/game_ids.h"
 #endif

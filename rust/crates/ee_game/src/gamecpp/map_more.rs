@@ -219,6 +219,68 @@ pub extern "C" fn ee_gamecpp_mx_construct(
     fields(m).mU19565C = super::db_media::first_cliff_terrain() as c_ulong;
 }
 
+/// `GETerrainMesh` layout (`lle/GETerrainMesh.h`: single `URust<EeGeTerrainMesh>`).
+#[repr(C)]
+struct GeTerrainMeshObj {
+    rust: *mut ee_render::ge::tmobj::EeGeTerrainMesh,
+}
+
+unsafe fn terrain_mesh_new() -> *mut c_void {
+    let mesh = Box::into_raw(Box::new(GeTerrainMeshObj { rust: core::ptr::null_mut() }));
+    (*mesh).rust = ee_render::ge::game_hosts::ee_ge_tm_game_new(mesh.cast());
+    mesh.cast()
+}
+
+unsafe fn terrain_mesh_delete(mesh: *mut c_void) {
+    if !mesh.is_null() {
+        let m = mesh as *mut GeTerrainMeshObj;
+        ee_render::ge::tmobj::ee_ge_tm_destroy((*m).rust);
+        drop(Box::from_raw(m));
+    }
+}
+
+/// Allocates and constructs an empty `EEMap` (`new EEMap`).
+///
+/// # Safety
+/// Must be called after layout registration.
+pub unsafe fn map_new_empty() -> *mut c_void {
+    let map = Box::into_raw(Box::<ee_sim::world::heads::MapHead>::new_zeroed()).cast::<c_void>();
+    #[cfg(not(test))]
+    crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
+    (*crate::rts::map::objects_of(map as usize)).mTerrainMesh = terrain_mesh_new().cast();
+    ee_gamecpp_mx_construct_empty(map);
+    map
+}
+
+/// Allocates and constructs an `EEMap(width, height, players, terrain)`.
+///
+/// # Safety
+/// Must be called after layout registration.
+pub unsafe fn map_new(width: c_long, height: c_long, players: c_ulong, terrain: c_long) -> *mut c_void {
+    let map = Box::into_raw(Box::<ee_sim::world::heads::MapHead>::new_zeroed()).cast::<c_void>();
+    #[cfg(not(test))]
+    crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
+    (*crate::rts::map::objects_of(map as usize)).mTerrainMesh = terrain_mesh_new().cast();
+    ee_gamecpp_mx_construct(map, width, height, players, terrain);
+    map
+}
+
+/// Destroys and frees an `EEMap` (`delete (EEMap*)p`).
+///
+/// # Safety
+/// `map` is NULL or came from `map_new`/`map_new_empty` and is not used after.
+pub unsafe fn map_delete(map: *mut c_void) {
+    if map.is_null() {
+        return;
+    }
+    super::map::ee_gamecpp_map_destroy(map);
+    #[cfg(not(test))]
+    crate::rts::map::ee_rts_map_destruct(map);
+    let mesh = (*crate::rts::map::objects_of(map as usize)).mTerrainMesh.cast::<c_void>();
+    terrain_mesh_delete(mesh);
+    drop(Box::from_raw(map as *mut ee_sim::world::heads::MapHead));
+}
+
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
 
 /// EEMap::AddSight (`add`) / RemoveSight: a player's own or shared sight of the tiles within a radius.
