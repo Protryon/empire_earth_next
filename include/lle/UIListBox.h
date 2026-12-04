@@ -77,7 +77,7 @@ public:
           mData(mRust, 0), mCopyLineArray(mRust, 1)
     {
         this->mControlKind = ee_ui_list_control_kind(inKind);
-        this->CheckScrollBar();
+        this->Call(UIListBoxCall::CheckScrollBar);
         ee_ui_list_set_kind(this->mRust, inKind);
     }
     void AppendLine(const T& inLine) { ee_ui_list_append(this->mRust, &inLine); }
@@ -92,7 +92,6 @@ public:
     GERhombus* GetSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::SelectedBackground)); }
     unsigned long GetLineCount() const { return this->mData.size(); }
     unsigned long GetNumberLinesDisplayed() const { return (unsigned long)this->Call(UIListBoxCall::NumberLinesDisplayed); }
-    const UIScrollBar* GetScrollBar() const { return reinterpret_cast<const UIScrollBar*>(this->Call(UIListBoxCall::ScrollBar)); }
     const T& GetData(unsigned long inIndex) const { return this->mData[inIndex]; }
     bool GetHasSelection() const { return this->Call(UIListBoxCall::HasSelection) != 0; }
     template <class P> void InsertLine(const T& inLine, unsigned long inIndex, const P& inSort)
@@ -113,7 +112,6 @@ public:
     bool GetAutoSelect() const { return this->Call(UIListBoxCall::AutoSelect) != 0; }
     bool GetCopiedHasSelection() const { return this->Call(UIListBoxCall::CopiedHasSelection) != 0; }
     void SetCopiedHasSelection(bool inValue) { this->Call(UIListBoxCall::SetCopiedHasSelection, inValue); }
-    void CheckScrollBar() { this->Call(UIListBoxCall::CheckScrollBar); }
 
     EeUiList* mRust;                        // the state and the lines (listobj.rs; first: the views are made from it)
     UILines<T> mData;                       // the lines

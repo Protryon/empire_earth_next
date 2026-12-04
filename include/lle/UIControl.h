@@ -39,9 +39,7 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     unsigned long GetDisplayMode() const { return this->mDisplayMode; }
     unsigned long GetDrawCount() const { return this->mDrawCount; }
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
-    unsigned long GetHeight() const { return UMFloor(this->GetRectangle().GetBottom() - this->GetRectangle().GetTop() + 1.0f); }
     bool GetHelpString(UWideString& outString) const { return this->Slot(EeUiControlSlot::GetHelpString, (intptr_t)&outString) != 0; }
-    unsigned long GetId() const { return this->mId; }
     // Returns the UI manager's rasterizer
     GERasterizer* GetRasterizer() const { return this->GetForm()->GetManager()->GetRasterizer(); }
     const GERectangle& GetRectangle() const { return UIControl::AsRect(this->mRectangle); }
@@ -53,7 +51,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     UIEvent* GetTriggerEvent(unsigned long inEvent) { return (UIEvent*)this->Call(EeUiControlCall::TriggerEvent, inEvent); }
     // the control's type (by its kind: the check boxes and the radio button answer their own, ee_ui controlobj.rs)
     unsigned long GetType() const { return ee_ui_control_type(this); }
-    unsigned long GetWidth() const { return UMFloor(this->GetRectangle().GetWidth() + 1.0f); }
     void ButtonDown() { this->Slot(EeUiControlSlot::ButtonDown); }
     void ButtonUp() { this->Slot(EeUiControlSlot::ButtonUp); }
     void SetBgColor(const GEColor& inColor) { ee_ui_control_virt(this, 1, UIF4(inColor)); }

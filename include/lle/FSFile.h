@@ -39,11 +39,8 @@ static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 &&
 class LLE_API FSFile {
 public:
     long Delete() { return ee_fs_file_delete(Rec()); }                         // +0x10
-    void GetDirectory(UString& outDirectory) const { outDirectory = this->mDirectory; }   // +0x18
     const UString& GetDirectory() const { return this->mDirectory; }           // +0x14
-    void GetFile(UString& outFile) const { outFile = this->mFile; }           // +0x20
     const UString& GetFile() const { return this->mFile; }                     // +0x1c
-    void GetVolume(UString& outVolume) const { outVolume = this->mVolume; }   // +0x2c
     const UString& GetVolume() const { return this->mVolume; }                 // +0x28
     void SetDirectory(const UString& inDirectory) { this->mDirectory = inDirectory; }     // +0x68
     void SetFile(const UString& inFile) { this->mFile = inFile; }             // +0x6c
