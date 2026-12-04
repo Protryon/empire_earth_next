@@ -1006,7 +1006,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
         EE_UNITS_GHOST_NEW => {
             #[cfg(not(test))]
             {
-                let unit_type = (*rec::uc(a as usize)).mUnitType;
+                let unit_type = rec::uc(a as usize).mUnitType;
                 let obj = Box::into_raw(Box::new(EeGhostUnitObj {
                     fields: core::mem::zeroed(),
                     m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
@@ -1034,6 +1034,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
 }
 
 /// Rust-allocated `EEGhostUnit` (`EeUnitsGhostFields` base + `GETransformation mTransformation`).
+#[cfg(not(test))]
 #[repr(C)]
 pub(crate) struct EeGhostUnitObj {
     pub fields: ee_sim::records::EeUnitsGhostFields,

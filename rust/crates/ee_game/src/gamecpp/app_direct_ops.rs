@@ -2254,7 +2254,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::WDeleteEnvironment => {
-                let env = (*rec::world(p)).mEnvironmentManager;
+                let env = rec::world(p).mEnvironmentManager;
                 if !env.is_null() {
                     super::weather::ee_gamecpp_env_delete_storms(env.cast());
                     drop(Box::from_raw(env as *mut ee_sim::records::EeEnvironmentFields));
@@ -2267,7 +2267,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::WDeleteScenario => {
-                scenario_manager_delete((*rec::world(p)).mScenarioManager as *mut ScenarioManagerObj);
+                scenario_manager_delete(rec::world(p).mScenarioManager as *mut ScenarioManagerObj);
                 0
             }
             O::GhostDelete => {
