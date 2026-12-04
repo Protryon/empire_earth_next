@@ -6,17 +6,11 @@
 #include "lle/GERasterizer.h"
 #include "lle/GEPhysicalModel.h"
 #include "lle/U2DPoint.h"
-#include "lle/UResourceFile.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/UIFontTable.h"
 #include "lle/UIControl.h"
-#include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
 #include "rust/ui/form_state.h"
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && sizeof(EeUiColor) == sizeof(GEColor), "ee_ui");
 static_assert(sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs");
 static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
-extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIControl*>(a); }
 // TEST ONLY: the harness's presentation bridge's EETestUI* (ee_ui direct.rs), kept by the linker for it
 #if defined(_MSC_VER)
 #pragma comment(linker, "/include:EETestUILock")
