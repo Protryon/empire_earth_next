@@ -1835,8 +1835,10 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         }
         O::AuthPassword => {
             let units = auth_login_units(a, 2);
-            // `gstr_from_units` returns 1 ref (Held)
-            guistrobj::gstr_from_units(&units) as isize
+            let g = guistrobj::gstr_from_units(&units);
+            // SAFETY: fresh text; caller expects 1 ref (Held)
+            unsafe { guistrobj::gstr_ref(g) };
+            g as isize
         }
         O::HttpDocIsMotd => {
             let h = host_of(a);

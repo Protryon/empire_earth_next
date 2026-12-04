@@ -676,6 +676,8 @@ pub unsafe extern "C" fn game_account_host(
         O::BroadcastLoginFields => {
             let u = guistrobj::gstr_from_units(&ev_wide_units(a, EF::UserName)) as isize;
             let p = guistrobj::gstr_from_units(&ev_wide_units(a, EF::Password)) as isize;
+            rc(true, u);
+            rc(true, p);
             broadcast_event(lobbyids::LobbyEvent_SetLoginFields, EK::SetLoginFields, &[u, p, 0]);
             rc(false, u);
             rc(false, p);
@@ -1311,6 +1313,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         O::LanClientSetName => {
             let units = u16_slice_to_u32(in_c, in_d);
             let gstr = guistrobj::gstr_from_units(&units) as isize;
+            rc(true, gstr);
             // SAFETY: `a` is a live `LobbyClient`
             unsafe { modelobj::shell_set(a, EeWonModelField::ClientName, gstr) };
             rc(false, gstr);
@@ -1337,6 +1340,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         O::LanRecvChat => {
             let units = u16_slice_to_u32(in_c, in_d & 0xffff_ffff);
             let gstr = guistrobj::gstr_from_units(&units) as isize;
+            rc(true, gstr);
             let flags = ((in_d as usize) >> 32) as u32 as isize;
             broadcast_event(lobbyids::LobbyEvent_RecvChat, EK::RecvChat, &[a, b, 8, flags, gstr]);
             rc(false, gstr);
@@ -1414,6 +1418,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         O::LanDirectNameAt => {
             let units = persist_text_units(EeWonPersistCall::DirectNameAt, in_c as i64);
             let gstr = guistrobj::gstr_from_units(&units) as isize;
+            rc(true, gstr);
             // SAFETY: `a` is a live `LobbyGame`
             unsafe { modelobj::shell_set(a, EeWonModelField::GameName, gstr) };
             rc(false, gstr);
