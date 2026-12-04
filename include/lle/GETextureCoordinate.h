@@ -10,10 +10,6 @@ class GETextureCoordinate {         // sizeof 8: u, v
 public:
     GETextureCoordinate() : mU(0.0f), mV(0.0f) {}
     GETextureCoordinate(float inU, float inV) : mU(inU), mV(inV) {}
-    bool operator==(const GETextureCoordinate& inCoordinate) const
-        { return this->mU == inCoordinate.mU && this->mV == inCoordinate.mV; }
-    bool operator!=(const GETextureCoordinate& inCoordinate) const
-        { return this->mU != inCoordinate.mU || this->mV != inCoordinate.mV; }
     float GetU() const { return this->mU; }
     float GetV() const { return this->mV; }
 

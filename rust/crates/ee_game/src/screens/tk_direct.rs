@@ -966,12 +966,7 @@ pub(crate) fn sbt_mouse_inside(rec: usize) -> bool {
 
 /// The main group's owner's (the main game form's) control `control`.
 fn mg_control_of(group: usize, control: u32) -> Cpp {
-    extern "C" {
-        // the main group's owner (a C++ member)
-        fn ee_screenscpp_mg_owner(group: usize) -> usize;
-    }
-    // SAFETY: the live group
-    direct::control(unsafe { ee_screenscpp_mg_owner(group) } as Cpp, control as c_ulong)
+    direct::control(crate::screens::ui15a_direct::mg_owner(group) as Cpp, control as c_ulong)
 }
 fn display_mode(c: Cpp, mode: i64) {
     direct::control_call(c, C::SetDisplayMode, mode as isize, 0);

@@ -12,9 +12,6 @@ template <class T> class U2DRectangle {
 public:
     U2DRectangle() : mBottom(0), mLeft(0), mRight(0), mTop(0) {}
     U2DRectangle(T inLeft, T inTop, T inRight, T inBottom) : mBottom(inBottom), mLeft(inLeft), mRight(inRight), mTop(inTop) {}
-#ifdef LLE_EXE_HEADERS
-#endif
-    void Clear() { *this = U2DRectangle(); }
     // left, top, right and bottom from (to) an open file, each through its typed call; kErrorNotOpen when it is not
     // open, else the first error (ee_base math u2d.rs; T is long or float)
     long Load(FSFile& inFile) { return ee_u2d_rect_io(&inFile, inFile.GetIsOpen(), &this->mBottom, std::is_floating_point<T>::value, false); }

@@ -7,7 +7,6 @@
 #include "ee/EECivUpgrade.h"
 #include "rust/game/screens.h"   // the builder (civ_whole.rs)
 
-class EECivilization;
 class UString;
 
 

@@ -50,6 +50,22 @@ pub enum EeDx7ObjOp {
 /// The host of the screen and surface objects.
 pub type EeDx7ObjHostFn = unsafe extern "C" fn(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
+/// The game's `DX7ObjectHost` (only `ProbeWindow` and `WindowDelete` stay C++).
+static GAME_OBJ_HOST: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[allow(dead_code)]
+pub(crate) fn set_game_obj_host(host: EeDx7ObjHostFn) {
+    GAME_OBJ_HOST.store(host as *mut c_void, std::sync::atomic::Ordering::Release);
+}
+
+#[allow(dead_code)]
+pub(crate) fn game_obj_host() -> EeDx7ObjHostFn {
+    let p = GAME_OBJ_HOST.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!p.is_null(), "DX7ObjectHost not registered");
+    // SAFETY: stored by `set_game_obj_host` as `EeDx7ObjHostFn`
+    unsafe { core::mem::transmute::<*mut c_void, EeDx7ObjHostFn>(p) }
+}
+
 /// The operations that end in Rust (LLE/UI round 2), made here: a surface's object, reference, allocated size and
 /// logical metrics read in place (a `GESurface` is `cppobj::CppSurface`), a window's platform window (a `GEWindow` is
 /// its Rust object) and the window events' dispatch (ee_base ts). `None`: the host's (every operation under `cargo
@@ -57,7 +73,7 @@ pub type EeDx7ObjHostFn = unsafe extern "C" fn(op: EeDx7ObjOp, obj: *mut c_void,
 ///
 /// # Safety
 /// `obj` is the live C++ object the operation names; `a` as [`EeDx7ObjOp`] says.
-pub(crate) unsafe fn direct_op(op: EeDx7ObjOp, obj: H, a: isize) -> Option<isize> {
+pub(crate) unsafe fn direct_op(host: EeDx7ObjHostFn, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> Option<isize> {
     if cfg!(test) {
         return None;
     }
@@ -66,6 +82,26 @@ pub(crate) unsafe fn direct_op(op: EeDx7ObjOp, obj: H, a: isize) -> Option<isize
     // SAFETY (each read and call): the caller's contract
     unsafe {
         Some(match op {
+            EeDx7ObjOp::NameNew => cppobj::owned::str_new_copy(cpp) as isize,
+            EeDx7ObjOp::NameDelete => {
+                cppobj::owned::str_delete(cpp);
+                0
+            }
+            EeDx7ObjOp::SurfaceNew => {
+                #[cfg(not(test))]
+                {
+                    cppobj::made::surface_make(host, obj, a as *const SurfaceDescription, b as *mut c_void) as isize
+                }
+                #[cfg(test)]
+                {
+                    let _ = (host, b);
+                    0
+                }
+            }
+            EeDx7ObjOp::SurfaceDereference => {
+                cppobj::release(cpp);
+                0
+            }
             EeDx7ObjOp::SurfaceObject => cppobj::counted::<EeDx7Surface>(cpp) as isize,
             EeDx7ObjOp::SurfaceReference => {
                 cppobj::reference(cpp);
@@ -166,12 +202,12 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; the operation's arguments are as [`EeDx7ObjOp`] describes.
     unsafe fn op(p: *mut Self, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(op, obj, a) } {
-            return r;
-        }
         // SAFETY: the caller's contract (the host is copied out before the call)
         let host = unsafe { sf(p).host };
+        // SAFETY: the caller's contract
+        if let Some(r) = unsafe { direct_op(host, op, obj, a, b) } {
+            return r;
+        }
         // SAFETY: the host's contract
         unsafe { host(op, obj, a, b) }
     }

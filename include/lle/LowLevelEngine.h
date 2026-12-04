@@ -23,7 +23,6 @@
 // (ESChecksum.h in the original: folded here in LLE/UI round 2)
 #include <stdint.h>
 #include <vector>
-#include "rust/base/error.h"
 
 class LLE_API ESChecksum {
 public:
@@ -73,9 +72,8 @@ public:
     // proven inline (LLE 0x1000de1a, exported in the inline region): Default.dll 0xc0db expands it around a
     // call to the Generate() import
     float Generate(float inMinimum, float inMaximum) { return this->Generate() * (inMaximum - inMinimum) + inMinimum; }
-    // exported, ICF-folded (0x10b8d, 0x54ae4): plain field accessors (no seed 0 -> 1 fix-up, unlike the ctor)
+    // exported, ICF-folded (0x10b8d, 0x54ae4): plain field accessor
     unsigned long GetSeed() { return this->mSeed; }
-    void SetSeed(unsigned long inSeed) { this->mSeed = inSeed; }
 
     // 32-bit state on every data model: the series is the same on Windows, Linux and macOS (lockstep games and
     // seeded maps depend on it). A seed is taken as its low 32 bits.
@@ -127,7 +125,6 @@ public:                                             // URandom::Generate on the 
 #ifndef LOWLEVELENGINE_EXPORTS
 #include "lle/SEMixer.h"
 #endif
-#include "lle/LLEForward.h"
 // (SEInitialize, the sound engine's start, is ee_sound_initialize)
 
 // ---- Network engine (NE)

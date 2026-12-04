@@ -10,7 +10,6 @@
 
 class GE3DPoint;
 class EEUnit;
-class EECameraKey;                          // 0xa4-byte camera keys (provisional name; also EEScenarioManager+8)
 
 // The camera is whole in Rust (rust/crates/ee_game/src/app camera.rs): the plain members below the methods are the record
 // EeAppCameraFields (rust/ee_app.h) the class derives from, in the original's order and names (mQ014, mQ024 the
@@ -33,8 +32,6 @@ public:
                   GE3DPoint inLocationB, bool inFlagB, float inZoom, float inTurnYaw, float inTurnPitch);
     // inline (the grab scroll copies it to a temporary before its GetValue call, 0x1d9a5c)
     float GetZoom() const { return this->mZoom; }
-    // port: the end offset as the C++ value class (the scenario's camera keys, the test fixture)
-    const GE3DPoint& GetEndOffset() const { return reinterpret_cast<const GE3DPoint&>(this->mEndOffset); }
 
     // +0x004 the path keys (std::vector<EECameraKey>, 0xa4-byte POD elements): Rust's (gamecpp camera_io.rs KEYS)
     // +0x0d0, +0x0d4 the followed units (mUnitA, mUnitB: referenced; by id): Rust's (gamecpp camera_io.rs UNITS)

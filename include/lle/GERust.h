@@ -31,8 +31,4 @@ LLE_GERUST_MIRROR(GERectangle, EeGeRectangle)
 LLE_GERUST_MIRROR(GEViewport, EeGeViewport)
 #undef LLE_GERUST_MIRROR
 
-// The file a value type's Load or Save hands to Rust (ee_render geval values.rs, over ee_base fs cppfile.rs): the C++
-// FSFile, read and written through its virtuals. A template, so that FSFile is needed only where a member is used.
-template <class F> inline void* GERustFile(F& inFile) { return static_cast<FSFile*>(&inFile); }
-
 #endif

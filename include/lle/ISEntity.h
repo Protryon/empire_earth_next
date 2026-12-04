@@ -17,7 +17,6 @@ public:
     bool JustPressed() const { return ee_input_entity_just_pressed(Rust()); }
     bool JustUnpressed() const { return ee_input_entity_just_unpressed(Rust()); }
     bool JustDoublePressed() const { return ee_input_entity_just_double_pressed(Rust()); }
-    unsigned long GetIndex() const { return ee_input_entity_index(Rust()); }             // a key's scan code
     const char* GetName() const { return ee_input_entity_name(Rust()); }                 // UTF-8 ("A key")
     const EeInputEntity* Rust() const { return reinterpret_cast<const EeInputEntity*>(this); }
 };

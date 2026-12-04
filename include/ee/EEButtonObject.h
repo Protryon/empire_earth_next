@@ -28,8 +28,6 @@ public:
     static EEButtonObject* Get(unsigned long inIndex) { return inIndex < ee_db_buttons.mSize ? (EEButtonObject*)ee_db_buttons.mData[inIndex] : NULL; }
     // inline: EEUIBSavedGroup::SetUnit copies them through the FP stack (fld/fstp; provisional names)
     GETexture* GetTexture() const { return (GETexture*)this->mTexture; }
-    float GetCellU() const { return this->mCellU; }
-    float GetCellV() const { return this->mCellV; }
 };
 static_assert(sizeof(EEButtonObject) == sizeof(EeGameButton) && offsetof(EEButtonObject, mName) == offsetof(EeGameButton, members),
               "EEButtonObject is a view of gamecpp db_media.rs EeGameButton");

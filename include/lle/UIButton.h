@@ -23,18 +23,7 @@ public:
              const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : UIControl(kControlTypeButton, inId, inRectangle, inForm, inIndex, inBorderThickness, 1),
           mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) { this->mControlKind = EeUiControlKind::Button; }
-    GE2DPoint GetBitmapLocation() const { return UIOut(ee_ui_button_call, this->mRust, EeUiButtonCall::BitmapLocation, (intptr_t)0, (intptr_t)0).Point(); }
-    unsigned long GetState() const { return (unsigned long)this->Call(EeUiButtonCall::State); } // UIButtonState
     GEText* GetGEText() { return (GEText*)this->Call(EeUiButtonCall::Text); }
-    GEBitmap* GetNormalBitmap() const { return (GEBitmap*)this->Call(EeUiButtonCall::NormalBitmap); }
-    GEBitmap* GetPressedBitmap() const { return (GEBitmap*)this->Call(EeUiButtonCall::PressedBitmap); }
-    void SetBitmapDrawOffset(const GE2DPoint& inOffset) { (intptr_t)ee_ui_button_call(this->mRust, EeUiButtonCall::SetBitmapDrawOffset, 0, 0, UIF4((inOffset.GetX()), (inOffset.GetY()), 0.0f, 0.0f)); }
-    void SetButtonDownSound(const UString& inName) { this->Call(EeUiButtonCall::SetButtonDownSound, (intptr_t)&inName); }
-    void SetButtonUpSound(const UString& inName) { this->Call(EeUiButtonCall::SetButtonUpSound, (intptr_t)&inName); }
-    void SetFocusedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetFocusedBitmap, (intptr_t)inBitmap); }
-    void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_button_call(this->mRust, EeUiButtonCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()), 0.0f)); }
-    void SetNormalBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetNormalBitmap, (intptr_t)inBitmap); }
-    void SetPressedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetPressedBitmap, (intptr_t)inBitmap); }
     void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiButtonCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
 
     intptr_t Call(EeUiButtonCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_button_call(this->mRust, c, a, b, f); }

@@ -46,7 +46,6 @@ public:
     void PostFadeOut(unsigned long inValue) { this->mThread->Post(0x507, reinterpret_cast<void*>(inValue), NULL, true); }
     void PostLetterboxIn(unsigned long inValue) { this->mThread->Post(0x508, reinterpret_cast<void*>(inValue), NULL, true); }
     void PostLetterboxOut(unsigned long inValue) { this->mThread->Post(0x509, reinterpret_cast<void*>(inValue), NULL, true); }
-    void PostSetFlag5B(bool inFlag) { this->mThread->Post(0x40a, (void*)inFlag, NULL, true); }
     void Shutdown() { ee_rts_graphics_shutdown(this); }
     void PostResume() { ee_rts_graphics_post_resume(this); }
 };
@@ -55,22 +54,11 @@ extern EEGraphics* gGraphics;
 
 class SEMixer;
 extern SEMixer* gConductor;             // 0x5319c0 (the mixer; its conductor at +0) (provisional name)
-extern UString gGraphicsThreadName;       // 0x52a260 (the thread's name; provisional name)
 
-// the graphics thread's settings the messages change (EERenderObject.cpp's range, 0x10ac30..; cdecl free functions
-// or statics: provisional names)
-extern bool gB529066;                       // 0x529066 (cleared before each frame's render objects; provisional name)
-extern bool gB529068;                       // 0x529068 (likewise)
-extern long& gHiddenUnitsMode;
-extern bool& gDrawGroundShadows;             // 0x5308d4 (the ground shadows are drawn; provisional name)
-
-// Virtual24's globals (provisional names). Virtual24 saves and restores gOrthographicView/gB529065 and
+// Virtual24's globals (provisional names). Virtual24 saves and restores gOrthographicView and
 // tiles the capture at the window size (unsigned: fild qword).
 extern GEViewport gViewport;                // 0x5308f0 (Empire Earth.cpp)
 extern bool& gOrthographicView;              // 0x5308e2 (= true while the tiles render)
-extern bool gB529065;                       // 0x529065 (= true while Virtual24 runs)
-extern bool& gAmbientEffectsEnabled;         // 0x5308d5 (EEE2DBattlefieldAmbient: the ambient effects run) (provisional name)
-extern bool& gDrawBlood;                     // 0x5308df (EEE2DImpactBlood draws only when set) (provisional name)
 extern unsigned long& gGameWindowWidth;      // 0x53087c (1024 with the free camera)
 extern unsigned long& gGameWindowHeight;     // 0x530878 (768 with the free camera)
 // 0x5309e0: the camera transformation (also EECCEarthquake.h; the 3D effects map their position through it,

@@ -1,70 +1,36 @@
-// The Graphics Thread's units as one unit (game core lane, round 19): each original unit a section under its own
-// comment, in link order, with one include list.
+// The Graphics Thread's remaining C++ entry points, globals, layout registration, and op chain forwarders.
 #include <windows.h>
-#include "rust/game/gamecpp.h"
-#include "rust/sim/units.h"
-#include <deque>
 #include <vector>
-#include <utility>
-#include <stdio.h>
-#include <string.h>
+#include "rust/game/gamecpp.h"
+#include "rust/render/dx7.h"
+#include "rust/render/gfx.h"
+#include "rust/sim/units.h"
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/UIForm.h"
-#include "rust/render/gfx.h"
-#include "lle/UIManager.h"
-#include "ee/EEWorld.h"
-#include "ee/EEMap.h"
-#include "ee/EEUnit.h"
-#include "ee/EEUIManager.h"
-#include "ee/EmpireEarth.h"
-#include "ee/EEMouse.h"
-#include "platform/PlatWindow.h"
-#include "lle/GEColor.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/Input System.h"
-#include "GEWindow.h"
-#include "rust/render/ge.h"
-#include "rust/render/dx7.h"
-#include "ee/EEGraphics.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
 #include "lle/GEViewport.h"
-#include "lle/GEModel.h"
-#include "lle/GEModelManager.h"
-#include "lle/GERhombus.h"
-#include "lle/UIControl.h"
-#include "ee/EEPlayer.h"
-#include "ee/EEGraphicObject.h"
-#include "ee/EEUnitPicker.h"
-#include "ee/EEGhostUnit.h"
-#include "ee/EEDoppelganger.h"
-#include "ee/EEUIFMainGame.h"
-#include "ee/EEAmbientSoundManager.h"
-#include "ee/EEUICSelectUnits.h"
-#include "ee/EEUIFScenarioEditor.h"
-#include "ee/EEMusicManager.h"
-#include "ee/EEPhysics.h"
-#include "ee/EEWheel.h"
-#include "ee/EEUIFSEBrushGroup.h"
+#include "lle/GETexture.h"
+#include "lle/GETextureManager.h"
+#include "lle/GEPhysicalModel.h"
 #include "platform/PlatSim.h"
-#include "lle/GETextureCoordinate.h"
+#include "ee/EEGraphics.h"
+#include "ee/EEMouse.h"
+#include "ee/EEUnitPicker.h"
+#include "ee/EEUnit.h"
+#include "ee/EEPlayer.h"
+#include "ee/EEGhostUnit.h"
+#include "ee/EEGraphicObject.h"
+#include "ee/EEGraphicEffect.h"
+#include "ee/EEEffectManager.h"
+#include "ee/EEMap.h"
 
-// ==== EEGraphics.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEGraphics.cpp (__FILE__ 0x4be0bc). The game's graphics thread object (RTTI
-// EEGraphics > RTSGraphics, vtable 0x4412c0): 0x10972b..0x10a9b0 (two file-scope objects' init chains, the
-// second's implicit dtor, the members in vtable order, the message posts, RTSMouse's inline member and the second
-#include "rust/game/screens.h"
-// object's ctor; EEMouse.cpp's ctor starts at 0x10a9b0). Unit flags: the exe's module set.
-// the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
-// them, so the port has neither
+// the classes are not standard-layout; offsetof of a non-virtual base's member is the member's place in every object
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#endif
 
-// Creates the game's graphics thread object for a screen (full screen as the screen is), with the frame lock
-// mode 0 and the message-queue-done event (rts graphics.rs, then gamecpp render_to.rs)
+// ==== EEGraphics / RTSGraphics ====================================================================================
 EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
                        long inThreadPriority)
 {
@@ -72,14 +38,9 @@ EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMou
                               ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority);
 }
 
-// ==== RTSGraphics.cpp =============================================================================================
-// C:\EEX\RTS Engine\Graphics\RTSGraphics.cpp (__FILE__ 0x4be990; a unit of its own until LLE/UI round 8 folded
-// RTSGraphics into EEGraphics). The bodies are Rust (rust/crates/ee_game/src/rts/graphics.rs); the shims below are
-// the C++ calls they make (one statement each). The original's addresses and the bodies' history: git history.
+EEGraphics::~EEGraphics() { ee_rts_graphics_destruct(this); }
 
-// The thread: its passes are Rust; the Sleep(1) between them stays here. Win32 Sleep, not PlatSleep: the test
-// harness's time shim caps the frame rate at the Sleep import by the caller's return address (inside
-// EEGraphics::Main; tools/harness/timeshim.c), which a wrapper would hide
+// Win32 Sleep (not PlatSleep): tools/harness/timeshim.c caps frame rate by Sleep's caller return address inside EEGraphics::Main.
 unsigned long EEGraphics::Main(void* inGraphics)
 {
     ee_rts_graphics_start(inGraphics);
@@ -92,254 +53,34 @@ unsigned long EEGraphics::Main(void* inGraphics)
     return 0;
 }
 
-// The thread function graphics.rs starts (GraphicsCpp's other calls: rts ge_direct.rs)
 extern "C" unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 
-// (the graphics bodies' C++ calls, gamecpp graphics.rs and render_to.rs: the capture request is render_to.rs'
-// ScreenCapture)
-static_assert(offsetof(EEScreenCapture, mIsPostGame) == 3 * sizeof(void*), "render_to.rs ScreenCapture");
-
-// ==== EEMouse.cpp =================================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEMouse.cpp (file name inferred: no __FILE__). The game's mouse (RTTI EEMouse >
-// RTSMouse, vtable 0x441320): 0x10a9b0..0x10aa88 (the ctor, the three slots, ??_G with the inline dtor). The pointer
-// file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
-// the extra mouse pointers' file table (0x4be124: 14 pointers in .data): gamecpp ro_views.rs
-
-// The game's mouse is Rust-made (rts ge_direct.rs mouse_new, mouse_delete: the frame, the engine's part, the
-// members registered for the Rust readers)
-
-// (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs; the C++ they need follows, was
-// RTSMouse.cpp's)
-static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GERectangle) == sizeof(EeGeRectangle), "GE mirrors");
-static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription), "mirrors");
-
-// (0x5297a8, the pointer textures' transparent colour: rts ge_direct.rs)
-
-// the frame's calls (SaveUnder, Draw, RestoreUnder) and the record's place: rts ge_direct.rs
-static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
-// (the calls mouse.rs and mouse_pointer.rs make, the pointer files' search, load and release and the threads'
-// names: rts ge_direct.rs)
-
-// out of line from ee/EEMouse.h (its Rust function headers stay out of it)
+// ==== EEMouse / EEUnitPicker / EEOrbital / EERenderObject =========================================================
 long EEMouse::Load(GEScreen* inScreen) { return ee_gamecpp_mo_load(this, inScreen); }
 long EEMouse::Release() { return ee_gamecpp_mo_release(this); }
 
-// ==== EERenderObject.cpp ==========================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EERenderObject.cpp (no __FILE__; name from the RTTI class). The render
-// objects' base (RTTI EERenderObject > RTSRenderObject, vtable 0x441378) and the per-frame render lists:
-// 0x10aa88..0x10e899. It opens with the init chains of three classes' statics (guard bytes 0x529048, 0x528d70,
-// 0x4e9454: the lines vector and a UWideString, the unit picker and the environment, the render lists; owner
-// classes inferred, defined as globals here), then the unit's own globals' chains (the effect queues, colours, the
-// main viewport 0x4e8f08), the ctor, ??_G, RTSRenderObject's inline dtor, and the list builders. The chains
-// 0x10aa88..0x10ac30 might instead be a unit of their own (no __FILE__ either way). Unit flags: the exe's module set.
-// FillUnit (0x10d3ad, 4 KB) and FillDoppelgangerUnit (0x10e3c8, the same for a doppelganger) are declared in
-// ee/EERenderObject.h and called by FillRenderLists. The tail
-// 0x10e899..0x111d3d (the space-cliff textures, the frame builders, the lighting set-ups, the template COMDATs and the
-// inline ctors) follows the ghost-unit pass.
-// the 3D lines (0x529050) and a name (0x529030), the render lists (0x4e9458), the labelled unit (0x529044) and the
-// picked ids (0x4e9230): gamecpp ro_lists.rs
-
-// the unit picker and the environment (gamecpp render_object.rs' RENDER_ENV): one guard byte (0x528d70)
 EEUnitPicker gUnitPicker(0x600);
-
-// 0x4e9348 (17 colours) and its init chain: EEInitialiseScene's key frames, ee_gfx scene.rs initial_tables; the
-// ambient colour gU4E9338, the fog colour gU4E9220, the sun direction gU4E9210 and the light fade and letterbox
-// (sSceneFade): gamecpp gfxops_direct.rs
-// (0x4e9330, the grid's phase: gU4E9330, gamecpp globals.rs)
-// the three per-time-of-day tables (0x4e92ec, 0x4e92a8, 0x4e9264; 17 entries): ee_gfx scene.rs initial_tables
-// 0x4413ac: EEInitialiseScene's 0.549f is a literal (__real COMDAT; the fst chain of a literal, not a static const reload)
-// Fn10C036's constants (.rdata 0x441334..0x4413c4: the view band, the clocks' rates, the moon's hours, the fill share):
-// ee_gfx scene.rs; the sway clock 0x529084 (and its last time 0x529094), the music check's last time 0x529090, the
-// frame counter 0x52908c, the cliff textures' names 0x4be37c, EEInitialiseScene's flag 0x529064 and bitmap 0x529060:
-// gamecpp render_object.rs
-// 0x441344 (degrees to radians), 0x441354 (the objects' size step): ee_gfx capture.rs
-// 0x4e9240 (the three fill lights) and its init chain: ee_gfx scene.rs initial_tables
-
-// the scene's one light (0x4e9198) and its index in the rasterizer (0x4e9190): gamecpp gfxops_direct.rs
-
 GEViewport gU4E8F08;
 
-// (the space-cliff textures 0x4e8ef0: gamecpp render_object.rs CLIFF_TEXTURES)
-
-// the letterbox's zoom gF4BE374 (0x4be374) and the unit's other .bss globals gB529065, gB529066, gCameraFollowing,
-// gB529068 (declared in ee/EEGraphics.h, ee/EmpireEarth.h): gamecpp globals.rs
-
-// The scene, the frame's lists, the lighting and the posts: gamecpp render_object.rs (EECore9OpA's cases below)
-
-// Returns the ghost unit's model through its player's upgrade of its unit class
-// (inline in the real header)
-EEModel* EEGhostUnit::GetModel()
-{
-    return this->mPlayer->mUnitClassUpgrades[this->mUnitClass->GetUnitType()]->mModel;
-}
-static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "render_object.rs reads it there");
-
-// EERenderShadow is ee_gfx fill.rs's EeGfxFillObject and EERenderUnit ee_gfx rfil.rs's EeGfxListUnit
-
-// GetUnitOpacity (ee_gfx fill.rs over its EeGfxOpacityHost) and the rasterizer table the Rust draws call (was
-// gEERustRaster): gamecpp ro_raster.rs (the Rr cases below)
-
-// ------------------------------------------------------------------------- round 9, lane A: this file's bodies' C++
-
-// the map's cases (EEMap.cpp), then lane C's
-int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-
-// the mirrors and constants of gamecpp render_object.rs
-static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long)
-              && offsetof(GETextureDescription, mUseTexturePack) == 4 * sizeof(long) + 4, "render_object.rs TextureDescription");
-// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
-
-
-// ==== EEROGroundShadows.cpp, EEROTerrain.cpp, EEROUnits.cpp, EEROWater.cpp, EEROEffects.cpp, EEROUserInterface.cpp ===
-// The render objects (RTSRenderObject > EERenderObject > six classes, each overriding the four frame slots) are kinds
-// since LLE/UI round 8: rust/crates/ee_game/src/rts/render_objects.rs (their passes: gamecpp ro_views.rs, ro_units.rs,
-// render_object.rs). What follows is EEROUnits.cpp's storage.
-// ==== EEROUnits.cpp ===============================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEROUnits.cpp (__FILE__ 0x4be760). The units' render object (vtable 0x441bbc):
-// 0x114296..0x118741 (the player-colour key and eleven colour constants' init chains, ctor, ??_G, dtor, Virtual00,
-// the ring/bar/model passes, the labels, Virtual08, Virtual0C, the media release, the screen projection GetScreenPoint);
-// EEROUserInterface.cpp's init chain starts at 0x118741. Unit flags: the exe's module set.
-// The passes (the rings, the models, the placements, the bars, the labels), the media's textures and models and the
-// colour constants are ee_gfx ro_units.rs's (RUST_PLAN R4.4): the C++ hands the frame's render lists over as records
-// and keeps the bar rhombi and the line batch (LoadMedia 0x516a97's asserts carry their original __LINE__ 1823/1824).
-
-// the bars' rhombi (0x529508, 0x52950c) and the line batch (0x529478): gamecpp gfxops_direct.rs; gCollisionSphereMode
-// (0x529510): gamecpp globals.rs
-
-// The GE value classes pass as their #[repr(C)] mirrors (the same storage)
-static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
-              sizeof(GERectangle) == sizeof(EeGeRectangle) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
-              sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor), "GE mirrors");
-
-// ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
-
-int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // Empire Earth.cpp
-
-// (its cases are gamecpp gfxops_direct.rs's; Empire Earth.cpp's EECommandLineOp defaults here)
-int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
-
-// ==== EEUnitPicker.cpp ============================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEUnitPicker.cpp (__FILE__ 0x4be904). 0x118aa2..0x11a1cc: EEROWater's members
-// (vtable 0x441c10; a render object kind now, rts render_objects.rs), the pick priority GetUnitPickPriority, then
-// EEUnitPicker (vtable 0x441c48): ctor (assert line 340), ??_G, the entries' vector deleting dtor, dtor, the pickers,
-// the frustum tests, the std template COMDATs (vector<EEUnitPickerHit>::push_back, fill) and GetFogFactor (the fog
-// factor the effects use). gUnitPicker's init chain sits at 0x10ab0e (before EERenderObject.cpp's chains). Unit
-// flags: the exe's module set.
-// The picker's decisions are ee_gfx pick.rs (RUST_PLAN R4.4): the ray, the tolerances, the pick scales and the large
-// test, the hits' ranking, GetUnitPickPriority, AddUnit's admission, the frustum's sphere and vertex tests (its named
-// consts, .rdata 0x441c28.., are there); its walks pick_walk.rs's (R4.4, twenty-sixth round: FindUnit, PickUnits with
-// PickUnitsOfType, PickUnitsInRectangle, GetIsEntryInView and GetIsModelInView, over the entries in place). The C++
-// keeps the entries' filling, the lock, the frustum's planes and the world; the GE value classes pass as their
-// #[repr(C)] mirrors.
-static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
-              sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && sizeof(GEViewport) == sizeof(EeGeViewport), "GE mirrors");
-
-// (GetUnitPickPriority 0x118xxx: its only caller was the picker's walk; ee_gfx pick.rs priority answers it there)
-
-// (port, R5a.3: an entry's unit by its id, NULL once the unit has left the world: gamecpp gfxops_direct.rs)
-
-// The picker's walks (ee_gfx pick_walk.rs: FindUnit, the box selection and its frustum test over the entries in
-// place and the model table, ee_ge_physical_table) ask these (EeGfxPickHost; the context: the picker)
-static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id),
-              "EEUnitPickerEntry");
-
-// (ReferenceCarriers 0x519faa: gone with the references, R5a.3; GetFogFactor: gamecpp picker.rs fog_factor)
-
-// ------------------------------------------------------------------------- round 9, lane A: the picker's C++
-
-// gamecpp gfxops_direct.rs PickerFields reads the members in place (the entries Rust-allocated, EeGfxPickEntry)
-static_assert(offsetof(EEUnitPicker, mViewport) == 0 && sizeof(GEViewport) == sizeof(EeGeViewport) &&
-              offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
-              offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
-              offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
-
-// ------------------------------------------------------------------------- round 11, lane A: the Graphics Thread and the Map
-
-// the C++ calls and members of lane A's bodies in Rust (gamecpp; EeGameCpp's round 11 lane A section) are cases of
-// EEEffectHost.cpp's EECore9OpB, EEMap.cpp's EECore9OpB2 and EEROUnits.cpp's EERoUnitsOp
-
-// out of line from ee/EEUnitPicker.h (its Rust function headers stay out of it)
 EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
 EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
 EEUnit* EEUnitPicker::PickUnit(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, true); }
 EEUnit* EEUnitPicker::PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, false); }
 
-
-// ==== EEOrbital.cpp ===============================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEOrbital.cpp (file name inferred: no __FILE__; named after the class whose members
-// it holds, RTTI EEOrbital, declared in ee/EEGraphicObject.h). 0x208c37..0x208e6b (unit map [C], after EESightRings.cpp,
-// before EESavedGroup.cpp; edge: two globals chains): the orbiting-part name prefixes, EEOrbital::IsOrbitalModel,
-// Init and Update. Unit flags: the exe's module set (provisional names).
-// The name tests, the speed and the update are ee_gfx effect_orbit.rs' (the prefixes "orbital_cw_" and "orbital_ccw_",
-// any case; the degrees between the prefix and the name's last '_')
-
-// (Update is ee_gfx_orbital_update, called by EEUnitClass.cpp's orbital case)
-
-// out of line from ee/EEGraphicObject.h (its Rust function headers stay out of it)
 EEOrbital::EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
+EEModel* EEGhostUnit::GetModel() { return this->mPlayer->mUnitClassUpgrades[this->mUnitClass->GetUnitType()]->mModel; }
 
-// out of line from ee/EEGraphics.h (its Rust function headers stay out of it)
-EEGraphics::~EEGraphics() { ee_rts_graphics_destruct(this); }
+// ==== Op chain forwarders (all Graphics Thread cases are Rust's, gfxops_direct.rs) ================================
+int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
+int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore9OpB2(inOp, p, a, f); }
 
-// ==== EEEffectHost.cpp ===========================================================================================
-// (a unit of its own until LLE/UI round 6, units.EXTRA_UNITS; its includes follow)
-// The effects' world (docs/RUST_PLAN.md R4.4; the graphics + LLE cluster's second round): the effects and their
-// manager are Rust objects (ee_gfx effect_obj.rs, ffi_manager.rs); this unit answers what they ask of the C++ world.
-// The effects' constructors' weapon points (the units' EECombatEffectWeaponPoint), the C++
-// objects an effect holds (its unit, graphic effect, models, graphic objects and sounds: their references, loads and
-// releases), the map's tiles and doppelgangers, the answers of the 3D kinds (EeGfxEffectAnswers3D: ee_gfx
-// effect_rising.rs and its kinds' modules) and of the 2D ones (EeGfxEffectAnswers2D: effect_2d.rs) that call the
-// units, sounds, area effects and the map, the damage controller's tick facts, the goal markers' questions, the TEST
-// ONLY captures' file and records, the effects' file over an FSFile, the particles' ground, the quad batches' arrays
-// and the battlefield decals' entry points. Since R4.4's twenty-fifth round one file for what was EEE3DRust.cpp and
-// EEE2DRust.cpp (the original's 60 effect leaves, deleted round by round), since the second cluster round also for
-// EEEffect.cpp, EEEffectManager.cpp and EEGraphicalGoalManager.cpp.
-#include <math.h>
-
-#include "lle/GEMaterial.h"
-#include "lle/SESoundManager.h"
-
-#include "ee/EEGameSound.h"
-#include "ee/EEGraphicEffect.h"
-#include "ee/EECombatFormulas.h"
-#include "ee/EEUnitClassKinds.h"
-#include "ee/EEDoppelgangerManager.h"
-#include "ee/EEGamePreferences.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EESoundObject.h"
-#include "ee/EEUGRust.h"
-#include "ee/EEAEManager.h"
-#include "ee/EESaveGameFiles.h"
-
-// (the effects' meshes built in Rust, the farm's and the volcano's, are stored by gamecpp gfxops_direct.rs)
-
-class EEComplexUnit;
-
-// the classes are not standard-layout; offsetof of a non-virtual base's member is the member's place in every object
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-#endif
-
-
-// (the quad batches' arrays, 0x4e8db8, 0x4e8da8, 0x4e8df0: gamecpp effect_host.rs)
-
-
-// the C++ calls and members of this file's bodies in Rust (gamecpp; EeGameCpp's lane B section): one statement each
-// the constants the Rust names (gamecpp effect_host.rs)
-// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
-static_assert(sizeof(GEColor) == sizeof(EeGfxColor) && sizeof(GEVector) == sizeof(EeGeVector) &&
-                  sizeof(EETileCoordinate) == 2 * sizeof(long) && sizeof(GESurfaceDescription) == 9 * sizeof(unsigned long),
-              "gamecpp effect_host.rs: the values the Rust passes by address");
-
-// round 11, lane A: the effects' world tables' layout (gamecpp fx_world.rs)
-
-// where Base sits in a Derived object (a cast of a made-up address: nothing is read)
+// ==== Effects layout registration and EEEffectManager forwarders ==================================================
 #define FW_BASE(D, B) ((uint64_t)(reinterpret_cast<uintptr_t>(static_cast<B*>(reinterpret_cast<D*>((uintptr_t)0x10000))) - 0x10000))
 #define FW_GOBJ(m) offsetof(EEGraphicObject, m)
 #define FW_PHYSICAL(m) (offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, m))
 
-// The effects' layout (ee_gfx effect_reads.rs EeGfxObjectLayout, in its order), world and manager world: gamecpp
-// fx_world.rs registers them before main; the physical model's scale and frame are GEPhysicalModel's friend's (here)
 void EEGfxObjectLayoutRegister()
 {
     const EeGfxObjectLayout theLayout = {
@@ -351,19 +92,14 @@ void EEGfxObjectLayoutRegister()
         offsetof(EEUnitClassUpgrade, mModel), offsetof(EEGraphicEffect, mLinkedEffect1), FW_GOBJ(mFileName), FW_GOBJ(mTextureName),
         FW_GOBJ(mShadowModelName), FW_GOBJ(mShadowTextureName), FW_GOBJ(mModelNames), FW_GOBJ(mTextureNames), FW_GOBJ(mTexture),
         FW_GOBJ(mShadowModel), FW_GOBJ(mShadowTexture), FW_GOBJ(mSounds1), FW_GOBJ(mSounds2), FW_GOBJ(mBar),
-        FW_BASE(EEGraphicObject, EeDataMediaUse), offsetof(EEGraphicEffect, mNumLoads)};
+        FW_BASE(EEGraphicObject, EeDataMediaUse), offsetof(EEGraphicEffect, mNumLoads), offsetof(EEUnitClassUpgrade, mName)};
     ee_gamecpp_fw_register(&theLayout);
 }
 
 namespace {
 const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
 }
-static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*), "fx_world.rs: a vector is three words");
-static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*), "the links in order");
-static_assert(offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "map.rs tile_doppelgangers");
-static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");
 
-// out of line from ee/EEEffectManager.h (its Rust function headers stay out of it)
 long EEEffectManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_fw_load(this->mRust, &inFile, inMajorVersion, inMinorVersion); }
 long EEEffectManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
 long EEEffectManager::CreateUnitEffect(EEUnit* inUnit, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, bool inKeepsUnit, long inTagPoint, long inGoalIndex) { return ee_gamecpp_fw_unit_effect(this->mRust, inUnit, inEffect, reinterpret_cast<uint32_t*>(outHandle), inKeepsUnit, inTagPoint, inGoalIndex); }
@@ -372,15 +108,24 @@ long EEEffectManager::CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, 
 long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
 long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
 
-// the C++ calls of this file's bodies in Rust that are left (the others: gamecpp gfxops_direct.rs): the stats' name
-// (EEUnitClassUpgrade::mName has no record or layout entry) and the weapon point (EECombatFormulas.h's template)
-int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::RoStatsName: return (int64_t)(intptr_t)&((EEUnit*)p)->mStats->mName;
-    case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], (EEComplexUnit*)p, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, *(GE3DPoint*)a[4]);
-        return 0;
-    default: return EECore9OpB2(inOp, p, a, f);
-    }
-}
+// ==== Layout checks ===============================================================================================
+static_assert(offsetof(EEScreenCapture, mIsPostGame) == 3 * sizeof(void*), "render_to.rs ScreenCapture");
+static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
+static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "render_object.rs reads it there");
+static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long)
+              && offsetof(GETextureDescription, mUseTexturePack) == 4 * sizeof(long) + 4, "render_object.rs TextureDescription");
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
+              sizeof(GERectangle) == sizeof(EeGeRectangle) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
+              sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor) &&
+              sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && sizeof(GEVector) == sizeof(EeGeVector) &&
+              sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription) &&
+              sizeof(EETileCoordinate) == 2 * sizeof(long) && sizeof(GESurfaceDescription) == 9 * sizeof(unsigned long), "GE mirrors");
+static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id), "EEUnitPickerEntry");
+static_assert(offsetof(EEUnitPicker, mViewport) == 0 &&
+              offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
+              offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
+              offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
+static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*), "fx_world.rs: a vector is three words");
+static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*), "the links in order");
+static_assert(offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "map.rs tile_doppelgangers");
+static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");

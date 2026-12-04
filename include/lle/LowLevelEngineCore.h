@@ -41,10 +41,6 @@
 // ESError is Rust's (rust/base/lle_enums.h), one name per value; the names that share a value:
 enum {
     keseOK = kErrorOK,                          // spelled this way in the original's assert strings
-    kErrorAlreadyExists = kErrorNotSuspended,   // FSFileSpec::Create (ERROR_FILE_EXISTS), CreateDirectory
-                                                // (ERROR_ALREADY_EXISTS), Lock/Unlock: the real name of 2 is unknown
-    kErrorAlreadyOpen = kErrorBusy,             // FSBasicFile::Delete on an open file
-    kErrorIOFailed = kErrorBadPath              // FSDebugFile::ReadText/WriteText: short fread/fwrite (real name unknown)
 };
 
 #include "lle/LLEForward.h"
@@ -126,12 +122,6 @@ inline void UMSetFloatingPointPrecision(unsigned long inPrecision) { ee_util_fp_
 inline unsigned long UMGetFloatingPointPrecision() { return ee_util_fp_precision(); }
 inline void UMSetFloatingPointRoundingMode(unsigned long inMode) { ee_util_fp_set_rounding(inMode); }
 inline unsigned long UMGetFloatingPointRoundingMode() { return ee_util_fp_rounding(); }
-// Saved games keep an object's 32-bit id in the pointer field the object will fill: the loader reads the id into
-// the field and a fix-up pass (RepairPointers, Restore, ...) looks the object up. The id held by such a field (its
-// low 32 bits: the loader writes 4 bytes, whatever the pointer size). uint32_t on every data model, so the "none"
-// id compares equal to 0xffffffff and to -1, and (int32_t)USavedID(p) is -1 for it (a (long) cast would not be on
-// LP64, where long is 64-bit).
-template <class T> inline uint32_t USavedID(T* inField) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(inField)); }
 // The "none" id, index, channel or sample of an unsigned long (or long): all 32 bits set (written -1, (unsigned
 // long)-1 or 0xffffffff). On LP64 a value set to -1 in memory has 64 bits set while one read from a file or message
 // (4 bytes) has 32, so the test looks at the low 32 bits; both are "none" on every data model (on Windows this is
@@ -149,8 +139,6 @@ inline long UMRint(float inValue)
 #endif
     return lrintf(inValue);
 }
-// Provisional name. Rounds in the current rounding mode (to nearest), as the VC6 build's fld/fistp did.
-inline long UMFloatToLong(float inValue) { return UMRint(inValue); }
 // Provisional name (not exported). Default.dll 0x41ca: `fcom [0.0]; jae; fchs` with no fabs call, re-evaluated
 // whole inside max().
 inline float UMAbs(float inValue) { return inValue < 0.0f ? -inValue : inValue; }
@@ -172,28 +160,5 @@ inline long UMFloor(float inValue)
         theResult--;
     return theResult;
 }
-// Provisional name (not exported). DX7HRDisplay.dll (DX7Rasterizer::Draw3DLine 0x10004213): the same fld/fistp, then
-// `fild r; fcomp v; jae; inc r`: rounds up when the rounded value is below the input.
-inline long UMCeil(float inValue)
-{
-    long theResult = (long)UMRint(inValue);   // round to nearest, as fld/fistp
-    if (theResult < inValue)
-        theResult++;
-    return theResult;
-}
-#ifdef LLE_EXE_HEADERS
-// exe only (engine/plug-in token streams unchanged): the same ceiling through an unsigned result (`fild qword` compare;
-// RTSRegionTable's ctors 0xa5b91/0x11e05e) provisional name. Developers' asm, as UMCeil above: the original
-// converts with a bare `fld [slot]; fistp [slot]` from a memory-resident float (no __ftol call, no compiler round trip),
-// which only an inlined asm helper produces, then compares the unsigned result through `fild qword`.
-inline unsigned long UMCeilUnsigned(float inValue)
-{
-    unsigned long theResult = (unsigned long)UMRint(inValue);   // round to nearest, as fld/fistp
-    if (theResult < inValue)
-        theResult++;
-    return theResult;
-}
-#endif
-
 
 #endif

@@ -9,13 +9,6 @@ use ee_ui::formobj::EeUiFormCall;
 
 use crate::screens::editor_selt::*;
 
-/// cbindgen:ignore
-mod sys {
-    extern "C" {
-        pub fn ee_screenscpp_seltx(op: u32, p: *const usize, a: *const i64) -> i64;
-    }
-}
-
 /// `kFPPrecision53` (`_PC_53`).
 const FP_PRECISION53: c_ulong = 0x10000;
 
@@ -113,11 +106,16 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             unsafe { w.free() };
             r
         }
-        EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
+        EE_SCREENS_SELTX_WRITE_HEADER => crate::screens::editor_more_direct::seltx(
+            op,
+            [p[0], p[1], p[2]],
+            [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]],
+        )
+        .unwrap_or(0),
         _ => world(op, p, a)
             .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a))
             .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a))
-            .unwrap_or_else(|| cpp(op, p, a)),
+            .unwrap_or(0),
     }
 }
 
@@ -243,12 +241,6 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
     Some(0)
 }
 
-/// One C++ statement.
-fn cpp(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
-    // SAFETY: the statement's live handles and buffers (editor_selt.rs's contract per op)
-    unsafe { sys::ee_screenscpp_seltx(op, p.as_ptr(), a.as_ptr()) }
-}
-
 /// The payload behind a text action's or an import question's handle.
 ///
 /// # Safety
@@ -259,7 +251,8 @@ unsafe fn info_at(info: usize) -> EeScreensSeltInfo {
 
 /// A payload with its own copy of the spec `spec` (the original's `FSFileSpec` copy into the action or the info).
 fn info_new(spec: usize, validate: bool) -> usize {
-    let spec = cpp(EE_SCREENS_SELTX_SPEC_COPY, [0, spec, 0], [0; 4]) as usize;
+    let spec = crate::screens::editor_more_direct::seltx(EE_SCREENS_SELTX_SPEC_COPY, [0, spec, 0], [0; 4]).unwrap_or(0)
+        as usize;
     Box::into_raw(Box::new(EeScreensSeltInfo { spec, validate })) as usize
 }
 

@@ -64,8 +64,39 @@ enum class EeGfxLighting : uint32_t {
   DimUnit = 10,
 };
 
+/// The calls `DX7Screen` and `DX7Surface` make on C++ objects. `obj` is the object called; `a`, `b` as each says.
+enum class EeDx7ObjOp : uint32_t {
+  /// `new UString(*(const UString*)obj)`.
+  NameNew = 1,
+  /// `delete (UString*)obj`.
+  NameDelete,
+  /// `new DX7Surface((GXSurface*)obj, *(const GESurfaceDescription*)a, (DX7Screen*)b)`, as its `GESurface*`.
+  SurfaceNew,
+  /// The object of `static_cast<DX7Surface*>((GESurface*)obj)`.
+  SurfaceObject,
+  /// `obj->Reference()` (a surface).
+  SurfaceReference,
+  /// `obj->Dereference()` (a surface).
+  SurfaceDereference,
+  /// `obj->GetAllocatedSize()`.
+  SurfaceAllocatedSize,
+  /// `*(LogicalMetrics*)a`: the surface's logical-size members and its pixel size.
+  SurfaceMetrics,
+  /// `((DX7Screen*)obj)->CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", *(GEWindow**)a, 2, NULL)`.
+  ProbeWindow,
+  /// `((GEWindow*)obj)->GetOSRepresentation()`.
+  WindowOs,
+  /// `delete (GEWindow*)obj`.
+  WindowDelete,
+  /// `TSThread::DispatchWindowEvents()`.
+  DispatchEvents,
+};
+
 /// A model as `GEModel::StoreLoaded` takes it.
 struct EeGeCemModel;
+
+/// The rasterizer.
+struct EeDx7Rasterizer;
 
 /// The bitmap.
 struct EeGeBitmap;
@@ -888,6 +919,8 @@ struct EeGfxObjectLayout {
   /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
   uint64_t gobj_media_use;
   uint64_t geffect_num_loads;
+  /// `EEUnitClassUpgrade::mName` (the stats' `UWideString` name)
+  uint64_t stats_name;
 };
 
 /// One vertex of a built mesh: `set` names the values a builder wrote.
@@ -1014,6 +1047,9 @@ struct EeGfxRaster {
   /// the state calls on them)
   void *(*rasterizer)(void **base);
 };
+
+/// The host of the screen and surface objects.
+using EeDx7ObjHostFn = ptrdiff_t(*)(EeDx7ObjOp op, void *obj, ptrdiff_t a, ptrdiff_t b);
 
 /// `GEColor`: red, green, blue.
 struct EeGeRastColor {

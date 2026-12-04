@@ -34,8 +34,6 @@ public:
     long Initialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Initialize); }
     long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return ee_ui_event_process(this, inForm, inEntity); }
     long Uninitialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Uninitialize); }
-    // a slider change's (once UIESliderChange): its Rust object (slider_change.rs)
-    EeUiSliderChange* SliderChange() const { return reinterpret_cast<EeUiSliderChange*>(this->mEventArgs[0]); }
 };
 
 // the record follows UReferenceCounter's kind and count (ee_ui eventobj.rs fields_of)

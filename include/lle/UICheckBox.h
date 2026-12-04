@@ -11,7 +11,6 @@
 #define LLE_UICHECKBOX_H
 
 #include "lle/UIButton.h"
-#include "lle/UIButtonRust.h"
 #include "rust/ui/checkobj.h"
 #include "lle/UITextLabel.h"   // the inline dtor deletes the label
 
@@ -21,7 +20,7 @@ public:
     UICheckBox(unsigned long inId, const UWideString& inText, GEFont* inFont, const GERectangle& inRectangle,
                UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness, bool inScaleBitmap)
         : UIButton(inId, inForm->GetManager()->GetCheckOff(), NULL, inForm->GetManager()->GetCheckDownOff(),
-               UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), inScaleBitmap)),
+               UIGeRect(ee_ui_button_box_rect(UIRect(inRectangle), inScaleBitmap)),
                inForm, inIndex, inBorderThickness)
 {
     this->mControlKind = EeUiControlKind::CheckBox; this->SubCall(EeUiButtonCall::CheckInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inScaleBitmap ? 1.0f : 0.0f);
@@ -30,8 +29,6 @@ public:
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
     // Checks or unchecks the box (unless disabled), swapping its bitmaps and firing the checked or unchecked trigger
     void SetChecked(bool inChecked) { this->SubCall(EeUiButtonCall::CheckSetChecked, inChecked); }
-    // Sets the label text, creating the label on first use; empty text hides the label
-    void SetText(const UWideString& inText, GEFont* inFont) { this->SubCall(EeUiButtonCall::CheckSetText, (intptr_t)&inText, (intptr_t)inFont); }
     // the original's members (+0x104 mTextLabel, +0x108 mIsChecked, +0x109 mHasText, +0x10a mScaleBitmap,
     // +0x10b mIsDisabled) are the Rust button's record (checkobj.rs)
 };

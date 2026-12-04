@@ -4,6 +4,8 @@
 //! world's one-statement shims (EEUIBuildWall.cpp, EEUIBuildGate.cpp).
 #![allow(clippy::missing_safety_doc)]
 
+use core::ffi::c_void;
+
 use crate::screens::hud_ctl::EeScreensPoint;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
 
@@ -16,13 +18,26 @@ mod sys {
         pub fn ee_screenscpp_pl_wall_unload_media(player: i32, technology: i32);
         pub fn ee_screenscpp_pl_gate_load_media(player: i32, unit_class: *mut c_void);
         pub fn ee_screenscpp_pl_gate_unload_media(player: i32, unit_class: *mut c_void);
-        // the main game form's Cancel and Build (EEUIBuildWall.cpp), the scenario editor's (EESEUnit.cpp)
-        pub fn ee_screenscpp_se_wall_cancel(wall: *mut c_void);
-        pub fn ee_screenscpp_se_wall_build();
-        pub fn ee_screenscpp_se_gate_cancel(gate: *mut c_void);
-        pub fn ee_screenscpp_se_gate_build();
     }
 }
+
+/// Calls `gUIManager->GetScenarioEditorForm()->UnitCall(what, 0, arg)`.
+#[cfg(not(test))]
+fn se_unit_call(what: u32, arg: *mut c_void) {
+    use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
+    use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
+    let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
+    let group =
+        crate::screens::editor_calls::sefm_get(editor, EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32);
+    // SAFETY: the editor form's live unit tab group and unit tab
+    unsafe {
+        let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
+        crate::screens::editor_unit_ffi::ee_screens_seun_call(tab.cast(), what, 0, 0.0, 0.0, arg);
+    }
+}
+
+#[cfg(test)]
+fn se_unit_call(_what: u32, _arg: *mut c_void) {}
 
 /// `EEUIBuildWall()` (`editor`: `EESEUIBuildWall()`).
 #[no_mangle]
@@ -42,7 +57,7 @@ pub unsafe extern "C" fn ee_screens_wall_cancel(wall: *mut EeScreensBuildWallFie
     // SAFETY: the placement's live record
     unsafe {
         if (*wall).editor {
-            sys::ee_screenscpp_se_wall_cancel(wall.cast());
+            se_unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_CANCEL_WALL, wall.cast());
         } else {
             crate::screens::ui14a_direct::pl_main_cancel();
         }
@@ -57,7 +72,7 @@ pub unsafe extern "C" fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFiel
     unsafe {
         let w = &*wall;
         if w.editor {
-            sys::ee_screenscpp_se_wall_build();
+            se_unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_PLACE_WALL, core::ptr::null_mut());
         } else {
             crate::screens::ui14a_direct::pl_main_build_wall(w.start.x, w.start.y, w.end.x, w.end.y);
         }
@@ -70,7 +85,7 @@ pub unsafe extern "C" fn ee_screens_gate_cancel(gate: *mut EeScreensBuildGateFie
     // SAFETY: the placement's live record
     unsafe {
         if (*gate).editor {
-            sys::ee_screenscpp_se_gate_cancel(gate.cast());
+            se_unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_CANCEL_GATE, gate.cast());
         } else {
             crate::screens::ui14a_direct::pl_main_cancel();
         }
@@ -83,7 +98,7 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
     // SAFETY: the placement's live record
     unsafe {
         if (*gate).editor {
-            sys::ee_screenscpp_se_gate_build();
+            se_unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_PLACE_GATE, core::ptr::null_mut());
         } else {
             crate::screens::ui14a_direct::pl_main_build_gate(x, y, direction);
         }

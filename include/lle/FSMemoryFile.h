@@ -37,12 +37,6 @@ public:
     static void operator delete(void* inObject) { ::operator delete(inObject); }
 
     const unsigned char* GetData() const { return ee_fs_mem_data(this->mState); }
-    // compresses the contents in place (only above 12 bytes) and closes the file; an incompressible result (0x16)
-    // keeps the data and succeeds
-    long Compress(unsigned long inLevel, unsigned long& outLength)
-    {
-        return ee_fs_mem_compress_checked(this->mState, inLevel, &outLength, __FILE__);   // (0x15: an ESVerify)
-    }
     // the contents from inLength bytes of another file (on failure empty and closed), or from a length-prefixed block
     long Load(FSFile& inFile, unsigned long inLength) { return ee_fs_mem_load(this->mState, &inFile, inLength); }
     long Load(FSFile& inFile) { return ee_fs_mem_load_prefixed(this->mState, &inFile); }

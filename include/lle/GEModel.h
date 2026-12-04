@@ -11,7 +11,6 @@
 #define LLE_GEMODEL_H
 #include "rust/render/gestate.h"
 
-#include <map>
 #include <stdint.h>
 #include "rust/base/math.h"   // the model (ee_ge modobj.rs), its host's EeGeModOp
 #include "rust/render/ge.h"
@@ -25,17 +24,11 @@
 class GEBoundingBox : public EeGeBoundingBox {   // the Rust record (mBottomLeftFront, mTopRightBack, mWidth (x),
 public:                                          // mHeight (z), mDepth (y); rust/base/math.h)
     GEBoundingBox() : EeGeBoundingBox{{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f} { this->ComputeDimensions(); }
-    // the two corners, then the extents computed again (ee_ge_bbox_define)
-    GEBoundingBox& operator=(const GEBoundingBox& inBox)
-        { return *static_cast<GEBoundingBox*>(ee_ge_bbox_define(this, &inBox.mBottomLeftFront, &inBox.mTopRightBack)); }
     const GE3DPoint& GetBottomLeftFront() const { return GECpp(this->mBottomLeftFront); }
     float GetDepth() const { return this->mDepth; }
     float GetHeight() const { return this->mHeight; }
     const GE3DPoint& GetTopRightBack() const { return GECpp(this->mTopRightBack); }
     float GetWidth() const { return this->mWidth; }
-    // the two corners from the file (an FSFileSpec), then the size; the first read error
-    template <class F> long Load(F& inFile) { return ee_ge_bbox_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(F& inFile) { return ee_ge_bbox_save(GERust(*this), GERustFile(inFile)); }
     // the axis-aligned box around the eight transformed corners
     void Transform(const GETransformation& inTransformation, GEBoundingBox& outBox) const
         { ee_ge_bbox_transform(GERust(*this), GERust(inTransformation), GERust(outBox)); }
@@ -48,7 +41,6 @@ class LLE_API GEModel : public UReferenceCounter {   // sizeof 0x188 in the orig
 public:
     // inline members in declaration order (the folded ones sit at other addresses)
     const GEBoundingBox& GetBoundingBox(unsigned long inLOD) const { return this->GetBoundingBoxes()[inLOD]; }
-    float GetBoundingRadius(unsigned long inLOD) const { return this->GetBoundingRadii()[inLOD]; }
     const GE3DPoint& GetCenterPoint() const { return *(const GE3DPoint*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Center); }
     bool GetClipToPlane(unsigned long inPlane) { return ee_ge_mod_clip(this->mRust, inPlane); }
     unsigned long GetFrameCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::FrameCount); }
@@ -61,30 +53,18 @@ public:
     const GETransformation& GetGraphicsTransform() const { return *(const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::GraphicsTransform); }
     const GETransformation& GetInternalTransform(unsigned long inFrame) const { return this->GetInternalTransforms()[inFrame]; }
     unsigned long GetLODCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::LodCount); }
-    GEMaterial* GetMaterial(unsigned long inIndex) const { return this->GetMaterials()[inIndex]; }
     unsigned long GetMaterialCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::MaterialCount); }
     float GetModelOpacity() const { return ee_ge_mod_getf(this->mRust, EeGeModFloat::Opacity); }
     const UString& GetName() const { return *(const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Name); }
     GEModel* GetParentModel() const { return (GEModel*)ee_ge_mod_get(this->mRust, EeGeModVal::Parent); }
-    GEPolygonArray* GetPolygonArray(unsigned long inLOD) { return this->GetPolygonArrays()[inLOD]; }
     unsigned long GetPolygonCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::PolygonCount); }
-    unsigned long GetPolygonCount(unsigned long inLOD) const { return ee_ge_mod_polygon_count(this->mRust, inLOD); }
-    GEVertexArray* GetVertexArray(unsigned long inFrame) { return this->GetVertexArrays()[inFrame]; }
     unsigned long GetSubModelCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::SubModelCount); }
-    const GE3DPoint& GetTagPoint(unsigned long inIndex) const { return this->GetTagPointList()[inIndex]; }
     const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return this->GetFrameTagPoints()[inFrame][inIndex]; }
     unsigned long GetTagPointCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::TagPointCount); }
     GE3DPoint* GetTagPointList() const { return (GE3DPoint*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::TagPoints); }
-    void SetGraphicsPostModelTransform(const GETransformation& inTransform)
-        { ee_ge_mod_set_transform(this->mRust, EeGeModXf::Post, 0, (const EeGeTransformation*)&inTransform); }
 
     // vtable 0x10097adc: slot 0 the deleting dtor, slot 1 Load (0x1001c3b4, 'GEModel Load.cpp': the .cem reader,
     // retired under D9; GEModelManager::LoadModel stores a glTF's model with ee_ge_mod_store_loaded)
-    // Hides UReferenceCounter::Dereference: GEPhysicalModel calls this one, GEModelManager calls the base explicitly
-    // (0x10004370) when it drops its own reference.
-    // Releases a reference; when only the manager's (and one caller's) reference is left, removes it from the manager
-    void Dereference() { ee_ge_mod_dereference(this->mRust); }
-    void SetTexture(GETexture* inTexture, unsigned long inIndex) { ee_ge_mod_set_texture(this->mRust, inTexture, inIndex); }
     unsigned long SizeOf() { return ee_ge_mod_size_of(this->mRust); }
     // an empty model owned by a model manager, with one LOD and no data allocated
     GEModel(GEModelManager* inManager) : UReferenceCounter(URefKind<GEModel>(EeRefKind::GeModel)) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }

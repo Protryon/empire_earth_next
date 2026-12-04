@@ -11,7 +11,6 @@
 #include "rust/game/preload_media.h"
 #include "ee/EEMedia.h"
 
-class FSFile;
 // 0x4e867c: the sound table (gSoundObjects; Rust's: ee_data db_tables.rs, filled by ee_game preload_media.rs)
 extern "C" EeDbPtrTable ee_db_sounds;
 
@@ -32,8 +31,6 @@ public:
     long LoadMedia() { return ee_preload_sound_load_media(this); }
     // EEMedia +0x08 0xda92e
     long UnloadMedia() { return ee_preload_sound_unload_media(this); }
-    // 0xda680 (db\dbsounds.dat)
-    static long LoadTable(FSFile* inFile) { return ee_preload_load_sounds(inFile); }
     bool GetLooping() const { return this->mLooping; }
     unsigned long GetSampleID() const { return this->mSampleID; }
     float GetVolume() const { return this->mVolume; }

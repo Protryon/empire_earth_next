@@ -209,11 +209,6 @@ GXRESULT gx_device_draw_indexed_primitive_vb(void *device,
                                              const uint16_t *indices,
                                              unsigned long index_count);
 
-void gx_game_size(unsigned long percent,
-                  bool windowed,
-                  unsigned long *out_width,
-                  unsigned long *out_height);
-
 unsigned long gx_auto_ui_scale();
 
 /// TEST ONLY (tools/harness/presentation_bridge.c finds this by map address): a callback before every presented frame.

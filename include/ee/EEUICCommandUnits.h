@@ -13,7 +13,6 @@
 #include "rust/game/records.h"
 
 class EEAMouseClick;
-class EESEARust;
 
 class EEUICCommandUnits : public EEUIRustControl, protected EeScreensCommandUnitsFields, public EeScreensCommandUnitsObjects {
 public:

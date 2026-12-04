@@ -827,6 +827,16 @@ impl EeUiList {
 
     /// The destructor's part after `mData.clear()`: the rest of `DeleteAllEntries`, then the scroll bar, the polls
     /// and the rhombi deleted in the original's order.
+    /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
+    pub fn text_at(&self, index: usize) -> usize {
+        self.texts.borrow().get(index).copied().unwrap_or(0)
+    }
+
+    /// A string list's `mCopyLineArray[index]` (`UWideString*`).
+    pub fn copy_line_at(&self, index: usize) -> usize {
+        self.copy.borrow().get(index).copied().unwrap_or(core::ptr::null_mut()) as usize
+    }
+
     fn release(&self) {
         self.list(|l| l.cleared());
         let bar = self.bar.get();

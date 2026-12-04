@@ -10,9 +10,6 @@
 
 #include "rust/game/records.h"
 class EEUnit;
-class EEPlayer;
-class GERectangle;
-class GETransformation;
 class TSCriticalSection;
 
 #ifdef LLE_GEVIEWPORT_H

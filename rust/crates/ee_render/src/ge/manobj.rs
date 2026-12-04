@@ -115,12 +115,22 @@ pub enum EeGeManOp {
 ///
 /// # Safety
 /// The operation's arguments are as `EeGeManOp` describes.
-pub(crate) unsafe fn direct_op(op: EeGeManOp, obj: usize, a: isize, b: isize) -> Option<isize> {
+pub(crate) unsafe fn direct_op(
+    owner: *mut c_void,
+    op: EeGeManOp,
+    obj: usize,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> Option<isize> {
     if cfg!(test) {
         return None;
     }
     use crate::ge::cppobj;
     use ee_base::ts::{ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new, EeTsSection};
+    extern "C" {
+        fn fputs(s: *const std::ffi::c_char, stream: *mut c_void) -> std::ffi::c_int;
+    }
     // SAFETY (each call): the caller's contract
     unsafe {
         match op {
@@ -130,6 +140,55 @@ pub(crate) unsafe fn direct_op(op: EeGeManOp, obj: usize, a: isize, b: isize) ->
             EeGeManOp::LockEnter => ee_ts_section_enter(obj as *const EeTsSection),
             EeGeManOp::LockLeave => ee_ts_section_leave(obj as *const EeTsSection),
             EeGeManOp::PathReference => cppobj::reference(obj),
+            EeGeManOp::PathDereference | EeGeManOp::BaseDereference => cppobj::release(obj),
+            EeGeManOp::DumpText => {
+                let stream = (*(obj as *const ee_base::fs::spec::EeFsSpec)).stream;
+                if !stream.is_null() {
+                    fputs(a as *const std::ffi::c_char, stream);
+                }
+            }
+            EeGeManOp::ModelNew => {
+                let args = &*(a as *const EeGeModelCreate);
+                let mut name =
+                    cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(b as *const std::ffi::c_char) };
+                let m = cppobj::made::model_make_counts(
+                    args.counts.as_ptr(),
+                    (&name as *const cppobj::CppUString).cast(),
+                    args.flags,
+                    owner,
+                );
+                name.free();
+                return Some(m as isize);
+            }
+            EeGeManOp::ModelNewSub => {
+                let args = &*(a as *const EeGeModelCreate);
+                return Some(
+                    cppobj::made::model_make_counts(args.counts.as_ptr(), b as *const c_void, args.flags, owner)
+                        as isize,
+                );
+            }
+            EeGeManOp::ModelNewEmpty => return Some(cppobj::made::model_make_empty(owner) as isize),
+            EeGeManOp::ModelFindFile => {
+                return Some(crate::openformats::find::ee_of_find_model(
+                    crate::openformats::find::fs_file_host,
+                    obj as *mut c_void,
+                    a as *const std::ffi::c_char,
+                    b as *const crate::ge::model_ffi::EeGeSharedFrames,
+                    c as *mut *mut crate::ge::model_store::CemModel,
+                ) as isize);
+            }
+            EeGeManOp::TexFindFile => {
+                return Some(crate::openformats::find::ee_of_find_texture(
+                    crate::openformats::find::fs_file_host,
+                    obj as *mut c_void,
+                    a as *const std::ffi::c_char,
+                    c as *mut *mut ee_base::png::PngTexture,
+                ) as isize);
+            }
+            EeGeManOp::TexNew => return Some(cppobj::made::texture_make(owner) as isize),
+            EeGeManOp::TexNewFromSurface => {
+                return Some(cppobj::made::texture_make_on_surface(obj as *mut c_void, owner) as isize);
+            }
             EeGeManOp::RefCount => return Some(cppobj::reference_count(obj) as isize),
             EeGeManOp::TexFreeFile => crate::openformats::ffi::ee_of_texture_free(obj as *mut ee_base::png::PngTexture),
             EeGeManOp::ModelFreeFile => {
@@ -248,12 +307,12 @@ impl EeGeModelManager {
     /// # Safety
     /// `p` is live; the operation's arguments are as `EeGeManOp` describes.
     unsafe fn op(p: *mut Self, op: EeGeManOp, obj: usize, a: isize, b: isize, c: isize) -> isize {
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(op, obj, a, b) } {
-            return r;
-        }
         // SAFETY: the caller's contract (host and owner are copied out before the call)
         let (host, owner) = unsafe { ((*p).host, (*p).owner) };
+        // SAFETY: the caller's contract
+        if let Some(r) = unsafe { direct_op(owner, op, obj, a, b, c) } {
+            return r;
+        }
         // SAFETY: the host's contract
         unsafe { host(owner, op, obj as *mut c_void, a, b, c) }
     }
