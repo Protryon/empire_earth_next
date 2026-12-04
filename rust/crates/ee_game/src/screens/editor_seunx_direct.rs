@@ -21,7 +21,6 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        pub fn ee_screenscpp_seunx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -38,15 +37,6 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
 pub(crate) fn ga_new(kind: u32) -> usize {
     // SAFETY: a new action
     unsafe { sys::ee_screenscpp_ga_new(kind) as usize }
-}
-
-/// The tab `tab`'s placement record (`&tab->mBuildGate`, `&tab->mBuildWall`: `which` the C++ statement's).
-fn placement(tab: usize, which: u32) -> usize {
-    let mut out: usize = 0;
-    let q = [&mut out as *mut usize as *mut c_void, tab as *mut c_void, core::ptr::null_mut()];
-    // SAFETY: the live tab; the statement writes the out slot
-    unsafe { sys::ee_screenscpp_seunx(which, q.as_ptr(), [0i32; 4].as_mut_ptr(), [0f32; 4].as_mut_ptr()) };
-    out
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
@@ -110,7 +100,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         match op {
             // ---- the host ops (p0 the tab or the control)
             EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
-                let g = &*(placement(p[0], EE_SCREENS_SEUNX_GATE_FIELDS) as *const EeScreensBuildGateFields);
+                let g = crate::screens::editor_more_direct::unit_gate(p[0]);
                 let player = g_player(g.player as c_ulong as usize) as u64;
                 let what = EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS;
                 ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
@@ -234,7 +224,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return Some((r != 0) as i32);
             }
             EE_SCREENS_SEUNX_CREATE_GATE => {
-                let g = &*(placement(p[1], EE_SCREENS_SEUNX_GATE_FIELDS) as *const EeScreensBuildGateFields);
+                let g = crate::screens::editor_more_direct::unit_gate(p[1]);
                 let player = g_player(g.player as c_ulong as usize) as *mut c_void;
                 sys::ee_units_ghost_create_gate(0.0, g.unit_class, player);
             }
@@ -260,7 +250,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as c_ulong as i32);
             }
-            _ => return crate::screens::editor_more_direct::seunx(op, i),
+            _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
         }
     }
     Some(0)

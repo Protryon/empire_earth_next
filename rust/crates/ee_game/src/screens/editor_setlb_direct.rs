@@ -386,7 +386,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let call = ee_ui::formobj::EeUiFormCall::DrawClippedText;
             return Some(direct::form_call_f(form, call, copy, o as isize, &mut r) as c_long as i32);
         }
-        _ => return crate::screens::editor_sorted::setnx(op, p, i),
+        _ => return crate::screens::editor_sorted::setnx(op, p, i, f),
     }
     Some(0)
 }

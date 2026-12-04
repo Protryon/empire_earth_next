@@ -39,6 +39,8 @@ enum class EeRefKind : uint32_t {
   MusicObject,
   /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
   FsPathRust,
+  /// `UIEvent` made in Rust (ee_ui eventobj.rs `event_new`)
+  UiEventRust,
 };
 
 /// A `U2DFractal`: `dimension` x `dimension` values, column `x` first as the C++'s `mValues[x][y]`.

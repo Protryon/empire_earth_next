@@ -105,7 +105,7 @@ mod live {
     }
 
     /// The terrain tab's kept terrains (were `ee_screenscpp_setnx` cases; p0 the out slot); None for another statement.
-    pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         Some(match op {
             EE_SCREENS_SETNX_T_CLEAR => with(&TERRAINS, |v| {
                 v.clear();
@@ -134,7 +134,7 @@ mod live {
                 unsafe { *(p[0] as *mut usize) = with(&TERRAINS, |v| v[i[0] as u32 as usize]) };
                 0
             }
-            _ => return crate::screens::editor_more_direct::setnx(op, p, i),
+            _ => return crate::screens::editor_more_direct::setnx(op, p, i, f),
         })
     }
 }

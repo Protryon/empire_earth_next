@@ -41,9 +41,11 @@ pub enum EeRefKind {
     MusicObject,
     /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
     FsPathRust,
+    /// `UIEvent` made in Rust (ee_ui eventobj.rs `event_new`)
+    UiEventRust,
 }
 
-const KINDS: usize = EeRefKind::FsPathRust as usize + 1;
+const KINDS: usize = EeRefKind::UiEventRust as usize + 1;
 
 /// The kinds' deletions (`delete static_cast<T*>(object)`), registered by their constructors.
 static DELETES: [AtomicPtr<c_void>; KINDS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; KINDS];

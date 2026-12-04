@@ -936,15 +936,21 @@ mod sys {
     }
 }
 
-/// The map tab's statements on `gUserInterface->mRandomSeed` (were `ee_screenscpp_sempx` cases: set to i0, read).
-fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
+/// The map tab's statements answered in Rust (`gUserInterface->mRandomSeed`, `PROCESS_SELECTION`).
+fn sempx_record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
     // SAFETY: the live UI object's record
     unsafe {
         match op {
             EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as c_ulong,
             EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
-            _ => return None,
+            #[cfg(not(test))]
+            _ => return crate::screens::editor_more_direct::sempx(op, p),
+            #[cfg(test)]
+            _ => {
+                let _ = p;
+                return None;
+            }
         }
     }
     Some(0)
@@ -955,7 +961,7 @@ macro_rules! statements {
         /// The file's C++ statement host.
         pub fn $name(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             $(
-                if let Some(r) = $record(op, i) {
+                if let Some(r) = $record(op, p, i) {
                     return r;
                 }
             )?
@@ -968,11 +974,13 @@ macro_rules! statements {
 statements!(sempx_cpp, ee_screenscpp_sempx, sempx_record);
 statements!(seupx_cpp, ee_screenscpp_seupx);
 
-/// The upgrade panel's statements: Rust's own (its status box and layout, the deletes; editor_sefmx_direct.rs), else
-/// the C++ host's.
+/// The upgrade panel's statements: Rust's own (its status box and layout, the deletes, fill; editor_sefmx_direct.rs /
+/// editor_more_direct.rs), else the C++ host's.
 pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f) {
+    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f)
+        .or_else(|| crate::screens::editor_more_direct::seupx(op, p))
+    {
         return r;
     }
     seupx_cpp(op, p, i, f)
