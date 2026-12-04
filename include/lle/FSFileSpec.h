@@ -22,12 +22,9 @@ class LLE_API FSMemoryFile : public FSFileSpec {
 public:
     FSMemoryFile(unsigned long bs = 1000, bool gd = true, unsigned long bc = 1)
         : mState(ee_fs_mem_new(bs, gd, bc)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; }
-    FSMemoryFile(unsigned char* d, unsigned long l, unsigned long bs, bool gd)
-        : mState(ee_fs_mem_new_over(d, l, bs, gd)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; delete[] d; }
     FSMemoryFile(EeFsMemFile* s, bool o) : mState(s), mOwnsState(o) { this->mKind = EE_FS_KIND_MEMORY; }
     ~FSMemoryFile() { ee_fs_mem_finish(this->mState, this->mOwnsState, reinterpret_cast<void**>(&this->mStream), reinterpret_cast<const EeFsString*>(&this->mTemporaryFileName)); }
     static void operator delete(void* o) { ::operator delete(o); }
-    const unsigned char* GetData() const { return ee_fs_mem_data(this->mState); }
     long Load(FSFile& f, unsigned long l) { return ee_fs_mem_load(this->mState, &f, l); }
     long Load(FSFile& f) { return ee_fs_mem_load_prefixed(this->mState, &f); }
     long Save(FSFile& f, unsigned long l) { return ee_fs_mem_save(this->mState, &f, l); }

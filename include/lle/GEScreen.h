@@ -8,7 +8,6 @@ class GXDirectDraw;
 class LLE_API GEScreen {
 public:
     ~GEScreen() { ee_dx7sc_destroy(this->mDX7); }
-    long Capture(const GEWindow* inWindow, bool inToClipboard) { return ee_dx7sc_capture(this->mDX7, const_cast<GEWindow*>(inWindow), inToClipboard); }
     long CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
                        const UString& inClassName, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
                        GEWindow* inParent);

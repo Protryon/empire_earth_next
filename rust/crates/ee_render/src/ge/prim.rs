@@ -11,7 +11,8 @@
 use std::ffi::{c_ulong, c_void};
 
 use crate::ge::bitmap;
-use crate::ge::bmpobj::{EeGeBmpHostFn, EeGeBmpOp};
+use crate::ge::bmpobj::EeGeBmpHostFn;
+pub use crate::ge::bmpobj::EeGeBmpOp;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeVector};
 
 /// Which class a default constructor builds.

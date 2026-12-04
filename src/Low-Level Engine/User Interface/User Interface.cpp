@@ -19,16 +19,8 @@
 #include "lle/UIComboBox.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
 #include "rust/ui/form_state.h"
-static_assert(sizeof(GETextureDescription) == sizeof(EeUiTextureDescription), "ee_ui bgobj.rs");
-static_assert(sizeof(GERectangle) == sizeof(EeUiRect), "ee_ui bgobj.rs");
-static_assert(sizeof(EeUiLayout) == sizeof(UILayoutUtility) && sizeof(EeUiColor) == sizeof(GEColor), "bgtableobj.rs");
-static_assert(sizeof(UIBackgroundTable) ==
-                      ((sizeof(EeUiBgTableFields) + alignof(UString) - 1) & ~(alignof(UString) - 1)) + sizeof(UString) &&
-                  offsetof(UIBackgroundTable, mTextureFile) ==
-                      ((sizeof(EeUiBgTableFields) + alignof(UString) - 1) & ~(alignof(UString) - 1)),
-              "lle_ge.rs RustBgTable");
+static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && sizeof(EeUiColor) == sizeof(GEColor), "ee_ui");
 static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
-static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle's layout");
 static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
 extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIControl*>(a); }
 extern "C" void ee_uicpp_mgr_form_delete(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIForm*>(a); }
@@ -43,8 +35,7 @@ extern "C" void ee_uicpp_mgr_form_delete(void*, intptr_t a, intptr_t, intptr_t, 
 #pragma comment(linker, "/include:EETestUIControlIs")
 #endif
 static_assert(sizeof(GEFont) == 3 * sizeof(void*) && sizeof(GEModel) == 3 * sizeof(void*) &&
-              sizeof(GETexture) == 3 * sizeof(void*) && sizeof(GEBitmap) == 3 * sizeof(void*) &&
-              sizeof(GEFontBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
+              sizeof(GETexture) == 3 * sizeof(void*) && sizeof(GEBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
 static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
               sizeof(GERhombus) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
@@ -54,8 +45,7 @@ static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX
               offsetof(GESurface, mLogicalShift) == 3 * sizeof(void*) && offsetof(GESurface, mLogicalHeight) == 3 * sizeof(void*) + 2 * sizeof(long),
               "cppobj.rs CppScreen, CppSurface");
 static_assert(sizeof(GEColor) == 3 * sizeof(float) && sizeof(GE3DPoint) == 3 * sizeof(float) &&
-              sizeof(GEVector) == 3 * sizeof(float) &&
-              sizeof(EeGeTextureDescription) == sizeof(GETextureDescription) && sizeof(GEColor) == sizeof(EeGeRastColor), "GE values");
+              sizeof(GEVector) == 3 * sizeof(float) && sizeof(GEColor) == sizeof(EeGeRastColor), "GE values");
 #if defined(_WIN32)
 static_assert(sizeof(EeGeRastFog) == 0x20, "fog");
 #endif
@@ -65,9 +55,6 @@ static_assert(offsetof(GERectangle, mBottom) == 0 && offsetof(GERectangle, mLeft
               offsetof(GERectangle, mTop) == 12, "dx7 surfobj.rs ge_rect");
 static_assert(sizeof(std::pair<GE3DPoint, float>) == 16 && sizeof(std::pair<U2DPoint<long>, U2DPoint<long> >) == 4 * sizeof(long),
               "dx7 draw_model.rs draw_3d_line, draw_terrain grid lines");
-GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long inHeight, unsigned long inDepth,
-                   bool inIsFullScreen)
-    : mRust(ee_ge_game_win_new(this, inWindow, inWidth, inHeight, inDepth, inIsFullScreen)) {}
 static intptr_t TerrainMeshHost(void*, EeGeTmOp inOp, void* inObj, intptr_t, intptr_t)
 { return inOp == EeGeTmOp::SetDelete ? (delete static_cast<GETextureSet*>(inObj), 0) : 0; }
 GETerrainMesh::GETerrainMesh() { this->mRust = ee_ge_tm_new(TerrainMeshHost, this); }

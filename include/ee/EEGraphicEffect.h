@@ -7,8 +7,6 @@
 class EEGraphicObject;
 class EEGraphicEffect : public UReferenceCounter, public EEMedia, public EeDataGraphicEffectFields {
 public:
-    static EEGraphicEffect* Get(unsigned long i) { return static_cast<EEGraphicEffect*>(ee_gfx_geffect_get(i)); }
-    static unsigned long GetCount() { return ee_gfx_geffect_count(); }
     EEGraphicEffect(const EeDataGraphicEffectFields& f, EEGraphicObject* g) : UReferenceCounter(URefKind<EEGraphicEffect>(EeRefKind::GraphicEffect)), EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(f), mGraphicObject(g) {}
     EEGraphicObject* mGraphicObject;
     EEGraphicEffect *mLinkedEffect1 = NULL, *mLinkedEffect2 = NULL, *mLinkedEffect3 = NULL;

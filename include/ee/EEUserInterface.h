@@ -21,7 +21,6 @@ public:
 };
 extern EEGraphics* gGraphics;
 extern GEViewport gViewport;
-extern GEViewport gU4E8F08;
 class EEUserInterface : public EeScreensUserInterfaceFields {
 public:
     EEUserInterface() { ee_screens_ui_construct(this); }
@@ -34,5 +33,4 @@ public:
     long AddChatLogEntry(const UWideString& inText, long)
         { return this->AddChatLogEntry(GEColor(1.0f, 1.0f, 1.0f), " > ", inText, ee_data_world_entry((uint32_t)kWorldChatLogDisplayTime).mLongValue * 3, 2); }
 };
-long EEProcessTimerExpired();
 #endif

@@ -10,8 +10,6 @@
 #include "lle/GERectangle.h"
 #include "rust/ui/records.h"
 #include "rust/ui/rect.h"
-#include "rust/ui/layout_ffi.h"
-#include "rust/ui/bgtableobj.h"
 #include "rust/ui/controls_table.h"
 #include "rust/ui/groupobj.h"
 #include "rust/ui/tableobj.h"
@@ -46,8 +44,6 @@ static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, 
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && offsetof(GERectangle, mBottom) == offsetof(EeUiRect, bottom) &&
               offsetof(GERectangle, mLeft) == offsetof(EeUiRect, left) && offsetof(GERectangle, mRight) == offsetof(EeUiRect, right) &&
               offsetof(GERectangle, mTop) == offsetof(EeUiRect, top), "ee_ui/src/rect.rs");
-class LLE_API UILayoutUtility : public EeUiLayout { public: UILayoutUtility() { ee_ui_layout_init(this); } };
-class LLE_API UIBackgroundTable : public EeUiBgTableFields { public: UString mTextureFile; };
 class LLE_API UIControlsTable {
 public:
     GEFont* GetFont() const { return static_cast<GEFont*>(ee_ui_controls_table_data(this->mRust)->font); }
@@ -91,7 +87,6 @@ public:
     void SetTabbing(bool t) { this->Call(EeUiFormCall::SetTabbing, t); }
     bool SetTabStop(unsigned long s) { return this->Call(EeUiFormCall::SetTabStop, (intptr_t)s) != 0; }
     void UpdateHelpString() { this->Call(EeUiFormCall::UpdateHelpString); }
-    EeUiFormKind GetKind() const { return ee_ui_form_kind(this->mRust); }
     intptr_t Call(EeUiFormCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_form_call(this->mRust, c, a, b, f); }
     URust<EeUiForm> mRust;
 };
