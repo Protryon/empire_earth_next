@@ -34,6 +34,7 @@ pub mod message;
 pub mod startup;
 pub mod state;
 pub mod editor_actions_host;
+pub mod game_actions_cpp_host;
 pub mod unit_ai_host;
 pub mod unit_class_host;
 pub mod unit_complex_host;
