@@ -95,7 +95,7 @@ mod sys {
             ignore: u8,
         ) -> u8;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        pub fn ee_combat_is_seen_by(unit: *mut c_void, player: *mut c_void, flag: bool) -> bool;
+        pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
         pub fn ee_units_uck_dispatch(
             row: usize,
             cls: *mut c_void,
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_SEEN) => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_combat_is_seen_by(as_unit(p, iv(1)) as *mut c_void, cur_pl() as *mut c_void, true))
+                i64::from(sys::ee_units_cgq_is_seen_by(as_unit(p, iv(1)) as u64, cur_pl() as u64, true))
             }
             #[cfg(test)]
             0
