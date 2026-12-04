@@ -36,10 +36,27 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_seetx_align_note(obj: *const c_void, align: u32);
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
+}
+
+/// Text-alignment notes for EE-SIM editor labels (was EEGraphics.cpp's `gSeetAlignments`, read by `sed_host.rs`).
+static SEET_ALIGNMENTS: std::sync::Mutex<Option<std::collections::HashMap<usize, u32>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn seet_alignment_note(obj: usize, align: u32) {
+    let mut guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    guard.get_or_insert_with(std::collections::HashMap::new).insert(obj, align);
+}
+
+pub(crate) fn seet_alignment_has(obj: usize) -> bool {
+    let guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().is_some_and(|m| m.contains_key(&obj))
+}
+
+pub(crate) fn seet_alignment_get(obj: usize) -> u32 {
+    let guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().and_then(|m| m.get(&obj).copied()).unwrap_or(0)
 }
 
 /// An `EESEERust`'s Rust event (`EESEEOf`: the `UIEvent`'s args[0], LLE/UI round 11's EESEERust kind).
@@ -624,7 +641,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     core::ptr::null_mut(),
                 ) as i32;
             }
-            EE_SCREENS_SEETX_ALIGN_NOTE => sys::ee_screenscpp_seetx_align_note(p[0] as *const c_void, i[0] as u32),
+            EE_SCREENS_SEETX_ALIGN_NOTE => seet_alignment_note(p[0], i[0] as u32),
             EE_SCREENS_SEETX_CALAMITY => {
                 let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
                 found(

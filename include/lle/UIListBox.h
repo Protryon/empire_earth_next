@@ -43,7 +43,6 @@ public:
     void DeleteAllEntries() { ee_ui_list_delete_all(this->mRust); }
     long GetCurrentSelection(unsigned long& s) const { return ee_ui_list_current_selection(this->mRust, &s); }
     GERhombus* GetSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::SelectedBackground)); }
-    unsigned long GetLineCount() const { return this->mData.size(); }
     unsigned long GetNumberLinesDisplayed() const { return (unsigned long)this->Call(UIListBoxCall::NumberLinesDisplayed); }
     const T& GetData(unsigned long i) const { return this->mData[i]; }
     bool GetHasSelection() const { return this->Call(UIListBoxCall::HasSelection) != 0; }

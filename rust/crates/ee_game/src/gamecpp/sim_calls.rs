@@ -42,9 +42,6 @@ mod sys {
             c: i64,
             f: *mut f32,
         ) -> i64;
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        pub static mut G_UNIT_PICKER: u8;
     }
 }
 
@@ -143,8 +140,7 @@ pub fn selected_contains(player: P, complex: P) -> bool {
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`
 pub fn picker_reset() {
-    // SAFETY: the picker's storage lives for the process
-    super::picker::ee_gamecpp_picker_reset(std::ptr::addr_of_mut!(sys::G_UNIT_PICKER) as *mut c_void);
+    super::picker::ee_gamecpp_picker_reset(super::picker::unit_picker() as *mut c_void);
 }
 
 /// `ee_won_wonnet_call(gWonNet, call, 0, 0, 0)` (gWonNet is the Rust object)

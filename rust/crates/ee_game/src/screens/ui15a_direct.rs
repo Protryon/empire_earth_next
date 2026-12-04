@@ -66,13 +66,9 @@ mod sys {
     extern "C" {
         /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        pub fn ee_screenscpp_um_new_server();
-        pub fn ee_screenscpp_preview_wall(
-            tiles: *const [core::ffi::c_long; 2],
-            count: usize,
-            technology: core::ffi::c_long,
-            player: core::ffi::c_long,
-        );
+        pub fn ee_uicpp_mgr_form_delete(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
+        pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
+        pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
         /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
@@ -445,8 +441,48 @@ pub(crate) fn player_event_new() -> usize {
 }
 
 pub(crate) fn new_local_server() {
-    // SAFETY: constructs local EEServer
-    unsafe { sys::ee_screenscpp_um_new_server() }
+    crate::gamecpp::h(crate::gamecpp::O::EntryNewServer, 0, &[]);
+}
+
+pub(crate) fn new_client() {
+    crate::gamecpp::h(crate::gamecpp::O::EntryNewClient, 0, &[]);
+}
+
+pub(crate) fn uim_delete_form(form: usize) {
+    // SAFETY: `form` is a live `UIForm*` (same C++ `delete (UIForm*)` as `ee_uicpp_mgr_form_delete`)
+    unsafe {
+        sys::ee_uicpp_mgr_form_delete(core::ptr::null_mut(), form as isize, 0, 0, 0, core::ptr::null_mut());
+    }
+}
+
+/// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
+pub(crate) fn preview_wall_rust(tiles: &[[c_long; 2]], technology: c_long, player: c_long) {
+    let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
+    ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
+    ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
+    let long_tiles: Vec<[c_long; 2]> = t.iter().map(|&[x, y]| [x as c_long, y as c_long]).collect();
+    // SAFETY: valid slice pointers for a C++ `std::vector<EETileCoordinate>` header
+    let tiles_hdr: [*const [c_long; 2]; 3] = unsafe {
+        [long_tiles.as_ptr(), long_tiles.as_ptr().add(long_tiles.len()), long_tiles.as_ptr().add(long_tiles.capacity())]
+    };
+    let mut corners = vec![0 as c_long; long_tiles.len()];
+    // SAFETY: valid slice pointers for a C++ `std::vector<long>` header
+    let corners_hdr: [*const c_long; 3] =
+        unsafe { [corners.as_ptr(), corners.as_ptr().add(corners.len()), corners.as_ptr().add(corners.capacity())] };
+    let world = r::g_rts();
+    let world_player = world.mPlayers[player as usize];
+    // SAFETY: live map, tile/corner headers, and player on the UI thread
+    unsafe {
+        sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, tiles_hdr.as_ptr().cast(), corners.as_mut_ptr());
+        let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
+            tiles: tiles_hdr.as_ptr().cast(),
+            corners: corners_hdr.as_ptr().cast(),
+            technology: technology as i64,
+            player: world_player.cast(),
+            rotation: 0.0,
+        };
+        sys::ee_units_ghost_build_walls(&args);
+    }
 }
 
 #[repr(C)]
@@ -521,17 +557,14 @@ pub(crate) fn mf_preview_wall_call(rec: usize) {
     unsafe {
         let wall = &*(fc(rec).o.mWall as *const crate::screens::mouse_modes::EeScreensBuildWallFields);
         let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-        sys::ee_screenscpp_preview_wall(tiles.as_ptr(), tiles.len(), wall.technology as c_long, wall.player as c_long);
+        preview_wall_rust(&tiles, wall.technology as c_long, wall.player as c_long);
     }
 }
 
 pub(crate) fn mf_preview_wall_form(rec: usize) {
     let wall = &mf_objects(fc(rec).o.mForm).mBuildWall;
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: live wall fields and staged tiles
-    unsafe {
-        sys::ee_screenscpp_preview_wall(tiles.as_ptr(), tiles.len(), wall.technology as c_long, wall.player as c_long);
-    }
+    preview_wall_rust(&tiles, wall.technology as c_long, wall.player as c_long);
 }
 
 /// Copies the seven `UWideString`s of `EESMMediaStrings` from `src` into the scenario intro manager's `mMediaStrings`.
@@ -3917,11 +3950,14 @@ pub(crate) fn won_password_from_edit(edit: usize) {
 /// `gMultiplayerString = UString(edit->GetText(0))`.
 pub(crate) fn multiplayer_string_from_edit(edit: usize) {
     let text = edit_text_0(edit);
-    // SAFETY: live gMultiplayerString and edit text
+    // SAFETY: live gMultiplayerString (lazily initialized on first write) and edit text
     unsafe {
-        let rec = *(core::ptr::addr_of!(crate::gamecpp::global_objects::gMultiplayerString)
-            as *const *mut ee_base::ustring::EeUString);
-        ee_base::ustring::ee_ustring_assign_text(rec, text);
+        let slot = core::ptr::addr_of!(crate::gamecpp::global_objects::gMultiplayerString)
+            as *mut *mut ee_base::ustring::EeUString;
+        if (*slot).is_null() {
+            *slot = ee_base::ustring::ee_ustring_new_text(c"".as_ptr());
+        }
+        ee_base::ustring::ee_ustring_assign_text(*slot, text);
     }
 }
 

@@ -22,6 +22,11 @@ pub(super) fn float(op: O, p: P, a: &[i64; 8]) -> Option<f64> {
     imp::float(op, p, a)
 }
 
+#[cfg(not(test))]
+pub(super) fn new_picker_storage() -> P {
+    imp::new_picker_storage()
+}
+
 #[cfg(test)]
 pub(super) fn int(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<i64> {
     None
@@ -30,6 +35,11 @@ pub(super) fn int(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<i64> {
 #[cfg(test)]
 pub(super) fn float(_: O, _: P, _: &[i64; 8]) -> Option<f64> {
     None
+}
+
+#[cfg(test)]
+pub(super) fn new_picker_storage() -> P {
+    0
 }
 
 /// cbindgen:ignore
@@ -137,6 +147,12 @@ mod imp {
         count: c_ulong,
         show_hidden: c_long,
         orthographic: bool,
+    }
+
+    pub(super) fn new_picker_storage() -> P {
+        // SAFETY: zero-initialized PickerFields (immediately populated by pz_construct)
+        let boxed: Box<PickerFields> = Box::new(unsafe { std::mem::zeroed() });
+        Box::into_raw(boxed) as P
     }
 
     fn picker<'a>(p: P) -> &'a mut PickerFields {

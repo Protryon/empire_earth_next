@@ -20,13 +20,9 @@ public:
 };
 class LLE_API UIControl : public UIEntity, public EeUiControlFields {
 public:
-    long CopyData() { return (long)ee_ui_control_slot(this, EeUiControlSlot::CopyData, 0, 0, NULL); }
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
-    bool GetTabable() const { return ee_ui_control_slot(const_cast<UIControl*>(this), EeUiControlSlot::GetTabable, 0, 0, NULL) != 0; }
-    void SetBgColor(const GEColor& c) { ee_ui_control_virt(this, 1, UIF4(c)); }
     void SetDisplayMode(unsigned long m) { this->Call(EeUiControlCall::SetDisplayMode, m); }
     void SetTriggerEvent(unsigned long e, UIEvent* t) { this->Call(EeUiControlCall::SetTrigger, e, (intptr_t)t); }
-    void TabbedTo() { ee_ui_control_slot(this, EeUiControlSlot::TabbedTo, 0, 0, NULL); }
     ~UIControl() { ee_ui_control_destruct(this); }
     static void operator delete(void* o) { if (!ee_ui_control_free_mem(o)) ::operator delete(o); }
     UIControl(unsigned long t, unsigned long id, const GERectangle& r, UIForm* fm, unsigned long idx, unsigned long b, unsigned long bt = 0)

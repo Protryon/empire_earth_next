@@ -17,7 +17,6 @@ public:
     EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager, long inThreadPriority);
     ~EEGraphics();
     static unsigned long Main(void* inGraphics);
-    void Shutdown() { ee_rts_graphics_shutdown(this); }
 };
 extern EEGraphics* gGraphics;
 extern GEViewport gViewport;

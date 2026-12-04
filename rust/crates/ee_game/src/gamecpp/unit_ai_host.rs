@@ -74,9 +74,6 @@ mod sys {
             mode: bool,
             out: *mut core::ffi::c_void,
         ) -> *mut core::ffi::c_void;
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        pub static mut gUnitPicker: u8;
     }
 }
 
@@ -984,7 +981,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
             #[cfg(not(test))]
             {
                 crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                    core::ptr::addr_of_mut!(sys::gUnitPicker) as *mut c_void,
+                    crate::gamecpp::picker::unit_picker() as *mut c_void,
                     a as usize as *const f32,
                     0,
                     true,
