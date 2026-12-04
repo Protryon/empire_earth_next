@@ -1225,3 +1225,10 @@ extern "C" void ee_units_uu_host_tiles_set(void* outTiles, const long (*inTiles)
 extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount) { static_cast<std::vector<EEUnit*>*>(outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount); }
 extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
 
+EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTable, (EEUnitClassCount()));
+EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel) : UReferenceCounter(URefKind<EEUnitClass>(EeRefKind::UnitClass)) { ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
+EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NULL, 0, 0, 0, NULL, NULL); }
+extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
+extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
+extern "C" uint64_t ee_units_uc_cpp_new_class(long inIsComplex, void* inRecord, void* inPM) { return (uint64_t)(uintptr_t)new EEUnitClass(inIsComplex, static_cast<EEUnitClassRecord*>(inRecord), static_cast<EEPhysicsModel*>(inPM)); }
+

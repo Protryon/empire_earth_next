@@ -193,6 +193,7 @@ EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPla
     theUnit->Init(inClass, inX, inY, inPlayer);
     return theUnit;
 }
+extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void* inPlayer) { return (uint64_t)(uintptr_t)EEUnit::Create(static_cast<EEUnitClass*>(inClass), inX, inY, static_cast<EEPlayer*>(inPlayer)); }
 
 // The unit's position: a complex unit's model's, else the centre of its tile at ground height
 void EEUnit::GetPosition(GE3DPoint& outPosition)

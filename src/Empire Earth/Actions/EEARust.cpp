@@ -122,7 +122,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case GA_K(UNIT, U_SEEN): return EECombatIsSeenBy(GA_U, GA_PL, true);
     case GA_K(UNIT, U_IMPROVEMENT_LEVEL): return GA_U->mStats->mImprovement.GetLevel(i[2]);
     // the unit classes (of the unit p)
-    case GA_K(CLASS, C_LAND_BUILDING): return GA_CLASS->IsLandBuilding();
+    case GA_K(CLASS, C_LAND_BUILDING): return ee_units_uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, GA_CLASS, NULL, 0, 0, 0, NULL) != 0;
     // the current player
     case EE_SCREENS_GAH_P_EVENT: return ee_units_events_next(GA_PL->mEvents.mList, &reinterpret_cast<EETileLocation*>(&i[1])->mX, &reinterpret_cast<EETileLocation*>(&i[1])->mY);   // (ee_units player_events.rs)
     case EE_SCREENS_GAH_PT_CALL: return EEPointUnitOrTileXY(GE2DPoint(f[0], f[1]), *reinterpret_cast<EETile**>(&i[1]), GA_LONG(2), GA_LONG(3), i[0] != 0);
