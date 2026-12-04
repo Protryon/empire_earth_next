@@ -1579,3 +1579,11 @@ extern "C" int64_t ee_campaign_vec_op(uint32_t inOp, uintptr_t p, const char* in
     return 0;
 }
 
+long EEProcessTimerExpired() { return ee_screens_cb_timer_expired(); }
+long CivBuilderSaveCivilization(const UString& inName, bool inOverwrite)
+{
+    return ee_screens_cb_save_civilization(reinterpret_cast<const uint8_t*>((const char*)inName), strlen(inName), inOverwrite);
+}
+extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
+extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
+

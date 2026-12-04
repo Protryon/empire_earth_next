@@ -292,3 +292,8 @@ bool EETile::IsVisibleTo(EEPlayer* inPlayer)
     return (this->mVisibility[inPlayer->mPlayerID >> 1] >> ((inPlayer->mPlayerID & 1) << 4) & 0xff) > 0 ||
            inPlayer->mSeesAll;
 }
+
+extern "C" uintptr_t ee_screenscpp_cbh_reset_players_from(const unsigned long* inPlayers, size_t inCount)
+{
+    return (uintptr_t) new EEAResetAllPlayerInfo(std::vector<unsigned long>(inPlayers, inPlayers + inCount));
+}

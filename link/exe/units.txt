@@ -11,4 +11,3 @@ d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp
-27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp
