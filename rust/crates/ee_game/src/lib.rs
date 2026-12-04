@@ -558,7 +558,7 @@ pub mod preload_media;
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
 #[cfg(not(test))]
-mod campaign_host;
+pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)

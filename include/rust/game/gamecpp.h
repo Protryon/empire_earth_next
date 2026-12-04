@@ -1853,6 +1853,13 @@ void ee_gamecpp_fx_place_impact_decal(void *cx,
 /// heading for giraffes and horses).
 void ee_gamecpp_fx_place_track_decal(void *cx);
 
+/// `tile->AddDoppelganger(dop)` in pure Rust (grows the 3-pointer `[begin, end, cap]` buffer at the end of `EETile`).
+///
+/// # Safety
+/// `tile` is a live `EETile*` from `map_new_tiles`.
+void ee_gamecpp_tile_add_doppelganger(void *tile,
+                                      void *dop);
+
 /// `EEMap::GetGroundPoint(point, out)` for the C++ (`mesh` the map's `mTerrainMesh.GetRust()`; `out` may be `point`).
 void ee_gamecpp_map_ground_point(const void *mesh,
                                  const EeGe3DPoint *point,

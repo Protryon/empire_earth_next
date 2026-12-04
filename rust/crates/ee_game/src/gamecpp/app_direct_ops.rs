@@ -92,6 +92,10 @@ mod sys {
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
+        pub fn ee_world_layout_register();
+        pub fn ee_units_unit_new() -> u64;
+        pub fn ee_units_dm_cpp(op: i32, a: u64, b: i64, c: i64) -> i64;
+        pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
         #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
         #[cfg_attr(not(windows), link_name = "gGameVersion")]
         pub static gGameVersion: *mut c_void;
@@ -2552,6 +2556,78 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 super::map_more::map_new(a[0] as c_long, a[1] as c_long, a[2] as c_ulong, terrain) as usize as i64
             }
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
+            // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
+            O::WorldLayoutRegister => {
+                sys::ee_world_layout_register();
+                0
+            }
+            O::PlHerdsPush => {
+                (*(p as *mut Vec<usize>)).push(a[0] as usize);
+                0
+            }
+            O::MemFileNew => {
+                super::persistent::MemFile::new_with(a[0] as usize, a[1] != 0, a[2] as usize).into_raw() as i64
+            }
+            O::MemFileDelete => {
+                super::persistent::MemFile::free(p);
+                0
+            }
+            O::PwUnitCreate => sys::ee_units_unit_new() as i64,
+            O::FileSpecNew => path_obj::spec_object_new() as usize as i64,
+            O::CampaignNew => crate::campaign_host::campaign_new() as i64,
+            O::CampaignDelete => {
+                crate::campaign_host::campaign_delete(p);
+                0
+            }
+            O::PersistRegister => {
+                super::persistent::register_persistent(p as *mut c_void);
+                0
+            }
+            O::NewFsPath => path_obj::path_object_new() as usize as i64,
+            O::NewGraphics => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let obj = Box::into_raw(Box::new(core::mem::zeroed::<crate::rts::graphics::EeRtsGraphicsFields>()));
+                crate::rts::graphics::ee_rts_graphics_construct(
+                    obj.cast(),
+                    *addr_of!(g::gRasterizer),
+                    sid,
+                    *addr_of!(g::gMouse),
+                    *addr_of!(g::gUIManager),
+                    ee_dx7sc_flag(screen_dx7_at(sid), 1),
+                    0,
+                );
+                *addr_of_mut!(g::gGraphics) = obj.cast();
+                0
+            }
+            O::GfxDelete => {
+                let ptr = core::mem::replace(&mut *addr_of_mut!(g::gGraphics), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    crate::rts::graphics::ee_rts_graphics_destruct(ptr);
+                    drop(Box::from_raw(ptr as *mut crate::rts::graphics::EeRtsGraphicsFields));
+                }
+                0
+            }
+            O::DoppelgangerSetPool => {
+                sys::ee_units_dm_cpp(ee_sim::units::dm_dop::EE_UNITS_DM_DG_POOL_SET_SIZE, a[0] as u64, a[1], 0)
+            }
+            O::DoppelgangerSetComplexPool => {
+                sys::ee_units_dm_cpp(ee_sim::units::dm_dop::EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE, a[0] as u64, a[1], 0)
+            }
+            O::NodePoolDumpStats => sys::ee_units_cu_cpp_pool(
+                ee_sim::units::u12a_small::EE_UNITS_CU_T_NODE_POOL_DUMP_STATS,
+                core::ptr::null_mut(),
+                0,
+                0,
+                0,
+            ),
+            O::MpDeleteTiles => {
+                super::map::map_delete_tiles(p);
+                0
+            }
+            O::MpNewTiles => {
+                super::map::map_new_tiles(p, a[0] as usize);
+                0
+            }
             _ => return None,
         })
     }

@@ -1018,27 +1018,6 @@ pub enum EeGameCpp {
 
 pub use EeGameCpp as O;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EeGameCpp;
-
-    extern "C" {
-        // Empire Earth.cpp
-        pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-    }
-}
-
-/// The tests run no C++: a call is a bug of the test.
-#[cfg(test)]
-mod sys {
-    use super::EeGameCpp;
-
-    pub unsafe fn ee_gamecpp(op: EeGameCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-}
-
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
@@ -1122,8 +1101,10 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     if let Some(v) = app_direct_ops::int(op, p, &ai, &fi) {
         return v;
     }
-    // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
-    unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+    #[cfg(test)]
+    panic!("no C++ in the tests ({op:?})");
+    #[cfg(not(test))]
+    panic!("unhandled EeGameCpp op {op:?}")
 }
 
 /// An operation answering a pointer.

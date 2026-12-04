@@ -3993,6 +3993,12 @@ constexpr static const int32_t EE_UNITS_DM_DG_COMPLEX_POOL_DUMP = 4017;
 /// `mComplexPool.Release()`
 constexpr static const int32_t EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE = 4018;
 
+/// `mPool.SetSize(a, b, 1)`
+constexpr static const int32_t EE_UNITS_DM_DG_POOL_SET_SIZE = 4019;
+
+/// `mComplexPool.SetSize(a, b, 1)`
+constexpr static const int32_t EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE = 4020;
+
 constexpr static const int32_t EE_UNITS_DM_DG_DO_RESET = 1;
 
 constexpr static const int32_t EE_UNITS_DM_DG_DO_CLEAR = 2;
@@ -9350,6 +9356,9 @@ constexpr static const int32_t EE_UNITS_CU_T_CAPTURE_IN_REACH = 12015;
 
 /// `ee_combat_host_read_enter(0)`: whether this is the outermost host read
 constexpr static const int32_t EE_UNITS_CU_T_READ_ENTER = 12016;
+
+/// `UList<EEComplexUnit*>::sNodePool.DumpStats(false)`; no unit
+constexpr static const int32_t EE_UNITS_CU_T_NODE_POOL_DUMP_STATS = 12017;
 
 /// `ee_combat_host_read_leave(0)`
 constexpr static const int32_t EE_UNITS_CU_T_READ_LEAVE = 12017;

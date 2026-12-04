@@ -1,49 +1,36 @@
-// Empire Earth.cpp: global object construction in original link order, C++ new/delete shims, and remaining host ops.
+// Empire Earth.cpp: global object construction in original link order and remaining C++ allocation / container shims.
 #include <windows.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <utility>
 #include <vector>
 
 #include "rust/sim/units.h"
 #include "rust/sim/app.h"
 #include "rust/sim/world.h"
+#include "rust/sim/game_ids.h"
 #include "rust/sim/tech_tree_ids.h"
 #include "rust/sim/tech_consts.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/rts.h"
-#include "rust/game/tech_tree.h"
 #include "rust/render/ge.h"
-#include "rust/render/dx7.h"
+#include "rust/render/gestate.h"
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
 #include "lle/GEScreen.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/FSChunk.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEGlobalStorage.h"
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEWorld.h"
-#include "ee/EEMap.h"
 #include "ee/EEUnit.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEARust.h"
-#include "ee/EEUserInterface.h"
-#include "ee/EEUIManager.h"
-#include "ee/EEMouse.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
 #include "ee/EEGameState.h"
-#include "ee/EECampaignFormManager.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEStringIDs.h"
-#include "ee/EEWorldLayout.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
@@ -62,6 +49,7 @@ static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoi
 static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
 extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThreadName, gMousePointerThreadName, gScenarioEditorThreadName;
+extern GEViewport gViewport;
 
 // Global objects constructed in original link order (0x53e967..0x53f27c).
 UWideString gGameVersion("2002.8.17.v1.00");
@@ -109,7 +97,6 @@ EEGameState::EEGameState() : mChecksum(true) { ee_gamecpp_state_init(this); }
 EEGameState::~EEGameState() { ee_gamecpp_state_destroy(this); }
 EEWorld::EEWorld() { ee_rts_world_construct(this); ee_gamecpp_world_init(this); }
 EEWorld::~EEWorld() { ee_gamecpp_world_destroy(this); ee_rts_world_destruct(this); }
-EECampaign::EECampaign() { this->mDirectory = (const char*)(gStartupDirectory + "data\\"); this->mRequiredCiv = ""; this->mBackgroundImage = ""; }
 
 // Kept out of line for tools/build.py HARNESS_HOOKS.
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)
@@ -132,66 +119,18 @@ EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO
 EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); this->mObjectKind.mValue = 0; ESVERIFY_AT(this->mIsValid == false, 62); ee_units_store_remove_object((uint64_t)(uintptr_t)this); delete this->mTileNode; }
 void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
 
-// Remaining C++ EeGameCpp dispatchers (world/state/startup -> EECore9OpA -> EECore9OpB2 -> EERoUnitsOp -> EECore10OpD).
-int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define SCREEN_ID gGamePreferences.mSettings.GetScreenID()
-extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::WorldLayoutRegister: EEWorldLayoutRegister(); break;
-    case O::PlHerdsPush: ((std::vector<EEHerd*>*)p)->push_back((EEHerd*)a[0]); break;
-    case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
-    case O::MemFileDelete: delete (FSMemoryFile*)p; break;
-    case O::PwUnitCreate: return P64(EEUnit::Create());
-    case O::FileSpecNew: return P64(new FSFileSpec);
-    case O::CampaignNew: return P64(new EECampaign);
-    case O::CampaignDelete: delete (EECampaign*)p; break;
-    case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p); break;
-    case O::NewFsPath: return P64(new FSPath);
-    case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0); break;
-    case O::GfxDelete: delete std::exchange(gGraphics, nullptr); break;
-    case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
-    case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
-    case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false); break;
-    default: return EECore9OpA(inOp, p, a, f);
-    }
-    return 0;
-}
-
-int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::MpDeleteTiles: delete[] ((EEMap*)p)->mTileArray; break;
-    case O::MpNewTiles: ((EEMap*)p)->mTileArray = new EETile[a[0]]; break;
-    default: return EERoUnitsOp(inOp, p, a, f);
-    }
-    return 0;
-}
-#undef P64
-#undef SCREEN_ID
-
-int64_t EECore10OpD(EeGameCpp inOp, uintptr_t, const int64_t*, const float*) { ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1); return 0; }
+// Link stubs for EEGraphics.cpp (0 C++ EeGameCpp cases remain).
+int64_t EECore9OpB2(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
+int64_t EECore10OpD(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
 
 // Remaining extern "C" C++ allocation / container shims.
-extern "C" int64_t ee_campaign_vec_op(uint32_t inOp, uintptr_t p, const char* inText)
-{
-    if (inOp == 0) return (int64_t)(intptr_t)new std::vector<UWideString>;
-    if (inOp == 1) { delete (std::vector<UWideString>*)p; return 0; }
-    if (inOp == 2) { ((std::vector<UWideString>*)p)->clear(); return 0; }
-    ((std::vector<UWideString>*)p)->push_back(UWideString(inText));
-    return 0;
-}
 extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList) { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry) { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
 extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
 extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
 extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
 extern "C" uint64_t ee_units_uc_cpp_new_class(long inIsComplex, void* inRecord, void* inPM) { return (uint64_t)(uintptr_t)new EEUnitClass(inIsComplex, static_cast<EEUnitClassRecord*>(inRecord), static_cast<EEPhysicsModel*>(inPM)); }
+extern "C" uint64_t ee_units_unit_new() { return (uint64_t)(uintptr_t)new EEUnit; }
 extern "C" uint64_t ee_units_unit_create(void* inClass, long inX, long inY, void* inPlayer)
 {
     EEUnit* u = new EEUnit;
@@ -205,6 +144,7 @@ extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA
     switch (inOp) {
     case EE_UNITS_CU_T_POOL_NEW: return (int64_t)(uintptr_t)(inB != 0 ? new EEComplexUnit : EEComplexUnit::sMemoryPool.New());
     case EE_UNITS_CU_T_NODE_POOL_SET_SIZE: UList<EEComplexUnit*>::sNodePool.SetSize((unsigned long)inB, (unsigned long)inC, 3); return 0;
+    case EE_UNITS_CU_T_NODE_POOL_DUMP_STATS: UList<EEComplexUnit*>::sNodePool.DumpStats(false); return 0;
     case EE_UNITS_CU_T_POOL_SET_SIZE: return EEComplexUnit::sMemoryPool.SetSize((unsigned long)inB, (unsigned long)inC, 1);
     case EE_UNITS_CU_T_POOL_DUMP_STATS: EEComplexUnit::sMemoryPool.DumpStats(false); return 0;
     case EE_UNITS_CU_T_POOL_RELEASE: EEComplexUnit::sMemoryPool.Release(); return 0;
@@ -225,11 +165,12 @@ extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int6
     case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(gDoppelgangerManager.mComplexPool.New()) : gDoppelgangerManager.mPool.New());
     case EE_UNITS_DM_COMPLEX_POOL_DELETE: gDoppelgangerManager.mComplexPool.Delete(reinterpret_cast<EEComplexDoppelganger*>((uintptr_t)inA)); return 0;
     case EE_UNITS_DM_POOL_DELETE: gDoppelgangerManager.mPool.Delete(reinterpret_cast<EEDoppelganger*>((uintptr_t)inA)); return 0;
-    case EE_UNITS_DM_TILE_ADD: reinterpret_cast<EEMapTile*>((uintptr_t)inA)->AddDoppelganger(reinterpret_cast<EEDoppelganger*>((uintptr_t)inB)); return 0;
     case EE_UNITS_DM_DG_POOL_DUMP: gDoppelgangerManager.mPool.DumpStats(false); return 0;
     case EE_UNITS_DM_DG_POOL_RELEASE: gDoppelgangerManager.mPool.Release(); return 0;
     case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: gDoppelgangerManager.mComplexPool.DumpStats(false); return 0;
     case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: gDoppelgangerManager.mComplexPool.Release(); return 0;
+    case EE_UNITS_DM_DG_POOL_SET_SIZE: gDoppelgangerManager.mPool.SetSize((unsigned long)inA, (unsigned long)inB, 1); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)inA, (unsigned long)inB, 1); return 0;
     }
     return 0;
 }
