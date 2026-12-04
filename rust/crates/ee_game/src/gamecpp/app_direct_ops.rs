@@ -2302,7 +2302,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 *addr_of_mut!(g::gMiniMap) = mm.cast();
                 let map = (*(p as *const ee_sim::records::EeRtsWorldFields)).mMap;
                 super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
-                let f = (*addr_of!(g::gEEGameUI))[7];
+                let f = (*addr_of!(g::gEEGameUI))[1];
                 if !f.is_null() {
                     let update: unsafe extern "C" fn(*mut c_void) = core::mem::transmute(f);
                     update(mm.cast());
@@ -2352,7 +2352,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewUIManager => {
                 let pr = gobj::pref();
-                let f = (*addr_of!(g::gEEGameUI))[8];
+                let f = (*addr_of!(g::gEEGameUI))[2];
                 if !f.is_null() {
                     let db = TempUStr::from_bytes(b"db\\");
                     let make: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *const c_void) -> *mut c_void =
@@ -2389,6 +2389,51 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MpTileVecClear => {
                 if p != 0 {
                     (*(p as *mut PtrVec<[c_long; 2]>)).clear();
+                }
+                0
+            }
+            O::PlHotKeyRemove => {
+                let form = rec::ui_manager().mMainGameForm;
+                let keys = ee_ui::lle_form::ee_ui_form_pack_keys(
+                    ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
+                    ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
+                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                );
+                ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::RemoveHotKeyKeys, keys, 0);
+                0
+            }
+            O::UiEditorClearSelection => {
+                #[cfg(not(test))]
+                {
+                    let se = crate::screens::editor_form_ffi::editor_rust();
+                    crate::screens::editor_form_ffi::ee_screens_sefm_call(
+                        se,
+                        crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
+                        0,
+                        core::ptr::null_mut(),
+                        core::ptr::null(),
+                    );
+                }
+                0
+            }
+            O::EntryProcessOnMainMenu => {
+                let main_menu = ee_ui::direct::form_by_id(ee_ui::direct::manager_of(core::ptr::null_mut()), 12); // kFormMainMenu
+                ee_ui::eventobj::ee_ui_event_process(
+                    (p + 16) as *mut ee_ui::eventobj::EeUiEventFields,
+                    main_menu,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::TlEraseImage => {
+                let off = layout().tile_stride as usize - 3 * core::mem::size_of::<usize>();
+                let v = &mut *((p + off) as *mut [*mut *mut c_void; 3]);
+                let idx = a[0] as usize;
+                let len = v[1].offset_from(v[0]) as usize;
+                if idx < len {
+                    core::ptr::copy(v[0].add(idx + 1), v[0].add(idx), len - idx - 1);
+                    v[1] = v[1].sub(1);
                 }
                 0
             }

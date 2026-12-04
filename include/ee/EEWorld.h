@@ -14,7 +14,6 @@ class EEWorld : public EeRtsWorldFields, public EeWorldFields {
 public:
     EEWorld();
     ~EEWorld();
-    EEPlayer* GetPlayer(unsigned long inIndex) const { return this->mPlayers[inIndex]; }
     RTSDummyUnit mUnits;
     EEGameOptions mGameOptions;
     EEGameOptions mLobbyOptions;

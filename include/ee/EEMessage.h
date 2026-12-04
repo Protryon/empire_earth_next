@@ -9,9 +9,6 @@
 #include "rust/sim/netmsg.h"
 #include "lle/NEMessage.h"
 
-class GERectangle;
-extern bool gLocalPlayerOut;
-
 class EEMessage : public NEMessage {
 public:
     EEMessage(unsigned char inType = 0xff, bool inFlag = false) : NEMessage(inType), mCanSendWhenOut(inFlag) {}
@@ -26,11 +23,6 @@ public:
     UWideString mString;
     void* mList = nullptr;
 };
-
-inline EEMRecord* EENewSelectUnits(const GERectangle& inRectangle, long inUnitType, unsigned char inType)
-{
-    return (EEMRecord*)ee_gamecpp_msg_select_units(&inRectangle, inUnitType, inType);
-}
 
 static_assert(sizeof(EEMRecord::mRecord) == 64 && sizeof(EEMessage::mFastSelectionID) == 1, "gamecpp mrecord.rs");
 static_assert(offsetof(EEMessage, mFastSelectionID) == offsetof(EeGamecppMRecord, fast_selection_id)

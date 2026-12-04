@@ -42,13 +42,61 @@ mod sys {
     }
 }
 
+#[repr(C)]
+struct EeGameOptionsPlayerObj {
+    fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
+    name: ee_base::ustring::EeUWideStringObj,
+}
+
+#[repr(C)]
+struct EeGameOptionsObj {
+    fields: ee_sim::app::options_fields::EeAppOptionsFields,
+    players: [EeGameOptionsPlayerObj; 16],
+    campaign_name: ee_base::ustring::EeUWideStringObj,
+    scenario_name: ee_base::ustring::EeUWideStringObj,
+    map_type: ee_base::ustring::EeUWideStringObj,
+    map_name: ee_base::ustring::EeUWideStringObj,
+    lock: *mut ee_base::ts::EeTsLock,
+}
+
 #[derive(Default)]
 struct SeaxScratch {
     longs: [c_long; 4],
     walls: Vec<u64>,
     read_count: c_ulong,
+    sel: c_ulong,
     t: GeTransformation,
     rect: GeRectangle,
+}
+
+unsafe fn parse_c_atoi(ptr: *const core::ffi::c_char) -> c_long {
+    if ptr.is_null() {
+        return 0;
+    }
+    let bytes = core::ffi::CStr::from_ptr(ptr).to_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+        idx += 1;
+    }
+    let mut neg = false;
+    if idx < bytes.len() {
+        if bytes[idx] == b'-' {
+            neg = true;
+            idx += 1;
+        } else if bytes[idx] == b'+' {
+            idx += 1;
+        }
+    }
+    let mut val: i64 = 0;
+    while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+        val = val.wrapping_mul(10).wrapping_add((bytes[idx] - b'0') as i64);
+        idx += 1;
+    }
+    if neg {
+        -val as c_long
+    } else {
+        val as c_long
+    }
 }
 
 thread_local! {
@@ -462,6 +510,91 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 );
             }
             0
+        }
+        EE_SCREENS_SEAX_RADIO_CHECKED => {
+            let form = rec::ui_manager().mScenarioEditorForm;
+            let ctl =
+                ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, iv(0) as c_ulong as isize, 0)
+                    as ee_ui::direct::Cpp;
+            isize::from(
+                ee_ui::direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0)
+                    != 0,
+            )
+        }
+        EE_SCREENS_SEAX_MINIMAP_UPDATE => {
+            #[cfg(not(test))]
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(*addr_of!(g::gMiniMap) as usize);
+            0
+        }
+        EE_SCREENS_SEAX_OPTIONS_NEW => {
+            let mut opts = Box::new(core::mem::zeroed::<EeGameOptionsObj>());
+            for pl in &mut opts.players {
+                pl.name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+                crate::app::ffi::ee_app_options_player_default(addr_of_mut!(pl.fields));
+            }
+            opts.campaign_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            opts.scenario_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            opts.map_type = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            opts.map_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            let ptr = Box::into_raw(opts);
+            crate::gamecpp::options::ee_gamecpp_options_init(ptr.cast());
+            ptr as usize as isize
+        }
+        EE_SCREENS_SEAX_OPTIONS_DELETE => {
+            if !p.is_null() {
+                let mut opts = Box::from_raw(p as *mut EeGameOptionsObj);
+                ee_base::ts::ee_ts_lock_free(opts.lock);
+                for pl in &mut opts.players {
+                    pl.name.free();
+                }
+                opts.campaign_name.free();
+                opts.scenario_name.free();
+                opts.map_type.free();
+                opts.map_name.free();
+                drop(opts);
+            }
+            0
+        }
+        EE_SCREENS_SEAX_ELEVATION_SELECTION => {
+            let form = rec::ui_manager().mScenarioEditorForm;
+            let ctl = ee_ui::direct::form_call(
+                form,
+                ee_ui::formobj::EeUiFormCall::ControlById,
+                crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE as c_ulong as isize,
+                0,
+            ) as ee_ui::direct::Cpp;
+            let combo = ee_ui::direct::find(ee_ui::direct::Kind::Combo, ctl) as *mut ee_ui::comboobj::EeUiCombo;
+            let mut sel: c_ulong = 0;
+            if !combo.is_null() {
+                ee_ui::comboobj::ee_ui_combo_current_selection(combo, &mut sel);
+            }
+            SEAX.with(|s| s.borrow_mut().sel = sel);
+            0
+        }
+        EE_SCREENS_SEAX_SELECTION_GET => SEAX.with(|s| s.borrow().sel as isize),
+        EE_SCREENS_SEAX_SPEC_FILE => {
+            let form = rec::ui_manager().mScenarioEditorForm;
+            let ctl = ee_ui::direct::form_call(
+                form,
+                ee_ui::formobj::EeUiFormCall::ControlById,
+                crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE as c_ulong as isize,
+                0,
+            ) as ee_ui::direct::Cpp;
+            let sel = SEAX.with(|s| s.borrow().sel);
+            let list = ee_ui::direct::combo_list(ctl);
+            let mut bytes = ee_ui::direct::list_line(list, sel as isize).unwrap_or_default();
+            bytes.extend_from_slice(if iv(0) != 0 { b".txt\0" } else { b".dat\0" });
+            ee_base::ustring::ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), bytes.as_ptr().cast());
+            0
+        }
+        EE_SCREENS_SEAX_EDIT_INT => {
+            let form = rec::ui_manager().mScenarioEditorForm;
+            let ctl =
+                ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, iv(0) as c_ulong as isize, 0)
+                    as ee_ui::direct::Cpp;
+            let line = ee_ui::direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0)
+                as *const core::ffi::c_char;
+            parse_c_atoi(line) as isize
         }
         _ => {
             #[cfg(not(test))]

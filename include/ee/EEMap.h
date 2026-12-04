@@ -7,7 +7,6 @@
 #include "lle/GETerrainMesh.h"
 
 class EEDoppelganger;
-class EEPlayer;
 class EEUnit;
 
 struct EETUnitList {
@@ -21,9 +20,7 @@ class EETile {
 public:
     EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
     ~EETile() { ee_rts_tile_remove_all_units(this); }
-    unsigned long GetVisibility(unsigned long inPlayerID) const { return (this->mVisibility[inPlayerID >> 1] >> ((inPlayerID & 1) << 4)) & 0xff; }
     void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
-    bool IsSeenBy(EEPlayer* inPlayer);
 
     long mTerrainType;
     RTSTileUnitNode* mUnits;
