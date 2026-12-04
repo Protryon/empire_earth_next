@@ -1485,13 +1485,20 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             0
         }
-        O::PaintSetArea => crate::screens::ui14a_direct::sh_paint_area(
-            p,
-            a[0] as c_long,
-            a[1] as c_long,
-            a[2] as c_long,
-            a[3] as c_long,
-        ),
+        O::PaintSetArea => {
+            #[cfg(not(test))]
+            {
+                crate::screens::ui14a_direct::sh_paint_area(
+                    p,
+                    a[0] as c_long,
+                    a[1] as c_long,
+                    a[2] as c_long,
+                    a[3] as c_long,
+                )
+            }
+            #[cfg(test)]
+            0
+        }
         // SAFETY: p is a live EEPlayer*
         O::PlayerResourceCap => unsafe { (*rec::pl_saved(p)).mResourceCaps[a[0] as usize] as i64 },
         // SAFETY: p is a live EEPlayer*

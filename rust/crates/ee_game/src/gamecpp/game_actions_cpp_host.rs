@@ -21,11 +21,11 @@ mod sys {
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
             other: *mut c_void,
-            x: c_long,
-            y: c_long,
-            visible: bool,
-            ignore_amount: bool,
-        ) -> i32;
+            x: i64,
+            y: i64,
+            visible: u8,
+            ignore: u8,
+        ) -> u8;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
         pub fn ee_combat_is_seen_by(unit: *mut c_void, player: *mut c_void, flag: bool) -> bool;
         pub fn ee_units_uck_dispatch(
@@ -112,7 +112,8 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let other = iv(0) as usize;
                 let rts = rec::rts(other);
                 i64::from(
-                    sys::ee_units_eu_can_gather(p, other as *mut c_void, rts.mTileX, rts.mTileY, false, false) != 0,
+                    sys::ee_units_eu_can_gather(p, other as *mut c_void, rts.mTileX as i64, rts.mTileY as i64, 0, 0)
+                        != 0,
                 )
             }
             #[cfg(test)]
