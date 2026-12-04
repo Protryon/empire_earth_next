@@ -1,7 +1,2 @@
-// Driver-only header (frozen in tests/won/drv/won_frozen_drv_WONLobbyGuard.h, R6 WON round 57).
-#ifndef EE_WONAPI_WONLOBBYGUARD_H
-#define EE_WONAPI_WONLOBBYGUARD_H
-#ifdef EE_WON_DRIVER
+// Driver-only wrapper for frozen won_frozen_drv_WONLobbyGuard.h
 #include "won_frozen_drv_WONLobbyGuard.h"
-#endif
-#endif

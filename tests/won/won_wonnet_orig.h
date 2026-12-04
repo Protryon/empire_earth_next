@@ -749,19 +749,20 @@ void OrigNet::UpdateGameObject()
 // Writes a game's info (version 1: name, address, password, counts, host, flags, room) into a new buffer
 void OrigNet::ExportGameInfo(EEWonNetGameInfo& inInfo, unsigned char*& outData, unsigned long& outSize)
 {
-    unsigned long theMessageSize = inInfo.mGameName.GetExportSize() + inInfo.mAddress.GetExportSize()
-                                   + inInfo.mPassword.GetExportSize() + 0x14;
+    unsigned long theMessageSize = ee_uwstring_export_size(inInfo.mGameName.mState)
+                                   + ee_uwstring_export_size(inInfo.mAddress.mState)
+                                   + ee_uwstring_export_size(inInfo.mPassword.mState) + 0x14;
     outData = new unsigned char[theMessageSize];
     if (outData == NULL)
         return;
     unsigned long theLocation;
     memcpy(outData, &kEEWonNetGameInfoVersion, 2);
-    inInfo.mGameName.Export(outData + 2);
-    theLocation = inInfo.mGameName.GetExportSize() + 2;
-    inInfo.mAddress.Export(outData + theLocation);
-    theLocation += inInfo.mAddress.GetExportSize();
-    inInfo.mPassword.Export(outData + theLocation);
-    theLocation += inInfo.mPassword.GetExportSize();
+    ee_uwstring_export(inInfo.mGameName.mState, outData + 2);
+    theLocation = ee_uwstring_export_size(inInfo.mGameName.mState) + 2;
+    ee_uwstring_export(inInfo.mAddress.mState, outData + theLocation);
+    theLocation += ee_uwstring_export_size(inInfo.mAddress.mState);
+    ee_uwstring_export(inInfo.mPassword.mState, outData + theLocation);
+    theLocation += ee_uwstring_export_size(inInfo.mPassword.mState);
     memcpy(outData + theLocation, &inInfo.mHumans, 4);
     theLocation += 4;
     memcpy(outData + theLocation, &inInfo.mPlayers, 4);
@@ -786,9 +787,9 @@ void OrigNet::ImportGameInfo(unsigned char* inMemoryPointer, EEWonNetGameInfo& o
     ESVERIFY_AT(inMemoryPointer != NULL, 1595);
     memcpy(&theVersion, inMemoryPointer, 2);
     if (theVersion == 1) {
-        theLocation = outInfo.mGameName.Import(&inMemoryPointer[2]) + 2;
-        theLocation += outInfo.mAddress.Import(&inMemoryPointer[theLocation]);
-        theLocation += outInfo.mPassword.Import(&inMemoryPointer[theLocation]);
+        theLocation = ee_uwstring_import(outInfo.mGameName.mState, &inMemoryPointer[2]) + 2;
+        theLocation += ee_uwstring_import(outInfo.mAddress.mState, &inMemoryPointer[theLocation]);
+        theLocation += ee_uwstring_import(outInfo.mPassword.mState, &inMemoryPointer[theLocation]);
     } else {
         outInfo.mGameName = reinterpret_cast<const char*>(inMemoryPointer);
         theLocation = outInfo.mGameName.GetLength() + 1;
