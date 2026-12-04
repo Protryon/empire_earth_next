@@ -96,6 +96,9 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 pub(crate) mod rmap_host;
+/// cbindgen:ignore
+#[cfg(not(test))]
+pub(crate) mod scenario_host;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;

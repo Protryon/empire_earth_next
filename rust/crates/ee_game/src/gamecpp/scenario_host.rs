@@ -1,0 +1,565 @@
+//! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
+#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+
+use core::cell::RefCell;
+use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ptr::{addr_of, null_mut};
+
+use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots, EeSoundManager};
+use ee_base::fs::path_obj::{self, EeFsPath};
+use ee_base::fs::spec::{EeFsSpec, EeFsString};
+use ee_base::math::types::Ge3DPoint;
+use ee_base::ustring::{
+    ee_ustring_init_text, ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_text,
+    EeUWideStringObj,
+};
+use ee_render::ge::cppobj;
+use ee_render::ge::smallobj::ee_ge_win_size;
+use ee_sim::scenario::cinematic::*;
+use ee_sim::scenario::elements::{
+    ee_scenario_media_section, ee_scenario_message_clone, ee_scenario_strings_push_text, EESMMediaStrings,
+    EeScenarioManagerData, EeScenarioMessages,
+};
+use ee_sim::scenario::entry::{
+    manager_lists, EeScenarioStreamContext, EeScenarioTextContext, EE_SCENARIO_EN_CAMPAIGN_PREFIX,
+    EE_SCENARIO_EN_CAPTURE_SEED, EE_SCENARIO_EN_DATA_FIND, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_DATA,
+    EE_SCENARIO_EN_MANAGER_MEDIA, EE_SCENARIO_EN_MANAGER_MESSAGES, EE_SCENARIO_EN_SAVE_VERSION,
+    EE_SCENARIO_EN_STRING_APPEND_TEXT, EE_SCENARIO_EN_STRING_ASSIGN, EE_SCENARIO_EN_STRING_SET_TEXT,
+    EE_SCENARIO_EN_STRING_TEXT, EE_SCENARIO_EN_UNIT_BY_ID, EE_SCENARIO_EN_VERIFY,
+};
+use ee_sim::scenario::fields::EeScenarioObjectFields;
+use ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
+use ee_sim::scenario::manager::EeScenarioManagerFields;
+use ee_sim::scenario::manager_compose::*;
+use ee_sim::scenario::round::*;
+use ee_sim::scenario::sm_capture::*;
+use ee_sim::scenario::stream::*;
+use ee_sim::scenario::text::*;
+use ee_sim::scenario::world_route::ee_scenario_f32_bits;
+use ee_sim::world::layout::layout;
+
+use crate::app::camera::{EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
+use crate::app::camera_ffi::{ee_app_camera_move_to, ee_app_camera_set_location};
+use crate::gamecpp::app_direct;
+use crate::gamecpp::camera_io;
+use crate::gamecpp::global_objects as gobj;
+use crate::gamecpp::globals as g;
+use crate::gamecpp::persistent::Pf;
+use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_world, rts};
+use crate::gamecpp::{wstr, P};
+use crate::physics::{ee_physics_out_of_synch_checksum, EePhysicsObject};
+use crate::rts::graphics::EeRtsGraphicsFields;
+use crate::rts::mouse::EeRtsMouseFields;
+
+/// `EEScenarioManager` layout (ee/EEScenarioManager.h; no vtable, pure `#[repr(C)]`).
+/// cbindgen:ignore
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(crate) struct EeScenarioManagerLayout {
+    pub mFields: EeScenarioManagerFields,
+    pub mK008: EeAppCameraKey,
+    pub mData: EeScenarioManagerData,
+    pub mMessages: EeScenarioMessages,
+    pub mMediaStrings: EESMMediaStrings,
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use core::ffi::{c_char, c_ulong, c_void};
+    extern "C" {
+        pub fn ee_scenariocpp_round_media(mgr: *mut c_void, op: u32, a: i64) -> i64;
+        pub fn ee_scenariocpp_entry_vec(op: u32, p: *mut c_void, a: i64, b: i64) -> i64;
+        pub fn ee_scenariocpp_capture_cpp(op: u32, p: *const c_void, a: i64, b: i64) -> i64;
+        pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
+        pub fn ee_uwstring_load_file(s: *mut c_void, file: *mut c_void) -> i32;
+        pub fn ee_uwstring_save_file(s: *const c_void, file: *mut c_void) -> i32;
+        pub fn ee_units_gq_len(q: *const c_void) -> usize;
+        pub fn ee_units_gq_get(q: *const c_void, i: usize) -> usize;
+        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
+    }
+}
+
+pub(crate) unsafe fn camera_move_to(
+    unit_a: usize,
+    loc_a: Ge3DPoint,
+    flag_a: bool,
+    duration: f32,
+    unit_b: usize,
+    loc_b: Ge3DPoint,
+    flag_b: bool,
+    zoom: f32,
+    yaw: f32,
+    pitch: f32,
+) {
+    #[cfg(not(test))]
+    {
+        let id = |u: usize| -> u32 {
+            if u == 0 {
+                EE_APP_CAMERA_NO_UNIT
+            } else {
+                crate::rts::units::ee_rts_unit_handle_id(ee_sim::units::rec::rts(u as u64))
+            }
+        };
+        let cam = camera_io::fields();
+        let m = EeAppCameraMove {
+            unit_a: id(unit_a),
+            location_a: loc_a,
+            flag_a,
+            duration,
+            unit_b: id(unit_b),
+            location_b: loc_b,
+            flag_b,
+            zoom,
+            turn_yaw: yaw,
+            turn_pitch: pitch,
+        };
+        ee_app_camera_move_to(cam, cam.cast(), camera_io::ee_gamecpp_camera_host, &m);
+    }
+    #[cfg(test)]
+    let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
+}
+
+pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
+    let gfx = *addr_of!(g::gGraphics) as *const EeRtsGraphicsFields;
+    if !gfx.is_null() {
+        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg, value as *mut c_void, null_mut(), true);
+    }
+}
+
+static mut ROUND_START: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_round_op"]
+unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
+    let m = mgr as *mut EeScenarioManagerLayout;
+    match op {
+        EE_SCENARIO_ROUND_TICK_SECONDS => ee_scenario_f32_bits(g_physics_saved().mTickSeconds),
+        EE_SCENARIO_ROUND_DIALOG_PAUSED => {
+            let comm = *addr_of!(g::gCommunications);
+            (comm.is_null()
+                || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0)
+                as i64
+        }
+        EE_SCENARIO_ROUND_LINE_START => {
+            ROUND_START = g_rts().mLine.start;
+            core::ptr::addr_of_mut!(ROUND_START) as usize as i64
+        }
+        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::pref().mSideScrollSpeed),
+        EE_SCENARIO_ROUND_CAMERA_SET_START => {
+            #[cfg(not(test))]
+            {
+                let cam = camera_io::fields();
+                ee_app_camera_set_location(
+                    cam,
+                    cam.cast(),
+                    camera_io::ee_gamecpp_camera_host,
+                    core::ptr::addr_of!(ROUND_START),
+                    false,
+                    true,
+                );
+            }
+            0
+        }
+        EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(*addr_of!(g::gF4BE374)),
+        EE_SCENARIO_ROUND_LATENCY => {
+            let sm = *addr_of!(g::gSoundManager) as *const EeSoundManager;
+            ee_sound_manager_set_latency(sm, a as c_long as u32);
+            0
+        }
+        EE_SCENARIO_ROUND_POST_HIDE => {
+            #[cfg(not(test))]
+            sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x432, null_mut(), null_mut());
+            0
+        }
+        EE_SCENARIO_ROUND_STOP_SOUNDS => {
+            let sm = *addr_of!(g::gSoundManager) as *const EeSoundManager;
+            ee_sound_manager_stop_all_one_shots(sm);
+            0
+        }
+        EE_SCENARIO_ROUND_LETTERBOX_OUT => {
+            graphics_post(0x509, 3000);
+            0
+        }
+        EE_SCENARIO_ROUND_LETTERBOX_IN => {
+            graphics_post(0x508, 3000);
+            0
+        }
+        EE_SCENARIO_ROUND_FADE_IN => {
+            graphics_post(0x506, 0);
+            0
+        }
+        EE_SCENARIO_ROUND_SAVE_GAME_SPEED => {
+            let s = g_rts().mGameSpeed;
+            g_fields().mSavedGameSpeed = s;
+            ee_scenario_f32_bits(s)
+        }
+        EE_SCENARIO_ROUND_RESTORE_GAME_SPEED => {
+            app_direct::set_game_speed(g_world(), g_fields().mSavedGameSpeed);
+            0
+        }
+        EE_SCENARIO_ROUND_CLOSE_MAIN_FORM => {
+            #[cfg(not(test))]
+            {
+                let form = crate::screens::ui_objects::main_game_form();
+                sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x419, form, null_mut());
+            }
+            0
+        }
+        EE_SCENARIO_ROUND_FORM_UI_STATE => {
+            #[cfg(not(test))]
+            crate::screens::main_form_ffi::set_ui_state_of(
+                crate::screens::ui_objects::main_game_form(),
+                a as c_ulong as i64,
+            );
+            0
+        }
+        EE_SCENARIO_ROUND_FORM_CURSOR_LOCK => {
+            let locked = a != 0;
+            if let Some(rec) = crate::screens::main_form_fields::record(crate::screens::ui_objects::main_game_form()) {
+                (*rec).mIsCursorLocked = locked;
+            }
+            locked as i64
+        }
+        EE_SCENARIO_ROUND_MOUSE_POINTER => {
+            let mouse = *addr_of!(g::gMouse) as *mut EeRtsMouseFields;
+            (*mouse).mPointer = a as c_long;
+            (*mouse).mPointer as i64
+        }
+        EE_SCENARIO_ROUND_MOUSE_CENTER => {
+            let win = *addr_of!(g::gGameWindow) as usize;
+            let x = (ee_ge_win_size(cppobj::plain(win), false) / 2) as f32;
+            let y = (ee_ge_win_size(cppobj::plain(win), true) / 2) as f32;
+            let mouse = *addr_of!(g::gMouse) as *mut EeRtsMouseFields;
+            (*mouse).mPosition = ee_base::records::Ge2DPoint { x, y };
+            ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
+            0
+        }
+        EE_SCENARIO_ROUND_POST_DIALOG => {
+            #[cfg(not(test))]
+            {
+                let msg = (*m).mMessages.mData.add(a as usize);
+                let cloned = ee_scenario_message_clone(msg);
+                sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x422, cloned.cast(), null_mut());
+            }
+            0
+        }
+        EE_SCENARIO_ROUND_MESSAGE_MOVE_TO | EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING => {
+            let msg = &*(*m).mMessages.mData.add(a as usize);
+            let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID) as usize;
+            let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
+            let (ub, yaw) =
+                if op == EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING { (u, 3.1415927f32) } else { (0, 0.0f32) };
+            camera_move_to(u, off, true, msg.mFields.mScrollSpeed as f32, ub, off, false, 0.1, yaw, 0.0);
+            0
+        }
+        EE_SCENARIO_ROUND_MEDIA_UNLOAD | EE_SCENARIO_ROUND_MEDIA_TRACE => {
+            #[cfg(not(test))]
+            return sys::ee_scenariocpp_round_media(mgr, op, a);
+            #[cfg(test)]
+            0
+        }
+        _ => 0,
+    }
+}
+
+thread_local! {
+    static TEXT_BUF: RefCell<[c_char; 0x200]> = const { RefCell::new([0; 0x200]) };
+    static TEXT_FMT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static TEXT_MSG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_text_op"]
+unsafe extern "C" fn text_op(
+    ctx: *mut EeScenarioTextContext,
+    op: u32,
+    slot: u32,
+    value: c_long,
+    _element: *mut c_void,
+    text: *const c_char,
+    text2: *const c_char,
+) -> *mut c_void {
+    let m = (*ctx).manager as *mut EeScenarioManagerLayout;
+    let file = if (*ctx).file.is_null() { null_mut() } else { (*((*ctx).file as *const EeFsSpec)).stream };
+    match op {
+        EE_SCENARIO_TEXT_OP_PLAYER_NAME => {
+            let pl = g_player(value as c_ulong as usize);
+            if pl == 0 {
+                null_mut()
+            } else {
+                ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec) as *mut c_void
+            }
+        }
+        EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME => {
+            let pl = g_player(value as c_ulong as usize);
+            ee_uwstring_assign_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec, text);
+            null_mut()
+        }
+        EE_SCENARIO_TEXT_OP_WRITE => {
+            if libc::fprintf(file.cast(), c"%s".as_ptr(), text) < 0 {
+                null_mut()
+            } else {
+                ctx.cast()
+            }
+        }
+        EE_SCENARIO_TEXT_OP_EOF => {
+            if libc::feof(file.cast()) != 0 {
+                ctx.cast()
+            } else {
+                null_mut()
+            }
+        }
+        EE_SCENARIO_TEXT_OP_READ => TEXT_BUF.with(|b| {
+            let mut buf = b.borrow_mut();
+            libc::fgets(buf.as_mut_ptr(), 0x200, file.cast()).cast()
+        }),
+        EE_SCENARIO_TEXT_OP_ERROR_FORMAT => {
+            let mut s = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            wstr::resource(&mut s as *mut EeUWideStringObj as P, value as c_ulong as i64);
+            let p = ee_uwstring_text(s.rec);
+            let mut v = if p.is_null() { Vec::new() } else { CStr::from_ptr(p).to_bytes().to_vec() };
+            v.push(0);
+            ee_base::ustring::ee_uwstring_delete(s.rec);
+            TEXT_FMT.with(|f| *f.borrow_mut() = v);
+            null_mut()
+        }
+        EE_SCENARIO_TEXT_OP_ERROR_PRINT_ID => {
+            TEXT_FMT.with(|f| {
+                let fmt = f.borrow();
+                if fmt.is_empty() {
+                    return;
+                }
+                let mut out = vec![0u8; 2048];
+                libc::snprintf(out.as_mut_ptr().cast(), out.len(), fmt.as_ptr().cast(), value, text);
+                TEXT_MSG.with(|m| *m.borrow_mut() = out);
+            });
+            null_mut()
+        }
+        EE_SCENARIO_TEXT_OP_ERROR_PRINT_TEXTS => {
+            TEXT_FMT.with(|f| {
+                let fmt = f.borrow();
+                if fmt.is_empty() {
+                    return;
+                }
+                let mut out = vec![0u8; 2048];
+                libc::snprintf(out.as_mut_ptr().cast(), out.len(), fmt.as_ptr().cast(), text, text2);
+                TEXT_MSG.with(|m| *m.borrow_mut() = out);
+            });
+            null_mut()
+        }
+        EE_SCENARIO_TEXT_OP_ERROR_PUSH => {
+            TEXT_MSG.with(|msg| {
+                let b = msg.borrow();
+                let p = if b.is_empty() { c"".as_ptr() } else { b.as_ptr().cast() };
+                ee_scenario_strings_push_text(&mut (*m).mData.mImportErrors, p);
+            });
+            null_mut()
+        }
+        EE_SCENARIO_TEXT_OP_MEDIA => {
+            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as c_ulong) as *const EeUWideStringObj;
+            ee_uwstring_text((*sec).rec) as *mut c_void
+        }
+        EE_SCENARIO_TEXT_OP_SET_MEDIA => {
+            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as c_ulong) as *mut EeUWideStringObj;
+            ee_uwstring_assign_text((*sec).rec, text);
+            null_mut()
+        }
+        _ => null_mut(),
+    }
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_host_tiles"]
+unsafe extern "C" fn host_tiles(_: *mut c_void, _: u32, _: i32, _: i32, _: i32, _: *mut c_void) {}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_stream_io"]
+unsafe extern "C" fn stream_io(
+    stream: *mut EeScenarioStreamContext,
+    op: u32,
+    slot: u32,
+    _index: c_ulong,
+    io_value: *mut c_void,
+) -> i32 {
+    let pf = Pf((*stream).file as usize);
+    match op {
+        EE_SCENARIO_IO_READ_ULONG => pf.read_ulong(io_value as *mut c_ulong) as i32,
+        EE_SCENARIO_IO_READ_LONG => pf.read_long(io_value as *mut c_long) as i32,
+        EE_SCENARIO_IO_READ_FLOAT => pf.read_f32(io_value as *mut f32) as i32,
+        EE_SCENARIO_IO_READ_BOOL => pf.read_bool(io_value as *mut bool) as i32,
+        EE_SCENARIO_IO_WRITE_ULONG => pf.write_ulong(*(io_value as *const c_ulong)) as i32,
+        EE_SCENARIO_IO_WRITE_LONG => pf.write_long(*(io_value as *const c_long)) as i32,
+        EE_SCENARIO_IO_WRITE_FLOAT => pf.write_f32(*(io_value as *const f32)) as i32,
+        EE_SCENARIO_IO_WRITE_BOOL => pf.write_bool(*(io_value as *const bool)) as i32,
+        EE_SCENARIO_IO_LOAD_STRING => {
+            #[cfg(not(test))]
+            {
+                let s = *(*stream).strings.add(slot as usize) as *mut EeUWideStringObj;
+                sys::ee_uwstring_load_file((*s).rec.cast(), (*stream).file)
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_IO_SAVE_STRING => {
+            #[cfg(not(test))]
+            {
+                let s = *(*stream).strings.add(slot as usize) as *const EeUWideStringObj;
+                sys::ee_uwstring_save_file((*s).rec.cast(), (*stream).file)
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_IO_LOADING_SCENARIO => crate::gamecpp::persist_save::ee_gamecpp_loading_scenario() as i32,
+        _ => 0,
+    }
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_host_object"]
+unsafe extern "C" fn host_object(_: *mut c_void, index: i32) -> *const EeScenarioObjectFields {
+    let mgr = g_fields().mScenarioManager as *mut c_void;
+    manager_lists(mgr).list(EE_SCENARIO_LIST_OBJECTS).get(index as c_ulong as usize).copied().unwrap_or(0)
+        as *const EeScenarioObjectFields
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_entry"]
+unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
+    match op {
+        EE_SCENARIO_EN_MANAGER_DATA => &mut (*(p as *mut EeScenarioManagerLayout)).mData as *mut _ as usize as i64,
+        EE_SCENARIO_EN_MANAGER_MEDIA => {
+            &mut (*(p as *mut EeScenarioManagerLayout)).mMediaStrings as *mut _ as usize as i64
+        }
+        EE_SCENARIO_EN_MANAGER_MESSAGES => {
+            &mut (*(p as *mut EeScenarioManagerLayout)).mMessages as *mut _ as usize as i64
+        }
+        EE_SCENARIO_EN_MANAGER => g_fields().mScenarioManager as usize as i64,
+        EE_SCENARIO_EN_SAVE_VERSION => 268i64, // major 0 << 32 | minor 268
+        EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as c_ulong as u32) as usize as i64,
+        EE_SCENARIO_EN_STRING_TEXT => ee_uwstring_text(wstr::state(p as usize)) as usize as i64,
+        EE_SCENARIO_EN_STRING_SET_TEXT => {
+            ee_uwstring_assign_text(wstr::state(p as usize), a as usize as *const c_char);
+            0
+        }
+        EE_SCENARIO_EN_STRING_ASSIGN => {
+            ee_uwstring_assign(wstr::state(p as usize), wstr::state(a as usize));
+            0
+        }
+        EE_SCENARIO_EN_CAPTURE_SEED => capture(EE_SCENARIO_CAP_SEED, core::ptr::null(), 0, 0),
+        EE_SCENARIO_EN_DATA_FIND => {
+            let mut s = EeFsString::blank();
+            ee_ustring_init_text(s.us(), a as usize as *const c_char);
+            let path = cppobj::counted::<EeFsPath>(*addr_of!(g::gDataPath) as usize);
+            let r = path_obj::ee_fs_path_find_file(path, &s, null_mut(), null_mut()) as i64;
+            s.free();
+            r
+        }
+        EE_SCENARIO_EN_CAMPAIGN_PREFIX => {
+            let rec = (*(addr_of!(gobj::gU52A280) as *const EeFsString)).rec;
+            ee_base::ustring::ee_ustring_text(rec) as usize as i64
+        }
+        EE_SCENARIO_EN_STRING_APPEND_TEXT => {
+            ee_uwstring_append(wstr::state(p as usize), a as usize as *const c_char);
+            0
+        }
+        EE_SCENARIO_EN_VERIFY => {
+            #[cfg(not(test))]
+            sys::ee_error_verify(p.cast(), a as c_ulong, b as usize as *const c_char);
+            0
+        }
+        _ => {
+            #[cfg(not(test))]
+            return sys::ee_scenariocpp_entry_vec(op, p, a, b);
+            #[cfg(test)]
+            0
+        }
+    }
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_capture"]
+unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
+    match op {
+        EE_SCENARIO_CAP_SEED => {
+            let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
+            if ph.is_null() {
+                0
+            } else {
+                (*ph).random[0] as i64
+            }
+        }
+        EE_SCENARIO_CAP_MEDIA_SECTION => {
+            let m = p as *mut EeScenarioManagerLayout;
+            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, a as c_ulong) as *const EeUWideStringObj;
+            ee_uwstring_text((*sec).rec) as usize as i64
+        }
+        EE_SCENARIO_CAP_LAST_SUM => {
+            let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
+            (*ph).members.mLastOutOfSynchChecksum as i64
+        }
+        EE_SCENARIO_CAP_SUM => ee_physics_out_of_synch_checksum(*addr_of!(g::gPhysics), false, a as c_ulong) as i64,
+        EE_SCENARIO_CAP_SET_LAST_SUM => {
+            let ph = *addr_of!(g::gPhysics) as *mut EePhysicsObject;
+            (*ph).members.mLastOutOfSynchChecksum = a as c_ulong;
+            (*ph).members.mLastOutOfSynchChecksum as i64
+        }
+        EE_SCENARIO_CAP_FIRST_UNIT => {
+            let list = (g_world() + layout().world_units_first as usize) as *const usize;
+            *list as i64
+        }
+        EE_SCENARIO_CAP_NEXT_UNIT => {
+            let node = rts(p as usize).mTileNode as usize;
+            *((node + layout().unit_node_next as usize) as *const usize) as i64
+        }
+        EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
+            let civ =
+                crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as usize as u64) as P);
+            civ.mAvailablePoints as i64
+        }
+        EE_SCENARIO_CAP_PLAYER_CIV_MAX => {
+            let civ =
+                crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as usize as u64) as P);
+            civ.mMaxPoints as i64
+        }
+        EE_SCENARIO_CAP_QUEUE_LEN => {
+            #[cfg(not(test))]
+            {
+                let t = ee_sim::world::view::WorldRead::begin();
+                let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
+                    .and_then(|u| u.goal_queues().get(a as usize).copied())
+                    .unwrap_or(0);
+                sys::ee_units_gq_len(q as usize as *const c_void) as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_CAP_QUEUE_GOAL => {
+            #[cfg(not(test))]
+            {
+                let t = ee_sim::world::view::WorldRead::begin();
+                let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
+                    .and_then(|u| u.goal_queues().get(a as usize).copied())
+                    .unwrap_or(0);
+                sys::ee_units_gq_get(q as usize as *const c_void, b as usize) as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        _ => {
+            #[cfg(not(test))]
+            return sys::ee_scenariocpp_capture_cpp(op, p, a, b);
+            #[cfg(test)]
+            0
+        }
+    }
+}
+
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_capture_f"]
+unsafe extern "C" fn capture_f(op: u32, _p: *const c_void) -> f64 {
+    match op {
+        EE_SCENARIO_CAP_TIME_OF_DAY => g_fields().mTimeOfDay as f64,
+        _ => 0.0,
+    }
+}
