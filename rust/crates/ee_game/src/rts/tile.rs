@@ -59,9 +59,9 @@ mod rust {
         at(node, layout().unit_node_next)
     }
     #[repr(C)]
-    struct TileUnitNode {
-        unit: usize,
-        next: usize,
+    pub(crate) struct TileUnitNode {
+        pub unit: usize,
+        pub next: usize,
     }
     static NODE_POOL: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
 
@@ -255,7 +255,10 @@ pub unsafe fn has_unit<C: TileCpp>(c: &mut C, tile: usize, unit: usize) -> bool 
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) use rust::TileUnitNode;
+
+#[cfg(not(test))]
+pub(crate) mod ffi {
     use super::*;
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;

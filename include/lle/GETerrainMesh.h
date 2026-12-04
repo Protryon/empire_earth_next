@@ -1,14 +1,8 @@
-#ifndef LLE_GETERRAINMESH_H
-#define LLE_GETERRAINMESH_H
-#include "rust/render/gestate.h"
+#pragma once
 #include "rust/render/ge.h"
-#include "lle/LLEForward.h"
-class LLE_API GETerrainMesh {
+class GETerrainMesh {
 public:
-    GETerrainMesh();
-    ~GETerrainMesh() { ee_ge_tm_destroy(this->mRust); }
-    void GetClosestTile(const GE3DPoint& inPoint, long& outX, long& outY) const { ee_ge_tm_closest_tile_point(this->mRust, GERust(inPoint), &outX, &outY); }
-    float GetMeshZ(float inX, float inY) const { return ee_ge_tm_mesh_z(this->mRust, inX, inY); }
-    URust<EeGeTerrainMesh> mRust;
+    GETerrainMesh() : mRust(ee_ge_tm_game_new(this)) {}
+    ~GETerrainMesh() { ee_ge_tm_destroy(mRust); }
+    EeGeTerrainMesh* mRust;
 };
-#endif

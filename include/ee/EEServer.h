@@ -23,6 +23,8 @@ public:
                    inAllowNewConnections, inAnnounce) {}
 #endif
     ~EEServer() { ee_gamecpp_server_drop(this); }
+    static void* operator new(size_t n) { return ee_gamecpp_comms_alloc(n); }
+    static void operator delete(void* p) { ee_gamecpp_comms_free(p); }
 
     TSCriticalSection* mAttemptToRemovePlayerLock;   // +0x208
     TSCriticalSection* mSearchForSlotLock;  // +0x20c
@@ -32,17 +34,4 @@ static_assert(sizeof(NESynchronousServer) == 3 * sizeof(void*)
                   && offsetof(EEServer, mAttemptToRemovePlayerLock) == (3 * sizeof(void*) + sizeof(EeServerFields) + 7) / 8 * 8
                   && offsetof(EEServer, mFastSelectionLock) == offsetof(EEServer, mAttemptToRemovePlayerLock) + 2 * sizeof(void*),
               "gamecpp session_objs.rs ServerObject");
-
-#include "ee/EEClient.h"
-inline void EEDeleteCommunications(NESynchronousCommunications* inCommunications)
-{
-    if (inCommunications != NULL && inCommunications->IsServer())
-        delete static_cast<EEServer*>(inCommunications);
-    else if (inCommunications != NULL)
-        delete static_cast<EEClient*>(inCommunications);
-}
-inline EEServer* EEServerCast(NESynchronousCommunications* inCommunications)
-{
-    return inCommunications != NULL && inCommunications->IsServer() ? static_cast<EEServer*>(inCommunications) : NULL;
-}
 #endif

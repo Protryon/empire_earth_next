@@ -1,108 +1,52 @@
-#ifndef LLE_LOWLEVELENGINE_H
-#define LLE_LOWLEVELENGINE_H
-#include <stdarg.h>
+#pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <vector>
 #include "platform/Platform.h"
 #include "platform/PlatThread.h"
 #include "rust/base/error.h"
-#include "rust/base/lle_enums.h"
 #include "rust/base/math.h"
-#include "rust/base/random.h"
 #include "rust/base/records.h"
-#include "rust/base/time.h"
-#include "rust/base/ts.h"
 #include "rust/base/ustring.h"
 #include "rust/base/util.h"
-#if defined(LOWLEVELENGINE_EXPORTS)
-#define LLE_API __declspec(dllexport)
-#elif defined(EE_STATIC)
-#define LLE_API
-#else
-#define LLE_API __declspec(dllimport)
-#endif
-enum { keseOK = kErrorOK };
+#include "rust/render/geval.h"
 #include "lle/LLEForward.h"
-inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
-inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
-inline void ESVerify(const char* f, unsigned long l, const char* e) { ee_error_verify(f, l, e); }
-inline uint32_t UFloatBits(float v) { return __builtin_bit_cast(uint32_t, v); }
-#define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
-#if defined(__clang__)
-#define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
-#else
-#define LLE_PRINTF_TEMPLATE(f, a)
-#endif
-template <class S>
-inline long UFormat(S* st, char* (*buf)(S*, unsigned long), void (*end)(S*, char*, unsigned long), const char* fmt, ...)
-{
-    va_list a, c; va_start(a, fmt); va_copy(c, a);
-    int n = vsnprintf(NULL, 0, fmt, c); va_end(c);
-    unsigned long sz = n < 0 ? 0 : (unsigned long)n + 1;
-    char* b = buf(st, sz); long r = vsprintf(b, fmt, a); va_end(a);
-    end(st, b, sz); return r;
-}
-inline unsigned long TMGetTime() { return ee_time_get(); }
-#include "lle/UString.h"
-#include "lle/UWideString.h"
-class LLE_API ESChecksum {
+#define ESVERIFY_AT(expr, line) if (!(expr)) ee_error_verify(__FILE__, line, #expr)
+class UString {
 public:
-    ESChecksum(bool v = true) : mRust(ee_error_checksum_new(v)) {}
-    ESChecksum(const ESChecksum& o) : mRust(ee_error_checksum_clone(o.mRust)) {}
-    ESChecksum& operator=(const ESChecksum& o) { ee_error_checksum_assign(mRust, o.mRust); return *this; }
-    ~ESChecksum() { ee_error_checksum_free(mRust); }
-    EeErrorChecksum* mRust;
+    UString() : mState(ee_ustring_new()) {}
+    UString(const UString& s) : mState(ee_ustring_new_copy(s.mState)) {}
+    ~UString() { ee_ustring_delete(mState); }
+    UString& operator=(const UString& s) { ee_ustring_assign(mState, s.mState); return *this; }
+    EeUString* mState;
 };
-class LLE_API URandom {
+class UWideString {
 public:
-    URandom(unsigned long s = 0) : mSeed(s == 0 ? 1 : (uint32_t)s), mMultiplier(0x343fd), mModulus(0x80000000), mIncrement(0x269ec3) {}
-    uint32_t mSeed, mMultiplier, mModulus, mIncrement;
+    UWideString() : mState(ee_uwstring_new()) {}
+    UWideString(const UWideString& s) : mState(ee_uwstring_new_copy(s.mState)) {}
+    UWideString(const char* s) : mState(ee_uwstring_new_text(s)) {}
+    ~UWideString() { ee_uwstring_delete(mState); }
+    UWideString& operator=(const UWideString& s) { ee_uwstring_assign(mState, s.mState); return *this; }
+    operator const char*() const { return ee_uwstring_text(mState); }
+    EeUWideString* mState;
 };
-static_assert(sizeof(URandom) == 16, "URandom: four 32-bit words");
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GERectangle.h"
-class GE3DLine : public EeGe3DLine {
-public:
-    GE3DLine() : EeGe3DLine{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}} {}
-    GE3DLine(const GE3DPoint& a, const GE3DPoint& b) : EeGe3DLine{a, {b.mX - a.mX, b.mY - a.mY, b.mZ - a.mZ}} {}
-    GE3DLine(const GE3DPoint& a, const GEVector& d) : EeGe3DLine{a, d} {}
-};
+struct URandom { uint32_t mSeed = 1, mMultiplier = 0x343fd, mModulus = 0x80000000, mIncrement = 0x269ec3; };
+class GE2DPoint : public EeGe2DPoint { public: GE2DPoint() : EeGe2DPoint{} {} };
+class GE3DPoint : public EeGe3DPoint { public: GE3DPoint() : EeGe3DPoint{} {} };
+class GERectangle : public EeGeRectangle { public: GERectangle() : EeGeRectangle{} {} };
+class GETransformation : public EeGeTransformation { public: GETransformation() { ee_ge_t_identity(this); } };
+typedef EeGeVector GEVector;
+typedef EeGe3DLine GE3DLine;
 typedef EeGe3DPlane GE3DPlane;
 typedef EeGeOrientation GEOrientation;
-class GETransformation : public EeGeTransformation {
+typedef EeGeQuaternion GEQuaternion;
+struct GEColor { float mRed = 1.0f, mGreen = 1.0f, mBlue = 1.0f; };
+template <class T> class U2DPoint { public: T mX = 0, mY = 0; };
+class UReferenceCounter {
 public:
-    GETransformation() { ee_ge_t_identity(GERust(*this)); }
-    GETransformation(bool) {}
-    float GetX() const { return mMatrix[0][3]; }
-    float GetY() const { return mMatrix[1][3]; }
-    float GetZ() const { return mMatrix[2][3]; }
-    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
+    explicit UReferenceCounter(uintptr_t inKind) : mRefKind(inKind), mReferenceCount(1) {}
+    uintptr_t mRefKind;
+    unsigned long mReferenceCount;
 };
-inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
-const unsigned long kTSWaitInfinite = PLAT_WAIT_INFINITE;
-class LLE_API TSCriticalSection : URustView {
-public:
-    void Enter() { ee_ts_section_enter(reinterpret_cast<const EeTsSection*>(this)); }
-};
-class LLE_API TSEvent : URustView {
-public:
-    long Clear() { return ee_ts_event_clear(reinterpret_cast<const EeTsEvent*>(this)); }
-    long Wait(unsigned long t) { return ee_ts_event_wait(reinterpret_cast<const EeTsEvent*>(this), (uint32_t)t); }
-};
-#ifdef Yield
-#undef Yield
-#endif
-class LLE_API TSThread : URustView {
-public:
-    long Post(unsigned long m, void* p1, void* p2, bool q) { return ee_ts_thread_post(reinterpret_cast<const EeTsThread*>(this), m, p1, p2, q); }
-};
-class LLE_API TSScheduler {
-public:
-    static void DestroyReadWriteLock(TSReadWriteLock* l) { ee_ts_lock_free(reinterpret_cast<EeTsLock*>(l)); }
-};
-#include "lle/UReferenceCounter.h"
-#include "lle/FSFile.h"
-#include "lle/FSFileSpec.h"
-#endif
+template <class T> uintptr_t URefKind(EeRefKind inKind) { return ee_ref_kind(inKind, [](void* p) { delete static_cast<T*>(p); }); }

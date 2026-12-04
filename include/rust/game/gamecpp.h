@@ -1853,6 +1853,13 @@ void ee_gamecpp_fx_place_impact_decal(void *cx,
 /// heading for giraffes and horses).
 void ee_gamecpp_fx_place_track_decal(void *cx);
 
+/// `tile->AddDoppelganger(dop)` in pure Rust (grows the 3-pointer `[begin, end, cap]` buffer at the end of `EETile`).
+///
+/// # Safety
+/// `tile` is a live `EETile*` from `map_new_tiles`.
+void ee_gamecpp_tile_add_doppelganger(void *tile,
+                                      void *dop);
+
 /// `EEMap::GetGroundPoint(point, out)` for the C++ (`mesh` the map's `mTerrainMesh.GetRust()`; `out` may be `point`).
 void ee_gamecpp_map_ground_point(const void *mesh,
                                  const EeGe3DPoint *point,
@@ -2792,13 +2799,6 @@ void ee_gamecpp_env_set_enabled(void *manager, bool enabled);
 /// this; a later storm makes a new one).
 void ee_gamecpp_env_delete_storms(void *manager);
 
-/// Registers the effects' layout (the C++ fills it), world and manager world (EEEffectHost.cpp's
-/// `EEGfxObjectLayoutRegister`, before `main`).
-///
-/// # Safety
-/// `layout` is a filled layout.
-void ee_gamecpp_fw_register(const EeGfxObjectLayout *layout);
-
 /// EEEffectManager::Load: the manager's effects from the file.
 long ee_gamecpp_fw_load(EeGfxEffectManager *m,
                         void *file_,
@@ -3547,6 +3547,15 @@ void ee_gamecpp_client_init(void *client);
 
 /// EEClient's destructor body.
 void ee_gamecpp_client_drop(void *client);
+
+/// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).
+void *ee_gamecpp_comms_alloc(size_t size);
+
+/// Frees memory allocated by `ee_gamecpp_comms_alloc`.
+///
+/// # Safety
+/// `ptr` came from `ee_gamecpp_comms_alloc` (or is NULL) and is not used after.
+void ee_gamecpp_comms_free(void *ptr);
 
 /// EEClient::ResetFastSelection.
 void ee_gamecpp_client_reset_fast(void *client);

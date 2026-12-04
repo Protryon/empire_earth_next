@@ -402,7 +402,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
     let ga = |kind: u32| {
         // SAFETY: a new action of the kind
-        unsafe { sys::ee_screenscpp_ga_new(kind) as usize }
+        unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize }
     };
     match op {
         // ---- the textures and bitmaps
@@ -759,7 +759,6 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_uicpp_texture_load_ui(
             manager: usize,
             name: ee_ui::lle_cpp::EeUiShimText,

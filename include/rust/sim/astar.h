@@ -2248,14 +2248,6 @@ void ee_astar_object_delete(EeAStarCmTable t, uint64_t h);
 /// The size of table `t`'s object (the C++ headers check their classes against it at load: `sizeof` must match).
 size_t ee_astar_object_size(EeAStarCmTable t);
 
-/// The C++ classes are views of the objects (EEWorldLayout.cpp at start-up, as this compiler placed them): each
-/// class's size and its record's offset; false (each difference written to stderr, `EE-AI-OBJECTS`) otherwise.
-///
-/// # Safety
-/// `bases` points to `n` entries with NUL-terminated names.
-bool ee_astar_objects_check(const EeRecordBase *bases,
-                            size_t n);
-
 /// Appends a tile to a search's tile list (the host's `EE_PATH_BLOCKED_TILES`, `EE_PATH_UNIT_TILES`).
 ///
 /// # Safety

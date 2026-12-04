@@ -10,8 +10,12 @@ use core::ffi::{c_char, c_ulong, c_void};
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
-use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new_text};
-use ee_render::ge::cppobj::{CppUString, CppUWideString};
+use ee_base::ustring::{
+    ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text,
+    EeUWideStringObj,
+};
+use ee_render::ge::cppobj::{counted, CppUString, CppUWideString};
+use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
 use ee_ui::bgobj::{
     ee_ui_bg_call, ee_ui_bg_init, ee_ui_bg_texture, EeUiBackgroundFields, EeUiBgCall, EeUiBgKind,
     EeUiTextureDescription,
@@ -23,13 +27,18 @@ use ee_ui::comboobj::EeUiCombo;
 use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
-use ee_ui::formobj::EeUiFormCall;
+use ee_ui::formobj::{
+    ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
+    EeUiForm, EeUiFormCall, EeUiFormKind, EeUiFormSlot,
+};
 use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
-use ee_ui::listobj::EeUiListKind;
+use ee_ui::listobj::{EeUiLineOps, EeUiListKind};
 use ee_ui::lle_control::{free_box, RustControlHead};
-use ee_ui::lle_make::{init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString};
-use ee_ui::managerobj::EeUiManagerCall;
+use ee_ui::lle_make::{
+    ee_ui_make_list_box_raw, init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString,
+};
+use ee_ui::managerobj::{ee_ui_manager_new, EeUiManager, EeUiManagerCall};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKind, EeUiTableMake};
@@ -101,11 +110,31 @@ mod ui_sys {
             border: c_ulong,
             border_type: c_ulong,
         );
+        pub fn ee_ui_form_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_manager_host(
+            obj: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_ui_manager_start(manager: *const ee_ui::managerobj::EeUiManager);
+        pub fn ee_ui_manager_destroy(manager: *mut ee_ui::managerobj::EeUiManager);
     }
 }
 use ui_sys::{
     ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_edit_host,
-    ee_ui_slider_host,
+    ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
 };
 
 use crate::screens::backgrounds_calls::ffi::ee_screens_gb_construct;
@@ -262,9 +291,68 @@ pub(crate) struct RustStatusButton {
     pub objects: EeScreensStatusButtonObjects,
 }
 
-/// Record offsets for Rust-allocated game UI types (replaces `ee_screenscpp_rec_offset` for these kinds).
-pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
-    Some(match kind {
+/// Plain `UIForm`: `mRust: *mut EeUiForm`.
+#[repr(C)]
+pub(crate) struct RustPlainForm {
+    pub rust: *mut EeUiForm,
+}
+
+/// `EEUIShellForm`: `UIForm` + `EEUIShell`.
+#[repr(C)]
+pub(crate) struct RustShellForm {
+    pub rust: *mut EeUiForm,
+    pub shell: RustShellData,
+}
+
+/// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects` + `UWideString mStrings[0x24]`.
+#[repr(C)]
+pub(crate) struct RustMainGameForm {
+    pub rust: *mut EeUiForm,
+    pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
+    pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
+    pub strings: [EeUWideStringObj; 0x24],
+}
+
+/// `EEUIFScenarioEditor`: `UIForm` + `EECivilization mC1A0` + `EeScreensSeForm* mRust`.
+#[repr(C)]
+pub(crate) struct RustScenarioEditorForm {
+    pub rust: *mut EeUiForm,
+    pub civ: ee_sim::units::player_civ::EeGameCivFields,
+    pub se_rust: *mut crate::screens::editor_form_ffi::EeScreensSeForm,
+}
+
+/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: *mut EeUiManager`.
+#[repr(C)]
+pub(crate) struct RustUiManager {
+    pub fields: crate::screens::ui_objects::EeScreensUiManagerFields,
+    pub rust: *mut EeUiManager,
+}
+
+/// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
+#[repr(C)]
+struct RustEeAction {
+    ref_count: crate::preload_media::EeRefCounter,
+    is_undoable: bool,
+    class: u8,
+}
+
+#[repr(C)]
+struct RustEeActionHead {
+    action: RustEeAction,
+    fields: crate::screens::game_actions::EeScreensGaFields,
+}
+
+/// `EEUnitClass` up to `mName` (`ee/EEUnit.h`).
+#[repr(C)]
+struct RustUnitClassTail {
+    head: ee_sim::world::heads::UnitClassHead,
+    ai_script_name: ee_base::ustring::EeUStringObj,
+    name: ee_base::ustring::EeUStringObj,
+}
+
+/// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
+pub(crate) fn rec_offset(kind: Rec) -> isize {
+    match kind {
         Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
@@ -273,11 +361,18 @@ pub(crate) fn rec_offset(kind: Rec) -> Option<isize> {
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
         Rec::StatusButton => offset_of!(RustStatusButton, fields) as isize,
         Rec::StatusButtonObjects => offset_of!(RustStatusButton, objects) as isize,
+        Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
+        Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
+        Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
+        Rec::MainFormStrings => offset_of!(RustMainGameForm, strings) as isize,
+        Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
+        Rec::UserInterface | Rec::ButtonObject | Rec::DialogMessage | Rec::SelectedGroup | Rec::Ghost => 0,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
-        _ => return None,
-    })
+        Rec::ClassName => offset_of!(RustUnitClassTail, name) as isize,
+        Rec::UpgradeName => offset_of!(crate::gamecpp::fx_world::RustUnitClassUpgradeTail, name) as isize,
+    }
 }
 
 /// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
@@ -1342,4 +1437,452 @@ pub(crate) fn uim_capture_delete(capture: usize) {
         // SAFETY: `capture` was allocated by `uh_post_screen_shot`
         drop(unsafe { Box::from_raw(capture as *mut crate::gamecpp::render_to::ScreenCapture) });
     }
+}
+
+// ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
+
+/// Drops any Rust-allocated `UIForm` (`Plain`, `Shell`, `MainGame`, `ScenarioEditor`).
+///
+/// # Safety
+/// `form` is NULL or a live form allocated by `ui_make`.
+pub(crate) unsafe fn drop_form(form: *mut c_void) {
+    if form.is_null() {
+        return;
+    }
+    // SAFETY: every Rust-allocated form begins with `rust: *mut EeUiForm`
+    unsafe {
+        let rust = *(form as *const *mut EeUiForm);
+        let kind = ee_ui_form_kind(rust);
+        ee_ui_form_virtual(form, EeUiFormSlot::Destroy, 0, 0, ptr::null_mut());
+        ee_ui_form_free(rust);
+        match kind {
+            EeUiFormKind::Plain => drop(Box::from_raw(form as *mut RustPlainForm)),
+            EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
+            EeUiFormKind::MainGame => {
+                let mut boxed = Box::from_raw(form as *mut RustMainGameForm);
+                for s in &mut boxed.strings {
+                    s.free();
+                }
+            }
+            EeUiFormKind::ScenarioEditor => {
+                let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
+                ee_sim::units::player_civ::ee_civ_free(addr_of_mut!(boxed.civ));
+                boxed.civ.mName.free();
+            }
+        }
+    }
+}
+
+/// Allocates a `UIForm` (`new UIForm(manager, *data, true)`).
+pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
+    let form = Box::into_raw(Box::new(RustPlainForm { rust: ptr::null_mut() }));
+    // SAFETY: `manager` and `data` are live pointers from `UIManager::CreateForm`
+    unsafe {
+        (*form).rust =
+            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+    }
+    form as usize
+}
+
+/// Allocates an `EEUIShellForm` (`new EEUIShellForm(kind, args, controls, groups, manager, id, gdi)`).
+///
+/// # Safety
+/// `manager` is a live `UIManager*`.
+pub(crate) unsafe fn make_shell_form(
+    manager: *mut c_void,
+    kind: u32,
+    args: &[i64],
+    controls: c_ulong,
+    groups: c_ulong,
+    id: c_ulong,
+    gdi: bool,
+) -> *mut c_void {
+    let form = Box::into_raw(Box::new(RustShellForm {
+        rust: ptr::null_mut(),
+        shell: RustShellData { state: ptr::null_mut(), over: 0 },
+    }));
+    // SAFETY: `form` is freshly allocated and `manager` is live
+    unsafe {
+        (*form).rust = ee_ui_form_new(form.cast(), Some(ee_ui_form_host), controls, groups, manager, id, gdi);
+        ee_screens_shell_make(
+            addr_of_mut!((*form).shell.state),
+            addr_of_mut!((*form).shell.over),
+            kind,
+            form.cast(),
+            args.as_ptr(),
+            args.len() as u32,
+        );
+        ee_ui_form_set_kind((*form).rust, EeUiFormKind::Shell);
+    }
+    form.cast()
+}
+
+/// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
+pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
+    // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
+    let form = Box::into_raw(Box::new(unsafe {
+        RustMainGameForm {
+            rust: ptr::null_mut(),
+            fields: core::mem::zeroed(),
+            objects: core::mem::zeroed(),
+            strings: core::array::from_fn(|_| EeUWideStringObj { rec: ee_uwstring_new() }),
+        }
+    }));
+    // SAFETY: `form`, `manager`, and `data` are live
+    unsafe {
+        (*form).rust =
+            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
+        (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
+        let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
+        let mut objects: crate::screens::hud_direct::EeScreensFormCallObjects = core::mem::zeroed();
+        objects.mForm = form.cast();
+        let mut call =
+            crate::screens::hud_direct::FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+        crate::screens::main_form_ffi::ee_screens_main_form_new(
+            addr_of_mut!(call).cast(),
+            addr_of_mut!((*form).fields),
+        );
+        call.text.free();
+        call.name.free();
+        call.chat.free();
+        ee_ui_form_set_kind((*form).rust, EeUiFormKind::MainGame);
+    }
+    form as usize
+}
+
+/// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
+pub(crate) fn um_new_editor(manager: usize) {
+    // SAFETY: zeroed civ fields are initialized by `ee_gamecpp_civ_init`
+    let form = Box::into_raw(Box::new(unsafe {
+        RustScenarioEditorForm { rust: ptr::null_mut(), civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
+    }));
+    // SAFETY: `form` and `manager` are live
+    unsafe {
+        (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
+        (*form).rust = ee_ui_form_new(
+            form.cast(),
+            Some(ee_ui_form_host),
+            1000,
+            0xf,
+            manager as *mut c_void,
+            u32::MAX as c_ulong,
+            true,
+        );
+        crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
+        crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
+        ee_ui_form_set_kind((*form).rust, EeUiFormKind::ScenarioEditor);
+        (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
+    }
+}
+
+/// Deletes `manager->GetScenarioEditorForm()`.
+pub(crate) fn um_delete_editor(manager: usize) {
+    // SAFETY: `manager` is a live `RustUiManager`
+    let editor = unsafe { (*(manager as *const RustUiManager)).fields.mScenarioEditorForm };
+    // SAFETY: `editor` is NULL or a live `RustScenarioEditorForm`
+    unsafe { drop_form(editor) };
+}
+
+/// Allocates a `UIManager` / `EEUIManager` (`new EEUIManager(rast, surfaces, screen, _)`).
+///
+/// # Safety
+/// `rast` is the live `GERasterizer*`.
+pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: c_ulong, screen: c_ulong) -> *mut c_void {
+    // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
+    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: ptr::null_mut() } }));
+    // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
+    unsafe {
+        let sound = *ptr::addr_of!(crate::gamecpp::globals::gSoundManager);
+        let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
+        let res = *ptr::addr_of!(crate::gamecpp::globals::gResource);
+        (*mgr).rust =
+            ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
+        ee_ui_manager_start((*mgr).rust);
+        crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
+    }
+    mgr.cast()
+}
+
+/// Deletes a Rust-allocated `UIManager` (`delete gUIManager`).
+///
+/// # Safety
+/// `mgr` is NULL or a live `RustUiManager` from `ui_manager_new`.
+pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
+    if mgr.is_null() {
+        return;
+    }
+    // SAFETY: `mgr` is a live `RustUiManager`
+    unsafe {
+        let m = mgr as *mut RustUiManager;
+        drop_form((*m).fields.mScenarioEditorForm);
+        crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(addr_of_mut!((*m).fields));
+        ee_ui_manager_destroy((*m).rust);
+        drop(Box::from_raw(m));
+    }
+}
+
+/// Allocates an `EECBUIListBox` directly in Rust (`UILBString` with `EeUiListKind::CivBuilder` + `ee_screens_cbb_construct`).
+pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
+    // SAFETY: live `UIControlsTable` and scratch strings vector
+    let d = unsafe { table_data(table) };
+    let strings = crate::screens::ui15a_direct::um_strings_slot() as *const CppWideVec;
+    let rect = scratch_um_rect();
+    let lb = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustLBString>() }));
+    // SAFETY: freshly allocated `RustLBString` and live table/form/strings
+    unsafe {
+        init_lbstring_in_place::<RustLBString>(
+            lb,
+            d.fields.id as c_ulong,
+            strings.cast(),
+            d.font,
+            true,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as c_ulong,
+            d.fields.border_thickness as c_ulong,
+            EeUiListKind::CivBuilder,
+        );
+        crate::screens::hud_bodies_ffi::ee_screens_cbb_construct(table, lb as usize, d.fields.start_checked);
+    }
+    lb as usize
+}
+
+// ---- WON front-end list boxes (Rooms / Games / Stat) ----
+
+#[repr(C)]
+struct WonRoomsLine {
+    fields: ee_won_lobby::records::EeWonFrontRoomsFields,
+    name: EeUWideStringObj,
+    description: EeUWideStringObj,
+}
+
+#[repr(C)]
+struct WonGamesLine {
+    fields: ee_won_lobby::records::EeWonFrontGamesFields,
+    name: EeUWideStringObj,
+}
+
+#[repr(C)]
+struct WonStatLine {
+    fields: ee_won_lobby::records::EeWonFrontStatFields,
+    text: EeUWideStringObj,
+}
+
+unsafe extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
+    ptr::null()
+}
+
+unsafe extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
+    ptr::null_mut()
+}
+
+unsafe extern "C" fn won_rooms_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonRoomsLine {
+        fields: Default::default(),
+        name: EeUWideStringObj { rec: ee_uwstring_new() },
+        description: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_rooms_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonRoomsLine`
+    let s = unsafe { &*(line as *const WonRoomsLine) };
+    Box::into_raw(Box::new(WonRoomsLine {
+        fields: s.fields,
+        name: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.name.rec) } },
+        description: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.description.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_rooms_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_rooms_make` or `won_rooms_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonRoomsLine);
+            ee_uwstring_delete(b.name.rec);
+            ee_uwstring_delete(b.description.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_rooms_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonRoomsLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonRoomsLine);
+        let src = &*(from as *const WonRoomsLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.name.rec, src.name.rec);
+        ee_uwstring_assign(dst.description.rec, src.description.rec);
+    }
+}
+
+static WON_ROOMS_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_rooms_make,
+    clone: won_rooms_clone,
+    free: won_rooms_free,
+    assign: won_rooms_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+unsafe extern "C" fn won_games_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonGamesLine {
+        fields: Default::default(),
+        name: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_games_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonGamesLine`
+    let s = unsafe { &*(line as *const WonGamesLine) };
+    Box::into_raw(Box::new(WonGamesLine {
+        fields: s.fields,
+        name: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.name.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_games_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_games_make` or `won_games_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonGamesLine);
+            ee_uwstring_delete(b.name.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_games_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonGamesLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonGamesLine);
+        let src = &*(from as *const WonGamesLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.name.rec, src.name.rec);
+    }
+}
+
+static WON_GAMES_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_games_make,
+    clone: won_games_clone,
+    free: won_games_free,
+    assign: won_games_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+unsafe extern "C" fn won_stat_make() -> *mut c_void {
+    Box::into_raw(Box::new(WonStatLine {
+        fields: Default::default(),
+        text: EeUWideStringObj { rec: ee_uwstring_new() },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_stat_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `WonStatLine`
+    let s = unsafe { &*(line as *const WonStatLine) };
+    Box::into_raw(Box::new(WonStatLine {
+        fields: s.fields,
+        text: EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.text.rec) } },
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn won_stat_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: allocated by `won_stat_make` or `won_stat_clone`
+        unsafe {
+            let b = Box::from_raw(line as *mut WonStatLine);
+            ee_uwstring_delete(b.text.rec);
+        }
+    }
+}
+
+unsafe extern "C" fn won_stat_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `WonStatLine`s
+    unsafe {
+        let dst = &mut *(to as *mut WonStatLine);
+        let src = &*(from as *const WonStatLine);
+        dst.fields = src.fields;
+        ee_uwstring_assign(dst.text.rec, src.text.rec);
+    }
+}
+
+static WON_STAT_OPS: EeUiLineOps = EeUiLineOps {
+    make: won_stat_make,
+    clone: won_stat_clone,
+    free: won_stat_free,
+    assign: won_stat_assign,
+    text: won_null_text,
+    from_text: won_null_from_text,
+    wide: false,
+};
+
+/// Constructs a Rust-allocated WON front-end `UIListBox` (0 rooms, 1 games, 2 stat).
+fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
+    use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall};
+    // SAFETY: live `UIControlsTable`, font, form, and scratch rect
+    unsafe {
+        let d = table_data(table);
+        let r = scratch_um_rect();
+        let w = (r.right - r.left) as c_ulong as f32;
+        let h = (r.bottom - r.top) as c_ulong as f32;
+        let rect = UiRect::new(r.left, r.top, r.left + (w - 1.0), r.top + (h - 1.0));
+        let line_height = ee_ge_font_value(counted(d.font as usize), EeGeFontValue::Height) as c_ulong;
+        let (ops, line_size, list_kind, ctor): (*const EeUiLineOps, usize, EeUiListKind, EeWonFrontCall) = match kind {
+            0 => (
+                &WON_ROOMS_OPS,
+                core::mem::size_of::<WonRoomsLine>(),
+                EeUiListKind::WonRooms,
+                EeWonFrontCall::RoomsConstruct,
+            ),
+            1 => (
+                &WON_GAMES_OPS,
+                core::mem::size_of::<WonGamesLine>(),
+                EeUiListKind::WonGames,
+                EeWonFrontCall::GamesConstruct,
+            ),
+            _ => (
+                &WON_STAT_OPS,
+                core::mem::size_of::<WonStatLine>(),
+                EeUiListKind::WonStat,
+                EeWonFrontCall::StatConstruct,
+            ),
+        };
+        let ctl = ee_ui_make_list_box_raw(
+            d.fields.id as c_ulong,
+            ops,
+            ptr::null(),
+            0,
+            line_size,
+            line_height,
+            false,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as c_ulong,
+            d.fields.border_thickness as c_ulong,
+            list_kind,
+        );
+        ee_won_front_call(ctor, ctl, d.font as isize);
+        ctl as usize
+    }
+}
+
+pub(crate) fn ct_new_rooms_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(0, table, form)
+}
+
+pub(crate) fn ct_new_games_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(1, table, form)
+}
+
+pub(crate) fn ct_new_stat_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(2, table, form)
 }

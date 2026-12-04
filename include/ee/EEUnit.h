@@ -1,48 +1,33 @@
-// EEUnit.h: EEUnitClassUpgrade, EEUnit, EEComplexUnit, and EEUnitClass.
+// EEUnit.h: EEUnit, EEComplexUnit, and EEUnitClass.
 #ifndef EE_EEUNIT_H
 #define EE_EEUNIT_H
 #include <vector>
 #include "lle/UList.h"
-#include "lle/U2DPoint.h"
-#include "lle/GEColor.h"
 #include "lle/GEPhysicalModel.h"
-#include "ee/EEAreaEffect.h"
-#include "ee/EEEffectManager.h"
-#include "ee/EEResourceType.h"
-#include "ee/EEUnitAction.h"
-#include "ee/EEUnitVectorItem.h"
-#include "ee/EEUnitClassImprovement.h"
-#include "ee/RTSUnit.h"
+#include "rust/sim/records.h"
+
+class EEUnit;
+typedef EEUnit RTSUnit;
+struct RTSUnitReferenceCount { RTSUnitReferenceCount() : mReferenceCount(1) {} unsigned long mReferenceCount; };
 
 class EEComplexUnit;
 template <class T> class UMemoryPool;
-class EEGraphicObject;
-typedef EEGraphicObject EEModel;
-class EETechTreeNode;
-class EEPlayer;
 class EEUnitClass;
 class EEPhysicsModel;
 
-class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
+class EEUnitVectorItem {
 public:
-    uint64_t Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue);
-    EEUnitClassImprovement mImprovement;
-    UWideString mName;
-    volatile bool mIsLoadingMedia;
-    volatile bool mIsLoadingButtons;
+    explicit EEUnitVectorItem(EEComplexUnit* inUnit);
+    EEUnitVectorItem(const EEUnitVectorItem& inItem);
+    ~EEUnitVectorItem();
+    EEUnitVectorItem& operator=(const EEUnitVectorItem& inItem);
+    EeUnitsGoalQueue* mGoals;
 };
-typedef EEUnitClassUpgrade EEUnitStats;
 
 class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
     EEUnit();
     ~EEUnit();
-    static EEUnit* Create() { return new EEUnit; }
-    void LastDereference();
-    unsigned long GetUnitID() const { return this->mUnitID; }
-    EEUnitClass* GetUnitClass() const { return this->mUnitClass; }
-    EEPlayer* GetPlayer() const { return this->mPlayer; }
-    EETechTreeNode* GetTechTreeNode();
 };
 
 class EEUnitStoreModel : public GEPhysicalModel {
@@ -71,9 +56,6 @@ class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, pub
 public:
     EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel);
     ~EEUnitClass();
-    long GetTechnology() const { return this->mTechnology; }
-    long GetNumResearchTechnologies() { return this->mResearchTechnologies.size(); }
-    long GetUnitType() const { return this->mUnitType; }
 
     UString mAIScriptName;
     UString mName;

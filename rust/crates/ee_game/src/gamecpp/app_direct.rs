@@ -21,15 +21,10 @@ mod sys {
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
         pub fn ee_units_dm_dop(what: i32, d: *mut c_void, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64;
         pub fn ee_scenario_en_manager(m: *mut c_void, op: u32);
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
     }
 }
 #[cfg(not(test))]
-use sys::{ee_scenario_en_manager, ee_screenscpp_ga_new, ee_units_dm_dop, ee_units_ub_body, ee_units_unit_call};
-#[cfg(test)]
-unsafe fn ee_screenscpp_ga_new(_: u32) -> *mut c_void {
-    unreachable!("ee_screenscpp_ga_new: no C++ in the tests")
-}
+use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body, ee_units_unit_call};
 #[cfg(test)]
 unsafe fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
@@ -289,7 +284,7 @@ fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeS
         return 0;
     }
     // SAFETY: a new action
-    let action = unsafe { ee_screenscpp_ga_new(kind) } as P;
+    let action = unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) } as P;
     // SAFETY: the new action's record
     set(unsafe { &mut *crate::screens::actions::ga_fields(action) });
     action

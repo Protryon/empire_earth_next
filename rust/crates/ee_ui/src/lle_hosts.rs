@@ -128,27 +128,6 @@ macro_rules! tables {
     (@call x $sym:path, $($x:ident),*) => { unsafe { $sym($($x),*) } };
 }
 
-/// The shims' declarations: `r name;` answers a number, `v name;` nothing.
-macro_rules! shims {
-    ($( $kind:ident $sym:ident; )*) => {
-        #[cfg(not(any(test, feature = "no_cpp")))]
-        #[allow(dead_code)]
-        mod sys {
-            use core::ffi::c_void;
-            extern "C" {
-                $( shims!(@decl $kind $sym); )*
-            }
-        }
-    };
-    (@decl r $sym:ident) => { pub fn $sym(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize; };
-    (@decl v $sym:ident) => { pub fn $sym(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32); };
-}
-
-#[cfg(not(any(test, feature = "no_cpp")))]
-use sys::*;
-
-include!("lle_hosts_shims.rs");
-
 /// The ops that were C++ chains of non-virtual forwarders, made through [`crate::direct`] (LLE/UI round 2, pass 2).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[path = "lle_chains.rs"]
@@ -334,8 +313,8 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
         _ => {
-            // SAFETY: the contract
-            unsafe { ee_uicpp_mgr_form_delete(o, a, b, c, d, f) };
+            // SAFETY: the contract: `a` is a live Rust-allocated `UIForm*`
+            unsafe { crate::formobj::drop_form(a as *mut c_void) };
             return 0;
         }
     };

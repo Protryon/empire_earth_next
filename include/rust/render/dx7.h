@@ -178,6 +178,12 @@ struct EeDx7VideoMode {
   unsigned long mPixelFormat;
 };
 
+/// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
+using EeDx7NewWindowFn = void*(*)(void *window,
+                                  unsigned long width,
+                                  unsigned long height,
+                                  unsigned long style);
+
 using EeDx7WindowErrorFn = void(*)(const char *error);
 
 /// A memory surface as the store gate's digest reads it.
