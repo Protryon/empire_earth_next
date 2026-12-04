@@ -510,6 +510,19 @@ impl MemFile {
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
+    /// `new FSMemoryFile(state, owns_state)`: wraps an existing `EeFsMemFile*`.
+    pub fn from_state(state: *mut c_void, owns_state: bool) -> MemFile {
+        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
+        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        spec.kind = EE_FS_KIND_MEMORY;
+        let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P)
+    }
+
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&self, file: P) -> i64 {
         // SAFETY: the live contents and file
         unsafe {

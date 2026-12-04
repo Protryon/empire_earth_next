@@ -1150,6 +1150,35 @@ pub unsafe extern "C" fn ee_units_uu_build_wall(group: u64, pieces: *const c_voi
 ///
 /// # Safety
 /// `class` and `player` are live; `out` a live unit vector.
+/// `EEPlanWall` (74) into a Rust `Vec<u64>`.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_wall(
+    start_x: f32,
+    start_y: f32,
+    end_x: f32,
+    end_y: f32,
+    class: u64,
+    player: u64,
+    foundation: bool,
+    skip_player_checks: bool,
+    pieces: &mut Vec<u64>,
+) {
+    let n = Note::begin(74);
+    n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
+    n.i(i64::from(skip_player_checks)).us(pieces);
+    uu_world::plan_wall(
+        &mut Game,
+        [start_x, start_y],
+        [end_x, end_y],
+        class,
+        player,
+        foundation,
+        skip_player_checks,
+        pieces,
+    );
+    n.us(pieces);
+}
+
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_uu_plan_wall(
@@ -1163,24 +1192,11 @@ pub unsafe extern "C" fn ee_units_uu_plan_wall(
     skip_player_checks: u8,
     out: *mut c_void,
 ) {
-    let n = Note::begin(74);
     // SAFETY: the caller's contract
     unsafe {
         let mut pieces = units_of(out);
-        n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(foundation.into());
-        n.i(skip_player_checks.into()).us(&pieces);
-        uu_world::plan_wall(
-            &mut Game,
-            [start_x, start_y],
-            [end_x, end_y],
-            class,
-            player,
-            foundation != 0,
-            skip_player_checks != 0,
-            &mut pieces,
-        );
+        plan_wall(start_x, start_y, end_x, end_y, class, player, foundation != 0, skip_player_checks != 0, &mut pieces);
         set_units(out, &pieces);
-        n.us(&pieces);
     }
 }
 

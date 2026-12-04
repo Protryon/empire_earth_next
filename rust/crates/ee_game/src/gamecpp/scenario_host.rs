@@ -66,13 +66,32 @@ pub(crate) struct EeScenarioManagerLayout {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_ulong, c_void};
+    use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
-        pub fn ee_scenariocpp_entry_vec(op: u32, p: *mut c_void, a: i64, b: i64) -> i64;
-        pub fn ee_scenariocpp_capture_cpp(op: u32, p: *const c_void, a: i64, b: i64) -> i64;
-        pub fn ee_scenariocpp_host_world_cpp(run: *mut c_void, op: u32, a: *const i64) -> i64;
-        pub fn ee_scenariocpp_player_set_result(player: *mut c_void, result: c_ulong);
+        pub fn ee_scenariocpp_strings_push_text(p: *mut c_void, s: *const c_char);
+        pub fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32);
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
+        pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
+        pub fn ee_units_goal_new_load(kind: i32, flag: bool, target: u64, units: *const c_void) -> u64;
+        pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, queue: u32);
+        pub fn ee_units_group_contains(group: *const c_void, unit: *const c_void) -> bool;
+        pub fn ee_units_statistics_file(stats: *mut c_void, file: *mut c_void, save: bool) -> c_long;
+        pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long;
+        pub fn ee_scenario_en_effect_expand_tokens(effect: *mut c_void, src: *mut c_void, dst: *mut c_void);
+        pub fn ee_scenario_en_area_tiles(area: *mut c_void, out: *mut c_void);
+        pub fn ee_scenario_cap_players(
+            kind: i32,
+            single: bool,
+            result: i32,
+            players: *const c_void,
+            seed: u32,
+        );
+        pub fn ee_astar_area_get_tiles(
+            area: *const c_void,
+            count_before: usize,
+            ctx: *mut c_void,
+            push: extern "C" fn(*mut c_void, c_long, c_long),
+        );
         pub fn ee_units_upgrade_media(
             media: *const ee_sim::units::upgrade_media::EeUnitsUpgradeMedia,
             op: i32,
@@ -484,12 +503,17 @@ unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
             sys::ee_error_verify(p.cast(), a as c_ulong, b as usize as *const c_char);
             0
         }
-        _ => {
+        ee_sim::scenario::entry::EE_SCENARIO_EN_TILES_ASSIGN => {
             #[cfg(not(test))]
-            return sys::ee_scenariocpp_entry_vec(op, p, a, b);
-            #[cfg(test)]
+            sys::ee_units_uu_host_tiles_set(p, a as usize as *const [c_long; 2], b as u32);
             0
         }
+        ee_sim::scenario::entry::EE_SCENARIO_EN_STRINGS_PUSH_TEXT => {
+            #[cfg(not(test))]
+            sys::ee_scenariocpp_strings_push_text(p, a as usize as *const c_char);
+            0
+        }
+        _ => 0,
     }
 }
 
@@ -562,12 +586,51 @@ unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
             #[cfg(test)]
             0
         }
-        _ => {
+        EE_SCENARIO_CAP_SAVE_MANAGER => {
             #[cfg(not(test))]
-            return sys::ee_scenariocpp_capture_cpp(op, p, a, b);
+            {
+                sys::ee_scenario_en_manager_save(p as *mut c_void, a as usize as *mut c_void, (b >> 32) as c_ulong, b as u32 as c_ulong) as i64
+            }
             #[cfg(test)]
             0
         }
+        EE_SCENARIO_CAP_SAVE_GROUPS => {
+            #[cfg(not(test))]
+            {
+                let sg = ee_sim::units::player_objects::statistics_of(p as usize as u64);
+                sys::ee_units_statistics_file(sg.cast(), a as usize as *mut c_void, true) as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_CAP_FILE_NEW => {
+            crate::gamecpp::persistent::MemFile::from_state(p as *mut c_void, false).into_raw() as i64
+        }
+        EE_SCENARIO_CAP_FILE_FREE => {
+            crate::gamecpp::persistent::MemFile::free(p as P);
+            0
+        }
+        EE_SCENARIO_CAP_UNIT_NAME => {
+            let stats = crate::gamecpp::records::un(p as usize).mStats as usize;
+            let name = stats_name_obj(stats);
+            ee_uwstring_text((*name).rec) as usize as i64
+        }
+        EE_SCENARIO_CAP_BEHAVIORS => {
+            ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
+        }
+        EE_SCENARIO_CAP_BEHAVIOR_AT => {
+            ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a as usize) as usize as i64
+        }
+        EE_SCENARIO_CAP_LONGS => {
+            let ptrs = p as *const *const c_long;
+            let (begin, end) = (*ptrs, *ptrs.add(1));
+            if begin.is_null() || end <= begin { 0 } else { end.offset_from(begin) as i64 }
+        }
+        EE_SCENARIO_CAP_LONGS_AT => {
+            let begin = *(p as *const *const c_long);
+            *begin.add(a as usize) as i64
+        }
+        _ => 0,
     }
 }
 
@@ -795,11 +858,34 @@ unsafe extern "C" fn host_write(_ctx: *mut c_void, op: u32, player: c_long, b: i
     }
 }
 
-/// `EESMEffectRun` head: `EeScenarioHostContext` followed by `EeScenarioRunState`.
+/// `EESMEffectRun` layout: `EeScenarioHostContext`, `EeScenarioRunState`, `mText`, `mWallPieces`.
 #[repr(C)]
 struct EeScenarioRunHead {
     ctx: ee_sim::scenario::entry::EeScenarioHostContext,
     state: ee_sim::scenario::run_state::EeScenarioRunState,
+    text: EeUWideStringObj,
+    wall_pieces: Vec<u64>,
+}
+
+/// `&stats->mName` of an `EEUnitClassUpgrade`.
+unsafe fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
+    let imp_end = layout().upgrade_levels as usize + 16 * 4 + core::mem::size_of::<c_long>();
+    let align = core::mem::align_of::<EeUWideStringObj>();
+    let off = (imp_end + align - 1) & !(align - 1);
+    (stats + off) as *mut EeUWideStringObj
+}
+
+/// The campaign's sound folder ("" outside a campaign).
+unsafe fn sme_sound_path() -> Vec<u8> {
+    let opts = crate::gamecpp::records::world_options_ptr(g_world());
+    let fields = &*(opts as *const ee_sim::app::options_fields::EeAppOptionsFields);
+    if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
+        let rec = (*(addr_of!(gobj::gU52A280) as *const EeFsString)).rec;
+        let p = ee_base::ustring::ee_ustring_text(rec);
+        if p.is_null() { Vec::new() } else { CStr::from_ptr(p).to_bytes().to_vec() }
+    } else {
+        Vec::new()
+    }
 }
 
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
@@ -958,7 +1044,13 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         }
         EE_SCENARIO_WX_SET_GAME_RESULT => {
             #[cfg(not(test))]
-            sys::ee_scenariocpp_player_set_result(player(a[0]) as *mut c_void, a[1] as c_ulong);
+            sys::ee_units_player_rest(
+                player(a[0]) as *mut c_void,
+                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+                0,
+                a[1],
+                0,
+            );
             0
         }
         EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
@@ -1088,6 +1180,7 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
 #[export_name = "ee_scenariocpp_host_world"]
 unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect::*;
+    use ee_sim::scenario::world_route::{EE_SCENARIO_WORLD_RUN_FREE, EE_SCENARIO_WORLD_RUN_NEW};
     let args = core::slice::from_raw_parts(a, 6);
     let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
     match op {
@@ -1134,13 +1227,488 @@ unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64
             crate::preload_media::effect_unload(head.state.lists().graphic);
             0
         }
-        _ => {
+        EE_SCENARIO_WORLD_RUN_NEW => {
+            let mut ctx = ee_sim::scenario::entry::EeScenarioHostContext::default();
+            ctx.effect = args[0] as usize as *mut c_void;
+            let obj = Box::new(EeScenarioRunHead {
+                ctx,
+                state: ee_sim::scenario::run_state::ee_scenario_run_state_new(),
+                text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+                wall_pieces: Vec::new(),
+            });
+            Box::into_raw(obj) as usize as i64
+        }
+        EE_SCENARIO_WORLD_RUN_FREE => {
+            if !run.is_null() {
+                let mut obj = Box::from_raw(run as *mut EeScenarioRunHead);
+                ee_sim::scenario::run_state::ee_scenario_run_state_free(&mut obj.state);
+                ee_base::ustring::ee_uwstring_delete(obj.text.rec);
+            }
+            0
+        }
+        EE_SCENARIO_WORLD_RENAME_UNIT => {
+            let head = &*(run as *const EeScenarioRunHead);
+            let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
+            let stats = crate::gamecpp::records::un(unit(args[0])).mStats as usize;
+            ee_uwstring_assign((*stats_name_obj(stats)).rec, eff.mNewName.rec);
+            0
+        }
+        EE_SCENARIO_WORLD_RENAME_CLASS => {
+            let head = &*(run as *const EeScenarioRunHead);
+            let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
+            let cls = crate::gamecpp::records::uc_at(args[1] as usize);
+            let ut = (*crate::gamecpp::records::uc_fields(cls)).mUnitType as usize;
+            let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut) as usize;
+            ee_uwstring_assign((*stats_name_obj(upg)).rec, eff.mNewName.rec);
+            0
+        }
+        EE_SCENARIO_WORLD_EXPAND_MESSAGE => {
             #[cfg(not(test))]
             {
-                sys::ee_scenariocpp_host_world_cpp(run, op, a)
+                let head = &mut *(run as *mut EeScenarioRunHead);
+                let eff = head.ctx.effect as *mut ee_sim::scenario::elements::EESMEffect;
+                sys::ee_scenario_en_effect_expand_tokens(
+                    eff.cast(),
+                    core::ptr::addr_of_mut!((*eff).mMessage).cast(),
+                    core::ptr::addr_of_mut!(head.text).cast(),
+                );
+            }
+            0
+        }
+        EE_SCENARIO_WORLD_DISPLAY_EMPTY => {
+            #[cfg(not(test))]
+            {
+                let empty = wstr::WStr::new();
+                crate::gamecpp::server_direct::display_message(empty.0, false, true);
+            }
+            0
+        }
+        _ => 0,
+    }
+}
+
+thread_local! {
+    static WK_HERDS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static SME_CHAT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static WZ_TEXT: RefCell<[Vec<u8>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+    static WZ_POINT: RefCell<[c_long; 2]> = const { RefCell::new([0, 0]) };
+    static WZ_TILES: RefCell<Vec<[c_long; 2]>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `ee_scenariocpp_world_class` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_world_class"]
+unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::ca_compose::*;
+    let a = core::slice::from_raw_parts(a, 2);
+    match op {
+        EE_SCENARIO_WK_HERDS_CLEAR => {
+            WK_HERDS.with(|h| h.borrow_mut().clear());
+            0
+        }
+        EE_SCENARIO_WK_HERDS => {
+            let pl = a[0] as usize;
+            let found = ee_data::ffi::ee_data_animal_find(a[1] as c_long);
+            if !found.is_null() {
+                let animal = (*(found as *const ee_data::tables::EeDataAnimalFields)).mAnimalID;
+                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                let n = ee_sim::units::player_lists::ee_units_lists_len(
+                    lists,
+                    ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
+                );
+                WK_HERDS.with(|h| {
+                    let mut herds = h.borrow_mut();
+                    for i in (0..n).rev() {
+                        let herd = ee_sim::units::player_lists::ee_units_lists_at(
+                            lists,
+                            ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
+                            i,
+                        ) as usize;
+                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
+                            herds.push(herd);
+                        }
+                    }
+                });
+            }
+            0
+        }
+        EE_SCENARIO_WK_HERD_COUNT => WK_HERDS.with(|h| h.borrow().len() as i64),
+        EE_SCENARIO_WK_HERD_AT => WK_HERDS.with(|h| h.borrow()[a[0] as usize] as i64),
+        _ => 0,
+    }
+}
+
+/// `ee_scenariocpp_world_create` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_world_create"]
+unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::world_compose::*;
+    let a = core::slice::from_raw_parts(a, 2);
+    let head = &mut *(run as *mut EeScenarioRunHead);
+    match op {
+        EE_SCENARIO_WC_PLAN_WALL => {
+            #[cfg(not(test))]
+            {
+                let loc = head.state.mCreateLocation;
+                ee_sim::units::uu_ffi::plan_wall(
+                    loc.x,
+                    loc.y,
+                    loc.x,
+                    loc.y,
+                    a[0] as u64,
+                    g_player(a[1] as usize) as u64,
+                    false,
+                    true,
+                    &mut head.wall_pieces,
+                );
+            }
+            0
+        }
+        EE_SCENARIO_WC_PIECES_FIRST => head.wall_pieces[0] as i64,
+        EE_SCENARIO_WC_PIECES_CLEAR => {
+            head.wall_pieces.clear();
+            0
+        }
+        EE_SCENARIO_WC_PENDING => {
+            crate::gamecpp::h(crate::gamecpp::O::PlAddPendingUnits, g_player(a[0] as usize), &[0, 1]);
+            0
+        }
+        EE_SCENARIO_WC_SOUND => {
+            let stats = crate::gamecpp::records::un(a[0] as usize).mStats
+                as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
+            i64::from(!(*stats).mCreationSound.is_null())
+        }
+        EE_SCENARIO_WC_SOUND_PLAY => {
+            let stats = crate::gamecpp::records::un(a[0] as usize).mStats
+                as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
+            let snd = (*stats).mCreationSound as *const c_void;
+            if !snd.is_null() {
+                crate::gamecpp::unit_media::ee_units_snd_play_sample(snd, 0.0, 0.0, 1.0, true, false);
+            }
+            0
+        }
+        _ => 0,
+    }
+}
+
+/// `ee_scenariocpp_world_y` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_world_y"]
+unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::effect_text::*;
+    let a = core::slice::from_raw_parts(a, 3);
+    let head = &mut *(ctx as *mut EeScenarioRunHead);
+    let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
+    match op {
+        EE_SCENARIO_WY_FLARE => {
+            let pl = a[0] as usize;
+            let ev = (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events)) as *mut c_void;
+            crate::gamecpp::player_hosts::ee_gamecpp_player_add_event(
+                ev,
+                pl as *mut c_void,
+                a[1] as c_long,
+                a[2] as c_long,
+                -10000,
+                -10000,
+                3,
+                -1,
+                true,
+            );
+            0
+        }
+        EE_SCENARIO_WY_SOUND_LOAD => {
+            let mut path = b"Sounds\\".to_vec();
+            path.extend_from_slice(&sme_sound_path());
+            path.extend_from_slice(&wstr::bytes(&eff.mFileName as *const _ as P));
+            let s = wstr::narrow::NStr::new();
+            wstr::narrow::assign(s.0, &path);
+            crate::gamecpp::startup::ee_gamecpp_startup_load_sound(
+                s.0 as *const c_void,
+                0x31,
+                a[0] as usize as *mut c_ulong,
+                a[1] as usize as *mut c_ulong,
+                0,
+            );
+            0
+        }
+        EE_SCENARIO_WY_SECTION_APPEND => {
+            let mgr = g_fields().mScenarioManager as *mut EeScenarioManagerLayout;
+            let sec = ee_scenario_media_section(&mut (*mgr).mMediaStrings, a[0] as c_ulong) as *mut EeUWideStringObj;
+            let mut text = wstr::bytes(sec as P);
+            text.push(b'\n');
+            text.extend_from_slice(&wstr::bytes(&eff.mDescription as *const _ as P));
+            wstr::assign(sec as P, &text);
+            0
+        }
+        EE_SCENARIO_WY_MSG_TEXT => {
+            let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
+            let mut text = wstr::bytes(&msg.mText as *const _ as P);
+            text.extend_from_slice(&wstr::bytes(&head.text as *const _ as P));
+            wstr::assign(&mut msg.mText as *mut _ as P, &text);
+            0
+        }
+        EE_SCENARIO_WY_MSG_SOUND => {
+            let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
+            let mut text = sme_sound_path();
+            text.extend_from_slice(&wstr::bytes(&eff.mFileName as *const _ as P));
+            wstr::assign(&mut msg.mSound as *mut _ as P, &text);
+            0
+        }
+        EE_SCENARIO_WY_CHAT_LOG => {
+            let text = wstr::bytes(&head.text as *const _ as P);
+            wstr::add_chat_line([0.0, 0.0, 0.0], b"", &text, a[0] as u32, 1);
+            0
+        }
+        EE_SCENARIO_WY_CHAT_TEXT => {
+            let text = wstr::bytes(&head.text as *const _ as P);
+            SME_CHAT.with(|c| *c.borrow_mut() = text);
+            0
+        }
+        EE_SCENARIO_WY_CHAT_BOX => {
+            #[cfg(not(test))]
+            {
+                let text = SME_CHAT.with(|c| c.borrow().clone());
+                let w = wstr::WStr::from_text(&text);
+                crate::gamecpp::server_direct::display_message(w.0, false, true);
+            }
+            0
+        }
+        EE_SCENARIO_WY_CU_UNITS_CLEAR => 0,
+        EE_SCENARIO_WY_CU_QUEUE_GARRISON => {
+            #[cfg(not(test))]
+            {
+                let cx = crate::gamecpp::records::un(head.ctx.unit as usize).mComplexUnit as usize as u64;
+                let empty: [*const c_void; 3] = [core::ptr::null(); 3];
+                let goal = sys::ee_units_goal_new_load(
+                    ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as i32,
+                    false,
+                    cx,
+                    empty.as_ptr().cast(),
+                );
+                sys::ee_units_unit_queue_goal(cx, goal, 0);
+            }
+            0
+        }
+        _ => 0,
+    }
+}
+
+extern "C" fn wz_tiles_clear(ctx: *mut c_void) {
+    // SAFETY: ctx is &mut Vec<[c_long; 2]> from world_object
+    unsafe { (*(ctx as *mut Vec<[c_long; 2]>)).clear() };
+}
+
+extern "C" fn wz_tiles_push(ctx: *mut c_void, x: c_long, y: c_long) {
+    // SAFETY: ctx is &mut Vec<[c_long; 2]> from world_object
+    unsafe { (*(ctx as *mut Vec<[c_long; 2]>)).push([x, y]) };
+}
+
+/// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_world_object"]
+unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+    use ee_sim::scenario::object_reads::*;
+    let a = core::slice::from_raw_parts(a, 5);
+    let hctx = &*(ctx as *const ee_sim::scenario::entry::EeScenarioHostContext);
+    match op {
+        EE_SCENARIO_WZ_GROUP_CONTAINS => {
+            #[cfg(not(test))]
+            {
+                let grp = (*ee_sim::units::player_objects::objects_of(a[0] as usize as u64)).mActiveGroup;
+                let cx = crate::gamecpp::records::un(a[1] as usize).mComplexUnit;
+                i64::from(sys::ee_units_group_contains(grp.cast(), cx.cast()))
             }
             #[cfg(test)]
             0
         }
+        EE_SCENARIO_WZ_FOOTPRINT_DISTANCE => {
+            let d = ee_sim::units::uu_adapt::ee_units_uu_footprint_distance(
+                a[0] as u64,
+                a[1] as c_long,
+                a[2] as c_long,
+                a[3] as usize as *mut c_long,
+                a[4] as usize as *mut c_long,
+            );
+            ee_scenario_f32_bits(d)
+        }
+        EE_SCENARIO_WZ_CHAT_TEXT => {
+            let cond = &*(hctx.condition as *const ee_sim::scenario::elements::EESMCondition);
+            let bytes = wstr::bytes(&cond.mChatText as *const _ as P);
+            WZ_TEXT.with(|t| t.borrow_mut()[0] = bytes);
+            0
+        }
+        EE_SCENARIO_WZ_CHAT_LAST => {
+            let mgr = &*(g_fields().mScenarioManager as *const EeScenarioManagerLayout);
+            let bytes = wstr::bytes(&mgr.mData.mLastChatText as *const _ as P);
+            WZ_TEXT.with(|t| t.borrow_mut()[1] = bytes);
+            0
+        }
+        EE_SCENARIO_WZ_TEXT_LOWER => {
+            WZ_TEXT.with(|t| {
+                let mut arr = t.borrow_mut();
+                let s = &mut arr[a[0] as usize];
+                s.push(0);
+                ee_base::plat_core::string::PlatMbsLwr(s.as_mut_ptr());
+                s.pop();
+            });
+            0
+        }
+        EE_SCENARIO_WZ_TEXT_FOUND => WZ_TEXT.with(|t| {
+            let arr = t.borrow();
+            let needle = &arr[0];
+            let hay = &arr[1];
+            let found = if needle.is_empty() {
+                !hay.is_empty()
+            } else {
+                hay.windows(needle.len()).any(|w| w == needle.as_slice())
+            };
+            i64::from(found)
+        }),
+        EE_SCENARIO_WZ_POINT_X => WZ_POINT.with(|p| p.borrow()[0] as i64),
+        EE_SCENARIO_WZ_POINT_Y => WZ_POINT.with(|p| p.borrow()[1] as i64),
+        EE_SCENARIO_WZ_TILES_CLEAR => {
+            WZ_TILES.with(|t| t.borrow_mut().clear());
+            0
+        }
+        EE_SCENARIO_WZ_TILES_AREA => {
+            #[cfg(not(test))]
+            {
+                let mgr = g_fields().mScenarioManager as *mut c_void;
+                let area = manager_lists(mgr)
+                    .list(ee_sim::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                    .get(a[0] as c_ulong as usize)
+                    .copied()
+                    .unwrap_or(0) as *mut c_void;
+                let tiles_vec = crate::gamecpp::Owned::new(
+                    crate::gamecpp::O::MpTileVecNew,
+                    crate::gamecpp::O::MpTileVecDelete,
+                );
+                sys::ee_scenario_en_area_tiles(area, tiles_vec.0 as *mut c_void);
+                let ptrs = tiles_vec.0 as *const *const [c_long; 2];
+                let (begin, end) = (*ptrs, *ptrs.add(1));
+                let slice = if begin.is_null() || end <= begin {
+                    &[][..]
+                } else {
+                    core::slice::from_raw_parts(begin, end.offset_from(begin) as usize)
+                };
+                WZ_TILES.with(|t| {
+                    let mut v = t.borrow_mut();
+                    v.clear();
+                    v.extend_from_slice(slice);
+                });
+            }
+            0
+        }
+        EE_SCENARIO_WZ_TILES_NEAR_POINT => {
+            #[cfg(not(test))]
+            {
+                let pt = *(a[0] as usize as *const [f32; 3]);
+                let dist = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]);
+                let mut tiles: Vec<[i32; 2]> = WZ_TILES.with(|t| {
+                    t.borrow().iter().map(|p| [p[0] as i32, p[1] as i32]).collect()
+                });
+                ee_sim::units::uu_ffi::tiles_near_point(pt, dist, &mut tiles);
+                WZ_TILES.with(|t| {
+                    let mut v = t.borrow_mut();
+                    v.clear();
+                    v.extend(tiles.into_iter().map(|p| [p[0] as c_long, p[1] as c_long]));
+                });
+            }
+            0
+        }
+        EE_SCENARIO_WZ_TILES_COUNT => WZ_TILES.with(|t| t.borrow().len() as i64),
+        EE_SCENARIO_WZ_TILE_X => WZ_TILES.with(|t| t.borrow()[a[0] as usize][0] as i64),
+        EE_SCENARIO_WZ_TILE_Y => WZ_TILES.with(|t| t.borrow()[a[0] as usize][1] as i64),
+        EE_SCENARIO_WZ_CONTINENT_CENTER => {
+            let cm = addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord;
+            let pt = ee_sim::astar::cm_queries::ee_astar_cmq_continent_center(cm, a[0] as u16);
+            WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
+            0
+        }
+        EE_SCENARIO_WZ_TOWN_CENTER => {
+            let pl = g_player(a[0] as usize);
+            let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+            let town = ee_sim::units::player_lists::ee_units_lists_at(
+                lists,
+                ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                a[1] as c_ulong as usize,
+            ) as *const ee_sim::astar::area::EeAStarAreaRecord;
+            let pt = (*town).hull_center;
+            WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
+            0
+        }
+        EE_SCENARIO_WZ_TILES_CONTINENT => {
+            let cm = addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord;
+            let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
+            let before: Vec<ee_sim::astar::hull::EeHullPoint> =
+                tiles.iter().map(|p| ee_sim::astar::hull::EeHullPoint { x: p[0], y: p[1] }).collect();
+            ee_sim::astar::cm_queries::ee_astar_cmq_continent_tiles(
+                cm,
+                a[0] as u16,
+                before.as_ptr(),
+                before.len(),
+                (&mut tiles as *mut Vec<[c_long; 2]>).cast(),
+                wz_tiles_clear,
+                wz_tiles_push,
+            );
+            WZ_TILES.with(|t| *t.borrow_mut() = tiles);
+            0
+        }
+        EE_SCENARIO_WZ_TILES_TOWN => {
+            #[cfg(not(test))]
+            {
+                let pl = g_player(a[0] as usize);
+                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                let town = ee_sim::units::player_lists::ee_units_lists_at(
+                    lists,
+                    ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                    a[1] as c_ulong as usize,
+                ) as *const ee_sim::astar::area::EeAStarAreaRecord;
+                let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
+                let n = tiles.len();
+                sys::ee_astar_area_get_tiles(
+                    town.cast(),
+                    n,
+                    (&mut tiles as *mut Vec<[c_long; 2]>).cast(),
+                    wz_tiles_push,
+                );
+                WZ_TILES.with(|t| *t.borrow_mut() = tiles);
+            }
+            0
+        }
+        _ => 0,
     }
+}
+
+/// `ee_scenariocpp_host_players` (TEST ONLY, was `EEScenarioManager.cpp`).
+/// cbindgen:ignore
+#[export_name = "ee_scenariocpp_host_players"]
+unsafe extern "C" fn host_players(
+    _: *mut c_void,
+    kind: i32,
+    single: bool,
+    result: i32,
+    listed: bool,
+    players: *const i32,
+    count: usize,
+    seed: u32,
+) {
+    #[cfg(not(test))]
+    {
+        let v: Vec<c_long> = if count == 0 || players.is_null() {
+            Vec::new()
+        } else {
+            core::slice::from_raw_parts(players, count).iter().map(|&x| x as c_long).collect()
+        };
+        let hdr: [*const c_long; 3] = [v.as_ptr(), v.as_ptr().add(v.len()), v.as_ptr().add(v.capacity())];
+        sys::ee_scenario_cap_players(
+            kind,
+            single,
+            result,
+            if listed { hdr.as_ptr().cast() } else { core::ptr::null() },
+            seed,
+        );
+    }
+    #[cfg(test)]
+    let _ = (kind, single, result, listed, players, count, seed);
 }

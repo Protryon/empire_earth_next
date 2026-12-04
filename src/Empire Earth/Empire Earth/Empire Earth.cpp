@@ -1223,4 +1223,5 @@ extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>;
 extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
 extern "C" void ee_units_uu_host_tiles_set(void* outTiles, const long (*inTiles)[2], uint32_t inCount) { static_cast<std::vector<U2DPoint<long> >*>(outTiles)->assign(reinterpret_cast<const U2DPoint<long>*>(inTiles), reinterpret_cast<const U2DPoint<long>*>(inTiles) + inCount); }
 extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount) { static_cast<std::vector<EEUnit*>*>(outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount); }
+extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
 
