@@ -22,7 +22,6 @@ use crate::rts::mouse::EeRtsMouseFields;
 mod sys {
     use core::ffi::c_void;
     extern "C" {
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_units_eu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         pub fn ee_units_cu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -122,8 +121,9 @@ pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
     #[cfg(not(test))]
     {
-        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE)
-            as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
+        let act =
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE)
+                as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
         let sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
             act.cast(),
             kind,
@@ -633,8 +633,9 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]
             {
-                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT)
-                    as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
+                let act = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+                ) as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
                 let terrain =
                     ee_data::db_tables::terrains().at(iv(0) as usize) as *const ee_data::tables::EeDataTerrainFields;
                 let color_type = if terrain.is_null() { 0 } else { (*terrain).mColorType as i32 };

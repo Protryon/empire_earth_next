@@ -4,7 +4,11 @@
 #include <vector>
 #include "lle/UList.h"
 #include "lle/GEPhysicalModel.h"
-#include "ee/RTSUnit.h"
+#include "rust/sim/records.h"
+
+class EEUnit;
+typedef EEUnit RTSUnit;
+struct RTSUnitReferenceCount { RTSUnitReferenceCount() : mReferenceCount(1) {} unsigned long mReferenceCount; };
 
 class EEComplexUnit;
 template <class T> class UMemoryPool;

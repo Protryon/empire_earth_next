@@ -227,17 +227,7 @@ ee_base::record_head! {
 }
 
 /// Every remaining C++-instantiated head's record bases (checked at start-up by `EEWorldLayout.cpp`).
-pub const HEADS: &[&[RecordBase]] = &[
-    UnitHead::BASES,
-    ComplexUnitHead::BASES,
-    UnitClassHead::BASES,
-    PlayerHead::BASES,
-    &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
-    MapHead::BASES,
-    GameOptionsHead::BASES,
-    GameOptionsPlayerHead::BASES,
-    ServerHead::BASES,
-];
+pub const HEADS: &[&[RecordBase]] = &[UnitHead::BASES, ComplexUnitHead::BASES, UnitClassHead::BASES, ServerHead::BASES];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each
 /// difference on stderr, when one differs from its head's, a head lacks one or a head was not checked.

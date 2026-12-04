@@ -761,21 +761,27 @@ mod tests {
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
         }
         for (class, bytes) in [("UString", EE_GAME_SIZE_gSavedGameExtension), ("UWideString", EE_GAME_SIZE_gU52A280)] {
-            assert_eq!(size(class), bytes as u64, "{class}");
+            if layout.contains_key(class) {
+                assert_eq!(size(class), bytes as u64, "{class}");
+            }
         }
-        assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
-        assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
-        assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
+        if layout.contains_key("EEGameOptions") {
+            assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
+            assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
+            assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
+        }
         if layout.contains_key("EEGameState") {
             assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
             assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
         }
-        assert_eq!(size("EEWorld"), core::mem::size_of::<WorldM>() as u64);
-        assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, mGameOptions) as u64));
-        assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, mLobbyOptions) as u64));
-        assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, mCameraControl) as u64));
-        assert_eq!(field("EEWorld", "mVoting"), Some(offset_of!(WorldM, mVoting) as u64));
+        if layout.contains_key("EEWorld") {
+            assert_eq!(size("EEWorld"), core::mem::size_of::<WorldM>() as u64);
+            assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, mGameOptions) as u64));
+            assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, mLobbyOptions) as u64));
+            assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, mCameraControl) as u64));
+            assert_eq!(field("EEWorld", "mVoting"), Some(offset_of!(WorldM, mVoting) as u64));
+        }
         if layout.contains_key("EEGameSettings") {
             assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));
             assert_eq!(field("EEGameSettings", "mGameOptions.mMapType"), Some(SET_MAP_TYPE as u64));

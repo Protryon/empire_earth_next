@@ -91,7 +91,6 @@ mod sys {
         pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_world_layout_fill(out: *mut ee_sim::world::EeWorldLayout);
         pub fn ee_units_unit_new() -> u64;
         pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
@@ -2501,7 +2500,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::NewChatAction => {
                 #[cfg(not(test))]
                 {
-                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
+                    let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
                         as *mut super::game_actions_cpp_host::EeARustObj;
                     let rec_msg = &*(p as *const super::mrecord::EeGamecppMRecord);
                     ee_uwstring_assign((*act).text.rec, rec_msg.string.rec);
@@ -2514,7 +2513,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntryNewJoinOrHost => {
                 #[cfg(not(test))]
                 {
-                    let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
+                    let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
                         as *mut super::game_actions_cpp_host::EeARustObj;
                     (*act).fields.mJoinMode = a[0] as i32;
                     ee_uwstring_assign_text((*act).player_name.rec, a[1] as usize as *const c_char);
@@ -2564,9 +2563,29 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 use ee_sim::scenario::elements::EeScenarioManagerData;
                 use ee_sim::world::heads::{MapHead, UnitClassHead};
                 use ee_sim::world::map_fields::EeMapObjects;
+                #[repr(C)]
+                struct EeTileObj {
+                    terrain_type: c_long,
+                    units: *mut c_void,
+                    visibility: *mut u32,
+                    height: f32,
+                    ai_value: i8,
+                    doppelgangers: [*mut c_void; 3],
+                }
+                const _: () = assert!(
+                    size_of::<EeTileObj>() - 3 * size_of::<*mut c_void>() == offset_of!(EeTileObj, doppelgangers)
+                );
                 let mut layout = ee_sim::world::EeWorldLayout::default();
                 sys::ee_world_layout_fill(&mut layout);
                 layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
+                layout.tile_stride = size_of::<EeTileObj>() as u64;
+                layout.tile_terrain_type = offset_of!(EeTileObj, terrain_type) as u64;
+                layout.tile_units = offset_of!(EeTileObj, units) as u64;
+                layout.tile_visibility = offset_of!(EeTileObj, visibility) as u64;
+                layout.tile_height = offset_of!(EeTileObj, height) as u64;
+                layout.tile_ai_value = offset_of!(EeTileObj, ai_value) as u64;
+                layout.unit_node_unit = offset_of!(crate::rts::tile::TileUnitNode, unit) as u64;
+                layout.unit_node_next = offset_of!(crate::rts::tile::TileUnitNode, next) as u64;
                 layout.unit_class_fields = offset_of!(UnitClassHead, fields) as u64;
                 layout.class_links = offset_of!(UnitClassHead, links) as u64;
                 layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;

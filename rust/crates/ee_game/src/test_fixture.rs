@@ -94,8 +94,6 @@ mod sys {
         ) -> u8;
         pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
         #[cfg(not(test))]
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
-        #[cfg(not(test))]
         pub fn ee_screens_sew_new(
             owner: *mut c_void,
             kind: u32,
@@ -481,7 +479,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxNewCenterCamera => {
             // SAFETY: allocates an EEACenterCamera via C++ new
             unsafe {
-                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_CENTER_CAMERA) as usize as i64
+                crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CENTER_CAMERA)
+                    as usize as i64
             }
         }
         #[cfg(test)]
@@ -1844,7 +1843,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::SeaNew => {
             // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_WHOLE), binds and begins EeScreensSewAction
             unsafe {
-                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE);
+                let act = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
+                );
                 let w = sys::ee_screens_sew_new(
                     act,
                     a[0] as u32,
@@ -1863,7 +1864,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::PaintNew => {
             // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_PAINT) and binds EeScreensSeaPaint
             unsafe {
-                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+                let act = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+                );
                 let paint = sys::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
                 (*crate::screens::actions::ga_fields(act as usize)).mPaint = paint.cast();
                 act as usize as i64
@@ -1873,21 +1876,24 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::ClickNew => {
             // SAFETY: allocates EESEAMouseClick
             unsafe {
-                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_CLICK) as usize as i64
+                crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_CLICK)
+                    as usize as i64
             }
         }
         #[cfg(not(test))]
         O::TsClickNew => {
             // SAFETY: allocates EESETSAMouseClick
             unsafe {
-                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_TRIGGER_CLICK) as usize as i64
+                crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_TRIGGER_CLICK)
+                    as usize as i64
             }
         }
         #[cfg(not(test))]
         O::LassoNew => {
             // SAFETY: allocates EESEALasso
             unsafe {
-                sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_LASSO) as usize as i64
+                crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_LASSO)
+                    as usize as i64
             }
         }
         #[cfg(not(test))]
@@ -1938,7 +1944,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             text.push(0);
             // SAFETY: allocates EESEAQuickSaveLoad and assigns mName
             unsafe {
-                let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK);
+                let act = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
+                );
                 let name = &mut (*(act as *mut ActionWithName)).name;
                 ee_base::ustring::ee_ustring_assign_text(name.us(), text.as_ptr().cast());
                 act as usize as i64
