@@ -112,6 +112,26 @@ pub fn made<T>(kind: Kind, cpp: *mut c_void, obj: *mut T) -> *mut T {
     obj
 }
 
+/// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
+pub fn list_text(control: Cpp, index: usize) -> usize {
+    let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
+    if o.is_null() {
+        return 0;
+    }
+    // SAFETY: a live list in the registry
+    unsafe { (*o).text_at(index) }
+}
+
+/// A string list's `mCopyLineArray[index]` (`UWideString*`).
+pub fn list_copy_line(control: Cpp, index: usize) -> usize {
+    let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
+    if o.is_null() {
+        return 0;
+    }
+    // SAFETY: a live list in the registry
+    unsafe { (*o).copy_line_at(index) }
+}
+
 /// Drops the Rust object `obj` of `kind` from the registry (its destructor's step; nothing when unknown).
 pub fn forget(kind: Kind, obj: *const c_void) {
     let mut r = registry();
@@ -485,6 +505,22 @@ pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
     }
 }
 
+/// `delete control` (a `UIControl*` no form holds); nothing in a build without the C++.
+pub fn control_delete(control: Cpp) {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    crate::lle_hosts::makers::control_delete(control as *mut c_void);
+    #[cfg(any(test, feature = "no_cpp"))]
+    let _ = control;
+}
+
+/// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
+pub fn hot_key_delete(key: Cpp) {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    crate::lle_hosts::makers::hot_key_delete(key as *mut c_void);
+    #[cfg(any(test, feature = "no_cpp"))]
+    let _ = key;
+}
+
 /// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
 pub fn hot_key_new() -> Cpp {
     #[cfg(not(any(test, feature = "no_cpp")))]
@@ -601,6 +637,26 @@ pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> c_ulong {
 #[no_mangle]
 pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: c_ulong) -> *mut c_void {
     control(form, index)
+}
+/// `kUIFormManagerPostGame` (lle/UIFormManager.h): the post-game summary's manager, Rust-made (LLE/UI round 12).
+pub const FORM_MANAGER_POST_GAME: usize = 1;
+/// `new EEPGSFormManager`: the manager's kind word alone (the class had no other member); the form deletes it
+/// (lle_chains.rs `form_manager_delete`).
+pub fn post_game_manager_new() -> usize {
+    Box::into_raw(Box::new(FORM_MANAGER_POST_GAME)) as usize
+}
+
+/// Whether the control is exactly the class `name` (`EeUiControlKind::class_name`; the bridge compared vtables
+/// before the control family lost them, LLE/UI round 11).
+///
+/// # Safety
+/// `name` a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const core::ffi::c_char) -> bool {
+    let f = fields(control);
+    // SAFETY: a live control's record (found by its C++ pointer); the contract's string
+    !f.is_null()
+        && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
 }
 
 #[cfg(test)]

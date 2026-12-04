@@ -216,20 +216,25 @@ const UI_RELOAD_ICONS: usize = 4;
 const UI_MINIMAP_LOAD_MEDIA: usize = 5;
 const UI_MINIMAP_UNLOAD_MEDIA: usize = 6;
 
-/// `gEEGameUI.<slot>()`.
+/// Direct Rust dispatch for the icon/minimap hooks formerly stored in `gEEGameUI`.
 fn game_ui(slot: usize) {
-    let f = crate::gamecpp::globals::get!(gEEGameUI)[slot];
-    if slot == UI_RELOAD_ICONS {
-        // SAFETY: the `long (*)()` the UI's static initialization stored
-        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn() -> c_long>(f)() };
-    } else {
-        // SAFETY: a `void (*)()` the UI's static initialization stored
-        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn()>(f)() };
+    #[cfg(not(test))]
+    match slot {
+        UI_LOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_load_icons(),
+        UI_UNLOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_unload_icons(),
+        UI_RELOAD_ICONS => {
+            let _ = crate::screens::status_box_calls::ffi::ee_screens_sb_reload_icons();
+        }
+        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_load_media(),
+        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_unload_media(),
+        _ => unreachable!("unexpected game_ui slot {slot}"),
     }
+    #[cfg(test)]
+    let _ = slot;
 }
 
 fn verify(ok: bool, line: i64) {
-    h(O::Verify, 0, &[ok as i64, line]);
+    crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
 }
 
 fn screen() -> i64 {
@@ -308,7 +313,8 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     let mut allies = Vec::new();
     let mut enemies = Vec::new();
     // SAFETY: the world's member
-    let players = crate::gamecpp::records::world_rts(hp(O::WorldAddr, 0, &[])).mNumPlayers;
+    let players = crate::gamecpp::records::world_rts(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize)
+        .mNumPlayers;
     let pid = |p: P| -> c_ulong {
         // SAFETY: a live player's record
         unsafe { (*crate::gamecpp::records::pl_rts(p)).mPlayerID }
@@ -461,27 +467,25 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 /// ...) in their order, and the list's shutdown.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
-    use super::persist_save::{PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_SEED, PS_TAG_WORLD};
-    // (the seed, camera, world and multiplayer prototypes are Rust's: player/tech round 11)
-    for (op, tag) in [
-        (Some(O::PersistChecksum), 0),
-        (None, PS_TAG_SEED),
-        (Some(O::PersistMap), 0),
-        (None, PS_TAG_CAMERA),
-        (Some(O::PersistPlayers), 0),
-        (Some(O::PersistScenario), 0),
-        (None, PS_TAG_WORLD),
-        (None, PS_TAG_MULTIPLAYER),
-        (Some(O::PersistEffects), 0),
-        (Some(O::PersistCalamity), 0),
-        (Some(O::PersistEnvironment), 0),
+    use super::persist_save::{
+        PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
+        PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
+    };
+    // (every prototype is Rust's: player/tech rounds 11, 12, 13)
+    for tag in [
+        PS_TAG_CHECKSUM,
+        PS_TAG_SEED,
+        PS_TAG_MAP,
+        PS_TAG_CAMERA,
+        PS_TAG_PLAYERS,
+        PS_TAG_SCENARIO,
+        PS_TAG_WORLD,
+        PS_TAG_MULTIPLAYER,
+        PS_TAG_EFFECTS,
+        PS_TAG_CALAMITIES,
+        PS_TAG_ENVIRONMENT,
     ] {
-        match op {
-            Some(op) => {
-                h(op, 0, &[]);
-            }
-            None => super::persistent::register_prototype(tag),
-        }
+        super::persistent::register_prototype(tag);
     }
     let r = h(O::RegisterShutdownPersistents, 0, &[]);
     verify(r == KESE_OK, 1863);
@@ -522,8 +526,7 @@ pub extern "C" fn ee_gamecpp_startup_unload_media() {
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_set_data_paths() {
-    h(O::TexturesSetPath, 0, &[]);
-    h(O::ModelsSetPath, 0, &[]);
+    super::app_direct::managers_set_path();
     h(O::SoundSetPath, 0, &[]);
 }
 
@@ -599,7 +602,11 @@ pub extern "C" fn ee_gamecpp_startup_threads() {
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     h(O::NewDataPreLoading, 0, &[]);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
-    h(O::NewPhysics, GAME_TIMER.load(Ordering::Relaxed) as P, &[]);
+    let physics = crate::physics::ee_physics_new(
+        crate::gamecpp::globals::get!(gGraphics),
+        GAME_TIMER.load(Ordering::Relaxed) as P as *mut c_void,
+    );
+    crate::gamecpp::globals::set!(gPhysics, physics);
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
@@ -685,13 +692,13 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     if super::net::present() {
         h(O::CommDeleteDetached, 0, &[]);
     }
-    let w = hp(O::WorldAddr, 0, &[]);
-    h(O::WWriteLock, w, &[]);
+    let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
+    crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world();
-    h(O::GameStateClear, 0, &[]);
+    crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
-    h(O::WWriteUnlock, w, &[]);
+    crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
@@ -726,8 +733,9 @@ pub extern "C" fn ee_gamecpp_startup_menu_screen() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::ModelsRemoveAll, 0, &[]);
-    for i in 0..h(O::RoCliffTexturesCount, 0, &[]) {
-        h(O::EffectTextureDereference, 0, &[i]);
+    for &texture in super::render_object::CLIFF_TEXTURES.lock().unwrap().iter() {
+        // SAFETY: a texture the cliff textures referenced
+        unsafe { ee_base::util::refcount::release(texture as *mut std::ffi::c_void) };
     }
     h(O::TexturesRemoveAll, 0, &[]);
     h(O::ScreenSetMode, 0, &[screen(), ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed)]);
@@ -736,7 +744,7 @@ pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
         // SAFETY: the font global's storage
         h(O::FontDereference, unsafe { *font_slot(k) } as P, &[]);
     }
-    h(O::DuDevicesClear, 0, &[]);
+    super::utilities::display_clear();
     h(O::DeleteGameWindow, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_delete();
     super::rast::rast().deactivate();
@@ -775,15 +783,24 @@ pub unsafe extern "C" fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, don
 pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
-    h(O::WonNetDeleteDetached, 0, &[]);
+    let won = crate::gamecpp::globals::get!(gWonNet);
+    crate::gamecpp::globals::set!(gWonNet, core::ptr::null_mut());
+    // SAFETY: gWonNet's object (or NULL), no longer reachable
+    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_free(won.cast()) };
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in
-        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
-    {
+    // the physics: its thread quit, then the object freed (gPhysics NULL first)
+    let physics = crate::gamecpp::globals::get!(gPhysics);
+    let rts = crate::rts::physics::fields_of(physics as P);
+    // SAFETY: the live physics' thread and event
+    unsafe { ee_gamecpp_startup_quit_thread((*rts).mThread.cast(), (*rts).mThreadDone.cast()) };
+    crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
+    // SAFETY: gPhysics' object, no longer reachable
+    unsafe { crate::physics::ee_physics_delete(physics) };
+    for (shutdown, delete) in [(O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)] {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }
@@ -791,7 +808,7 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
     h(O::UserInterfaceDelete, 0, &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
@@ -1116,11 +1133,11 @@ const TABLES_2: [(Load, i64); 4] = [
     (Load::Rust(load_animals), 1006),
     (Host(O::DbLoadColorTable), 1014),
     (Host(O::DbLoadAIUnitTargeting), 1022),
-    (Host(O::DbLoadTerrain), 1030),
+    (Load::Rust(super::db_media::ee_gamecpp_db_terrain_load), 1030),
 ];
 const TABLES_3: [(Load, i64); 12] = [
     (Host(O::DbLoadTerrainType), 1042),
-    (Host(O::DbLoadCliffTerrain), 1050),
+    (Load::Rust(super::db_media::ee_gamecpp_db_cliff_load), 1050),
     (Load::Rust(load_civ_powers), 1058),
     (Load::Rust(load_civilizations), 1066),
     (Host(O::DbLoadWeaponToHit), 1082),
@@ -1164,7 +1181,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = h(O::UiInitialize, 0, &[]);
+    let r = crate::gamecpp::sim_calls::ui_initialize();
     verify(r == KESE_OK, 0x47a);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
@@ -1190,9 +1207,13 @@ pub extern "C" fn ee_gamecpp_startup_database() {
     verify(file != 0, 0x4b4);
     super::ambient_io::game_load(file as P);
     h(O::FxFileSpecDelete, file, &[]);
-    let alarm = hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]);
+    let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize;
     if alarm != 0 {
-        h(O::FxSoundObjectLoad, hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]), &[]);
+        h(
+            O::FxSoundObjectLoad,
+            crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize,
+            &[],
+        );
     }
     h(O::GfxEffectsSortMedia, 0, &[]);
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
@@ -1224,7 +1245,11 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
-    h(O::InitPhysicsModels, 0, &[]);
+    // EEInitPhysicsModels: the world table's trample minimum (the models are ee_sim's)
+    let trample = ee_data::tables::ee_data_world_entry(
+        ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32,
+    );
+    ee_sim::units::pm_flight::ee_units_pm_set_trample_min(trample.mFloatValue);
     h(O::NewMouse, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = h(O::MouseLoad, 0, &[]);
@@ -1233,7 +1258,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
     h(O::MouseSetSensitivityPref, 0, &[]);
     super::records::g_mouse_rts().mPointer = 0;
-    h(O::CreateUnitClasses, 0, &[]);
+    crate::gamecpp::sim_calls::create_unit_classes();
     crate::tech_tree::objects::tree_walk(
         crate::tech_tree::objects::global_tree(),
         ee_sim::tech::nodes::EeTechTreeOp::BuildUnitClassInfo,
@@ -1263,7 +1288,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
     unsafe {
         ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
     };
-    h(O::ContinentsShutdown, 0, &[]);
+    super::app_direct::continents_shutdown();
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);
     h(O::DeleteUIManager, 0, &[]);
@@ -1274,9 +1299,8 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
         h(O::MiniMapDelete, 0, &[]);
         super::globals::set!(gMiniMap, core::ptr::null_mut());
     }
-    h(O::AeManagerClear, 0, &[]);
-    h(O::GameStateClear, 0, &[]);
-    h(O::FreePhysicsModels, 0, &[]);
+    crate::gamecpp::sim_calls::ae_clear(false);
+    crate::gamecpp::sim_calls::game_state_clear();
     ee_sim::rmap::object::ee_rmap_generators_clear();
 }
 
@@ -1284,15 +1308,28 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
 /// deleted, the pools freed.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
-    h(O::PathManagerClear, 0, &[]);
+    super::app_direct::path_manager_call(3);
     h(O::TileReleaseUnitListPool, 0, &[]);
-    h(O::DoppelgangerRelease, 0, &[]);
-    h(O::ReportLeakingUnits, 0, &[]);
+    super::app_direct::doppelgangers_release();
+    // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
+    // SAFETY: no unit (the pool's own walk)
+    unsafe {
+        ee_sim::units::u12a_small::game::ee_units_cu_tiny(
+            ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_REPORT_LEAKING,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+        )
+    };
     ee_sim::units::script::ee_units_script_delete_all();
-    h(O::ReleaseUnitClasses, 0, &[]);
-    let alarm = hp(O::SoundObjectGet, 0, &[962]);
+    crate::gamecpp::sim_calls::release_unit_classes();
+    let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
-        h(O::FxSoundObjectUnload, hp(O::SoundObjectGet, 0, &[962]), &[]);
+        h(O::FxSoundObjectUnload, crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, &[]);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
@@ -1301,7 +1338,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     if calamities != 0 {
         crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_classes(calamities as *mut std::ffi::c_void);
     }
-    h(O::DatabaseObjectsClear, 0, &[]);
+    ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
     crate::preload_media::ee_preload_unload_effects();
     crate::preload_media::ee_preload_delete_media_table();
@@ -1309,22 +1346,23 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::preload_media::ee_preload_unload_sounds();
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
-    for op in [O::TargetingTableUnload, O::TerrainTableUnload] {
-        h(op, 0, &[]);
-    }
+    ee_data::tables::ee_data_ai_targeting_unload();
+    super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
-    for op in [O::TerrainTypesUnload, O::CliffTerrainUnload, O::UpgradeTableUnload, O::UnitBehaviorUnload] {
-        h(op, 0, &[]);
-    }
-    h(O::StartingResourcesUnload, 0, &[]);
+    h(O::TerrainTypesUnload, 0, &[]);
+    super::db_media::ee_gamecpp_db_cliff_unload();
+    ee_data_list_clear(EeDataList::Upgrades);
+    ee_data_list_clear(EeDataList::UnitBehaviors);
+    ee_data_list_clear(EeDataList::StartingResources);
     ee_data_list_clear(EeDataList::GameVariants);
     h(O::WorldTableClear, 0, &[]);
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    for op in [O::CalamityManagerDestroy, O::DeleteResource, O::ComplexUnitReleasePool, O::NodePoolDumpStats] {
-        h(op, 0, &[]);
-    }
+    h(O::CalamityManagerDestroy, 0, &[]);
+    h(O::DeleteResource, 0, &[]);
+    crate::gamecpp::sim_calls::cu_release_pool();
+    h(O::NodePoolDumpStats, 0, &[]);
     crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
@@ -1354,7 +1392,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_load_sound(
         if !none(s) {
             i = h(O::SoundPlaySample, 0, &[s as i64]) as c_ulong;
             if none(i) {
-                h(O::SoundUnloadSample, 0, &[s as i64]);
+                crate::gamecpp::gameops_direct::sound_unload_sample(0, &[s as i64], &[]);
                 s = c_ulong::MAX;
             } else if flag as u8 == 1 {
                 h(O::SoundRegisterOneShot, 0, &[s as i64, i as i64]);

@@ -42,7 +42,6 @@ pub enum EeCampaignCpp {
     /// `((std::vector<UWideString>*)p)->push_back(a0)`
     WidePush,
     WideClear,
-    BuiltInCampaign,
     AvailablePoints,
     AddPoints,
     CivBuilderEdit,
@@ -128,13 +127,6 @@ pub enum EeCampaignCpp {
     HeaderListMedia,
     /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
     PersistentLoad,
-    /// the restorable's manager deleted (its pointer cleared)
-    PersistentFreeManager,
-    // ---- EECampaignFormManager (p: the manager)
-    /// `&mCampaignName`
-    FormCampaignName,
-    /// `mChecksum = a0`
-    FormSetChecksum,
     /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
     FileChecksum,
     /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0
@@ -143,33 +135,19 @@ pub enum EeCampaignCpp {
     BuiltInChecksum,
     /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)`
     SelectForm,
-    /// `((UIForm*)p)->GetFormManager()`
-    FormManager,
-    /// `((UIForm*)p)->SetFormManager((UIFormManager*)a0)`
-    SetFormManager,
-    /// `static_cast<UIFormManager*>(new EECampaignFormManager)`
-    NewFormManager,
 }
 
 use EeCampaignCpp as O;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use super::EeCampaignCpp;
-    extern "C" {
-        // EECampaignProgress.cpp
-        pub fn ee_campaigncpp(op: EeCampaignCpp, p: usize, a: *const i64) -> i64;
-    }
-}
-
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-mod sys {
-    use super::EeCampaignCpp;
-    pub unsafe fn ee_campaigncpp(op: EeCampaignCpp, _: usize, _: *const i64) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
+fn h_impl(op: O, _: P, _: &[i64; 4]) -> i64 {
+    panic!("no C++ in the tests ({op:?})")
+}
+
+#[cfg(not(test))]
+fn h_impl(op: O, p: P, a: &[i64; 4]) -> i64 {
+    crate::campaign_host::answer(op, p, a)
 }
 
 type P = usize;
@@ -183,8 +161,7 @@ fn mbs_icmp(a: i64, b: i64) -> i32 {
 fn h(op: O, p: P, a: &[i64]) -> i64 {
     let mut ai = [0i64; 4];
     ai[..a.len()].copy_from_slice(a);
-    // SAFETY: the host's operation over the C++ objects the caller holds
-    unsafe { sys::ee_campaigncpp(op, p, ai.as_ptr()) }
+    h_impl(op, p, &ai)
 }
 
 /// The text sink the C++ fills (`ee_campaign_text_push`).
@@ -391,7 +368,7 @@ impl EeCampaignProgress {
             self.count = 0;
         }
         h(O::ArchiveDelete, archive, &[]);
-        h(O::PathDereference, path, &[]);
+        crate::screens::obj_direct::ref_release(path);
         result
     }
 
@@ -399,9 +376,8 @@ impl EeCampaignProgress {
     /// given the civilization saved after the previous scenario and the civ points then available.
     pub fn restore_civilization(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: c_ulong) -> c_long {
         let path = h(O::PathNew, 0, &[]) as P;
-        let campaign_c = C::new(campaign);
-        if h(O::BuiltInCampaign, 0, &[campaign_c.a()]) as c_ulong != 0 {
-            h(O::PathDereference, path, &[]);
+        if built_in_campaign(campaign) != 0 {
+            crate::screens::obj_direct::ref_release(path);
             return ERROR_OK;
         }
         let mut extracted = false;
@@ -472,7 +448,7 @@ impl EeCampaignProgress {
             }
         }
         // the search path is released on every path (it was released only when a civilization was extracted)
-        h(O::PathDereference, path, &[]);
+        crate::screens::obj_direct::ref_release(path);
         result
     }
 
@@ -545,7 +521,7 @@ impl EeCampaignProgress {
                     h(O::SpecDelete, found, &[]);
                 }
             }
-            h(O::PathDereference, path, &[]);
+            crate::screens::obj_direct::ref_release(path);
             h(O::ArchiveClose, archive, &[]);
             h(O::ArchiveDelete, archive, &[]);
             h(O::NamesDelete, names, &[]);
@@ -910,8 +886,8 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
                     wide_append(error, &missing);
                 }
             }
-            h(O::PersistentFreeManager, persistent, &[]);
         }
+        // (the chunk owns the manager: its delete deletes it)
         // SAFETY: the loaded persistent, deleted once
         unsafe { crate::gamecpp::persistent::ee_gamecpp_persistent_delete(persistent as *mut std::ffi::c_void) };
     }
@@ -925,7 +901,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
-        let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+        let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
         let loaded =
             crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
         if loaded == ERROR_OK {
@@ -951,7 +927,8 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
                 media_failed = true;
             }
         }
-        crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
+        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+        unsafe { crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
         h(O::SpecDelete, spec, &[]);
     }
     if !result {
@@ -1133,8 +1110,14 @@ pub fn campaign_save(campaign: P, error: P) -> bool {
 
 /// `EECampaignFormManager::UpdateChecksum`: the chosen campaign file's checksum ("Campaigns\<name><extension>" on
 /// the data path; 0 when it is missing).
+#[cfg(not(test))]
 pub fn update_checksum(manager: P) {
-    let name = cat(&[&wide_text(h(O::FormCampaignName, manager, &[]) as P), &text(O::CampaignExtension, 0, &[])]);
+    let m = manager as *mut crate::screens::form_managers::EeScreensCampaignForm;
+    // SAFETY: the live manager (the callers' Get())
+    let name = cat(&[
+        &wide_text(unsafe { core::ptr::addr_of!((*m).mCampaignName) } as P),
+        &text(O::CampaignExtension, 0, &[]),
+    ]);
     let checksum = match find_data(&cat(&[b"Campaigns\\", &name])) {
         Some(spec) => {
             let (empty, name) = (C::new(b""), C::new(&name));
@@ -1145,7 +1128,8 @@ pub fn update_checksum(manager: P) {
         }
         None => 0,
     };
-    h(O::FormSetChecksum, manager, &[checksum]);
+    // SAFETY: the live manager
+    unsafe { (*m).mChecksum = checksum as c_ulong };
 }
 
 /// The built-in campaigns (the three AoC campaigns, the demo, the tutorial: `BuiltInName`'s indices).
@@ -1167,30 +1151,25 @@ pub fn built_in_campaign(name: &[u8]) -> c_ulong {
 
 /// `EECampaignFormManager::Get`: the campaign scenario selection form's manager (a `UIFormManager*`), made and
 /// attached on first use.
+#[cfg(not(test))]
 #[no_mangle]
 pub extern "C" fn ee_campaign_form_manager() -> *mut c_void {
+    use crate::screens::scr_direct::{sci_form_manager as form_manager, sci_form_set_manager as set_form_manager};
     let form = h(O::SelectForm, 0, &[]) as P;
-    let mut manager = h(O::FormManager, form, &[]) as P;
+    let mut manager = form_manager(form);
     if manager == 0 {
-        manager = h(O::NewFormManager, 0, &[]) as P;
-        h(O::SetFormManager, form, &[manager as i64]);
+        manager = crate::screens::form_managers::campaign_new();
+        set_form_manager(form, manager);
     }
     manager as *mut c_void
 }
 
 /// # Safety
 /// `manager` is a live `EECampaignFormManager`.
+#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_campaign_update_checksum(manager: *mut c_void) {
     update_checksum(manager as P)
-}
-
-/// # Safety
-/// `name` is a C string or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_built_in(name: *const c_char) -> c_ulong {
-    // SAFETY: the caller's guarantee
-    built_in_campaign(unsafe { bytes(name) })
 }
 
 /// `EECampaign::Save` (`campaign` the C++ object, `error` its `UWideString&`).

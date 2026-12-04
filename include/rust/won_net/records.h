@@ -43,6 +43,8 @@ enum class EeWonCoreObject {
   Context = 15,
   /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
   Smart = 16,
+  /// a `LobbyLanSocket`'s [`EeWonLanSocket`](crate::qsock::EeWonLanSocket) (a Rust-made one's: netmade.rs)
+  LanSocket = 17,
 };
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.
@@ -69,6 +71,22 @@ enum class EeWonCoreSocketOp {
   RecvCrMsg = 9,
   /// `new AcceptOp(socket)`
   Accept = 10,
+};
+
+/// What a new op of the game is given after its bind (R6 WON lobby and network round 35: the constructor of the C++
+/// subclass DetectFirewallOp, deleted; `RustServerOp::NewFirewall`).
+enum class EeWonHostInit {
+  /// nothing more
+  None = 0,
+  /// `DetectFirewallOp(obj)`: the server context `obj` (`Set(EE_WON_REQHOST_CONTEXT, obj)`)
+  Firewall = 1,
+  /// `GetCertOp(auth)` (the deleted subclass, R6 WON lobby and network round 36): the auth context's server
+  /// context `obj`, then the auth context `obj2`
+  GetCert = 2,
+  /// `PeerAuthOp(addr, auth, type, socket)`: the auth type `num`, the auth context `obj`, the socket `obj2`
+  PeerAuth = 3,
+  /// `PeerAuthServerOp(auth, socket)`: no auth type, the auth context `obj`, the socket `obj2`
+  PeerAuthServer = 4,
 };
 
 /// An unpacked block. The header fields are those read before any failure, as in the C++.
@@ -470,6 +488,71 @@ struct EeWonAddr {
   size_t host_len;
 };
 
+/// A C++ call on an op (`AsyncOp*`).
+using EeWonAsyncOpFn = void(*)(void *op);
+
+/// A C++ call on a completion (`CompletionBase<AsyncOpPtr>*`).
+using EeWonAsyncOpCompletionFn = void(*)(void *completion);
+
+/// What the op object calls back in the C++. One static table serves every op.
+struct EeWonAsyncOpHooks {
+  /// the virtual `RunHook`
+  EeWonAsyncOpFn run_hook;
+  /// the virtual `CleanupHook`
+  EeWonAsyncOpFn cleanup_hook;
+  /// `WONAPICore::QueueOp` (an op without a container)
+  EeWonAsyncOpFn core_queue;
+  /// `WONAPICore::AddTimerOp(op, timeout)`
+  void (*timer_add)(void *op, uint32_t timeout);
+  /// `WONAPICore::RemoveTimerOp(op)`
+  EeWonAsyncOpFn timer_remove;
+  /// `completion->AddRef()`, `completion->Release()`
+  EeWonAsyncOpCompletionFn completion_add_ref;
+  EeWonAsyncOpCompletionFn completion_release;
+  /// `completion->Complete(op)` (the C++ makes the `AsyncOpPtr`)
+  void (*completion_call)(void *completion, void *op);
+  /// `op->AddRef()`, `op->Release()`, `op->Kill(true)` (the tracker's)
+  EeWonAsyncOpFn op_add_ref;
+  EeWonAsyncOpFn op_release;
+  EeWonAsyncOpFn op_kill;
+  /// `object->AddRef()`, `object->Release()` on any `RefCount*` (the op base's objects: sockets, contexts)
+  EeWonAsyncOpFn ref_add;
+  EeWonAsyncOpFn ref_release;
+  /// `new RustCompletion(body)`: a C++ completion (no reference taken yet, as a `new` one) whose `Complete` runs
+  /// [`ee_won_completion_run`] and whose deletion frees the body ([`ee_won_completion_free`])
+  void *(*new_completion)(EeWonCompletion *body);
+  /// the virtual `AsyncOpWithTracker::CallbackHook(child, param)` of `op`
+  bool (*callback_hook)(void *op, void *child, int32_t param);
+};
+
+/// What a C++ subclass of `UDPManagerSendRecvOp` added, in Rust (R6 WON lobby and network round 36: PingGameOp and
+/// RoutingGetUserStatusOp, both deleted): its members (`ctx`), the start of its `RunHook` (the request datagram set
+/// before the base's run), its `CheckResponse` and its destructor, and the constructor's settings. `op` is the C++
+/// op (`RefCount*`).
+struct EeWonUdpBody {
+  /// which body (`EE_WON_UDP_BODY_*`; 0: none)
+  int32_t kind;
+  void *ctx;
+  void (*run)(void *ctx, void *op, const EeWonUdpSendRecvOp *r);
+  /// the status, or [`EE_WON_UDP_BODY_THREW`] for a read past the reply's end (the C++ threw a
+  /// `ReadBufferException`, which the reply wait's check caught)
+  int64_t (*check)(void *ctx, void *op, EeWonReadBuffer *reader);
+  void (*free)(void *ctx);
+  /// `SetNumRetransmits`, `SetMsgTimeout`
+  int32_t retry_limit;
+  uint32_t timeout;
+};
+
+/// A C++ call on one object (an op, a completion or the socket).
+using EeWonQueueFn = void(*)(void *object);
+
+/// What a LAN socket object calls back: the client's references and its back link (`client->mSocket = socket`).
+struct EeWonLanSocketHooks {
+  EeWonQueueFn client_add_ref;
+  EeWonQueueFn client_release;
+  void (*client_set_socket)(void *client, void *socket);
+};
+
 /// An op's run timing (`AsyncOp`'s `mRunMode`, `mStartTime`, `mTimeout`).
 struct EeWonOpTiming {
   int32_t run_mode;
@@ -512,24 +595,6 @@ struct EeWonRouteRecord {
   size_t moderator_name_len;
   const uint16_t *comment;
   size_t comment_len;
-};
-
-/// What a C++ subclass of `UDPManagerSendRecvOp` added, in Rust (R6 WON lobby and network round 36: PingGameOp and
-/// RoutingGetUserStatusOp, both deleted): its members (`ctx`), the start of its `RunHook` (the request datagram set
-/// before the base's run), its `CheckResponse` and its destructor, and the constructor's settings. `op` is the C++
-/// op (`RefCount*`).
-struct EeWonUdpBody {
-  /// which body (`EE_WON_UDP_BODY_*`; 0: none)
-  int32_t kind;
-  void *ctx;
-  void (*run)(void *ctx, void *op, const EeWonUdpSendRecvOp *r);
-  /// the status, or [`EE_WON_UDP_BODY_THREW`] for a read past the reply's end (the C++ threw a
-  /// `ReadBufferException`, which the reply wait's check caught)
-  int64_t (*check)(void *ctx, void *op, EeWonReadBuffer *reader);
-  void (*free)(void *ctx);
-  /// `SetNumRetransmits`, `SetMsgTimeout`
-  int32_t retry_limit;
-  uint32_t timeout;
 };
 
 /// Receives a wide string's `wchar_t` units; valid only during the call.

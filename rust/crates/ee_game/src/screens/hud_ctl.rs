@@ -161,7 +161,8 @@ pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::Ee
     match kind {
         EE_SCREENS_RC_PING => C::Ping,
         EE_SCREENS_RC_PORTRAIT => C::Portrait,
-        EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::TriggerSelectUnits,
         EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,
         EE_SCREENS_RC_MINI_MAP => C::MiniMap,
         _ => C::RustControl,
@@ -178,12 +179,6 @@ pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::E
         EE_SCREENS_UPK_STATUS_BAR => C::MgStatusBar,
         _ => C::Upgrade,
     }
-}
-
-/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
-#[no_mangle]
-pub extern "C" fn ee_screens_rc_mask(kind: u32) -> u32 {
-    rc_mask(kind)
 }
 
 pub const EE_SCREENS_HC_HIDDEN: i64 = 0;
@@ -305,27 +300,20 @@ pub(crate) fn cvtt_u32(value: f32) -> u32 {
     }
 }
 
-/// The C++ host (`ee_screenscpp_hud_ctl`) for the control `cpp`.
+/// The HUD control host for the control `cpp` (all ops answered in Rust).
 #[cfg(not(test))]
 pub(crate) struct Cpp(pub *mut core::ffi::c_void);
 
 #[cfg(not(test))]
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_hud_ctl(ctl: *mut c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
-    }
-}
-
-#[cfg(not(test))]
 impl HudHost for Cpp {
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+    fn op(&mut self, op: u32, a: i64, _b: i64, f: &mut [f32]) -> i64 {
         if let Some(r) = crate::screens::hud_direct::control(self.0, op, a, f) {
             return r;
         }
-        // SAFETY: the control is live while its member runs; f's length covers the op's floats
-        unsafe { sys::ee_screenscpp_hud_ctl(self.0, op, a, b, f.as_mut_ptr()) }
+        if let Some(r) = crate::screens::tk_direct::hud_op(self.0, op, a, f) {
+            return r;
+        }
+        crate::screens::ui15a_direct::hud_op(self.0, op, a, f).unwrap_or(0)
     }
 }
 

@@ -698,15 +698,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
 /// As `ee_screenscpp_sepl`: `p` points at the three handles of the op.
 #[cfg(not(test))]
 pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            pub fn ee_screenscpp_sepl(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-            pub fn ee_screenscpp_sepx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     // SAFETY: the contract (three handles)
     let q = unsafe { [*p as usize, *p.add(1) as usize, *p.add(2) as usize] };
     // SAFETY: the contract
@@ -726,15 +717,21 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
             return unsafe { sepl_direct(EE_SCREENS_SEPL_OP_COMBO_SELECTION, p, i, f) }.unwrap_or(-1);
         }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-            if let Some(r) = crate::screens::editor_seplx::record(op, i, f) {
+            if let Some(r) =
+                crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
+            {
+                return r;
+            }
+            if let Some(r) = crate::screens::editor_seplx::lists(op, p, i) {
+                return r;
+            }
+            if let Some(r) = crate::screens::editor_shells::sepx(op, p, i, f) {
                 return r;
             }
             if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
                 return r;
             }
-            let p = p.map(|v| v as *mut c_void);
-            // SAFETY: the statements take the composed op's live handles
-            unsafe { sys::ee_screenscpp_sepx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+            crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
         };
         if crate::screens::editor_seplx::needs_prestep(op) {
             // SAFETY: the maker's statements take its live record in p0
@@ -749,8 +746,8 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     if let Some(r) = crate::screens::editor_tech::sepl(op, i) {
         return r;
     }
-    // SAFETY: the contract
-    unsafe { sys::ee_screenscpp_sepl(op, p, i.as_mut_ptr(), f.as_mut_ptr()) }
+    // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
+    crate::screens::editor_more_direct::sepl(op, q, i).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host
@@ -934,16 +931,6 @@ pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]
 /// As `ee_screenscpp_semp`: `p` points at the three handles of the op, `i` and `f` at four values each.
 #[cfg(not(test))]
 pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            // (the file's statement host answers these ops too since round 6)
-            #[link_name = "ee_screenscpp_sempx"]
-            pub fn ee_screenscpp_semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     // SAFETY: the contract
     unsafe {
         let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
@@ -962,7 +949,8 @@ pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f
         if let Some(r) = composed {
             return r;
         }
-        sys::ee_screenscpp_semp(op, p, i, f)
+        // the file's statements answer the other ops (Rust's first, then the C++ host's)
+        tabsx::sempx(op, q, &mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]))
     }
 }
 

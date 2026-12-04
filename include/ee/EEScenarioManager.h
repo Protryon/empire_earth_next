@@ -1,108 +1,22 @@
-// C:\EEX\Empire Earth\Scenario Manager\EEScenarioManager.h (RECONSTRUCTION; file name inferred). The scenario
-// manager the world owns (gWorld.mScenarioManager, +0xb24; new 0x23c bytes, ctor 0x1afa90 at 0x1a5940). Only
-// what decompiled units call so far; provisional names. Layout not decoded yet: no
-// members declared. Layout
-// below. Requires <vector>, lle/UWideString.h, ee/EECameraKey.h, ee/EEAreaUtilities.h, ee/EESMMediaStrings.h.
+// EEScenarioManager.h: EEScenarioManager and EECameraKey (backed by Rust ee_sim::scenario).
 #ifndef EE_EESCENARIOMANAGER_H
 #define EE_EESCENARIOMANAGER_H
-
-#include "lle/FSFile.h"
-#include "ee/EECameraKey.h"          // (the layout below needs the complete types)
-#include "ee/EESMMediaStrings.h"
-
 #include "rust/sim/records.h"
-#include "rust/sim/scenario.h"
 
-class FSFileSpec;
-
-
-// TEST ONLY (EE-SIM --scenario): the driver ends each shown dialog message at the next communications tick (as a
-// player who reads every one through), and the UI's end of a message (EEPhysics' message 0x508) is ignored: the
-// scenario's dialogs, and the cinematics that wait for them, then follow the game's ticks, not the wall clock
-extern bool gScenarioSimDialogs;
-
-// The numbers (+0x200..+0x238: the clocks, id counters, cinematic and dialog flags) are the Rust record
-// EeScenarioManagerFields (ee_scenario manager.rs), with the members' names and C++ types
-// No vtable (scenario/RTS round 4): the original's FSPersistent base (vtable 0x445fd8) and its own slots were only
-// ever called through EEScenarioManager* (EEPTPRestorable<EEScenarioManager>, the world, the physics), so they are
-// plain members; the original's sizeof 0x23c
-class EEScenarioManager : public EeScenarioManagerFields {
+class EECameraKey {
 public:
-    EEScenarioManager();
-    // were FSPersistent's slots (vtable 0x445fd8; EEPTPRestorable<EEScenarioManager> calls them by type)
-    // Resets, then reads triggers, conditions, effects, objects, areas, timed and pending effects (dropped when loading
-    // a scenario), ID counters, clocks, media strings, start camera and dialog messages; returns the first error
-    // (after Reset, ee_scenario manager.rs load over the stream, the elements created and kept here: EEScenarioHost.cpp's
-    // stream callback; entry.rs adds the simulation capture's SMSV record)
-    // +0x04 0x1b404a
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_manager_load(this, &inFile, inMajorVersion, inMinorVersion); }
-    // Writes triggers, conditions, effects, objects and areas (not the built-ins), timed and pending effects, ID
-    // counters, clocks, media strings, start camera and dialog messages; returns the first write error (ee_scenario
-    // manager.rs save over the stream)
-    // +0x0c 0x1b4d1a
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_manager_save(this, &outFile, inMajorVersion, inMinorVersion); }
-    // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
-    // object, area and pending effect
-    // +0x10 (??_G 0x1afb95)
-    ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
-    // own slots +0x1c..+0x48 (after FSPersistent::GetTagID +0x18); the remap and renumber slots +0x20..+0x44 are
-    // ee_scenario lists.rs
-    // Unloads the unit class media loaded before, then preloads the media of each unit class a Create Object effect
-    // makes for one fixed player (objects not selected on the map; which: ee_scenario lists.rs prepare_media)
-    // +0x1c 0x1b28c0 (unloads mUnitClassMedia's media, reloads the effects' media)
-    void Prepare() { ee_scenario_en_manager(this, EE_SCENARIO_MN_PREPARE); }
-    // Replaces a unit ID with another in every scenario object
-    // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
-    void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
-    // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
-    // provisional names)
-    // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end
-    EESMCondition* GetCondition(unsigned long inIndex) { return (EESMCondition*)this->GetEntry(EE_SCENARIO_LIST_CONDITIONS, inIndex); }
-    // inline (COMDAT 0x182d82, emitted by EESETSEffect.cpp; GetCondition's shape): effect inIndex, 0 past the end
-    EESMEffect* GetEffect(unsigned long inIndex) { return (EESMEffect*)this->GetEntry(EE_SCENARIO_LIST_EFFECTS, inIndex); }
-    // the condition screen's slots call these with its +0x04 + 1 (provisional names by address)
-    // the effect screen's slots (provisional names by address)
-
-    // EEScenarioManager.cpp's own members (provisional names unless stated)
-    // Empties the scenario back to its defaults (an Always True condition, a Do Nothing effect, a None object, the
-    // Off Map and Previous Location areas); zeroes the clocks and ID counters, clears the timed and pending effects
-    // (ee_scenario entry.rs: the numbers and the timed effects, manager.rs reset; the lists and their built-ins, lists.rs
-    // reset)
-    // 0x1afbb1 (the ctor and Load 0x1b4081)
-    void Reset() { ee_scenario_en_manager(this, EE_SCENARIO_MN_RESET); }
-    void* NewEntry(unsigned long inList) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_NEW, inList, 0, 0, NULL); }
-    bool DeleteEntry(unsigned long inList, unsigned long inIndex) { return ee_scenario_en_list(this, EE_SCENARIO_LS_DELETE, inList, inIndex, 0, NULL) != 0; }
-    void* DuplicateEntry(unsigned long inList, unsigned long inIndex) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_DUPLICATE, inList, inIndex, 0, NULL); }
-    // 0x1b260a: a scenario player choice (0 nature, 1/3 humans, 2/4 computers, 5/6 random, 7.. player n - 6) as one
-    // player (the result, -1 if none) and the candidate list (provisional name)
-    // 0x1b322d (mID)
-    EESMCondition* FindConditionByID(long inID) { return (EESMCondition*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_CONDITIONS, inID, 0, NULL); }
-    // 0x1b3269 (mID)
-    EESMEffect* FindEffectByID(long inID) { return (EESMEffect*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_EFFECTS, inID, 0, NULL); }
-    // 0x1b32a8 (mL64)
-    EESMObject* FindObjectByID(long inID) { return (EESMObject*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_OBJECTS, inID, 0, NULL); }
-    // inline (COMDATs 0x17da08 / 0x188edd / 0x18ef8a, emitted by the editor's area / object / trigger screens;
-    // GetCondition's shape; provisional names)
-    EESMArea* GetArea(unsigned long inIndex) { return (EESMArea*)this->GetEntry(EE_SCENARIO_LIST_AREAS, inIndex); }
-    EESMObject* GetScenarioObject(unsigned long inIndex) { return (EESMObject*)this->GetEntry(EE_SCENARIO_LIST_OBJECTS, inIndex); }
-    EESMTrigger* GetTrigger(unsigned long inIndex) { return (EESMTrigger*)this->GetEntry(EE_SCENARIO_LIST_TRIGGERS, inIndex); }
-    // the element lists are Rust's (mLists, ee_scenario manager.rs EeScenarioLists; once six std::vectors at +0x0e4 ..
-    // +0x134): list inList's (EE_SCENARIO_LIST_*) size and element inIndex (NULL past the end)
-    unsigned long GetCount(unsigned long inList) const { return (unsigned long)ee_scenario_lists_len(this->mLists, inList); }
-    void* GetEntry(unsigned long inList, unsigned long inIndex) const { return ee_scenario_lists_at(this->mLists, inList, inIndex); }
-    // Layout: the ctor 0x1afa90 (member ctors in order) and the Save/Load field census of
-    // Vector element types are unproven unless stated (4-byte elements: `_Buy` ICF-folded with vector<long>'s);
-    // member names by offset.
-    EECameraKey mK008;                      // +0x008 (ctor 0x12883b)
-    // the export file name (+0x0ac), the last chat text (+0x0c0), the unit classes whose media Prepare loaded
-    // (+0x0d4) and the trigger text import's errors (+0x154): a Rust record (ee_scenario elements.rs)
-    EeScenarioManagerData mData = {};
-    EeScenarioMessages mMessages = {};      // +0x144 (0x40-byte elements by value; a Rust array, ee_scenario elements.rs)
-    EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)
-    EESMMediaStrings mMediaStrings;         // +0x174 (sizeof 0x8c)
-    // +0x200..+0x238: EeScenarioManagerFields (mGameResult, mSavedZoom, mStartX, mStartY, mTime, mTriggerTimer,
-    // mCinematicStartTime, mSavedCameraMode, mNext{Trigger,Condition,Effect,Object,Area}ID, mB234, mIsMovingCamera,
-    // mShowDebugIDs, mIsShowingDialog, mIsEndingCinematic)
+    GETransformation mT00, mT40;
+    GE3DPoint mOffset, mFocus;
+    float mWait, mRate;
+    bool mChanged;
 };
 
+class EEScenarioManager : public EeScenarioManagerFields {
+public:
+    EEScenarioManager() = delete;
+    EECameraKey mK008;
+    EeScenarioManagerData mData = {};
+    EeScenarioMessages mMessages = {};
+    EESMMediaStrings mMediaStrings;
+};
 #endif

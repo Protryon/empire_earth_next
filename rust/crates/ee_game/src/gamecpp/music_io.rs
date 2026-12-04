@@ -16,7 +16,7 @@ use ee_base::ts::{self, EeTsEvent, EeTsThread, EE_TS_OK, EE_TS_WAIT_INFINITE};
 
 use ee_audio::sound::conductorobj::{self, EeSoundConductor};
 
-use super::{hp, O, P};
+use super::P;
 
 /// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
@@ -77,6 +77,13 @@ const EVENT_EXPRESSIONS: [&[u8]; 7] = [
     b"TSScheduler::CreateEvent(this->mStop, false) == keseOK",
 ];
 
+/// `ee_musiccpp_song_score_id` (was Empire Earth.cpp): reads `EEMusicObject::mScoreID` from `EeGameMusicObject`.
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_song_score_id(song: *mut c_void) -> i32 {
+    // SAFETY: live `EeGameMusicObject` allocated by `preload_media::music_new`.
+    unsafe { (*(song as *const crate::preload_media::EeGameMusicObject)).mScoreID as i32 }
+}
+
 /// The constructor: no song, intensity 0, ten minutes to the next song, the generator seeded with the time, the
 /// seven events, the music thread started at `priority` and waited for, then the conductor's intensity.
 #[no_mangle]
@@ -91,7 +98,12 @@ pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c
         (*m).mRequestedIntensity = 0;
         (*m).mState = 0;
         write_volatile(addr_of_mut!((*m).mTimeToNextSong), 600000);
-        (*m).mRandom.seed = ee_base::time::ee_time_get();
+        (*m).mRandom = EeURandom {
+            seed: ee_base::time::ee_time_get(),
+            multiplier: 0x343fd,
+            modulus: 0x8000_0000,
+            increment: 0x269ec3,
+        };
         for (k, expression) in EVENT_EXPRESSIONS.iter().enumerate() {
             let r = ts::ee_ts_event_new(addr_of_mut!((*m).mEvents[k]), false);
             verify(r == EE_TS_OK, 124 + k as c_ulong, expression);
@@ -195,7 +207,7 @@ pub unsafe extern "C" fn ee_musiccpp_set(manager: *mut c_void, field: u32, value
 /// The local player's current epoch (false with no player or tech tree).
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let tree = if player != 0 { crate::tech_tree::objects::player_tree(player) } else { 0 };
     if tree == 0 {
         return false;
@@ -248,6 +260,13 @@ pub unsafe extern "C" fn ee_musiccpp_set_music(manager: *mut c_void, song: *mut 
 pub unsafe extern "C" fn ee_musiccpp_random(manager: *mut c_void) -> f32 {
     // SAFETY: the manager's generator
     unsafe { ee_base::random::ee_urandom_generate(addr_of_mut!((*members(manager)).mRandom)) }
+}
+
+/// `Start()`: `mStart->Set()` (LLE/UI round 12: was EEScreens.cpp's shim).
+#[cfg(not(test))]
+pub(crate) fn request_start(manager: *mut c_void) {
+    // SAFETY: the live manager's events
+    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP - 1]) };
 }
 
 /// `Stop()`: `mStop->Set()`.

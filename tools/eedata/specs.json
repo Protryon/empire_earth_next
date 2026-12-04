@@ -471,7 +471,7 @@
   "dbgraphics": {
    "struct": "EEGraphicObjectRecord",
    "container": "lead",
-   "format": "yaml",
+   "format": "csv",
    "lead": [
     "rowName",
     "mFileName",
@@ -634,7 +634,8 @@
   "dbobjects": {
    "struct": "EEUnitClassRecord",
    "container": "count",
-   "format": "yaml",
+   "format": "csv",
+   "trim_arrays": true,
    "hole": {
     "mFamily": -1,
     "mUnitType": -1,
@@ -958,7 +959,7 @@
   "dbtechtree": {
    "struct": "EETechTreeRecord",
    "container": "techtree",
-   "format": "yaml",
+   "format": "csv",
    "list": [
     "parents",
     "u32"
@@ -12130,7 +12131,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x00"
+     "comment": ""
     },
     {
      "name": "mFloatValue2",
@@ -12139,7 +12140,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x04"
+     "comment": ""
     },
     {
      "name": "mUnusedDatabaseID",
@@ -12148,7 +12149,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x08"
+     "comment": ""
     },
     {
      "name": "mUnusedIndex",
@@ -12157,7 +12158,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x0c"
+     "comment": ""
     },
     {
      "name": "mLongValue",
@@ -12166,7 +12167,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x10 (signed: EECPIntelligence 0x480f9b `fidiv dword [eax+0x10]`; TYPE CENSUS)"
+     "comment": ""
     },
     {
      "name": "mLongValue2",
@@ -12175,7 +12176,7 @@
      "type": "u32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x14"
+     "comment": ""
     },
     {
      "name": "mUnused",
@@ -12184,7 +12185,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x18 (entry 31: 1, entry 48: 0x50200; otherwise 0)"
+     "comment": ""
     }
    ],
    "defaults": {}

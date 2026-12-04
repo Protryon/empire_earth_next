@@ -206,6 +206,9 @@ const uint32_t *ee_won_persist_user_text(const EeWonPersistUser *u,
 /// Gives the function that finds the lobby's object (`LobbyPersist`).
 void ee_won_persist_set_lobby(EeWonPersist *(*f)());
 
+/// Returns the lobby's `EeWonPersist*` (NULL without lobby data).
+EeWonPersist *ee_won_persist_lobby();
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_LOBBY_PERSISTOBJ_H

@@ -620,6 +620,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compmade.rs made
         return unsafe { crate::compmade::free_segment(p as *mut c_void) };
     }
+    // the chat's link (R6 WON round 55)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_CHAT_LINK {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free_link(p as *mut c_void) };
+    }
     // a tree row (R6 WON GUI round 49)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_TREE_ITEM {
@@ -643,6 +649,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
     if unsafe { (*p).kind } == crate::gamewin::EE_WON_RC_WINDOW {
         // SAFETY: one gamewin.rs made
         return unsafe { crate::gamewin::free_window(p as *mut c_void) };
+    }
+    // a window manager (R6 WON round 54)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gamewin::EE_WON_RC_MANAGER {
+        // SAFETY: one gamewin.rs made
+        return unsafe { crate::gamewin::free_manager(p as *mut c_void) };
     }
     // a colour scheme (R6 WON round 52)
     // SAFETY: as above
@@ -684,6 +696,11 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
     // rustref.rs, round 46; every kind is numbered once in ee_won_net rckind.rs)
     // SAFETY: as above
     let kind = unsafe { (*p).kind };
+    // a game ComponentConfig (R6 WON round 55)
+    if kind == ee_won_net::rckind::EeWonRcKind::CompCfg.raw() {
+        // SAFETY: one compcfg.rs made
+        return unsafe { crate::compcfg::free_made(p as *mut c_void) };
+    }
     if ee_won_net::rckind::EeWonRcKind::is_net(kind) {
         // SAFETY: one of ee_won_net's makers made it (a completion, an HTTP reference)
         return unsafe { ee_won_net::rckind::free_net(p as *mut c_void, kind) };

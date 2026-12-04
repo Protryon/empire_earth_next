@@ -43,10 +43,10 @@ fn report(line: &mut Line, prefix: &str, code: u32, at: usize, thread: u32, fram
 mod win {
     use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-    use windows_sys_059::Win32::System::Diagnostics::Debug::{
+    use windows_sys::Win32::System::Diagnostics::Debug::{
         AddVectoredExceptionHandler, RtlCaptureStackBackTrace, EXCEPTION_POINTERS,
     };
-    use windows_sys_059::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
     use super::Line;
 
@@ -74,6 +74,16 @@ mod win {
         for (a, f) in addresses.iter_mut().zip(&frames[..n]) {
             *a = *f as usize;
         }
+        let mut count = n;
+        if record.ExceptionAddress.is_null() && count < 48 {
+            // SAFETY: ContextRecord is live on a null-call fault; top of stack holds the return address.
+            let ctx = unsafe { &*(*info).ContextRecord };
+            let rsp = ctx.Rsp as *const usize;
+            if !rsp.is_null() {
+                addresses[count] = unsafe { *rsp };
+                count += 1;
+            }
+        }
         // SAFETY: the prefix was leaked by install and is never freed
         let prefix = unsafe {
             std::str::from_utf8_unchecked(std::slice::from_raw_parts(
@@ -84,7 +94,7 @@ mod win {
         let mut line = Line { bytes: [0; 2048], len: 0 };
         // SAFETY: plain reads of the thread id
         let thread = unsafe { GetCurrentThreadId() };
-        super::report(&mut line, prefix, code, record.ExceptionAddress as usize, thread, &addresses[..n]);
+        super::report(&mut line, prefix, code, record.ExceptionAddress as usize, thread, &addresses[..count]);
         // SAFETY: the C runtime's descriptor 2 (where the drivers point stderr), the line's bytes
         unsafe { _write(2, line.bytes.as_ptr().cast(), line.len as u32) };
         EXCEPTION_CONTINUE_SEARCH

@@ -10,6 +10,7 @@
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::fs::cppfile::{ee_fs_read_long, ee_fs_read_ulong, file_close, file_open};
+use ee_base::fs::spec::EeFsMemFileObj;
 use ee_base::fs::CppFile;
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
@@ -135,7 +136,7 @@ impl Pf {
 
 /// A Rust callback the loaded game runs at its first tick (`EEAfterLoad`): `run(data)`, which owns `data`.
 pub fn after_load(run: extern "C" fn(usize), data: usize) {
-    h(O::PvAfterLoad, 0, &[run as usize as i64, data as i64]);
+    crate::physics::ee_physics_after_load_call(false, run, data);
 }
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
@@ -155,7 +156,15 @@ struct CameraChunk {
     value: Ge3DPoint,
 }
 
-/// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment).
+/// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set.
+#[repr(C)]
+struct ChecksumChunk {
+    tag: c_long,
+    rust: *mut ee_base::error::checksum::EeErrorChecksum,
+}
+
+/// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment; player/
+/// tech round 13: a Rust allocation, the object made and deleted by its C++ class: Empire Earth.cpp's St cases).
 #[repr(C)]
 struct ObjectChunk {
     tag: c_long,
@@ -195,6 +204,39 @@ pub fn new_multiplayer() -> P {
     Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as c_long)) as P
 }
 
+/// `new EEPChecksum(verbose)`: an empty checksum chunk.
+pub fn new_checksum(verbose: bool) -> P {
+    let rust = ee_base::error::checksum::ee_error_checksum_new(verbose);
+    Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as c_long, rust })) as P
+}
+
+/// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
+pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::EeErrorChecksum {
+    // SAFETY: a live checksum chunk (the caller matched its tag)
+    unsafe { (*(p as *const ChecksumChunk)).rust }
+}
+
+/// A checksum chunk as an `ESChecksum*` (for the C++ calls that take one: the address of its set's pointer).
+pub fn checksum_object(p: P) -> P {
+    p + std::mem::offset_of!(ChecksumChunk, rust)
+}
+
+/// The C++ class of the object a template chunk of tag `tag` holds: its new and delete (Empire Earth.cpp).
+fn object_ops(tag: i64) -> Option<(O, O)> {
+    Some(match tag {
+        PS_TAG_MAP => (O::StNewEmptyMap, O::StDeleteMap),
+        PS_TAG_SCENARIO => (O::StNewScenarioManager, O::StDeleteScenario),
+        PS_TAG_EFFECTS => (O::StNewEffectManager, O::StDeleteEffects),
+        PS_TAG_ENVIRONMENT => (O::StNewEnvironmentManager, O::StDeleteEnvironment),
+        _ => return None,
+    })
+}
+
+/// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
+pub fn new_object_chunk(tag: i64, object: P) -> P {
+    Box::into_raw(Box::new(ObjectChunk { tag: tag as c_long, object: object as *mut c_void, owned: true })) as P
+}
+
 /// `FSPersistentList::RegisterPersistent` of the prototypes Rust allocates (EERegisterPersistents' seed, camera, world
 /// and multiplayer).
 pub fn register_prototype(tag: i64) {
@@ -202,6 +244,10 @@ pub fn register_prototype(tag: i64) {
         PS_TAG_SEED => new_seed(0),
         PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
         PS_TAG_WORLD => new_world(false),
+        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
+        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
+        PS_TAG_CHECKSUM => new_checksum(true),
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => new_object_chunk(tag, 0),
         _ => new_multiplayer(),
     };
     h(O::PersistRegister, p, &[]);
@@ -294,22 +340,22 @@ pub fn chunk_unown(p: P) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
     // SAFETY: the function's contract
-    let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
-        _ if p.is_null() => return std::ptr::null_mut(),
-        PS_TAG_CHECKSUM => O::PkNewChecksum,
-        PS_TAG_SEED => return new_seed(0) as *mut c_void,
-        PS_TAG_CAMERA => return new_camera(Ge3DPoint::default()) as *mut c_void,
-        PS_TAG_MAP => O::PkNewMap,
-        PS_TAG_SCENARIO => O::PkNewScenario,
-        PS_TAG_EFFECTS => O::PkNewEffects,
-        PS_TAG_ENVIRONMENT => O::PkNewEnvironment,
-        PS_TAG_PLAYERS => O::PkNewPlayers,
-        PS_TAG_WORLD => return new_world(false) as *mut c_void,
-        PS_TAG_MULTIPLAYER => return new_multiplayer() as *mut c_void,
-        PS_TAG_CALAMITIES => O::PsNewCalamityHelper,
-        _ => return std::ptr::null_mut(),
-    };
-    super::hp(op, 0, &[]) as *mut c_void
+    let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
+    (match tag {
+        _ if p.is_null() => 0,
+        PS_TAG_CHECKSUM => new_checksum(true),
+        PS_TAG_SEED => new_seed(0),
+        PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => match object_ops(tag) {
+            Some((make, _)) => new_object_chunk(tag, super::hp(make, 0, &[])),
+            None => 0,
+        },
+        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
+        PS_TAG_WORLD => new_world(false),
+        PS_TAG_MULTIPLAYER => new_multiplayer(),
+        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
+        _ => 0,
+    }) as *mut c_void
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
@@ -411,28 +457,120 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_save(
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
-/// chunks); it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
+/// call.
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
     // SAFETY: the function's contract
-    let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
-        _ if p.is_null() => return,
-        PS_TAG_CHECKSUM => O::PkDeleteChecksum,
-        // SAFETY (the Rust kinds): made by `new_seed` / `new_camera` / `new_world` / `new_multiplayer`, as the tag says
-        PS_TAG_SEED => return drop(unsafe { Box::from_raw(p as *mut SeedChunk) }),
-        PS_TAG_CAMERA => return drop(unsafe { Box::from_raw(p as *mut CameraChunk) }),
-        PS_TAG_MAP => O::PkDeleteMap,
-        PS_TAG_SCENARIO => O::PkDeleteScenario,
-        PS_TAG_EFFECTS => O::PkDeleteEffects,
-        PS_TAG_ENVIRONMENT => O::PkDeleteEnvironment,
-        PS_TAG_PLAYERS => O::PkDeletePlayers,
-        PS_TAG_WORLD => return drop(unsafe { Box::from_raw(p as *mut WorldChunk) }),
-        PS_TAG_MULTIPLAYER => return drop(unsafe { Box::from_raw(p as *mut c_long) }),
-        PS_TAG_CALAMITIES => O::PkDeleteCalamities,
-        _ => return,
-    };
-    h(op, p as P, &[]);
+    let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
+    // SAFETY (each kind): made by its `new_*`, as the tag says
+    unsafe {
+        match tag {
+            _ if p.is_null() => {}
+            PS_TAG_CHECKSUM => {
+                let chunk = Box::from_raw(p as *mut ChecksumChunk);
+                ee_base::error::checksum::ee_error_checksum_free(chunk.rust);
+            }
+            PS_TAG_SEED => drop(Box::from_raw(p as *mut SeedChunk)),
+            PS_TAG_CAMERA => drop(Box::from_raw(p as *mut CameraChunk)),
+            PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
+                // `~EEPTPRestorable`: the object deleted when the chunk owns it
+                let chunk = Box::from_raw(p as *mut ObjectChunk);
+                if let (true, Some((_, delete))) = (chunk.owned && !chunk.object.is_null(), object_ops(tag)) {
+                    h(delete, chunk.object as P, &[]);
+                }
+            }
+            PS_TAG_PLAYERS => super::persist_parts::delete_players(p as P),
+            PS_TAG_WORLD => drop(Box::from_raw(p as *mut WorldChunk)),
+            PS_TAG_MULTIPLAYER => drop(Box::from_raw(p as *mut c_long)),
+            PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p as P),
+            _ => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------------------- the memory files Rust makes
+
+/// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
+/// as [`EeFsMemFileObj`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
+/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_raw`] gave it away.
+pub struct MemFile(pub P);
+
+impl MemFile {
+    pub fn new(block_size: usize, block_count: usize) -> MemFile {
+        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
+        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        spec.kind = EE_FS_KIND_MEMORY;
+        let state = ee_base::fs::ffi::ee_fs_mem_new(block_size, true, block_count);
+        let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as P)
+    }
+
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
+    /// `new FSMemoryFile(state, owns_state)`: wraps an existing `EeFsMemFile*`.
+    pub fn from_state(state: *mut c_void, owns_state: bool) -> MemFile {
+        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
+        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        spec.kind = EE_FS_KIND_MEMORY;
+        let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+        MemFile(
+            Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P
+        )
+    }
+
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
+    pub fn load(&self, file: P) -> i64 {
+        // SAFETY: the live contents and file
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_load_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
+    }
+    /// `Save(outFile)`: the length, then the compacted contents, to `file`.
+    pub fn save(&self, file: P) -> i64 {
+        // SAFETY: the live contents and file
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_save_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
+    }
+
+    /// The file, no longer freed here ([`MemFile::free`] frees it).
+    pub fn into_raw(self) -> P {
+        std::mem::ManuallyDrop::new(self).0
+    }
+
+    /// `delete` of a file [`MemFile::new`] made: its contents and temporary file, then the spec's open file.
+    ///
+    /// # Safety
+    /// `p` came from [`MemFile::into_raw`] and is not used again.
+    pub unsafe fn free(p: P) {
+        if p == 0 {
+            return;
+        }
+        // SAFETY: the function's contract
+        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
+            *unsafe { Box::from_raw(p as *mut EeFsMemFileObj) };
+        // SAFETY: the file's live parts (~FSMemoryFile, then ~UString, then ~FSFileSpec with ~FSFile's strings)
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
+            temporary_file_name.free();
+        }
+        drop(ee_base::fs::spec::TempSpec(spec));
+    }
+}
+
+impl Drop for MemFile {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, freed once
+        unsafe { MemFile::free(self.0) };
+    }
 }
 
 #[cfg(test)]

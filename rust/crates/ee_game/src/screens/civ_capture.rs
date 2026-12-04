@@ -19,7 +19,7 @@ use ee_sim::tech::civ::EeTechCivEntry;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved};
 
 use crate::gamecpp::tech_capture as tc;
-use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
+use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
 
 /// Whether CVMG (the manager's record, once) is written.
 pub(crate) static MANAGER: AtomicBool = AtomicBool::new(false);
@@ -105,10 +105,6 @@ fn loaded_name<C: Cpp + ?Sized>(c: &mut C) -> (Vec<u8>, u32) {
     (name, c.civc_name_length())
 }
 
-fn loaded<C: Cpp + ?Sized>(c: &mut C) -> Vec<u32> {
-    (0..c.civc_loaded_count()).map(|i| c.civc_loaded_at(i)).collect()
-}
-
 /// `MatchesPremadeCivilization(file, name, upgrades, &id)` -> (whether, the name id it always writes).
 fn matches(file: *const c_char, name: &[u8], characters: u32, upgrades: &[u32]) -> (bool, i32) {
     let mut id = -7;
@@ -143,10 +139,10 @@ fn manager<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
         // SAFETY: the entry's NUL-terminated file name
         let file = unsafe { core::ffi::CStr::from_ptr(civ.mFileName.as_ptr()) }.to_bytes().to_vec();
         c.civc_name_clear();
-        c.civc_loaded_clear();
-        r.i32(c.civc_civ_load(EeScreensShimText::of(&file)));
+        let mut list = Vec::new();
+        let out_name = c.civc_name_at();
+        r.i32(crate::screens::civ_load::load_civilization(c, &file, false, out_name, &mut list) as i64);
         let (name, characters) = loaded_name(c);
-        let mut list = loaded(c);
         let (m, id) = matches(civ.mFileName.as_ptr(), &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
@@ -232,11 +228,11 @@ pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply, result: bool, 
     commit(tag(b"CVAP"), &a.record.0);
 }
 
-/// CVLD after `EELoadCivilization(name, directory)`.
+/// CVLD after `EELoadCivilization(name, EEGetCivilizationDirectory(user))`.
 pub(crate) fn load<C: Cpp + ?Sized>(
     c: &mut C,
     name: &[u8],
-    directory: &[u8],
+    user: bool,
     result: c_long,
     civ_name: &[u8],
     upgrades: &[u32],
@@ -247,10 +243,11 @@ pub(crate) fn load<C: Cpp + ?Sized>(
     }
     let mut r = Record::default();
     r.text(name);
-    let user = c.civc_is_user_directory(EeScreensShimText::of(directory));
     r.u32(user as u32);
     if !user {
-        r.text(directory);
+        let mut directory = Vec::new();
+        c.civl_directory(false, EeScreensShimOut::of(&mut directory));
+        r.text(&directory);
     }
     r.i32(result as i64);
     r.text(civ_name);
@@ -301,7 +298,7 @@ mod tests {
         let mut fake = Fake::default();
         let done = AtomicBool::new(false);
         assert!(apply_begin(&mut fake, 0x10002, 1, &done, &mut |_, _: &[u8]| panic!()).is_none());
-        load(&mut fake, b"a", b"d", 0, b"n", &[], &mut |_, _: &[u8]| panic!());
+        load(&mut fake, b"a", false, 0, b"n", &[], &mut |_, _: &[u8]| panic!());
         apply_file(&mut fake, b"a", 0, 0, &mut |_, _: &[u8]| panic!());
         assert_eq!(fake.calls(), "aec_active()\naec_active()\naec_active()");
     }
@@ -309,10 +306,10 @@ mod tests {
     #[test]
     fn a_load_names_the_user_directory_by_a_flag() {
         let mut fake = Fake::default();
-        fake.answer("aec_active", &[1, 1]).answer("civc_is_user_directory", &[1, 0]);
+        fake.answer("aec_active", &[1, 1]).text("civl_directory", b"dir");
         let mut records = Vec::new();
-        load(&mut fake, b"ab", b"dir", 3, b"N", &[7], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
-        load(&mut fake, b"ab", b"dir", 3, b"N", &[], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
+        load(&mut fake, b"ab", true, 3, b"N", &[7], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
+        load(&mut fake, b"ab", false, 3, b"N", &[], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
         assert_eq!(records[0].0, tag(b"CVLD"));
         assert_eq!(
             records[0].1,

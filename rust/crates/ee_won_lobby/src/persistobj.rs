@@ -258,6 +258,16 @@ impl EeWonPersist {
                     return crate::lobbyconf::current().is_none_or(|c| c.append_number_to_default_lan_name) as isize
                 }
                 EeWonPersistOp::Now => return time_now() as isize,
+                EeWonPersistOp::FriendNew => {
+                    // SAFETY: `a` is `b` u32 code units from `persistobj.rs`
+                    let slice =
+                        if b > 0 { unsafe { std::slice::from_raw_parts(a as *const u32, b as usize) } } else { &[] };
+                    return crate::modelobj::made_new_friend_held(slice, c as usize);
+                }
+                EeWonPersistOp::FriendRef => {
+                    crate::hostops::rc(b != 0, a);
+                    return 0;
+                }
                 _ => {}
             }
         }
@@ -269,6 +279,12 @@ impl EeWonPersist {
     }
     /// Units a host op gave (its count through `b`).
     fn op_units(&self, op: EeWonPersistOp, a: isize) -> Vec<u32> {
+        if in_game() && op == EeWonPersistOp::FriendName {
+            // SAFETY: `a` is a live `LobbyFriend` shell; `FriendName` is a `GUIStringData*`
+            let data = unsafe { crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::FriendName) };
+            // SAFETY: `data` is a live `EeWonGstr*`
+            return unsafe { ee_won_gui::guistrobj::data_units(data as *const c_void) };
+        }
         let mut n = 0usize;
         let p = self.op(op, a, &mut n as *mut usize as isize, 0);
         // SAFETY: the host gives `n` units of the object's wchar_t size at `p` (or NULL)
@@ -1304,6 +1320,48 @@ pub extern "C" fn ee_won_persist_set_lobby(f: Option<extern "C" fn() -> *mut EeW
     LOBBY.store(f.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Returns the lobby's `EeWonPersist*` (NULL without lobby data).
+#[no_mangle]
+pub extern "C" fn ee_won_persist_lobby() -> *mut EeWonPersist {
+    lobby()
+}
+
+unsafe fn free_made_persist(data: *mut c_void) {
+    // SAFETY: `data` came from `ee_won_persist_new`
+    unsafe { ee_won_persist_free(data as *mut EeWonPersist) };
+}
+
+extern "C" fn game_persist_fn() -> *mut EeWonPersist {
+    crate::lobbyprv::game_persist()
+}
+
+/// A new Rust-made `LobbyPersistentData` (`EeWonRcKind::Boxed`, 0 references; `EeWonPersist*` at +16).
+pub fn made_new() -> *mut c_void {
+    ee_won_persist_set_lobby(Some(game_persist_fn));
+    // SAFETY: machine id read (null out flag)
+    let id = unsafe { ee_won_net::cdkeystore::ee_won_cdkey_machine_id(std::ptr::null_mut()) } as i32;
+    let key: [i32; 2] = [0x22fa_655f_u32 as i32, id];
+    let host = EeWonPersistHost { ctx: std::ptr::null_mut(), op: None };
+    let ws = if cfg!(windows) { 2 } else { 4 };
+    ee_won_net::rckind::boxed_new(
+        |_| {
+            // SAFETY: `key` is 8 valid bytes
+            unsafe { ee_won_persist_new(host, ws, key.as_ptr().cast(), std::mem::size_of_val(&key)) }.cast()
+        },
+        free_made_persist,
+    )
+}
+
+/// The `EeWonPersist*` inside a Rust-made `LobbyPersistentData*`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub fn made_persist(p: *const c_void) -> *mut EeWonPersist {
+    if p.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `p` is a live Rust-made `LobbyPersistentData` (`RcBoxed`)
+    unsafe { ee_won_net::rckind::boxed_data(p) as *mut EeWonPersist }
+}
+
 /// `time(NULL)` as a `long` (the C++ `long`: 32 bits on Windows).
 fn time_now() -> c_long {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as c_long)
@@ -1339,6 +1397,11 @@ fn num_call(p: *mut EeWonPersist, call: EeWonPersistCall, a: i64, b: i64) -> isi
     unsafe { ee_won_persist_call(p, call, none, none, a, b, std::ptr::null_mut()) }
 }
 
+/// `LobbyPC(call, a, b)` on the lobby's object (NULL without lobby data).
+pub(crate) fn game_num(call: EeWonPersistCall, a: i64, b: i64) -> isize {
+    num_call(lobby(), call, a, b)
+}
+
 /// The model's reads of the saved settings (modelobj.rs's game ops; LobbyModelHost.cpp's until WON lobby/net 43):
 /// `LobbyIsNameIgnored(GUIString(a))`, `LobbyIsCDKeyBlocked(a)`, `LobbyFindFriend(a)` on the lobby's object or NULL.
 pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isize {
@@ -1368,12 +1431,24 @@ pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, 
         None
     }
 }
+/// `LobbyGetConnectionSpeed()` on the lobby's object (50 without lobby data).
+pub(crate) fn game_connection_speed() -> isize {
+    num_call(lobby(), EeWonPersistCall::ConnectionSpeed, 0, 0) as u16 as isize
+}
 /// [`lobby_op`] on the lobby's object, in the game only.
 pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize> {
-    if in_game() {
-        lobby_op(lobby(), op)
-    } else {
-        None
+    use crate::lobbyhost::EeWonLobbyOp as O;
+    if !in_game() {
+        return None;
+    }
+    match op {
+        // `LobbySaveGlobalPrefs(false)`, `LobbySaveUserPrefs(false)` (WONLobbyPrv.cpp's cases until R6 WON round 55)
+        O::SaveGlobalPrefs | O::SaveUserPrefs => {
+            let call = if op == O::SaveGlobalPrefs { EeWonPersistCall::SaveGlobal } else { EeWonPersistCall::SaveUser };
+            num_call(lobby(), call, 0, 0);
+            Some(0)
+        }
+        _ => lobby_op(lobby(), op),
     }
 }
 

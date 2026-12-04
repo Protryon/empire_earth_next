@@ -25,7 +25,7 @@ use ee_sim::astar::storage::AStarRect;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 
 use super::persistent::Pf;
-use super::{h, hd, hp, pa, ptr, Owned, O, P};
+use super::{h, hp, pa, ptr, Owned, O, P};
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
@@ -123,6 +123,14 @@ fn request<'a>(s: P) -> &'a mut P {
     &mut sm(s).request
 }
 
+/// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
+fn storm_center(effect: P) -> [c_long; 2] {
+    let head = effect as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+    // SAFETY: a live storm effect's head and record
+    let s = unsafe { &(*(*head).record).storm };
+    [s.center_x as c_long, s.center_y as c_long]
+}
+
 fn area<'a>(s: P) -> &'a mut EeGamecppStormRect {
     &mut sm(s).area
 }
@@ -172,10 +180,10 @@ pub fn ee_gamecpp_storm_init(storm: *mut c_void, kind: c_long) {
 /// effect over the tiles it visited, the route request; state 2.
 pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     let s = storm as P;
-    let pl = hp(O::DsRandomPlayer, 0, &[]);
+    let pl = super::app_direct::random_player();
     let mut a: P = 0;
     let town = pl != 0 && player_op(pl as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) != 0 && {
-        a = hp(O::DsRandomTown, pl, &[]);
+        a = super::app_direct::random_town(pl);
         a != 0
     };
     if !town {
@@ -184,13 +192,13 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
             a = hp(O::DsLargestAny, 0, &[]);
         }
     }
-    h(O::DsRandomPoint, a, &[ptr(&mut sm(s).goal)]);
+    sm(s).goal = super::app_direct::area_random_point(a);
     let kind = fields(s).mType;
     a = 0;
     if is_rain(kind) {
         a = hp(O::DsLargestWater, 0, &[]);
     } else if is_snow(kind) {
-        if hd(O::PhysGetRandom, 0, &[], &[]) <= 0.5 {
+        if (crate::gamecpp::gameops_direct::phys_get_random_f(0, &[], &[]) as f32) <= 0.5 {
             a = hp(O::DsRandomCliff, 0, &[]);
         } else {
             a = hp(O::DsRandomHill, 0, &[]);
@@ -199,12 +207,12 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     if a == 0 {
         a = hp(O::DsLargestAny, 0, &[]);
     }
-    h(O::DsRandomPoint, a, &[ptr(&mut sm(s).start)]);
+    sm(s).start = super::app_direct::area_random_point(a);
     let start = sm(s).start;
     let size = super::records::world_map_rts().mSize;
     let inner = EeGamecppStormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
-    let steps = h(O::DsRandomLong, 0, &[0x2d, 0x87]) as c_long;
+    let steps = super::app_direct::random_long(0x2d, 0x87);
     let shaper =
         ee_astar_modifier_new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let mut bounds = EeGamecppStormRect::at(start).grown(30, size);
@@ -214,15 +222,15 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     let from = ptr(&mut sm(s).start) as P;
     h(O::DsFindPath, from, &[ptr(&mut bounds), pa(path.0), shaper as usize as i64, pa(visited.0), goal]);
     let graphic = if is_rain(kind) {
-        hp(O::GfxEffectGet, 0, &[EFFECT_RAIN])
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]) as usize
     } else if is_snow(kind) {
-        hp(O::GfxEffectGet, 0, &[EFFECT_SNOW])
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_SNOW], &[]) as usize
     } else {
         0
     };
     let mut handle: u32 = 0;
     h(O::DsCreateWeather, visited.0, &[pa(graphic), ptr(&mut handle)]);
-    *effect(s) = hp(O::EffGet, 0, &[handle as i64]);
+    *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     h(O::DsEffectReference, *effect(s), &[]);
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
@@ -336,7 +344,7 @@ pub fn ee_gamecpp_storm_restore(storm: *mut c_void) -> c_long {
     let s = storm as P;
     let mut result = 0;
     let handle = *effect(s) as u32;
-    *effect(s) = hp(O::EffGet, 0, &[handle as i64]);
+    *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     if *effect(s) != 0 {
         h(O::DsEffectReference, *effect(s), &[]);
     } else {
@@ -412,8 +420,7 @@ impl StormHost for Host {
     }
     fn distance_squared(&mut self, goal: bool) -> c_long {
         // the effect's centre to the goal or the route's next tile (U2DPoint<long>::DistanceToSquared)
-        let mut c: [c_long; 2] = [0; 2];
-        h(O::DsCenter, *effect(self.0), &[ptr(&mut c)]);
+        let c = storm_center(*effect(self.0));
         let t = target(self.0, goal);
         let (dx, dy) = (c[0].wrapping_sub(t[0]), c[1].wrapping_sub(t[1]));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -422,8 +429,16 @@ impl StormHost for Host {
         sm(self.0).path.pop();
     }
     fn move_to(&mut self, goal: bool) {
-        let mut t = target(self.0, goal);
-        h(O::DsMove, *effect(self.0), &[ptr(&mut t), ptr(area(self.0))]);
+        let t = target(self.0, goal);
+        // SAFETY: the storm's live effect and its area
+        unsafe {
+            super::ro_views::ee_gamecpp_fx_storm_move(
+                *effect(self.0) as *mut c_void,
+                t[0],
+                t[1],
+                area(self.0) as *mut EeGamecppStormRect as *mut _,
+            )
+        };
     }
     fn tile_count(&mut self) -> c_ulong {
         h(O::DsTileCount, *effect(self.0), &[]) as c_ulong
@@ -437,13 +452,13 @@ impl StormHost for Host {
         }
     }
     fn game_speed(&mut self) -> f32 {
-        hd(O::FwWorldSpeed, 0, &[], &[])
+        super::records::g_rts().mGameSpeed
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        hd(O::PhysRandomRange, 0, &[], &[min, max])
+        crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[min, max]) as f32
     }
     fn random(&mut self) -> f32 {
-        hd(O::C11CgRandom, 0, &[], &[])
+        crate::gamecpp::physics_random()
     }
     fn reset_color(&mut self) {
         // `mManager->mC18 = gStormColor` (a default GEColor: white)
@@ -512,8 +527,7 @@ fn capture_storm(s: P, phase: u32, time: c_ulong) {
     }
     r.u32((*request(s) != 0) as u32);
     if *effect(s) != 0 {
-        let mut c: [c_long; 2] = [0; 2];
-        h(O::DsCenter, *effect(s), &[ptr(&mut c)]);
+        let c = storm_center(*effect(s));
         r.i32(c[0] as i32);
         r.i32(c[1] as i32);
         r.u32(h(O::DsTileCount, *effect(s), &[]) as u32);
@@ -626,7 +640,7 @@ pub extern "C" fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
         *state = 0;
     }
     let interval = ef(m).mInterval;
-    let next = um::lrintf(hd(O::FwWorldSpeed, 0, &[], &[]) * interval as f32) as c_long;
+    let next = um::lrintf(super::records::g_rts().mGameSpeed * interval as f32) as c_long;
     ef(m).mNextStep = (next as c_ulong).wrapping_add(time);
 }
 
@@ -645,9 +659,11 @@ fn update_storms(m: P, time: c_ulong) {
         i -= 1;
     }
     let max = ef(m).mMaxStorms as c_ulong;
-    if (storms(m) as u64) < max as u64 && hd(O::PhysRandomRange, 0, &[], &[0.0001, 1.0]) <= 0.2 {
-        hd(O::C11CgRandom, 0, &[], &[]);
-        h(O::GfxEffectGet, 0, &[EFFECT_RAIN]);
+    if (storms(m) as u64) < max as u64
+        && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
+    {
+        crate::gamecpp::physics_random();
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]);
     }
 }
 
@@ -690,7 +706,7 @@ fn update_wind(m: P) {
         let rate = ef(m).mWindRate;
         ef(m).mWind = wind_toward(wind, target, rate);
     } else {
-        let target = hd(O::PhysRandomRange, 0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]);
+        let target = crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]) as f32;
         ef(m).mWindTarget = target;
         if wind != target {
             ef(m).mWindRate = wind_rate(wind, target);

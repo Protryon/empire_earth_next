@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/sim/records.h"
 
 extern "C" {
 
@@ -21,7 +22,7 @@ void ee_gamecpp_tech_update_interface(void *tree,
 /// `io` is the walk's live record; `tree` an EETechTree.
 int32_t ee_gamecpp_tech_host(void *tree,
                              int32_t op,
-                             void *io);
+                             EeTechHostIo *io);
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
 /// epoch range reset to all epochs.
@@ -31,11 +32,16 @@ long ee_gamecpp_tech_load_file(void *tree,
 /// EETechTree::UnloadAll: every epoch unloaded.
 void ee_gamecpp_tech_unload_all(void *tree);
 
-/// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
-void ee_gamecpp_tech_node_ids(void *tree,
-                              bool all,
-                              long epoch,
-                              void *out);
+/// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none),
+/// the first `capacity` of them written to `out` (NULL with 0: only counted); returns their count.
+///
+/// # Safety
+/// `out` holds `capacity` ids (or is NULL with 0).
+size_t ee_gamecpp_tech_node_ids(void *tree,
+                                bool all,
+                                long epoch,
+                                long *out,
+                                size_t capacity);
 
 /// EETechTree::SumCostsUncaptured: the resource costs of a tech and every unresearched prerequisite and upgrade path
 /// to it (ee_sim's sum over the tree's nodes).
@@ -81,9 +87,6 @@ void *ee_gamecpp_tech_node_hot_key(void *node);
 /// EETechTreeEpoch::DeleteNodes (`unload`: Unload, each node unloaded first, then the epoch's data deleted; 0).
 long ee_gamecpp_tech_epoch_delete_nodes(void *epoch,
                                         bool unload);
-
-/// EETechTreeEpoch::GetNodeIDs: the epoch's node ids appended.
-void ee_gamecpp_tech_epoch_node_ids(void *epoch, void *out);
 
 /// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),
 /// then the epoch's own.

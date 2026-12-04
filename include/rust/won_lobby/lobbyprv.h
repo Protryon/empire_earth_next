@@ -68,9 +68,10 @@ enum class EeWonLobbyPrvOp : uint32_t {
   ReadMaster,
   /// `p->mInitError = sPrvComponentConfig->mConfigError`.
   ErrorFromConfig,
-  /// `return WonGuard([&] { return PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }); });`.
+  /// `return WonGuard([&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); return 1; });` (a config error the
+  /// init error: [`config_try`]).
   LogicMgrInit,
-  /// `return WonGuard([&] { return PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }); });`.
+  /// `return WonGuard([&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); return 1; });`.
   InitFuncRun,
   /// `p->mChatCommandParser->InitCommands()`.
   ChatParserInitCommands,
@@ -260,6 +261,8 @@ enum class EeWonLobbyPrvOp : uint32_t {
   AllocGameOptionsCtrl,
   /// `sPrvTable->AddAllocator("PlayerOptionsCtrl",NewConfigOf<ContainerConfig>,NewComponentOf<Container>)`.
   AllocPlayerOptionsCtrl,
+  /// `p->mInitError = GUIString(PrvText(a))` (a config error's text: its bytes and length; R6 WON round 54).
+  InitErrorSet,
 };
 
 /// The calls in.

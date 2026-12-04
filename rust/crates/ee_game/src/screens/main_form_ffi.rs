@@ -118,7 +118,6 @@ pub extern "C" fn ee_screens_main_form_show_information(call: *mut c_void) {
 }
 
 /// `EEUIFMainGame`'s constructor after `UIForm`'s, over the host's call record (it reads no control).
-#[no_mangle]
 pub extern "C" fn ee_screens_main_form_construct(call: *mut c_void) {
     main_form::construct(&mut Host(call));
 }
@@ -163,6 +162,27 @@ pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64) {
         ee_uwstring_delete(call.name.rec);
         ee_uwstring_delete(call.chat.rec);
     }
+}
+
+/// `form->Rust(which, a)` (an `EE_SCREENS_MF_DO_*` member) from Rust, on a call record of the form alone (as
+/// [`set_ui_state_of`]).
+#[cfg(not(test))]
+pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
+    use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
+    use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
+    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
+    // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
+    let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
+    o.mForm = form;
+    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let r = ee_screens_main_form_member(&mut call as *mut FormCallHead as *mut c_void, which, a);
+    // SAFETY: the three records made above, not used again
+    unsafe {
+        ee_uwstring_delete(call.text.rec);
+        ee_uwstring_delete(call.name.rec);
+        ee_uwstring_delete(call.chat.rec);
+    }
+    r
 }
 
 /// `EEUIFMainGame::SetEntityGroup(group)`.

@@ -19,7 +19,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{h, hp, Owned, O, P};
+use super::{h, Owned, O, P};
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
@@ -50,7 +50,7 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
     let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         body(u);
-        u = hp(O::UnNext, u, &[]);
+        u = crate::gamecpp::records::unit_next(u);
     }
 }
 
@@ -104,7 +104,7 @@ fn c_line(line: &[u8]) -> CString {
 /// `RevealMap`'s kill: every unit of the player (resource units emptied first); not `all`: the local player's
 /// viewed unit and its active group's units are spared.
 fn kill(pl: P, all: bool) {
-    let current = hp(O::WorldCurrentPlayer, 0, &[]);
+    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     each_unit(pl, |u| {
         let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
         if !all && pobj(current).mViewedUnit as P == u {
@@ -112,15 +112,15 @@ fn kill(pl: P, all: bool) {
         }
         if cx != 0 {
             if all || !super::message::group_contains(pobj(current).mActiveGroup as P, cx) {
-                h(O::UnKill, cx, &[0, 0, 0]);
+                crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {
             if uf(u).mResourceAmount != 0 {
                 uf(u).mResourceAmount = 0;
             }
-            h(O::UnKill, u, &[0, 0, 0]);
+            crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
             if class_of(u).mCategory == CATEGORY_RESOURCE {
-                player_kill_unit(hp(O::UnPlayer, u, &[]), u);
+                player_kill_unit(crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize, u);
             }
         }
     });
@@ -163,7 +163,7 @@ fn action(action: CheatAction, player: c_ulong) {
         CheatAction::Explore => explore_unseen(pl),
         CheatAction::MakeVisible => {
             // the message that makes the whole world visible, from the local player only
-            if pl == hp(O::WorldCurrentPlayer, 0, &[]) {
+            if pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
@@ -231,7 +231,7 @@ fn action(action: CheatAction, player: c_ulong) {
             f.mInstantBuild = !f.mInstantBuild;
         }
         CheatAction::EndGame { win } => {
-            let local = pl == hp(O::WorldCurrentPlayer, 0, &[]);
+            let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             // SAFETY: the physics global, set while a game runs
             crate::physics::ee_physics_end_game(
                 unsafe { *std::ptr::addr_of!(super::globals::gPhysics) },

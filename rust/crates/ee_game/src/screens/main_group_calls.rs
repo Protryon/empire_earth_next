@@ -254,7 +254,7 @@ fn member(group: usize, which: u32, unit: usize, b: i64) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGMainGroup::ShowCommands(unit)`.

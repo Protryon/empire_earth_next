@@ -22,6 +22,7 @@ pub mod combo;
 pub mod comboobj;
 pub mod controlobj;
 pub mod controls_table;
+pub mod ctlslots;
 pub mod cutoff;
 pub mod direct;
 pub mod draw;
@@ -57,6 +58,120 @@ pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
 pub mod lle_hosts;
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub mod lle_make;
+#[cfg(any(test, feature = "no_cpp"))]
+#[allow(clippy::missing_safety_doc)]
+pub mod lle_make {
+    use core::ffi::{c_ulong, c_void};
+    use ee_render::ge::cppobj::CppUWideString;
+
+    use crate::graphobj::{EeUiGraphFormatFn, EeUiGraphKind};
+    use crate::ids::UIControlType;
+    use crate::listobj::{EeUiList, EeUiListKind};
+    use crate::lle_control::RustControlHead;
+    use crate::rect::UiRect;
+    use crate::tableobj::EeUiTableMake;
+
+    #[repr(C)]
+    pub struct RustLinesView {
+        pub list: *mut EeUiList,
+        pub which: u32,
+    }
+
+    #[repr(C)]
+    pub struct RustLBString {
+        pub head: RustControlHead,
+        pub rust: *mut EeUiList,
+        pub data: RustLinesView,
+        pub copy: RustLinesView,
+        pub text: *mut c_void,
+        pub copied_text: *mut c_void,
+    }
+
+    #[repr(C)]
+    pub struct CppWideVec {
+        pub begin: *const CppUWideString,
+        pub end: *const CppUWideString,
+        pub cap: *const CppUWideString,
+    }
+
+    impl CppWideVec {
+        pub const EMPTY: Self = Self { begin: core::ptr::null(), end: core::ptr::null(), cap: core::ptr::null() };
+        pub unsafe fn from_raw(_ptr: *const c_void, _len: usize) -> Self {
+            Self::EMPTY
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn init_head<T>(
+        _: *mut c_void,
+        _: *mut RustControlHead,
+        _: UIControlType,
+        _: c_ulong,
+        _: UiRect,
+        _: *mut c_void,
+        _: c_ulong,
+        _: c_ulong,
+        _: c_ulong,
+    ) {
+        unreachable!()
+    }
+    pub unsafe fn manager_bitmap(_: *mut c_void, _: isize) -> *mut c_void {
+        unreachable!()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn init_lbstring_in_place<T>(
+        _: *mut RustLBString,
+        _: c_ulong,
+        _: *const c_void,
+        _: *mut c_void,
+        _: bool,
+        _: UiRect,
+        _: *mut c_void,
+        _: c_ulong,
+        _: c_ulong,
+        _: EeUiListKind,
+    ) {
+        unreachable!()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn make_graph(
+        _: c_ulong,
+        _: UiRect,
+        _: *mut c_void,
+        _: c_ulong,
+        _: c_ulong,
+        _: EeUiGraphKind,
+        _: EeUiGraphFormatFn,
+    ) -> *mut c_void {
+        unreachable!()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn make_tristate(
+        _: c_ulong,
+        _: *const c_void,
+        _: *mut c_void,
+        _: UiRect,
+        _: *mut c_void,
+        _: c_ulong,
+        _: c_ulong,
+    ) -> *mut c_void {
+        unreachable!()
+    }
+    pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
+        unreachable!()
+    }
+    pub unsafe fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
+        unreachable!()
+    }
+    pub fn strings_new() -> usize {
+        unreachable!()
+    }
+    pub fn strings_clear(_: usize) {
+        unreachable!()
+    }
+}
 pub mod lle_manager;
 pub mod lle_table;
 pub mod manager;

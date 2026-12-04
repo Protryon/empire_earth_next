@@ -45,6 +45,10 @@ impl Net {
     pub fn is_client(self) -> bool {
         !self.client.is_null()
     }
+    /// `IsServer`.
+    pub fn is_server(self) -> bool {
+        !self.server.is_null()
+    }
     /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
     pub fn get(self, f: EeNetCommsField) -> u32 {
         // SAFETY: the live object's fields

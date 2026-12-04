@@ -535,9 +535,9 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
                 crate::wmobj::EE_WON_WM_HANDLER_CALL => unsafe { crate::wmobj::deliver_call(b) },
                 _ => None,
             };
-            // (a Rust-made event, only the game's, has no C++ Deliver: one whose window went is dropped)
-            // SAFETY: the game's live event
-            r.or_else(|| (crate::compobj::is_game() && unsafe { crate::wmobj::is_rust_event(b) }).then_some(0))
+            // (in the game any other event delivers nothing: a Rust-made one whose window went is dropped, and a C++
+            // one's Deliver was WindowEventBase's empty virtual, gone in R6 WON round 53)
+            r.or_else(|| crate::compobj::is_game().then_some(0))
         }
         Op::WmWin if a == EeWonWmWin::HandleMouse as isize => handle(b, C::HandleMouseEvent, c),
         Op::WmWin if a == EeWonWmWin::HandleKey as isize => handle(b, C::HandleKeyEvent, c),

@@ -9,7 +9,7 @@
 //! 209/210 the points left, 448 accept), 15 the name dialog (410 the name), 16 save (420 the files, 562 the name),
 //! 17 load (425 the files), 35 the predefined civilizations' choice. A civilization file is the keyed text when
 //! every upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the
-//! campaign's `EEApplyCivilizationFile` and the server's `EECBRequestUpgrades` stay C++ (the simulation's).
+//! campaign's `EEApplyCivilizationFile` stays C++ (the simulation's; the server's upgrade request is gamecpp message.rs').
 
 use core::ffi::c_long;
 use std::sync::atomic::{AtomicPtr, Ordering};

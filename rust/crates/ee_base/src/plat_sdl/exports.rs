@@ -41,6 +41,9 @@ static WAKE_EVENT: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
 static ACTIVATE_EVENT: AtomicU32 = AtomicU32::new(0);
 // the game icon's pixels (PlatWindowSetIcon, off Windows)
+#[cfg(not(windows))]
+include!(concat!(env!("OUT_DIR"), "/game_icon.rs"));
+
 static ICON_PIXELS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static ICON_SIZE: AtomicI32 = AtomicI32::new(0);
 
@@ -317,8 +320,12 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
     #[cfg(not(windows))]
     {
         // the game's icon (Windows: the exe's resource): macOS shows it in the Dock, X11/Wayland on the window
-        let icon = ICON_PIXELS.load(Ordering::SeqCst);
-        let size = ICON_SIZE.load(Ordering::SeqCst);
+        let mut icon = ICON_PIXELS.load(Ordering::SeqCst);
+        let mut size = ICON_SIZE.load(Ordering::SeqCst);
+        if icon.is_null() && GAME_ICON_SIZE > 0 {
+            icon = GAME_ICON_BGRA.as_ptr().cast_mut().cast();
+            size = GAME_ICON_SIZE;
+        }
         if !icon.is_null() && size > 0 {
             let surface = SDL_CreateSurfaceFrom(size, size, PIXELFORMAT_ARGB8888, icon, size * 4);
             if !surface.is_null() {

@@ -57,6 +57,7 @@ IS_LINUX = sys.platform.startswith("linux")
 IS_MACOS = sys.platform == "darwin"
 
 PLATFORM_HEADERS = ROOT / "include"
+TEST_PLATFORM_HEADERS = ROOT / "tests" / "platform" / "include"
 # the platform layer that is still C++; the rest is Rust (rust/crates/ee_base/src/plat_core and ee_plat_sys, in ee_rust:
 # rust_libs below)
 POSIX_IMPL = []
@@ -232,7 +233,8 @@ def rust_libs(target):
     """The Rust library (the platform layer lives in it) and what its objects need from the system."""
     lib = str(rust_build.ensure(target.name))
     if target.os == "windows":
-        return [lib]
+        # the platform layer's SDL calls (ee_base plat_sdl): SDL3, static, as the game links it (tools/build.py)
+        return [lib, *map(str, sdl_libs(target))]
     # the sound device (cpal): ALSA on Linux (libasound2-dev to build), Core Audio on macOS
     if target.os == "linux":
         return [lib, "-lasound", "-lpthread", "-ldl", "-lm"]
@@ -382,7 +384,7 @@ def cmd_test(a):
         sys.exit(f"{t.name}: {why}")
     srcs = [*platform_sources(t), ROOT / "tests" / "platform" / "plat_test.cpp"]
     libs = rust_libs(t)
-    exe = build_program(t, "plat_test", srcs, includes=[PLATFORM_HEADERS], libs=libs)
+    exe = build_program(t, "plat_test", srcs, includes=[TEST_PLATFORM_HEADERS, PLATFORM_HEADERS], libs=libs)
     print(f"built {exe}")
     if a.no_run:
         return 0
@@ -403,7 +405,7 @@ def cmd_fonttest(a):
         sys.exit(f"{t.name}: {why}")
     # PlatFont is Rust (rust/crates/ee_base/src/plat_ui, in ee_rust); nothing else of the library pulls SDL in
     srcs = [ROOT / "tests" / "platform" / "font_test.cpp"]
-    exe = build_program(t, "font_test", srcs, includes=[PLATFORM_HEADERS], libs=rust_libs(t))
+    exe = build_program(t, "font_test", srcs, includes=[TEST_PLATFORM_HEADERS, PLATFORM_HEADERS], libs=rust_libs(t))
     print(f"built {exe}")
     if a.no_run:
         return 0
@@ -428,7 +430,7 @@ def cmd_tcptest(a):
     exe = out / ("tcp_test" + t.exe_suffix)
     game = [*TCP_ENGINE_UNITS, ROOT / "tools" / "tcp_test" / "tcp_test.cpp"]
     # the game's include path and dialect (tools/clang_build.py; on POSIX the census's, include/compat/ first)
-    inc = [ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [TEST_PLATFORM_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     defs = ["EE_STATIC", "WIN32", "NDEBUG", "_WINDOWS"]
     # the engine units with the engine's module define (tools/ee.py MODULE_FLAGS "lle")
     unit_defs = lambda src: [*defs, *(["LOWLEVELENGINE_EXPORTS"] if src in TCP_ENGINE_UNITS else [])]
@@ -446,9 +448,7 @@ def cmd_tcptest(a):
             run([t.clang(), *flags, "/c", *[f"/I{i}" for i in inc], *[f"/D{d}" for d in unit_defs(src)],
                  f"/Fo{obj}", src], env=env)
             objs.append(obj)
-        # the session drivers define Rust functions the engine's inlines call (their stand-ins): theirs come first
-        multiple = ["/FORCE:MULTIPLE"] if name.startswith("ee_session") else []
-        run([ee.LLD_LINK, "/nologo", f"/OUT:{exe}", "/SUBSYSTEM:CONSOLE", "/DEBUG", *multiple, *objs, *rust_libs(t), "libcmt.lib",
+        run([ee.LLD_LINK, "/nologo", f"/OUT:{exe}", "/SUBSYSTEM:CONSOLE", "/DEBUG", *objs, *rust_libs(t), "libcmt.lib",
              "libvcruntime.lib", "libucrt.lib", "libcpmt.lib", "oldnames.lib", *WIN32_SYSLIBS], env=env)
     else:
         base = t.base_flags()
@@ -484,8 +484,6 @@ WON_TESTS = {
     "won_socket_test": "won_ops_test",
     # the socket ops, BlockingSocket / QueueSocket, the async op machinery and WONAPICore's threads
     "won_ops_test": [],  # (WONAPICore is header-only: ee_won apicore.rs; the C++ hooks are WONRouting.h's, ConfigObject's host WONLobbyConfig.h's: AsyncOp.cpp went in R6 WON lobby and network round 44)
-    # the async machinery's events (golden: rust/crates/ee_won_net/src/golden_asyncop.txt, recorded over the C++ classes)
-    "won_asyncop_test": "won_ops_test",
     # the socket classes' events (golden: rust/crates/ee_won_net/src/golden_sockobj.txt, recorded over the C++ classes)
     "won_sockobj_test": "won_ops_test",
     # the references and lifetimes of the queue socket, the UDP manager and its ops, the timer, the op container and
@@ -1054,7 +1052,7 @@ TEST_LINK_LOOSE = {"windows": ["/FORCE:UNRESOLVED"], "linux": ["-Wl,--unresolved
 
 def test_include_path(first_inc=None):
     """The include path of a tests/won or tests/net program's game units."""
-    inc = [*([first_inc] if first_inc else []), ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [*([first_inc] if first_inc else []), TEST_PLATFORM_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     # the original units' copies (tests/net/orig_*) include the Rust headers by the names they had before the crate
     # restructure: forwarding headers to the module headers, after the include path
     inc.append(ROOT / "tests" / "net" / "rust_names")
@@ -1364,7 +1362,7 @@ def cmd_sdltest(a):
     if t.os == "linux":
         libs += ["-lm", "-ldl"]
     exe = build_program(t, "sdl_test", srcs,
-                        includes=[sdl_prefix(t) / "include", *([COMPAT] if t.posix else []), PLATFORM_HEADERS],
+                        includes=[sdl_prefix(t) / "include", *([COMPAT] if t.posix else []), TEST_PLATFORM_HEADERS, PLATFORM_HEADERS],
                         libs=libs, defines=["SDL_MAIN_HANDLED"])
     print(f"built {exe}")
     if a.no_run:
@@ -1463,10 +1461,8 @@ def cmd_census(a):
     # the include path of the Windows build (verify.include_paths) minus the MSVC/SDK directories, with the compat
     # headers first; the platform layer's POSIX implementation replaces src/Platform/Win32 (compiled as units here)
     inc = [COMPAT, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
-    if (TC / "src" / f"SDL3-{SDL_VERSION}" / "include").exists():   # the window layer (src/Platform/SDL)
+    if (TC / "src" / f"SDL3-{SDL_VERSION}" / "include").exists():   # the window layer
         inc.append(TC / "src" / f"SDL3-{SDL_VERSION}" / "include")
-    if (TC / "fonts").exists():   # the built-in fonts for compilers without #embed
-        inc.append(font_arrays(t))
     have = {pathlib.Path(j[1]).resolve() for j in jobs}
     for s in platform_sources(t):
         if pathlib.Path(s).resolve() not in have:
@@ -1743,11 +1739,8 @@ def cmd_game(a):
     for s in platform_sources(t):
         if pathlib.Path(s).resolve() not in have:
             jobs.append(("platform", s, ""))
-    # the window icon's pixels (the generated gen/PlatIconData.h) handed to the Rust window layer at start-up
-    jobs.append(("platform", ROOT / "src" / "Platform" / "SDL" / "PlatWindowIcon.c", ""))
     inc = [COMPAT, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS],
-           sdl_prefix(t) / "include", font_arrays(t)]
-    icon_header(t)   # gen/PlatIconData.h, beside the font arrays
+           sdl_prefix(t) / "include"]
     opt = ["-O1"] if not a.debug else ["-O0"]
     san = [f"-fsanitize={a.sanitize}", "-fno-omit-frame-pointer"] if a.sanitize else []
     opt += san

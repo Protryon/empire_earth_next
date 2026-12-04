@@ -83,12 +83,18 @@ enum class EeWonErrScreenOp : uint32_t {
   BackgroundDrop,
   /// `sErrDialog = NULL`.
   DialogDrop,
+  /// `gLobbyInitError`'s text (its data; the game's build, R6 WON round 54).
+  InitError,
 };
 
 /// The host: `(op) -> result`.
 using EeWonErrScreenHostFn = ptrdiff_t(*)(EeWonErrScreenOp op);
 
 extern "C" {
+
+/// The dialog the game's build made, for the host's `FailureSet` (`gLobbyFailureDialog = sErrDialog`; no reference
+/// added).
+void *ee_won_lobby_error_dialog();
 
 /// `LobbyGetContainer()`: the lobby's container, the error dialog after a failed start, or NULL (0).
 ///

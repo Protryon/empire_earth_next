@@ -235,12 +235,6 @@ constexpr static const uint32_t EE_COMBAT_XA_APPLY_HIT = 3;
 /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
 constexpr static const uint32_t EE_COMBAT_XA_AREA_DAMAGE = 4;
 
-/// CBGO: the attack, attack-ground and heal goals' GetDestination (extra 0, 1: the attack goal's last target tile
-/// after) and Suits (attack ground: the target point's bits)
-constexpr static const uint32_t EE_COMBAT_GO_DESTINATION = 1;
-
-constexpr static const uint32_t EE_COMBAT_GO_SUITS = 2;
-
 /// `ee_units_cg_host`'s `GetModel()->GetNumParts()` of the unit
 constexpr static const int32_t EE_UNITS_CG_MODEL_PARTS = 5000;
 
@@ -2540,8 +2534,8 @@ struct EeCombatLaunchOut {
   int32_t tile[2];
 };
 
-/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
-/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
+/// The query context's plain members (cg_context.rs's `QueryContext`, the record first; until units round 21
+/// EECombatGoals.cpp's `EEQueryContext`): the call's unit, goal and class, Attacked's goal
 /// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
 /// world hosts' `ctx` is this record (cg_view.rs answers its statements).
 struct EeUnitsQueryFields {
@@ -2655,12 +2649,24 @@ int32_t ee_combat_conversion_cost_captured(const EeCombatConversionCostIn *input
 /// `input` must point to a valid record.
 EeCombatConversionOut ee_combat_conversion_captured(const EeCombatConversionIn *input);
 
-extern int64_t ee_units_cg_host(int32_t op,
-                                uint64_t unit,
-                                uint64_t a,
-                                int64_t b,
-                                int64_t c,
-                                float (*f)[4]);
+/// `EEToHitTable::GetAttackFactor` (0xdbe44; was EETerrainTable.cpp's): the factor of an attack kind against a unit
+/// class (its family row of the damage table), 0 when the class cannot be attacked or a player is missing; scaled by
+/// the game's difficulty rule (gameoptions.yaml) when exactly one side is human (player 0 aside). With its CBAF record.
+///
+/// # Safety
+/// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
+float ee_combat_attack_factor_of(long kind,
+                                 uint64_t class_,
+                                 unsigned long player,
+                                 unsigned long target);
+
+/// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
+extern int32_t ee_units_cgq_intersects(void *ctx,
+                                       uint64_t candidate,
+                                       const float (*line)[6],
+                                       int32_t segment,
+                                       uint32_t lod,
+                                       float scale);
 
 /// `EECombatCondition`
 int32_t ee_units_cg_condition(int32_t kind,
@@ -2690,10 +2696,10 @@ void ee_combat_capture_read_of(uint32_t which,
                                uint32_t e1,
                                uint32_t e2);
 
-/// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, EECombatGoals.cpp's EEQueryHostOf): the tile
+/// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
 /// of `object`'s footprint nearest to the context's unit, `mUnit->GetNearestFootprintTile(object, &x, &y)`.
 /// # Safety
-/// `context` is EECombatGoals.cpp's query context, whose first member is the call's unit; `object` a live unit;
+/// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit;
 /// `out` two ints.
 void ee_units_cgq_footprint_tile(void *context,
                                  uint64_t object,

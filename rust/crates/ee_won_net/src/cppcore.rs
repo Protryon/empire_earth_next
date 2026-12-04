@@ -83,6 +83,8 @@ pub enum EeWonCoreObject {
     Context = 15,
     /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
     Smart = 16,
+    /// a `LobbyLanSocket`'s [`EeWonLanSocket`](crate::qsock::EeWonLanSocket) (a Rust-made one's: netmade.rs)
+    LanSocket = 17,
 }
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.
@@ -218,13 +220,19 @@ pub fn bind(core: *const EeWonCoreHooks) {
     }
 }
 
-pub(crate) fn core() -> Option<&'static EeWonCoreHooks> {
+pub fn core() -> Option<&'static EeWonCoreHooks> {
     // SAFETY: a bound table lives for the program
     unsafe { CORE.load(Ordering::Acquire).as_ref() }
 }
 
+/// The bound core table pointer (null if unbound).
+pub fn bound_core() -> *const EeWonCoreHooks {
+    CORE.load(Ordering::Acquire)
+}
+
 /// The Rust object of a C++ object (null for none).
-pub(crate) fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
     if object.is_null() {
         return null_mut();
     }

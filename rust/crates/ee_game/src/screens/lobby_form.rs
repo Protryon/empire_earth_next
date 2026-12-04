@@ -194,6 +194,80 @@ pub const EE_SCREENS_LE_RULE_ENGINES: u32 = 19;
 pub const EE_SCREENS_LE_RULE_DEFAULT_COLOUR: u32 = 20;
 pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 
+/// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
+#[cfg(not(test))]
+pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
+    use ee_data::tables::{
+        ee_data_list_count, ee_data_list_get, ee_data_world_entry, EeDataGameVariantFields, EeDataList,
+        EeDataStartingResourcesFields,
+    };
+    let rules = crate::gamecpp::options::option_rules();
+    match which {
+        EE_SCREENS_LE_RULE_EPOCHS => ee_sim::tech::tech_ids::ee_tech_epoch_count() as u32,
+        EE_SCREENS_LE_RULE_EPOCH_TITLE => ee_sim::tech::tech_ids::ee_tech_epoch_title_id(arg as i32) as u32,
+        EE_SCREENS_LE_RULE_ENGINES => crate::cp_engine::ee_cp_engine_choice_count() as u32,
+        EE_SCREENS_LE_RULE_UNIT_MINIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_minimum) as u32,
+        EE_SCREENS_LE_RULE_UNIT_MAXIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_maximum) as u32,
+        EE_SCREENS_LE_RULE_UNIT_STEP => rules.unit_limit_step as u32,
+        EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => crate::gamecpp::options::rule_long(&rules.wonders_maximum) as u32,
+        EE_SCREENS_LE_RULE_MAP_SIZES => rules.map_sizes.len() as u32,
+        EE_SCREENS_LE_RULE_MAP_SIZE_NAME => rules.map_sizes.get(arg as usize).map_or(0, |r| r.name_id as u32),
+        EE_SCREENS_LE_RULE_DIFFICULTIES => rules.difficulties.len() as u32,
+        EE_SCREENS_LE_RULE_DIFFICULTY_NAME => rules.difficulties.get(arg as usize).map_or(0, |r| r.name_id as u32),
+        EE_SCREENS_LE_RULE_SPEEDS => rules.speeds.len() as u32,
+        EE_SCREENS_LE_RULE_SPEED_NAME => rules.speeds.get(arg as usize).map_or(0, |r| r.name_id as u32),
+        EE_SCREENS_LE_RULE_VARIANTS => ee_data_list_count(EeDataList::GameVariants) as u32,
+        EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => {
+            if (arg as usize) < ee_data_list_count(EeDataList::GameVariants) {
+                let p = ee_data_list_get(EeDataList::GameVariants, arg as usize) as *const EeDataGameVariantFields;
+                // SAFETY: live entry of `GameVariants`
+                unsafe { (*p).mSelectable as u32 }
+            } else {
+                0
+            }
+        }
+        EE_SCREENS_LE_RULE_VARIANT_NAME => {
+            if (arg as usize) < ee_data_list_count(EeDataList::GameVariants) {
+                let p = ee_data_list_get(EeDataList::GameVariants, arg as usize) as *const EeDataGameVariantFields;
+                // SAFETY: live entry of `GameVariants`
+                unsafe { (*p).mNameID as u32 }
+            } else {
+                0
+            }
+        }
+        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => ee_data_list_count(EeDataList::StartingResources) as u32,
+        EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME => {
+            let p = ee_data_list_get(EeDataList::StartingResources, arg as c_long as usize)
+                as *const EeDataStartingResourcesFields;
+            // SAFETY: live entry of `StartingResources`
+            unsafe { (*p).mNameID as u32 }
+        }
+        EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => {
+            if (arg as usize) < ee_data_list_count(EeDataList::StartingResources) {
+                let p = ee_data_list_get(EeDataList::StartingResources, arg as usize)
+                    as *const EeDataStartingResourcesFields;
+                // SAFETY: live entry of `StartingResources`
+                unsafe { (*p).mNameID as u32 }
+            } else {
+                0
+            }
+        }
+        EE_SCREENS_LE_RULE_GENERATORS => ee_sim::rmap::object::ee_rmap_generator_count() as u32,
+        EE_SCREENS_LE_RULE_DEFAULT_COLOUR => {
+            if arg < 16 {
+                crate::gamecpp::globals::get!(gDefaultPlayerColors)[arg as usize] as u32
+            } else {
+                0
+            }
+        }
+        EE_SCREENS_LE_RULE_STARTING_CITIZENS => {
+            ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
+                .mLongValue as u32
+        }
+        _ => 0,
+    }
+}
+
 /// The forms a host call names (the event's: [`LE_FORM_EVENT`]).
 pub const LE_FORM_LOBBY: u32 = 26;
 pub const LE_FORM_LOAD: u32 = 4;

@@ -121,9 +121,8 @@ unsafe fn place_into(
     }
 }
 
-/// `EEFormation`'s members from `mOrientation` on (ee/EEFormation.h; the units' lane, round 14: the groups' and the
-/// herds' formation statements read and write them here). EEWorldLayout.cpp registers where they start in the
-/// object (`formation_fields`); EEGroup.cpp checks each member's place.
+/// `EEFormation`'s members (the original's from `mOrientation` on; ee/EEFormation.h until units round 21: the groups'
+/// and the herds' formation statements read and write them here).
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeFormationFields {
@@ -138,14 +137,63 @@ pub struct EeFormationFields {
     pub mMinRadius: f32,
 }
 
-/// The fields of the formation `formation` (an `EEFormation*`).
+/// A group formation (RTTI EEFormation > UReferenceCounter, vtable 0x43f838; units round 21: Rust's): its members and
+/// its reference count, the object deleted at the last [`formation_dereference`]. The original's eight subclasses only
+/// gave a type its constructor's members (capture.rs `shape_of`).
+struct Formation {
+    fields: EeFormationFields,
+    references: u32,
+}
+
+/// `EEFormation::Create(kind)`: types 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward,
+/// outward circle (one reference; the identity orientation, centre 0, heading 0, `mB5C` set, a circle's minimum
+/// radius 0.5); 0 for another type.
+pub fn formation_new(kind: c_long) -> u64 {
+    if !(0..8).contains(&kind) {
+        return 0;
+    }
+    let fields = EeFormationFields {
+        mOrientation: GeTransformation::IDENTITY.m,
+        mCenter: [0.0; 3],
+        mHeading: 0.0,
+        mType: kind,
+        mB5C: true,
+        mMinRadius: 0.5,
+    };
+    Box::into_raw(Box::new(Formation { fields, references: 1 })) as usize as u64
+}
+
+/// `formation->Reference()`.
+///
+/// # Safety
+/// `formation` is a live formation.
+pub unsafe fn formation_reference(formation: u64) {
+    // SAFETY: the caller's contract
+    unsafe { (*(formation as usize as *mut Formation)).references += 1 };
+}
+
+/// `formation->Dereference()`: the formation deleted with its last reference.
+///
+/// # Safety
+/// `formation` is a live formation; it is gone after its last reference.
+pub unsafe fn formation_dereference(formation: u64) {
+    let f = formation as usize as *mut Formation;
+    // SAFETY: the caller's contract; the last reference owns the box `formation_new` made
+    unsafe {
+        (*f).references -= 1;
+        if (*f).references == 0 {
+            drop(Box::from_raw(f));
+        }
+    }
+}
+
+/// The fields of the formation `formation` (a [`formation_new`] handle).
 ///
 /// # Safety
 /// `formation` is a live formation, and nothing else holds its fields for the reference's life.
 pub unsafe fn formation_fields<'a>(formation: u64) -> &'a mut EeFormationFields {
-    let at = crate::world::layout::layout().formation_fields;
-    // SAFETY: the caller's contract; the layout's offset of `mOrientation`
-    unsafe { &mut *((formation as usize + at as usize) as *mut EeFormationFields) }
+    // SAFETY: the caller's contract
+    unsafe { &mut (*(formation as usize as *mut Formation)).fields }
 }
 
 /// `EEFormation::Place(units, slots)` into a fresh slot list (one slot per unit; a circle's appending is the
@@ -268,7 +316,7 @@ mod tests {
             let slots = place(kind, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
             assert_eq!(slots.len(), radii.len(), "type {kind}");
             let mut seen: Vec<u32> = slots.iter().map(|s| s.unit).collect();
-            seen.sort_unstable();
+            seen.sort();
             assert_eq!(seen, [0, 1, 2, 3, 4], "type {kind}");
         }
     }

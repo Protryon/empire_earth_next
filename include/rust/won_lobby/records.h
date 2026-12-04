@@ -435,10 +435,6 @@ enum class EeWonEeGlueOp : uint32_t {
   TextHeld = 500,
   /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
   GfxTextWidthHeld,
-  /// `LobbyGame::SetGameFactory(EELobbyNewGame)`.
-  FactoryGame,
-  /// `LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer)`.
-  FactoryPlayer,
   /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
   ResInit,
   /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
@@ -998,6 +994,43 @@ enum class EeWonEeXferOp : uint32_t {
   QueueConnect,
   /// `((QueueSocket*)a)->QueueOp((SocketOp*)b, -1)`.
   QueueOpOn,
+};
+
+/// The popup kinds.
+enum class EeWonLobbyPopupKind : uint32_t {
+  Client = 0,
+  Game = 1,
+  Friend = 2,
+};
+
+/// The dialog kinds (each one of the original classes).
+enum class EeWonLobbyDlgKind : uint32_t {
+  LanName = 0,
+  Password = 1,
+  AddFriend = 2,
+  DirectConnect = 3,
+  LanPort = 4,
+  CreateRoom = 5,
+  CreateGame = 6,
+  AdminAction = 7,
+  /// StatusDialog (round 2): DialogLogic's status box.
+  Status = 8,
+  /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
+  OkCancel = 9,
+  /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
+  Room = 10,
+  /// TOUDialog (round 3): the terms of use.
+  Tou = 11,
+  /// BadUserDialog (round 3): the moderators' banned and muted users.
+  BadUser = 12,
+  /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
+  ChooseAdapter = 13,
+  /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
+  Credits = 14,
+  /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
+  Connect = 15,
+  /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
+  File = 16,
 };
 
 /// The ops (`a`, `b`, `c` as documented; "the control" is the C++ control this object belongs to).
@@ -1860,6 +1893,9 @@ enum class EeWonLobbyCtlOp : uint32_t {
   LinkSetNext,
   /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
   LinkSetPrevious,
+  /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+  /// type, answered in Rust since R6 WON round 54).
+  ReportMissing,
 };
 
 /// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for
@@ -2475,36 +2511,6 @@ enum class EeWonLobbyOp : uint32_t {
   DnsOpAddrAssign,
 };
 
-/// The dialog kinds (each one of the original classes).
-enum class EeWonLobbyDlgKind : uint32_t {
-  LanName = 0,
-  Password = 1,
-  AddFriend = 2,
-  DirectConnect = 3,
-  LanPort = 4,
-  CreateRoom = 5,
-  CreateGame = 6,
-  AdminAction = 7,
-  /// StatusDialog (round 2): DialogLogic's status box.
-  Status = 8,
-  /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
-  OkCancel = 9,
-  /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
-  Room = 10,
-  /// TOUDialog (round 3): the terms of use.
-  Tou = 11,
-  /// BadUserDialog (round 3): the moderators' banned and muted users.
-  BadUser = 12,
-  /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
-  ChooseAdapter = 13,
-  /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
-  Credits = 14,
-  /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
-  Connect = 15,
-  /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
-  File = 16,
-};
-
 /// The ops (`a`, `b`, `c` as documented; a control is a `Component*` this object holds).
 enum class EeWonLobbyDlgOp : uint32_t {
   /// `SafeGetComponent(a, aPtr, b->name, b->file, b->line)` into a `SmartPtr` of `b->ty`; the control with a
@@ -2781,8 +2787,6 @@ enum class EeWonLobbyDlgOp : uint32_t {
   NameLength,
   /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
   FileListInsertName,
-  /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-  NewScrollText,
 };
 
 /// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`
@@ -4175,6 +4179,9 @@ using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
                                          ptrdiff_t a,
                                          ptrdiff_t b,
                                          ptrdiff_t c);
+
+/// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
+using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
 
 /// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
 using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,

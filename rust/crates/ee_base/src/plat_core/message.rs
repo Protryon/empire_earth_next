@@ -90,14 +90,14 @@ fn single_instance_path(directory: Option<&[u8]>, name: &[u8], uid: u32) -> Vec<
 mod imp {
     use super::*;
     use crate::plat_core::sim::gPlatSimMode;
-    use windows_sys_059::Win32::Foundation::GetLastError;
-    use windows_sys_059::Win32::Globalization::GetUserDefaultLangID;
-    use windows_sys_059::Win32::Storage::FileSystem::GetVolumeInformationA;
-    use windows_sys_059::Win32::System::Com::CoUninitialize;
-    use windows_sys_059::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys_059::Win32::System::SystemInformation::{GetVersion, GetWindowsDirectoryA};
-    use windows_sys_059::Win32::System::Threading::CreateMutexA;
-    use windows_sys_059::Win32::UI::WindowsAndMessaging::MessageBoxA;
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Globalization::GetUserDefaultLangID;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationA;
+    use windows_sys::Win32::System::Com::CoUninitialize;
+    use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
+    use windows_sys::Win32::System::SystemInformation::{GetVersion, GetWindowsDirectoryA};
+    use windows_sys::Win32::System::Threading::CreateMutexA;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
 
     extern "C" {
         fn __acrt_iob_func(index: u32) -> *mut libc::FILE;
@@ -452,7 +452,7 @@ mod tests {
     mod windows {
         use super::*;
         use crate::plat_core::sim::gPlatSimMode;
-        use windows_sys_059::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::Foundation::GetLastError;
 
         #[test]
         fn simulation_mode_writes_no_message_box() {

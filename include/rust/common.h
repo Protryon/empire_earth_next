@@ -178,7 +178,16 @@ void gx_set_texture_filtering(unsigned long mode);
 
 void gx_set_brightness(float gamma);
 
-extern float ee_units_pm_host_random();
+void gx_game_size(unsigned long percent,
+                  bool windowed,
+                  unsigned long *out_width,
+                  unsigned long *out_height);
+
+extern void ee_units_uu_host_tiles_delete(void *v);
+
+extern void ee_units_uu_host_units_delete(void *v);
+
+extern void ee_units_uu_host_tiles_set(void *v, const long (*tiles)[2], uint32_t count);
 
 }  // extern "C"
 

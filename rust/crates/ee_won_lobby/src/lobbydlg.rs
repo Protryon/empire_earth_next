@@ -475,8 +475,6 @@ pub enum EeWonLobbyDlgOp {
     NameLength,
     /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
     FileListInsertName,
-    /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-    NewScrollText,
 }
 
 /// The resource row of a dialog string (LobbyDialogHost.cpp's `AdminString` as it was), `None` for the EE game's
@@ -860,6 +858,9 @@ impl EeWonLobbyDlg {
             if let Some(r) = comp_op(op, a, b, c) {
                 return r;
             }
+            if op == Op::Find && ee_won_gui::compobj::is_real_game() {
+                return game_find(a, b);
+            }
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
                 return r;
             }
@@ -877,6 +878,7 @@ impl EeWonLobbyDlg {
                 let out = |o, x, y, z| {
                     crate::lobbytext::dlg_op(o, x, y)
                         .or_else(|| crate::widgets::dlg_op(self.dialog as isize, o, x, y, z))
+                        .or_else(|| crate::ctlgame::dlg_op(self.dialog as isize, o, x, y, z))
                         .unwrap_or_else(|| self.host_op(o, x, y, z))
                 };
                 if let Some(r) = crate::dlgsplit::game_op(op, a, b, c, &out, self.host) {
@@ -889,6 +891,9 @@ impl EeWonLobbyDlg {
 
     /// An op of the C++ host itself.
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
+        if let Some(r) = crate::gameprv::dlg_op(self.dialog as isize, op, a, b) {
+            return r;
+        }
         match self.host {
             // SAFETY: the host is the C++ dialog's (or a test's), called with the dialog it was given for
             Some(f) => unsafe { f(self.dialog, op, a, b, c) },
@@ -1789,10 +1794,46 @@ pub extern "C" fn ee_won_lobbydlg_new_model(
         d.call(EeWonLobbyDlgCall::SetStartTick, tick, 0, 0);
     }
     if kind == EeWonLobbyDlgKind::Credits {
-        let text = d.host_op(Op::NewScrollText, 0, 0, 0);
+        let text = crate::scrolltext::make();
         d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
     }
     Box::into_raw(Box::new(d))
+}
+
+/// The game's `Find` of the config `config`'s slot (an `EeWonLobbyDlgSlot`; LobbyDialogHost's until R6 WON round
+/// 55): the named component held when it is of the slot's type, else reported missing and NULL.
+fn game_find(config: isize, slot: isize) -> isize {
+    use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
+    use EeWonLobbyDlgType as T;
+    // SAFETY: the table's slot; its names are static C string literals
+    let s = unsafe { &*(slot as *const EeWonLobbyDlgSlot) };
+    let (name, file) = unsafe { (std::ffi::CStr::from_ptr(s.name), std::ffi::CStr::from_ptr(s.file)) };
+    let c = ee_won_gui::compcfg::game_child_component(config, name.to_bytes());
+    let made = |k: M| ee_won_comp_made_is(c, k);
+    let fits = match s.ty {
+        T::Input => made(M::InputBox),
+        T::Button => made(M::Button),
+        T::Label => made(M::Label),
+        T::Combo => made(M::ComboBox),
+        T::Component => !c.is_null(),
+        T::Frame => {
+            let sh = ee_won_gui::registry::find(c as isize, ee_won_gui::registry::EeWonGuiKind::Shell);
+            // SAFETY: the component's live shell
+            !sh.is_null()
+                && unsafe { ee_won_gui::shell::ee_won_shell_kind(sh.cast()) }
+                    == ee_won_gui::shell::EeWonShellKind::WonFrameComponent
+        }
+        T::Browser => made(M::Browser),
+        T::MultiList => made(M::MultiListArea),
+        T::List => made(M::ListArea),
+    };
+    if !fits {
+        ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, s.line);
+        return 0;
+    }
+    // SAFETY: the live component
+    unsafe { ee_won_net::rc::add(c) };
+    c as isize
 }
 
 /// Releases the controls (reverse member order) and frees the object.

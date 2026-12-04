@@ -40,6 +40,43 @@ pub enum EeOfFileOp {
 /// The host.
 pub type EeOfFileHostFn = unsafe extern "C" fn(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
+/// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`, was `GEOpenFormatsHost`).
+///
+/// # Safety
+/// `obj` is a live `FSPath` (`PathFind`) or `FSFileSpec` (`File*`); `a`/`b` as [`EeOfFileOp`] describes.
+pub(crate) unsafe extern "C" fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+    // SAFETY: the host contract
+    unsafe {
+        match op {
+            EeOfFileOp::PathFind => {
+                ee_base::fs::path_obj::path_find_file_status(obj, a as *const c_char, &mut *(b as *mut *mut c_void))
+                    as isize
+            }
+            EeOfFileOp::FileOpen => ee_base::fs::cppfile::ee_fs_file_open(obj.cast(), a as c_ulong) as isize,
+            EeOfFileOp::FileLength => {
+                ee_base::fs::cppfile::ee_fs_file_get_length(obj.cast(), a as *mut c_ulong) as isize
+            }
+            EeOfFileOp::FileRead => {
+                let mut read: c_ulong = 0;
+                if ee_base::fs::cppfile::ee_fs_file_read(obj.cast(), a as *mut u8, b as c_ulong, &mut read) == 0 {
+                    read as isize
+                } else {
+                    -1
+                }
+            }
+            EeOfFileOp::FileClose => ee_base::fs::cppfile::ee_fs_file_close(obj.cast()) as isize,
+            EeOfFileOp::FileDelete => {
+                ee_base::fs::path_obj::delete_found_file(obj);
+                0
+            }
+            EeOfFileOp::Verify => {
+                ee_base::error::ee_error_verify(c"openformats".as_ptr(), 0, a as *const c_char);
+                0
+            }
+        }
+    }
+}
+
 const K_ERROR_OK: c_long = 0;
 const K_ERROR_NOT_FOUND: c_long = 3;
 const K_ERROR_FAILED: c_long = 9;

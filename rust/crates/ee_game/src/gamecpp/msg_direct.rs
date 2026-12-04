@@ -78,6 +78,11 @@ pub(crate) fn ui_swap_to_main_game() {
     swap_form(crate::screens::ui_objects::main_game_form());
 }
 
+/// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
+pub(crate) fn ui_swap_to_splash() {
+    swap_form(super::server_direct::form_by_id(23) as *mut c_void);
+}
+
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor() {
     swap_form(crate::screens::ui_objects::editor_form());
@@ -107,16 +112,12 @@ pub(crate) fn main_group_reset(group: P) {
     unsafe { (*(group as *mut crate::screens::main_form_fields::EeScreensMainGroupFields)).mReset = true };
 }
 
-/// `gEEGameUI.mShowCommands(group, the group's shown unit)` (slot 1 of ee/EEGameUI.h's table).
+/// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).
 pub(crate) fn game_ui_show_commands(group: P) {
     #[cfg(not(test))]
     {
         let unit = crate::screens::main_group_ffi::selected_unit(group as *mut c_void);
-        let f = get!(gEEGameUI)[1];
-        // SAFETY: the `void (*)(EEUIFMGMainGroup*, EEUnit*)` the UI's static initialization stored
-        unsafe {
-            core::mem::transmute::<*mut c_void, extern "C" fn(*mut c_void, *mut c_void)>(f)(group as *mut c_void, unit)
-        };
+        crate::screens::main_group_calls::ffi::ee_screens_mg_show_commands(group, unit as usize);
     }
     #[cfg(test)]
     let _ = group;

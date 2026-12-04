@@ -905,7 +905,119 @@ Targets: EEGroup.cpp deleted met; -1,500 C++ lines not met (-871); EEComplexUnit
 
 Gates on 2ed924f8d (origin/rust 445548351 merged): both builds (`--sim`, the test profile) 0/0; headers current (387); resurrect_check PASS on each origin/rust merge; oracle seeds 2-7 identical to the shared ref (each fork after each code commit too); scenario_check 28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle, late, units, groups, placement, transport, missile and calamity PASS; gates.sh GATES PASS (tour; ai-game units [5, 34, 33], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
+## Round 21 (branch `rust-units21`, from round 20's tip 9b6df040a, 2026-11-30 .. 2026-12-01)
+
+The brief: the host cases that only call a Rust body, EEQueryContext/EECombatGoals gone, EEUnitAI.cpp under 500,
+EEComplexUnit.cpp under 900 (the cases whose callee is Rust now), SetLocation/SetTransformation, the dead constants.
+Scored by C++ lines. Nine forks in three waves of three (one per file), run in parallel; the lead merged origin/rust
+four times (74b4a2766, 172fac7e2, 6a66dee9b, 635038f3b), then 57c1cc8c0 (WON 52, main), 191a299a7 (determinism 1,
+LLE/UI 11), 55a126e15 (network plumbing 1), 435034e70 (game core 26) and 2f4838e3d (player/tech 12) before the report.
+
+| Merge | What |
+|---|---|
+| 637e8f14a (A) | 12 cg host cases and the shots' PROJECTILE_UPDATE/ActionChanged/Update in Rust (EECombatShotStep, MissileEvaluateCondition gone); UC_R_SURROUNDING_TILES, CLS_SURROUNDING, UPGRADE_OP_CLASS_*; EEQueryContext, EEQueryRead/Handle/Act/Location, EEQueryHostOf, EEWorldOp and ee_units_cg_query's body deleted: a per-query Rust context (combat/cg_context.rs: the record, the near units and footprint tiles as Vecs, so nested queries keep their own) |
+| eacb17f33 (B) | 101 EEUnitAI.cpp host cases in Rust (trigger, update, GoalOp, tree gathering, uh), AI_H_CONDITION; its statics; 9 one-caller EEUnitGoal members inlined |
+| 52259fbc3 (C) | 78 cu/eu/sight/dop/dm/ghost cases in Rust (units/host_fwd.rs: ee_game's exports and the C++ globals reached through `link_name` aliases); EEGetTradePrice, EEFindLandingPoint, EEGetRandomPointAhead, the sight forwarders, EEReportLeakingUnits/EEDumpLeakedUnits, four ee_rtsucpp shims deleted |
+| 21e739637 (D) | 187 EEUnitClass.cpp cases in Rust (units/uc_host_fwd.rs); ee_units_cz_host deleted whole; EEPlayUnitEffect, EECanConvert, EEGetFacingQuarter, EEAreTilesLevel, EEIsOnTargetTiles, EEDoesWallGateFitOnUnit, CreateRunways, EEShotAttack deleted |
+| 136601a80 (E) | sGoalUnits/sGoalComplexes/sGoalTiles Rust thread-locals; the wall-piece list in Rust; EEUnitGoal's dead members; EETile::IsVisibleTo Rust's |
+| 09246b5ac (F) | EEComplexUnit::SetLocation/SetTransformation deleted (callers call ee_units_cu_set_location/_set_transformation: 15 sites); QueueGoal Rust's (merged onto player/tech 10's ee_units_unit_queue_goal); 46 host cases; gGhostUnitsChanged in ee_game; header trims |
+| d9d1efc89 (G) | EEUnitGoal.h 183 -> 104 and EEUGRust.h 83 -> 41 (dead members, callers call Rust); **EEFormation deleted** (Rust-owned, formations/units.rs, its own count); GetMaxVelocity deleted; gUnitAIWaitScale a Rust constant; EEUnitAI.cpp 467 |
+| 1fc09f7df (H) | 51 more EEUnitClass.cpp cases; 13 one-call members inlined; EEUnitClassImprovement without a vtable; EECalamityClass's 8 forwarders, EECalamity's 5 and three EECalamityManager members answered in ee_game |
+| 0825ae791 (I) | 109 cu/eu/ghost/uu/ub/sr host cases in Rust; 11 ee_units_uu_host_* functions deleted; EERetargetAttack, EETakeOverLoad, EECombatDamageEffect deleted |
+| 374f4ca73, a9c96e572 | EEGetAttackFrameSet deleted; 114 Rust-only op constants with no user left deleted (include/rust shrinks with them) |
+| f0a6e8df1 | the height and projectile-start record writes compare first, as the C++ setters did: a -0.0 kept a 0.0's bits (fork D's cases; the transport capture's PMST, seed 3, found by bisecting the merges) |
+| 5eaa509fc, 547fa9a01, 4a7c4fd0e | merge of game core 25 (calamities and herds Rust-made): the herd's acts through its Rust record, the duplicate `kl_rec` dropped for `records::kl_fields` |
+| 428fb9251 | merge of LLE/UI 11: the screens' formation shims (both sides had deleted a different half) |
+| 57d3db6b9 | patrol_group's id-counter tests take a lock (a parallel `new_group` moved the saved counter: a rust gate flake) |
+| 7ff0d66fd | merge of game core 26 (17 conflicts: both lanes had moved the calamity members; EEContagionManager.cpp and EEPhysicsSweep.cpp deleted there, the sweep host now sweep_game.rs, whose formation arms went with this round's constants) |
+| 6b7dc4412 | merge of player/tech 12 (9 conflicts: the calamity chunk's cases Rust there; the class index and target read in Rust here) |
+
+Measures (port_metrics) against origin/rust 2f4838e3d (merged last): **cpp_lines -1,544** (44,424 -> 42,880),
+compiled files 32 -> 32, code -1,118, shim -951, logic -167, classes -3, extern_c +6, rust_hdrs 0, unsafe +182,
+layout -1, Rust lines +4,332 (against 6a66dee9b, before game core 25 and 26 took some of the same calamity members:
+-1,644). Per file: EEComplexUnit.cpp 1,138 -> 782, EEUnitAI.cpp 800 -> 466, EEUnitClass.cpp 1,142 -> 755,
+EEUnitGoal.h 208 -> 104, EEUGRust.h 83 -> 41, EECombatGoals.h 119 -> 49, EEFOFindNewTargetNearOldTarget.cpp 756 -> 642.
+No test driver deleted (the units have none).
+Class families: EEFormation deleted (UReferenceCounter base gone); EEUnitClassImprovement devirtualized; the
+EECalamityClass/EECalamity forwarders deleted (the classes stay as records).
+Targets: -1,500 met (-1,544); logic <= 0 met (-167); EEComplexUnit.cpp under 900 met (782); EEUnitAI.cpp under 500 met
+(466); EEQueryContext deleted met.
+
+Gates on 5a3fb4584 (origin/rust 57c1cc8c0 merged): both builds (`--sim`, the test profile) 0/0; headers current (387);
+resurrect_check PASS on each origin/rust merge; oracle seeds 2-7 identical to the shared ref; scenario_check 28/28;
+won_host_coverage PASS; saveload matrix `saveload expect: PASS`; captures transport, oracle, late, units, groups and
+calamity PASS (transport: 185 digests equal to the golden, the seed-3 PMST fixed by f0a6e8df1); gates.sh GATES PASS
+(tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS;
+xbuild wontest PASS. Not run (lane check set): effects, space, app, scenario, placement, missile captures, plain
+saveload, sim_editor, eedata, the harness tours.
+Again on 6b7dc4412 (game core 26 and player/tech 12 merged): the same set PASS (transport 185 digests equal to the
+golden; ai-game units [5, 32, 32]) but for xbuild wontest: won_regkey_test and won_regauth_test fail on the
+`%YAML 1.2` / `---` header the config writer emits since deps2 (origin/rust 512cb0647), not this round's code.
+aebf9ddf7 (origin/rust 3810adf0a, LLE/UI 12 merged; the sweep's formation release dropped again): both builds 0/0.
+
+## Round 22 (branch `rust-units22`, from round 21's tip 6621b075f, 2026-12-02 .. 2026-12-03)
+
+The brief: EEUnitClass.cpp's vectors Rust-owned (under 450), EEUnitGoal's locations and the goal queues, EEPCalamityHelper,
+the host cases whose callee is Rust (EEComplexUnit.cpp under 550), the G2 sorts with today's order, -1,500 C++ lines.
+Two forks (A: EEUnitClass.cpp; B: EEComplexUnit.cpp and EEUnitAI.cpp). The owner closed the round early for the lanes'
+restructuring, so it stops at what the two forks and the lead had: no third fork, no G2 side branch.
+
+| Commit | What |
+|---|---|
+| 6bf33ce5c .. f40fef593 (A) | EEUnitClass.cpp 755 -> 615: the tile line, the gate lists (sUcbUnits, sUcbTiles) and the Bundeswehr power as Rust thread cells (uc_scratch_view.rs); `sUnitTypes` a Rust list (uc_rest.rs; the scenario editor reads `ee_units_unit_type_count/at`); its name sort and EESortUnique in Rust; `EEUnitClassImprovement::GetName` -> `ee_units_improvement_name`; the unit utilities' bodies (EEMovePassengers, EEGetHelicopterPriestDestination, EEFindTargetNear, EEConvertUnit), the cargo slot, the epoch's removal rules; the class hosts' cases whose callee is Rust; `gFortressUnloadCost` a Rust constant |
+| 37cc21ae2 (B) | EEComplexUnit.cpp 782 -> 694, EEUnitAI.cpp 466 -> 404: the load sort, the held-units sort and UH_SORT_FARMS in Rust; sUhUnits/sUhRejected Rust-owned; EEGoalDeque and EEWaypointList gone (the goal queues and waypoints are Rust handles: `ee_units_gq_len/get`); EEUnitGoal's New, NewLocation, NewGather, GetLocation, SetLocation, Field and GetGatherResource gone (callers call `ee_units_goal_new_io`); the insurance notice's text, the response ranges, the animal test, the node kind (fork I's stash of round 21, done by hand) in Rust; nine dead unit headers deleted |
+| 99a525151 | EEPCalamityHelper.h and `EEWorld::GetContagionManager` deleted (no C++ reader left; the record is Rust's `PchRecord`) |
+| d057ebf95 | seven dead declarations |
+| df2b283f8, 3857fb985 | merges of rust-units21's final tips (e559d64e4: the globals count 98 and origin/rust a9807e487, scenario/RTS 5; 604bc9659: origin/rust 4bcb9b52d, docs). Conflicts: the units hosts (scenario 5's `mTerrainMesh` pointer and `ee_gamecpp_map_*` calls against this round's deleted cases), EEScenarioManager.cpp, EEPlayer.cpp (line endings only), the globals count |
+
+Measures (port_metrics, rust-units21 604bc9659 .. 3857fb985): **cpp_lines -669** (40,187 -> 39,518), compiled files
+32 -> 32, code -385, shim -269, logic -116, classes -8, extern_c -6, rust_hdrs 389 (0), unsafe +77, layout +4, Rust
+lines +719. Per file: EEUnitClass.cpp 755 -> 615, EEComplexUnit.cpp 782 -> 694, EEUnitAI.cpp 466 -> 404, EEUnitGoal.h
+104 -> 73, EEUGRust.h 41 -> 35, EEUnit.h 423. No test driver deleted.
+Targets: -1,500 not met (-669); logic <= 0 met (-116); EEUnitClass.cpp under 450 not met (615); EEComplexUnit.cpp
+under 550 not met (694); the G2 side branch not made (the round was closed first).
+Class families: EEGoalDeque, EEWaypointList and EEPCalamityHelper deleted.
+
+The G2 sorts: no `std::sort` is left in the units' C++. Each moved sort calls `units::msvc_sort::sort_by`, which gives
+MSVC `std::sort`'s order, ties included, so the oracle and the captures did not move. The ones this round moved, for
+the stable sort and id tie-break of MODERNIZATION_PLAN G2 in a re-baseline window: the held units (cu_view.rs), the
+load goal's units (goal_calls.rs `sort_load_units`), the farms (uh_body.rs `farm_order`), the unit types by name
+(uc_rest.rs) and the gate tiles (uc_scratch_view.rs).
+
+Gates on 3857fb985 (contains origin/rust 4bcb9b52d and the staged round 21 tip e559d64e4): `--sim` and the test profile
+0/0 on all three exes; headers current (389); resurrect_check PASS on both merges; oracle seeds 2-7 identical to the
+shared ref; scenario_check 28/28; won_host_coverage PASS; saveload matrix `saveload expect: PASS`; captures transport
+(185 digests equal to the golden), oracle (598), late (594), units (505), groups (6) and calamity (623) PASS; gates.sh
+GATES PASS (tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game);
+`rust_build.py gate` PASS, no `unreachable_patterns` warning; xbuild wontest: 2 failed, won_regkey_test and won_regauth_test (the config writer's `%YAML 1.2` header on this base; WON 54 re-baselined them on origin/rust 8c0b876e3, which this tip does not contain), every other driver exits 0. Not run (lane check set):
+effects, space, app, scenario, placement, missile captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 22's measure** (left): -669 C++ lines, not -1,500; EEUnitClass.cpp 615 (not under 450), EEComplexUnit.cpp 694
+  (not under 550). Scenario/RTS 5 made the map and the terrain mesh Rust exports (`ee_gamecpp_map_*`, `ee_ge_tm_*`), so
+  the hosts' map and mesh cases can now be answered in Rust: about 34 uses in EEComplexUnit.cpp, EEUnitAI.cpp,
+  EEUnitClass.cpp and EEFOFindNewTargetNearOldTarget.cpp (CreateUnit's ground point and tilt take the map being
+  generated, not gWorld's: pass the map). Still blocked, by callee: the physical model (`mPhysicalModel`),
+  GEModel/EEGraphicObject members outside the graphic record (sounds, turret parts, tags, tag point lists, orbitals,
+  wheels: no layout offsets), `EECombatTagPointChain`, the sound manager and EESoundObject, the memory pools and
+  sCuLeaked, gUserInterface, gPathManager, gCommunications, gAEManager, the player's media and buttons, EEAIArea,
+  gUnitPicker, gViewport, the continent manager's forests and shores, the calamity manager, EEUnitClassUpgrade::Media
+  (`mIsLoadingMedia` and its locks), `mResearchTechnologies`, gUnitClassTable.assign, gDatabaseObjects,
+  `new EEUnitClass`, the UString names, EEGraphicEffect::Get/Load, the tiles' unit node pool.
+  EEFOFindNewTargetNearOldTarget.cpp (625 lines) still has one-statement forwarders to inline at their call sites.
+  `EeRefKind::Formation` (ee_base util/refcount.rs, LLE/UI's file) has no user. The G2 stable sorts wait for a
+  re-baseline window (above). Fork I's stash is superseded (fork B did it by hand) and can be dropped.
+
+- **Round 21's measure** (left): the hosts' cases whose callee is still C++: the physical model, GEModel/EEGraphicObject
+  (model, orbitals, wheels, turrets, tag points), the sound manager, UWideString texts (describe, insurance), the memory
+  pools and sCuLeaked, the terrain mesh and EEMap's geometry, the calamity manager in ee_sim, gUIManager, EETown,
+  CollectEffects, gCommunications, the events list, EEHerd::IsAnimalOnMap, the CP response ranges; sUhUnits/sUhRejected
+  (UH_SORT_FARMS is a std::sort with ties: a Rust sort would move the oracle) and the vectors handed to Rust callees in
+  EEUnitClass.cpp (sUcLine, sUcChain, sUcbUnits, sUcbTiles, sUcpPower); EEUnitGoal's NewLocation, Get/SetLocation (~80
+  callers), New, Field, Call; EEGoalDeque and EEWaypointList; EEPCalamityHelper (player/tech's persistent match).
+  Fork I's stash (`git stash list`: "fork I batch 5 (node kind) not built"; SIGHT_U_NODE_KIND and DM_IS_WONDER via a Rust node_kind, 2 lines)
+  was not built.
 
 - **Round 20's measure**: -871 C++ lines, not -1,500; EEComplexUnit.cpp 1,138 lines, not under 900. Left: the
   host cases that now only call a Rust body (UC_R_SURROUNDING_TILES, CLS_SURROUNDING, CG_GROUND_IMPACT,

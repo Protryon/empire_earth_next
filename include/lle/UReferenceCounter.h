@@ -1,31 +1,15 @@
 // C:\EEX\Low-Level Engine\Utilities\UReferenceCounter.h (RECONSTRUCTION; UReferenceCounter.cpp 0x8104b..0x81d93).
-// Split from lle/LowLevelEngine.h (which still includes it, same token order) so that an engine unit can see the
-// class without the umbrella: File System.cpp is its first includer in link order. Requires LLE_API
-// (lle/LowLevelEngineCore.h).
 #ifndef LLE_UREFERENCECOUNTER_H
 #define LLE_UREFERENCECOUNTER_H
-
-// Every member below is inline (UReferenceCounter.cpp, 0x1008104b.., is gone); the inline
-// block is emitted first by File System.cpp (0x1000436c..0x100043dd, declaration order; the dtor is ICF-folded at
-// 0x1003bf2f).
+#include <stdint.h>
+#include "rust/base/util.h"   // ee_ref_kind, ee_ref_delete
 class LLE_API UReferenceCounter {
 public:
-    // inline: mixer SPIMDuplicateSample increments +4 in place
     void Reference() { this->mReferenceCount++; }
-    // inline (body 0x4370): VC6 refuses to expand the `delete this` body wherever the caller does anything else, so
-    // every engine and plug-in caller calls it out of line (probe: a lone call inlines)
-    void Dereference() { if (--this->mReferenceCount == 0) delete this; }
-    unsigned long GetReferenceCount() const { return this->mReferenceCount; }  // ICF-folded (0x4380)
-    // (the reference-leak report, DumpAllLeakedReferences, was only its title: the original's per-caller tracking had
-    // no caller, so its map was always empty; EEWorld::DumpAllLoadedMedia writes the title)
-    // exported ??0UReferenceCounter@@IAE@XZ (0x4384): protected, the count assigned in the body (vptr stored first;
-    // GEMaterial ctor 0x16b9b)
-    UReferenceCounter() { this->mReferenceCount = 1; }
-    // inline: the mixer's SampleData construction stores the count (1) with no call; the base vtable is
-    // re-stored from the imported ??_7UReferenceCounter@@6B@ in ~SampleData. Protected (exported ??1...@@MAE@XZ).
-    virtual ~UReferenceCounter() {}
-
+    void Dereference() { if (--this->mReferenceCount == 0) ee_ref_delete(this); }
+    explicit UReferenceCounter(uintptr_t inKind) : mRefKind(inKind), mReferenceCount(1) {}
+    uintptr_t mRefKind;                       // +0x00 (the original's vtable): the class's EeRefKind
     unsigned long mReferenceCount;            // proven +0x04
 };
-
+template <class T> uintptr_t URefKind(EeRefKind inKind) { return ee_ref_kind(inKind, [](void* p) { delete static_cast<T*>(p); }); }
 #endif

@@ -8,6 +8,7 @@
 
 #[allow(clippy::needless_range_loop)] // the loops mirror the C++ index by index
 pub mod content;
+pub mod db_tables;
 pub mod dump;
 pub mod ffi;
 pub mod gate;

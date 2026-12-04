@@ -7,6 +7,7 @@
 use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
 
+use super::map_fields::{EeMapColoredRectangle, EeMapColoredRectangleArray, EeMapTileRun, EeMapTileRunArray};
 use super::unit_fields::*;
 use crate::tech::calamity_record::{EeCalamityArray, EeCalamityClassArray, EeCxxCalamity, EeCxxCalamityClass};
 
@@ -110,6 +111,8 @@ raw_array!(EeUnitsLongArray, std::os::raw::c_long);
 raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
 raw_array!(EeUnitsUnitArray, *mut EeCxxUnit);
 raw_array!(EeUnitsIgnoredArray, EeUnitsIgnoredTarget);
+raw_array!(EeMapColoredRectangleArray, EeMapColoredRectangle);
+raw_array!(EeMapTileRunArray, EeMapTileRun);
 raw_array!(EeCalamityArray, *mut EeCxxCalamity);
 raw_array!(EeCalamityClassArray, *mut EeCxxCalamityClass);
 
@@ -145,9 +148,50 @@ pub unsafe extern "C" fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
     free(unsafe { &mut *((unit as usize + super::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) });
 }
 
+/// A unit's turret angles (`mTurretAngles`; units round 22: were the C++'s `new float[n]` and `delete[]`): `n`
+/// zeroed floats after a word that holds `n`, so that [`turret_angles_free`] knows the size. Never null (C++'s
+/// `new float[0]` was not either).
+pub fn turret_angles_new(n: usize) -> *mut f32 {
+    let mut words = vec![0u64; 1 + n.div_ceil(2)].into_boxed_slice();
+    words[0] = n as u64;
+    let base = Box::into_raw(words) as *mut u64;
+    // SAFETY: the data follow the header word inside the allocation
+    unsafe { base.add(1) as *mut f32 }
+}
+
+/// Frees angles of [`turret_angles_new`] (null: nothing, as `delete[] NULL`).
+///
+/// # Safety
+/// `angles` is null or [`turret_angles_new`]'s, not freed yet.
+pub unsafe fn turret_angles_free(angles: *mut f32) {
+    if angles.is_null() {
+        return;
+    }
+    // SAFETY: the caller's contract: the header word precedes the data
+    unsafe {
+        let base = (angles as *mut u64).sub(1);
+        let words = 1 + (*base as usize).div_ceil(2);
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, words)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turret_angles_are_zeroed_and_freed() {
+        for n in [0usize, 1, 2, 5] {
+            let a = turret_angles_new(n);
+            assert!(!a.is_null());
+            // SAFETY: n floats
+            assert!((0..n).all(|i| unsafe { *a.add(i) } == 0.0));
+            // SAFETY: the angles just made
+            unsafe { turret_angles_free(a) };
+        }
+        // SAFETY: null is nothing
+        unsafe { turret_angles_free(std::ptr::null_mut()) };
+    }
 
     #[test]
     fn grows_erases_and_frees() {

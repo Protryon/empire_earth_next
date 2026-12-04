@@ -46,10 +46,8 @@ pub enum EeScreensScratch {
     kScratchCivlGot,
     /// EECivCapture `std::vector<long>` (sCivcTypes): a unit set's types (the original's collector's)
     kScratchCivcTypes,
-    /// EECivCapture `UWideString` (sCivcName): a premade file's name and upgrades as loaded
+    /// EECivCapture `UWideString` (sCivcName): a premade file's name as loaded
     kScratchCivcName,
-    /// EECivCapture `std::vector<EECivUpgrade>` (sCivcLoaded)
-    kScratchCivcLoaded,
     /// EECivilizationBuilder `FSPath*` (sCBPath): the file list's search path being made
     kScratchCBPath,
     /// EECivilizationBuilder `FSFileSpec` (sCBSpec): its directory
@@ -60,8 +58,6 @@ pub enum EeScreensScratch {
     kScratchCBFormat,
     /// EECivilizationBuilder `unsigned long` (sCBWritten): the civilization file's bytes written
     kScratchCBWritten,
-    /// EECivilizationBuilder `std::vector<EECivUpgrade>` (sCBUpgrades): a request's or a loaded civilization's upgrades
-    kScratchCBUpgrades,
     /// EECivilizationBuilder `std::vector<unsigned long>` (sCBPlayers): the players whose civilization is reloaded
     kScratchCBPlayers,
     /// EECivilizationBuilder `GERectangle` (sCBRect): the list line's rectangle
@@ -97,8 +93,6 @@ pub enum EeScreensScratch {
     kScratchLLOptions,
     /// EEScreens `EEGameOptions` (sLLCurrent)
     kScratchLLCurrent,
-    /// EEScreens `std::vector<UWideString>` (sLLMissing)
-    kScratchLLMissing,
     /// EEScreens `std::vector<EEComplexUnit*>` (sHotKeyUnits)
     kScratchHotKeyUnits,
     /// EEScreens `GE3DPoint` (sHotKeyTarget): the aircraft's target (a local of the original)
@@ -119,8 +113,6 @@ pub enum EeScreensScratch {
     kScratchPdcsCivs,
     /// EEScreens `UWideString` (sPdcsName): the last EE_SCREENS_TEXT_PDCS_LOAD's civilization
     kScratchPdcsName,
-    /// EEScreens `std::vector<EECivUpgrade>` (sPdcsUpgrades)
-    kScratchPdcsUpgrades,
     /// EEScreens `EESoundObject*` (sDebugSound): EE_SCREENS_GAME_DSU_SOUND's, for EE_SCREENS_GAME_DSU_VOLUME
     kScratchDebugSound,
     /// EEScreens `EEComplexUnit*` (sDsuUnit): EE_SCREENS_GAME_DSU_SOUND's first selected unit (a local of the original
@@ -212,32 +204,6 @@ pub enum EeScreensScratch {
     kScratchMBSource,
     /// EEUIBGenericBackground `GERectangle` (sMBDestination): a cell's copy
     kScratchMBDestination,
-    /// EEUICCommandUnits `GEColor` (sCUAmbientColor): the arrow's draw: the rasterizer's state put back after it
-    kScratchCUAmbientColor,
-    /// EEUICCommandUnits `GEViewport` (sCUViewport)
-    kScratchCUViewport,
-    /// EEUICCommandUnits `GETransformation` (sCUTransformation)
-    kScratchCUTransformation,
-    /// EEUICCommandUnits `GE3DPoint` (sCUNear): the ground point: the mouse's line
-    kScratchCUNear,
-    /// EEUICCommandUnits `GE3DPoint` (sCUFar)
-    kScratchCUFar,
-    /// EEUICCommandUnits `GE3DPoint` (sCUNearWorld)
-    kScratchCUNearWorld,
-    /// EEUICCommandUnits `GE3DPoint` (sCUFarWorld)
-    kScratchCUFarWorld,
-    /// EEUICCommandUnits `GE3DLine` (sCULine)
-    kScratchCULine,
-    /// EEUICCommandUnits `float` (sCUT)
-    kScratchCUT,
-    /// EEUICCommandUnits `GE3DPoint` (sCUTarget): the ground point, the point at the mouse
-    kScratchCUTarget,
-    /// EEUICCommandUnits `EETile*` (sCUTile)
-    kScratchCUTile,
-    /// EEUICCommandUnits `GERectangle` (sCUBounds): the selected group's bounds and centre
-    kScratchCUBounds,
-    /// EEUICCommandUnits `GE2DPoint` (sCUCenter)
-    kScratchCUCenter,
     /// EEUICCommandUnits `GETextureDescription` (sCUDescription): the arrow texture's description
     kScratchCUDescription,
     /// EEUICPortrait `UWideString*` (sPortraitHelp)

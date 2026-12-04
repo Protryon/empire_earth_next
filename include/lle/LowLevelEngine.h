@@ -1,135 +1,108 @@
-// Low-Level Engine.dll API as seen by its importers (inferred header).
-// Declarations are proven from the importers' mangled names (exact signatures); class layouts are not proven
-// and only declared where an importer's codegen shows them. Split into real per-subsystem headers once the
-// engine's own source layout is known (C:\EEX\Low-Level Engine\...).
-//
-// Include <windows.h> first: the original headers were seen through its A/W macros
-// (TSScheduler::CreateEvent is exported as CreateEventA).
 #ifndef LLE_LOWLEVELENGINE_H
 #define LLE_LOWLEVELENGINE_H
-
-#include "lle/LowLevelEngineCore.h"
-
-// ---- Strings: the engine's per-class headers
-#include "lle/UString.h"
-
-#include "lle/UWideString.h"
-
-// ---- Error system checksums (ESChecksum.cpp)
-// C:\EEX\Low-Level Engine\Error System\ESChecksum.h (file name inferred): named checksums of the world database,
-// saved with a game (EEPChecksum) and compared between network peers. The set is Rust's (rust/crates/ee_base/src/error
-// checksum.rs, LLE lane round 2; a vector of ESChecksumEntry before): no vtable since player/tech round 9 (EEPChecksum
-// derives from it, never deleted through it) and owns a pointer to the Rust set; copies clone it. The members are inline forwarders (ESChecksum.cpp is gone). Requires UString.
-// (ESChecksum.h in the original: folded here in LLE/UI round 2)
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <vector>
+#include "platform/Platform.h"
+#include "platform/PlatThread.h"
 #include "rust/base/error.h"
-
+#include "rust/base/lle_enums.h"
+#include "rust/base/math.h"
+#include "rust/base/random.h"
+#include "rust/base/records.h"
+#include "rust/base/time.h"
+#include "rust/base/ts.h"
+#include "rust/base/ustring.h"
+#include "rust/base/util.h"
+#if defined(LOWLEVELENGINE_EXPORTS)
+#define LLE_API __declspec(dllexport)
+#elif defined(EE_STATIC)
+#define LLE_API
+#else
+#define LLE_API __declspec(dllimport)
+#endif
+enum { keseOK = kErrorOK };
+#include "lle/LLEForward.h"
+inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
+inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
+inline void ESVerify(const char* f, unsigned long l, const char* e) { ee_error_verify(f, l, e); }
+inline uint32_t UFloatBits(float v) { return __builtin_bit_cast(uint32_t, v); }
+#define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
+#if defined(__clang__)
+#define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
+#else
+#define LLE_PRINTF_TEMPLATE(f, a)
+#endif
+template <class S>
+inline long UFormat(S* st, char* (*buf)(S*, unsigned long), void (*end)(S*, char*, unsigned long), const char* fmt, ...)
+{
+    va_list a, c; va_start(a, fmt); va_copy(c, a);
+    int n = vsnprintf(NULL, 0, fmt, c); va_end(c);
+    unsigned long sz = n < 0 ? 0 : (unsigned long)n + 1;
+    char* b = buf(st, sz); long r = vsprintf(b, fmt, a); va_end(a);
+    end(st, b, sz); return r;
+}
+inline unsigned long TMGetTime() { return ee_time_get(); }
+#include "lle/UString.h"
+#include "lle/UWideString.h"
 class LLE_API ESChecksum {
 public:
-    // an empty set, verbose (one described entry per checksum) or summed
-    ESChecksum(bool inVerbose = true) : mRust(ee_error_checksum_new(inVerbose)) {}
-    ESChecksum(const ESChecksum& inOther) : mRust(ee_error_checksum_clone(inOther.mRust)) {}
-    ESChecksum& operator=(const ESChecksum& inOther)
-    {
-        ee_error_checksum_assign(this->mRust, inOther.mRust);
-        return *this;
-    }
-    ~ESChecksum() { ee_error_checksum_free(this->mRust); }
-
-    // a described entry in a verbose set; else the value is added to the one sum
-    void AddChecksum(const UString& inDescription, unsigned long inChecksum) { ee_error_checksum_add(this->mRust, inDescription, inChecksum); }
-    // whether inOther matches entry by entry; one error text per mismatch into outErrors
-    bool Compare(const ESChecksum& inOther, std::vector<UString>& outErrors) const
-        { return ee_error_checksum_compare(this->mRust, inOther.mRust, PushText, &outErrors); }
-    EeErrorChecksum* GetRust() const { return this->mRust; }
-    bool GetIsVerboseMode() const { return ee_error_checksum_verbose(this->mRust); }
-    unsigned long GetTotalChecksum() const { return ee_error_checksum_total(this->mRust); }  // the entries' 32-bit sum
-
-    void AddChecksum(unsigned long inChecksum)   // added to the last entry (one anonymous entry when not verbose)
-    {
-        ee_error_checksum_add_value(this->mRust, inChecksum);
-    }
-
-    static void PushText(void* inErrors, const char* inText) { static_cast<std::vector<UString>*>(inErrors)->push_back(UString(inText)); }
-
-    EeErrorChecksum* mRust;                 // owned
+    ESChecksum(bool v = true) : mRust(ee_error_checksum_new(v)) {}
+    ESChecksum(const ESChecksum& o) : mRust(ee_error_checksum_clone(o.mRust)) {}
+    ESChecksum& operator=(const ESChecksum& o) { ee_error_checksum_assign(mRust, o.mRust); return *this; }
+    ~ESChecksum() { ee_error_checksum_free(mRust); }
+    EeErrorChecksum* mRust;
 };
-
-// "UWideString (<the text>)" and the string's checksum (ee_base error checksum.rs)
-inline void UWideString::GetChecksum(ESChecksum& ioChecksum) { ee_error_checksum_add_wide(ioChecksum.GetRust(), this->mState); }
-
-// ---- Random: URandom, URandomIntegers (C:\EEX\Low-Level Engine\Utilities\URandom.h, folded here in LLE/UI round 3;
-// the draws are ee_base random's)
-#include "rust/base/random.h"
-class LLE_API URandom {                     // proven sizeof 0x10 (TCP: operator new(0x10))
+class LLE_API URandom {
 public:
-    // proven inline (TCP NPIMGetStatus/NPIMActivate): LCG constants stored before the seed; seed 0 -> 1
-    // default argument 0: the exported `default constructor closure' 0xde43 inlines this ctor (seed 0 -> store 1);
-    // exe EERandomMapData's implicit ctor 0x283e06 calls the import for its +0x10 member with `push 0`
-    URandom(unsigned long inSeed = 0)       // proven if/else: two stores (TCP 0x1345, 0x1df6)
-        : mSeed(inSeed == 0 ? 1 : (uint32_t)inSeed), mMultiplier(0x343fd), mModulus(0x80000000), mIncrement(0x269ec3) {}
-    float Generate() { return ee_urandom_generate(reinterpret_cast<EeURandom*>(this)); }
-    // proven inline (LLE 0x1000de1a, exported in the inline region): Default.dll 0xc0db expands it around a
-    // call to the Generate() import
-    float Generate(float inMinimum, float inMaximum) { return this->Generate() * (inMaximum - inMinimum) + inMinimum; }
-    // exported, ICF-folded (0x10b8d, 0x54ae4): plain field accessors (no seed 0 -> 1 fix-up, unlike the ctor)
-    unsigned long GetSeed() { return this->mSeed; }
-    void SetSeed(unsigned long inSeed) { this->mSeed = inSeed; }
-
-    // 32-bit state on every data model: the series is the same on Windows, Linux and macOS (lockstep games and
-    // seeded maps depend on it). A seed is taken as its low 32 bits.
-    uint32_t mSeed;                         // +0x00
-    uint32_t mMultiplier;                   // +0x04
-    uint32_t mModulus;                      // +0x08
-    uint32_t mIncrement;                    // +0x0c
+    URandom(unsigned long s = 0) : mSeed(s == 0 ? 1 : (uint32_t)s), mMultiplier(0x343fd), mModulus(0x80000000), mIncrement(0x269ec3) {}
+    uint32_t mSeed, mMultiplier, mModulus, mIncrement;
 };
 static_assert(sizeof(URandom) == 16, "URandom: four 32-bit words");
-
-class LLE_API URandomIntegers : public URandom {   // proven base: LLE Generate(long,long) 0xde5f calls
-public:                                             // URandom::Generate on the same this
-    URandomIntegers() {}
-    // EETreeClumps ctor 0xa53e expands LLE's body inline (URandom::Generate import, fimul (max + 1 - min),
-    // fld/fistp, `== max + 1` clamp) and GEModel Caching.cpp expands it (MutateTriGenes 0x17735, MutateVertexGenes
-    // 0x1784f) as well as the ctor (OptimizeMemoryCoherency 0x17912, OptimizeVertexCaching 0x180e1): both are inline
-    // after the class in the newer-header view (emitted by GEBitmap.cpp, the first includer, at 0xde5f/0xde95).
-    long Generate(long inMinimum, long inMaximum) { return ee_urandom_generate_int(reinterpret_cast<EeURandom*>(this), inMinimum, inMaximum); }
-};
-
-// ---- Geometry engine (GE) basic types
-// the engine's per-class headers (GE2DPoint.cpp block 0x1000c129: UMFastMath (its empty square root table went in
-// LLE/UI round 2), GE2DPoint, GEVector, GE3DPoint, GE3DLine; then GE3DPlane, in GE3DLine.h)
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
-#include "lle/GE3DLine.h"
-
 #include "lle/GERectangle.h"
-
-#include "lle/GETransformation.h"
-
-// ---- Threading / scheduling (TS): the critical section's header and the Thread System's (TSScheduler.h: the
-// events, the read-write lock, the threads, the scheduler)
-#include "lle/TSCriticalSection.h"
-#include "lle/TSScheduler.h"
-
-// ---- Reference counting
+class GE3DLine : public EeGe3DLine {
+public:
+    GE3DLine() : EeGe3DLine{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}} {}
+    GE3DLine(const GE3DPoint& a, const GE3DPoint& b) : EeGe3DLine{a, {b.mX - a.mX, b.mY - a.mY, b.mZ - a.mZ}} {}
+    GE3DLine(const GE3DPoint& a, const GEVector& d) : EeGe3DLine{a, d} {}
+};
+typedef EeGe3DPlane GE3DPlane;
+typedef EeGeOrientation GEOrientation;
+class GETransformation : public EeGeTransformation {
+public:
+    GETransformation() { ee_ge_t_identity(GERust(*this)); }
+    GETransformation(bool) {}
+    float GetX() const { return mMatrix[0][3]; }
+    float GetY() const { return mMatrix[1][3]; }
+    float GetZ() const { return mMatrix[2][3]; }
+    void SetPosition(float x, float y, float z) { mMatrix[0][3] = x; mMatrix[1][3] = y; mMatrix[2][3] = z; }
+};
+inline GE3DPoint::GE3DPoint(const GETransformation& t) : EeGe3DPoint{t.GetX(), t.GetY(), t.GetZ()} {}
+const unsigned long kTSWaitInfinite = PLAT_WAIT_INFINITE;
+class LLE_API TSCriticalSection : URustView {
+public:
+    void Enter() { ee_ts_section_enter(reinterpret_cast<const EeTsSection*>(this)); }
+};
+class LLE_API TSEvent : URustView {
+public:
+    long Clear() { return ee_ts_event_clear(reinterpret_cast<const EeTsEvent*>(this)); }
+    long Wait(unsigned long t) { return ee_ts_event_wait(reinterpret_cast<const EeTsEvent*>(this), (uint32_t)t); }
+};
+#ifdef Yield
+#undef Yield
+#endif
+class LLE_API TSThread : URustView {
+public:
+    long Post(unsigned long m, void* p1, void* p2, bool q) { return ee_ts_thread_post(reinterpret_cast<const EeTsThread*>(this), m, p1, p2, q); }
+};
+class LLE_API TSScheduler {
+public:
+    static void DestroyReadWriteLock(TSReadWriteLock* l) { ee_ts_lock_free(reinterpret_cast<EeTsLock*>(l)); }
+};
 #include "lle/UReferenceCounter.h"
-
-// ---- File system (FS): the engine's per-class headers (vtables from RTTI, layouts from the engine's own code)
 #include "lle/FSFile.h"
 #include "lle/FSFileSpec.h"
-#include "lle/FSMemoryFile.h"
-
-// ---- Sound engine (SE): the engine's per-class headers. The game sees SEMixer and SEConductor (SESample, which the
-// plug-ins saw, is test-only now: tests/sound). Engine units include the SE headers they use themselves: the SE
-// classes' static data members would otherwise shift every engine unit's `$E` numbering (one number per static
-// member a unit sees, see TSScheduler.h).
-#ifndef LOWLEVELENGINE_EXPORTS
-#include "lle/SEMixer.h"
-#endif
-#include "lle/LLEForward.h"
-// (SEInitialize, the sound engine's start, is ee_sound_initialize)
-
-// ---- Network engine (NE)
-
 #endif

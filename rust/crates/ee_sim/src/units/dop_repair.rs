@@ -737,6 +737,9 @@ pub(crate) mod game {
                         class,
                     );
                 }
+                if let Some(v) = crate::units::host_fwd::dop(op, unit, a, b, c) {
+                    return v;
+                }
                 ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)
             }
         }
@@ -746,7 +749,10 @@ pub(crate) mod game {
     /// vector).
     pub(crate) fn model_parts(unit: u64) -> i64 {
         // SAFETY: a live complex unit (the statement reads its model)
-        unsafe { ee_units_dop_host(EE_UNITS_DOP_MODEL_PARTS, unit as usize as *mut c_void, 0, 0, 0) }
+        unsafe {
+            let m = crate::units::host_fwd::unit_model(unit);
+            crate::units::host_fwd::sys::gobj_vec_len(m as usize as *const c_void, 0) as i64
+        }
     }
 
     /// `EEComplexUnit::RepairPointers(major, minor)` on `unit`.

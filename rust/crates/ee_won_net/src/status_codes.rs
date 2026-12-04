@@ -321,6 +321,42 @@ pub const WS_GameSpySupport_BindError: i32 = 100108;
 pub const WS_GameSpySupport_DNSError: i32 = 100109;
 pub const WS_GameSpySupport_ConnError: i32 = 100110;
 
+/// The WON status of a socket error: its Winsock number, which is the SDK's `WS_WSAE*` code, through the platform
+/// layer's mapping (ee_base `winsock_of`: the system's code on Windows; the `io::ErrorKind`, then the errno for the
+/// codes std gives no kind of their own, elsewhere)..
+pub fn of_io_error(error: &std::io::Error) -> i32 {
+    ee_base::plat_sys::socket::imp::winsock_of(error) as i32
+}
+
+/// The `io::ErrorKind` a WON socket status stands for: the kinds `winsock_of` maps to that code (`Other` for a
+/// Winsock code std has no kind for, none for a status that is no socket error).
+pub fn io_kind(status: i32) -> Option<std::io::ErrorKind> {
+    use std::io::ErrorKind as K;
+    Some(match status {
+        WS_WSAEINTR => K::Interrupted,
+        WS_WSAEACCES => K::PermissionDenied,
+        WS_WSAEINVAL => K::InvalidInput,
+        WS_WSAEWOULDBLOCK => K::WouldBlock,
+        WS_WSAEADDRINUSE => K::AddrInUse,
+        WS_WSAEADDRNOTAVAIL => K::AddrNotAvailable,
+        WS_WSAENETDOWN => K::NetworkDown,
+        WS_WSAENETUNREACH => K::NetworkUnreachable,
+        WS_WSAECONNABORTED => K::ConnectionAborted,
+        WS_WSAECONNRESET => K::ConnectionReset,
+        WS_WSAENOBUFS => K::OutOfMemory,
+        WS_WSAENOTCONN => K::NotConnected,
+        WS_WSAETIMEDOUT => K::TimedOut,
+        WS_WSAECONNREFUSED => K::ConnectionRefused,
+        WS_WSAEHOSTUNREACH => K::HostUnreachable,
+        WS_WSAENAMETOOLONG => K::InvalidFilename,
+        WS_WSAENOTEMPTY => K::DirectoryNotEmpty,
+        WS_WSAEDQUOT => K::QuotaExceeded,
+        WS_WSAESTALE => K::StaleNetworkFileHandle,
+        10000..=11999 => K::Other,
+        _ => return None,
+    })
+}
+
 /// Every name and value, in the header's order (the tests')
 #[cfg(test)]
 pub(crate) const ALL: &[(&str, i32)] = &[
@@ -660,7 +696,7 @@ mod tests {
     /// round 33).
     #[test]
     fn the_socket_errors_are_winsocks_numbering() {
-        let header = include_str!("../../../../include/platform/PlatSocket.h");
+        let header = include_str!("../../../../tests/platform/include/platform/PlatSocket.h");
         let mut checked = 0;
         for line in header.lines() {
             let Some(rest) = line.strip_prefix("#define PLAT_SOCK_") else { continue };
@@ -683,5 +719,46 @@ mod tests {
         ] {
             assert_eq!(ws, plat as i32);
         }
+    }
+
+    /// A socket error's status and its kind agree both ways: the kinds `winsock_of` maps by kind come back as the
+    /// same kind (on Windows by the system's code, which is the Winsock number already).
+    #[test]
+    fn socket_errors_map_through_the_platform_layer() {
+        use std::io::{Error, ErrorKind as K};
+        let kinds = [
+            K::Interrupted,
+            K::PermissionDenied,
+            K::InvalidInput,
+            K::WouldBlock,
+            K::AddrInUse,
+            K::AddrNotAvailable,
+            K::NetworkDown,
+            K::NetworkUnreachable,
+            K::ConnectionAborted,
+            K::ConnectionReset,
+            K::NotConnected,
+            K::TimedOut,
+            K::ConnectionRefused,
+            K::HostUnreachable,
+        ];
+        for k in kinds {
+            // the status a kind maps to names that kind again
+            let status = (10000..12000).find(|&s| super::io_kind(s) == Some(k)).unwrap();
+            assert!(ALL.iter().any(|(n, v)| *v == status && n.starts_with("WS_WSAE")), "{k:?}");
+        }
+        #[cfg(windows)]
+        for (code, k) in [(10035, K::WouldBlock), (10054, K::ConnectionReset), (10061, K::ConnectionRefused)] {
+            let e = Error::from_raw_os_error(code);
+            assert_eq!(super::of_io_error(&e), code);
+            assert_eq!(super::io_kind(super::of_io_error(&e)), Some(k));
+        }
+        #[cfg(not(windows))]
+        for k in kinds {
+            let s = super::of_io_error(&Error::from(k));
+            assert_eq!(super::io_kind(s), Some(k), "{k:?} -> {s}");
+        }
+        assert_eq!(super::io_kind(super::WS_WSAEMSGSIZE), Some(K::Other));
+        assert_eq!(super::io_kind(super::WS_Success), None);
     }
 }

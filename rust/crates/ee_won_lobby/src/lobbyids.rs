@@ -183,7 +183,7 @@ pub const ID_ChooseNetworkAdapter: i32 = 200023;
 
 /// The control numbers' names as LobbyResource_Init registers them on the resource table
 /// (`RegisterControlId(name, id)`), in its order.
-const CONTROL_NAMES: [(&std::ffi::CStr, i32); 23] = [
+pub(crate) const CONTROL_NAMES: [(&std::ffi::CStr, i32); 23] = [
     (c"ShowCreateAccount", ID_ShowCreateAccount),
     (c"ShowLostPassword", ID_ShowLostPassword),
     (c"ShowLostUserName", ID_ShowLostUserName),

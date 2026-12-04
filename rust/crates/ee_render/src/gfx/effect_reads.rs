@@ -91,6 +91,8 @@ pub struct EeGfxObjectLayout {
     /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
     pub gobj_media_use: u64,
     pub geffect_num_loads: u64,
+    /// `EEUnitClassUpgrade::mName` (the stats' `UWideString` name)
+    pub stats_name: u64,
 }
 
 static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
@@ -115,12 +117,17 @@ pub(crate) fn set_test_layout(l: EeGfxObjectLayout) {
 }
 
 /// The registered layout (gobj_media.rs' reads and writes).
-pub(crate) fn layout() -> &'static EeGfxObjectLayout {
+pub fn layout() -> &'static EeGfxObjectLayout {
     l()
 }
 
 fn l() -> &'static EeGfxObjectLayout {
     LAYOUT.get().expect("ee_gfx: the object layout is registered (EEGraphicObject::LoadTable)")
+}
+
+/// The registered object layout (the readers outside this module: the orbitals' and complex units' members).
+pub fn object_layout() -> &'static EeGfxObjectLayout {
+    l()
 }
 
 const PTR: usize = std::mem::size_of::<usize>();
@@ -205,6 +212,14 @@ impl Gobj {
     pub fn shared_model(self) -> usize {
         self.at(l().gobj_model)
     }
+    /// `mShadowModel`
+    pub fn shadow_model(self) -> usize {
+        self.at(l().gobj_shadow_model)
+    }
+    /// `mShadowTexture`
+    pub fn shadow_texture(self) -> usize {
+        self.at(l().gobj_shadow_texture)
+    }
     pub fn default_point(self) -> Ge3DPoint {
         self.at(l().gobj_default_point)
     }
@@ -272,14 +287,27 @@ impl Gobj {
     }
     /// A copy of `*GetOrbital(i)`
     pub fn orbital(self, i: usize) -> EeGfxOrbital {
-        let o = self.orbitals()[i];
-        // SAFETY: a live orbital
-        unsafe {
-            EeGfxOrbital {
-                model: rd::<usize>(o, l().orbital_model) as EeGfxModel,
-                speed: rd(o, l().orbital_speed),
-                angle: rd(o, l().orbital_angle),
-            }
+        // SAFETY: a live orbital of the object
+        unsafe { orbital_at(self.orbitals()[i]) }
+    }
+    /// `mTurretParts[i]->mModel`
+    pub fn turret_model(self, i: usize) -> usize {
+        // SAFETY: a live turret part of the object
+        unsafe { rd::<usize>(self.turret_parts()[i], l().turret_part_model) }
+    }
+}
+
+/// A copy of an `EEOrbital*`'s members.
+///
+/// # Safety
+/// `o` is a live orbital.
+pub unsafe fn orbital_at(o: usize) -> EeGfxOrbital {
+    // SAFETY: the caller's contract
+    unsafe {
+        EeGfxOrbital {
+            model: rd::<usize>(o, l().orbital_model) as EeGfxModel,
+            speed: rd(o, l().orbital_speed),
+            angle: rd(o, l().orbital_angle),
         }
     }
 }

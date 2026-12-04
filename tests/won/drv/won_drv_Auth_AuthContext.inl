@@ -71,3 +71,6 @@ bool SetHashFileList(const std::wstring& inCommunity, const std::list<std::strin
     return ee_won_auth_login_hash_files(ee_won_authctx_login(this->mCore), WonBytes(aCommunity), aCommunity.size(),
                                         WonBytes(aFiles), aFiles.size());
 }
+    void AddCommunity(const std::wstring& inCommunity) { this->LoginSet(EE_WON_AUTH_LOGIN_ADD_COMMUNITY, inCommunity); } //2df8a0
+    void RemoveCommunity(const std::wstring& inCommunity) //2e02d0
+    { this->LoginSet(EE_WON_AUTH_LOGIN_REMOVE_COMMUNITY, inCommunity); }

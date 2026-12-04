@@ -492,13 +492,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 }
                 0
             }
-            (_, EE_UNITS_UCB_WALL_GATE_TILES) => {
-                crate::units::ucn_noted::ee_units_ucn_wall_gate_tiles(b as i32, (b >> 32) as i32, c as i32, a);
-                0
-            }
-            (_, EE_UNITS_UCB_UNITS_ON) => {
-                done(i64::from(crate::units::uu_ffi::ee_units_uu_units_on(0, o, p(b as u64))))
-            }
             (_, EE_UNITS_UCB_WALL_GATE_FIT) => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
                 b as i32,
                 (b >> 32) as i32,
@@ -512,17 +505,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))
-            }
-            (_, EE_UNITS_UCB_TILES_LEVEL) => i64::from(crate::units::ucn_noted::ee_units_ucn_tiles_level(a)),
-            (_, EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES) => {
-                done(i64::from(crate::units::uu_ffi::ee_units_uu_units_of_type_on_tiles(o, b as i32, p(c as u64))))
-            }
-            (_, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE) => {
-                done(i64::from(crate::units::uu_ffi::ee_units_uu_player_units_of_type(b as i32, c as i32, o)))
-            }
-            (_, EE_UNITS_UCB_RING) => {
-                crate::units::uu_ffi::ee_units_uu_square_ring_tiles(b as i32, (b >> 32) as i32, c as i32, o);
-                0
             }
             (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
                 let atc = crate::units::uc_view::air_traffic(&x.o()?)?;

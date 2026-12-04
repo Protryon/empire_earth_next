@@ -8,28 +8,6 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
-/// A list box's class (its constructor sets it; the slots' overrides are a match on it).
-enum class EeUiListKind : uint32_t {
-  /// `UIListBox<T>` itself.
-  Plain = 0,
-  /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
-  String = 1,
-  /// `EECBUIListBox` (a string list: the civilization builder's).
-  CivBuilder = 2,
-  /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
-  ShellList = 3,
-  /// `EEUICWonNetGamesBox`.
-  WonGames = 4,
-  /// `EEUICWonNetRoomsBox`.
-  WonRooms = 5,
-  /// `EEUICWonNetStatBox`.
-  WonStat = 6,
-  /// `EESEUITerrainColorLB`.
-  TerrainColor = 7,
-  /// `EESEUITerrainTypeLB`.
-  TerrainType = 8,
-};
-
 /// A list box's overridable members (once virtuals: UIControl's slots its subclasses overrode, then UIListBox's
 /// own); `a`, `b`, `c` and `f` as each says.
 enum class EeUiListSlot : uint32_t {
@@ -154,24 +132,6 @@ enum class EeUiListCall : uint32_t {
   DrawCount = 47,
 };
 
-/// A line type's C++ members (`UILineOps<T>::kOps`, lle/UIListBox.h): the list's lines are `new`ed `T`s.
-struct EeUiLineOps {
-  /// `new T` (a slot of the drawn copy).
-  void *(*make)();
-  /// `new T(*line)`.
-  void *(*clone)(const void*);
-  /// `delete line`.
-  void (*free)(void*);
-  /// `*to = *from`.
-  void (*assign)(void*, const void*);
-  /// A `UWideString` line's NUL-terminated bytes (NULL for another line type).
-  const char *(*text)(const void*);
-  /// `new UWideString(bytes)` (NULL for another line type).
-  void *(*from_text)(const char*);
-  /// The line type is `UWideString` (a `UIListBox<UWideString>`: direct.rs `is_string_list`).
-  bool wide;
-};
-
 /// An `InsertLine` predicate: `(*sort)(*a, *b)`.
 using EeUiLineLess = bool(*)(void*, const void*, const void*);
 
@@ -217,12 +177,6 @@ void *ee_ui_list_line(const EeUiList *list, uint32_t which, size_t i);
 /// `list` is live; `line` is a live line.
 void ee_ui_list_append(const EeUiList *list, const void *line);
 
-/// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
-///
-/// # Safety
-/// `list` is live; `data` holds `count` live lines.
-void ee_ui_list_append_n(const EeUiList *list, const void *data, size_t count, size_t stride);
-
 /// `InsertLine(*line, index, sort)`: `less(sort, a, b)` the predicate (NULL: the line goes in at `index`).
 ///
 /// # Safety
@@ -232,12 +186,6 @@ void ee_ui_list_insert(const EeUiList *list,
                        unsigned long index,
                        void *sort,
                        EeUiLineLess less);
-
-/// `DeleteLine(i)` (the base class's).
-///
-/// # Safety
-/// `list` is live.
-void ee_ui_list_delete_line(const EeUiList *list, unsigned long i);
 
 /// `DeleteAllEntries()` (the base class's).
 ///
@@ -258,19 +206,6 @@ bool ee_ui_list_find(const EeUiList *list, const void *line, EeUiLineEq eq, unsi
 long ee_ui_list_current_selection(const EeUiList *list,
                                   unsigned long *out);
 
-/// `UILBString::DrawTextA`.
-///
-/// # Safety
-/// `list` is a live string list's.
-long ee_ui_string_list_draw(const EeUiList *list);
-
-/// `UILBString::UpdateTranslatedKey(key)`: OK, or kErrorNotFound when no line starts with the key's letter.
-///
-/// # Safety
-/// `list` is a live string list's; `key` is NULL or NUL-terminated.
-long ee_ui_string_list_key(const EeUiList *list,
-                           const char *key);
-
 /// The class of the list box (its constructor's).
 ///
 /// # Safety
@@ -288,11 +223,12 @@ ptrdiff_t ee_ui_list_virtual(const EeUiList *list,
                              ptrdiff_t c,
                              float *f);
 
-/// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; frees the object.
+/// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
 ///
 /// # Safety
-/// `list` came from `ee_ui_list_new` (or is NULL) and is not used again.
-void ee_ui_list_free(EeUiList *list);
+/// `list` is live.
+void *ee_ui_list_new_text(const EeUiList *list,
+                          void *font);
 
 /// One of UIListBox's methods ([`EeUiListCall`]).
 ///

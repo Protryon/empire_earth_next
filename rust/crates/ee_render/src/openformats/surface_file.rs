@@ -810,6 +810,113 @@ pub unsafe extern "C" fn ee_of_surf_attributes(
     result
 }
 
+/// The file's calls on an `FSFileSpec` (`obj`), each its `ee_base` fs cppfile.rs member (the host the C++'s
+/// `GESurfaceHost` is, for the Rust callers of [`surf_load`], [`surf_save`] and [`surf_attributes`]).
+///
+/// # Safety
+/// `obj` is a live C++ `FSFile`; `a`, `b`, `c` as [`EeOfSurfOp`] says.
+#[cfg(not(test))]
+unsafe extern "C" fn file_host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+    use ee_base::fs::cppfile::*;
+    use ee_base::fs::spec::EeFsSpec;
+    let s = obj as *mut EeFsSpec;
+    // SAFETY (each call): the caller's contract
+    unsafe {
+        match op {
+            EeOfSurfOp::FileIsOpen => isize::from(ee_fs_file_is_open(s)),
+            EeOfSurfOp::FileAccess => (*s).file_access as isize,
+            EeOfSurfOp::FileOpen => ee_fs_file_open(s, a as c_ulong) as isize,
+            EeOfSurfOp::FileClose => ee_fs_file_close(s) as isize,
+            EeOfSurfOp::FileFOpen => ee_fs_file_fopen(s, a as *const std::ffi::c_char) as isize,
+            EeOfSurfOp::FileStream => (*s).stream as isize,
+            EeOfSurfOp::FilePosition => ee_fs_file_get_position(s, a as *mut c_long) as isize,
+            EeOfSurfOp::FileSetPosition => ee_fs_file_set_position(s, a as c_long, b as c_ulong, c != 0) as isize,
+            EeOfSurfOp::FileWrite => {
+                let mut written: c_ulong = 0;
+                ee_fs_file_write(s, a as *const u8, b as c_ulong, &mut written) as isize
+            }
+            EeOfSurfOp::FileWriteU16 => {
+                ee_fs_file_write(s, (a as u16).to_ne_bytes().as_ptr(), 2, std::ptr::null_mut()) as isize
+            }
+            EeOfSurfOp::FileWriteLong => {
+                ee_fs_file_write(s, (a as i32).to_ne_bytes().as_ptr(), 4, std::ptr::null_mut()) as isize
+            }
+            EeOfSurfOp::FileRead => ee_fs_file_read(s, a as *mut u8, b as c_ulong, c as *mut c_ulong) as isize,
+            EeOfSurfOp::FileLength => ee_fs_file_get_length(s, a as *mut c_ulong) as isize,
+            _ => 0,
+        }
+    }
+}
+
+/// `surface->Load(*file, kind)` (`GESurface::Load`, the files through [`file_host`]).
+///
+/// # Safety
+/// `surface` is a live `GESurface`, `file` a live `FSFileSpec`.
+#[cfg(not(test))]
+pub unsafe fn surf_load(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { ee_of_surf_load(file_host, surface, file, kind) }
+}
+
+/// `surface->Save(*file, kind)` (`GESurface::Save`).
+///
+/// # Safety
+/// As [`surf_load`].
+#[cfg(not(test))]
+pub unsafe fn surf_save(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { ee_of_surf_save(file_host, surface, file, kind) }
+}
+
+/// `GESurface::GetImageFileAttributes(*file, kind, width, height, depth)`.
+///
+/// # Safety
+/// `file` is a live `FSFileSpec`; the outputs are writable.
+#[cfg(not(test))]
+pub unsafe fn surf_attributes(
+    file: *mut c_void,
+    kind: u8,
+    width: *mut c_ulong,
+    height: *mut c_ulong,
+    depth: *mut c_ulong,
+) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { ee_of_surf_attributes(file_host, file, kind, width, height, depth) }
+}
+
+/// [`surf_load`], [`surf_save`] and [`surf_attributes`] for C++ (`GESurface`'s members, lle/GESurface.h).
+///
+/// # Safety
+/// As those.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_load(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_load(surface, file, kind) }
+}
+/// # Safety
+/// As [`surf_save`].
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_save(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_save(surface, file, kind) }
+}
+/// # Safety
+/// As [`surf_attributes`].
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_attributes(
+    file: *mut c_void,
+    kind: u8,
+    width: *mut c_ulong,
+    height: *mut c_ulong,
+    depth: *mut c_ulong,
+) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_attributes(file, kind, width, height, depth) }
+}
+
 #[cfg(test)]
 #[path = "surface_file_tests.rs"]
 mod tests;

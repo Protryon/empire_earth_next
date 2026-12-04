@@ -156,12 +156,8 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
-
-    extern "C" {
-        fn ee_units_gt_host(op: i32, a: u64, b: u64, c: i64, d: i64, f: *mut [f32; 4]) -> i64;
-    }
 
     struct Game;
 
@@ -171,11 +167,37 @@ mod game {
                 return v;
             }
             // SAFETY: the gathering's live units (goal_fwd_view.rs: the members' Rust bodies)
-            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b) } {
+            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b, c, d, f) } {
                 return v;
             }
-            // SAFETY: the body runs inside the goal host that handed over its live units
-            unsafe { ee_units_gt_host(op, a, b, c, d, f) }
+            // SAFETY: live continent manager and forest records
+            unsafe {
+                match op {
+                    EE_UNITS_GT_FOREST_ID => {
+                        let Some(r) = crate::astar::world_view::cm() else { return 0 };
+                        let forest = crate::astar::cm_queries::ee_astar_cmq_area_at(
+                            r,
+                            1,
+                            c as std::os::raw::c_long,
+                            d as std::os::raw::c_long,
+                        );
+                        if forest != 0 {
+                            i64::from(crate::astar::cm_io::forest(forest).id)
+                        } else {
+                            0
+                        }
+                    }
+                    EE_UNITS_GT_FOREST => {
+                        let Some(r) = crate::astar::world_view::cm() else { return 0 };
+                        r.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
+                            .get(c as u16 as usize)
+                            .copied()
+                            .unwrap_or(0) as i64
+                    }
+                    EE_UNITS_GT_FOREST_TILES => i64::from(crate::astar::cm_io::area_tile_count(a)),
+                    _ => 0,
+                }
+            }
         }
     }
 

@@ -9,7 +9,7 @@ use ee_base::math::types::GeTransformation;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::obj::EeUiOp;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_long, c_ulong, c_void};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
 /// answered as an integer.
@@ -131,15 +131,9 @@ use EeSimDriverSim as O;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_void};
-
-    use super::EeSimDriverSim;
+    use std::ffi::c_void;
 
     extern "C" {
-        // EETestFixture.cpp
-        pub fn ee_simcpp_sim(op: EeSimDriverSim, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
-        pub fn ee_simcpp_sim_text(op: EeSimDriverSim, p: usize, a: i64) -> *const c_char;
-        pub fn ee_simcpp_sim_float(op: EeSimDriverSim, p: usize, a: *const i64, f: *const f32) -> f64;
         // ee_sim units (exports of private modules)
         pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
@@ -156,19 +150,12 @@ mod sys {
     }
 }
 
-fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&str>) -> i64 {
+fn call(op: O, p: usize, a: &[i64], f: &[f32], _s: Option<&str>) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi) {
-        return r;
-    }
-    let text = s.map(|s| CString::new(s.replace('\0', "")).expect("no NUL"));
-    // SAFETY: the host's operation over the C++ objects the caller holds (the locks the C++ took)
-    unsafe {
-        sys::ee_simcpp_sim(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
-    }
+    direct(op, p, &ai, &fi).unwrap_or(0)
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
@@ -243,7 +230,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             rec::un(p).mUnitClass as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_PRIEST,
         )),
-        O::ComplexPosition => gc::h(gc::O::UnPosition, p, &[a[0]]),
+        O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
             ee_sim::units::goals::ee_units_unit_set_goal(p as u64, a[0] as u64, false, 0);
             0
@@ -253,8 +240,8 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             unsafe { sys::ee_units_sr_search_along_list(p as u64, a[0] as i32, a[1] as i32, f[0]) };
             0
         }
-        O::NewAttackUnit => gc::h(gc::O::NewAttackUnit, p, &[a[0], 0, 0]),
-        O::NewAttackGround => gc::h(gc::O::NewAttackGround, 0, &[f.as_ptr() as i64, 0]),
+        O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
+        O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
         O::CanHeal => {
             // SAFETY: as SearchAlongList (EECanHeal's call)
             unsafe { sys::ee_units_lf_can_heal(p as u64, a[0] as u64) };
@@ -287,7 +274,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             gc::map_more::ee_gamecpp_mx_sight(map, cpp, f[0], f[1], f[2], a[0] != 0, op == O::MapAddSight);
             0
         }
-        O::MapFogSeen => gc::h(gc::O::MapFogSeen, gc::map::world_map(), &[p as i64]),
+        O::MapFogSeen => {
+            gc::map::ee_gamecpp_map_sight_pass(
+                gc::map::world_map() as *mut core::ffi::c_void,
+                0,
+                p as *mut core::ffi::c_void,
+            );
+            0
+        }
         // the state dump's (dump.rs)
         O::DmPhysOos => {
             let physics = gc::globals::get!(gPhysics);
@@ -319,7 +313,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 unsafe { (*rec::pl_rts(pl)).mPlayerID as i64 }
             }
         }
-        O::DmWorldFirstUnit => gc::h(gc::O::WFirstUnit, rec::g_world(), &[]),
+        O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
         O::DmPathDump => {
             // SAFETY: the game's path manager; the dump file the caller holds (gPathManager.DumpSim's call)
             unsafe {
@@ -338,7 +332,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
         O::DmCalTargetUnitId => unit_id(rec::cal_links(p).mTargetUnit as usize),
         O::DmCalCasterId => unit_id(rec::cal_links(p).mCasterUnit as usize),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct(op, p, a, f),
     };
     Some(r)
 }
@@ -355,12 +349,12 @@ fn unit_id(u: usize) -> i64 {
 /// The complex unit's physical model's location (`mPhysicalModel.GetLocation()`, copied).
 pub fn location(cx: usize) -> GeTransformation {
     let mut t = GeTransformation::default();
-    gc::h(gc::O::CxLocation, cx, &[&mut t as *mut GeTransformation as i64]);
+    crate::gamecpp::gameops_direct::cx_location(cx, &[&mut t as *mut GeTransformation as i64], &[]);
     t
 }
 
 /// The float operations answered here (as [`direct`]).
-fn direct_float(op: O, p: usize) -> Option<f64> {
+fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
     use gc::records as rec;
     Some(match op {
         O::ComplexAttack => f64::from(rec::stats(rec::un(p).mStats as usize).mAttack),
@@ -368,7 +362,7 @@ fn direct_float(op: O, p: usize) -> Option<f64> {
         O::DmCxLocX => f64::from(location(p).m[0][3]),
         O::DmCxLocY => f64::from(location(p).m[1][3]),
         O::DmCxLocZ => f64::from(location(p).m[2][3]),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct_float(op, p, a),
     })
 }
 
@@ -380,7 +374,7 @@ fn direct_text(op: O, p: usize, a: i64) -> Option<String> {
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default(),
         ),
-        _ => None,
+        _ => crate::test_fixture::sim_direct_text(op, p),
     }
 }
 
@@ -408,43 +402,22 @@ pub fn hs(op: O, p: usize, s: &str) -> i64 {
 
 /// A text the object holds (NULL: empty).
 pub fn ht(op: O, p: usize, a: i64) -> String {
-    if let Some(t) = direct_text(op, p, a) {
-        return t;
-    }
-    // SAFETY: as call; the text is copied at once
-    unsafe {
-        let t = sys::ee_simcpp_sim_text(op, p, a);
-        if t.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(t as *const c_char).to_string_lossy().into_owned()
-        }
-    }
+    direct_text(op, p, a).unwrap_or_default()
 }
 
 /// A float (a C++ float, widened).
 pub fn hd(op: O, p: usize, a: &[i64], f: &[f32]) -> f32 {
+    let _ = f;
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct_float(op, p) {
-        return r as f32;
-    }
-    // SAFETY: as call
-    unsafe { sys::ee_simcpp_sim_float(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    direct_float(op, p, &ai).unwrap_or(0.0) as f32
 }
 
 /// A double (a C++ float or double, as the C++ widened it).
 pub fn hdd(op: O, p: usize, a: &[i64]) -> f64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
-    let fi = [0f32; 4];
-    if let Some(r) = direct_float(op, p) {
-        return r;
-    }
-    // SAFETY: as call
-    unsafe { sys::ee_simcpp_sim_float(op, p, ai.as_ptr(), fi.as_ptr()) }
+    direct_float(op, p, &ai).unwrap_or(0.0)
 }
 
 /// The user interface's copy lock held while it lives (`UILock`).

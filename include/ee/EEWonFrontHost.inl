@@ -3,7 +3,7 @@
 // wonfront.rs) run on a form, control, text, list line, the UI manager or gWonNet, one statement each, in the
 // original's order (EeWonFrontOp documents them). Included by EEUIEWonNetArenaGameEvents.cpp and by
 // tests/won/won_wonnet_test.cpp (over its stand-ins), so both run these very statements. Needs, in scope: the UI
-// classes, the three boxes, EEWonNetAvailableGameFormManager, the screens' event classes, OnGamePassword, gWonNet,
+// classes, the three boxes, TMPoll, the screens' event classes, OnGamePassword, gWonNet,
 // gUIManager, gResource, gHostedGameName, EEIsValidName, TMGetTime, WONAPI::WStringToString, and gWonNet's user and
 // server list as WonNetUser() and WonNetServers() (the Rust object's slots since R6 WON lobby and network round 35).
 static_assert(sizeof(EeWonFrontRect) == sizeof(GERectangle), "EeWonFrontRect is GERectangle's layout");
@@ -55,10 +55,10 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::FormSetCloseEvent: ((UIForm*)a)->SetFormCloseEvent((UIEvent*)b); return 0;
     case Op::FormSetOpenEvent: ((UIForm*)a)->SetFormOpenEvent((UIEvent*)b); return 0;
     case Op::FormPop: return ((UIForm*)a)->GetManager()->Pop();
-    case Op::FormManager: return (intptr_t)static_cast<EEWonNetAvailableGameFormManager*>(((UIForm*)a)->GetFormManager());
-    case Op::FormSetManager: ((UIForm*)a)->SetFormManager((EEWonNetAvailableGameFormManager*)b); return 0;
-    case Op::FormManagerNew: return (intptr_t)new EEWonNetAvailableGameFormManager;
-    case Op::FormManagerPoll: return (intptr_t)((EEWonNetAvailableGameFormManager*)a)->GetPoll();
+    case Op::FormManager: return (intptr_t)((UIForm*)a)->GetFormManager();
+    case Op::FormSetManager: ((UIForm*)a)->SetFormManager((UIFormManager*)b); return 0;
+    case Op::PollNew: return (intptr_t)new TMPoll(3000, 0, false);
+    case Op::PollDelete: delete (TMPoll*)a; return 0;
     case Op::CurrentFormClearUpdateEvent: gUIManager->GetCurrentForm()->SetFormUpdateEvent(NULL); return 0;
     case Op::UiLock: gUIManager->LockUIForCopyData(); return 0;
     case Op::UiUnlock: gUIManager->UnlockUIForCopyData(); return 0;
@@ -71,7 +71,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::TextLength: return (intptr_t)UWideString((const char*)a).GetLength();
     case Op::IsValidName: return EEIsValidName(UWideString((const char*)a));
     // events
-    case Op::EventNew: return (intptr_t)static_cast<UIEvent*>(new EEUIEWonNetEvent((EeWonFrontCall)a));
+    case Op::EventNew: return (intptr_t)static_cast<UIEvent*>(EEWonFrontEventNew((EeWonFrontCall)a));
     case Op::EventDeref: ((UIEvent*)a)->Dereference(); return 0;
     case Op::ControlSetTriggerEvent: ((UIControl*)a)->SetTriggerEvent((unsigned long)b, (UIEvent*)c); return 0;
     // controls
@@ -116,7 +116,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::UserName: return FrontBytes(WONAPI::WStringToString(WonNetUser()->GetName()).c_str(), c);
     case Op::RoomName: { std::wstring aName; ee_won_wonnet_call(gWonNet, EeWonNetCall::RoomName, (intptr_t)&aName, 0, 0); return FrontBytes(WONAPI::WStringToString(aName).c_str(), c); }
     case Op::RoomListChanged: return ee_won_wonnet_call(gWonNet, EeWonNetCall::RoomListChanged, 0, 0, 0) != 0;
-    case Op::UpdateRoomList: ee_won_wonnet_call(gWonNet, EeWonNetCall::UpdateRoomList, (intptr_t)dynamic_cast<R*>((UIControl*)a), (intptr_t)dynamic_cast<UITextLabel*>((UIControl*)b), (intptr_t)dynamic_cast<UITextLabel*>((UIControl*)c)); return 0;
+    case Op::UpdateRoomList: ee_won_wonnet_call(gWonNet, EeWonNetCall::UpdateRoomList, (intptr_t)static_cast<R*>((UIControl*)a), (intptr_t)static_cast<UITextLabel*>((UIControl*)b), (intptr_t)static_cast<UITextLabel*>((UIControl*)c)); return 0;
     case Op::JoinRoom: ee_won_wonnet_call(gWonNet, EeWonNetCall::JoinRoom, a, 0, 0); return 0;
     case Op::OpenUpdateAccount: ee_won_wonnet_call(gWonNet, EeWonNetCall::OpenUpdateAccount, 0, 0, 0); return 0;
     case Op::ConnectToLobby: ee_won_wonnet_call(gWonNet, EeWonNetCall::ConnectToLobby, 0, 0, 0); return 0;
@@ -137,22 +137,23 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::TextFontBold: ((GEText*)a)->SetFont(UIFontTable::FindOrCreateFont(((GEText*)a)->GetFont()->GetFontName(), ((GEText*)a)->GetFont()->GetFontStyle() | kFontStyleBold, ((GEText*)a)->GetFont()->GetFontQuality(), ((GEText*)a)->GetFont()->GetFontSize())); return 0;
     case Op::TextFontPlain: ((GEText*)a)->SetFont(UIFontTable::FindOrCreateFont(((GEText*)a)->GetFont()->GetFontName(), ((GEText*)a)->GetFont()->GetFontStyle() & ~kFontStyleBold, ((GEText*)a)->GetFont()->GetFontQuality(), ((GEText*)a)->GetFont()->GetFontSize())); return 0;
     case Op::TextExtentWidth: *(float*)b = ((GEText*)a)->GetTextExtent().GetWidth(); return 0;
-    case Op::TextDelete: delete (GEText*)a; return 0;
+    case Op::TextDelete: GEText::Free((GEText*)a); return 0;
     // the games box
     case Op::GamesCopiedOf: return (intptr_t)((G*)a)->mCopiedText;
     case Op::GamesTextOf: return (intptr_t)((G*)a)->mText;
-    case Op::GamesSetCopied: ((G*)a)->mCopiedText = new GEText((GEFont*)b); return 0;
-    case Op::GamesSetText: ((G*)a)->mText = new GEText((GEFont*)b); return 0;
+    case Op::GamesSetCopied: ((G*)a)->mCopiedText = GEText::Make((GEFont*)b); return 0;
+    case Op::GamesSetText: ((G*)a)->mText = GEText::Make((GEFont*)b); return 0;
     case Op::GamesSelectedBlack: ((G*)a)->GetSelectedBackground()->SetColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::GamesFocusBlack: ((G*)a)->SetFocusedRectColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::GamesLabelSet: FrontGamesLabel((G*)a, b) = UWideString((const char*)c); return 0;
+    case Op::GamesLabelsFree: for (intptr_t i = 0; i < 3; i++) FrontGamesLabel((G*)a, i).~UWideString(); return 0;
     case Op::GamesTextSetLabel: ((G*)a)->mCopiedText->SetText(FrontGamesLabel((G*)a, b)); return 0;
     case Op::GamesWidthGet: *(float*)c = FrontGamesWidth((G*)a, b); return 0;
     case Op::GamesWidthSet: FrontGamesWidth((G*)a, b) = *(const float*)c; return 0;
     case Op::GamesBaseCopyData: return ((G*)a)->BaseCopyData();
     case Op::GamesCopyText: *((G*)a)->mCopiedText = *((G*)a)->mText; return 0;
     case Op::GamesDrawScrollBar: return ((G*)a)->FrontScrollBarText();
-    case Op::GamesBaseDrawText: ((G*)a)->UIControl::DrawTextA(); return 0;
+    case Op::GamesBaseDrawText: ((G*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::GamesDrawCount: return (intptr_t)((G*)a)->FrontDrawCount();
     case Op::GamesLineHeight: return (intptr_t)((G*)a)->FrontLineHeight();
     case Op::GamesCopyRect: *(GERectangle*)b = ((G*)a)->FrontCopyRect(); return 0;
@@ -162,14 +163,14 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     // the rooms box
     case Op::RoomsCopiedOf: return (intptr_t)((R*)a)->mCopiedText;
     case Op::RoomsTextOf: return (intptr_t)((R*)a)->mText;
-    case Op::RoomsSetCopied: ((R*)a)->mCopiedText = new GEText((GEFont*)b); return 0;
-    case Op::RoomsSetText: ((R*)a)->mText = new GEText((GEFont*)b); return 0;
+    case Op::RoomsSetCopied: ((R*)a)->mCopiedText = GEText::Make((GEFont*)b); return 0;
+    case Op::RoomsSetText: ((R*)a)->mText = GEText::Make((GEFont*)b); return 0;
     case Op::RoomsSelectedBlack: ((R*)a)->GetSelectedBackground()->SetColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::RoomsFocusBlack: ((R*)a)->SetFocusedRectColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::RoomsBaseCopyData: return ((R*)a)->BaseCopyData();
     case Op::RoomsCopyText: *((R*)a)->mCopiedText = *((R*)a)->mText; return 0;
     case Op::RoomsDrawScrollBar: return ((R*)a)->FrontScrollBarText();
-    case Op::RoomsBaseDrawText: ((R*)a)->UIControl::DrawTextA(); return 0;
+    case Op::RoomsBaseDrawText: ((R*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::RoomsDrawCount: return (intptr_t)((R*)a)->FrontDrawCount();
     case Op::RoomsLineHeight: return (intptr_t)((R*)a)->FrontLineHeight();
     case Op::RoomsCopyRect: *(GERectangle*)b = ((R*)a)->FrontCopyRect(); return 0;
@@ -179,13 +180,13 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     // the stat box
     case Op::StatTextOf: return (intptr_t)((S*)a)->mText;
     case Op::StatSetRowHeight: ((S*)a)->mRowHeight = ((GEFont*)b)->GetHeight(); return 0;
-    case Op::StatSetText: ((S*)a)->mText = new GEText((GEFont*)b); return 0;
+    case Op::StatSetText: ((S*)a)->mText = GEText::Make((GEFont*)b); return 0;
     case Op::StatRowHeight: return (intptr_t)((S*)a)->mRowHeight;
     case Op::StatBaseCopyData: return ((S*)a)->BaseCopyData();
     case Op::StatLinesDisplayed: return (intptr_t)((S*)a)->GetNumberLinesDisplayed();
     case Op::StatClearCopiedSelection: ((S*)a)->FrontClearCopiedSelection(); return 0;
     case Op::StatDrawScrollBar: return ((S*)a)->FrontScrollBarText();
-    case Op::StatBaseDrawText: ((S*)a)->UIControl::DrawTextA(); return 0;
+    case Op::StatBaseDrawText: ((S*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::StatCopyCount: return (intptr_t)((S*)a)->FrontCopyCount();
     case Op::StatCopyRect: *(GERectangle*)b = ((S*)a)->FrontCopyRect(); return 0;
     case Op::StatLineGet: return (intptr_t)static_cast<const EeWonFrontStatFields*>(&((S*)a)->FrontCopyLine((unsigned long)b));
@@ -198,3 +199,12 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     default: return 0;
     }
 }
+
+#ifdef EE_EESERVER_H
+#include "rust/game/won_glue.h"
+static void WonLobbyServerNew()
+{
+    gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false);
+}
+[[maybe_unused]] static const bool sWonLobbyGameInit = (ee_app_won_glue_init(WonLobbyServerNew), true);
+#endif

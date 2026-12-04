@@ -1017,6 +1017,18 @@ pub const EE_SCENARIO_CAMERA_KEYS: u32 = 10;
 /// `mPathIndex`.
 pub const EE_SCENARIO_CAMERA_PATH_INDEX: u32 = 11;
 
+/// `SetOffset(*a, true)`, `SetLocation(*a, true, false)` (a: a `GE3DPoint*`), `SetViewTurn(*a, true)`,
+/// `SetOffsetTurn(*a, true)` (a: a `GETransformation*`); `GetOffset()`, `GetLocation()`, `GetViewTurn()`,
+/// `GetOffsetTurn()` at the camera's `mFraction`, into `*a` (sim round 1: the cinematic's saved camera key).
+pub const EE_SCENARIO_CAMERA_SET_OFFSET: u32 = 12;
+pub const EE_SCENARIO_CAMERA_SET_LOCATION: u32 = 13;
+pub const EE_SCENARIO_CAMERA_SET_VIEW_TURN: u32 = 14;
+pub const EE_SCENARIO_CAMERA_SET_OFFSET_TURN: u32 = 15;
+pub const EE_SCENARIO_CAMERA_GET_OFFSET: u32 = 16;
+pub const EE_SCENARIO_CAMERA_GET_LOCATION: u32 = 17;
+pub const EE_SCENARIO_CAMERA_GET_VIEW_TURN: u32 = 18;
+pub const EE_SCENARIO_CAMERA_GET_OFFSET_TURN: u32 = 19;
+
 /// The world's camera's statement `op` (`EE_SCENARIO_CAMERA_*`) with the argument `a`.
 pub type EeScenarioCameraFn = fn(op: u32, a: i64) -> i64;
 static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::new();
@@ -1027,7 +1039,7 @@ pub fn register_camera(f: EeScenarioCameraFn) {
 }
 
 /// The camera's statement `op` (None before ee_game registered the camera).
-fn camera(op: u32, a: i64) -> Option<i64> {
+pub(crate) fn camera(op: u32, a: i64) -> Option<i64> {
     CAMERA.get().map(|f| f(op, a))
 }
 

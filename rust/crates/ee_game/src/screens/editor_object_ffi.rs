@@ -9,17 +9,6 @@ use crate::screens::editor_object::Object;
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::SeplHost;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        // (the file's statement host answers these ops too since round 6)
-        #[link_name = "ee_screenscpp_seobx"]
-        pub fn ee_screenscpp_seob(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SeplHost for Host {
@@ -33,7 +22,7 @@ impl SeplHost for Host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seob(op, p.map(|x| x as usize), i, f) {
                     return r;
                 }
-                sys::ee_screenscpp_seob(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                crate::screens::editor_hosts::seobx(op, p.map(|x| x as usize), i, f)
             } else {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
@@ -51,7 +40,6 @@ pub struct EeScreensSeObject(Object);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeObject {
     let mut next = unsafe { *index };
     let o = Object::new(&mut Host, form as usize, &mut next);
@@ -63,7 +51,6 @@ pub unsafe extern "C" fn ee_screens_seob_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
     if screen.is_null() {
         return;
@@ -76,7 +63,6 @@ pub unsafe extern "C" fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, a: u32, b: u32) -> u32 {
     if screen.is_null() {
         return 0;
@@ -108,7 +94,6 @@ pub unsafe extern "C" fn ee_screens_seob_call(screen: *const EeScreensSeObject, 
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seob_mouse_move(screen: *const EeScreensSeObject, x: f32, y: f32) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);

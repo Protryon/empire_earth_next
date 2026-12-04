@@ -17,9 +17,9 @@ use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{
     ee_gfx_ro_units_line_texture, ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene,
 };
-use ee_render::gfx::units_lists::ee_gfx_ro_units_draw_lists;
+use ee_render::gfx::units_lists::draw_lists;
 
-use super::{cptr, h, hd, hf, hp, pa, Owned, O, P};
+use super::{cptr, h, hd, hf, pa, Owned, O, P};
 
 /// The line batch's size (`new GELine[0x40]`).
 const RU_LINES: i64 = 0x40;
@@ -134,7 +134,7 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
     let grid_phase = super::globals::get!(gU4E9330);
     let scene = EeGfxUnitsScene {
         context: std::ptr::null_mut(),
-        viewport: hp(O::RuMainViewport, 0, &[]) as *const _,
+        viewport: super::rast::frame_viewport() as *const _,
         orthographic: h(O::RoOrthographic, 0, &[]) != 0,
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
@@ -171,7 +171,7 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
         draw_effects: ru_units_effects,
     };
     // SAFETY: the raster table, the view and the scene live through the call
-    unsafe { ee_gfx_ro_units_draw_lists(raster(), &frame, &scene, labels) };
+    unsafe { draw_lists(raster(), &frame, scene, labels) };
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
@@ -188,8 +188,8 @@ pub extern "C" fn ee_gamecpp_ru_frame_done() {
 pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::RuBarNew, 0, &[1]);
     h(O::RuBarNew, 0, &[0]);
-    h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[1]), 1823]);
-    h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[0]), 1824]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[1]), 1823], &[]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[0]), 1824], &[]);
     // SAFETY: the raster table
     unsafe { ee_gfx_ro_units_load(raster(), super::global_objects::pref().mModelDetail as i32) };
     h(O::RuLinesNew, 0, &[RU_LINES]);
@@ -223,9 +223,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "no C++")]
-    fn the_lists_view_asks_the_cpp() {
-        // (the extern "C" entries abort on a panic: the view is tested through its plain caller)
-        lists_view();
+    fn the_lists_view_reads_the_rust_pools() {
+        // the pools are Rust's (ro_lists.rs): an unfilled frame has none used, the pools in place
+        let f = lists_view();
+        assert_eq!((f.units_used, f.shadows_used, f.ghosts.count, f.lines.count, f.picked_ids.count), (0, 0, 0, 0, 0));
+        assert!(!f.units.is_null() && !f.shadows.is_null());
     }
 }

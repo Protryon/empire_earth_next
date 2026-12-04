@@ -76,6 +76,11 @@ pub struct EeUiControlFields {
     /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
     /// record's tail padding.
     pub mControlKind: EeUiControlKind,
+    /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
+    /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
+    pub mKindRecord: *mut c_void,
+    /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
+    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 /// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
@@ -113,6 +118,8 @@ pub enum EeUiControlKind {
     Portrait,
     SelectUnits,
     MiniMap,
+    /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
+    TriggerSelectUnits,
     /// `EEUIBUpgrade` and its subclasses.
     Upgrade,
     Attribute,
@@ -154,6 +161,7 @@ impl EeUiControlKind {
             K::FileListBox | K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Ping | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
+            K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
             K::ShellCheck => K::CheckBox,
             K::ShellEdit => K::EditBox,
@@ -171,6 +179,49 @@ impl EeUiControlKind {
             k = c.base();
         }
         false
+    }
+
+    /// The C++ class's name (what `typeid(*control).name()` gave without "class " before the family lost its
+    /// vtable; a shell's is its toolkit base's).
+    pub fn class_name(self) -> &'static str {
+        use EeUiControlKind as K;
+        match self {
+            K::Plain => "UIControl",
+            K::Button | K::ShellButton => "UIButton",
+            K::BlinkingButton => "UIBlinkingButton",
+            K::CheckBox | K::ShellCheck => "UICheckBox",
+            K::RadioButton | K::ShellRadio => "UIRadioButton",
+            K::TriStateCheckBox => "UITriStateCheckBox",
+            K::ComboBox | K::ShellCombo => "UIComboBox",
+            K::FileComboBox => "UIFileComboBox",
+            K::EditBox | K::ShellEdit => "UIEditBox",
+            K::TextLabel => "UITextLabel",
+            K::TLScrolling => "UITLScrolling",
+            K::Slider | K::ShellSlider => "UISlider",
+            K::Graph => "UIGraph",
+            K::StatusBar => "UIStatusBar",
+            K::ScrollBar => "UIScrollBar",
+            K::Bitmap => "UIBitmap",
+            K::ListBox => "UIListBox<class UWideString>",
+            K::LBString | K::ShellList => "UILBString",
+            K::FileListBox => "UIFileListBox",
+            K::RustControl | K::ShellControl => "EEUIRustControl",
+            K::CommandUnits => "EEUICCommandUnits",
+            K::Ping => "EEUICPing",
+            K::Portrait => "EEUICPortrait",
+            K::SelectUnits | K::TriggerSelectUnits => "EEUICSelectUnits",
+            K::MiniMap => "EEUIMiniMap",
+            K::Upgrade => "EEUIBUpgrade",
+            K::Attribute => "EEUIFMGAttribute",
+            K::MgStatusBar => "EEUIFMGStatusBar",
+            K::StatusButton => "EEUIFMGStatusButton",
+            K::CivList => "EECBUIListBox",
+            K::TerrainColorList => "EESEUITerrainColorLB",
+            K::TerrainTypeList => "EESEUITerrainTypeLB",
+            K::WonGamesBox => "EEUICWonNetGamesBox",
+            K::WonRoomsBox => "EEUICWonNetRoomsBox",
+            K::WonStatBox => "EEUICWonNetStatBox",
+        }
     }
 
     /// Whether the control is the game's (a game class or a shell: the game's Rust may override its members).
@@ -201,6 +252,45 @@ pub enum EeUiControlSlot {
     ProcessEnterKey = 4,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
+    // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind
+    /// `MouseLButtonDown()`.
+    MouseLButtonDown = 6,
+    /// `MouseLButtonUp()`.
+    MouseLButtonUp = 7,
+    /// `MouseLButtonDoublePressed()`.
+    MouseLButtonDoublePressed = 8,
+    /// `MouseMove(f[0], f[1])`.
+    MouseMove = 9,
+    /// `MouseRButtonDown()`.
+    MouseRButtonDown = 10,
+    /// `MouseRButtonUp()`.
+    MouseRButtonUp = 11,
+    /// `MouseOver()` (the buttons').
+    MouseOver = 12,
+    /// `ButtonDown()` (the buttons', the edit box's, the slider's, the list boxes').
+    ButtonDown = 13,
+    /// `ButtonUp()`.
+    ButtonUp = 14,
+    /// `TabbedTo()`.
+    TabbedTo = 15,
+    /// `TabbedFrom()`.
+    TabbedFrom = 16,
+    /// `GetTabable()` -> bool.
+    GetTabable = 17,
+    /// `UpdateKeyboard()`.
+    UpdateKeyboard = 18,
+    /// `UpdateTranslatedKey(a, b)` (the key's bytes, the repeat count).
+    UpdateTranslatedKey = 19,
+    /// `SetLocation(f[0], f[1])`.
+    SetLocation = 20,
+    /// `GetHelpString(*(UWideString*)a)` -> bool.
+    GetHelpString = 21,
+    /// `CopyData()`.
+    CopyData = 22,
+    /// `DrawPolygons()`.
+    DrawPolygons = 23,
+    /// `DrawTextA()`.
+    DrawText = 24,
 }
 
 /// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
@@ -455,6 +545,8 @@ impl Ctl {
             r.mRightButtonDown = false;
             r.mAlwaysDirty = false;
             r.mControlKind = EeUiControlKind::Plain;
+            r.mKindRecord = core::ptr::null_mut();
+            r.mRustFree = None;
             r.mDrawCount = 0;
             r.mIsDirty = true;
             r.mBorderType = 0;
@@ -782,7 +874,6 @@ impl Ctl {
 ///
 /// # Safety
 /// `rec` is the live base of `cpp`; `rect` four live floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_ui_control_init(
     rec: *mut EeUiControlFields,
@@ -806,7 +897,6 @@ pub unsafe extern "C" fn ee_ui_control_init(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_release(rec: *mut EeUiControlFields) {
     crate::direct::forget(crate::direct::Kind::Control, rec as *const c_void);
     // SAFETY: the contract

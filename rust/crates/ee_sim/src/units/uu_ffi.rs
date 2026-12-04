@@ -80,17 +80,6 @@ pub(crate) fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
     tiles
 }
 
-/// [`square_ring_tiles`] into `out` (replaced).
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_square_ring_tiles(x: i32, y: i32, radius: i32, out: *mut c_void) {
-    let tiles = square_ring_tiles(x, y, radius);
-    // SAFETY: the caller's contract
-    unsafe { set_tiles(out, &tiles) };
-}
-
 /// `EEGetTilesInRadius` (35): appended to `tiles`.
 pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
     let n = Note::begin(35);
@@ -119,16 +108,20 @@ pub unsafe extern "C" fn ee_units_uu_tiles_in_radius(x: i32, y: i32, radius: u32
 /// As [`ee_units_uu_square_ring`]; `point` holds three floats.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
-    let n = Note::begin(34);
     // SAFETY: the caller's contract
     unsafe {
-        let p = *point;
         let mut tiles = tiles_of(io);
-        n.p(p).f(distance).t(&tiles);
-        uu_tiles::tiles_near_point(p[0], p[1], distance, &mut tiles);
+        tiles_near_point(*point, distance, &mut tiles);
         set_tiles(io, &tiles);
-        n.t(&tiles);
     }
+}
+
+/// `EEGetTilesNearPoint` (34): appended to `tiles`.
+pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(34);
+    n.p(p).f(distance).t(tiles);
+    uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
+    n.t(tiles);
 }
 
 /// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on `io`.
@@ -335,7 +328,7 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
 ///
 /// # Safety
 /// `EEGetUnitsOn` (42): the units of `tiles` appended to `units`; their number.
-pub(crate) fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
+pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(42);
     n.t(tiles).us(units);
     let count = uu::units_on(&mut Game, tiles, units);
@@ -421,27 +414,13 @@ pub fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &
     count
 }
 
-/// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `io`; their number.
-///
-/// # Safety
-/// As [`ee_units_uu_units_on`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_of_type_on_tiles(
-    tiles: *const c_void,
-    unit_type: i32,
-    io: *mut c_void,
-) -> i32 {
+/// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `units`; their number.
+pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(43);
-    // SAFETY: the caller's contract
-    unsafe {
-        let at = tiles_of(tiles);
-        let mut units = units_of(io);
-        n.t(&at).i(unit_type.into()).us(&units);
-        let count = uu::units_of_type_on_tiles(&mut Game, &at, None, unit_type, &mut units);
-        set_units(io, &units);
-        n.i(count.into()).us(&units);
-        count
-    }
+    n.t(tiles).i(unit_type.into()).us(units);
+    let count = uu::units_of_type_on_tiles(&mut Game, tiles, None, unit_type, units);
+    n.i(count.into()).us(units);
+    count
 }
 
 /// `EEGetTileUnitOfType` (39).
@@ -485,7 +464,7 @@ pub unsafe extern "C" fn ee_units_uu_player_units_of_type(unit_type: i32, index:
 ///
 /// # Safety
 /// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44) on `tiles` (as the C++ did).
-pub(crate) fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
+pub fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
     let n = Note::begin(if which == 0 { 36 } else { 44 });
     n.u(unit).t(tiles);
     if which == 0 {
@@ -1171,6 +1150,39 @@ pub unsafe extern "C" fn ee_units_uu_build_wall(group: u64, pieces: *const c_voi
 ///
 /// # Safety
 /// `class` and `player` are live; `out` a live unit vector.
+/// `EEPlanWall` (74) into a Rust `Vec<u64>`.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_wall(
+    start_x: f32,
+    start_y: f32,
+    end_x: f32,
+    end_y: f32,
+    class: u64,
+    player: u64,
+    foundation: bool,
+    skip_player_checks: bool,
+    pieces: &mut Vec<u64>,
+) {
+    let n = Note::begin(74);
+    n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
+    n.i(i64::from(skip_player_checks)).us(pieces);
+    uu_world::plan_wall(
+        &mut Game,
+        [start_x, start_y],
+        [end_x, end_y],
+        class,
+        player,
+        foundation,
+        skip_player_checks,
+        pieces,
+    );
+    n.us(pieces);
+}
+
+/// `EEPlanWall` (74) over a C++ unit vector.
+///
+/// # Safety
+/// `class` and `player` are live; `out` is a live `std::vector<EEUnit*>`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_uu_plan_wall(
@@ -1184,24 +1196,11 @@ pub unsafe extern "C" fn ee_units_uu_plan_wall(
     skip_player_checks: u8,
     out: *mut c_void,
 ) {
-    let n = Note::begin(74);
     // SAFETY: the caller's contract
     unsafe {
         let mut pieces = units_of(out);
-        n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(foundation.into());
-        n.i(skip_player_checks.into()).us(&pieces);
-        uu_world::plan_wall(
-            &mut Game,
-            [start_x, start_y],
-            [end_x, end_y],
-            class,
-            player,
-            foundation != 0,
-            skip_player_checks != 0,
-            &mut pieces,
-        );
+        plan_wall(start_x, start_y, end_x, end_y, class, player, foundation != 0, skip_player_checks != 0, &mut pieces);
         set_units(out, &pieces);
-        n.us(&pieces);
     }
 }
 

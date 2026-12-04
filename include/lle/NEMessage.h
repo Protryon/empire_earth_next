@@ -1,147 +1,48 @@
-// C:\EEX\Low-Level Engine\Network Engine\NEMessage.h (RECONSTRUCTION; NEMessage.cpp 0x3e05c..0x400f7). The network
-// message base class and the engine's messages. Requires UReferenceCounter, UWideString (lle/LowLevelEngine.h).
-// The original's 28 engine message classes (NEMAddPlayer .. NEMXferStatus, NEMPlayerInput) are one data class,
-// NEMRecord (LLE Network Engine round 6); the factory's table of builders by type (the original's sConstructors) is
-// the Rust's (ee_netmsg ne_records.rs): the engine and the game register theirs.
 #ifndef LLE_NEMESSAGE_H
 #define LLE_NEMESSAGE_H
-
-#include <stdint.h>   // int32_t/uint32_t: the wire fields' fixed widths
-
-#include <string.h>   // memcpy: NEMRecord's members
-
+#include <stdint.h>
+#include <string.h>
 #include <initializer_list>
-#include <stddef.h>   // offsetof
+#include <stddef.h>
 #include <type_traits>
-#include <vector>
 #include "rust/net/msgid.h"
 #include "rust/game/lle.h"
 #include "rust/sim/netmsg.h"
-
-struct EeNetMsgSlot;   // rust/ee_rust.h (the messages' codec)
-
-// The original's base UReferenceCounter and its vtable (0x2c bytes: the dtor, then the members below) are gone (game
-// core round 23): a message has no vtable; its members are answered by its kind in Rust (ee_game lle nemsg.rs: an
-// engine record, a game record or a test driver's stand-in), and the last Dereference deletes it by its kind (the
-// deletions registered by RegisterKnownMessages and EEMessage::RegisterKnownMessages).
-class LLE_API NEMessage {   // proven sizeof 0xc (NEMServerIsAlive adds nothing)
+class LLE_API NEMessage {
 public:
-    // proven inline with all defaults: the exported default constructor closure 0x3bd20 passes 0xff, 0xff, 0xff, 0
-    NEMessage(unsigned char inType = 0xff, unsigned char inForSpecificSlot = 0xff,
-              unsigned char inOriginatingSlot = 0xff, unsigned char inReserved = 0)
-        : mReferenceCount(1), mType(inType), mForSpecificSlot(inForSpecificSlot), mOriginatingSlot(inOriginatingSlot),
-          mReserved(inReserved) {}
-    void Reference() { this->mReferenceCount++; }
+    NEMessage(unsigned char t = 0xff, unsigned char fs = 0xff, unsigned char os = 0xff, unsigned char r = 0)
+        : mReferenceCount(1), mType(t), mForSpecificSlot(fs), mOriginatingSlot(os), mReserved(r) {}
     void Dereference() { ee_ne_msg_release(this); }
-    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
-    // the original's slots +0x04 .. +0x2c (ImportMessage, +0x20, is the classes' own)
-    bool GetIsAvailableToSend() const { return ee_ne_msg_available(this); }
-    bool GetCanSendWhilePaused() const { return ee_ne_msg_paused(this); }
-    bool GetCountsTowardsPlayerInputThrottle() const { return ee_ne_msg_throttle(this); }
-    bool GetSendToAllAndWaitMessageID(unsigned long& outID) const { return ee_ne_msg_s2aw_id(this, &outID); }
-    void SetSendToAllAndWaitMessageID(unsigned long inID) { ee_ne_msg_set_s2aw_id(this, inID); }
-    void ExportMessage(unsigned char** outData, unsigned long& outSize) { ee_ne_msg_export(this, outData, &outSize); }
-    unsigned long ExportSize() { return ee_ne_msg_export_size(this); }
-    bool IsResponse(NEMessage* inMessage) { return ee_ne_msg_is_response(this, inMessage); }
-    void Execute() { ee_ne_msg_execute(this); }
-    char* GetMessageLabel() const { return const_cast<char*>(ee_ne_msg_label(this)); }
-    unsigned char GetType() const { return this->mType; }
-    unsigned char GetForSpecificSlot() const { return this->mForSpecificSlot; }
-    unsigned char GetOriginatingSlot() const { return this->mOriginatingSlot; }
-    void SetForSpecificSlot(unsigned char inSlot) { this->mForSpecificSlot = inSlot; }
-    void SetOriginatingSlot(unsigned char inSlot) { this->mOriginatingSlot = inSlot; }
-    void SetType(unsigned char inType) { this->mType = inType; }   // New (LLE round 8): the import constructor's (netrecord.rs)
-
-    // the message the builder registered for its type makes from received bytes; NULL for a type with none
-    static NEMessage* ConvertMemoryToMessage(unsigned char* inData) { return static_cast<NEMessage*>(ee_ne_convert_memory(inData)); }
-    static NEMessage* BuildNEMessage(unsigned char* inData) { return static_cast<NEMessage*>(ee_ne_record_build(inData)); }
-    // the engine's builder, and the C++ calls the Rust messages make (kNECppCalls, below)
+    static NEMessage* BuildNEMessage(unsigned char* d) { return static_cast<NEMessage*>(ee_ne_record_build(d)); }
     static void RegisterKnownMessages();
-    // New (round 6): registers a builder for the types inFirst..inLast (the original wrote sConstructors[256])
-    static void RegisterBuilder(unsigned char inFirst, unsigned char inLast, NEMessage* (*inBuilder)(unsigned char*))
-        { ee_netmsg_register_builder(inFirst, inLast, reinterpret_cast<void* (*)(uint8_t*)>(inBuilder)); }
-
-    unsigned long mReferenceCount;          // +0x04 (UReferenceCounter's)
-    unsigned char mType;                    // +0x08
-    unsigned char mForSpecificSlot;         // +0x09
-    unsigned char mOriginatingSlot;         // +0x0a
-    unsigned char mReserved;                // +0x0b provisional name (always 0)
+    static void RegisterBuilder(unsigned char f, unsigned char l, NEMessage* (*b)(unsigned char*))
+        { ee_netmsg_register_builder(f, l, reinterpret_cast<void* (*)(uint8_t*)>(b)); }
+    unsigned long mReferenceCount;
+    unsigned char mType, mForSpecificSlot, mOriginatingSlot, mReserved;
 };
-
-// New (LLE Network Engine round 6): a sender's value for one member of an NEMRecord, converted as the 28 classes'
-// constructors converted it (an integer truncated to the member's size, a bool as != 0)
 struct NEMRecordValue {
     template <class T, typename std::enable_if<std::is_integral<T>::value || std::is_enum<T>::value, int>::type = 0>
-    NEMRecordValue(T inValue) : mValue((long long)inValue) {}
+    NEMRecordValue(T v) : mValue((long long)v) {}
     long long mValue;
 };
-
-// New (LLE Network Engine round 6): the 28 engine messages (0x20..0x3c but 0x2c) as one class (LLE round 8: its
-// bodies are Rust, ee_game lle netrecord.rs). The fixed members sit
-// packed in wire order in mRecord (the transfer's 1 KB block among them), then the members that never travel (the
-// physics tick's rate); the strings by ordinal in mStrings; the communications ticks' players' inputs in
-// mPlayerInputs. The layout, the type's flags, its send-to-all-and-wait member, its response rule and its label are
-// the Rust's (ee_netmsg ne_records.rs). A sender passes the fixed members in record order, then the strings:
-// new NEMRecord(kNetMessageClientConnectionRequest, {theFirewall, theChecksum}, {gGameVersion, theName}).
-// Members are numbered from 0 after the header, in the wire order of ee_netmsg engine.rs.
 class LLE_API NEMRecord : public NEMessage {
 public:
-    // the factory's: the type at inData[1], then the import
-    NEMRecord(unsigned char* inData) { ee_ne_record_construct_from(this, inData); }
-    NEMRecord(unsigned char inType, std::initializer_list<NEMRecordValue> inValues = {},
-              std::initializer_list<const char*> inStrings = {}) : NEMessage(inType)
-        { ee_ne_record_fill(this, reinterpret_cast<const int64_t*>(inValues.begin()), inValues.size(), inStrings.begin(), inStrings.size()); }
-    // the Rust's: fixed members only
-    NEMRecord(unsigned char inType, const uint32_t* inValues, size_t inCount) : NEMessage(inType) { ee_ne_record_fill_u32(this, inValues, inCount); }
-    ~NEMRecord() { ee_ne_record_destruct(this); }   // releases the players' inputs (the type's members: NEMessage's, by the kind)
-
-    // member inIndex as its type (the size is verified)
-    template <class T> T Get(uint32_t inIndex) const
-    {
-        T theValue;
-        memcpy((void*)&theValue, this->Field(inIndex, sizeof(T)), sizeof(T));
-        return theValue;
-    }
-    template <class T> void Set(uint32_t inIndex, T inValue) { memcpy(this->Field(inIndex, sizeof(T)), (const void*)&inValue, sizeof(T)); }
-    unsigned char* Field(uint32_t inIndex, size_t inSize) const { return ee_ne_record_field(this, inIndex, inSize); }
-    // member inIndex for the Rust: its value zero-extended, the inputs' count, a block's address
-    uintptr_t Value(uint32_t inIndex) const { return ee_ne_record_value(this, inIndex); }
-    const UWideString& GetString(uint32_t inIndex) const { return *static_cast<const UWideString*>(ee_ne_record_string(this, inIndex)); }
-    // the transfer message's (fixed) size
-    static unsigned long XferExportSize() { return ee_netmsg_fixed_size(ee_netmsg_ne_type(kNetMessageXferMessage).class_id); }
-
-    // the players' inputs (the communications tick and its response): at most 255
-    unsigned long GetNumberOfPlayerInputs() const { return ee_ne_record_input_count(this); }
-    long AddPlayerInput(NEMessage* inInput) { return ee_ne_record_add_input(this, inInput); }
-    long GetPlayerInput(unsigned long inIndex, NEMessage*& outInput) { return ee_ne_record_input(this, inIndex, reinterpret_cast<void**>(&outInput)); }
-
-    unsigned char* mRecord;                 // the fixed members (new[] of the type's record size)
+    NEMRecord() = delete;
+    template <class T> T Get(uint32_t i) const { T v; memcpy((void*)&v, Field(i, sizeof(T)), sizeof(T)); return v; }
+    unsigned char* Field(uint32_t i, size_t s) const { return ee_ne_record_field(this, i, s); }
+    const UWideString& GetString(uint32_t i) const { return *static_cast<const UWideString*>(ee_ne_record_string(this, i)); }
+    unsigned char* mRecord;
     UWideString mStrings[2];
-    void* mPlayerInputs = nullptr;          // the players' inputs: a Rust list (netrecord.rs), made on first use
-
+    void* mPlayerInputs = nullptr;
 };
-
-// the members' places in the Rust (ee_game lle nemsg.rs: the count at 0, the header bytes after it, the record's
-// members at the next pointer boundary)
-static_assert(offsetof(NEMessage, mReferenceCount) == 0 && offsetof(NEMessage, mType) == sizeof(unsigned long) &&
-                  offsetof(NEMRecord, mRecord) == (offsetof(NEMessage, mType) + 4 + 7) / 8 * 8 &&
-                  offsetof(NEMRecord, mStrings) == offsetof(NEMRecord, mRecord) + sizeof(void*) &&
-                  offsetof(NEMRecord, mPlayerInputs) == offsetof(NEMRecord, mStrings) + 2 * sizeof(void*),
-              "ee_game lle nemsg.rs");
-
-// The C++ calls the Rust messages make (nemsg.rs): the engine record's constructors and deletion, the byte blocks'
-// new[] and delete[]
-inline const EeNeCppCalls kNECppCalls = {
-    [](unsigned char* inData) -> void* { return static_cast<NEMessage*>(new NEMRecord(inData)); },
-    [](unsigned char inType, const uint32_t* inValues, size_t inCount) -> void* { return static_cast<NEMessage*>(new NEMRecord(inType, inValues, inCount)); },
-    [](void* inMessage) { delete static_cast<NEMRecord*>(static_cast<NEMessage*>(inMessage)); },
-    [](size_t inSize) { return new unsigned char[inSize]; },
-    [](unsigned char* inBytes) { delete[] inBytes; },
-};
+static_assert(offsetof(NEMessage, mReferenceCount) == offsetof(EeNeRecordObj, reference_count) &&
+              offsetof(NEMessage, mType) == offsetof(EeNeRecordObj, message_type) &&
+              offsetof(NEMRecord, mRecord) == offsetof(EeNeRecordObj, record) &&
+              offsetof(NEMRecord, mStrings) == offsetof(EeNeRecordObj, strings) &&
+              offsetof(NEMRecord, mPlayerInputs) == offsetof(EeNeRecordObj, player_inputs), "ee_game lle netrecord.rs");
+inline NEMRecord* EENewNEMRecord(unsigned char t, std::initializer_list<NEMRecordValue> v = {}, std::initializer_list<const char*> s = {})
+    { return static_cast<NEMRecord*>(ee_ne_record_new(t, reinterpret_cast<const int64_t*>(v.begin()), v.size(), s.begin(), s.size())); }
+inline const EeNeCppCalls kNECppCalls = { [](size_t s) { return new unsigned char[s]; }, [](unsigned char* b) { delete[] b; } };
 inline void NEMessage::RegisterKnownMessages()
-{
-    ee_ne_cpp_register(&kNECppCalls);
-    NEMessage::RegisterBuilder(0x20, 0x3c, NEMessage::BuildNEMessage);
-}
-
+    { ee_ne_cpp_register(&kNECppCalls); NEMessage::RegisterBuilder(0x20, 0x3c, NEMessage::BuildNEMessage); }
 #endif

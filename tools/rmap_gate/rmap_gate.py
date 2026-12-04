@@ -34,6 +34,9 @@ OUT = ROOT / "build" / "rmap_gate"
 GOLDEN = HERE / "golden_cpp.txt"
 GOLDEN_READER = HERE / "golden_reader.txt"
 DATA_DEFAULT = ROOT.parent / "empire_earth_next" / "build" / "open_data" / "tree"
+# the tables come from this checkout's data/db: a tree's own Data/db is as old as the tree (only a harness stage of it
+# is refreshed), so the shared tree still holds dbobjects.yaml, which no reader takes since 2026-12-02
+DB = ["--db", str(ROOT / "data" / "db")]
 DEFAULT = ROOT / "src" / "Empire Earth" / "Random Map" / "Random Map Generators" / "Default"
 UTIL = ROOT / "src" / "Low-Level Engine"
 READER = []   # the .rmv reader is Rust now (ee_rmap rmv.rs); Unit10.cpp was compiled here
@@ -98,7 +101,7 @@ def build(generator, jobs=4):
 
 def run_matrix(exe, data, jobs, extra=()):
     """The matrix over `jobs` processes -> {key: digest}; a process that crashes fails the gate."""
-    procs = [subprocess.Popen([str(exe), str(data), *extra, "--shard", str(k), str(jobs)], stdout=subprocess.PIPE,
+    procs = [subprocess.Popen([str(exe), str(data), *DB, *extra, "--shard", str(k), str(jobs)], stdout=subprocess.PIPE,
                               text=True) for k in range(jobs)]
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
         outs = list(ex.map(lambda p: p.communicate()[0], procs))
@@ -133,7 +136,7 @@ def main():
     if not exe.exists():
         build(a.generator, a.j)
     if a.command == "diff":
-        return subprocess.run([str(exe), a.data, "--stages", "--only", a.key]).returncode
+        return subprocess.run([str(exe), a.data, *DB, "--stages", "--only", a.key]).returncode
     t0 = time.time()
     golden_path = GOLDEN_READER if a.reader else GOLDEN
     table = run_matrix(exe, a.data, a.j, ["--script-only"] if a.reader else [])

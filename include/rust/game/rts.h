@@ -113,7 +113,7 @@ void ee_rts_graphics_set_surface(void *graphics, void *surface);
 /// `map` is the C++ object under construction.
 void ee_rts_map_construct(void *map, float scale);
 
-/// `RTSMap::~RTSMap`: the tiles, then the lock.
+/// `RTSMap::~RTSMap`: the tiles, the rectangles and runs, then the lock.
 ///
 /// # Safety
 /// `map` is the C++ object being destroyed.
@@ -154,9 +154,6 @@ void ee_rts_mouse_destruct(void *mouse);
 /// # Safety
 /// `mouse` is the live object, `screen` a live screen.
 long ee_rts_mouse_load(void *mouse, void *screen);
-
-/// `gISMouse`.
-extern const void *ee_rtsmcpp_is_mouse();
 
 /// `RTSMouse::Update`.
 ///
@@ -256,6 +253,19 @@ void ee_rts_tile_remove_unit(void *tile, void *unit);
 /// `tile` is a live tile.
 bool ee_rts_tile_has_unit(void *tile, void *unit);
 
+/// `EETile::AddUnit`: takes a unit list node from the pool for `unit` (referencing it) ahead of `next`.
+///
+/// # Safety
+/// `unit` is a live `EEUnit*`; `next` is NULL or a live node.
+void *ee_rts_tile_add_unit(void *unit,
+                           void *next);
+
+/// `EETile::ReleaseUnitListPool`: frees the tile unit list node pool.
+void ee_rts_tile_release_pool();
+
+/// `EETile::SetUnitListPoolSize`: reserves capacity in the tile unit list node pool.
+void ee_rts_tile_set_pool_size(unsigned long chunk_size, unsigned long max_chunks);
+
 /// `RTSResolveUnitID`: the registered unit of an id (NULL for the no-id value or an unregistered id).
 void *ee_rts_unit_resolve(uint32_t id);
 
@@ -273,14 +283,6 @@ void ee_rts_unit_registry(const EeUnitsRtsUnitFields *fields,
 /// # Safety
 /// `fields` is the live unit's record.
 uint32_t ee_rts_unit_handle_id(const EeUnitsRtsUnitFields *fields);
-
-/// `RTSUnit::Describe` (`long` false: "uid N, at X,Y:") and `DescribeLong` ("UnitID:N\nTile:(X,Y)\n"): the text
-/// appended, the id's low 24 bits. The text lives until the thread's next call.
-///
-/// # Safety
-/// `fields` is the live unit's record.
-const char *ee_rts_unit_describe(const EeUnitsRtsUnitFields *fields,
-                                 bool long_);
 
 /// `RTSUnit::RTSUnit`'s body.
 void ee_rts_unit_construct(void *unit);

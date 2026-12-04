@@ -3,9 +3,9 @@
 //! keys, every render unit's and object's digest, the six texture maps, the selected and picked lists, the ghost
 //! records and the ground circles, byte for byte as the C++ wrote them.
 //!
-//! The C++ (EERenderObject.cpp's fill, under the world's read lock) hands the lists as [`EeGfxRfilFrame`]: the pools
-//! and vectors in place (their layouts in [`EeGfxRfilLayout`]), the multimaps flattened in their order, and the
-//! world's key (its digest of the visible tiles' units). A pointer is named in a record by its order of first use
+//! The fill (gamecpp render_object.rs, under the world's read lock) hands the lists as [`EeGfxRfilFrame`]: the
+//! Rust-owned pools ([`EeGfxListUnit`], [`EeGfxListGhost`], [`EeGfxListLine`]), the multimaps flattened in their
+//! order, and the world's key (its digest of the visible tiles' units). A pointer is named in a record by its order of first use
 //! there and its content's name (a graphic object's file, a model's name, a class's type).
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
@@ -52,39 +52,98 @@ pub struct EeGfxRfilPairs {
     pub count: usize,
 }
 
-/// Where the render lists' C++ members sit (offsetof and sizeof as the C++ compiled them).
+/// One render unit (`EERenderUnit`, Rust-owned since LLE/UI round 13: gamecpp ro_lists.rs holds the pool): the
+/// fill's head, the extra bars' fractions, the turning parts (yaw angles for the turrets' models, roll for the
+/// orbitals', pitch for the wheels') and the name (its bytes, then a NUL).
+/// cbindgen:ignore
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxRfilLayout {
-    pub size: u64,
-    /// `sizeof(EERenderUnit)`; its vectors (`std::vector<float>` / `<GEModel*>`: begin, end, capacity) and `mName`
-    pub unit_stride: u64,
-    pub unit_health_bars: u64,
-    pub unit_turret_angles: u64,
-    pub unit_turret_models: u64,
-    pub unit_orbital_angles: u64,
-    pub unit_orbital_models: u64,
-    pub unit_wheel_angles: u64,
-    pub unit_wheel_models: u64,
-    pub unit_name: u64,
-    /// `sizeof(EERenderUnitRecord)` (its unit first), `mHeights`, `mCells`, `mTileX`, `mTileY`
-    pub record_stride: u64,
-    pub record_heights: u64,
-    pub record_cells: u64,
-    pub record_tile_x: u64,
-    pub record_tile_y: u64,
-    /// `sizeof(EERenderLine)`, `mPoints` (`std::vector<std::pair<GE3DPoint, float>>`), `mTexture`, `mWidth`
-    pub line_stride: u64,
-    pub line_points: u64,
-    pub line_texture: u64,
-    pub line_width: u64,
+#[derive(Clone, Debug)]
+pub struct EeGfxListUnit {
+    pub head: EeGfxFillUnit,
+    pub health_bars: Vec<f32>,
+    pub turret_angles: Vec<f32>,
+    pub turret_models: Vec<usize>,
+    pub orbital_angles: Vec<f32>,
+    pub orbital_models: Vec<usize>,
+    pub wheel_angles: Vec<f32>,
+    pub wheel_models: Vec<usize>,
+    pub name: Vec<u8>,
+}
+
+impl Default for EeGfxListUnit {
+    /// The C++ constructor's: the identity transformation, white player and tint colours, no name.
+    fn default() -> Self {
+        // SAFETY: the head is numbers and flags, all valid as zero
+        let mut head: EeGfxFillUnit = unsafe { std::mem::zeroed() };
+        head.transformation = GeTransformation::IDENTITY;
+        head.player_color = [1.0; 3];
+        head.tint_color = [1.0; 3];
+        EeGfxListUnit {
+            head,
+            health_bars: Vec::new(),
+            turret_angles: Vec::new(),
+            turret_models: Vec::new(),
+            orbital_angles: Vec::new(),
+            orbital_models: Vec::new(),
+            wheel_angles: Vec::new(),
+            wheel_models: Vec::new(),
+            name: vec![0],
+        }
+    }
+}
+
+impl EeGfxListUnit {
+    /// The name's bytes (no NUL).
+    pub fn name_bytes(&self) -> &[u8] {
+        &self.name[..self.name.len().saturating_sub(1)]
+    }
+    /// The name set to `bytes` (a NUL added).
+    pub fn set_name(&mut self, bytes: &[u8]) {
+        self.name.clear();
+        self.name.extend_from_slice(bytes);
+        self.name.push(0);
+    }
+}
+
+/// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and cells (0:
+/// the cell's edges are drawn) and its tile.
+/// cbindgen:ignore
+#[repr(C)]
+#[derive(Clone, Debug)]
+pub struct EeGfxListGhost {
+    pub unit: EeGfxListUnit,
+    pub heights: [[f32; 12]; 12],
+    pub cells: [[u8; 12]; 12],
+    pub tile_x: c_long,
+    pub tile_y: c_long,
+}
+
+impl Default for EeGfxListGhost {
+    fn default() -> Self {
+        EeGfxListGhost {
+            unit: EeGfxListUnit::default(),
+            heights: [[0.0; 12]; 12],
+            cells: [[0; 12]; 12],
+            tile_x: 0,
+            tile_y: 0,
+        }
+    }
+}
+
+/// A textured 3D line (`EERenderLine`): its points (x, y, z, advance), texture and width.
+/// cbindgen:ignore
+#[derive(Clone, Debug, Default)]
+pub struct EeGfxListLine {
+    pub points: Vec<[f32; 4]>,
+    pub texture: usize,
+    pub width: f32,
 }
 
 /// One filled frame.
+/// cbindgen:ignore
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxRfilFrame {
-    pub layout: *const EeGfxRfilLayout,
     /// the keys: the frame counter, the physics' ticks, the sway clock, the yaw, the world's transformation, the
     /// flags (free camera 1, orthographic 2, ambient 4), the pointed-at unit's id (-1: none), the world's key, the
     /// fighting sum and the unit count
@@ -99,7 +158,7 @@ pub struct EeGfxRfilFrame {
     pub fighting: f32,
     pub unit_count: f32,
     /// the pools (`mRenderUnits` / `mRenderShadows` and their counts)
-    pub units: *const c_void,
+    pub units: *const EeGfxListUnit,
     pub units_used: usize,
     pub shadows: *const EeGfxFillObject,
     pub shadows_used: usize,
@@ -115,7 +174,7 @@ pub struct EeGfxRfilFrame {
     pub label_name: *const c_char,
     /// the rectangle's picked ids (`gU4E9230`, of `unsigned long`)
     pub picked_ids: EeGfxRfilSpan,
-    /// `mGhostRecords` (of `EERenderUnitRecord`), `gU529050` (of `EERenderLine`)
+    /// `mGhostRecords` (of [`EeGfxListGhost`]), `gU529050` (of [`EeGfxListLine`])
     pub ghosts: EeGfxRfilSpan,
     pub lines: EeGfxRfilSpan,
 }
@@ -245,20 +304,25 @@ fn rd<T: Copy>(base: usize, off: u64) -> T {
     unsafe { std::ptr::read_unaligned((base + off as usize) as *const T) }
 }
 
-/// A `std::vector<T>`'s elements (begin, end).
-fn vector<T: Copy>(at: usize) -> Vec<T> {
-    let begin: usize = rd(at, 0);
-    let end: usize = rd(at, std::mem::size_of::<usize>() as u64);
-    let n = (end - begin) / std::mem::size_of::<T>();
-    (0..n).map(|i| rd(begin, (i * std::mem::size_of::<T>()) as u64)).collect()
-}
-
 fn span<T: Copy>(s: EeGfxRfilSpan) -> Vec<T> {
     if s.data.is_null() || s.count == 0 {
         return Vec::new();
     }
     // SAFETY: the frame's spans
     unsafe { std::slice::from_raw_parts(s.data as *const T, s.count) }.to_vec()
+}
+
+/// `count` items from `data` (none for NULL).
+///
+/// # Safety
+/// `data` holds `count` live items for `'a`.
+pub unsafe fn slice<'a, T>(data: *const T, count: usize) -> &'a [T] {
+    if data.is_null() || count == 0 {
+        &[]
+    } else {
+        // SAFETY: the caller's contract
+        unsafe { std::slice::from_raw_parts(data, count) }
+    }
 }
 
 fn c_text<'a>(p: *const c_char) -> Option<&'a [u8]> {
@@ -304,44 +368,35 @@ fn transformation_bytes(t: &GeTransformation) -> Vec<u8> {
 
 struct Ctx<'a> {
     t: &'a WorldRead,
-    l: &'a EeGfxRfilLayout,
 }
 
 impl Ctx<'_> {
-    fn float_vector(&self, d: &mut Digest<'_>, at: usize) {
-        let v: Vec<f32> = vector(at);
+    fn float_vector(&self, d: &mut Digest<'_>, v: &[f32]) {
         d.u32(v.len() as u32);
-        d.floats(&v);
+        d.floats(v);
     }
-    fn model_vector(&self, d: &mut Digest<'_>, at: usize) {
-        let v: Vec<usize> = vector(at);
+    fn model_vector(&self, d: &mut Digest<'_>, v: &[usize]) {
         d.u32(v.len() as u32);
-        for m in v {
+        for &m in v {
             d.pointer(m, model_name(m));
         }
     }
-    fn unit_digest(&self, w: &mut Writer, unit: usize) -> u64 {
-        let l = self.l;
-        let u: EeGfxFillUnit = rd(unit, 0);
+    fn unit_digest(&self, w: &mut Writer, unit: &EeGfxListUnit) -> u64 {
+        let u = unit.head;
         let mut d = Digest::new(w);
         d.bytes(&transformation_bytes(&u.transformation));
         d.floats(&u.player_color);
         d.floats(&u.tint_color);
-        self.float_vector(&mut d, unit + l.unit_health_bars as usize);
-        self.float_vector(&mut d, unit + l.unit_turret_angles as usize);
-        self.model_vector(&mut d, unit + l.unit_turret_models as usize);
-        self.float_vector(&mut d, unit + l.unit_orbital_angles as usize);
-        self.model_vector(&mut d, unit + l.unit_orbital_models as usize);
-        self.float_vector(&mut d, unit + l.unit_wheel_angles as usize);
-        self.model_vector(&mut d, unit + l.unit_wheel_models as usize);
-        let name = unit + l.unit_name as usize;
-        // SAFETY: the render unit's live UWideString
-        let (text, bytes) = unsafe { (cppobj::wstr_text(name), cppobj::wstr_bytes(name) as usize) };
-        d.u32(bytes as u32);
-        if !text.is_null() {
-            // SAFETY: the string's bytes
-            d.bytes(unsafe { std::slice::from_raw_parts(text as *const u8, bytes) });
-        }
+        self.float_vector(&mut d, &unit.health_bars);
+        self.float_vector(&mut d, &unit.turret_angles);
+        self.model_vector(&mut d, &unit.turret_models);
+        self.float_vector(&mut d, &unit.orbital_angles);
+        self.model_vector(&mut d, &unit.orbital_models);
+        self.float_vector(&mut d, &unit.wheel_angles);
+        self.model_vector(&mut d, &unit.wheel_models);
+        let name = unit.name_bytes();
+        d.u32(name.len() as u32);
+        d.bytes(name);
         d.pointer(u.info as usize, class_name(self.t, u.info as usize));
         d.pointer(u.source as usize, object_name(u.source as usize));
         d.pointer(u.source2 as usize, object_name(u.source2 as usize));
@@ -387,9 +442,8 @@ impl Ctx<'_> {
     }
     /// The ghost record's fields FillGhostRecords sets (the record is a local: its other scalars are indeterminate),
     /// the grids and the tile.
-    fn ghost_digest(&self, w: &mut Writer, record: usize) -> u64 {
-        let l = self.l;
-        let u: EeGfxFillUnit = rd(record, 0);
+    fn ghost_digest(&self, w: &mut Writer, record: &EeGfxListGhost) -> u64 {
+        let u = record.unit.head;
         let mut d = Digest::new(w);
         d.bytes(&transformation_bytes(&u.transformation));
         d.floats(&u.player_color);
@@ -409,25 +463,20 @@ impl Ctx<'_> {
                 | (u.is_tinted as u32) << 2
                 | (u.has_sub_model_offset as u32) << 3,
         );
-        let heights: [f32; 144] = rd(record, l.record_heights);
-        d.floats(&heights);
-        let cells: [u8; 144] = rd(record, l.record_cells);
-        d.bytes(&cells);
-        d.u32(rd::<c_long>(record, l.record_tile_x) as u32);
-        d.u32(rd::<c_long>(record, l.record_tile_y) as u32);
+        d.floats(record.heights.as_flattened());
+        d.bytes(record.cells.as_flattened());
+        d.u32(record.tile_x as u32);
+        d.u32(record.tile_y as u32);
         d.hash
     }
-    fn line_digest(&self, w: &mut Writer, line: usize) -> u64 {
-        let l = self.l;
-        let points: Vec<[f32; 4]> = vector(line + l.line_points as usize);
+    fn line_digest(&self, w: &mut Writer, line: &EeGfxListLine) -> u64 {
         let mut d = Digest::new(w);
-        d.u32(points.len() as u32);
-        for p in points {
-            d.floats(&p);
+        d.u32(line.points.len() as u32);
+        for p in &line.points {
+            d.floats(p);
         }
-        let texture: usize = rd(line, l.line_texture);
-        d.pointer(texture, 0);
-        d.f32(rd(line, l.line_width));
+        d.pointer(line.texture, 0);
+        d.f32(line.width);
         d.hash
     }
 }
@@ -451,13 +500,18 @@ fn shadow_digest(w: &mut Writer, s: &EeGfxFillObject) -> u64 {
 /// # Safety
 /// The frame's pointers are live (the fill's lists, under the world's read lock).
 pub unsafe fn record(f: &EeGfxRfilFrame) -> Vec<u8> {
-    // SAFETY: the caller's contract
-    let l = unsafe { &*f.layout };
-    assert_eq!(l.size, std::mem::size_of::<EeGfxRfilLayout>() as u64, "ee_gfx: a stale EeGfxRfilLayout header");
     // SAFETY: inside the fill's call (the world's read lock held)
     let t = unsafe { WorldRead::begin() };
-    let c = Ctx { t: &t, l };
-    let unit_stride = l.unit_stride as usize;
+    let c = Ctx { t: &t };
+    let unit_stride = std::mem::size_of::<EeGfxListUnit>();
+    // SAFETY: the caller's contract (the pools and lists live for the call)
+    let (unit_list, ghosts, lines) = unsafe {
+        (
+            slice(f.units, f.units_used),
+            slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count),
+            slice(f.lines.data as *const EeGfxListLine, f.lines.count),
+        )
+    };
     let shadow_stride = std::mem::size_of::<EeGfxFillObject>();
     let (units, shadows) = (f.units as usize, f.shadows as usize);
     let mut w = Writer::default();
@@ -472,11 +526,9 @@ pub unsafe fn record(f: &EeGfxRfilFrame) -> Vec<u8> {
     w.f32(f.fighting);
     w.f32(f.unit_count);
     w.u32(f.units_used as u32);
-    for i in 0..f.units_used {
-        let u = units + i * unit_stride;
-        let head: EeGfxFillUnit = rd(u, 0);
-        w.u32(head.unit_id as u32);
-        w.f32(head.opacity);
+    for u in unit_list {
+        w.u32(u.head.unit_id as u32);
+        w.f32(u.head.opacity);
         let digest = c.unit_digest(&mut w, u);
         w.u64(digest);
     }
@@ -519,14 +571,14 @@ pub unsafe fn record(f: &EeGfxRfilFrame) -> Vec<u8> {
     for id in ids {
         w.u32(id as u32);
     }
-    w.u32(f.ghosts.count as u32);
-    for i in 0..f.ghosts.count {
-        let digest = c.ghost_digest(&mut w, f.ghosts.data as usize + i * l.record_stride as usize);
+    w.u32(ghosts.len() as u32);
+    for g in ghosts {
+        let digest = c.ghost_digest(&mut w, g);
         w.u64(digest);
     }
-    w.u32(f.lines.count as u32);
-    for i in 0..f.lines.count {
-        let digest = c.line_digest(&mut w, f.lines.data as usize + i * l.line_stride as usize);
+    w.u32(lines.len() as u32);
+    for line in lines {
+        let digest = c.line_digest(&mut w, line);
         w.u64(digest);
     }
     w.data
@@ -542,9 +594,8 @@ fn file() -> &'static Mutex<Option<std::fs::File>> {
     })
 }
 
-/// Whether the capture is on (the C++ builds no frame otherwise).
-#[no_mangle]
-pub extern "C" fn ee_gfx_rfil_active() -> bool {
+/// Whether the capture is on (no frame is built otherwise).
+pub fn active() -> bool {
     file().lock().unwrap().is_some()
 }
 
@@ -552,12 +603,11 @@ pub extern "C" fn ee_gfx_rfil_active() -> bool {
 ///
 /// # Safety
 /// As [`record`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_rfil_write(frame: *const EeGfxRfilFrame) {
+pub unsafe fn write(frame: &EeGfxRfilFrame) {
     let mut file = file().lock().unwrap();
     let Some(out) = file.as_mut() else { return };
     // SAFETY: the caller's contract
-    let data = unsafe { record(&*frame) };
+    let data = unsafe { record(frame) };
     let mut bytes = Vec::with_capacity(data.len() + 8);
     bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
     bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());

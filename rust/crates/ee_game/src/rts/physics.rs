@@ -59,7 +59,7 @@ pub struct EeRtsPhysicsFields {
 
 ee_base::cpp_shims! {
     trait PhysicsCpp;
-    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = ee_rtsphyscpp_fields;
+    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = crate::rts::physics::fields_of;
     fn thread_slot(physics: usize) -> *mut *mut c_void = rust::thread_slot;
     fn created_slot(physics: usize) -> *mut *mut c_void = rust::created_slot;
     fn start_slot(physics: usize) -> *mut *mut c_void = rust::start_slot;
@@ -70,10 +70,10 @@ ee_base::cpp_shims! {
     fn render_now(physics: usize) -> *mut c_void = rust::render_now;
     fn set_timer(physics: usize, timer: usize) = rust::set_timer;
     fn timer(physics: usize) -> *mut c_void = rust::timer;
-    fn thread_name() -> *const c_char = ee_rtsphyscpp_thread_name;
-    fn random_seed(physics: usize) -> u32 = ee_rtsphyscpp_random_seed;
-    fn set_random_seed(physics: usize, seed: u32) = ee_rtsphyscpp_set_random_seed;
-    fn random(physics: usize) -> f32 = ee_rtsphyscpp_random;
+    fn thread_name() -> *const c_char = rust::thread_name;
+    fn random_seed(physics: usize) -> u32 = rust::random_seed;
+    fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
+    fn random(physics: usize) -> f32 = crate::rts::physics::random;
     fn messages_size(physics: usize) -> usize = rust::messages_size;
     fn messages_front(physics: usize) -> usize = rust::messages_front;
     fn messages_pop_front(physics: usize) = rust::messages_pop_front;
@@ -81,7 +81,7 @@ ee_base::cpp_shims! {
     fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) = rust::handle_message;
     fn lock(physics: usize) = rust::lock;
     fn unlock(physics: usize) = rust::unlock;
-    fn tick(physics: usize) = ee_rtsphyscpp_tick;
+    fn tick(physics: usize) = rust::tick;
     fn idle(physics: usize) = rust::idle;
     fn update_timing(physics: usize) = rust::update_timing;
     fn ee_physics(physics: usize) -> usize = rust::ee_physics;
@@ -91,7 +91,7 @@ ee_base::cpp_shims! {
     fn after_tick_hook() -> Option<unsafe extern "C" fn()> = rust::after_tick_hook;
     fn cts_processed() -> c_ulong = rust::cts_processed;
     fn current_ct() -> c_ulong = rust::current_ct;
-    fn debug_out(text: *const c_char) = ee_rtsphyscpp_debug_out;
+    fn debug_out(text: *const c_char) = rust::debug_out;
     fn read_ulong(file: usize, out: ShimOut<c_ulong>) -> c_long = rust::read_ulong;
     fn read_bool(file: usize, out: ShimOut<bool>) -> c_long = rust::read_bool;
     fn read_float(file: usize, out: ShimOut<f32>) -> c_long = rust::read_float;
@@ -105,13 +105,42 @@ ee_base::cpp_shims! {
 /// `CppFile` (the `FSFile` overloads the C++ made), EEPhysics' bodies (were its virtuals' overrides; the class is
 /// the only physics, so `ee_physics` is the object itself), the world's write lock, the communications.
 #[cfg(not(test))]
-mod rust {
+pub(crate) mod rust {
     use super::*;
     use ee_base::fs::cppfile::{ee_fs_read_ulong, CppFile};
     use ee_base::fs::FsWrite;
 
     fn f(physics: usize) -> *mut EeRtsPhysicsFields {
         PhysicsCpp::fields(&mut ee_base::shim::ShimFfi, physics)
+    }
+    /// `gPhysicsThreadName` ("Physics")
+    pub fn thread_name() -> *const c_char {
+        c"Physics".as_ptr()
+    }
+    /// `mRandom.GetSeed()`
+    pub fn random_seed(physics: usize) -> u32 {
+        // SAFETY: the live physics' generator
+        unsafe { (*random_of(physics)).seed }
+    }
+    /// `mRandom.SetSeed(seed)`
+    pub fn set_random_seed(physics: usize, seed: u32) {
+        // SAFETY: as random_seed
+        unsafe { (*random_of(physics)).seed = seed };
+    }
+    /// `EEPhysics::Tick()`
+    pub fn tick(physics: usize) {
+        crate::physics::ee_physics_tick(physics as *mut c_void)
+    }
+    /// `ESDebugOut("%s", text)` (cut at 1023 bytes, as ESDebugOut did)
+    pub fn debug_out(text: *const c_char) {
+        // SAFETY: the caller's NUL-terminated text
+        let bytes = unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes();
+        let mut cut = bytes[..bytes.len().min(1023)].to_vec();
+        cut.push(0);
+        let (volume, directory) =
+            (ee_base::ustring::ee_ustring_startup_path(false), ee_base::ustring::ee_ustring_startup_path(true));
+        // SAFETY: a NUL-terminated text; the startup paths live for the process
+        unsafe { ee_base::error::ee_error_debug_out(cut.as_ptr().cast(), volume.cast(), directory.cast()) }
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -313,6 +342,23 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
 }
 
 /// `QueueServerMessage(message)`: `mServerMessages.push_back(message)`.
+/// The physics' `RTSPhysics` record (its first base: the object's address; was EEPhysics.cpp's
+/// `ee_rtsphyscpp_fields`).
+pub fn fields_of(physics: usize) -> *mut EeRtsPhysicsFields {
+    physics as *mut EeRtsPhysicsFields
+}
+
+/// The physics' `mRandom` (a `URandom`: ee_base's `EeURandom`).
+pub fn random_of(physics: usize) -> *mut ee_base::random::EeURandom {
+    (physics + core::mem::offset_of!(crate::physics::EePhysicsObject, random)) as *mut ee_base::random::EeURandom
+}
+
+/// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
+pub fn random(physics: usize) -> f32 {
+    // SAFETY: the live physics' generator
+    unsafe { ee_base::random::ee_urandom_generate(random_of(physics)) }
+}
+
 pub fn server_queue_push(physics: usize, message: usize) {
     with_queue(physics, |q| q.push_back(message));
 }

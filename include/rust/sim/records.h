@@ -488,6 +488,9 @@ struct EeHerdLists;
 /// `ee_scenario_lists_*`.
 struct EeScenarioLists;
 
+/// The manager's timed effects, kept sorted by time (stably: equal times in the order they came).
+struct EeScenarioTimedQueue;
+
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 struct EeTechTreeSaved;
@@ -775,6 +778,23 @@ struct EeCalamityData {
   bool mUnusedClassFlag;
 };
 
+/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
+/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
+///
+struct EeUnitsGoalBase {
+  bool mIsActive;
+  uint8_t mKind;
+  /// `mAction` (the action the goal starts: `kActionIdle` when made)
+  unsigned long mAction;
+  unsigned long mStartTime;
+  unsigned long mCreationTime;
+  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
+  unsigned long mID;
+  long mPathAttempts;
+  bool mB1C;
+  bool mB1D;
+};
+
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
 struct EeUnitsPlayerSaveIo {
   int64_t i;
@@ -794,12 +814,134 @@ struct EeUnitsWorldIo {
   size_t cap;
 };
 
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+struct EeUnitsPlayerEventList {
+  EeUnitsPlayerEvents *mList;
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mPlayed;
+  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
+};
+
+/// One event (`EEPPlayerEvent`'s members).
+struct EeUnitsPlayerEvent {
+  /// `mSource` (the tile the event is about: the camera jumps there)
+  long source_x;
+  long source_y;
+  /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
+  long x;
+  long y;
+  /// `mType`
+  long kind;
+  /// `mTimeRemaining` (ms)
+  float time;
+  /// `mTextID` (-1 none)
+  long text;
+  /// `mActive`
+  bool active;
+};
+
+/// One host call's values: the arguments in `i`/`f`, the answers back in them.
+struct EeUnitsPlayerIo {
+  int64_t i[8];
+  float f[2];
+};
+
 /// One member of a message (see the module comment).
 struct EeNetMsgSlot {
   uint8_t *data;
   uint32_t size;
   uint32_t count;
   uint32_t offset;
+};
+
+/// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
+struct EeTechNodeDataFields {
+  /// the costs by resource (`Load` zeroes all seven, then copies five)
+  long mCosts[7];
+  long mCostResource;
+  long mRequiredStatistic;
+  /// past the end of the unit classes (`GetUnitClass`)
+  long mDefaultUnitClass;
+  /// a calamity's `EECalamityEnum` (the cast-calamity goal)
+  unsigned long mCalamity;
+  /// 3 repeatable, 4 a wonder, 5 never researched
+  long mKind;
+  /// an epoch's: its position; a node's: from 1000
+  long mID;
+  long mResearchedEvent;
+  long mObsoleteEvent;
+  long mBuildTime;
+  long mPrerequisite1;
+  long mPrerequisite2;
+  long mPrerequisite3;
+  long mPrerequisite4;
+  /// the `gUnitClassTable` index of what it builds
+  long mUnitClass;
+  long mRequiredStatisticValue;
+  long mNameID;
+  long mHotKey;
+  bool mMakesUnit;
+  bool mCountsTowardEpoch;
+  bool mShowInEditor;
+  bool mObsoletedByDefault;
+  bool mAvailableWithEpoch;
+  bool mResearchedWithEpoch;
+  /// the unit classes and their cost tables (an [`EeTechClassTable`], Rust's; 0 before the load makes it)
+  size_t mClassTable;
+};
+
+/// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
+/// epochs are made and freed by Rust: tree_objects.rs).
+struct EeTechNodeFields {
+  bool mIsResearched;
+  /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
+  bool mIsObsolete;
+  bool mIsAvailable;
+  /// 1 the epoch, 2/4/8/0x10 the four prerequisites (never set for an epoch)
+  uint8_t mPrerequisiteFlags;
+  bool mIsAllowed;
+  bool mScenEditorObsoleted;
+  bool mIsUnitMediaLoaded;
+  /// an epoch's: off between a saved game's load and its applied state
+  bool mIsCountingSOL;
+  /// the epoch it belongs to
+  long mEpoch;
+  long mObsoleteEpoch;
+  /// `ResearchNode` counts it down
+  long mResearchDelay;
+  long mRequiredSOL;
+  long mFirstNodeID;
+  long mCurrentSOL;
+  long mNextEpoch;
+  /// the title string (epochs.yaml; 0: 30145 + the epoch)
+  long mTitleID;
+  /// the node data (shared by a tree's copies; made by the load, freed by `Unload`)
+  EeTechNodeDataFields *mData;
+  /// the tree it belongs to
+  class EETechTree *mTree;
+  /// `EEButtonObject::Get` of the record's button
+  class EEButtonObject *mButton;
+  /// an epoch's nodes and loaded unit classes (an [`crate::tech::tree_objects::EeTechEpochLists`]); 0: a node
+  size_t mLists;
+};
+
+/// A node as the host hands it: the C++ object (for the host's calls) and its two records.
+struct EeTechNodeRef {
+  void *obj;
+  EeTechNodeFields *node;
+  EeTechNodeDataFields *data;
+};
+
+/// One host call's values.
+struct EeTechHostIo {
+  EeTechNodeRef node;
+  /// the researching unit (`EEComplexUnit*`, may be null)
+  void *unit;
+  int32_t v[5];
+  /// a buffer of `count` refs (`EPOCH_NODES`)
+  EeTechNodeRef *nodes;
+  uint32_t count;
 };
 
 /// One host call's values: handles in `h`, the arguments and answers in `i`.
@@ -1447,6 +1589,9 @@ struct EeScenarioManagerFields {
   /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
   /// them, the destructor frees them).
   EeScenarioLists *mLists;
+  /// The timed effects, sorted by time ([`EeScenarioTimedQueue`]; the constructor makes it; was the class's member
+  /// at +0x164 until scenario/RTS round 5).
+  EeScenarioTimedQueue *mTimedEffects;
   long mGameResult;
   /// The camera zoom `StartCinematic` saves.
   float mSavedZoom;
@@ -1621,6 +1766,20 @@ struct EeScenarioManagerData {
   EeScenarioStrings mImportErrors;
 };
 
+/// A scenario's seven media strings (`EESMMediaStrings`, ee/EESMMediaStrings.h until scenario/RTS round 5; the
+/// original's sizeof 0x8c, at `EEPSaveGameHeader` +0x438): C++-made `UWideString`s (the owning class's member
+/// constructs, copies and destroys them), read in place by the scenario manager, the save game header, the
+/// scenario briefing form and the editor's instructions tab.
+struct EESMMediaStrings {
+  UWideString mAftermath;
+  UWideString mHints;
+  UWideString mHistory;
+  UWideString mMovieFile;
+  UWideString mSoundFile;
+  UWideString mInstructions;
+  UWideString mMapFile;
+};
+
 /// `U2DPoint<long>`.
 struct EeScenarioAreaPoint {
   long mX;
@@ -1712,6 +1871,61 @@ struct EeScenarioTriggerFields {
   bool mHasFired;
   bool mIsLooping;
   bool mIsInCinematic;
+};
+
+/// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
+struct EeUnitsActiveGroupFields {
+  /// the command's action (`kActionIdle` 5000 when made; the messages store a goal id)
+  long mAction;
+  /// per stat (the units' max velocity, acceleration, max angular velocity, angular acceleration) the mean, the
+  /// maximum and the minimum
+  float mSpeed;
+  float mMaxSpeed;
+  float mMinSpeed;
+  float mAcceleration;
+  float mMaxAcceleration;
+  float mMinAcceleration;
+  float mTurnSpeed;
+  float mMaxTurnSpeed;
+  float mMinTurnSpeed;
+  float mTurnAcceleration;
+  float mMaxTurnAcceleration;
+  float mMinTurnAcceleration;
+  /// 1 / the means (0 when not > 0)
+  float mInverseSpeed;
+  float mInverseAcceleration;
+  float mInverseTurnSpeed;
+  float mInverseTurnAcceleration;
+  /// the world table's group speed cap factor (the means are capped at the minimum times it)
+  float mCapFactor;
+  bool mIsFinished;
+  bool mIsQueued;
+  bool mMovesTogether;
+  bool mIsSpecialAttack;
+};
+
+/// The members of a group the C++ reads in place (the head of the Rust allocation; `EEGroup` derives from it).
+struct EeUnitsGroup {
+  /// the player (`EEPlayer*`, the constructor's)
+  void *mPlayer;
+  /// the formation (`EEFormation*`, referenced; `EEFormation::Create(0)` when made)
+  void *mFormation;
+  /// the units' classes' kind flags or'ed
+  long mKindFlags;
+  /// a selection's saved group (`EESelectedGroup::mSavedGroup`; its index while loading)
+  EeUnitsGroup *mSavedGroup;
+  /// a selection's last change (`TMGetTime()`)
+  long mChangeTime;
+  /// a selection asks to be sorted (`EESelectedGroup::mNeedsSort`)
+  bool mNeedsSort;
+  /// the kind (`EE_UNITS_GROUP_KIND_*`)
+  uint8_t mGroupKind;
+  /// a hot-key group's index (`EESavedGroup::mIndex`: 1..20, posted to the user interface)
+  long mIndex;
+  /// an active group's goal (`EEUnitGoal*`, owned)
+  void *mGoal;
+  /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
+  EeUnitsActiveGroupFields mFields;
 };
 
 /// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
@@ -1837,77 +2051,6 @@ struct EeCalamityFields {
   bool mInitialized;
   bool mHasTargetLocation;
   bool mHasTargetUnit;
-};
-
-/// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
-struct EeTechNodeDataFields {
-  /// the costs by resource (`Load` zeroes all seven, then copies five)
-  long mCosts[7];
-  long mCostResource;
-  long mRequiredStatistic;
-  /// past the end of the unit classes (`GetUnitClass`)
-  long mDefaultUnitClass;
-  /// a calamity's `EECalamityEnum` (the cast-calamity goal)
-  unsigned long mCalamity;
-  /// 3 repeatable, 4 a wonder, 5 never researched
-  long mKind;
-  /// an epoch's: its position; a node's: from 1000
-  long mID;
-  long mResearchedEvent;
-  long mObsoleteEvent;
-  long mBuildTime;
-  long mPrerequisite1;
-  long mPrerequisite2;
-  long mPrerequisite3;
-  long mPrerequisite4;
-  /// the `gUnitClassTable` index of what it builds
-  long mUnitClass;
-  long mRequiredStatisticValue;
-  long mNameID;
-  long mHotKey;
-  bool mMakesUnit;
-  bool mCountsTowardEpoch;
-  bool mShowInEditor;
-  bool mObsoletedByDefault;
-  bool mAvailableWithEpoch;
-  bool mResearchedWithEpoch;
-  /// the unit classes and their cost tables (an [`EeTechClassTable`], Rust's; 0 before the load makes it)
-  size_t mClassTable;
-};
-
-/// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
-/// epochs are made and freed by Rust: tree_objects.rs).
-struct EeTechNodeFields {
-  bool mIsResearched;
-  /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
-  bool mIsObsolete;
-  bool mIsAvailable;
-  /// 1 the epoch, 2/4/8/0x10 the four prerequisites (never set for an epoch)
-  uint8_t mPrerequisiteFlags;
-  bool mIsAllowed;
-  bool mScenEditorObsoleted;
-  bool mIsUnitMediaLoaded;
-  /// an epoch's: off between a saved game's load and its applied state
-  bool mIsCountingSOL;
-  /// the epoch it belongs to
-  long mEpoch;
-  long mObsoleteEpoch;
-  /// `ResearchNode` counts it down
-  long mResearchDelay;
-  long mRequiredSOL;
-  long mFirstNodeID;
-  long mCurrentSOL;
-  long mNextEpoch;
-  /// the title string (epochs.yaml; 0: 30145 + the epoch)
-  long mTitleID;
-  /// the node data (shared by a tree's copies; made by the load, freed by `Unload`)
-  EeTechNodeDataFields *mData;
-  /// the tree it belongs to
-  class EETechTree *mTree;
-  /// `EEButtonObject::Get` of the record's button
-  class EEButtonObject *mButton;
-  /// an epoch's nodes and loaded unit classes (an [`crate::tech::tree_objects::EeTechEpochLists`]); 0: a node
-  size_t mLists;
 };
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
@@ -2508,78 +2651,6 @@ struct EeUnitsComplexUnitFields {
   EeAreaEffectList mAffectingAreaEffects;
 };
 
-/// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
-/// `class EEUnitGoal` derives from it and reads the members by their C++ names (units round 11).
-///
-struct EeUnitsGoalBase {
-  bool mIsActive;
-  uint8_t mKind;
-  /// `mAction` (the action the goal starts: `kActionIdle` when made)
-  unsigned long mAction;
-  unsigned long mStartTime;
-  unsigned long mCreationTime;
-  /// `mID`: the goal's number (`sGoalCounter`'s value when made)
-  unsigned long mID;
-  long mPathAttempts;
-  bool mB1C;
-  bool mB1D;
-};
-
-/// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
-struct EeUnitsActiveGroupFields {
-  /// the command's action (`kActionIdle` 5000 when made; the messages store a goal id)
-  long mAction;
-  /// per stat (the units' max velocity, acceleration, max angular velocity, angular acceleration) the mean, the
-  /// maximum and the minimum
-  float mSpeed;
-  float mMaxSpeed;
-  float mMinSpeed;
-  float mAcceleration;
-  float mMaxAcceleration;
-  float mMinAcceleration;
-  float mTurnSpeed;
-  float mMaxTurnSpeed;
-  float mMinTurnSpeed;
-  float mTurnAcceleration;
-  float mMaxTurnAcceleration;
-  float mMinTurnAcceleration;
-  /// 1 / the means (0 when not > 0)
-  float mInverseSpeed;
-  float mInverseAcceleration;
-  float mInverseTurnSpeed;
-  float mInverseTurnAcceleration;
-  /// the world table's group speed cap factor (the means are capped at the minimum times it)
-  float mCapFactor;
-  bool mIsFinished;
-  bool mIsQueued;
-  bool mMovesTogether;
-  bool mIsSpecialAttack;
-};
-
-/// The members of a group the C++ reads in place (the head of the Rust allocation; `EEGroup` derives from it).
-struct EeUnitsGroup {
-  /// the player (`EEPlayer*`, the constructor's)
-  void *mPlayer;
-  /// the formation (`EEFormation*`, referenced; `EEFormation::Create(0)` when made)
-  void *mFormation;
-  /// the units' classes' kind flags or'ed
-  long mKindFlags;
-  /// a selection's saved group (`EESelectedGroup::mSavedGroup`; its index while loading)
-  EeUnitsGroup *mSavedGroup;
-  /// a selection's last change (`TMGetTime()`)
-  long mChangeTime;
-  /// a selection asks to be sorted (`EESelectedGroup::mNeedsSort`)
-  bool mNeedsSort;
-  /// the kind (`EE_UNITS_GROUP_KIND_*`)
-  uint8_t mGroupKind;
-  /// a hot-key group's index (`EESavedGroup::mIndex`: 1..20, posted to the user interface)
-  long mIndex;
-  /// an active group's goal (`EEUnitGoal*`, owned)
-  void *mGoal;
-  /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
-  EeUnitsActiveGroupFields mFields;
-};
-
 /// `EEMap`'s plain members (ee/EEMap.h), in the class's order.
 struct EeUnitsMapFields {
   /// saved
@@ -2631,12 +2702,6 @@ struct EeUnitsPhysicsSaved {
   bool mGameOver;
   bool mBE7;
   bool mResourceTimerPending;
-};
-
-/// One host call's values: the arguments in `i`/`f`, the answers back in them.
-struct EeUnitsPlayerIo {
-  int64_t i[8];
-  float f[2];
 };
 
 /// The C++ host: `(player, op, io) -> the answer`.
@@ -2743,33 +2808,6 @@ struct EeGameCivFields {
   unsigned long mMaxPoints;
   bool mNoPointsAdded;
   bool mUnchanged;
-};
-
-/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
-/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
-struct EeUnitsPlayerEventList {
-  EeUnitsPlayerEvents *mList;
-  class SESMInstanceNode *mSound;
-  class SESMInstanceNode *mPlayed;
-  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
-};
-
-/// One event (`EEPPlayerEvent`'s members).
-struct EeUnitsPlayerEvent {
-  /// `mSource` (the tile the event is about: the camera jumps there)
-  long source_x;
-  long source_y;
-  /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
-  long x;
-  long y;
-  /// `mType`
-  long kind;
-  /// `mTimeRemaining` (ms)
-  float time;
-  /// `mTextID` (-1 none)
-  long text;
-  /// `mActive`
-  bool active;
 };
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (its C++ names and types; the callers set `mReason`).
@@ -3161,6 +3199,9 @@ struct EeGameStateFields {
   bool mRevealMap;
   /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
   GE3DPoint mMapCenter;
+  /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
+  /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
+  class TSReadWriteLock *mLock;
 };
 
 /// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
@@ -3366,8 +3407,42 @@ struct EeUnitsPlayerNames {
   UWideString mHumanName;
 };
 
+/// A coloured tile rectangle (`RTSColoredRectangle`, 0x24 bytes in the original): the rectangle (a
+/// `U2DRectangle<long>`: bottom, left, right, top), its colour, its opacity (0: the terrain's snapshot erases it) and a
+/// long. EEROTerrain::RenderScene drew each with DrawTerrainHighlight; nothing in the game adds one.
+struct EeMapColoredRectangle {
+  long mRect[4];
+  float mColor[3];
+  float mOpacity;
+  long mL20;
+};
+
+/// A Rust-owned array of coloured rectangles (world unit_arrays.rs: a pointer, a count and a capacity).
+struct EeMapColoredRectangleArray {
+  EeMapColoredRectangle *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A straight run of tiles from (`mStartX`, `mStartY`) to (`mEndX`, `mEndY`) (`RTSMapTileRun`, 0x10 bytes in the
+/// original): a continent outline's piece, drawn as grid lines.
+struct EeMapTileRun {
+  long mStartX;
+  long mStartY;
+  long mEndX;
+  long mEndY;
+};
+
+/// A Rust-owned array of tile runs (as [`EeMapColoredRectangleArray`]).
+struct EeMapTileRunArray {
+  EeMapTileRun *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// The map's plain pointers and their counts (ee/EEMap.h; the scenario/RTS lane's round 4: were `RTSMap`'s +0x14,
-/// +0x1955ec, +0x1955f0 and `EEMap`'s +0x195640 .. +0x195648 members), the last record base. Not saved.
+/// +0x1955ec, +0x1955f0 and `EEMap`'s +0x195640 .. +0x195648 members; round 5: its containers, the mesh and the effect
+/// regions too), the last record base. Not saved.
 struct EeMapObjects {
   /// the coloured rectangles' lock (named by the original ctor's assert; ee_base ts's section, made by
   /// ee_game rts map.rs `construct`)
@@ -3384,6 +3459,15 @@ struct EeMapObjects {
   class EETile *mTileArray;
   /// the tiles' visibility words, (players + 1) / 2 per tile (ee_sim units tile_sight_host.rs)
   uint32_t *mVisibilityWords;
+  /// the effects per region (+0x19563c; ee_render gfx effect_obj.rs' `EeGfxEffectRegions`, which ee_sim does not
+  /// name: an opaque handle; made and freed by ee_game gamecpp map.rs)
+  void *mEffectRegions;
+  /// the coloured rectangles (+0x04, under `mCriticalSectionForColoredRectangles`; ee_game ro_views.rs reads them)
+  EeMapColoredRectangleArray mColoredRectangles;
+  /// the continent outlines' tile runs (+0x1955dc; `BuildAreaOutlines`, ee_game gamecpp map.rs)
+  EeMapTileRunArray mTileRuns;
+  /// the terrain mesh (+0x1c; the C++ `GETerrainMesh`, made and deleted by EEMap's constructor and destructor)
+  class GETerrainMesh *mTerrainMesh;
 };
 
 /// One trigger condition of the scenario (`EESMCondition`; the original's sizeof 0x88): its numbers, its name, text

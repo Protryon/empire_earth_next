@@ -60,12 +60,7 @@ impl Default for EeUnitsGroupIo {
 }
 
 // ---- the operations (`ee_units_group_host`'s `op`; `a`, `b` objects, `c`, `d` values)
-/// `EEFormation::Create(c)`
-pub const EE_UNITS_GROUP_OP_FORMATION_NEW: i32 = 4;
-/// formation `a`'s `Reference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_REFERENCE: i32 = 5;
-/// formation `a`'s `Dereference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE: i32 = 6;
+// (4-6 were the formations' Create, Reference, Dereference: Rust since units round 21)
 // (13 was terrain_flags: Rust since the paths lane's round 2)
 /// `gContinentManager.GetContinentID(a)`
 pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
@@ -80,11 +75,7 @@ pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
 pub const EE_UNITS_GROUP_OP_POST_SELECTION: i32 = 29;
 /// player `a`'s `mGroups[c]` (0 past them)
 pub const EE_UNITS_GROUP_OP_PLAYER_GROUP: i32 = 31;
-/// `gWorld.mMap->ClearU1955DC()`
-pub const EE_UNITS_GROUP_OP_CLEAR_AREAS: i32 = 34;
-/// `gWorld.mMap->BuildAreaOutlines`: the `len` areas at `list` (each a `U2DRectangle<long>`: bottom, left, right,
-/// top), the continents at `list2`
-pub const EE_UNITS_GROUP_OP_AREA_OUTLINES: i32 = 35;
+// (34, 35 were the map's area outlines: host_fwd.rs sys, sim round 1)
 /// `gAEManager.mTemplates[c]->mRadius` into `io.f`
 pub const EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: i32 = 36;
 // (37 was save_path: Rust since the paths lane's round 2)
@@ -100,8 +91,6 @@ pub const EE_UNITS_GROUP_OP_SELECTABLE: i32 = 45;
 pub const EE_UNITS_GROUP_OP_PLAY_SOUND: i32 = 48;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_GROUP_OP_CLASS_COUNT: i32 = 51;
-/// player `a`'s `GetUpgrade(c)`
-pub const EE_UNITS_GROUP_OP_UPGRADE: i32 = 52;
 /// upgrade `a`'s `Init()`
 pub const EE_UNITS_GROUP_OP_UPGRADE_INIT: i32 = 53;
 /// unit `a`'s `SetHitPoints(c)`
@@ -149,7 +138,42 @@ impl GameGroups {
             return v;
         }
         // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe { ee_units_group_host(op, a, b, c, d, io) }
+        unsafe {
+            match op {
+                EE_UNITS_GROUP_OP_POST_SELECTION => {
+                    crate::units::host_fwd::sys::screens_ui_post_icon_bar_once(crate::units::host_fwd::user_interface());
+                    return 0;
+                }
+                EE_UNITS_GROUP_OP_PLAYER_UNIT => {
+                    return crate::units::host_fwd::sys::rts_player_unit(
+                        a as usize as *mut c_void,
+                        c as c_long as c_ulong,
+                    ) as usize as i64;
+                }
+                EE_UNITS_GROUP_OP_PLAY_SOUND => {
+                    let stats = (*crate::units::rec::unit(b)).mStats as usize;
+                    let slots = std::ptr::addr_of!(
+                        (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
+                    ) as *const *mut c_void;
+                    let sound = *slots.add(crate::units::upgrade_media::sound_slot(c == 0, -1));
+                    crate::units::host_fwd::sys::gamecpp_play_for_local(a as usize as *mut c_void, sound);
+                    return 0;
+                }
+                EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
+                    let civ = crate::units::player_objects::civilization_of(a);
+                    crate::units::host_fwd::sys::gamecpp_civ_add_upgrades(
+                        civ.cast(),
+                        (*civ).mPurchasedUpgrades.mItems.cast(),
+                        (*civ).mPurchasedUpgrades.mCount,
+                        crate::units::host_fwd::player_id_of(a) as c_long,
+                        false,
+                    );
+                    return 0;
+                }
+                _ => {}
+            }
+            ee_units_group_host(op, a, b, c, d, io)
+        }
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         let mut io = EeUnitsGroupIo::default();
@@ -246,13 +270,15 @@ impl GroupHost for GameGroups {
         read(|t| unsafe { UnitView::of(t, unit) }.is_some_and(|v| v.is_complex()))
     }
     fn formation_new(&mut self, kind: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_NEW, 0, 0, kind, 0) as u64
+        crate::formations::units::formation_new(kind as c_long)
     }
     fn formation_reference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_REFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_reference(formation) };
     }
     fn formation_dereference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_dereference(formation) };
     }
     // the formation's members: its Rust record (formations/units.rs; units round 14)
     fn formation_kind(&mut self, formation: u64) -> i64 {
@@ -447,19 +473,24 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        self.op(EE_UNITS_GROUP_OP_CLEAR_AREAS, 0, 0, 0, 0);
+        // SAFETY: the world's live map (`ee_gamecpp_map_clear_runs(gWorld.mMap)`)
+        unsafe {
+            crate::units::host_fwd::sys::gamecpp_map_clear_runs(crate::units::host_fwd::world_map() as usize as *mut _)
+        };
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top
         let areas: Vec<[c_long; 4]> =
             areas.iter().map(|a| [a[3] as c_long, a[0] as c_long, a[1] as c_long, a[2] as c_long]).collect();
-        let mut io = EeUnitsGroupIo {
-            list: areas.as_ptr().cast(),
-            len: areas.len(),
-            list2: continents.as_ptr().cast(),
-            ..Default::default()
+        // SAFETY: the world's live map, the two lists' common length
+        unsafe {
+            crate::units::host_fwd::sys::gamecpp_map_area_outlines(
+                crate::units::host_fwd::world_map() as usize as *mut _,
+                areas.as_ptr().cast(),
+                continents.as_ptr(),
+                areas.len(),
+            )
         };
-        self.io(EE_UNITS_GROUP_OP_AREA_OUTLINES, 0, 0, 0, 0, &mut io);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         let mut io = EeUnitsGroupIo::default();

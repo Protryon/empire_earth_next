@@ -11,8 +11,8 @@
 //! its sweep (a group path found at once hands a unit `SetGoal(goal, true)`, whose keep-current branch reads
 //! `mCommand->mType`); its golden is not recorded.
 //!
-//! The units are chosen and the records written over the views; the C++ host (EEPhysicsSweep.cpp
-//! `ee_units_sweep_host`) makes the groups and the goals and answers the members' calls, one call each; the spreads,
+//! The units are chosen and the records written over the views; the host (sweep_game.rs, game core round 26: was
+//! EEPhysicsSweep.cpp's) makes the groups and the goals and answers the members' calls, one call each; the spreads,
 //! keeps and reserved tests are the group's Rust bodies (ag_host.rs).
 
 use crate::app::capture_record;
@@ -83,10 +83,11 @@ impl Sweep<'_> {
                 self.h.op(op::EE_UNITS_SWEEP_OP_ADD_MEMBER, g, u, 0, 0);
             }
         }
-        let f = self.h.op(op::EE_UNITS_SWEEP_OP_FORMATION_CREATE, formation as u64, 0, 0, 0) as u64;
+        let f = crate::formations::units::formation_new(formation as std::os::raw::c_long);
         if f != 0 {
             self.h.op(op::EE_UNITS_SWEEP_OP_SET_FORMATION, g, f, 0, 0);
-            self.h.op(op::EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE, f, 0, 0, 0);
+            // SAFETY: the formation just made (the group holds its own reference)
+            unsafe { crate::formations::units::formation_dereference(f) };
         }
         g
     }

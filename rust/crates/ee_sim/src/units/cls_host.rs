@@ -18,7 +18,7 @@ use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::{set_tiles, set_units, tiles_of, units_of, Game};
+use crate::units::uu_host::{set_units, units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
@@ -98,22 +98,8 @@ pub const EE_UNITS_CLS_SHORE_IN_REGION: i32 = 2;
 pub const EE_UNITS_CLS_SHORE_NEXT_TO: i32 = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 pub const EE_UNITS_CLS_ADJACENT_IDS: i32 = 4;
-/// `EEGetBlockingUnits(player a, unit type c, tile b, 0, ...)`
-pub const EE_UNITS_CLS_BLOCKED: i32 = 5;
-/// `EEGetTilesInRadius(c, d, 2, true, list)`
-pub const EE_UNITS_CLS_TILES_IN_RADIUS: i32 = 6;
-/// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
-pub const EE_UNITS_CLS_LINE_TILES: i32 = 7;
-/// `EEGetPathLengthTo(unit a, tile (io.a, io.b), 0x10, b != 0)` into `io.f`, the tile written back
-pub const EE_UNITS_CLS_PATH_LENGTH: i32 = 8;
-/// `gWorld.mMap->GetTileLocation(c, d, io.p)`
-pub const EE_UNITS_CLS_TILE_LOCATION: i32 = 9;
 /// unit `a`'s `SetLocation(io.p, false)`
 pub const EE_UNITS_CLS_SET_LOCATION: i32 = 10;
-/// unit `a`'s class's `GetSurroundingTiles(a, list, 0, false)`
-pub const EE_UNITS_CLS_SURROUNDING: i32 = 11;
-/// unit `a`'s load transport goal's `GetLoadUnitTile()` into `io.a`, `io.b` (0: no such goal)
-pub const EE_UNITS_CLS_LOAD_GOAL_TILE: i32 = 12;
 /// unit `a`'s `mCargo[c]`
 pub const EE_UNITS_CLS_CARGO: i32 = 13;
 /// unit `a`'s `mContainer`
@@ -126,40 +112,20 @@ pub const EE_UNITS_CLS_NEXT_WAYPOINT: i32 = 16;
 pub const EE_UNITS_CLS_QUEUE_GOALS: i32 = 17;
 /// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
 pub const EE_UNITS_CLS_TURN_SPEEDS: i32 = 18;
-/// `EEGetTilesNearPoint(io.p, io.f, list)`
-pub const EE_UNITS_CLS_TILES_NEAR_POINT: i32 = 19;
 /// unit `a`'s `mHomeBase`
 pub const EE_UNITS_CLS_HOME_BASE: i32 = 20;
-/// unit `a`'s goal's flight target into `io.p` (0: none; cls_air.rs `FlightHost::flight_target`)
-pub const EE_UNITS_CLS_FLIGHT_TARGET: i32 = 21;
 /// unit `a`'s `DropPath()`
 pub const EE_UNITS_CLS_DROP_PATH: i32 = 22;
-/// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
-pub const EE_UNITS_CLS_PATH_TOWARD: i32 = 24;
-/// class `b`'s `FlyToGoal(io.p, unit a)`
-pub const EE_UNITS_CLS_FLY_TO_GOAL: i32 = 25;
-/// unit `a`'s runway move goal at `io.p`
-pub const EE_UNITS_CLS_RUNWAY_GOAL: i32 = 26;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 pub const EE_UNITS_CLS_IS_SPACE_MAP: i32 = 27;
 /// `gWorld.mMap->mSize`
 pub const EE_UNITS_CLS_MAP_SIZE: i32 = 28;
-/// continent `a`'s `GetHullCenter()` into `io.a`, `io.b`
-pub const EE_UNITS_CLS_HULL_CENTER: i32 = 29;
-/// `EEGetUnitsNear(io.p, io.f, out)`: each unit pushed as its address's low and high halves
-pub const EE_UNITS_CLS_UNITS_NEAR: i32 = 30;
 /// unit `a`'s command's type (0: none)
 pub const EE_UNITS_CLS_COMMAND_TYPE: i32 = 31;
-/// class `b`'s `GetGroundHeight(io.p, &io.f)`
-pub const EE_UNITS_CLS_GROUND_HEIGHT: i32 = 32;
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 pub const EE_UNITS_CLS_PROJECTILE_CATEGORY: i32 = 35;
-/// unit `a`'s attack goal has a target with hit points
-pub const EE_UNITS_CLS_ATTACK_TARGET_ALIVE: i32 = 36;
 /// `EEGoalHasLocation(unit a's goal)`
 pub const EE_UNITS_CLS_GOAL_HAS_LOCATION: i32 = 37;
-/// unit `a`'s air traffic control has it queued (`GetQueuePosition(a, 1)` or `(a, 0)` at least 0)
-pub const EE_UNITS_CLS_REQUEST_QUEUED: i32 = 38;
 
 /// The class bodies' host's plain reads over the world views (the units' behaviour lane, round 2; they were
 /// EEUnitClassTransports.cpp `ee_units_cls_host`'s cases): the unit `a`'s cargo, container, command, home base and
@@ -219,11 +185,7 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
     })
 }
 
-extern "C" {
-    fn ee_units_cls_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsClsIo) -> i64;
-}
-
-// ---- round 9's statements (3400..3449: EEUnitClassMoveOp's switch, EEUnitClass.cpp, takes every op from 39)
+// ---- round 9's statements (3400..3449)
 /// `p = gWorld.mMap->GetTileLocation(c, d)` (untouched when there is no tile)
 pub const EE_UNITS_CLS_R_TILE_LOCATION: i32 = 3400;
 /// `EELoadTransportGoalCast(unit->GetGoal())`
@@ -307,8 +269,12 @@ impl ClsGame {
         if let Some(v) = cls_view(op, a, b, c, d, io) {
             return v;
         }
-        // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe { ee_units_cls_host(op, a, b, c, d, io) }
+        #[cfg(not(test))]
+        // SAFETY: the statements whose callee is Rust (uc_host_fwd.rs), on the live objects the bodies hand over
+        if let Some(v) = unsafe { crate::units::uc_host_fwd::cls(op, a, b, c, d, io) } {
+            return v;
+        }
+        0
     }
     fn list(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, ab: Tile) -> Vec<Tile> {
         let mut handle = EeUnitsClsListHandle::default();
@@ -393,10 +359,14 @@ impl TrHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_TILES_IN_RADIUS, 0, 0, at[0] as i64, at[1] as i64, [0, 0])
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_in_radius(at[0], at[1], 2, true, &mut tiles);
+        tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_LINE_TILES, 0, 0, from[0] as i64, from[1] as i64, to)
+        // `U2DPoint(from).GetLineTiles(U2DPoint(to), 1.0f, list)` (ee_base u2d.rs)
+        let (from, to) = ([from[0] as c_long, from[1] as c_long], [to[0] as c_long, to[1] as c_long]);
+        ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls): ee_units_uu_path_length_to (its note included)
@@ -411,7 +381,10 @@ impl TrHost for ClsGame {
         self.call(EE_UNITS_CLS_SET_LOCATION, unit, 0, 0, 0, &mut io);
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_SURROUNDING, unit, 0, 0, 0, [0, 0])
+        // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
+        // SAFETY: the body's live unit
+        let class = unsafe { (*crate::units::rec::unit(unit)).mUnitClass } as u64;
+        crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
         let mut io = EeUnitsClsIo::default();
@@ -475,15 +448,9 @@ impl AirHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
-        let mut handle = EeUnitsClsListHandle::default();
-        let mut io = EeUnitsClsIo {
-            f: distance,
-            p: [point.x, point.y, point.z],
-            list: std::ptr::addr_of_mut!(handle).cast(),
-            ..Default::default()
-        };
-        self.call(EE_UNITS_CLS_TILES_NEAR_POINT, 0, 0, 0, 0, &mut io);
-        handle.tiles
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_near_point([point.x, point.y, point.z], distance, &mut tiles);
+        tiles
     }
 }
 
@@ -859,6 +826,12 @@ pub unsafe extern "C" fn ee_units_tr_filter_loadable(
     }
 }
 
+/// `FilterLoadable` over Rust lists.
+pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+    let (mut h, cls) = game(class);
+    tr::filter_loadable(&mut h, cls, units, transport, rejected);
+}
+
 /// `EEUnitClass::HasArrived` of the naval transport.
 #[no_mangle]
 pub extern "C" fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
@@ -912,29 +885,9 @@ pub extern "C" fn ee_units_cls_dock_facing(x: u32, y: u32) -> i32 {
     bld::dock_facing(&mut ClsGame(Game), x, y)
 }
 
-/// `EEGetWallGateTiles` (appended to `out`, a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `out` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_wall_gate_tiles(x: i32, y: i32, direction: i32, out: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(out);
-        tiles.extend(bld::wall_gate_tiles([x, y], direction));
-        set_tiles(out, &tiles);
-    }
-}
-
-/// `EEAreTilesLevel` (`tiles` a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `tiles` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_tiles_level(tiles: *const c_void) -> bool {
-    // SAFETY: the caller's contract
-    let list = unsafe { tiles_of(tiles) };
-    bld::tiles_level(&mut ClsGame(Game), &list)
+/// `EEAreTilesLevel`.
+pub fn tiles_level(tiles: &[Tile]) -> bool {
+    bld::tiles_level(&mut ClsGame(Game), tiles)
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
@@ -970,7 +923,7 @@ extern "C" {
 pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, io)
+        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
             .unwrap_or_else(|| ee_units_cls_cond_host(op, a, b, c, d, io))
     }
 }
@@ -1107,6 +1060,9 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 
 impl crate::units::uai_cond::UaiHost for ClsGame {
     fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
+        if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
+            return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
+        }
         // SAFETY: the C++ statement reads live objects the bodies hand it (the plain record reads and stores
         // first: cu_view.rs)
         unsafe {

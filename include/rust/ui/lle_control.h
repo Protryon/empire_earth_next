@@ -81,28 +81,11 @@ void **ee_ui_key_slot(EeUiKey key);
 /// `UIControl::<which>KeyPressed()`.
 bool ee_ui_key_pressed(EeUiKeyPress which);
 
-/// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-uint32_t ee_ui_obj_manager_bitmap(ptrdiff_t a);
-
-/// The constructor's key lookup.
-void ee_ui_control_fetch_keys();
-
 /// `UIControl::SetBorderColors(dark, light)`.
 ///
 /// # Safety
 /// `dark` and `light` three live floats each.
 void ee_ui_set_border_colors(const float *dark, const float *light);
-
-/// `UIControl::DrawBorder`: [`crate::draw2d::ee_ui_draw_border`] in the border colours.
-///
-/// # Safety
-/// As `ee_ui_draw_border`.
-long ee_ui_control_draw_border(void *rasterizer,
-                               unsigned long screen,
-                               EeUiRect rect,
-                               unsigned long thickness,
-                               float opacity,
-                               unsigned long border_type);
 
 /// UIControl's constructor: its two background rhombi made (UIControl.cpp's shims), the record's state
 /// ([`crate::controlobj::ee_ui_control_init`] over [`ee_ui_control_host`]) with the border type, the shared keys looked up.
@@ -119,11 +102,19 @@ void ee_ui_control_construct(EeUiControlFields *rec,
                              unsigned long border_thickness,
                              unsigned long border_type);
 
-/// UIControl's destructor: every trigger event released, then the two rhombi deleted.
+/// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
+/// trigger event released and the two rhombi deleted.
 ///
 /// # Safety
-/// `rec` a live record [`ee_ui_control_construct`] set up.
+/// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 void ee_ui_control_destruct(EeUiControlFields *rec);
+
+/// Frees a Rust-allocated `UIControl` from `UIControl::operator delete` (after `~UIControl()` has run).
+/// Returns `true` if freed (or NULL), `false` if C++-allocated (caller runs `::operator delete`).
+///
+/// # Safety
+/// `obj` is NULL or a `UIControl*` whose destructor just ran.
+bool ee_ui_control_free_mem(void *obj);
 
 }  // extern "C"
 

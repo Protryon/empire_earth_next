@@ -7,7 +7,16 @@
 //! The C++ locals the statements shared (the resource table, the player colour, the saved game's length, the
 //! address list) are the host's statics, set and cleared by ops where the local was made and went out of scope.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::eeglue::{EeWonEeGlueField as F, EeWonEeGlueOp as Op};
+
+/// Held `ResourceConfigTable*` (`RcBoxed`) while `ResInit`..`ResDone` runs in the game.
+static RES_TABLE: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" fn res_loader_cb(c: *mut std::ffi::c_void) {
+    crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::GetComponents, c as isize, 0, 0);
+}
 
 /// The calls out: the host's op with its six arguments.
 pub type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
@@ -46,6 +55,87 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::FontHeight => crate::widgets::graphics_font_height(a),
         Op::ComboClear => crate::widgets::combo_clear(a)?,
+        Op::SetProductName => {
+            const PROD: [u16; 5] = [b'E' as u16, b'E' as u16, b'A' as u16, b'O' as u16, b'C' as u16];
+            // SAFETY: static UTF-16 slice
+            unsafe { crate::gameprv::ee_won_lobby_init_auth(PROD.as_ptr(), PROD.len(), std::ptr::null_mut()) };
+            0
+        }
+        Op::ScreenHold => {
+            let ct = crate::gameprv::ee_won_lobby_get_container();
+            if !ct.is_null() {
+                // SAFETY: ct is a live RefCount-headed Container
+                unsafe { ee_won_net::rc::ee_won_rc_add(ct) };
+            }
+            ct as isize
+        }
+        Op::GlueLobbyShutdown => {
+            crate::gameprv::ee_won_lobby_shutdown();
+            0
+        }
+        Op::ResInit => {
+            let tbl = ee_won_gui::compcfg::ee_won_cc_table_made();
+            // SAFETY: fresh RcBoxed starts at refcount 0; hold one reference for RES_TABLE (matches SmartPtr)
+            unsafe { ee_won_net::rc::ee_won_rc_add(tbl) };
+            let old = RES_TABLE.swap(tbl as usize, Ordering::AcqRel);
+            if old != 0 {
+                // SAFETY: previously held RcBoxed resource table
+                unsafe { ee_won_net::rc::ee_won_rc_release(old as *mut std::ffi::c_void) };
+            }
+            // SAFETY: tbl is a live RcBoxed resource table
+            unsafe { ee_won_net::rckind::boxed_data(tbl) as isize }
+        }
+        Op::ResAddMusic => {
+            let tbl = RES_TABLE.load(Ordering::Acquire) as *mut std::ffi::c_void;
+            // SAFETY: tbl is the live resource table; static C strings
+            unsafe {
+                ee_won_gui::compcfg::ee_won_cc_table_add_sound(
+                    tbl,
+                    c"LobbyGlobal".as_ptr(),
+                    c"LobbyMusic".as_ptr(),
+                    crate::eesound::ee_won_eesound_music(),
+                );
+            }
+            0
+        }
+        Op::ResAddLoader => {
+            let tbl = RES_TABLE.load(Ordering::Acquire) as *mut std::ffi::c_void;
+            // SAFETY: tbl is the live resource table
+            unsafe { crate::gameprv::ee_won_lobby_add_loader(tbl, Some(res_loader_cb)) };
+            0
+        }
+        Op::ResDone => {
+            let old = RES_TABLE.swap(0, Ordering::AcqRel);
+            if old != 0 {
+                // SAFETY: previously held RcBoxed resource table
+                unsafe { ee_won_net::rc::ee_won_rc_release(old as *mut std::ffi::c_void) };
+            }
+            0
+        }
+        Op::FindConnectDialog => {
+            // SAFETY: a is a live ComponentConfig*; static C strings
+            unsafe {
+                crate::gameprv::ee_won_lobby_find_dialog_held(
+                    a as *mut std::ffi::c_void,
+                    crate::lobbydlg::EeWonLobbyDlgKind::Connect,
+                    c"EELobbyConnectDialog".as_ptr(),
+                    c"EELobbyInit.cpp".as_ptr(),
+                    329,
+                ) as isize
+            }
+        }
+        Op::FindFileDialog => {
+            // SAFETY: a is a live ComponentConfig*; static C strings
+            unsafe {
+                crate::gameprv::ee_won_lobby_find_dialog_held(
+                    a as *mut std::ffi::c_void,
+                    crate::lobbydlg::EeWonLobbyDlgKind::File,
+                    c"EELobbyFileDialog".as_ptr(),
+                    c"EELobbyInit.cpp".as_ptr(),
+                    328,
+                ) as isize
+            }
+        }
         _ => return None,
     })
 }
@@ -80,7 +170,17 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
     if let Some(r) = field(op, v[0], out) {
         return Some(r);
     }
-    let o = |op: Op, a: isize, b: isize| field(op, a, out).unwrap_or_else(|| out(op, a, b, 0, 0, 0, 0));
+    let o = |op: Op, a: isize, b: isize| {
+        if let Some(r) = field(op, a, out) {
+            return r;
+        }
+        if is_game() {
+            if let Some(r) = game_one(op, a, b) {
+                return r;
+            }
+        }
+        out(op, a, b, 0, 0, 0, 0)
+    };
     let [a, b, c, ..] = v;
     if is_game() {
         if let Some(r) = game_one(op, a, b) {
@@ -162,8 +262,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             0
         }
         Op::SetFactories => {
-            o(Op::FactoryGame, 0, 0);
-            o(Op::FactoryPlayer, 0, 0);
+            // (the SDK's game and player factories are LobbyGame::CreateGame's and CreatePlayer's own: R6 WON round 55)
             crate::rows::ee_won_lobby_rows_ee_details(); // the game list's rows paint the EE game's details
             0
         }
@@ -184,7 +283,13 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 Op::ResAddLoader,
                 Op::ResDone,
             ] {
-                o(op, 0, 0);
+                // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
+                if op == Op::ResInit {
+                    // (in the game the table's Rust object: its loader registered here, R6 WON round 54)
+                    crate::eeresource::game_init(o(op, 0, 0));
+                } else if !crate::lobbyalloc::glue(op) {
+                    o(op, 0, 0);
+                }
             }
             0
         }
@@ -372,6 +477,38 @@ pub mod game {
         Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
     }
 
+    /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (nothing without the lobby).
+    pub fn message_box(title: isize, text: isize) {
+        crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::ShowError, title, text, 0);
+    }
+
+    /// `EE_LOBBY_STRING(name)`: the EE lobby string's `GUIString` address.
+    pub fn ee_string(name: &std::ffi::CStr) -> isize {
+        // SAFETY: a NUL-ended name of the table
+        unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) as isize }
+    }
+
+    /// `LOBBY_STRING(row)`: the lobby resource row's `GUIString` address.
+    pub fn lobby_string(row: crate::resource::EeWonLobbyRes) -> isize {
+        crate::resource::string_slot(row as usize)
+    }
+
+    /// `LobbyFormatString(format, EELobbyStr(data))` (`format` a `GUIString`'s address), one reference.
+    pub fn format_held(format: isize, data: isize) -> isize {
+        let arg = if data == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { data };
+        // SAFETY: a live GUIString and a GUIString view of a live text
+        let t = unsafe {
+            ee_won_gui::localize::ee_won_gui_localize(
+                format as *const std::ffi::c_void,
+                &arg as *const isize as *const std::ffi::c_void,
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        crate::lobbytext::held(t)
+    }
+
     /// One reference fewer on a text.
     pub fn release(text: isize) {
         crate::lobbytext::release(text);
@@ -383,14 +520,17 @@ pub mod game {
         ee_won_gui::guistring::narrow(&crate::lobbytext::units(data), ws)
     }
 
+    /// `((LobbyGame*)game)->MAddr(LobbyMF::GameAddress).GetHostString(true)`.
+    pub fn game_address_host(game: isize) -> Vec<u8> {
+        let a = crate::modelobj::get(game, crate::modelobj::EeWonModelField::GameAddress);
+        // SAFETY: the model's live address
+        unsafe { (*(a as *const ee_won_net::ipobj::EeWonIpAddr)).host_string(true) }
+    }
+
     /// `GetMyLobbyGame()->GetAddress().GetHostString(true)` (empty without a staging game).
     pub fn my_game_host() -> Vec<u8> {
         let Some(g) = crate::lobbyprv::my_game() else { return Vec::new() };
-        let m = crate::modelobj::shell_model(g) as *const crate::modelobj::EeWonModel;
-        // SAFETY: the live game's model; its address is borrowed for the read
-        let a = unsafe { crate::modelobj::ee_won_model_get(m, crate::modelobj::EeWonModelField::GameAddress) };
-        // SAFETY: the model's live address
-        unsafe { (*(a as *const ee_won_net::ipobj::EeWonIpAddr)).host_string(true) }
+        game_address_host(g)
     }
 
     /// `GetMyLobbyClient()->GetName()`'s UTF-8 bytes (empty without a staging client).

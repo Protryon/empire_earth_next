@@ -254,7 +254,7 @@ pub fn editor_up() -> bool {
 /// computers stay at war with each other; an observer seat, or its units removed, ends the single-player game at
 /// once).
 pub fn prepare_human(human_out: bool) {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let saved = ee_sim::world::player_fields::saved_of(human as u64);
     // SAFETY: the world's live current player, before the game runs
     unsafe {
@@ -281,7 +281,7 @@ pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let text = gc::Owned::new(gc::O::StrNew, gc::O::StrFree);
     crate::gamecpp::preferences::set_text(text.0, true, name.as_bytes());
-    let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
+    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::ee_time_get());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
@@ -370,7 +370,7 @@ fn first_building(player: c_ulong) -> usize {
         {
             return u;
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }
@@ -378,7 +378,7 @@ fn first_building(player: c_ulong) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(player: c_ulong) -> EeSimDriverSpot {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let spot = first_building(player);
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
@@ -431,7 +431,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
             }
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
     }
     out
@@ -583,8 +583,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
 
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
 fn rules() -> &'static ee_data::rules::Rules {
-    // SAFETY: the game's rules live for the process
-    unsafe { (*(gc::hp(gc::O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules() }
+    ee_data::ffi::game_rules()
 }
 
 /// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
@@ -640,7 +639,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
         {
             all.push(c);
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     all
 }
@@ -732,7 +731,7 @@ fn missile_sweep() {
                 {
                     break;
                 }
-                let owner = gc::h(gc::O::UnPlayer, a, &[]) as usize;
+                let owner = crate::gamecpp::gameops_direct::un_player(a, &[], &[]) as usize;
                 let created = h(
                     O::ClassCreateUnit,
                     class,
@@ -743,15 +742,18 @@ fn missile_sweep() {
                         a as i64,
                     ],
                 ) as usize;
-                let m = if created != 0 { gc::h(gc::O::UnGetComplex, created, &[]) as usize } else { 0 };
+                let m = if created != 0 {
+                    crate::gamecpp::gameops_direct::un_get_complex(created, &[], &[]) as usize
+                } else {
+                    0
+                };
                 if m == 0 {
                     continue;
                 }
                 let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
-                gc::h(
-                    gc::O::CxSetLauncherClass,
+                crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
                     &[
                         if launchers[k] != 0 {
@@ -760,20 +762,22 @@ fn missile_sweep() {
                             (unsafe { (*unit_fields(a)).mUnitClass }) as usize
                         } as i64,
                     ],
+                    &[],
                 );
-                gc::h(gc::O::CxSetOwner, m, &[a as i64]);
+                crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];
                 h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64]);
                 let goal = if ((i + k) & 1) == 0 {
-                    h(O::NewAttackUnit, m, &[target as i64])
+                    crate::gamecpp::gameops_direct::new_attack_unit(m, &[target as i64], &[])
                 } else {
-                    hf(O::NewAttackGround, 0, &[], &at)
+                    // the point goes by pointer (the old sim op's form), not in the float arguments
+                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[at.as_ptr() as i64, 0], &[])
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
-                gc::hf(gc::O::CxSetVelocity, m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
+                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[crate::gamecpp::records::cx(a).mVelocity]);
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
                 if unsafe { (*cx_fields(m)).mFlightTime } == 0 {
-                    gc::h(gc::O::CxSetFlightTime, m, &[300]);
+                    crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld);
@@ -790,7 +794,11 @@ fn missile_sweep() {
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = unsafe { (*cx_fields(m)).mFlightTime };
                     if flight != 0 {
-                        gc::h(gc::O::CxSetFlightTime, m, &[if flight > elapsed { flight - elapsed } else { 0 } as i64]);
+                        crate::gamecpp::gameops_direct::cx_set_flight_time(
+                            m,
+                            &[if flight > elapsed { flight - elapsed } else { 0 } as i64],
+                            &[],
+                        );
                     }
                     if h(O::ClassWaterImpact, class, &[m as i64]) != 0
                         || h(O::ClassGroundImpact, class, &[m as i64]) != 0
@@ -963,17 +971,7 @@ mod tests {
 
     #[test]
     fn sight_snapshot_is_the_header_kind() {
-        // the sight kinds' enum of ee/EESightCapture.h: kSightTileAdd = 1, then one each
-        let header =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../include/ee/EESightCapture.h"))
-                .expect("the header");
-        let kinds: Vec<&str> = header
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with("kSight"))
-            .map(|l| l.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
-            .collect();
-        assert_eq!(kinds[0], "kSightTileAdd");
-        assert_eq!(kinds.iter().position(|&k| k == "kSightSnapshot").map(|k| k as u32 + 1), Some(SIGHT_SNAPSHOT));
+        // kSightSnapshot was 19 in the deleted ee/EESightCapture.h
+        assert_eq!(SIGHT_SNAPSHOT, 19);
     }
 }

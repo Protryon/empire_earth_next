@@ -36,12 +36,6 @@ pub(crate) const RECORD_FIELDS_AT: usize = (TYPE_AT + 4 + 7) & !7;
 /// The C++ calls a message needs (lle/NEMessage.h `kNECppCalls`, registered by `NEMessage::RegisterKnownMessages`).
 #[repr(C)]
 pub struct EeNeCppCalls {
-    /// `new NEMRecord(data)` (the factory's)
-    pub make_from: unsafe extern "C" fn(data: *mut u8) -> *mut c_void,
-    /// `new NEMRecord(type, values, count)` (the Rust server's and client's)
-    pub make_fixed: unsafe extern "C" fn(message_type: u8, values: *const u32, count: usize) -> *mut c_void,
-    /// `delete static_cast<NEMRecord*>(message)` (an engine message's last reference)
-    pub free_engine: unsafe extern "C" fn(message: *mut c_void),
     /// `new unsigned char[size]`
     pub bytes_new: unsafe extern "C" fn(size: usize) -> *mut u8,
     /// `delete[] bytes`
@@ -85,18 +79,6 @@ pub unsafe extern "C" fn ee_ne_game_register(calls: *const EeNeGameCalls) {
     GAME.store(calls as *mut EeNeGameCalls, Ordering::Release);
 }
 
-/// `delete static_cast<EEMRecord*>(message)`, the game's (`EEMessage::RegisterKnownMessages`).
-static GAME_FREE: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
-
-/// Registers the game messages' deletion (`delete static_cast<EEMRecord*>(message)`).
-///
-/// # Safety
-/// `free` deletes a game message.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_game_free_register(free: unsafe extern "C" fn(message: *mut c_void)) {
-    GAME_FREE.store(free as *mut c_void, Ordering::Release);
-}
-
 fn game() -> Option<&'static EeNeGameCalls> {
     let g = GAME.load(Ordering::Acquire);
     // SAFETY: a registered table lives as long as the program
@@ -110,16 +92,22 @@ fn cpp() -> &'static EeNeCppCalls {
     unsafe { &*c }
 }
 
-/// `new NEMRecord(data)`.
+/// `new NEMRecord(data)` (a Rust record, netrecord.rs).
 pub fn make_from(data: *mut u8) -> usize {
-    // SAFETY: the registered constructor
-    unsafe { (cpp().make_from)(data) as usize }
+    // SAFETY: received bytes of an engine type
+    unsafe { super::netrecord::new_from(data) }
 }
 
 /// `new NEMRecord(type, values, count)`.
 pub fn make_fixed(message_type: u8, values: *const u32, count: usize) -> usize {
-    // SAFETY: the registered constructor
-    unsafe { (cpp().make_fixed)(message_type, values, count) as usize }
+    // SAFETY: the caller's `count` values
+    let v: Vec<i64> = if count == 0 {
+        Vec::new()
+    } else {
+        unsafe { core::slice::from_raw_parts(values, count) }.iter().map(|&x| i64::from(x)).collect()
+    };
+    // SAFETY: no strings
+    unsafe { super::netrecord::new_filled(message_type, &v, &[]) }
 }
 
 /// `new unsigned char[size]`.
@@ -184,8 +172,8 @@ pub fn reference(m: usize) {
     unsafe { *((m + COUNT_AT) as *mut c_ulong) += 1 }
 }
 
-/// `Dereference()`: the last reference deletes it, by its kind (the registered deletions: the engine record's, a
-/// stand-in's, the game record's).
+/// `Dereference()`: the last reference deletes it, by its kind (the engine record and the game record are Rust's,
+/// a driver's stand-in game message its registered deletion).
 pub fn release(m: usize) {
     // SAFETY: a live message's count
     let count = unsafe { &mut *((m + COUNT_AT) as *mut c_ulong) };
@@ -197,13 +185,11 @@ pub fn release(m: usize) {
     // SAFETY: the registered deletions, on the message whose last reference this was
     unsafe {
         if kind(m) == EE_NETMSG_KIND_ENGINE {
-            (cpp().free_engine)(message)
+            super::netrecord::free(m)
         } else if let Some(g) = game() {
             (g.free)(message)
         } else {
-            let free = GAME_FREE.load(Ordering::Acquire);
-            assert!(!free.is_null(), "EEMessage::RegisterKnownMessages has not run");
-            core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(free)(message)
+            crate::gamecpp::mrecord::free_record(m)
         }
     }
 }

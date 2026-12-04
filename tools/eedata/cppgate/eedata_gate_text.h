@@ -9,10 +9,27 @@
 #include <string>
 #include <vector>
 
-#include "EEDataText.h"
+#include "rust/data/ffi.h"
 #include "ee/EERules.h"
 
 namespace EEDataText {
+
+inline std::string TakeBytes(EeDataBytes& ioBytes)
+{
+    std::string out(reinterpret_cast<const char*>(ioBytes.ptr), ioBytes.len);
+    ee_data_bytes_free(ioBytes);
+    ioBytes.ptr = nullptr;
+    ioBytes.len = 0;
+    return out;
+}
+
+// The game's text (UTF-8) -> a double-quoted YAML scalar: what the text forms read back
+inline std::string QuoteText(const std::string& inBytes)
+{
+    EeDataBytes out{nullptr, 0};
+    ee_data_quote_text(reinterpret_cast<const uint8_t*>(inBytes.data()), inBytes.size(), &out);
+    return TakeBytes(out);
+}
 
 // The text file extension of a db table (".csv" or ".yaml"), or 0 when the table has no text form.
 // inTable: the file stem, case-insensitive ("dbworld", "dbUnitBehavior"). The rules documents are ".yaml".

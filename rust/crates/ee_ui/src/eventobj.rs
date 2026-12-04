@@ -19,6 +19,143 @@ use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 pub struct EeUiEventFields {
     /// `Initialize`/`Uninitialize`'s nesting: the event is initialised while it is not 0.
     pub mInitializeCount: c_ulong,
+    /// The event's class (LLE/UI round 11: `ProcessEvent` and the destructor are a match on it, [`ee_ui_event_process`]).
+    pub mEventKind: EeUiEventKind,
+    /// The class's members (its code and arguments, its Rust object, its count: by the kind).
+    pub mEventArgs: [usize; 3],
+}
+
+/// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiEventKind {
+    /// No class (nothing happens).
+    Plain = 0,
+    /// `UIEMouseWheelScroll`: the control under the mouse scrolled by the wheel.
+    WheelScroll = 1,
+    /// `UIESliderChange`: args[0] its `EeUiSliderChange`.
+    SliderChange = 2,
+    /// `EEScreenEvent`: args the code and its two arguments (the game's, ee_game).
+    Screen = 3,
+    /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
+    ScenarioEditor = 4,
+    /// `EEUIEWonNetEvent`: args[0] its `EeWonFrontCall` (the game's).
+    WonFront = 5,
+    /// `EELobbyGameDoneEvent`: args[0] its count (the game's).
+    LobbyGameDone = 6,
+    /// `EESimEditorDone`: args[0] the driver's state (the game's).
+    SimEditorDone = 7,
+}
+
+impl EeUiEventKind {
+    /// The C++ class's name (what `typeid(*event).name()` gave without "class " while the kinds were subclasses).
+    pub fn class_name(self) -> &'static str {
+        match self {
+            EeUiEventKind::Plain => "UIEvent",
+            EeUiEventKind::WheelScroll => "UIEMouseWheelScroll",
+            EeUiEventKind::SliderChange => "UIESliderChange",
+            EeUiEventKind::Screen => "EEScreenEvent",
+            EeUiEventKind::ScenarioEditor => "EESEERust",
+            EeUiEventKind::WonFront => "EEUIEWonNetEvent",
+            EeUiEventKind::LobbyGameDone => "EELobbyGameDoneEvent",
+            EeUiEventKind::SimEditorDone => "EESimEditorDone",
+        }
+    }
+}
+
+/// The game's event kinds (ee_game registers them at start): `(fields, form, entity, drop)` -> `ProcessEvent`'s
+/// result, or with `drop` the class's destructor part.
+pub type EventKindFn = fn(*mut EeUiEventFields, *mut c_void, *mut c_void, bool) -> c_long;
+
+static EVENT_KINDS: std::sync::OnceLock<EventKindFn> = std::sync::OnceLock::new();
+
+/// Registers the game's event kinds (ee_game's `ee_rust_init`).
+pub fn register_event_kinds(f: EventKindFn) {
+    let _ = EVENT_KINDS.set(f);
+}
+
+/// The record of the C++ event `event` (a `UIEvent*`): its base after `UReferenceCounter`'s vtable and count
+/// (lle/UIEvent.h's static_assert).
+pub fn fields_of(event: *mut c_void) -> *mut EeUiEventFields {
+    (event as *mut u8).wrapping_add(16).cast()
+}
+
+/// A Rust-allocated `UIEvent`: `UReferenceCounter` head (16 bytes: kind word + refcount + padding), then
+/// `EeUiEventFields` at offset 16 (matching `class UIEvent : public UReferenceCounter, public EeUiEventFields`).
+#[repr(C)]
+struct RustEvent {
+    kind: usize,
+    count: c_ulong,
+    fields: EeUiEventFields,
+}
+
+unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
+    // SAFETY: allocated by `event_new`, freed once on the last Dereference
+    unsafe {
+        let mut boxed = Box::from_raw(object as *mut RustEvent);
+        ee_ui_event_drop(&mut boxed.fields);
+    }
+}
+
+/// Allocates a `UIEvent` in Rust (`new UIEvent(kind, a, b, c)`). Freed via `UReferenceCounter::Dereference`.
+pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_void {
+    const _: () = assert!(core::mem::offset_of!(RustEvent, fields) == 16);
+    // SAFETY: `drop_rust_event` deletes a `RustEvent`
+    let ref_kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
+    };
+    Box::into_raw(Box::new(RustEvent {
+        kind: ref_kind,
+        count: 1,
+        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c] },
+    })) as *mut c_void
+}
+
+/// `UIEvent::ProcessEvent(form, entity)` by the event's kind (once its subclasses' virtual).
+///
+/// # Safety
+/// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_event_process(
+    rec: *mut EeUiEventFields,
+    form: *mut c_void,
+    entity: *mut c_void,
+) -> c_long {
+    // SAFETY: the contract
+    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+    match kind {
+        EeUiEventKind::Plain => 0,
+        #[cfg(not(any(test, feature = "no_cpp")))]
+        EeUiEventKind::WheelScroll => {
+            crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
+                as c_long
+        }
+        // SAFETY: the slider change's object, the slider the event fired for
+        EeUiEventKind::SliderChange => unsafe {
+            crate::slider_change::ee_ui_slider_change_process(args[0] as *const _, entity)
+        },
+        _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
+    }
+}
+
+/// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
+///
+/// # Safety
+/// `rec` a live event's record, not processed again.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
+    // SAFETY: the contract
+    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+    match kind {
+        // SAFETY: the slider change's own object
+        EeUiEventKind::SliderChange => unsafe { crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _) },
+        EeUiEventKind::ScenarioEditor => {
+            if let Some(f) = EVENT_KINDS.get() {
+                f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// UIEvent's inward calls on an event.
@@ -104,7 +241,6 @@ pub unsafe extern "C" fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiH
 ///
 /// # Safety
 /// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_event_create(
     file: *mut c_void,
     host: EeUiHostFn,

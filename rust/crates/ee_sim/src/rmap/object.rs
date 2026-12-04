@@ -126,11 +126,7 @@ pub use EeRmapCpp as O;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use super::EeRmapCpp;
     extern "C" {
-        // EERandomMap.cpp
-        pub fn ee_rmap_cpp(op: EeRmapCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-        pub fn ee_rmap_cpp_f(op: EeRmapCpp, p: usize, a: *const i64, f: *const f32) -> f64;
         // the platform layer's stdio open (src/Platform: the CRT's text mode, the game's paths)
         pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     }
@@ -164,13 +160,6 @@ fn read_text(path: &[u8]) -> Option<Vec<u8>> {
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
 mod sys {
-    use super::EeRmapCpp;
-    pub unsafe fn ee_rmap_cpp(op: EeRmapCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
-    pub unsafe fn ee_rmap_cpp_f(op: EeRmapCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
-        panic!("no C++ in the tests ({op:?})")
-    }
     /// The test binary's open: the file as binary (the test scripts have LF line ends).
     #[allow(non_snake_case)]
     pub unsafe fn PlatFOpen(path: *const core::ffi::c_char, _: *const core::ffi::c_char) -> *mut core::ffi::c_void {
@@ -187,10 +176,23 @@ fn args(a: &[i64], f: &[f32]) -> ([i64; 6], [f32; 4]) {
     (ai, fi)
 }
 
+/// ee_game's answer to an operation on the map and its terrain mesh (ee_game gamecpp rmap_host.rs; a float as its
+/// bits), None for the C++ host's.
+pub type EeRmapGameFn = fn(op: EeRmapCpp, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>;
+static GAME: std::sync::OnceLock<EeRmapGameFn> = std::sync::OnceLock::new();
+
+/// ee_game's answers (its first registration stands).
+pub fn register_game(f: EeRmapGameFn) {
+    let _ = GAME.set(f);
+}
+
+fn game(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
+    GAME.get().and_then(|g| g(op, p, a, f))
+}
+
 fn hf(op: O, p: usize, a: &[i64], f: &[f32]) -> i64 {
     let (ai, fi) = args(a, f);
-    // SAFETY: the host's operation over the C++ objects the caller holds (the thread that makes the map)
-    unsafe { sys::ee_rmap_cpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+    game(op, p, &ai, &fi).unwrap_or_else(|| panic!("rmap host not registered ({op:?})"))
 }
 
 fn h(op: O, p: usize, a: &[i64]) -> i64 {
@@ -199,8 +201,8 @@ fn h(op: O, p: usize, a: &[i64]) -> i64 {
 
 fn hd(op: O, p: usize, a: &[i64]) -> f32 {
     let (ai, fi) = args(a, &[]);
-    // SAFETY: as hf
-    unsafe { sys::ee_rmap_cpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+    let v = game(op, p, &ai, &fi).unwrap_or_else(|| panic!("rmap host not registered ({op:?})"));
+    f32::from_bits(v as u32)
 }
 
 /// A text the C++ writes into a sink (`ee_rmap_script_bytes_push`).

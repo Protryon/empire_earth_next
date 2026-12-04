@@ -2,38 +2,50 @@
 //! EEAnimal.cpp): the db loaders' read of a counted record file, the terrains (their load, the mesh textures' use
 //! count and attach, the list-box previews, the dump), the cliff terrains, the button images (their load, the
 //! texture's use count and cell, the bitmaps, the reload) and the animal types (their load with their media and
-//! sounds). The records and their copies are ee_data's (tables.rs), the use count pattern is ee_data's media.rs; each
-//! C++ call or member is a case of the lane B chain (EETerrainTable.cpp's `EECore10OpB2`, EEButtonObject.cpp's
-//! `EECore10OpB3`, EEAnimal.cpp's `EECore10OpB4`); the methods forward here (`ee_gamecpp_db_*`).
+//! sounds). The records and their copies are ee_data's (tables.rs), the use count pattern is ee_data's media.rs.
 //!
-//! The lock of each pattern is the C++ unit's own `sDatabaseLock` (one per includer of EEDatabase.h), answered by a
-//! case of that unit.
+//! Game core round 27: the objects are Rust allocations ([`EeGameTerrain`], [`EeGameCliff`], [`EeGameButton`],
+//! [`EeGameAnimal`], [`EeGameTerrainColor`]); their C++ classes are views over them (never constructed in C++), and
+//! the C++ calls the bodies made (textures, bitmaps, files, media) are ee_base's and ee_render's functions on the
+//! objects' Rust parts (EEDataTextFile.cpp, which held their cases, is gone). The use counts' lock is one Rust
+//! section (was that unit's `sDatabaseLock`).
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_char, c_long, c_ulong, c_void, CString};
 
-use ee_base::math::types::GeRectangle;
+use ee_base::math::types::{GeColor, GeRectangle};
+use ee_base::ustring::{ee_ustring_copy_text, ee_ustring_load_file, ee_ustring_new, EeUStringObj};
+use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
     ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_cell, ee_data_button_cell_offset,
     ee_data_button_from_record, ee_data_button_record_size, ee_data_cliff_terrain_from_record,
-    ee_data_cliff_terrain_record_size, ee_data_terrain_from_record, ee_data_terrain_record_size, terrain_texture_file,
-    EeDataAnimalFields, EeDataAnimalMedia, EeDataButtonFields, EeDataButtonTexture, EeDataCliffTerrainFields,
-    EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
+    ee_data_cliff_terrain_record_size, ee_data_terrain_default, ee_data_terrain_from_record,
+    ee_data_terrain_record_size, terrain_texture_file, EeDataAnimalFields, EeDataAnimalMedia, EeDataButtonFields,
+    EeDataButtonTexture, EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
+use ee_render::ge::bmpobj::{
+    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, EeGeBitmap, EeGeBmpQuadCall,
+};
+use ee_render::ge::cppobj::{counted, plain, surface_logical_size};
+use ee_render::ge::texobj::{ee_ge_texman_load, ee_ge_texman_reload, EeGeTextureDescription, EeGeTextureManager};
+use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
+use ee_render::ge::texset::{ee_ge_tset_set, EeGeTextureSet};
 use ee_render::ge::texture_ffi::{ee_ge_unpack_blue, ee_ge_unpack_green, ee_ge_unpack_red};
+use ee_render::ge::tmobj::{ee_ge_tm_texture_set, EeGeTerrainMesh};
 
+use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
-use super::{cptr, h, hf, hp, pa, ptr, rec, O, P};
+use super::{h, hp, ptr, O, P};
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
 /// LoadTexture's status for a missing button texture.
 const DB_NO_TEXTURE: c_long = 3;
-/// The texture stages' values (rust/render/gestate.h; static_assert'd in EETerrainTable.cpp).
+/// The texture stages' values (rust/render/gestate.h).
 const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
 const DB_MIP_NONE: i64 = 0;
@@ -43,6 +55,131 @@ const DB_MIP_LINEAR: i64 = 2;
 const DB_PALETTE: &std::ffi::CStr = c"textures\\ColorPalette.png";
 /// The terrain texture file name's room (the original's 256-byte buffer, its NUL included).
 const DB_TEXTURE_NAME_ROOM: usize = 256;
+
+// ---- the objects (Rust allocations; their C++ classes, ee/EEDatabaseTables.h, ee/EEButtonObject.h, ee/EEAnimal.h,
+// ee/EETerrainColorTable.h, derive from these records and are never constructed in C++)
+
+/// `EETerrainTable`'s members after its records.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameTerrainMembers {
+    pub mName: EeUStringObj,
+    /// The lead string: the texture file, numbered _1 .. _n.
+    pub mTextureName: EeUStringObj,
+    pub mColor: GeColor,
+    /// The terrain list's preview (a `GETexture*`; EELoadTerrainPreviews).
+    pub mPreviewTexture: *mut c_void,
+    /// The `GETexture*`s, `[mColumns * row + column]` (a Rust array of mRows * mColumns; NULL while unloaded).
+    pub mTextures: *mut *mut c_void,
+    /// The textures numbered over the table.
+    pub mFirstTexture: c_long,
+    /// The mesh's texture set index.
+    pub mTextureSetID: c_long,
+    /// The ambient unit classes (gUnitClassTable indices; a Rust array of mUnitClassCount).
+    pub mUnitClasses: *mut c_long,
+    pub mUnitClassCount: c_ulong,
+}
+
+/// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
+#[repr(C)]
+pub struct EeGameTerrain {
+    pub fields: EeDataTerrainFields,
+    pub usage: EeDataMediaUse,
+    pub members: EeGameTerrainMembers,
+}
+
+/// `EECliffTerrainTable`'s members after its record.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameCliffMembers {
+    pub mName: EeUStringObj,
+}
+
+/// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
+#[repr(C)]
+pub struct EeGameCliff {
+    pub fields: EeDataCliffTerrainFields,
+    pub members: EeGameCliffMembers,
+}
+
+/// `EEButtonObject`'s members after its records.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameButtonMembers {
+    /// The texture file's name.
+    pub mName: EeUStringObj,
+    /// The texture (a `GETexture*`, referenced; NULL while unloaded).
+    pub mTexture: *mut c_void,
+    pub mCellU: f32,
+    pub mCellV: f32,
+}
+
+/// An `EEButtonObject` (db\dbbuttons.dat's row).
+#[repr(C)]
+pub struct EeGameButton {
+    pub fields: EeDataButtonFields,
+    pub usage: EeDataMediaUse,
+    pub members: EeGameButtonMembers,
+}
+
+/// `EEAnimal`'s members after its record.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameAnimalMembers {
+    /// Its media (an `EEMedia*`, loaded; NULL for none).
+    pub mMedia: *mut c_void,
+    /// Its sounds and list (Rust's).
+    pub mLists: *mut c_void,
+}
+
+/// An `EEAnimal` (db\dbanimals.dat's row).
+#[repr(C)]
+pub struct EeGameAnimal {
+    pub fields: EeDataAnimalFields,
+    pub members: EeGameAnimalMembers,
+}
+
+/// An animal's lists (were its `std::vector`s): the record's positive list values (`mL04`, which nothing reads) and
+/// its loaded sounds (`mSounds`, `EEMedia*`s).
+#[derive(Default)]
+struct AnimalLists {
+    list: Vec<c_long>,
+    sounds: Vec<P>,
+}
+
+/// An `EETerrainColorTable` (one colour of the terrain palette).
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeGameTerrainColor {
+    pub mColor: GeColor,
+}
+
+/// A new string handle (`UString()`).
+fn new_string() -> EeUStringObj {
+    EeUStringObj { rec: ee_ustring_new() }
+}
+
+/// `EEDbCopyName(name, from)`: the record's name copied in (`Copy(text, 0, length, 0, true)`).
+fn copy_name(name: &mut EeUStringObj, from: &EeDataName) {
+    // SAFETY: a live handle; the name's text is the record's, `length` bytes
+    unsafe { ee_ustring_copy_text(name.us(), from.text, 0, from.length as c_ulong, 0, true) };
+}
+
+/// A Rust array of `count` elements (`new T[count]`), as its pointer.
+fn new_array<T: Clone>(count: usize, value: T) -> *mut T {
+    Box::into_raw(vec![value; count].into_boxed_slice()) as *mut T
+}
+
+/// `delete[] array` of a [`new_array`] of `count` elements (NULL: nothing).
+///
+/// # Safety
+/// `array` is NULL or a [`new_array`] (or boxed slice) of `count` elements no one uses again.
+unsafe fn free_array<T>(array: *mut T, count: usize) {
+    if !array.is_null() {
+        // SAFETY: the function's contract
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(array, count)) });
+    }
+}
 
 // ---- the record files and the use count
 
@@ -59,25 +196,25 @@ pub(super) fn read_records(
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: c_ulong = 0;
-    h(O::FileOpenRead, file, &[]);
+    file_open_read(file);
     let mut result = Pf(file).read_ulong(&mut count);
     if result == DB_OK && begin(count) {
         for i in 0..count {
             lead(i);
             let mut read: c_ulong = 0;
-            result = h(O::DtFileReadRecord, file, &[record.as_mut_ptr() as usize as i64, size as i64, ptr(&mut read)]);
+            result = file_read(file, record.as_mut_ptr(), size as c_ulong, &mut read);
             each(i, record.as_ptr());
             if stop_on_error && result != DB_OK {
                 break;
             }
         }
     }
-    h(O::FileClose, file, &[]);
+    file_close(file);
     result
 }
 
 extern "C" fn lock_enter(lock: *mut c_void) {
-    // SAFETY: the table's live lock (a TSCriticalSection, the Rust section)
+    // SAFETY: the tables' live lock (the Rust section)
     unsafe { ee_base::ts::ee_ts_section_enter(lock as *const ee_base::ts::EeTsSection) }
 }
 
@@ -90,9 +227,15 @@ extern "C" fn lock_sleep() {
     ee_base::plat_core::time::PlatSleep(1);
 }
 
-/// A unit's `sDatabaseLock` (its `TSCriticalSection*`) as the use count's lock.
-fn media_lock(lock: P) -> EeDataMediaLock {
-    EeDataMediaLock { lock: lock as *mut c_void, enter: lock_enter, leave: lock_leave, sleep: lock_sleep }
+/// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`), made on first use and kept.
+fn tables_lock() -> *mut c_void {
+    static LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LOCK.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize) as *mut c_void
+}
+
+/// The tables' lock as the use count's lock.
+fn media_lock() -> EeDataMediaLock {
+    EeDataMediaLock { lock: tables_lock(), enter: lock_enter, leave: lock_leave, sleep: lock_sleep }
 }
 
 extern "C" fn run_step<F: FnMut() -> c_long>(context: *mut c_void) -> c_long {
@@ -105,61 +248,194 @@ fn step<F: FnMut() -> c_long>(f: &mut F) -> EeDataMediaStep {
     EeDataMediaStep { context: f as *mut F as *mut c_void, call: Some(run_step::<F>) }
 }
 
-/// A C string the C++ answered (a UString's text), as bytes.
-fn text_of(p: P) -> Vec<u8> {
-    if p == 0 {
-        return Vec::new();
-    }
-    // SAFETY: a NUL-terminated string the C++ owns, read before the next C++ call
-    unsafe { CStr::from_ptr(p as *const c_char) }.to_bytes().to_vec()
-}
-
-/// Bytes as a C string for the C++ (cut at a NUL, as the C++'s `c_str` would be read).
+/// Bytes as a C string (cut at a NUL, as the C++'s `c_str` would be read).
 fn c_text(bytes: &[u8]) -> CString {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// fprintf(file, "%s", text) on a media dump file.
+/// fprintf(file, "%s", text) on a media dump file (its stream).
 fn print(file: P, text: &[u8]) {
     let c = c_text(text);
-    h(O::DtFilePrint, file, &[c.as_ptr() as usize as i64]);
+    // SAFETY: the dump's live file, opened with its stream (FOpen)
+    unsafe {
+        let stream = (*(file as *const ee_base::fs::spec::EeFsSpec)).stream;
+        if !stream.is_null() {
+            libc::fputs(c.as_ptr(), stream as *mut libc::FILE);
+        }
+    }
 }
 
-/// A slot of a C++ member the Rust reads and writes in place (its address case).
-fn slot(op: O, object: P) -> *mut P {
-    hp(op, object, &[]) as *mut P
-}
-
-fn get(s: *mut P) -> P {
-    // SAFETY: a live member's address, used before the next C++ call that could free its object
-    unsafe { *s }
-}
-
-fn set(s: *mut P, v: P) {
-    // SAFETY: as get
-    unsafe { *s = v }
-}
-
-fn use_count(usage: *mut EeDataMediaUse) -> c_ulong {
-    // SAFETY: the object's use record (its base), read as the C++ dumps read it
+fn use_count(usage: *const EeDataMediaUse) -> c_ulong {
+    // SAFETY: the object's use record, read as the C++ dumps read it
     unsafe { (*usage).mMediaCount }
+}
+
+// ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
+
+/// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
+fn tex_dereference(texture: P) {
+    // SAFETY: a live texture of the manager
+    unsafe { ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(texture as usize)) };
+}
+
+/// A texture's Rust object.
+fn tex(texture: P) -> *mut EeGeTexture {
+    // SAFETY: a live GETexture (its Rust object after the reference count)
+    unsafe { counted::<EeGeTexture>(texture) }
+}
+
+/// `texture->GetSurface()`.
+fn tex_surface(texture: P) -> P {
+    // SAFETY: a live texture
+    unsafe { ee_ge_tex_get(tex(texture), EeGeTexVal::Surface) as P }
+}
+
+/// `texture->GetWidth()` (`height` false) or `GetHeight()`: its surface's logical size.
+fn tex_size(texture: P, height: bool) -> c_ulong {
+    // SAFETY: a live texture's live surface
+    unsafe { surface_logical_size(tex_surface(texture), height) }
+}
+
+/// `gTextureManager`'s Rust object.
+fn texture_manager() -> *mut EeGeTextureManager {
+    let manager = super::globals::get!(gTextureManager) as *const *mut EeGeTextureManager;
+    // SAFETY: the live manager (made at start-up); its first member is its Rust object
+    unsafe { *manager }
+}
+
+/// `gTextureManager->LoadTexture(name, description)`.
+fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription) -> P {
+    // SAFETY: the live manager; a C string; a description
+    unsafe { ee_ge_texman_load(texture_manager(), name, description) as P }
+}
+
+/// `gTexturePixelDepth`.
+fn pixel_depth() -> c_ulong {
+    super::records::settings().mTextureBitDepth as c_ulong
+}
+
+/// The primary surface's width on the game's screen (`gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth()`).
+fn screen_width() -> c_ulong {
+    // SAFETY: the live rasterizer's primary surface
+    unsafe { surface_logical_size(super::rast::rast().primary_surface() as P, false) }
 }
 
 // ---- the terrains
 
-fn terrain_fields(t: P) -> EeDataTerrainFields {
-    // SAFETY: the terrain's record (EETerrainTable's base), copied out
-    unsafe { *rec::<EeDataTerrainFields>(O::DtTerrainFields, t) }
+fn terrain_obj<'a>(t: P) -> &'a mut EeGameTerrain {
+    // SAFETY: a live terrain (one of this module's allocations)
+    unsafe { &mut *(t as *mut EeGameTerrain) }
 }
 
-fn terrain_use(t: P) -> *mut EeDataMediaUse {
-    hp(O::DtTerrainUse, t, &[]) as *mut EeDataMediaUse
+/// `EETerrainTable::Get`: the loaded terrain at an index (`(unsigned long)` of it), 0 past the table or for a negative
+/// id.
+pub(super) fn terrain_get(i: c_long) -> P {
+    let t = terrains().at(i as c_ulong as usize) as P;
+    if t != 0 && terrain_obj(t).fields.mID >= 0 {
+        t
+    } else {
+        0
+    }
 }
 
-/// The terrain's texture array (`mTextures`, a C++ `GETexture**`).
+/// `EETerrainTable::Get(i)->mColor`.
+#[cfg_attr(test, allow(dead_code))]
+pub(super) fn terrain_color(i: c_long) -> GeColor {
+    terrain_obj(terrain_get(i)).members.mColor
+}
+
+/// A terrain's record (`EETerrainTable`'s base).
+pub(super) fn terrain_fields<'a>(t: P) -> &'a mut EeDataTerrainFields {
+    &mut terrain_obj(t).fields
+}
+
+/// The terrain colours' count (`EETerrainColorTable::GetCount`).
+pub(super) fn terrain_color_count() -> c_ulong {
+    terrain_colors().len() as c_ulong
+}
+
+/// `EETerrainColorTable::Get(i) != NULL`.
+pub(super) fn terrain_color_exists(i: c_ulong) -> bool {
+    !terrain_colors().at(i as usize).is_null()
+}
+
+/// The terrains' count (`EETerrainTable::GetNumTables`).
+pub(super) fn terrains_len() -> c_ulong {
+    terrains().len() as c_ulong
+}
+
+/// `gDefaultTerrain`, as the host's 64-bit answer.
+pub(super) fn default_terrain() -> i64 {
+    // SAFETY: a read of the global (the database's load writes it)
+    unsafe { super::globals::gDefaultTerrain as i64 }
+}
+
+/// `gFirstCliffTerrain`.
+pub(super) fn first_cliff_terrain() -> c_long {
+    // SAFETY: as default_terrain
+    unsafe { super::globals::gFirstCliffTerrain }
+}
+
+/// The cliff terrains' count (`EETerrainTable::GetNumCliffTerrains`).
+pub(super) fn cliff_count() -> c_ulong {
+    cliff_terrains().len() as c_ulong
+}
+
+/// `EETerrainTable::GetCliff(i)`: the cliff terrain at an index.
+pub(super) fn cliff_get(i: c_ulong) -> P {
+    cliff_terrains().at(i as usize) as P
+}
+
+/// A cliff terrain's record (`sCliffTable[i]`; None for an empty row or past the table).
+pub(super) fn cliff_fields(i: c_ulong) -> Option<EeDataCliffTerrainFields> {
+    let c = cliff_terrains().at(i as usize);
+    // SAFETY: a listed cliff terrain (its record first)
+    (!c.is_null()).then(|| unsafe { (*(c as *const EeGameCliff)).fields })
+}
+
+/// `new EETerrainTable`: the record's defaults, no textures, no classes.
+fn terrain_new() -> P {
+    let mut fields = EeDataTerrainFields::default();
+    // SAFETY: a record
+    unsafe { ee_data_terrain_default(&mut fields) };
+    let t = Box::new(EeGameTerrain {
+        fields,
+        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        members: EeGameTerrainMembers {
+            mName: new_string(),
+            mTextureName: new_string(),
+            mColor: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
+            mPreviewTexture: std::ptr::null_mut(),
+            mTextures: std::ptr::null_mut(),
+            mFirstTexture: 0,
+            mTextureSetID: 0,
+            mUnitClasses: std::ptr::null_mut(),
+            mUnitClassCount: 0,
+        },
+    });
+    Box::into_raw(t) as P
+}
+
+/// `delete terrain`: its strings and classes freed (not its texture array, as the C++'s destructor did not).
+fn terrain_delete(t: P) {
+    if t == 0 {
+        return;
+    }
+    // SAFETY: a terrain_new allocation no one uses again
+    let mut t = unsafe { Box::from_raw(t as *mut EeGameTerrain) };
+    let m = &mut t.members;
+    // SAFETY: the terrain's own handles and array
+    unsafe {
+        m.mName.free();
+        m.mTextureName.free();
+        free_array(m.mUnitClasses, m.mUnitClassCount as usize);
+    }
+}
+
+/// The terrain's texture array (`mTextures`).
 fn textures(t: P) -> *mut P {
-    get(slot(O::DtTerrainTextures, t)) as *mut P
+    terrain_obj(t).members.mTextures as *mut P
 }
 
 fn texture_at(array: *mut P, i: c_long) -> P {
@@ -167,12 +443,18 @@ fn texture_at(array: *mut P, i: c_long) -> P {
     unsafe { *array.offset(i as isize) }
 }
 
+/// The terrain's grid size (mRows * mColumns).
+fn grid_count(t: P) -> usize {
+    let f = terrain_fields(t);
+    f.mRows.wrapping_mul(f.mColumns) as c_ulong as usize
+}
+
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
     let file = file as P;
-    let default = hp(O::DtDefaultTerrain, 0, &[]) as *mut c_long;
+    let default = std::ptr::addr_of_mut!(super::globals::gDefaultTerrain);
     // SAFETY: gDefaultTerrain's address
     unsafe { *default = -1 };
     let base = Cell::new(0 as c_long);
@@ -181,40 +463,49 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
         file,
         ee_data_terrain_record_size(),
         &mut |count| {
-            h(O::DtTerrainResize, 0, &[count as i64]);
+            terrains().resize(count as usize);
             true
         },
         &mut |_| {
-            let t = hp(O::DtTerrainNew, 0, &[]);
+            let t = terrain_new();
             terrain.set(t);
-            // SAFETY: the new terrain's mFirstTexture
-            unsafe { *(hp(O::DtTerrainFirstTexture, t, &[]) as *mut c_long) = base.get() };
-            h(O::DtTerrainLoadTextureName, t, &[pa(file)]);
+            let m = &mut terrain_obj(t).members;
+            m.mFirstTexture = base.get();
+            // SAFETY: the terrain's live handle; the C++ file
+            unsafe { ee_ustring_load_file(m.mTextureName.us(), file as *mut c_void) };
         },
         &mut |i, record| {
             let t = terrain.get();
             // SAFETY: an all-zero name (a null text of length 0) and colour, overwritten by the copy
             let mut extra: EeDataTerrainExtra = unsafe { std::mem::zeroed() };
             // SAFETY: a whole record; the terrain's record and the out value are live
-            unsafe { ee_data_terrain_from_record(record, rec(O::DtTerrainFields, t), &mut extra) };
-            h(O::DtTerrainCopyName, t, &[cptr(&extra.name)]);
+            unsafe { ee_data_terrain_from_record(record, terrain_fields(t), &mut extra) };
+            let m = &mut terrain_obj(t).members;
+            copy_name(&mut m.mName, &extra.name);
+            let mut classes: Vec<c_long> = Vec::new();
             for k in 0..3 {
                 if extra.first[k] > 0 && extra.last[k] > 0 {
                     let mut class = extra.first[k] as c_long;
                     while (class as c_ulong) <= extra.last[k] as c_ulong {
-                        h(O::DtTerrainPushClass, t, &[class as i64]);
+                        classes.push(class);
                         class = class.wrapping_add(1);
                     }
                 }
             }
-            hf(O::DtTerrainColor, t, &[], &extra.color);
-            let fields = terrain_fields(t);
+            if !classes.is_empty() {
+                // SAFETY: the terrain's own array (each terrain's record is copied once)
+                unsafe { free_array(m.mUnitClasses, m.mUnitClassCount as usize) };
+                m.mUnitClassCount = classes.len() as c_ulong;
+                m.mUnitClasses = Box::into_raw(classes.into_boxed_slice()) as *mut c_long;
+            }
+            m.mColor = GeColor { red: extra.color[0], green: extra.color[1], blue: extra.color[2] };
+            let fields = *terrain_fields(t);
             // SAFETY: gDefaultTerrain's address
-            if unsafe { *default } == -1 && h(O::DtTerrainNameLength, t, &[]) > 0 && fields.mID != -1 {
+            if unsafe { *default } == -1 && m.mName.length() > 0 && fields.mID != -1 {
                 // SAFETY: as above
                 unsafe { *default = fields.mID };
             }
-            h(O::DtTerrainSet, 0, &[i as i64, t as i64]);
+            terrains().set(i as usize, t as *mut c_void);
             base.set(base.get().wrapping_add(fields.mNumTextures));
         },
         false,
@@ -225,26 +516,22 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
 /// arrays are not freed).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_unload() {
-    let mut j: c_ulong = 0;
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len();
     for i in 0..count {
-        let t = hp(O::DtTerrainAt, 0, &[i as i64]);
+        let t = terrains().at(i) as P;
         if t == 0 {
             continue;
         }
-        let f = terrain_fields(t);
-        let texture_count = f.mRows.wrapping_mul(f.mColumns) as c_ulong;
+        let texture_count = grid_count(t);
         let array = textures(t);
-        if !array.is_null() && texture_count > 0 {
-            while j < texture_count {
-                h(O::DtTexDereference, texture_at(array, j as c_long), &[]);
-                j += 1;
+        if !array.is_null() {
+            for j in 0..texture_count {
+                tex_dereference(texture_at(array, j as c_long));
             }
         }
-        j = 0;
-        h(O::DtTerrainDelete, t, &[]);
+        terrain_delete(t);
     }
-    h(O::DtTerrainResize, 0, &[0]);
+    terrains().resize(0);
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
@@ -252,49 +539,59 @@ pub extern "C" fn ee_gamecpp_db_terrain_unload() {
 pub extern "C" fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
     let file = file as P;
     print(file, b"\n\n**********Terrain Table*********\n\n");
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len() as c_ulong;
     for i in 0..count {
-        let t = hp(O::MpTerrainGet, 0, &[i as i64]);
+        let t = terrain_get(i as c_long);
         if t == 0 {
             continue;
         }
-        let uses = use_count(terrain_use(t));
+        let o = terrain_obj(t);
+        let uses = use_count(&o.usage);
         if uses > 0 {
             let mut line = b"\t".to_vec();
-            line.extend(text_of(hp(O::DtTerrainName, t, &[])));
+            line.extend(o.members.mName.bytes());
             line.extend(format!(" has a media count of {}\n", uses as c_long).bytes());
             print(file, &line);
         }
-        if get(slot(O::DtTerrainPreview, t)) != 0 {
+        if !o.members.mPreviewTexture.is_null() {
             let mut line = b"\t".to_vec();
-            line.extend(text_of(hp(O::DtTerrainName, t, &[])));
+            line.extend(o.members.mName.bytes());
             line.extend(b" was loaded for list box display\n");
             print(file, &line);
         }
     }
 }
 
+/// `set->SetTexture(x, y, texture)` on a `GETextureSet*`.
+fn set_texture(set: P, x: c_long, y: c_long, texture: P) {
+    // SAFETY: a live texture set (its Rust object its one member)
+    unsafe { ee_ge_tset_set(plain::<EeGeTextureSet>(set), x as c_ulong, y as c_ulong, texture as *mut c_void) }
+}
+
 /// Sets the terrain's textures (columns mirrored) into a texture set.
 fn attach(t: P, set: P) {
-    let f = terrain_fields(t);
+    let f = *terrain_fields(t);
     let array = textures(t);
     for y in 0..f.mRows {
         for x in 0..f.mColumns {
             let texture = texture_at(array, f.mColumns.wrapping_mul(y).wrapping_add(x));
-            h(O::DtSetTexture, set, &[(f.mColumns - x - 1) as i64, y as i64, texture as i64]);
+            set_texture(set, f.mColumns - x - 1, y, texture);
         }
     }
 }
 
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
-/// and attaches them to the mesh's texture set; the last detaches and releases them.
+/// and attaches them to the mesh's texture set; the last detaches and releases them. `mesh` is the map's
+/// `GETerrainMesh*` (no vtable: its one member is the pointer to its Rust object).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
     let t = terrain as P;
-    let mesh = mesh as P;
-    let lock = media_lock(hp(O::DtTerrainLock, 0, &[]));
-    let usage = terrain_use(t);
-    let texture_set = || hp(O::DtMeshTextureSet, mesh, &[h(O::MpTerrainTextureSetOf, t, &[])]);
+    // SAFETY: the caller's live GETerrainMesh
+    let mesh = unsafe { *(mesh as *const *const EeGeTerrainMesh) };
+    let lock = media_lock();
+    let usage = &mut terrain_obj(t).usage as *mut EeDataMediaUse;
+    // SAFETY: the live mesh
+    let texture_set = || unsafe { ee_ge_tm_texture_set(mesh, terrain_obj(t).members.mTextureSetID as c_ulong) as P };
     if load {
         let mut load_step = || {
             ee_gamecpp_db_terrain_textures(t as *mut c_void);
@@ -308,20 +605,22 @@ pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_
     } else {
         let mut unload = || {
             let set = texture_set();
-            let f = terrain_fields(t);
+            let f = *terrain_fields(t);
             for y in 0..f.mRows {
                 for x in 0..f.mColumns {
-                    h(O::DtSetTexture, set, &[x as i64, y as i64, 0]);
+                    set_texture(set, x, y, 0);
                 }
             }
-            let count = f.mColumns.wrapping_mul(f.mRows) as c_ulong;
+            let count = grid_count(t);
             let array = textures(t);
             for i in 0..count {
-                h(O::DtTexDereference, texture_at(array, i as c_long), &[]);
+                tex_dereference(texture_at(array, i as c_long));
                 // SAFETY: an index of the array
-                unsafe { *array.offset(i as isize) = 0 };
+                unsafe { *array.add(i) = 0 };
             }
-            h(O::DtTerrainDeleteTextures, t, &[]);
+            let m = &mut terrain_obj(t).members;
+            // SAFETY: the terrain's own array of the grid's size
+            unsafe { free_array(std::mem::replace(&mut m.mTextures, std::ptr::null_mut()), count) };
             1
         };
         media::release(usage, &lock, &step(&mut unload));
@@ -332,8 +631,8 @@ pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: *mut c_void) {
     let t = terrain as P;
-    let lock = media_lock(hp(O::DtTerrainLock, 0, &[]));
-    let usage = terrain_use(t);
+    let lock = media_lock();
+    let usage = &mut terrain_obj(t).usage as *mut EeDataMediaUse;
     let mut attach_step = || {
         if use_count(usage) > 0 {
             attach(t, texture_set as P);
@@ -347,9 +646,21 @@ pub extern "C" fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set
 /// trilinear filtering is on). No NULL test: the original references the result directly.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *const c_char) -> *mut c_void {
-    let texture = hp(O::DtTerrainLoadTexture, terrain as P, &[name as usize as i64]);
+    let description = EeGeTextureDescription {
+        surface_volatility: 1,
+        frame_format: 0,
+        pixel_depth: pixel_depth(),
+        num_mip_levels_to_drop: super::records::settings().mTerrainMIPLevelsToDrop as c_long,
+        is_3d_renderable: false,
+        is_transparency_enabled: false,
+        has_alpha: terrain_fields(terrain as P).mHasAlpha,
+        create_mipmaps: true,
+        use_texture_pack: true,
+    };
+    let texture = load_texture_named(name, &description);
     tex_reference(texture);
-    h(O::DtTexSetFrame, texture, &[0]);
+    // SAFETY: the live texture
+    unsafe { ee_ge_tex_set_frame(tex(texture), 0) };
     tex_stage(texture, TexStage::AlphaMode, DB_STAGE_MODULATE);
     tex_stage(texture, TexStage::ColorMode, DB_STAGE_MODULATE);
     tex_stage(texture, TexStage::MinFilterMode, 1);
@@ -364,7 +675,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *con
 /// A terrain texture's file: the terrain's texture name numbered _n before its extension (the original's 256-byte
 /// buffer: at most 255 bytes kept).
 fn texture_file(t: P, n: c_long) -> CString {
-    let mut file = terrain_texture_file(&text_of(hp(O::DtTerrainTextureName, t, &[])), n);
+    let mut file = terrain_texture_file(terrain_obj(t).members.mTextureName.bytes(), n);
     file.truncate(DB_TEXTURE_NAME_ROOM - 1);
     c_text(&file)
 }
@@ -378,10 +689,9 @@ fn load_texture(t: P, n: c_long) -> P {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
     let t = terrain as P;
-    let f = terrain_fields(t);
-    let count = f.mRows.wrapping_mul(f.mColumns) as c_ulong;
-    h(O::DtTerrainNewTextures, t, &[count as i64]);
-    let array = textures(t);
+    let count = grid_count(t);
+    let array = new_array::<P>(count, 0);
+    terrain_obj(t).members.mTextures = array as *mut *mut c_void;
     for (index, n) in (1..=count).rev().enumerate() {
         let texture = load_texture(t, n as c_long);
         // SAFETY: an index of the new array (count entries)
@@ -393,23 +703,25 @@ pub extern "C" fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 /// loaded or released, and its first unit class's button referenced or dereferenced.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len() as c_ulong;
     for i in 0..count {
-        let t = hp(O::MpTerrainGet, 0, &[i as i64]);
+        let t = terrain_get(i as c_long);
         if t == 0 {
             continue;
         }
-        let preview = slot(O::DtTerrainPreview, t);
         if load {
-            set(preview, load_texture(t, 1));
+            let preview = load_texture(t, 1);
+            terrain_obj(t).members.mPreviewTexture = preview as *mut c_void;
         } else {
-            h(O::DtTexDereference, get(preview), &[]);
-            set(preview, 0);
+            let m = &mut terrain_obj(t).members;
+            tex_dereference(std::mem::replace(&mut m.mPreviewTexture, std::ptr::null_mut()) as P);
         }
-        if h(O::DtTerrainClassCount, t, &[]) <= 0 {
+        let m = &terrain_obj(t).members;
+        if m.mUnitClassCount == 0 {
             continue;
         }
-        let class = crate::tech_tree::objects::class_at(h(O::DtTerrainClass0, t, &[]));
+        // SAFETY: the terrain's array has an element
+        let class = crate::tech_tree::objects::class_at(unsafe { *m.mUnitClasses } as i64);
         if class != 0 {
             let button = super::records::uc_links(class).mButton as usize;
             if load {
@@ -426,96 +738,94 @@ pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> c_long {
-    let first = hp(O::DtFirstCliffTerrain, 0, &[]) as *mut c_long;
+    let first = std::ptr::addr_of_mut!(super::globals::gFirstCliffTerrain);
     let mut found = false;
     read_records(
         file as P,
         ee_data_cliff_terrain_record_size(),
         &mut |count| {
-            h(O::DtCliffResize, 0, &[count as i64]);
+            cliff_terrains().resize(count as usize);
             true
         },
         &mut |_| {},
         &mut |i, record| {
-            let mut cliff = hp(O::DtCliffNew, 0, &[]);
+            let mut cliff = Box::new(EeGameCliff {
+                fields: EeDataCliffTerrainFields::default(),
+                members: EeGameCliffMembers { mName: new_string() },
+            });
             let mut name = EeDataName { text: std::ptr::null(), length: 0 };
             // SAFETY: a whole record; the cliff's record and the name are live
-            if unsafe {
-                ee_data_cliff_terrain_from_record(
-                    record,
-                    rec::<EeDataCliffTerrainFields>(O::DtCliffFields, cliff),
-                    &mut name,
-                )
-            } {
-                h(O::DtCliffCopyName, cliff, &[cptr(&name)]);
+            let p = if unsafe { ee_data_cliff_terrain_from_record(record, &mut cliff.fields, &mut name) } {
+                copy_name(&mut cliff.members.mName, &name);
                 if !found {
                     // SAFETY: gFirstCliffTerrain's address
                     unsafe { *first = i as c_long };
                     found = true;
                 }
+                Box::into_raw(cliff) as *mut c_void
             } else {
-                h(O::DtCliffDelete, cliff, &[]);
-                cliff = 0;
-            }
-            h(O::DtCliffSet, 0, &[i as i64, cliff as i64]);
+                cliff_delete(Box::into_raw(cliff) as P);
+                std::ptr::null_mut()
+            };
+            cliff_terrains().set(i as usize, p);
         },
         false,
     ) as c_long
 }
 
+/// `delete cliff` (NULL: nothing).
+fn cliff_delete(c: P) {
+    if c != 0 {
+        // SAFETY: a cliff allocation of this module no one uses again
+        let mut c = unsafe { Box::from_raw(c as *mut EeGameCliff) };
+        // SAFETY: its own handle
+        unsafe { c.members.mName.free() };
+    }
+}
+
 /// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_cliff_unload() -> c_long {
-    let count = h(O::DtCliffCount, 0, &[]) as c_ulong;
+    let count = cliff_terrains().len();
     for i in 0..count {
-        h(O::DtCliffDelete, hp(O::DtCliffAt, 0, &[i as i64]), &[]);
+        cliff_delete(cliff_terrains().at(i) as P);
     }
-    h(O::DtCliffClear, 0, &[]);
+    cliff_terrains().resize(0);
     0
 }
 
 // ---- the button images
 
-fn button_fields(b: P) -> EeDataButtonFields {
-    // SAFETY: the button's record (EEButtonObject's base), copied out
-    unsafe { *rec::<EeDataButtonFields>(O::DbtFields, b) }
+fn button_obj<'a>(b: P) -> &'a mut EeGameButton {
+    // SAFETY: a live button (one of this module's allocations)
+    unsafe { &mut *(b as *mut EeGameButton) }
 }
 
 fn button_use(b: P) -> *mut EeDataMediaUse {
-    hp(O::DbtUse, b, &[]) as *mut EeDataMediaUse
-}
-
-/// `GETextureDescription` (lle/GETextureManager.h), member for member.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct DbTextureDescription {
-    surface_volatility: c_ulong,
-    frame_format: c_ulong,
-    pixel_depth: c_ulong,
-    mip_levels_to_drop: c_long,
-    is_3d_renderable: bool,
-    transparency: bool,
-    has_alpha: bool,
-    mip_maps: bool,
-    use_texture_pack: bool,
+    &mut button_obj(b).usage
 }
 
 /// One mip level dropped at 800 pixels wide or less.
 fn button_mip_drop() -> c_long {
-    if h(O::DbtScreenWidth, 0, &[]) as c_ulong > 800 {
+    if screen_width() > 800 {
         0
     } else {
         1
     }
 }
 
-/// The button's destructor: its texture released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_free(button: *mut c_void) {
-    let texture = get(slot(O::DbtTexture, button as P));
-    if texture != 0 {
-        h(O::DtTexDereference, texture, &[]);
+/// `delete button`: its texture released, its name freed (NULL: nothing).
+fn button_delete(b: P) {
+    if b == 0 {
+        return;
     }
+    // SAFETY: a button allocation of this module no one uses again
+    let mut o = unsafe { Box::from_raw(b as *mut EeGameButton) };
+    if !o.members.mTexture.is_null() {
+        tex_dereference(o.members.mTexture as P);
+    }
+    // SAFETY: its own handle
+    unsafe { o.members.mName.free() };
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
@@ -525,16 +835,26 @@ pub extern "C" fn ee_gamecpp_db_button_load(file: *mut c_void) -> c_long {
         file as P,
         ee_data_button_record_size(),
         &mut |count| {
-            h(O::DbtResize, 0, &[count as i64]);
+            buttons().resize(count as usize);
             true
         },
         &mut |_| {},
         &mut |i, record| {
-            let b = hp(O::DbtNew, 0, &[]);
-            h(O::DbtSet, 0, &[i as i64, b as i64]);
+            let b = Box::into_raw(Box::new(EeGameButton {
+                fields: EeDataButtonFields::default(),
+                usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+                members: EeGameButtonMembers {
+                    mName: new_string(),
+                    mTexture: std::ptr::null_mut(),
+                    mCellU: 0.0,
+                    mCellV: 0.0,
+                },
+            }));
+            buttons().set(i as usize, b as *mut c_void);
+            let o = button_obj(b as P);
             // SAFETY: a whole record; the button's record is live
-            let name = unsafe { ee_data_button_from_record(record, rec(O::DbtFields, b)) };
-            h(O::DbtCopyName, b, &[cptr(&name)]);
+            let name = unsafe { ee_data_button_from_record(record, &mut o.fields) };
+            copy_name(&mut o.members.mName, &name);
         },
         true,
     ) as c_long
@@ -543,11 +863,11 @@ pub extern "C" fn ee_gamecpp_db_button_load(file: *mut c_void) -> c_long {
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_button_unload() {
-    let count = h(O::DbtCount, 0, &[]) as c_ulong;
+    let count = buttons().len();
     for i in 0..count {
-        h(O::DbtDelete, hp(O::DbtAt, 0, &[i as i64]), &[]);
+        button_delete(buttons().at(i) as P);
     }
-    h(O::DbtResize, 0, &[0]);
+    buttons().resize(0);
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
@@ -555,12 +875,12 @@ pub extern "C" fn ee_gamecpp_db_button_unload() {
 pub extern "C" fn ee_gamecpp_db_button_dump(file: *mut c_void) {
     let file = file as P;
     print(file, b"\n\n**********Button Database Table*********\n\n");
-    let count = h(O::DbtCount, 0, &[]) as c_ulong;
+    let count = buttons().len();
     for i in 0..count {
-        let b = hp(O::DbtAt, 0, &[i as i64]);
+        let b = buttons().at(i) as P;
         if b != 0 && use_count(button_use(b)) > 0 {
             let mut line = b"\t".to_vec();
-            line.extend(text_of(hp(O::DbtName, b, &[])));
+            line.extend(button_obj(b).members.mName.bytes());
             line.extend(format!(" (filename) has a media count of {}\n", use_count(button_use(b)) as c_long).bytes());
             print(file, &line);
         }
@@ -568,18 +888,17 @@ pub extern "C" fn ee_gamecpp_db_button_dump(file: *mut c_void) {
 }
 
 fn button_acquire(b: P) -> c_long {
-    let lock = media_lock(hp(O::DtTerrainLock, 0, &[]));
+    let lock = media_lock();
     let mut load = || ee_gamecpp_db_button_load_texture(b as *mut c_void);
     let mut after = || 0;
     media::acquire(button_use(b), &lock, &step(&mut load), &step(&mut after), true)
 }
 
 fn button_release(b: P) -> c_long {
-    let lock = media_lock(hp(O::DtTerrainLock, 0, &[]));
+    let lock = media_lock();
     let mut unload = || {
-        let texture = slot(O::DbtTexture, b);
-        h(O::DtTexDereference, get(texture), &[]);
-        set(texture, 0);
+        let m = &mut button_obj(b).members;
+        tex_dereference(std::mem::replace(&mut m.mTexture, std::ptr::null_mut()) as P);
         1
     };
     media::release(button_use(b), &lock, &step(&mut unload));
@@ -598,28 +917,38 @@ pub extern "C" fn ee_gamecpp_db_button_release(button: *mut c_void) -> c_long {
     button_release(button as P)
 }
 
+/// A texture's size for the cell arithmetic (`surface_height`: its surface's height too).
+fn button_texture(texture: P, surface_height: bool) -> EeDataButtonTexture {
+    EeDataButtonTexture {
+        width: tex_size(texture, false),
+        height: tex_size(texture, true),
+        // SAFETY: the live texture
+        drop: unsafe { ee_ge_tex_get(tex(texture), EeGeTexVal::NumMipLevelsToDrop) } as c_ulong,
+        surface_height: if surface_height { tex_size(texture, true) } else { 0 },
+    }
+}
+
 /// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50)
 /// and its cell's offset; 3 when the texture is missing.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> c_long {
     let b = button as P;
-    let pixel_depth = h(O::DbtPixelDepth, 0, &[]) as c_ulong;
+    let pixel_depth = pixel_depth();
     let mip_levels_to_drop = button_mip_drop();
-    let fields = button_fields(b);
-    let description = DbTextureDescription {
+    let fields = button_obj(b).fields;
+    let description = EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
         pixel_depth,
-        mip_levels_to_drop,
+        num_mip_levels_to_drop: mip_levels_to_drop,
         is_3d_renderable: false,
-        transparency: false,
+        is_transparency_enabled: false,
         has_alpha: fields.mID < 50,
-        mip_maps: false,
+        create_mipmaps: false,
         use_texture_pack: true,
     };
-    let texture_slot = slot(O::DbtTexture, b);
-    set(texture_slot, hp(O::DbtLoadTexture, b, &[cptr(&description)]));
-    let texture = get(texture_slot);
+    let texture = load_texture_named(button_obj(b).members.mName.string(), &description);
+    button_obj(b).members.mTexture = texture as *mut c_void;
     if texture == 0 {
         return DB_NO_TEXTURE;
     }
@@ -628,20 +957,13 @@ pub extern "C" fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> c_lo
     tex_stage(texture, TexStage::MagFilterMode, 0);
     tex_stage(texture, TexStage::MipFilterMode, DB_MIP_NONE);
     tex_mip_bias(texture, 0.0);
-    let size = EeDataButtonTexture {
-        width: h(O::DbtTexWidth, texture, &[]) as c_ulong,
-        height: h(O::DbtTexHeight, texture, &[]) as c_ulong,
-        drop: h(O::DbtTexMipDrop, texture, &[]) as c_ulong,
-        surface_height: 0,
-    };
+    let size = button_texture(texture, false);
     let mut cell = [0f32; 2];
     // SAFETY: the size and the two floats are live
     unsafe { ee_data_button_cell_offset(fields.mColumn, fields.mRow, &size, cell.as_mut_ptr()) };
-    // SAFETY: the button's mCellU and mCellV
-    unsafe {
-        *(hp(O::DbtCellU, b, &[]) as *mut f32) = cell[0];
-        *(hp(O::DbtCellV, b, &[]) as *mut f32) = cell[1];
-    }
+    let m = &mut button_obj(b).members;
+    m.mCellU = cell[0];
+    m.mCellV = cell[1];
     DB_OK as c_long
 }
 
@@ -656,130 +978,179 @@ pub extern "C" fn ee_gamecpp_db_button_bitmap(
     screen: c_ulong,
 ) {
     let b = button as P;
-    let bitmap = bitmap as P;
-    let texture = get(slot(O::DbtTexture, b));
-    if face && (texture == 0 || hp(O::DbtTexSurface, texture, &[]) == 0) {
+    let texture = button_obj(b).members.mTexture as P;
+    if face && (texture == 0 || tex_surface(texture) == 0) {
         return;
     }
-    // SAFETY: the button's mCellU and mCellV
-    let (cell_u, cell_v) =
-        unsafe { (*(hp(O::DbtCellU, b, &[]) as *const f32), *(hp(O::DbtCellV, b, &[]) as *const f32)) };
-    let size = EeDataButtonTexture {
-        width: h(O::DbtTexWidth, texture, &[]) as c_ulong,
-        height: h(O::DbtTexHeight, texture, &[]) as c_ulong,
-        drop: h(O::DbtTexMipDrop, texture, &[]) as c_ulong,
-        surface_height: h(O::DbtTexSurfaceHeight, texture, &[]) as c_ulong,
-    };
-    h(O::DbtBitmapTexture, bitmap, &[texture as i64, screen as i64]);
+    let (cell_u, cell_v) = (button_obj(b).members.mCellU, button_obj(b).members.mCellV);
+    let size = button_texture(texture, true);
+    // SAFETY: the live bitmap (its Rust object after the reference count)
+    let bmp = unsafe { counted::<EeGeBitmap>(bitmap as P) };
+    // SAFETY: the live bitmap and texture
+    unsafe { ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen) };
     // SAFETY: the caller's rectangle (GERectangle's mirror)
     let r = unsafe { *(rectangle as *const GeRectangle) };
     // SAFETY: the size is live
     let cell = unsafe { ee_data_button_cell(&size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top) };
-    hf(O::DbtBitmapCoordinates, bitmap, &[], &[cell.left, cell.top, cell.right, cell.bottom]);
-    hf(O::DbtBitmapScale, bitmap, &[], &[cell.scale_x, cell.scale_y]);
+    // the corners (GETextureCoordinate: u, v) in the order the C++ passed them
+    let corners: [[f32; 2]; 4] =
+        [[cell.left, cell.top], [cell.right, cell.top], [cell.left, cell.bottom], [cell.right, cell.bottom]];
+    // SAFETY: the live bitmap; four corners
+    unsafe {
+        ee_ge_bmp_quad(
+            bmp,
+            EeGeBmpQuadCall::SetUvs,
+            corners[0].as_ptr().cast(),
+            corners[1].as_ptr().cast(),
+            corners[2].as_ptr().cast(),
+            corners[3].as_ptr().cast(),
+        );
+        ee_ge_bmp_set_xy_scale(bmp, cell.scale_x, cell.scale_y);
+    }
 }
 
 /// EEButtonObject::Reload: every referenced button image's texture reloaded (as on its first load), under the lock;
 /// the first error.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_button_reload() -> c_long {
-    let mut description = DbTextureDescription {
+    let mut description = EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
         pixel_depth: 16,
-        mip_levels_to_drop: 0,
+        num_mip_levels_to_drop: 0,
         is_3d_renderable: false,
-        transparency: false,
+        is_transparency_enabled: false,
         has_alpha: true,
-        mip_maps: true,
+        create_mipmaps: true,
         use_texture_pack: true,
     };
     let mut result = DB_OK;
-    let lock = hp(O::DtTerrainLock, 0, &[]);
-    lock_enter(lock as *mut c_void);
-    description.pixel_depth = h(O::DbtPixelDepth, 0, &[]) as c_ulong;
-    description.mip_maps = false;
-    description.mip_levels_to_drop = button_mip_drop();
-    let count = h(O::DbtCount, 0, &[]) as c_ulong;
-    let mut i: c_ulong = 0;
+    let lock = tables_lock();
+    lock_enter(lock);
+    description.pixel_depth = pixel_depth();
+    description.create_mipmaps = false;
+    description.num_mip_levels_to_drop = button_mip_drop();
+    let count = buttons().len();
+    let mut i = 0;
     while i < count && result == DB_OK {
-        let b = hp(O::DbtAt, 0, &[i as i64]);
+        let b = buttons().at(i) as P;
         if b != 0 && use_count(button_use(b)) > 0 {
-            description.has_alpha = button_fields(b).mID < 50;
-            result = h(O::DbtReloadTexture, b, &[cptr(&description)]);
+            description.has_alpha = button_obj(b).fields.mID < 50;
+            // SAFETY: the live manager; the button's name; a description
+            result =
+                unsafe { ee_ge_texman_reload(texture_manager(), button_obj(b).members.mName.string(), &description) }
+                    as i64;
         }
         i += 1;
     }
-    lock_leave(lock as *mut c_void);
+    lock_leave(lock);
     result as c_long
 }
 
-/// EEButtonObject::GetHotKey (and the node's): the hot key of an index, NULL out of range.
+/// `UIHotKey`'s record's offset in its C++ object (after `UIEntity`'s `mType`: lle/UIHotKey.h).
+const HOTKEY_RECORD_AT: usize = {
+    let align = std::mem::align_of::<ee_ui::hotkeyobj::EeUiHotKeyFields>();
+    std::mem::size_of::<c_ulong>().div_ceil(align) * align
+};
+
+/// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_hot_key(index: c_long) -> *mut c_void {
     if index > 0 && index < ee_ui::hotkeyobj::ee_ui_hotkey_count() as c_long {
-        return hp(O::DbtHotKey, 0, &[index as i64]) as *mut c_void;
+        let record = ee_ui::hotkeyobj::ee_ui_hotkey_at(index as c_ulong);
+        if !record.is_null() {
+            return (record as usize - HOTKEY_RECORD_AT) as *mut c_void;
+        }
     }
     std::ptr::null_mut()
 }
 
 // ---- the animal types
 
+fn animal_obj<'a>(a: P) -> &'a mut EeGameAnimal {
+    // SAFETY: a live animal type (one of this module's allocations)
+    unsafe { &mut *(a as *mut EeGameAnimal) }
+}
+
+fn animal_lists<'a>(a: P) -> &'a mut AnimalLists {
+    // SAFETY: the animal's own lists
+    unsafe { &mut *(animal_obj(a).members.mLists as *mut AnimalLists) }
+}
+
 /// The animal type's destructor (`with_media`: its sounds and then its media released) and ClearSounds (its sounds
 /// released, last first, and the list emptied).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_animal_free(animal: *mut c_void, with_media: bool) {
     let a = animal as P;
-    let count = h(O::DanSoundCount, a, &[]) as c_long;
-    for i in (0..count).rev() {
-        h(O::DanMediaUnload, hp(O::DanSoundAt, a, &[i as i64]), &[]);
+    let sounds = std::mem::take(&mut animal_lists(a).sounds);
+    for &sound in sounds.iter().rev() {
+        crate::preload_media::media_load(sound, false);
     }
-    h(O::DanSoundsClear, a, &[]);
     if with_media {
-        let media = get(slot(O::DanMedia, a));
+        let media = animal_obj(a).members.mMedia as P;
         if media != 0 {
-            h(O::DanMediaUnload, media, &[]);
+            crate::preload_media::media_load(media, false);
         }
+    }
+}
+
+/// `delete animal`: its sounds and media released, its lists freed.
+fn animal_delete(a: P) {
+    if a == 0 {
+        return;
+    }
+    ee_gamecpp_db_animal_free(a as *mut c_void, true);
+    // SAFETY: an animal allocation of this module no one uses again, and its lists
+    unsafe {
+        let o = Box::from_raw(a as *mut EeGameAnimal);
+        drop(Box::from_raw(o.members.mLists as *mut AnimalLists));
     }
 }
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
-    if h(O::DanCount, 0, &[]) > 0 {
+    if !animals().is_empty() {
         ee_gamecpp_db_animal_unload();
     }
     read_records(
         file as P,
         ee_data_animal_record_size(),
         &mut |count| {
-            h(O::DanResize, 0, &[count as i64]);
+            animals().resize(count as usize);
             true
         },
         &mut |_| {},
         &mut |i, record| {
-            let a = hp(O::DanNew, 0, &[]);
+            let a = Box::into_raw(Box::new(EeGameAnimal {
+                fields: EeDataAnimalFields::default(),
+                members: EeGameAnimalMembers {
+                    mMedia: std::ptr::null_mut(),
+                    mLists: Box::into_raw(Box::<AnimalLists>::default()) as *mut c_void,
+                },
+            })) as P;
             let mut m = EeDataAnimalMedia::default();
             // SAFETY: a whole record; the animal's record and the media are live
-            unsafe { ee_data_animal_from_record(record, rec::<EeDataAnimalFields>(O::DanFields, a), &mut m) };
-            h(O::DanSet, 0, &[i as i64, a as i64]);
+            unsafe { ee_data_animal_from_record(record, &mut animal_obj(a).fields, &mut m) };
+            animals().set(i as usize, a as *mut c_void);
             if m.media >= 0 {
-                let media = hp(O::DanMediaGet, 0, &[m.media as i64]);
-                set(slot(O::DanMedia, a), media);
+                let media = crate::preload_media::media_get(m.media as c_ulong as u64);
+                animal_obj(a).members.mMedia = media as *mut c_void;
                 if media != 0 {
-                    h(O::DanMediaLoad, media, &[]);
+                    crate::preload_media::media_load(media, true);
                 }
             }
             for k in 0..3 {
-                let sound = if m.sounds[k] >= 0 { hp(O::DanMediaGet, 0, &[m.sounds[k] as i64]) } else { 0 };
+                let sound =
+                    if m.sounds[k] >= 0 { crate::preload_media::media_get(m.sounds[k] as c_ulong as u64) } else { 0 };
                 if sound != 0 {
-                    h(O::DanMediaLoad, sound, &[]);
-                    h(O::DanSoundPush, a, &[sound as i64]);
+                    crate::preload_media::media_load(sound, true);
+                    animal_lists(a).sounds.push(sound);
                 }
             }
             for k in 0..4 {
                 if m.list[k] > 0 {
-                    h(O::DanListPush, a, &[m.list[k] as i64]);
+                    animal_lists(a).list.push(m.list[k] as c_long);
                 }
             }
         },
@@ -790,16 +1161,16 @@ pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_animal_unload() {
-    let count = h(O::DanCount, 0, &[]) as c_long;
+    let count = animals().len();
     for i in (0..count).rev() {
-        h(O::DanDelete, hp(O::DanAt, 0, &[i as i64]), &[]);
+        animal_delete(animals().at(i) as P);
     }
-    h(O::DanClear, 0, &[]);
+    animals().resize(0);
 }
 
 // ---- the terrain colours
 
-/// `GESurfaceDescription` (lle/GESurface.h), member for member (static_assert'd in EETerrainColorTable.cpp).
+/// `GESurfaceDescription` (lle/GESurface.h), member for member.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct DbSurfaceDescription {
@@ -822,8 +1193,18 @@ const DC_A8R8G8B8: c_ulong = 0;
 /// The colour palette's components to 0..1 (the original's constant 1/255).
 const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
 
-fn verify(ok: bool, line: i64) {
-    h(O::DcVerify, 0, &[ok as i64, line]);
+/// `ESVERIFY_AT(ok, line)` (the C++ case's file and expression).
+fn verify(ok: bool, line: c_ulong) {
+    if !ok {
+        // SAFETY: C strings
+        unsafe {
+            ee_base::error::ee_error_verify(
+                c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp".as_ptr(),
+                line,
+                c"a[0] != 0".as_ptr(),
+            )
+        };
+    }
 }
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
@@ -851,26 +1232,29 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
     result = h(O::FxFindTexture, 0, &[DB_PALETTE.as_ptr() as usize as i64, ptr(&mut file)]);
     verify(result == DB_OK, 81);
     verify(file != 0, 82);
-    result = h(O::DcSurfaceLoad, surface, &[pa(file)]);
+    result = h(O::FxSurfaceLoadPng, surface, &[file as i64]);
     verify(result == DB_OK, 84);
     if file != 0 {
-        h(O::DxDelete, file, &[]);
+        super::db_text::file_delete(file);
     }
     h(O::FxSurfaceLock, surface, &[]);
     let pixels = hp(O::FxSurfaceMemory, surface, &[]) as *const u32;
-    let row_length = h(O::DcBytesPerRow, surface, &[]) as c_ulong / 4;
+    let row_length = h(O::FxSurfaceBytesPerRow, surface, &[]) as c_ulong / 4;
     if result == DB_OK {
-        let count = (h(O::DcWidth, surface, &[]) as c_ulong).wrapping_mul(h(O::DcHeight, surface, &[]) as c_ulong);
-        h(O::DcResize, 0, &[count as i64]);
+        // SAFETY: the live surface
+        let count = unsafe { surface_logical_size(surface, false).wrapping_mul(surface_logical_size(surface, true)) };
+        terrain_colors().resize(count as usize);
         for i in 0..count {
-            let color = hp(O::DcNew, 0, &[]);
             // SAFETY: a pixel of the locked 16-wide surface
             let pixel = unsafe { *pixels.add(((i / 16) * row_length + (i % 16)) as usize) } as c_ulong;
-            let red = ee_ge_unpack_red(0, pixel) as f32 * DC_COLOR_SCALE;
-            let green = ee_ge_unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE;
-            let blue = ee_ge_unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE;
-            hf(O::DcSetColor, color, &[], &[red, green, blue]);
-            h(O::DcSet, 0, &[i as i64, color as i64]);
+            let color = Box::new(EeGameTerrainColor {
+                mColor: GeColor {
+                    red: ee_ge_unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
+                    green: ee_ge_unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                    blue: ee_ge_unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                },
+            });
+            terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
         }
     }
     h(O::FxSurfaceUnlock, surface, &[]);
@@ -881,24 +1265,21 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_colors_unload() {
-    let count = h(O::DcCount, 0, &[]) as c_ulong;
+    let count = terrain_colors().len();
     for i in 0..count {
-        h(O::DcDelete, hp(O::DcAt, 0, &[i as i64]), &[]);
+        let c = terrain_colors().at(i);
+        if !c.is_null() {
+            // SAFETY: a colour allocation of this module no one uses again
+            drop(unsafe { Box::from_raw(c as *mut EeGameTerrainColor) });
+        }
     }
-    h(O::DcResize, 0, &[0]);
+    terrain_colors().resize(0);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
-
-    #[test]
-    fn the_texture_description_is_the_cpps() {
-        assert_eq!(offset_of!(DbTextureDescription, mip_levels_to_drop), 3 * size_of::<c_ulong>());
-        assert_eq!(offset_of!(DbTextureDescription, is_3d_renderable), 4 * size_of::<c_long>());
-        assert_eq!(offset_of!(DbTextureDescription, use_texture_pack), 4 * size_of::<c_long>() + 4);
-    }
 
     #[test]
     fn the_surface_description_is_the_cpps() {
@@ -926,12 +1307,30 @@ mod tests {
         let mut long = terrain_texture_file(&[b'x'; 300], 1);
         long.truncate(DB_TEXTURE_NAME_ROOM - 1);
         assert_eq!(long.len(), 255);
-        assert_eq!(text_of(0), b"");
     }
 
     #[test]
-    #[should_panic(expected = "no C++")]
-    fn a_read_is_a_host_call() {
-        read_records(1, 4, &mut |_| true, &mut |_| {}, &mut |_, _| {}, false);
+    fn a_terrain_is_made_with_its_defaults_and_freed() {
+        let t = terrain_new();
+        assert_eq!(terrain_fields(t).mColorType, -1);
+        let m = &terrain_obj(t).members;
+        assert_eq!((m.mColor.red, m.mColor.green, m.mColor.blue), (1.0, 1.0, 1.0));
+        assert_eq!(m.mName.length(), 0);
+        assert!(m.mTextures.is_null() && m.mUnitClasses.is_null());
+        copy_name(&mut terrain_obj(t).members.mName, &EeDataName { text: c"grassy".as_ptr(), length: 5 });
+        assert_eq!(terrain_obj(t).members.mName.bytes(), b"grass");
+        terrain_delete(t);
+    }
+
+    #[test]
+    fn an_array_round_trips_and_the_hot_key_record_follows_its_entity() {
+        let a = new_array::<P>(3, 0);
+        // SAFETY: three elements
+        unsafe {
+            *a.add(2) = 9;
+            assert_eq!(*a.add(2), 9);
+            free_array(a, 3);
+        }
+        assert_eq!(HOTKEY_RECORD_AT, 8);
     }
 }

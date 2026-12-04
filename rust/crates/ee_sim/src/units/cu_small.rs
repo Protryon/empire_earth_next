@@ -70,23 +70,8 @@ pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
 /// `EEComplexUnit::sMemoryPool.Delete(this)`
 pub const EE_UNITS_CU_S_POOL_DELETE: i32 = 4030;
-/// `theText = UWideString()`
-pub const EE_UNITS_CU_S_INSURANCE_TEXT_NEW: i32 = 4032;
-/// `thePart = UWideString()`
-pub const EE_UNITS_CU_S_INSURANCE_PART_NEW: i32 = 4033;
-/// `gResource->GetString(IDS_YOU_HAVE_RECEIVED, theText)`
-pub const EE_UNITS_CU_S_INSURANCE_RECEIVED: i32 = 4034;
-/// `theText += (const char*)a` (the amount's digits: the body's)
-pub const EE_UNITS_CU_S_INSURANCE_APPEND_AMOUNT: i32 = 4035;
-/// `theText += " "`
-pub const EE_UNITS_CU_S_INSURANCE_APPEND_SPACE: i32 = 4036;
-/// `gResource->GetString(b + IDS_RESOURCE_NAME_BASE, thePart)`
-pub const EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME: i32 = 4037;
-/// `theText += thePart`
-pub const EE_UNITS_CU_S_INSURANCE_APPEND_PART: i32 = 4038;
-/// `gResource->GetString(IDS_IN_INSURANCE, thePart)`
-pub const EE_UNITS_CU_S_INSURANCE_IN_INSURANCE: i32 = 4039;
-/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), theText, 5000, 2)`
+/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), UWideString((const char*)b), 5000,
+/// 2)` (units round 22: the text is [`insurance_text`]'s; the C++ statements that built it went)
 pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
@@ -207,20 +192,36 @@ pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, bordering: b
     result
 }
 
-/// PayInsurance's notice "You have received <amount> <resource> in insurance" for `player`.
+/// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
+const IDS_YOU_HAVE_RECEIVED: i64 = 5860;
+const IDS_IN_INSURANCE: i64 = 5861;
+const IDS_RESOURCE_NAME_BASE: i64 = 30114;
+
+/// PayInsurance's notice "You have received <amount> <resource> in insurance" (NUL-terminated), as the original built
+/// it: `gResource->GetString` of each part (a missing string leaves the part as it was), the amount's `"%ld"`.
+pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
+    let get = |id: i64| {
+        ee_base::util::strings::resource_string_for_get(id as u16).map(|mut text| {
+            text.pop();
+            text
+        })
+    };
+    let mut text = get(IDS_YOU_HAVE_RECEIVED).unwrap_or_default();
+    text.extend_from_slice(format!("{} ", shown as std::os::raw::c_long).as_bytes());
+    let mut part = get(resource.wrapping_add(IDS_RESOURCE_NAME_BASE)).unwrap_or_default();
+    text.extend_from_slice(&part);
+    if let Some(in_insurance) = get(IDS_IN_INSURANCE) {
+        part = in_insurance;
+    }
+    text.extend_from_slice(&part);
+    text.push(0);
+    text
+}
+
+/// PayInsurance's notice for `player`: [`insurance_text`] in the chat log.
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
-    // `sprintf(theAmount, "%ld", shown)` (units round 14: the body's, was a C++ scratch static)
-    let amount = format!("{}\0", shown as std::os::raw::c_long);
-    q(h, EE_UNITS_CU_S_INSURANCE_TEXT_NEW, unit);
-    q(h, EE_UNITS_CU_S_INSURANCE_PART_NEW, unit);
-    q(h, EE_UNITS_CU_S_INSURANCE_RECEIVED, unit);
-    qa(h, EE_UNITS_CU_S_INSURANCE_APPEND_AMOUNT, unit, amount.as_ptr() as usize as u64);
-    q(h, EE_UNITS_CU_S_INSURANCE_APPEND_SPACE, unit);
-    qab(h, EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME, unit, 0, resource);
-    q(h, EE_UNITS_CU_S_INSURANCE_APPEND_PART, unit);
-    q(h, EE_UNITS_CU_S_INSURANCE_IN_INSURANCE, unit);
-    q(h, EE_UNITS_CU_S_INSURANCE_APPEND_PART, unit);
-    qa(h, EE_UNITS_CU_S_INSURANCE_CHAT_LINE, unit, player);
+    let text = insurance_text(resource, shown);
+    qab(h, EE_UNITS_CU_S_INSURANCE_CHAT_LINE, unit, player, text.as_ptr() as usize as i64);
 }
 
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.
@@ -433,22 +434,11 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(
-            ops(&r),
-            [
-                EE_UNITS_CU_S_INSURANCE_TEXT_NEW,
-                EE_UNITS_CU_S_INSURANCE_PART_NEW,
-                EE_UNITS_CU_S_INSURANCE_RECEIVED,
-                EE_UNITS_CU_S_INSURANCE_APPEND_AMOUNT,
-                EE_UNITS_CU_S_INSURANCE_APPEND_SPACE,
-                EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME,
-                EE_UNITS_CU_S_INSURANCE_APPEND_PART,
-                EE_UNITS_CU_S_INSURANCE_IN_INSURANCE,
-                EE_UNITS_CU_S_INSURANCE_APPEND_PART,
-                EE_UNITS_CU_S_INSURANCE_CHAT_LINE
-            ]
-        );
-        assert_eq!(r.log[5].2, 3);
-        assert_eq!(r.log[9].1, 0x60);
+        assert_eq!(ops(&r), [EE_UNITS_CU_S_INSURANCE_CHAT_LINE]);
+        assert_eq!(r.log[0].1, 0x60);
+        let text = insurance_text(3, 100);
+        assert_eq!(text.last(), Some(&0));
+        let amount = text.windows(4).position(|w| w == b"100 ");
+        assert!(amount.is_some(), "{:?}", String::from_utf8_lossy(&text));
     }
 }

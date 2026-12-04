@@ -1,255 +1,45 @@
-// C:\EEX\Empire Earth\RTS Map\EEMap.h (RECONSTRUCTION; file name inferred). The game map (RTTI EEMap, vtables
-// 0x441cbc/0x441c9c), reached through gWorld.mMap. Only what the decompiled units read. Requires lle/GETerrainMesh.h.
+// EEMap.h: EETile, EETUnitList, and EEMap (plain fields in Rust records EeUnits*MapFields / EeMapObjects).
 #ifndef EE_EEMAP_H
 #define EE_EEMAP_H
-
-#include <stdio.h>
 #include <vector>
-#include "lle/FSPersistent.h"
-#include "lle/U2DRectangle.h"           // RTSColoredRectangle holds one by value
-#include "lle/GEColor.h"               // RTSColoredRectangle holds one by value
-#include "ee/EESightCapture.h"       // TSGT (TEST ONLY): the sight functions' scope
 #include "rust/sim/records.h"
+#include "rust/game/rts.h"
 #include "lle/GETerrainMesh.h"
 
 class EEDoppelganger;
 class EEPlayer;
-template <class T> class U2DPoint;
-typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
-class GE2DPoint;
-class TSCriticalSection;
-class GE3DPoint;
-class EEMap;
-
-// A map tile: RTTI EETile > RTSTile (vtables 0x441d0c / 0x441dd0), folded into one class with no virtuals (the
-// scenario/RTS lane round 4: only EETile was ever made, so RTSTile's slots are EETile's bodies, called directly). The
-// map allocates them as one array (new EETile[n], 0x11bb2e); EETile's ctor 0x11e266 ran RTSTile(0.0f) 0x124684 and
-// bought a vector. Was EEMapTile (the typedef keeps that spelling). Names are provisional.
 class EEUnit;
-// A tile's unit list node: RTTI EETUnitList > RTSTUnitList (vtables 0x441d80 / 0x441d88), folded into one plain
-// struct (sizeof 0xc in the original); EETile's pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0) makes them.
-// Was RTSTileUnitNode (the typedef keeps that spelling). The dtor (EEMap.cpp; the pool's DeleteArray runs it)
-// dereferences the unit
+
 struct EETUnitList {
     EETUnitList() : mUnit(NULL), mNext(NULL) {}
-    ~EETUnitList();
-    EEUnit* mUnit;                          // referenced
+    EEUnit* mUnit;
     EETUnitList* mNext;
 };
 typedef EETUnitList RTSTileUnitNode;
 
 class EETile {
 public:
-    // inline (out-of-line COMDAT 0x11e266 after its first user, EEMap::ReserveTiles's new[]; RTSTile's 0x124684:
-    // the terrain type and the unit list 0, the height 0.0f, the AI value false)
     EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
-    // (??_G 0x11bba9)
-    ~EETile() { this->RemoveAllUnits(); }
-    // GetChecksum 0x12124e, Load 0x12128d, Dump 0x1212ec, Save 0x12139e and SetTerrainType 0x1214bf (RTSTile's
-    // 0x124719 .. 0x1248ec inside) are Rust's, called from Rust: ee_game gamecpp tile.rs (ee_gamecpp_tile_*) over
-    // rts tile.rs
-    // (FreeUnitNode 0x12122a is EEMap.cpp's ee_rtstcpp_free_node: the node's unit dereferenced, the node back to
-    // the pool)
-    // 0x1211f4: inUnit enters the tile: a new node (the pool, inUnit referenced) in front of inNext
-    // (EEUCResource::AddToTile stores the result in mUnits) (provisional name)
-    RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext);
-    void RemoveAllUnits();
-    void RemoveUnit(EEUnit* inUnit);
-    bool HasUnit(EEUnit* inUnit);
-    // 0x1247ed (counts inPlayer in; a first sighting stores 2) (provisional name). The tile sight, SetVisibility
-    // included, is Rust (ee_units tile_sight.rs; EESightRings.cpp forwards)
-    void AddSight(EEPlayer* inPlayer);
-    void RemoveSight(EEPlayer* inPlayer);   // 0x1246c4 (EEPlayer::RemoveSharedSight/RemoveOwnSight; provisional name)
-    // inline (COMDAT 0x2035cf; expanded in EEDoppelgangerManager 0x20266e): player inPlayerID's visibility of the
-    // tile, two 16-bit entries per dword (provisional name)
-    unsigned long GetVisibility(unsigned long inPlayerID) const
-    {
-        return (this->mVisibility[inPlayerID >> 1] >> ((inPlayerID & 1) << 4)) & 0xff;
-    }
-    // inline accessor (EEAIAStarHillGoal::AcceptTile 0x16db8 loads it before the divisor: an accessor value)
-    // (provisional name)
-    float GetHeight() const { return this->mHeight; }
-    // 0x1211e4 (mU18 takes it; EEDoppelganger::RepairPointers)
+    ~EETile() { ee_rts_tile_remove_all_units(this); }
+    unsigned long GetVisibility(unsigned long inPlayerID) const { return (this->mVisibility[inPlayerID >> 1] >> ((inPlayerID & 1) << 4)) & 0xff; }
     void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
-    // the node pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0): its stats and release (0x121212, the shutdown
-    // 0x1442e0) and its size (0x1216f3, the start-up 0x14318c: 500, 100) (provisional names)
-    static void ReleaseUnitListPool();
-    static void SetUnitListPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks);
-
-    // inline (COMDAT 0x42e2: reads inPlayer's id and +0x465; body not reconstructed yet, so declared out of line
-    // here; EECalamityClass::CanCastAt calls it)
-    bool IsVisibleTo(EEPlayer* inPlayer);
-
-    // inline (out-of-line COMDAT 0x431c, 22 callers) (provisional name; EEDoppelgangerManager)
-    unsigned long GetNumDoppelgangers() const { return this->mDoppelgangers.size(); }
-    EEDoppelganger* GetDoppelganger(unsigned long inIndex) { return this->mDoppelgangers[inIndex]; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    // COMDAT 0x49b21 (IsVisibleTo's twin: the visibility count above 1, or inPlayer's +0x465 flag); EEEffect3D::
-    // Virtual54 calls it; declared out of line here (provisional name)
     bool IsSeenBy(EEPlayer* inPlayer);
 
-    // the original's offsets (RTSTile's vptr at +0x00)
-    long mTerrainType;                      // +0x04 (calamity effects sit at height 0 on 1 and 10)
-    RTSTileUnitNode* mUnits;                // +0x08 the units on the tile (EEGhostUnit 0x203d43 walks them; = 0 by the ctor)
-    uint32_t* mVisibility;                  // +0x0c (not set by the ctor; 32-bit words: two players per word, saved)
-    float mHeight;                          // +0x10 (EECalamityManager::CreateLocationCalamity: the calamity's z)
-    signed char mAIValue;                   // +0x14 the AI tile value (GetTileFlag 0x21f5a movsx; RemoveForestTile 0x425325 -= 10 floored at 0)
-    std::vector<EEDoppelganger*> mDoppelgangers;  // +0x18 the doppelgangers seen on the tile (EEDoppelgangerManager 0x202222)
+    long mTerrainType;
+    RTSTileUnitNode* mUnits;
+    uint32_t* mVisibility;
+    float mHeight;
+    signed char mAIValue;
+    std::vector<EEDoppelganger*> mDoppelgangers;
 };
 typedef EETile EEMapTile;
 
-// C:\EEX\RTS Engine\Map\RTSMap.h (RECONSTRUCTION; file name inferred): the engine-side map's element types (the
-// class itself is folded into EEMap below). Names are provisional unless stated.
-class GE3DLine;
-class GEColor;
-template <class T> class U2DRectangle;
-
-// An element of RTSMap::mColoredRectangles (0x24 bytes: `_Buy` 0xdf542 multiplies by 0x24; trivially destructible:
-// the dtor's `_Tidy` is ICF-folded 0xa9c2c). Layout unknown (provisional name and members)
-// An element of RTSMap::mColoredRectangles (0x24 bytes): EEROTerrain::RenderScene 0x1131a4 draws each with
-// DrawTerrainHighlight(..., mColor, mOpacity) and erases the zero-opacity ones; the vector's erase 0x1141c5 keeps the
-// dead `_Destroy` stores of an element with an empty inline dtor (GEColor's). Names are provisional.
-struct RTSColoredRectangle {
-    U2DRectangle<long> mRect;               // +0x00
-    GEColor mColor;                         // +0x10
-    float mOpacity;                         // +0x1c (0: erase)
-    long mL20;                              // +0x20
-};
-
-// An element of RTSMap::mU1955DC (0x10 bytes): a straight run of tiles from mStart to mEnd (0x123e36 splits a span at
-// continent changes). Its two-point ctor is out of line (0xa016f, in the AI range, first used by 0x9d9e9; RTSMap.cpp
-// calls it); trivially destructible (the map's dtor `_Tidy` is ICF-folded 0xa9c2c). Name is provisional.
-struct RTSMapTileRun {
-    RTSMapTileRun(const U2DPoint<long>& inStart, const U2DPoint<long>& inEnd) : mStart(inStart), mEnd(inEnd) {  }
-
-    U2DPoint<long> mStart;                  // +0x00
-    U2DPoint<long> mEnd;                    // +0x08
-};
-
-
-// The game map: RTTI EEMap > RTSMap, with an FSPersistent base at +0x195624 (secondary vtable 0x441c9c, tag 4: since
-// the scenario/RTS lane's round 4 no base and no vtable; EEPTPRestorable<EEMap> is the persistent, calling the map's
-// Load, Save, GetChecksum and dtor by its type).
-// Ctors 0x11b844 / 0x11b8d9 (both out of line), sizeof 0x195664 (new sites). The original's engine half, RTSMap (RTTI
-// RTSMap > FSRestorable; vtable 0x441d94; RTSMap.cpp 0x121c78..0x1240b3: the three key chains, ctor 0x121d41, its
-// assert names mCriticalSectionForColoredRectangles; sizeof 0x195624), is folded in (scenario/RTS lane round 3): only
-// EEMap was ever made, so RTSMap's five pure slots are plain members or Rust calls. RTSMap's plain block (+0x1955f4 .. +0x195620) and EEMap's (+0x19564c .. +0x195660) are
-// the Rust records EeUnitsRtsMapFields and EeUnitsMapFields (ee_units map_save.rs; names, types and order kept), the
-// first bases (ee_sim world heads.rs MapHead); the Load and Save are Rust over them. The plain pointers
-// (the lock, the tile table and tiles, the visibility words, the unit regions) are the last base, EeMapObjects
-// (ee_sim world map_fields.rs).
-struct EeGfxEffectRegions;               // rust/render/gfx.h (ee_gfx effect_obj.rs)
 class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
 public:
-    EEMap();                                // 0x11b844 (EEPTPRestorable<EEMap>::CreateDefault)
-    // 0x11b8d9: a new map of inWidth x inHeight for inPlayerCount players in inTerrain (provisional name)
+    EEMap();
     EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain);
-    // were FSPersistent's slots (vtable 0x441cbc: +0x00 RTSMap's empty GetChecksum 0x11c531, +0x04 Load 0x11ca0d,
-    // +0x0c Save 0x11df3f, +0x10 the dtor, ??_G 0x11b8bd; the secondary vtable's CreateDefault was never called):
-    // EEPTPRestorable<EEMap> (ee/EEPersistentTemplates.h), EEWorld and EEGameState call them through EEMap*
-    void GetChecksum(ESChecksum& ioChecksum) const {}
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     ~EEMap();
-
-    // inline (the volcano's Virtual4C 0xb523e; bool return: push 1; pop edx; fourth test reuses +0x195610)
-    bool IsEdgeTile(long inX, long inY) const
-        { return inX + inY == this->mL195608 || inY - inX == this->mL195610 || inX + inY == this->mL19560C || inX - inY == this->mL195610; }
-    // inline: the ctor copies mF1955F4 to gMapTileSize through the FPU (fld/fstp: an accessor value) (provisional name)
-    float GetF1955F4() const { return this->mF1955F4; }
-    // inline (RTSMap.cpp expands it: 0x1225fa, 0x122c9b, ...; the out-of-line COMDAT is 0x2f85, EEAMiniMap.cpp, ~190
-    // sites): 0 off the map
-    EEMapTile* GetTile(unsigned long inX, unsigned long inY)
-    {
-        return inX < this->mSize && inY < this->mSize ? this->mTiles[inY * this->mSize + inX] : 0;
-    }
-    long GetSize() const { return this->mSize; }
-    GETerrainMesh& GetTerrainMesh() { return this->mTerrainMesh; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    // inline (refused in EEROTerrain::RenderScene's erase; its copy is ICF-folded with the `lea eax, [ecx+4]` 0x1d99fb;
-    // provisional name)
-    std::vector<RTSColoredRectangle>& GetColoredRectangles() { return this->mColoredRectangles; }
-
-    // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits' spreads (0x121e7d..),
-    // UpdateTiles (0x1225fa) and SmoothVertex are ee_ge map_raise.rs'
-    long GetNumRaisedCorners(unsigned long inX, unsigned long inY);   // 0x1222ed (EEPlanWall; built without /Og)
-    // 0x1225ef (EESelectedGroup::ShowSelectionAreas)
-    void ClearU1955DC() { this->mU1955DC.clear(); }
-    bool IsTileFlat(unsigned long inX, unsigned long inY);
-    EEMapTile* GetTileOnLine(const GE3DLine& inLine, long& outX, long& outY, bool inHitWaterSurface);  // 0x122ee8 (PickScreenTile)
-    EEMapTile* GetLocationOnLine(const GE3DLine& inLine, GE3DPoint& outLocation, bool inHitWaterSurface);  // 0x12307d (GetLocationAt)
-    const GEColor& GetVertexColor(long inX, long inY, long inCorner) { return this->mTerrainMesh.GetVertexColor(inX + (inCorner == 1 || inCorner == 3), inY + (inCorner == 0 || inCorner == 1)); }
-    void Raise(long* ioLeft, long* ioRight, long* ioTop, long* ioBottom, float inHeight, float inSlope,
-               float inEdgeHeight, float inEdgeSlope, bool inRaise);  // 0x123389 (x in [left, right + 1], y in [bottom, top + 1])
-    void FogSeen(EEPlayer* inPlayer);       // 0x1236f3 (seen tiles become explored)
-    void ExploreUnseen(EEPlayer* inPlayer);  // 0x12377f (unseen tiles become explored)
-    void BuildAreaOutlines(std::vector<U2DRectangle<long> >& inAreas, std::vector<unsigned short>& inContinents);
-    // defined in RTSMap.cpp's range (provisional names)
-    void PrepareSave();                     // 0x122517 (EESEASaveScenario before saving a scenario)
-    // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
-    EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
-
-    // EEMap.cpp's members (provisional names)
-    // 0x11bd55 (RTSMap's pure slot +0x20: each unit on a changed tile, 0x1225fa)
-    void PlaceUnitOnGround(EEUnit* inUnit);
-    // inline: the ground height under inPoint (EEMAttackGround reloads the point's y through the reference)
-    float GetHeight(const GE3DPoint& inPoint) { return this->mTerrainMesh.GetMeshZ(inPoint.GetX(), inPoint.GetY()); }
-    // 0x11c5fb: the centre of tile (inX, inY) on the ground; false off the map (the cast-calamity goal) (provisional
-    // name)
-    bool GetTileLocation(long inX, long inY, GE3DPoint& outLocation);
-    // 0xc0894 (out of line, first emitted in the AI range; EEUCTorpedo::CheckGroundImpact): inPoint's x/y with the height of
-    // the ground at its tile (provisional name)
-    void GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint);
-    // 0x11c53d: the tile under the screen point inPoint (provisional name; aircraft hot key)
-    EETile* GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY);
-    // 0x11c96d: the map location under the screen point inPoint; 0 when there is none (provisional name and result)
-    EETile* GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface);
-    // 0x11c934 (ret 0x10): the tile under the screen point inPoint through the pick line (GetTileOnLine)
-    // (provisional name)
-    EETile* PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface);
-    // 0x11c665 (ret 8): the pick line through the screen point inPoint (EESETSArea 0x17d0eb solves it for the
-    // tile height; provisional name)
-    void GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine);
-    // 0x11c75a (ret 4): a float from the ground under inLocation (the slope: EEPhysicsModel::SpeedMode /
-    // EEPMSeaAnimal::SpeedMode scale it by 1.909859 = 6/pi) (provisional name)
-    float GetTerrainPitch(const GETransformation& inLocation);
-    // 0x11c847 (EEComplexUnit::PlaceOnGround: the roll, with mRollsWithTerrain) (provisional name)
-    float GetTerrainRoll(const GETransformation& inLocation);
-    // 0xc5bb: the tile at inLocation (EEPlayer::RemoveSharedSightAt/RemoveOwnSightAt; provisional name)
-    EETile* GetTileAtLocation(const EETileLocation& inLocation) { return this->GetTile(inLocation.GetX(), inLocation.GetY()); }
-    // 0x11c13f / 0x11d006: inPlayer stops / starts seeing the tiles within inRadius of (inX, inY)
-    void RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    void AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    // 0x11cf60 (was the vtable's +0x28; ret 4: the out-of-synch dump's file, EEPhysics 0x152311) (provisional name)
-    void DumpOutOfSynch(FILE* inFile);
-
-    // RTSMap's members (its +0x04 ..; its +0x1955f4 mF1955F4 .. +0x195620 mB195620 are the record EeUnitsRtsMapFields)
-    // (the lock +0x14 mCriticalSectionForColoredRectangles, +0x1955ec mL1955EC and the tile table +0x1955f0 mTiles
-    // are the record EeMapObjects; the queued vertex colours +0x1955cc, which nothing queued, are gone)
-    std::vector<RTSColoredRectangle> mColoredRectangles;   // +0x04 (0x24-byte elements; provisional name)
-    long mL18;                              // +0x18 (untouched by the ctor)
-    GETerrainMesh mTerrainMesh;             // +0x1c (GetMeshZ)
-    // +0x1955dc (0x10-byte elements: `_Buy` 0x88ba6; 0x123e36 pushes runs built by 0xa016f)
-    std::vector<RTSMapTileRun> mU1955DC;
-    // EEMap's members (+0x195640 mUnitRegions, +0x195644 mTileArray and +0x195648 mVisibilityWords are the record
-    // EeMapObjects)
-    URandom mRandom;                        // +0x19562c (seed 1; provisional name)
-    EeGfxEffectRegions* mEffectRegions;     // +0x19563c (the effects per region, ee_gfx effect_obj.rs; was RTSRegionTable<EEEffect*>; +0x19563c..+0x195660 zeroed by 0x11c9a3) (provisional name)
-    // +0x19564c mMapCharacteristics .. +0x195660 mChecksumCursor: the record EeUnitsMapFields (the base above)
 };
 
-// New (R5b.4, round 28): the C++ parts of the map's Load and Save (ee_units map_save.rs; EEMap.cpp): the
-// file's primitives, the tiles, the mesh and the terrain tables by operation
-class EETerrainTable;
-struct EEMapSaveContext {
-    EEMap* mMap;
-    FSFile* mFile;
-    unsigned long mMajorVersion;
-    unsigned long mMinorVersion;
-    EETerrainTable* mDefault;               // the load's default terrain (PICK_DEFAULT)
-    EETerrainTable* mTerrain;               // the last TERRAIN_TYPE's table
-};
-int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-
-// The tile terrain types (EETerrainType): Rust's enum (ee_sim game_ids.rs), emitted back as a plain C++ enum with its evidence comments.
 #include "rust/sim/game_ids.h"
-
 #endif

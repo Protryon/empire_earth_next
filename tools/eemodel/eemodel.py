@@ -47,21 +47,19 @@ def texture_map(srcs):
     sys.path.append(str(ROOT / 'tools' / 'eedata'))
     import json
     import tables
+    import textio
     src = sources.resolve(srcs, 'db\\dbgraphics.dat')
     if src is None:
         return {}
     spec = json.loads((ROOT / 'tools' / 'eedata' / 'specs.json').read_text(encoding='utf-8'))
     text = tables.export('dbgraphics', src.read('db\\dbgraphics.dat'), spec).decode('utf-8')
+    _, header, rows, _ = textio.parse_csv(text)
+    col = {c: k for k, c in enumerate(header)}
     out = {}
-    for rec in text.split('\n  - row:')[1:]:
-        def field(k):
-            mo = re.search(r'^    ' + k + r': "(.*)"$', rec, re.M)
-            return mo.group(1).replace('\\\\', '\\') if mo else ''
-
+    for rec in rows:
         def arr(k):
-            mo = re.search(r'^    ' + k + r': \[(.*)\]$', rec, re.M)
-            return [x.replace('\\\\', '\\') for x in re.findall(r'"((?:[^"\\]|\\.)*)"', mo.group(1))] if mo else []
-        pairs = [(field('mFileName'), field('mTextureName'))] + list(zip(arr('mModelNames'), arr('mTextureNames')))
+            return [rec[col[f'{k}[{i}]']] for i in range(14)]
+        pairs = [(rec[col['mFileName']], rec[col['mTextureName']])] + list(zip(arr('mModelNames'), arr('mTextureNames')))
         for mname, tname in pairs:
             if mname and tname:
                 out.setdefault(mname.lower(), tname)

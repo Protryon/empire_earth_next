@@ -13,7 +13,7 @@ use ee_sim::app::teams::Teams;
 use ee_sim::app::teams_ffi::{self as teams, EeAppTeamsWorld};
 
 use super::persistent::{Pf, PF_OK};
-use super::{h, O, P};
+use super::P;
 
 /// `mPlayers[i] != NULL` (a player index past the table's 17 is absent).
 unsafe extern "C" fn present(_: *mut c_void, player: u32) -> bool {
@@ -25,7 +25,7 @@ unsafe extern "C" fn observer(_: *mut c_void, player: u32) -> bool {
 }
 
 unsafe extern "C" fn enemy(_: *mut c_void, player: u32, other: u32) -> bool {
-    h(O::C12PlayerEnemy, super::records::g_player(player as usize), &[i64::from(other)]) != 0
+    super::records::saved(super::records::g_player(player as usize)).mEnemies[other as usize] != 0
 }
 
 /// The world's callbacks of the teams' changes.

@@ -777,6 +777,41 @@ pub unsafe extern "C" fn ee_combat_shot_step(
     crate::combat::cg_query::ee_combat_host_read_leave(slot);
 }
 
+/// The shot host's context (EEUnitClass.cpp's `ee_units_shot_op`, `ee_units_shot_op64` read it): the unit, its
+/// class (the original member's `this`) and the shot's kind.
+#[cfg(not(test))]
+#[repr(C)]
+struct ShotContext {
+    unit: u64,
+    class: u64,
+    kind: i32,
+}
+
+/// A shot's `ActionChanged` or `Update` (`update`) of `class` on `unit`, its CBSO record `func`: [`ee_combat_shot_step`]
+/// over the C++ statements (units round 21: was EEUnitClass.cpp's `EECombatShotStep`, which made the context).
+#[cfg(not(test))]
+pub(crate) fn shot_step_of(kind: i32, update: bool, func: u32, class: u64, unit: u64) {
+    // all shot ops and op64s are answered in Rust (uc_host_fwd.rs)
+    unsafe extern "C" fn op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32 {
+        // SAFETY: the context below, live through the step (all shot ops are Rust)
+        unsafe {
+            let c = &*(ctx as *const ShotContext);
+            crate::units::uc_host_fwd::shot(op, c.unit, c.class, arg, arg1).unwrap_or(0)
+        }
+    }
+    unsafe extern "C" fn op64(ctx: *mut c_void, op: i32, a: u64, b: i64, f: *mut f32) -> i64 {
+        // SAFETY: as above
+        unsafe {
+            let c = &*(ctx as *const ShotContext);
+            crate::units::uc_host_fwd::shot64(op, c.unit, c.class, a, b, f).unwrap_or(0)
+        }
+    }
+    let mut c = ShotContext { unit, class, kind };
+    let host = EeCombatShotHost { ctx: (&mut c as *mut ShotContext).cast(), op, op64, unit, unit_class: class };
+    // SAFETY: the live unit and class; the context outlives the call
+    unsafe { ee_combat_shot_step(kind, update, func, unit, &host) };
+}
+
 #[cfg(test)]
 #[path = "shots_tests.rs"]
 mod tests;

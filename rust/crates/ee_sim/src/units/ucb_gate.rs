@@ -11,6 +11,7 @@
 
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
+use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
 use std::os::raw::c_long;
@@ -191,6 +192,9 @@ const U_BUILD_SIDE: i64 = 1;
 const U_HIGHLIGHT_UNITS: i64 = 2;
 const U_HIGHLIGHT_SIDES: i64 = 3; // ..=6
 const U_CLEAR_UNITS: i64 = 7;
+/// the AI host's wall gate test (ai_host.rs)
+#[cfg(not(test))]
+const U_AI_GATE: i64 = 8;
 const T_BUILD_TILES: i64 = 0;
 const T_FIT_TILES: i64 = 1;
 const T_RING_TILES: i64 = 2;
@@ -511,7 +515,7 @@ pub fn nearest_target_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: 
 pub fn gate_surrounding<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, out: u64, corners: i64, append: bool) {
     let mut s = S { h, class, unit };
     if !append {
-        s.a(EE_UNITS_UCB_GATE_TILES_CLEAR, out);
+        s.a(EE_UNITS_UCB_TILES_CLEAR, out);
     }
     let mut piece = s.a(EE_UNITS_UCB_COMPLEX_OF, unit) as u64;
     loop {
@@ -592,7 +596,7 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::uc_body::game::ee_units_uc_host;
     use std::os::raw::c_void;
@@ -641,6 +645,15 @@ pub(crate) mod game {
         // SAFETY: the caller's direction (a `long`)
         unsafe { *(a as usize as *mut c_long) = r as c_long };
         1
+    }
+
+    /// The AI's wall gate test's unit list (the gate bodies' ninth: was a fresh `new std::vector<EEUnit*>` in
+    /// Empire Earth.cpp's VecUnitsNew until game core round 26), emptied.
+    pub fn ai_gate_units() -> u64 {
+        let v = crate::units::uc_scratch_view::gate_units(U_AI_GATE as usize);
+        // SAFETY: the list, not borrowed elsewhere
+        unsafe { crate::units::uc_scratch_view::unit_list(v) }.clear();
+        v
     }
 }
 

@@ -21,8 +21,8 @@ pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
 pub use crate::scenario::elements::{
-    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
-    EeScenarioMessages,
+    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger,
+    EeScenarioManagerData, EeScenarioMessages,
 };
 pub use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
@@ -250,6 +250,9 @@ pub struct EeGameStateFields {
     pub mRevealMap: bool,
     /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
     pub mMapCenter: m::Ge3DPoint,
+    /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
+    /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
+    pub mLock: *mut x::EeCxxReadWriteLock,
 }
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the

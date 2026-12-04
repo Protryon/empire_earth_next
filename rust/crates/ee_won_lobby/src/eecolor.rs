@@ -569,6 +569,12 @@ pub extern "C" fn ee_won_eecolor_make(kind: EeWonEeColorKind, host: EeWonEeColor
     c
 }
 
+/// `new EELobbyColorButton` for the resource table's allocator (the game's: every op answered in Rust).
+#[no_mangle]
+pub extern "C" fn ee_won_eecolor_new_button() -> *mut c_void {
+    ee_won_eecolor_make(EeWonEeColorKind::Button, None)
+}
+
 /// The colour button's or chooser's Rust object of the component `c` when it is one of `kind`, NULL otherwise.
 #[no_mangle]
 pub extern "C" fn ee_won_eecolor_of(c: *const c_void, kind: EeWonEeColorKind) -> *mut EeWonEeColor {
@@ -686,6 +692,33 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
             kcall(a, K::Invalidate, 0, 0);
             0
         }
+        // the chooser's popup params (`PopupParams`, the window manager's record: EELobbyGlueHost.cpp's cases until
+        // R6 WON round 53): `new PopupParams(b, 0x23e7, a, c, d)`, its avoid rectangle's height and y, its input
+        // component, `delete`
+        Op::PopupNew => {
+            let p = ee_won_gui::wmobj::EeWonWmPopup {
+                popup: b,
+                owner: a,
+                flags: 0x23e7,
+                x: c as i32,
+                y: d as i32,
+                ..Default::default()
+            };
+            Box::into_raw(Box::new(p)) as isize
+        }
+        Op::PopupAvoidHeight | Op::PopupAvoidY | Op::PopupInput | Op::PopupFree => {
+            let p = b as *mut ee_won_gui::wmobj::EeWonWmPopup;
+            // SAFETY: params PopupNew made (freed once, by PopupFree)
+            unsafe {
+                match op {
+                    Op::PopupAvoidHeight => (*p).avoid.h = c as i32,
+                    Op::PopupAvoidY => (*p).avoid.y = c as i32,
+                    Op::PopupInput => (*p).input = a,
+                    _ => drop(Box::from_raw(p)),
+                }
+            }
+            0
+        }
         Op::Draw3DFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame3D),
         Op::DrawFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame),
         // `((Component*)a)->AddListener(new ComponentListenerComp((Component*)b))` (listenobj.rs's listener)
@@ -732,6 +765,16 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
             kcall(a, K::FireEvent, 100064, 0);
             0
         }
+        // the chooser's Rust object, its making and the popup's open and close (EELobbyGlueHost.cpp's ColorHost
+        // until R6 WON round 54): `ee_won_eecolor_of(a, Chooser)`, `new EELobbyColorChooser`,
+        // `a->GetRoot()->OpenPopup(*(PopupParams*)b)` and `a->GetRoot()->ClosePopup(b)`
+        Op::ChooserRust => ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Chooser) as isize,
+        Op::ChooserAlloc => ee_won_eecolor_make(EeWonEeColorKind::Chooser, None) as isize,
+        // SAFETY: the op's live params (OpenPopup's)
+        Op::PopupOpen => {
+            return ee_won_gui::gamewin::open_popup(a, unsafe { *(b as *const ee_won_gui::wmobj::EeWonWmPopup) })
+        }
+        Op::ClosePopup => return ee_won_gui::gamewin::end_popup(b),
         Op::GameRust => crate::modelobj::shell_ee(a) as isize,
         // `GetMyLobbyGame()`
         Op::MyGame => crate::lobbyprv::ee_won_lobbyprv_staging_slot(0) as isize,

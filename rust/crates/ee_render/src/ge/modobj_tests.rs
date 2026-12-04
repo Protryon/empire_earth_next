@@ -922,10 +922,10 @@ fn the_physical_table_reads_the_model_in_place() {
 fn the_arrays_calls_go_to_their_rust_arrays() {
     use crate::ge::vertarr::{ee_ge_pa_destroy, ee_ge_va_destroy};
     use crate::ge::vertarr::{ee_ge_pa_index, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_va_new, ee_ge_va_vertices};
-    // SAFETY: the arrays live until the end; the C++ objects are their layout (vtable, data, Rust array)
+    // SAFETY: the arrays live until the end; the C++ objects are their layout (data, Rust array)
     unsafe {
         let v = ee_ge_va_new(0, 3);
-        let va = cppobj::CppArray { vtable: ptr::null(), data: ee_ge_va_vertices(v), rust: v as *mut c_void };
+        let va = cppobj::CppArray { data: ee_ge_va_vertices(v), rust: v as *mut c_void };
         let obj = &va as *const cppobj::CppArray as usize;
         let point = Ge3DPoint::new(1.0, 2.0, 3.0);
         assert_eq!(
@@ -939,8 +939,7 @@ fn the_arrays_calls_go_to_their_rust_arrays() {
         assert_eq!(EeGeModel::array_op(EeGeModOp::VertexSizeOf, obj, 0, 0, 0), Some(3 * 0x20 + 8));
         assert_eq!(EeGeModel::array_op(EeGeModOp::MaterialNew, obj, 0, 0, 0), None);
         let p = ee_ge_pa_new(2);
-        let pa =
-            cppobj::CppArray { vtable: ptr::null(), data: ee_ge_pa_indices(p) as *mut c_void, rust: p as *mut c_void };
+        let pa = cppobj::CppArray { data: ee_ge_pa_indices(p) as *mut c_void, rust: p as *mut c_void };
         let obj = &pa as *const cppobj::CppArray as usize;
         EeGeModel::array_op(EeGeModOp::PolygonSetIndex, obj, 1, 7, 2);
         assert_eq!(ee_ge_pa_index(p, 1, 1), 7);
@@ -948,7 +947,7 @@ fn the_arrays_calls_go_to_their_rust_arrays() {
         EeGeModel::array_op(EeGeModOp::PolygonGather, obj, 2, indices.as_mut_ptr() as isize, 0);
         assert_eq!(indices, [0, 0, 0, 0, 7, 0]);
         assert_eq!(EeGeModel::array_op(EeGeModOp::PolygonSizeOf, obj, 0, 0, 0), Some(2 * 3 * 2 + 12));
-        let none = cppobj::CppArray { vtable: ptr::null(), data: ptr::null_mut(), rust: ptr::null_mut() };
+        let none = cppobj::CppArray { data: ptr::null_mut(), rust: ptr::null_mut() };
         assert_eq!(
             EeGeModel::array_op(EeGeModOp::VertexSize, &none as *const cppobj::CppArray as usize, 0, 0, 0),
             None

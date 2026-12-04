@@ -125,6 +125,11 @@ fn data<'a>(n: usize) -> &'a EeTechNodeDataFields {
     unsafe { &*(*to::node(n)).mData }
 }
 
+/// `node->mData->mPrerequisite1`.
+pub(crate) fn node_prerequisite1(n: usize) -> c_long {
+    data(n).mPrerequisite1
+}
+
 /// `node->GetIsAvailable()`.
 fn available(n: usize) -> bool {
     // SAFETY: a live node of a live tree

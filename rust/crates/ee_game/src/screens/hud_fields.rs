@@ -50,8 +50,8 @@ pub struct EeScreensStatusBarFields {
     pub mEnabled: bool,
 }
 
-/// `EEUIMiniMap`'s members but its origin and lines (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view
-/// edges drawn, the flare.
+/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
+/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMiniMapFields {
@@ -64,6 +64,9 @@ pub struct EeScreensMiniMapFields {
     pub mShowFlare: bool,
     /// toggles the flare colour each CopyData
     pub mFlareBlink: bool,
+    pub mLines: [*mut c_void; 4],
+    /// the map's top-left (the location plus the border)
+    pub mOrigin: ee_base::math::types::Ge2DPoint,
 }
 
 /// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
@@ -172,6 +175,8 @@ pub struct EeScreensCommandUnitsObjects {
     pub mListener: *mut c_void,
     pub mModel: *mut c_void,
     pub mTexture: *mut c_void,
+    /// The editor's rotation action (`EESEARust*`; NULL in the game), dereferenced by the kind's destructor.
+    pub mRotateAction: *mut c_void,
 }
 
 /// One loaded icon of the status box (the original's `EEUIFMGStatusBox::sIconBitmaps[50]`, 0x14 bytes each): its

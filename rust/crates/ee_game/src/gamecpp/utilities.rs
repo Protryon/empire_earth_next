@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -137,6 +137,40 @@ pub fn mode_name(mode: &EeGamecppVideoMode) -> String {
     format!("{} x {} x {} Bit", mode.width, mode.height, mode.bit_count)
 }
 
+/// A listed mode of a display screen (the original's `EEDisplayMode`: the settings' line, the mode, its index).
+pub struct DisplayMode {
+    pub name: Vec<u8>,
+    pub mode: EeGamecppVideoMode,
+    pub index: c_ulong,
+}
+
+/// A screen of a display rasterizer (`EEDisplayScreen`): its name, listed modes and `GERasterizer` screen index.
+pub struct DisplayScreen {
+    pub name: Vec<u8>,
+    pub modes: Vec<DisplayMode>,
+    pub index: c_ulong,
+}
+
+/// A rasterizer that activates (`EEDisplayRasterizer`): its name, screens and `GERasterizer` index.
+pub struct DisplayRasterizer {
+    pub name: Vec<u8>,
+    pub screens: Vec<DisplayScreen>,
+    pub index: c_ulong,
+}
+
+/// The display devices (the original's `gDisplayRasterizers`, LLE/UI round 11: Rust's whole).
+static DISPLAY: std::sync::Mutex<Vec<DisplayRasterizer>> = std::sync::Mutex::new(Vec::new());
+
+/// The display devices handed to `f`.
+pub fn display_list<R>(f: impl FnOnce(&mut Vec<DisplayRasterizer>) -> R) -> R {
+    f(&mut DISPLAY.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// `gDisplayRasterizers.clear()`.
+pub fn display_clear() {
+    display_list(|d| d.clear());
+}
+
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 #[no_mangle]
@@ -145,39 +179,46 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as c_ulong,
         ..EeGamecppVideoMode::default()
     };
+    use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
     use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
     if !ee_ge_rast_active().is_null() {
         return;
     }
-    h(O::DuDevicesClear, 0, &[]);
+    display_clear();
     for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
         let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
-        let device = rasterizer as P;
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
-        h(O::DuPushRasterizer, device, &[i]);
+        let name = super::rast::rast_of(rasterizer, 0).name();
+        let mut screens = Vec::new();
         for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
             let on_screen = super::rast::rast_of(rasterizer, j as c_ulong);
-            let screen = on_screen.screen_object() as P;
-            h(O::DuPushScreen, screen, &[j]);
+            let dx7 = super::rast::screen_dx7(on_screen.screen_object());
+            // SAFETY: the rasterizer's live screen
+            let name = super::rast::ustring_bytes(unsafe { ee_dx7sc_name(dx7) });
+            let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as c_ulong };
             let (r, mut memory) = on_screen.total_video_memory();
             let known = r == 0;
             if memory < VIDEO_MEMORY_MINIMUM {
                 memory = VIDEO_MEMORY_MINIMUM;
             }
-            for k in 0..h(O::DuModeCount, screen, &[]) {
-                let mut mode = EeGamecppVideoMode::default();
-                h(O::DuModeAt, screen, &[k, ptr(&mut mode)]);
-                if mode_listed(&mode, &last, mode.bit_count == 32 && h(O::Du32Bit, screen, &[]) != 0)
+            // SAFETY: the live screen
+            let supports_32 = unsafe { ee_dx7sc_flag(dx7, 5) };
+            // SAFETY: the live screen
+            for k in 0..unsafe { ee_dx7sc_mode_count(dx7) } {
+                // SAFETY: one of its modes (a GEVideoMode)
+                let mode = unsafe { *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode) };
+                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
                     && mode_fits(&mode, known.then_some(memory))
                 {
-                    let name = c_string(mode_name(&mode).as_bytes());
-                    h(O::DuPushMode, 0, &[name.as_ptr() as usize as i64, cptr(&mode), k]);
+                    screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
                 }
                 last = mode;
             }
+            screens.push(screen);
         }
+        display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as c_ulong }));
         super::rast::rast_of(rasterizer, 0).deactivate();
     }
 }
@@ -185,7 +226,7 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
 /// The volume, pan and pitch of a sound at a location (falloff 4).
 fn parameters(sound: P, location: P) -> [f32; 3] {
     let mut out = [0f32; 3];
-    let volume = hd(O::SoVolume, sound, &[], &[]);
+    let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
     // the falloff: the graphic sounds' 4 (was EEGameUtilities.cpp's kGraphicSoundFalloff)
     hf(O::FxComputeSound, 0, &[pa(location), ptr(&mut out[0]), ptr(&mut out[1]), ptr(&mut out[2])], &[volume, 4.0]);
     out
@@ -205,7 +246,7 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
     let (loc, go, node) = (location as P, graphic as P, node as P);
     let mut result = node;
     if node != 0 {
-        h(O::NodeReference, node, &[]);
+        crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
     let anim = animation as i64;
     if start {
@@ -219,31 +260,31 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
         if sound == 0 {
             return result as *mut c_void;
         }
-        if h(O::DuSoundSample, sound, &[]) == h(O::DuNodeSample, node, &[]) {
+        if super::app_direct::sound_sample(sound) == h(O::DuNodeSample, node, &[]) {
             let [v, pan, pitch] = parameters(sound, loc);
             if h(O::DuNodeLooping, node, &[]) != 0 {
                 hf(O::DuNodeSetParameters, node, &[], &[v, pan, pitch]);
                 return result as *mut c_void;
             }
             if node != 0 {
-                h(O::NodeDereference, node, &[]);
+                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
             }
-            result = hf(O::SoPlayNode, sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         } else {
             h(O::DuNodeStop, node, &[(h(O::DuNodeLooping, node, &[]) == 0) as i64]);
             // the reference taken above dropped, as the same-sample branch does
             if node != 0 {
-                h(O::NodeDereference, node, &[]);
+                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
             }
             let [v, pan, pitch] = parameters(sound, loc);
-            result = hf(O::SoPlayNode, sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         }
     } else if node != 0 {
         let sample = h(O::DuNodeSample, node, &[]);
         let mut sound = hp(O::DuSound1, go, &[anim]);
-        if sound == 0 || sample != h(O::DuSoundSample, sound, &[]) {
+        if sound == 0 || sample != super::app_direct::sound_sample(sound) {
             sound = hp(O::DuSound2, go, &[anim]);
-            if sound == 0 || sample != h(O::DuSoundSample, sound, &[]) {
+            if sound == 0 || sample != super::app_direct::sound_sample(sound) {
                 sound = 0;
             }
         }
@@ -297,29 +338,44 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     let mut at = unsafe { *(location as *const Ge3DPoint) };
     let u = unit as P;
     let graphic = if u == 0 {
-        let graphic = hp(O::GfxEffectGet, 0, &[EFFECT_CLICK_NO_UNIT]);
-        at.z = hd(O::MeshZ, 0, &[], &[at.x, at.y]);
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = hp(O::GfxEffectGet, 0, &[EFFECT_CLICK_UNIT]);
-        if hp(O::UnTileNode, u, &[]) != 0 {
-            h(O::DuCxPosition, crate::gamecpp::records::un(u).mComplexUnit as P, &[ptr(&mut at)]);
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+            crate::gamecpp::gameops_direct::un_position(
+                crate::gamecpp::records::un(u).mComplexUnit as P,
+                &[ptr(&mut at)],
+                &[],
+            );
         } else {
-            h(O::UnPosition, u, &[ptr(&mut at)]);
+            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }
         graphic
     };
     let mut handle: u32 = 0;
-    h(O::EffAt, u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0]);
-    let flare = hp(O::EffGet, 0, &[handle as i64]);
-    h(O::DuSetLocal, flare, &[]);
+    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
+    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
+    // SAFETY: the live effect's record (`EEEffect::mRecord`, its first member)
+    let record = unsafe { *(flare as *const *mut _) };
+    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
+    // SAFETY: the world's live current player
+    let id = unsafe { (*crate::gamecpp::records::pl_rts(local)).mPlayerID };
+    super::fx_world::ee_gamecpp_fw_set_local(record, id as c_long);
+}
+
+/// `gWorld.mMap`.
+fn world_map() -> *mut c_void {
+    crate::gamecpp::records::g_rts().mMap.cast()
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
-    let group = hp(O::DuSelectedGroup, 0, &[]);
-    if h(O::FxGroupNumUnits, group, &[]) == 0 {
+    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
+        .mSelectedGroup as P;
+    if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }
     // SAFETY: the caller's out pointer
@@ -337,15 +393,14 @@ pub extern "C" fn ee_gamecpp_point_tile_xy(
     y: *mut c_long,
     flag: bool,
 ) -> bool {
-    let s = screen as usize as i64;
-    let picked = hp(O::DuPickScreenTile, 0, &[s, pa(x as P), pa(y as P), flag as i64]);
+    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
     // SAFETY: the caller's out pointer
     unsafe { *tile = picked as *mut c_void };
     if picked != 0 {
         return true;
     }
     // SAFETY: as above
-    unsafe { *tile = hp(O::DuTileAt, 0, &[s, pa(x as P), pa(y as P)]) as *mut c_void };
+    unsafe { *tile = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y) };
     false
 }
 
@@ -358,22 +413,21 @@ pub extern "C" fn ee_gamecpp_point_unit_or_tile(
     out: *mut c_void,
     flag: bool,
 ) -> bool {
-    let s = screen as usize as i64;
-    let at = hp(O::DuLocationAt, 0, &[s, out as usize as i64, flag as i64]);
+    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
     // SAFETY: the caller's out pointers
     unsafe { *tile = at as *mut c_void };
     if at != 0 {
         return true;
     }
     let (mut x, mut y): (c_long, c_long) = (0, 0);
-    let t = hp(O::DuTileAt, 0, &[s, ptr(&mut x), ptr(&mut y)]);
+    let t = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), &mut x, &mut y) as P;
     // SAFETY: as above
     unsafe {
         *tile = t as *mut c_void;
         let p = &mut *(out as *mut Ge3DPoint);
         p.x = x as f32 + 0.5;
         p.y = y as f32 + 0.5;
-        p.z = hd(O::DuMapHeight, 0, &[out as usize as i64], &[]);
+        p.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[p.x, p.y]) as f32;
     }
     false
 }
@@ -394,7 +448,7 @@ pub extern "C" fn ee_gamecpp_exit_game() {
     } else {
         let state = h(O::DuServerState, 0, &[]);
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
-            let action = hp(O::DuNewRemoveAll, 0, &[]);
+            let action = super::app_direct::remove_player_action(0xfe, true);
             h(O::EntryPostAction, action, &[]);
             h(O::EntryDereferenceAction, action, &[]);
         }

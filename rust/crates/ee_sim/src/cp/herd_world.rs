@@ -111,7 +111,7 @@ pub(crate) fn herd_filter(
 pub(crate) use game::*;
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use std::ffi::c_void;
     use std::os::raw::{c_long, c_ulong};
 
@@ -152,6 +152,16 @@ mod game {
         }
     }
     use media::ee_media_load;
+
+    /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
+    ///
+    /// # Safety
+    /// A live herd of a live animal.
+    pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
+        let f = crate::cp::herd_game::ee_cp_herd_record(herd);
+        // SAFETY: the caller's contract
+        unsafe { ee_cp_animal_host(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize as *const _ }
+    }
 
     /// `gPhysics->GetRandom(min, max)` (ee_game rts physics.rs `random_range`): one draw scaled to `min..=max`,
     /// rounded (`UMFloatToLong`), a result past `max` clamped.

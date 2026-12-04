@@ -13,7 +13,7 @@ use std::ffi::{c_long, c_ulong, c_void, CString};
 use crate::rts::graphics::EeRtsGraphicsFields;
 
 use super::rast::rast;
-use super::{h, pa, Owned, O, P};
+use super::{h, Owned, O, P};
 
 /// `kErrorAlreadyExists`.
 const GFX_ALREADY_EXISTS: i64 = 2;
@@ -194,7 +194,8 @@ pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
         post(g, 0x50b);
         post(g, 0x50b);
         mouse_frame(true);
-        h(O::MouseLoadScreenIndex, 0, &[]);
+        #[cfg(not(test))]
+        super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
         mouse_frame(false);
         h(O::WorldWriteUnlock, 0, &[]);
         if was_drawing {
@@ -212,7 +213,7 @@ pub extern "C" fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void
     let mut now = [0 as c_ulong; 6];
     // SAFETY: a TMTime is six unsigned longs
     unsafe { ee_base::time::ee_time_of_day(now.as_mut_ptr().cast()) };
-    let post_game = h(O::CaptureIsPostGame, capture, &[]) != 0;
+    let post_game = super::render_to::capture_of(capture).post_game;
     let jpg = super::global_objects::pref().mTakeJPGScreenshots || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: c_long = 0;
@@ -224,15 +225,23 @@ pub extern "C" fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void
             format!("EE{:03}.{}", index, extension)
         };
         let name = CString::new(name).unwrap_or_default();
-        h(O::FileSpecSetFileC, file.0, &[name.as_ptr() as usize as i64]);
+        super::spec_set_file(file.0, name.as_ptr());
         index += 1;
         if h(O::FileSpecCreate, file.0, &[]) != GFX_ALREADY_EXISTS {
             break;
         }
     }
     super::render_to::ee_gamecpp_gfx_render_to(g as *mut c_void, capture as *mut c_void);
-    let jpg = super::global_objects::pref().mTakeJPGScreenshots || h(O::CaptureIsPostGame, capture, &[]) != 0;
-    // kImageFileJPG, kImageFileBMP
-    h(O::CaptureSave, capture, &[pa(file.0), if jpg { 2 } else { 1 }]);
-    h(O::CaptureDoneSet, capture, &[]);
+    let capture = super::render_to::capture_of(capture);
+    let jpg = super::global_objects::pref().mTakeJPGScreenshots || capture.post_game;
+    // kImageFileJPG, kImageFileBMP; the event the requester waits on (a TSEvent* is its Rust event)
+    // SAFETY: the capture's surface and event, the live spec
+    unsafe {
+        ee_render::openformats::surface_file::surf_save(
+            capture.surface,
+            file.0 as *mut c_void,
+            if jpg { 2 } else { 1 },
+        );
+        ee_base::ts::ee_ts_event_set(capture.done as *const ee_base::ts::EeTsEvent);
+    }
 }

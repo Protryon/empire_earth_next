@@ -65,10 +65,7 @@ RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs; ee_gamecpp_msg_start_loading,
 # message.rs.)
 HARNESS_HOOKS = [
-    ("Empire Earth/Empire Earth/Empire Earth.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
-    ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
-    ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
     ("Empire Earth/Graphics Thread/EEGraphics.cpp", "unsigned long EEGraphics::Main(void* inGraphics)"),

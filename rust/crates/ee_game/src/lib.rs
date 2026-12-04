@@ -298,6 +298,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
+    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
+    #[cfg(not(test))]
+    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
     ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
@@ -325,6 +328,14 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
                 queue as core::ffi::c_long,
             )
         },
+        player_kill_unit: |player, unit| {
+            rts::units::ffi::ee_rts_player_kill_unit(
+                player as usize as *mut core::ffi::c_void,
+                unit as usize as *mut core::ffi::c_void,
+                false,
+            )
+        },
+        scenario_world: gamecpp::scenario_world::answer,
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]
@@ -338,6 +349,16 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
+    #[cfg(not(test))]
+    ee_ui::ctlslots::register(screens::ctl_slots::slot);
+    #[cfg(not(test))]
+    ee_ui::ctlslots::register_drop(screens::ctl_slots::drop);
+    // the game's UIEvent kinds (ee_ui eventobj.rs EeUiEventKind: screens cpp_events.rs)
+    #[cfg(not(test))]
+    ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
+    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
+    // global_objects.rs'; never freed, as the process ends with it)
+    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,
@@ -534,6 +555,8 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+#[cfg(not(test))]
+mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
@@ -542,3 +565,5 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
+// direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
+pub mod test_fixture;

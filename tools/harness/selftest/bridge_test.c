@@ -16,13 +16,11 @@ typedef struct { void **vtbl; int checked; int trigger; } Control;
 typedef struct { void *vtbl; char pad[3]; void *controls_before; Control **controls; char pad2[5]; unsigned long count;
                  void *pad3; unsigned long id; } Form;
 typedef struct { void *vtbl; void *critical; void *pad[3]; Form **forms_first; Form **forms_last; void *forms_end; } Manager;
-typedef struct { void **vtbl; } Event;
+/* a UIEvent (LLE/UI round 11): the count's kind word and count, mInitializeCount, the kind (3: a screen event), its code */
+typedef struct { void *ref_kind; unsigned long count, pad; unsigned long init; unsigned int kind; unsigned long long args[3]; } Event;
 
-static void event_slot0(void) {}
-HOOK void event_process(void) {}
-static void *event_vtbl[2] = { (void *)event_slot0, (void *)event_process };
-static Event trigger_event = { event_vtbl };
-void *selftest_checkbox_vtbl[4];   /* ??_7UICheckBox@@6B@ */
+static Event trigger_event = { NULL, 1, 0, 0, 3, { 0x42, 0, 0 } };
+void *selftest_checkbox_vtbl[4];   /* the check box's class (EETestUIControlIs answers by it) */
 void *selftest_control_vtbl[4];
 void *selftest_unused[4];         /* every bridge name the host does not implement (data: a call would crash) */
 static int critical_object, critical_depth, fired, fired_id;
@@ -40,6 +38,9 @@ HOOK void *selftest_get_trigger(Control *self, unsigned long id) { return self->
 HOOK void selftest_fire_trigger(Control *self, unsigned long id) { fired = (int)(self - controls) + 1; fired_id = (int)id; }
 HOOK void selftest_set_checked(Control *self, unsigned char on) { self->checked = on; }
 HOOK unsigned char selftest_get_checked(Control *self) { return (unsigned char)self->checked; }
+/* ee_ui direct.rs EETestUIControlIs: the control's class by name (the controls have no vtable since LLE/UI round 11) */
+HOOK unsigned char selftest_control_is(Control *self, const char *name)
+{ return self->vtbl == selftest_checkbox_vtbl && !strcmp(name, "UICheckBox"); }
 /* UIManager.cpp's EETestUI* (the manager's and forms' state is not at offsets) */
 HOOK void *selftest_ui_lock(Manager *m) { return m->critical; }
 HOOK unsigned long selftest_ui_form_count(Manager *m) { return (unsigned long)(m->forms_last - m->forms_first); }
@@ -94,8 +95,7 @@ int main(int argc, char **argv)
     int state1 = contains("ui-state.txt", "form 7 controls 2") && contains("ui-state.txt", "stack 7")
                  && contains("ui-state.txt", "check 1 0");
     char rva[64];
-    snprintf(rva, sizeof rva, "control 0 event-rva %08lx",
-             (unsigned long)((BYTE *)(void *)event_process - (BYTE *)GetModuleHandleA(NULL)));
+    snprintf(rva, sizeof rva, "control 0 event-rva 00000003 screen 42");
     int event_rva = contains("ui-state.txt", rva);
     command("2 check 7 1 1\n");
     Sleep(1100);                                    /* the fixture runs at most once a second */

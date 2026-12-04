@@ -522,12 +522,22 @@ impl EeWonEeGame {
         self.host_op(op, a, b, c, d)
     }
 
+    /// The transfer `a`'s Rust object: a Rust-made RefCount's in the game (R6 WON round 54: no
+    /// EELobbyFileTransfer), the host's elsewhere.
+    fn xfer_rust(&self, a: isize) -> *const crate::eexfer::EeWonEeXfer {
+        if ee_won_gui::compobj::is_real_game() {
+            // SAFETY: the game's transfers are made by TransferNew below
+            return unsafe { ee_won_net::rckind::boxed_data(a as *const c_void) } as *const crate::eexfer::EeWonEeXfer;
+        }
+        self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer
+    }
+
     /// The transfer `a`'s name, kept in its Rust record in the game (the shell's `mName` until R6 WON lobby and
     /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
     /// `SetPath(EELobbyFn2988E9() + mName)`.
     fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
         let xfer = || {
-            let p = self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
+            let p = self.xfer_rust(a);
             // SAFETY: the transfer's live Rust object (the shell's member)
             unsafe { &*p }
         };
@@ -563,6 +573,11 @@ impl EeWonEeGame {
         };
         // SAFETY (the glue's calls): the glue's own calls, as the C++ wrappers made them
         let glue = |call: GL, x: isize, y: isize| unsafe { ee_won_eeglue_call(call, x, y, 0) };
+        if ee_won_gui::compobj::is_real_game() {
+            if let Some(r) = self.real_game_op(op, a, b) {
+                return Some(r);
+            }
+        }
         Some(match op {
             // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
             Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a),
@@ -626,6 +641,75 @@ impl EeWonEeGame {
             }
             _ => return None,
         })
+    }
+
+    /// The game's answers to the C++ host's cases on the lobby (EELobbyGlueHost.cpp's until R6 WON round 53; in the
+    /// game only, the drivers' worlds log them): the transfer's host address, a game room message's buffer and its send (`new WriteBuffer(0,
+    /// true)`, `delete`, `LobbyX(a->ToByteBuffer(true).get())`: the staging logic's message call, nothing without the
+    /// lobby) and the same-team box.
+    fn real_game_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
+        use crate::stagingobj::EeWonStagingCall as SC;
+        let call = match op {
+            // the transfer's host address (its Rust record's): `mHost = GetAddress()`, `mHost.SetPort(b)`
+            Op::TransferHostFromGame | Op::TransferHostSetPort => {
+                // SAFETY: the transfer's live Rust object
+                let x = unsafe { &*self.xfer_rust(a) };
+                if op == Op::TransferHostSetPort {
+                    x.set_address_port(b as u16);
+                } else {
+                    use crate::modelobj::{ee_won_model_get, shell_model, EeWonModel, EeWonModelField as F};
+                    let m = shell_model(self.game as isize) as *const EeWonModel;
+                    // SAFETY: the live game's model and its address, copied
+                    let address = unsafe {
+                        (*(ee_won_model_get(m, F::GameAddress) as *const ee_won_net::ipobj::EeWonIpAddr)).clone()
+                    };
+                    x.set_address(address);
+                }
+                return Some(0);
+            }
+            // `new EELobbyFileTransfer` (a Rust-made RefCount over the transfer's Rust object, R6 WON round 54) and
+            // its Rust object
+            Op::TransferNew => {
+                return Some(ee_won_net::rckind::boxed_new(
+                    |rc| crate::eexfer::ee_won_eexfer_new(rc, None).cast(),
+                    // SAFETY: the transfer's object, freed once with its RefCount
+                    |p| unsafe { crate::eexfer::ee_won_eexfer_free(p.cast()) },
+                ) as isize);
+            }
+            Op::TransferRust => return Some(self.xfer_rust(a) as isize),
+            Op::NewBuffer => return Some(crate::modelbuf::game_writer_new()),
+            Op::FreeBuffer => {
+                crate::modelbuf::game_writer_free(a);
+                return Some(0);
+            }
+            Op::SameTeamBox => {
+                use crate::gluesplit::game::{ee_string, message_box};
+                message_box(ee_string(c"gEELobbyGame_StartGameError"), ee_string(c"gEELobbyGame_EveryoneOnSameTeam"));
+                return Some(0);
+            }
+            Op::BroadcastToGame => SC::BroadcastToGame,
+            Op::SendToCaptain => SC::SendToCaptain,
+            Op::SendToClient => SC::SendToClient,
+            _ => return None,
+        };
+        let client = if op == Op::SendToClient { b } else { 0 };
+        let m = crate::modelbuf::game_writer_take(a);
+        if let Some(p) = crate::lobbyprv::logic(crate::lobbyprv::Logic::Staging) {
+            let bytes = ee_won_net::cppnet::buffer_bytes(m).unwrap_or(&[]);
+            // SAFETY: the live lobby's staging logic; the message held over the call
+            unsafe {
+                crate::stagingobj::ee_won_staging_call(
+                    p.cast(),
+                    call,
+                    m,
+                    client as *mut c_void,
+                    bytes.as_ptr() as isize,
+                    bytes.len() as isize,
+                )
+            };
+        }
+        ee_won_net::cppnet::ref_release(m);
+        Some(0)
     }
 
     /// An op of the C++ host itself.

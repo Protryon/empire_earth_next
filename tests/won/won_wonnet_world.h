@@ -652,6 +652,9 @@ struct GEText {
     std::string mText;
     explicit GEText(GEFont* f) : mId(++sTextIds), mFont(f) { Log("text" + N(mId) + " new font " + N(f->mStyle)); }
     GEText(const GEText&) = delete;
+    // the game's are Rust-made (lle/GEText.h, LLE/UI round 13): the same calls here
+    static GEText* Make(GEFont* f) { return new GEText(f); }
+    static void Free(GEText* t) { delete t; }
     ~GEText() { Log("text" + N(mId) + " delete"); }
     GEText& operator=(const GEText& o) { Log("text" + N(mId) + " = text" + N(o.mId)); mFont = o.mFont; mText = o.mText; return *this; }
     void SetText(const UWideString& t) { mText = (const char*)t; Log("text" + N(mId) + " set " + T(t)); }
@@ -671,6 +674,9 @@ struct GEText {
 };
 
 // ---- events, controls and forms
+// the two names the host (ee/EEWonFrontHost.inl) passes to BaseSlot (the game's: rust/ui/records.h, ctlslots.h)
+enum class EeUiControlKind { Plain };
+enum class EeUiControlSlot { DrawText };
 struct UIForm;
 struct UIEntity {};
 struct UIEvent {
@@ -690,6 +696,8 @@ struct UIControl {
     void SetTriggerEvent(unsigned long t, UIEvent* e) { Log("ctl " + S() + " trigger " + N(t) + " " + e->S()); }
     void SetDisplayMode(int m) { Log("ctl " + S() + " mode " + N(m)); }
     virtual long DrawTextA() { Log("ctl " + S() + " base draw text"); return 0; }
+    // the game's base-kind call (UIControl::BaseSlot, LLE/UI round 11): the host's only use is the base DrawTextA
+    intptr_t BaseSlot(EeUiControlKind, EeUiControlSlot) { return this->UIControl::DrawTextA(); }
 };
 static GEText* sButtonText;
 // an edit box, check box, radio button, button or label (the screens cast a form's control to the one they know)

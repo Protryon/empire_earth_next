@@ -114,7 +114,7 @@ impl Strings for Members<'_> {
 
 /// `&EEGamePreferences::sDefaultSettings` (Empire Earth.cpp's C++ object).
 #[cfg(not(test))]
-fn default_settings_object() -> P {
+pub(crate) fn default_settings_object() -> P {
     extern "C" {
         #[cfg_attr(windows, link_name = "?sDefaultSettings@EEGamePreferences@@2VEEGameSettings@@A")]
         #[cfg_attr(not(windows), link_name = "_ZN17EEGamePreferences16sDefaultSettingsE")]
@@ -125,7 +125,7 @@ fn default_settings_object() -> P {
 
 /// The tests have no C++ objects: a call is a bug of the test.
 #[cfg(test)]
-fn default_settings_object() -> P {
+pub(crate) fn default_settings_object() -> P {
     panic!("no C++ settings in the tests")
 }
 

@@ -190,6 +190,7 @@ pub mod editor_conditions;
 pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
+pub(crate) mod form_managers;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -211,6 +212,8 @@ mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
 mod editor_groups_ffi;
+#[cfg(not(test))]
+pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -218,6 +221,8 @@ mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 mod editor_map_ffi;
+#[cfg(not(test))]
+mod editor_more_direct;
 pub mod editor_object;
 #[cfg(not(test))]
 mod editor_object_ffi;
@@ -228,14 +233,29 @@ mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
+#[cfg(not(test))]
+mod editor_seax_more;
+#[cfg(not(test))]
+mod editor_seax_native;
 pub mod editor_sefmx;
+#[cfg(not(test))]
+mod editor_sefmx_direct;
 pub mod editor_selt;
+#[cfg(not(test))]
+mod editor_selt_direct;
 #[cfg(not(test))]
 mod editor_selt_ffi;
 pub mod editor_sepl;
 pub mod editor_seplx;
+#[cfg(not(test))]
+mod editor_setlb_direct;
 pub mod editor_setnx;
 pub mod editor_seunx;
+#[cfg(not(test))]
+mod editor_seunx_direct;
+#[cfg(not(test))]
+mod editor_shells;
+mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;
@@ -249,7 +269,7 @@ pub mod editor_trigger;
 mod editor_trigger_ffi;
 pub mod editor_trigx;
 #[cfg(not(test))]
-mod editor_trigx_ffi;
+pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 mod editor_tscreen_ffi;
@@ -389,6 +409,9 @@ pub mod shells_editor;
 #[cfg(not(test))]
 mod shells_ffi;
 // the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)
+/// UIControl's once-virtual members' game kinds (LLE/UI round 11).
+#[cfg(not(test))]
+pub(crate) mod ctl_slots;
 #[cfg(not(test))]
 pub mod list_kinds;
 pub mod shells_files;
@@ -422,8 +445,6 @@ pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
 pub(crate) mod civ_capture;
 #[cfg(not(test))]
-mod civ_capture_ffi;
-#[cfg(not(test))]
 pub(crate) mod civ_direct;
 #[cfg(not(test))]
 pub(crate) mod civ_direct2;
@@ -438,14 +459,22 @@ pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 #[cfg(not(test))]
 pub(crate) mod cpp_direct;
+#[cfg(not(test))]
+pub(crate) mod cu_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
 #[cfg(not(test))]
+pub(crate) mod fs_direct;
+#[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
+#[cfg(not(test))]
+pub(crate) mod input_direct;
 pub(crate) mod lobby_calls;
+#[cfg(not(test))]
+pub(crate) mod mm_direct;
 pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
@@ -465,18 +494,33 @@ pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;
+#[cfg(not(test))]
+pub(crate) mod tk_direct;
 mod toolkit;
+#[cfg(not(test))]
+pub(crate) mod ui14a_direct;
+#[cfg(test)]
+pub(crate) mod ui14a_direct {
+    #[allow(dead_code)]
+    pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
+        0
+    }
+}
+#[cfg(not(test))]
+pub(crate) mod ui15a_direct;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
 #[cfg(not(test))]
-mod ui_direct;
+pub(crate) mod ui_direct;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;
 #[cfg(not(test))]
 mod ui_game_ffi;
 pub(crate) mod ui_helpers;
 pub mod ui_ids;
+#[cfg(not(test))]
+pub(crate) mod ui_make;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]
@@ -485,7 +529,19 @@ pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 mod ui_objects_ffi;
+#[cfg(not(test))]
+pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;
+#[cfg(not(test))]
+pub(crate) mod uit_globals;
+#[cfg(not(test))]
+pub(crate) mod uit_lobby;
+#[cfg(not(test))]
+pub(crate) mod uit_pick;
+#[cfg(not(test))]
+pub(crate) mod uit_sound;
+#[cfg(not(test))]
+pub(crate) mod uit_world;
 #[cfg(not(test))]
 pub(crate) use ui_objects_ffi::post_if_ui;
 pub mod ui_thread;

@@ -20,8 +20,8 @@ use ee_base::ustring::{EeUString, EeUWideString};
 /// A `UReferenceCounter`-derived C++ object whose only member is its Rust object.
 #[repr(C)]
 pub struct CppCounted {
-    /// The C++ vtable (never called from Rust).
-    pub vtable: *const c_void,
+    /// The class's kind (`UReferenceCounter::mKind`, ee_base util refcount.rs).
+    pub kind: usize,
     /// `mReferenceCount`.
     pub count: c_ulong,
     /// The Rust object (`mRust`).
@@ -77,6 +77,15 @@ pub unsafe fn reference(cpp: usize) {
     }
 }
 
+/// `obj->UReferenceCounter::Dereference()`: the last reference deletes the object by its kind.
+///
+/// # Safety
+/// `cpp` is a live reference-counted object the caller holds a reference to.
+pub unsafe fn release(cpp: usize) {
+    // SAFETY: the caller's contract
+    unsafe { ee_base::util::refcount::release(cpp as *mut c_void) }
+}
+
 /// `obj->mReferenceCount`.
 ///
 /// # Safety
@@ -107,11 +116,10 @@ pub struct CppScreen {
     pub dx7: *mut c_void,
 }
 
-/// A C++ `GEVertexArray` (or `GEPolygonArray`): its vtable pointer, the GPU's vertices (indices), its Rust array
-/// (`vertarr.rs`; NULL for the store gate's subclass).
+/// A C++ `GEVertexArray` (or `GEPolygonArray`; no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
+/// the layout): the GPU's vertices (indices), its Rust array (`vertarr.rs`).
 #[repr(C)]
 pub struct CppArray {
-    pub vtable: *const c_void,
     pub data: *mut c_void,
     pub rust: *mut c_void,
 }
@@ -322,6 +330,16 @@ pub mod owned {
         Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new() })) as usize
     }
 
+    /// `new UWideString(text)`.
+    ///
+    /// # Safety
+    /// `text` is a C string.
+    pub unsafe fn wstr_new_text(text: *const std::ffi::c_char) -> usize {
+        // SAFETY: the caller's contract
+        Box::into_raw(Box::new(CppUWideString { rec: unsafe { ee_base::ustring::ee_uwstring_new_text(text) } }))
+            as usize
+    }
+
     /// `new UWideString(characters)`.
     pub fn wstr_new(characters: c_ulong) -> usize {
         Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
@@ -401,6 +419,375 @@ pub mod owned {
                 assert_ne!(e, 0);
                 str_array_delete(e);
             }
+        }
+    }
+}
+
+/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
+/// destructor). A bitmap is a [`CppCounted`] of kind `GeBitmap` over its Rust bitmap (its last `Dereference` frees it
+/// through [`bitmap_free`], registered with the kind); a text is its Rust text's pointer in a box. The owner the
+/// game's hosts are handed is unused by them, so it is the C++ object.
+pub mod made {
+    use super::*;
+    use crate::ge::bmpobj::{ee_ge_bmp_destroy, EeGeBitmap};
+    use crate::ge::game_hosts::{ee_ge_game_bmp_new, ee_ge_game_text_new};
+    use crate::ge::smallobj::{ee_ge_text_destroy, EeGeText};
+    use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
+
+    /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
+    unsafe extern "C" fn bitmap_free(object: *mut c_void) {
+        // SAFETY: a bitmap of [`ee_ge_bitmap_make`] whose last reference went
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            ee_ge_bmp_destroy(b.rust as *mut EeGeBitmap);
+        }
+    }
+
+    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
+    #[no_mangle]
+    pub extern "C" fn ee_ge_bitmap_make() -> *mut c_void {
+        // SAFETY: the deletion frees exactly what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: the box is live until its last reference
+        unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
+        b.cast()
+    }
+
+    /// `new GEText(font)`.
+    ///
+    /// # Safety
+    /// `font` is NULL or a live `GEFont`.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
+        let b = Box::into_raw(Box::new(core::ptr::null_mut::<EeGeText>()));
+        // SAFETY: the caller's contract; the box is live until [`ee_ge_text_free`]
+        unsafe { *b = ee_ge_game_text_new(b.cast(), font) };
+        b.cast()
+    }
+
+    /// `delete text` (NULL: nothing).
+    ///
+    /// # Safety
+    /// `text` is NULL or from [`ee_ge_text_make`], not used again.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_free(text: *mut c_void) {
+        if text.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe { ee_ge_text_destroy(*Box::from_raw(text as *mut *mut EeGeText)) }
+    }
+
+    // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
+
+    /// `new GEVertexArray(kind, count)` (`NULL` if `kind > 1`).
+    #[allow(clippy::unnecessary_cast)]
+    pub fn vertex_array_make(kind: c_ulong, count: c_ulong) -> *mut c_void {
+        if kind > 1 {
+            return core::ptr::null_mut();
+        }
+        let rust = crate::geval::vertarr::ee_ge_va_new(kind as u32, count as u32);
+        // SAFETY: fresh vertex array
+        let data = unsafe { crate::geval::vertarr::ee_ge_va_vertices(rust) };
+        Box::into_raw(Box::new(CppArray { data, rust: rust.cast() })).cast()
+    }
+
+    /// `delete (GEVertexArray*)p`.
+    ///
+    /// # Safety
+    /// `p` is NULL or from [`vertex_array_make`], not used again.
+    pub unsafe fn vertex_array_free(p: *mut c_void) {
+        if p.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(p as *mut CppArray);
+            crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
+        }
+    }
+
+    /// `new GEPolygonArray(count)`.
+    #[allow(clippy::unnecessary_cast)]
+    pub fn polygon_array_make(count: c_ulong) -> *mut c_void {
+        let rust = crate::geval::vertarr::ee_ge_pa_new(count as u32);
+        // SAFETY: fresh polygon array
+        let data = unsafe { crate::geval::vertarr::ee_ge_pa_indices(rust) };
+        Box::into_raw(Box::new(CppArray { data: data.cast(), rust: rust.cast() })).cast()
+    }
+
+    /// `delete (GEPolygonArray*)p`.
+    ///
+    /// # Safety
+    /// `p` is NULL or from [`polygon_array_make`], not used again.
+    pub unsafe fn polygon_array_free(p: *mut c_void) {
+        if p.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(p as *mut CppArray);
+            crate::geval::vertarr::ee_ge_pa_destroy(b.rust.cast());
+        }
+    }
+
+    unsafe extern "C" fn font_free(object: *mut c_void) {
+        // SAFETY: from font_make
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            crate::ge::smallobj::ee_ge_font_destroy(b.rust.cast());
+        }
+    }
+
+    /// `new GEFont(name, size, style, quality)`.
+    ///
+    /// # Safety
+    /// `name` is a live `const UString*`.
+    pub unsafe fn font_make(name: *const c_void, size: c_ulong, style: c_ulong, quality: c_ulong) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeFontRust, font_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box and name
+        unsafe { (*b).rust = crate::ge::game_hosts::ee_ge_game_font_new(b.cast(), name, size, style, quality).cast() };
+        b.cast()
+    }
+
+    unsafe extern "C" fn font_bitmap_free(object: *mut c_void) {
+        // SAFETY: from font_bitmap_make
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            crate::ge::fbobj::ee_ge_fb_destroy(b.rust.cast());
+        }
+    }
+
+    unsafe extern "C" fn noop_fb_host(
+        _: *mut c_void,
+        _: crate::ge::fbobj::EeGeFbOp,
+        _: *mut c_void,
+        _: isize,
+        _: isize,
+    ) -> isize {
+        0
+    }
+
+    /// `new GEFontBitmap(rasterizer, font, screen)`.
+    ///
+    /// # Safety
+    /// `rasterizer` and `font` are live C++ objects.
+    pub unsafe fn font_bitmap_make(rasterizer: *mut c_void, font: *mut c_void, screen: c_ulong) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeFontBitmapRust, font_bitmap_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box, rasterizer and font (`mRust` starts null while constructed, as GEFont.h)
+        unsafe { (*b).rust = crate::ge::fbobj::ee_ge_fb_new(noop_fb_host, b.cast(), rasterizer, font, screen).cast() };
+        b.cast()
+    }
+
+    unsafe extern "C" fn material_free(object: *mut c_void) {
+        // SAFETY: from material_make
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            crate::ge::smallobj::ee_ge_mat_destroy(b.rust.cast());
+        }
+    }
+
+    /// `new GEMaterial(screens, lods)`.
+    pub fn material_make(screens: c_ulong, lods: c_ulong) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeMaterialRust, material_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box
+        unsafe { (*b).rust = crate::ge::game_hosts::ee_ge_game_mat_new(b.cast(), screens, lods).cast() };
+        b.cast()
+    }
+
+    unsafe extern "C" fn model_free(object: *mut c_void) {
+        // SAFETY: from model_make_*
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            crate::ge::modobj::ee_ge_mod_destroy(b.rust.cast());
+        }
+    }
+
+    unsafe extern "C" fn noop_mod_host(
+        _: *mut c_void,
+        _: crate::ge::modobj::EeGeModOp,
+        _: *mut c_void,
+        _: isize,
+        _: isize,
+        _: isize,
+    ) -> isize {
+        0
+    }
+
+    /// `new GEModel(manager)`.
+    ///
+    /// # Safety
+    /// `manager` is a live `GEModelManager*`.
+    pub unsafe fn model_make_empty(manager: *mut c_void) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeModelRust, model_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box and manager
+        unsafe { (*b).rust = crate::ge::modobj::ee_ge_mod_new(noop_mod_host, b.cast(), manager).cast() };
+        b.cast()
+    }
+
+    /// `new GEModel(args, name, manager)`.
+    ///
+    /// # Safety
+    /// `counts` has 6 elements, `name` is a live `const UString*`, `manager` a live `GEModelManager*`.
+    pub unsafe fn model_make_counts(
+        counts: *const c_ulong,
+        name: *const c_void,
+        flags: c_ulong,
+        manager: *mut c_void,
+    ) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeModelRust, model_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box, counts, name and manager
+        unsafe {
+            (*b).rust =
+                crate::ge::modobj::ee_ge_mod_new_with_counts(noop_mod_host, b.cast(), counts, name, flags, manager)
+                    .cast();
+        }
+        b.cast()
+    }
+
+    unsafe extern "C" fn texture_free(object: *mut c_void) {
+        // SAFETY: from texture_make*
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            crate::ge::texobj_tex::ee_ge_tex_destroy(b.rust.cast());
+        }
+    }
+
+    unsafe extern "C" fn noop_tex_host(
+        _: *mut c_void,
+        _: crate::ge::texobj_tex::EeGeTexOp,
+        _: *mut c_void,
+        _: isize,
+        _: isize,
+        _: isize,
+    ) -> isize {
+        0
+    }
+
+    /// `new GETexture(manager)`.
+    ///
+    /// # Safety
+    /// `manager` is a live `GETextureManager*`.
+    pub unsafe fn texture_make(manager: *mut c_void) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeTextureRust, texture_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box and manager
+        unsafe { (*b).rust = crate::ge::texobj_tex::ee_ge_tex_new(noop_tex_host, b.cast(), manager).cast() };
+        b.cast()
+    }
+
+    /// `new GETexture(surface, manager)`.
+    ///
+    /// # Safety
+    /// `surface` and `manager` are live C++ objects.
+    pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeTextureRust, texture_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: live box, surface and manager
+        unsafe {
+            (*b).rust =
+                crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast();
+        }
+        b.cast()
+    }
+
+    #[cfg(not(test))]
+    unsafe extern "C" fn surface_free(object: *mut c_void) {
+        // SAFETY: from surface_make
+        unsafe {
+            let b = Box::from_raw(object as *mut CppSurface);
+            crate::dx7::surfobj::ee_dx7sf_destroy(b.counted.rust.cast());
+        }
+    }
+
+    /// `new GESurface(gx_surface, desc, parent)`.
+    ///
+    /// # Safety
+    /// `gx_surface`, `desc`, and `parent` are live.
+    #[cfg(not(test))]
+    pub unsafe fn surface_make(
+        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+        gx_surface: *mut c_void,
+        desc: *const crate::dx7::api::SurfaceDescription,
+        parent: *mut c_void,
+    ) -> *mut c_void {
+        // SAFETY: the deletion frees what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeSurfaceRust, surface_free) };
+        let b = Box::into_raw(Box::new(CppSurface {
+            counted: CppCounted { kind, count: 1, rust: core::ptr::null_mut() },
+            logical_shift: 0,
+            logical_width: 0,
+            logical_height: 0,
+        }));
+        // SAFETY: live box, gx_surface, desc, parent
+        unsafe {
+            (*b).counted.rust = crate::dx7::surfobj::ee_dx7sf_new(host, b.cast(), gx_surface, desc, parent).cast()
+        };
+        b.cast()
+    }
+
+    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
+    ///
+    /// # Safety
+    /// `dd` is a live `GXDirectDraw*`, `name` a C string.
+    #[cfg(not(test))]
+    pub unsafe fn screen_make(
+        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+        dd: *mut c_void,
+        name: *const c_char,
+        attached: bool,
+        shares_primary: bool,
+    ) -> *mut c_void {
+        let s = Box::into_raw(Box::new(CppScreen {
+            texture_manager: core::ptr::null_mut(),
+            rasterizer_index: 0,
+            dx7: core::ptr::null_mut(),
+        }));
+        // SAFETY: live box, dd and C string
+        unsafe {
+            let mut u = CppUString { rec: ee_base::ustring::ee_ustring_new_text(name) };
+            let dx7 = crate::dx7::scrobj::ee_dx7sc_new(
+                host,
+                s.cast(),
+                core::ptr::null_mut(),
+                dd,
+                (&u as *const CppUString).cast(),
+                attached,
+                shares_primary,
+            );
+            (*s).dx7 = dx7.cast();
+            crate::dx7::scrobj::ee_dx7sc_start(dx7);
+            u.free();
+        }
+        s.cast()
+    }
+
+    /// `delete (GEScreen*)p`.
+    ///
+    /// # Safety
+    /// `p` is NULL or from [`screen_make`], not used again.
+    #[cfg(not(test))]
+    pub unsafe fn screen_free(p: *mut c_void) {
+        if p.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(p as *mut CppScreen);
+            crate::dx7::scrobj::ee_dx7sc_destroy(b.dx7.cast());
         }
     }
 }
@@ -531,7 +918,7 @@ pub mod testing {
 
     /// A C++-layout reference-counted object around a Rust object (count 1).
     pub fn new_counted(rust: *mut c_void) -> usize {
-        Box::into_raw(Box::new(CppCounted { vtable: std::ptr::null(), count: 1, rust })) as usize
+        Box::into_raw(Box::new(CppCounted { kind: 0, count: 1, rust })) as usize
     }
 
     /// Frees an object from [`new_counted`] (not its Rust object).

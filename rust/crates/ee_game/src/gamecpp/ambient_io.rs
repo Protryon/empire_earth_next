@@ -24,7 +24,7 @@ use ee_audio::sound::objects::{ee_sound_node_dereference, EeSoundNode};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::random::EeURandom;
 
-use super::{h, hp, ptr, O, P};
+use super::{h, ptr, O, P};
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
@@ -283,8 +283,7 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
 
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
 /// enemy bomber over one of the local player's towns (from the atomic epochs on) as an air raider.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
+fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, copied
     let k = unsafe { *crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) };
@@ -300,7 +299,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
         return;
     }
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let owner = hp(O::UnPlayer, u, &[]);
+    let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the players' records, copied
     let id = unsafe { (*crate::gamecpp::records::pl_rts(owner)).mPlayerID } as usize;
     // SAFETY: as above
@@ -318,8 +317,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
     for i in (0..towns).rev() {
         // the town's area (an EEAIArea is its record)'s HullContains
         let town = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(i as usize)) as usize;
-        let area = (town + ee_sim::world::layout::layout().town_area as usize)
-            as *const ee_sim::astar::area::EeAStarAreaRecord;
+        let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
         let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
         // SAFETY: a live town of the player
         if unsafe { ee_sim::astar::area_ops::ee_astar_area_hull_contains(area, point) } {
@@ -330,8 +328,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
+fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, read at once
     let resource =
@@ -385,6 +382,15 @@ fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
     // SAFETY: in the storage
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
+}
+
+/// The game's analyzer's count of a complex unit (its class's kind) and of a tree (FillRenderLists' ambient frame).
+pub fn game_count_unit(unit: P) {
+    ee_gamecpp_ambient_count_unit(game().1, unit as *mut c_void);
+}
+
+pub fn game_count_tree(unit: P) {
+    ee_gamecpp_ambient_count_tree(game().1, unit as *mut c_void);
 }
 
 /// `gAmbientSoundManager.ClearSounds()`.

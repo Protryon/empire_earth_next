@@ -40,22 +40,6 @@ constexpr static const int32_t EE_WON_HOSTBASE_SEND_TIME = 10;
 
 constexpr static const int32_t EE_WON_HOSTBASE_RECV_TIME = 11;
 
-/// What a new op of the game is given after its bind (R6 WON lobby and network round 35: the constructor of the C++
-/// subclass DetectFirewallOp, deleted; `RustServerOp::NewFirewall`).
-enum class EeWonHostInit {
-  /// nothing more
-  None = 0,
-  /// `DetectFirewallOp(obj)`: the server context `obj` (`Set(EE_WON_REQHOST_CONTEXT, obj)`)
-  Firewall = 1,
-  /// `GetCertOp(auth)` (the deleted subclass, R6 WON lobby and network round 36): the auth context's server
-  /// context `obj`, then the auth context `obj2`
-  GetCert = 2,
-  /// `PeerAuthOp(addr, auth, type, socket)`: the auth type `num`, the auth context `obj`, the socket `obj2`
-  PeerAuth = 3,
-  /// `PeerAuthServerOp(auth, socket)`: no auth type, the auth context `obj`, the socket `obj2`
-  PeerAuthServer = 4,
-};
-
 extern "C" {
 
 /// The op's member by number (`ServerOp`'s accessors).

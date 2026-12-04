@@ -1,7 +1,7 @@
 //! The Graphics Engine's start-up (Graphics Engine.cpp's `GEInitialize` and `GEShutdown`): the shutdown hook, the
 //! built-in fonts, and the T&L rasterizer added when it activates and finds a screen (the original's `PIMIsValid`:
 //! activate, count the screens, deactivate). The calls are Rust's (`direct`) but the rasterizer itself, a C++ static
-//! (`ee_gecpp_tnl_rasterizer`, lle/GERasterizer.h).
+//! (`direct`, lle/GERasterizer.h).
 
 use std::ffi::{c_long, c_ulong, c_void};
 
@@ -11,7 +11,7 @@ ee_base::cpp_shims! {
     trait GeStartCpp;
     fn fonts_register_builtin() -> bool = direct::fonts_register_builtin;
     fn fonts_missing() = direct::fonts_missing;
-    fn tnl_rasterizer() -> *mut c_void = ee_gecpp_tnl_rasterizer;
+    fn tnl_rasterizer() -> *mut c_void = direct::tnl_rasterizer;
     fn activate(rasterizer: *mut c_void) -> c_long = direct::activate;
     fn screen_count(rasterizer: *mut c_void) -> c_ulong = direct::screen_count;
     fn deactivate(rasterizer: *mut c_void) = direct::deactivate;
@@ -57,6 +57,23 @@ mod direct {
                 c"PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)".as_ptr(),
             )
         }
+    }
+
+    pub fn tnl_rasterizer() -> *mut c_void {
+        static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        *TNL.get_or_init(|| {
+            // SAFETY: UString is one pointer to EeUString; ee_ge_game_rast_new copies the name via str_new_copy.
+            unsafe {
+                let name = ee_base::ustring::ee_ustring_new_text(c"Direct3D Hardware TnL".as_ptr());
+                let p =
+                    Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
+                let rust = crate::ge::game_hosts::ee_ge_game_rast_new(p.cast(), core::ptr::addr_of!(name).cast());
+                (*p).rust = rust;
+                (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);
+                ee_base::ustring::ee_ustring_delete(name);
+                p as usize
+            }
+        }) as *mut c_void
     }
 
     pub fn activate(rasterizer: *mut c_void) -> c_long {
