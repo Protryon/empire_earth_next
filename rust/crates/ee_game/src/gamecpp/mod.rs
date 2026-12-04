@@ -95,7 +95,6 @@ pub mod msg_capture;
 // ---- round 10, lane D: the Empire Earth directory's managers and utilities
 pub mod camera_host;
 pub mod cheats;
-#[cfg(not(test))]
 pub(crate) mod rmap_host;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
@@ -331,11 +330,6 @@ pub enum EeGameCpp {
     PlSetNameFromSlot,
     PlSetCivilizationPoints,
     RulesSpeedFactor,
-    VecPlayersNew,
-    VecPlayersDelete,
-    VecPlayersPush,
-    VecPlayersSize,
-    CreateRandomMap,
     LobbyMapTypeScenDefault,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
     NewChatAction,

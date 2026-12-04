@@ -521,13 +521,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
-    case O::VecPlayersNew: return P64(new std::vector<EEPlayer*>);
-    case O::VecPlayersDelete: delete (std::vector<EEPlayer*>*)p;
-        break;
-    case O::VecPlayersPush: ((std::vector<EEPlayer*>*)p)->push_back((EEPlayer*)a[0]);
-        break;
-    case O::VecPlayersSize: return (int64_t)((std::vector<EEPlayer*>*)p)->size();
-    case O::CreateRandomMap: return EERandomMap::CreateRandomMap(OPT, *(std::vector<EEPlayer*>*)a[0], (unsigned long)a[1], OPT->mMapType, (unsigned long)a[2], (EEMap*)a[3], *(GE3DPoint*)a[4]);
     case O::LobbyMapTypeScenDefault: gWorld.mLobbyOptions.mMapType = UWideString(UString("ScenDefault") + gScenarioExtension);
         break;
     // ---- the message bodies' C++ calls and members (gamecpp message.rs, msg_host.rs, msg_objs.rs, persistent.rs; were
@@ -1563,5 +1556,10 @@ double EECore10OpDF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     default: return EECore10OpD7F(inOp, p, a, f);
     }
+}
+
+long EEOpenSaveGameFile(const UString& inName, const UString& inDirectory, FSFileSpec*& outFile)
+{
+    return gDataPath->FindFile(inDirectory + inName, outFile);
 }
 

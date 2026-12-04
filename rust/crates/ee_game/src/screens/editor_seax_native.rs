@@ -62,6 +62,8 @@ mod sys {
 const PATH_POINT: c_ulong = 223;
 const CATEGORY_RESOURCE: c_ulong = 1;
 
+static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::new((Vec::new(), [0.0; 3]));
+
 /// A statement answered here, None for the C++'s. `i` and `f` the statement's integers and floats, `p` and `q` its
 /// objects.
 ///
@@ -416,6 +418,47 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_CREATE_AT => {
                 sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, t as i64, i(0) as i64 * 2, n.cast())
                     as isize
+            }
+            EE_SCREENS_SEAX_PLAYERS_CLEAR => {
+                SEAX_RMAP.lock().unwrap().0.clear();
+                0
+            }
+            EE_SCREENS_SEAX_PLAYERS_PUSH => {
+                SEAX_RMAP.lock().unwrap().0.push(g_player(i(0) as usize));
+                0
+            }
+            EE_SCREENS_SEAX_POINT_ZERO => {
+                SEAX_RMAP.lock().unwrap().1 = [0.0; 3];
+                0
+            }
+            EE_SCREENS_SEAX_RANDOM_MAP => {
+                let players = SEAX_RMAP.lock().unwrap().0.clone();
+                let seed = crate::gamecpp::records::user_interface().mRandomSeed as u32;
+                let gen = ee_sim::rmap::object::ee_rmap_generator_text(i(1) as u32 as c_ulong, false);
+                let mut point = SEAX_RMAP.lock().unwrap().1;
+                crate::gamecpp::rmap_host::create_random_map(
+                    p,
+                    &players,
+                    i(0) as u32,
+                    gen,
+                    seed,
+                    map() as usize,
+                    &mut point,
+                );
+                SEAX_RMAP.lock().unwrap().1 = point;
+                0
+            }
+            EE_SCREENS_SEAX_POINT_X => {
+                *f = SEAX_RMAP.lock().unwrap().1[0];
+                0
+            }
+            EE_SCREENS_SEAX_POINT_Y => {
+                *f = SEAX_RMAP.lock().unwrap().1[1];
+                0
+            }
+            EE_SCREENS_SEAX_POINT_Z => {
+                *f = SEAX_RMAP.lock().unwrap().1[2];
+                0
             }
             _ => return crate::screens::editor_seax_more::more(op, p, q, integers),
         })

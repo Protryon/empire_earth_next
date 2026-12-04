@@ -23,7 +23,6 @@
 #include "ee/EEScenarioManager.h"
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EEDatabaseTables.h"
-#include "ee/EERandomMapClass.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEScreenEvent.h"
 #include "ee/EEGhostUnit.h"
@@ -80,8 +79,7 @@ static GERectangle sSeuRectangle;   // the box selection's rectangle (this threa
 // one reads are the statics below (the original's locals of one case).
 
 static long sSeaxLong[4];                       // Raise's rectangle, GetMapDimensions', GetClosestTile's outputs
-static std::vector<EEPlayer*> sSeaxPlayers;     // the random map's players
-static GE3DPoint sSeaxPoint;                    // the random map's start location, the camera object's point
+static GE3DPoint sSeaxPoint;                    // the camera object's point
 static std::vector<EEUnit*> sSeaxWalls;         // PlanWall's walls (the original's local, dropped)
 static unsigned long sSeaxSelection;            // the elevation list's selection
 static unsigned long sSeaxRead;                 // a file read's count
@@ -154,15 +152,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_OPTIONS_NEW: return (intptr_t)new EEGameOptions;
     case EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: ee_gamecpp_options_map_dimensions(static_cast<EEGameOptions*>(p), &(sSeaxLong[0]), &(sSeaxLong[1])); return 0;
     case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
-    case EE_SCREENS_SEAX_PLAYERS_CLEAR: sSeaxPlayers.clear(); return 0;
-    case EE_SCREENS_SEAX_PLAYERS_PUSH: sSeaxPlayers.push_back(gWorld.mPlayers[i[0]]); return 0;
-    case EE_SCREENS_SEAX_POINT_ZERO: sSeaxPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_SCREENS_SEAX_RANDOM_MAP:
-        EERandomMap::CreateRandomMap(static_cast<EEGameOptions*>(p), sSeaxPlayers, (unsigned long)i[0], EERMGetGeneratorName((unsigned long)i[1]), gUserInterface->mRandomSeed, gWorld.mMap, sSeaxPoint);
-        return 0;
-    case EE_SCREENS_SEAX_POINT_X: f[0] = sSeaxPoint.mX; return 0;
-    case EE_SCREENS_SEAX_POINT_Y: f[0] = sSeaxPoint.mY; return 0;
-    case EE_SCREENS_SEAX_POINT_Z: f[0] = sSeaxPoint.mZ; return 0;
     case EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS: static_cast<EEPlayer*>(p)->LoadUnitClassButtons(static_cast<EEUnit*>(q)->GetUnitClass()->GetUnitType()); return 0;
     case EE_SCREENS_SEAX_WALLS_CLEAR: sSeaxWalls.clear(); return 0;
     case EE_SCREENS_SEAX_PLAN_WALL:

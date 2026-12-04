@@ -23,9 +23,7 @@ PLATFORM_UNITS = [
                   # the fonts built in (PORT.md step 4.5; the C compiler's #embed, PlatFont itself is Rust)
                   "Platform/Common/PlatFontData.c"]
 EXTRA_UNITS = {"lle": PLATFORM_UNITS,
-               "exe": [# EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
-                       "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
-                       # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
+               "exe": [# the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
                        # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0 (the editor's
                        # command control's 0x197261..0x197393 and the trigger tab's selection control's
