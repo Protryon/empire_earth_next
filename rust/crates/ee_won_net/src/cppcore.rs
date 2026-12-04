@@ -225,8 +225,13 @@ pub fn core() -> Option<&'static EeWonCoreHooks> {
     unsafe { CORE.load(Ordering::Acquire).as_ref() }
 }
 
+/// The bound core table pointer (null if unbound).
+pub fn bound_core() -> *const EeWonCoreHooks {
+    CORE.load(Ordering::Acquire)
+}
+
 /// The Rust object of a C++ object (null for none).
-pub(crate) fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
+pub fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
     if object.is_null() {
         return null_mut();
     }

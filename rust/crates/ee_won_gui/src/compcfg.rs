@@ -2775,6 +2775,15 @@ pub extern "C" fn ee_won_cfg_made_new(kind: crate::cfgkind::EeWonCfgKind) -> *mu
 /// members last to first, the group).
 ///
 /// # Safety
+/// `((ComponentConfig*)cfg)->mConfigError.mData.get()` for a Rust-made `ComponentConfig`.
+pub fn game_config_error(cfg: *const c_void) -> *mut crate::guistrobj::EeWonGstr {
+    if cfg.is_null() {
+        return crate::guistrobj::ee_won_gstr_empty();
+    }
+    // SAFETY: `cfg` came from `ee_won_cfg_made_new`
+    unsafe { (*(cfg as *const EeWonMadeCompCfg)).config_error }
+}
+
 /// `p` is from [`ee_won_cfg_made_new`], its last reference gone.
 pub(crate) unsafe fn free_made(p: *mut c_void) {
     // SAFETY: the contract

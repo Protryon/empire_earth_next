@@ -185,6 +185,7 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     default: return 0;
     }
 }
+[[maybe_unused]] static const bool sRegHost = (ee_won_gui_config_set_reg_host(RegHost), true);
 void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); }
 }
 

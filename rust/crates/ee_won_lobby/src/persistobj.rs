@@ -1320,6 +1320,47 @@ pub extern "C" fn ee_won_persist_set_lobby(f: Option<extern "C" fn() -> *mut EeW
     LOBBY.store(f.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Returns the lobby's `EeWonPersist*` (NULL without lobby data).
+#[no_mangle]
+pub extern "C" fn ee_won_persist_lobby() -> *mut EeWonPersist {
+    lobby()
+}
+
+unsafe fn free_made_persist(data: *mut c_void) {
+    // SAFETY: `data` came from `ee_won_persist_new`
+    unsafe { ee_won_persist_free(data as *mut EeWonPersist) };
+}
+
+extern "C" fn game_persist_fn() -> *mut EeWonPersist {
+    crate::lobbyprv::game_persist()
+}
+
+/// A new Rust-made `LobbyPersistentData` (`EeWonRcKind::Boxed`, 0 references; `EeWonPersist*` at +16).
+pub fn made_new() -> *mut c_void {
+    ee_won_persist_set_lobby(Some(game_persist_fn));
+    // SAFETY: machine id read (null out flag)
+    let id = unsafe { ee_won_net::cdkeystore::ee_won_cdkey_machine_id(std::ptr::null_mut()) } as i32;
+    let key: [i32; 2] = [0x22fa_655f_u32 as i32, id];
+    let host = EeWonPersistHost { ctx: std::ptr::null_mut(), op: None };
+    let ws = if cfg!(windows) { 2 } else { 4 };
+    ee_won_net::rckind::boxed_new(
+        |_| {
+            // SAFETY: `key` is 8 valid bytes
+            unsafe { ee_won_persist_new(host, ws, key.as_ptr().cast(), std::mem::size_of_val(&key)) }.cast()
+        },
+        free_made_persist,
+    )
+}
+
+/// The `EeWonPersist*` inside a Rust-made `LobbyPersistentData*`.
+pub fn made_persist(p: *const c_void) -> *mut EeWonPersist {
+    if p.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `p` is a live Rust-made `LobbyPersistentData` (`RcBoxed`)
+    unsafe { ee_won_net::rckind::boxed_data(p) as *mut EeWonPersist }
+}
+
 /// `time(NULL)` as a `long` (the C++ `long`: 32 bits on Windows).
 fn time_now() -> c_long {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as c_long)

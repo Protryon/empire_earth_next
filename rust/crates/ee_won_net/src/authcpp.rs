@@ -157,6 +157,54 @@ pub unsafe extern "C" fn ee_won_authctx_new_default(
     }
 }
 
+unsafe extern "C" fn new_cert_op_made(ctx: *mut c_void) -> *mut c_void {
+    // SAFETY: `ctx` is a live Rust-made `AuthContext` (`RcBoxed`)
+    let core = unsafe { crate::rckind::boxed_data(ctx) } as *const EeWonAuthCtx;
+    // SAFETY: `core` is live
+    let servers = unsafe { crate::authobj::ee_won_authctx_server_context_borrowed(core) };
+    // SAFETY: `servers` and `ctx` are live `RefCount*`s
+    unsafe {
+        crate::netmade::ee_won_netmade_host_op_init(
+            crate::certhost::ee_won_hostop_getcert(),
+            crate::hostbase::EeWonHostInit::GetCert,
+            servers,
+            ctx,
+            0,
+        )
+    }
+}
+
+unsafe fn free_made_auth(data: *mut c_void) {
+    crate::objreg::leave(data);
+    // SAFETY: `data` came from `ee_won_authctx_new_default`
+    unsafe { crate::authobj::ee_won_authctx_free(data as *const EeWonAuthCtx) };
+}
+
+/// A new Rust-made `AuthContext` (`EeWonRcKind::Boxed`, 0 references; R6 WON round 56).
+#[no_mangle]
+pub extern "C" fn ee_won_authctx_made_new() -> *mut c_void {
+    crate::rckind::boxed_new(
+        |rc| {
+            let servers = crate::servctx::ee_won_ctx_make();
+            // SAFETY: `rc` and `servers` are live Rust-made `RefCount*`s
+            let c = unsafe {
+                ee_won_authctx_new_default(rc, crate::cppcore::bound_core(), Some(new_cert_op_made), servers)
+            };
+            c.cast_mut().cast()
+        },
+        free_made_auth,
+    )
+}
+
+/// The `EeWonAuthCtx*` inside a Rust-made `AuthContext*` (`RcBoxed`; null for null).
+pub fn made_auth_core(auth: *const c_void) -> *const EeWonAuthCtx {
+    if auth.is_null() {
+        return std::ptr::null();
+    }
+    // SAFETY: `auth` is a live Rust-made `AuthContext` (`RcBoxed`)
+    unsafe { crate::rckind::boxed_data(auth) as *const EeWonAuthCtx }
+}
+
 #[cfg(test)]
 #[path = "authcpp_tests.rs"]
 mod tests;

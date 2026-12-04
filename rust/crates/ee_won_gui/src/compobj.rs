@@ -482,7 +482,7 @@ const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, ext) == EE_WON_COMP_E
 
 /// `new ComponentEvent(comp, kind, item)` in the game: the component and the item (0 for none) held, no reference
 /// to the event yet.
-pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
+pub fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
     new_comp_event_ext(comp, kind, item, 0, None)
 }
 

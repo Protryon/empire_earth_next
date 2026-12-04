@@ -248,6 +248,7 @@
 #include "rust/won_lobby/evmap.h"
 #include "rust/won_lobby/ffi_lan.h"
 #include "rust/won_lobby/flow.h"
+#include "rust/won_lobby/gameprv.h"
 #include "rust/won_lobby/hostops.h"
 #include "rust/won_lobby/imgtext.h"
 #include "rust/won_lobby/lanlogic.h"

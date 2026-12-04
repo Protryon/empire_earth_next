@@ -35,7 +35,7 @@ WON_MODEL_FWD(LobbyFriend);
 // gone). The host is WONLobbyPrv.cpp's LobbyPopupHost.
 // the options popups (ClientOptionsPopup, GameOptionsPopup, FriendOptionsPopup until WON round 22: Init forwards):
 // a new popup of kind k, its Init(a, b, c) and LobbyOpenPopup as a standard popup
-void LobbyOpenRustPopup(EeWonLobbyPopupKind k, intptr_t a, intptr_t b = 0, intptr_t c = 0);
+// (LobbyOpenRustPopup is an inline forwarder in WONLobbyCore.h since R6 WON round 56)
 
 }
 #endif

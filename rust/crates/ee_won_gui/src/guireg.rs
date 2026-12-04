@@ -356,6 +356,23 @@ pub type EeWonGuiRegHostFn = Option<unsafe extern "C" fn(entry: EeWonGuiReg) -> 
 /// The control ids `WONGUIConfig_Init` registers last (WONLobbyGUI.h `ControlId_Ok`, `ControlId_Cancel`).
 const CONTROL_IDS: [(&str, i32); 2] = [("Ok", 100001), ("Cancel", 100002)];
 
+/// The game's `RegHost`, registered once at static initialisation (WindowManager.cpp).
+static REG_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[no_mangle]
+pub extern "C" fn ee_won_gui_config_set_reg_host(host: EeWonGuiRegHostFn) {
+    REG_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
+}
+
+/// Runs `WONGUIConfig_Init` using the registered `RegHost`.
+pub fn game_config_init() {
+    let h = REG_HOST.load(std::sync::atomic::Ordering::Acquire);
+    // SAFETY: stored by `ee_won_gui_config_set_reg_host`
+    let host: EeWonGuiRegHostFn = (h != 0).then(|| unsafe { std::mem::transmute(h) });
+    // SAFETY: `host` is the game's `RegHost`
+    unsafe { ee_won_gui_config_init(host) };
+}
+
 /// `WONGUIConfig_Init`: every entry's allocator added (the first of a name stays), then the control ids.
 ///
 /// # Safety

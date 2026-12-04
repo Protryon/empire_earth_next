@@ -295,7 +295,8 @@ CHECKS = [
     dict(enum="EeWonNetDispOp", header="won_lobby/netdisp.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # whether we host the game, over the staging logic (R6 WON lobby and network round 41)
-         rust=[(RS / "ee_won_lobby" / "src" / "netdisp.rs", "game_op")], allowed={}),
+         rust=[(RS / "ee_won_lobby" / "src" / "netdisp.rs", "game_op"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "netdisp_op")], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
     # the lobby's sounds' host: all of it Rust in the game (ee_game won_glue.rs, R6 WON lobby and network round 45)
     dict(enum="EeWonEeSoundOp", header="won_lobby/eesound.h", hosts=[],
@@ -306,7 +307,8 @@ CHECKS = [
          # sound are soundobj.rs's in the game (R6 WON GUI round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_run_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "call"),
-               (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_window_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_window_op"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "run_op")], allowed={}),
     # the lobby's root screen (R6 WON round 32: rootscreen.rs; its host RootScreen.cpp's, in WONLobbyPrv.cpp since round 41)
     dict(enum="EeWonRootScreenOp", header="won_lobby/rootscreen.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
@@ -351,7 +353,8 @@ CHECKS = [
     # one host in LobbyNetCtrlHost.cpp since round 40)
     # R6 WON round 54 (E): the resource table's allocators in the game (lobbyalloc.rs prv)
     dict(enum="EeWonLobbyPrvOp", header="won_lobby/lobbyprv.h", hosts=[LOBBY / "WONLobbyPrv.cpp"],
-         rust=[(RS / "ee_won_lobby" / "src" / "lobbyalloc.rs", "prv")], allowed={}),
+         rust=[(RS / "ee_won_lobby" / "src" / "lobbyalloc.rs", "prv"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "game_prv_host")], allowed={}),
     # the lobby's top container (R6 WON lobby/net round 40: lobbyscreens.rs; LobbyContainer.cpp merged into WONLobbyPrv.cpp)
     dict(enum="EeWonLobbyScreensOp", header="won_lobby/lobbyscreens.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "screens_ref"), (RS / "ee_won_lobby" / "src" / "lobbyscreens.rs", "game_op")], allowed={}),
     # (the game's answers all Rust since WON lobby/net 43: modelbuf.rs game_op; LobbyModelHost.cpp deleted)
@@ -371,8 +374,8 @@ CHECKS = [
     # R6 WON lobby and network round 35: the typed config values' containers (the drivers' C++ members since WON lobby/net 43), the logic manager, the error screen
     dict(enum="EeWonCfgValOp", header="won_net/cfgval.h",
          hosts=[ROOT / "tests" / "won" / "drv" / "won_drv_Config_ConfigObject.inl"], rust=[], allowed={}),  # (the drivers' only)
-    dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref"), (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logicmgr_op")], allowed={}),
-    dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[],
+    dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref"), (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logicmgr_op"), (RS / "ee_won_lobby" / "src" / "logicmgr.rs", "op")], allowed={}),
+    dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "gameprv.rs", "errscreen_op")],
          allowed={v: "R6 WON round 54: the game builds the dialog in Rust (errscreen.rs game_build, no op); won_logic35's world answers it"
                   for v in ("DialogNew DialogNoEscape BackgroundNew LabelNew LabelWrap LabelCenter LabelFit TextNew TextAppendError "
                             "LabelSetText OkTextNew ButtonNew ButtonFlags ButtonSize ButtonFocus LayoutBackground LayoutLabel "
