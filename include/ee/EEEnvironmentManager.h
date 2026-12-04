@@ -8,9 +8,7 @@
 
 class EEEnvironmentManager : public EeEnvironmentFields {
 public:
-    EEEnvironmentManager();                 // 0x12ed4e (tag 0xc)
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    EEEnvironmentManager();
     ~EEEnvironmentManager();
 
 };

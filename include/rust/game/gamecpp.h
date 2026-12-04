@@ -3679,6 +3679,8 @@ extern int64_t ee_contagion_world(uint32_t op,
                                   float x,
                                   void *io);
 
+extern int64_t ee_units_game_over_host(int32_t op, int64_t a, int64_t b);
+
 extern int64_t ee_units_player_body_host(int32_t op,
                                          void *player,
                                          uint64_t a,

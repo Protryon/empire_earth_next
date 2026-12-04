@@ -50,18 +50,6 @@ public:
         this->mFromLocalPlayer = inFromLocalPlayer;
     }
 };
-class EEABootClientFromCanceledGame : public EEARust {
-public:
-    EEABootClientFromCanceledGame(long inStringID = 0, bool inNoPop = false) : EEARust(EE_SCREENS_GA_BOOT)
-    {
-        this->mStringID = (int32_t)inStringID;
-        this->mNoPop = inNoPop;
-    }
-};
-class EEACenterCamera : public EEARust {
-public:
-    EEACenterCamera() : EEARust(EE_SCREENS_GA_CENTER_CAMERA) {}
-};
 class EEAJoinOrHostAGame : public EEARust {
 public:
     EEAJoinOrHostAGame(long inMode, const UWideString& inPlayerName, const UWideString& inGameName) : EEARust(EE_SCREENS_GA_JOIN)
@@ -71,10 +59,6 @@ public:
         this->mGameName = inGameName;
     }
 };
-class EEALasso : public EEARust {
-public:
-    EEALasso(uint32_t inKind = EE_SCREENS_GA_LASSO) : EEARust(inKind) {}
-};
 class EEAMouseClick : public EEARust {
 public:
     EEAMouseClick(uint32_t inKind = EE_SCREENS_GA_MOUSE_CLICK) : EEARust(inKind) {}
@@ -82,19 +66,6 @@ public:
 class EEAResetAllPlayerInfo : public EEARust {
 public:
     EEAResetAllPlayerInfo(std::vector<unsigned long> inPlayers) : EEARust(EE_SCREENS_GA_RESET_PLAYERS) { this->mPlayers = inPlayers; }
-};
-class EEASaveGame : public EEARust {
-public:
-    EEASaveGame(const UString& inFileName, bool inFlag, UString inDescription) : EEARust(EE_SCREENS_GA_SAVE_GAME)
-    {
-        this->mFileName = inFileName;
-        this->mFlag = inFlag;
-        this->mDescription = inDescription;
-    }
-};
-class EEAScroll : public EEARust {
-public:
-    EEAScroll() : EEARust(EE_SCREENS_GA_SCROLL) {}
 };
 class EESEAQuickSaveLoad : public EEARust {
 public:
@@ -109,9 +80,9 @@ class EESETSAMouseClick : public EESEAMouseClick {
 public:
     EESETSAMouseClick() : EESEAMouseClick(EE_SCREENS_GA_TRIGGER_CLICK) {}
 };
-class EESEALasso : public EEALasso {
+class EESEALasso : public EEARust {
 public:
-    EESEALasso(uint32_t inKind = EE_SCREENS_GA_EDITOR_LASSO) : EEALasso(inKind) {}
+    EESEALasso(uint32_t inKind = EE_SCREENS_GA_EDITOR_LASSO) : EEARust(inKind) {}
 };
 class EESEAChangeLoadText : public EEARust {
 public:
@@ -137,5 +108,4 @@ public:
 };
 
 extern GETransformation gMiniMapTransformation;
-bool EEIsValidName(const UWideString& inName);
 #endif
