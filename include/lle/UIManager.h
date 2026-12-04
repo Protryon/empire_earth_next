@@ -36,33 +36,13 @@ public:
     ~UIManager();
     // Marks a rectangle dirty: on the top form directly, else on that form and every visible form above that overlaps it
     void AddDirtyRectangle(const GERectangle& inRectangle, UIForm* inForm) { this->CallRect(EeUiManagerCall::AddDirtyRectangle, (intptr_t)inForm, inRectangle); }
-    // Passes an IME result string to the top form, under the UI lock
-    void AddIMEResultString(const UWideString& inString) { this->Call(EeUiManagerCall::AddImeResult, (intptr_t)&inString); }
-    // Passes the IME composition string, attributes and cursor to the top form under the UI lock; returns its result
-    long ChangeIMECompositionString(const UWideString& inString, const UString& inAttributes, unsigned long inCursor)
-    {
-        return ee_ui_manager_change_composition(this->mRust, &(const EeUiImeComposition&)EeUiImeComposition{&inString, &inAttributes, inCursor});
-    }
-    void ChangeRasterizer(GERasterizer* inRasterizer) { this->Call(EeUiManagerCall::ChangeRasterizer, (intptr_t)inRasterizer); }
-    // Snapshots every visible form (and the candidate window when open) for drawing; returns the last copy result
-    long CopyData() { return (long)this->Call(EeUiManagerCall::CopyData); }
     // The game's (EEUserInterface.cpp, ee_screens ui_manager_calls.rs): its framed generic background for a background
     // table entry; its own controls from the UI database; the main game form as its class, other forms plain
     UIBackground* CreateUserDefinedBackground(const UIBackgroundTable& inTable);
     UIControl* CreateUserDefinedControl(UIControlsTable& inTable);
     UIForm* CreateForm(const UIDbDataForms& inData);
-    // Draws the snapshotted forms with alpha blending (their text too, unless drawn by GDI) and the candidate window
-    long DrawPolygons() { return (long)this->Call(EeUiManagerCall::DrawPolygons); }
-    // Draws the GDI text of the snapshotted forms and the candidate window, under the draw lock
-    long DrawTextA() { return (long)this->Call(EeUiManagerCall::DrawText); }
-    // The header's getters and setters (the original's inline members, 0x10059fdb..0x1005a269)
-    void ForceUIUpdate() { this->Call(EeUiManagerCall::ForceUiUpdate); }
-    GEBitmap* GetAlphaSortDownBitmap() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 1)); }
-    GEBitmap* GetAlphaSortUpBitmap() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 0)); }
     GEBitmap* GetCheckDownOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 12)); }
-    GEBitmap* GetCheckDownOn() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 14)); }
     GEBitmap* GetCheckOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 11)); }
-    GEBitmap* GetCheckOn() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 13)); }
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
     // Returns the form with the given ID (NULL: none)
     UIForm* GetFormByID(unsigned long inID) const
@@ -70,33 +50,13 @@ public:
         // an unknown ID gives NULL (the original returned the word one past the end of the form list)
         return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)inID));
     }
-    UIForm* GetStackedForm(unsigned long inIndex) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::StackedForm, (intptr_t)inIndex)); } // port (test fixture)
-    GEBitmap* GetDragBarBitmap() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 10)); }
-    // the bitmap by its index (EeUiManagerCall::Bitmap: GetAlphaSortUpBitmap 0 .. GetRadioDownOn 20)
-    GEBitmap* GetBitmap(unsigned long inIndex) const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, (intptr_t)inIndex)); }
-#if defined(LOWLEVELENGINE_EXPORTS) || defined(LLE_CURRENT_HEADERS)   // the exe reads __imp_sLMouseButton inline (0x17d6a9, 37 sites)
-    static ISEntity* GetLMouseButton() { return *reinterpret_cast<ISEntity**>(ee_ui_key_slot(EeUiKey::LeftMouse)); }
-#endif
     GEBitmap* GetRadioDownOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 18)); }
     GEBitmap* GetRadioOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 17)); }
-    GEBitmap* GetRadioOn() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 19)); }
     GERasterizer* GetRasterizer() const { return reinterpret_cast<GERasterizer*>(this->Call(EeUiManagerCall::Rasterizer)); }
-#if defined(LOWLEVELENGINE_EXPORTS) || defined(LLE_CURRENT_HEADERS)   // the exe reads __imp_sRMouseButton inline (27 sites)
-    static ISEntity* GetRMouseButton() { return *reinterpret_cast<ISEntity**>(ee_ui_key_slot(EeUiKey::RightMouse)); }
-#endif
-    GEBitmap* GetSBBitmapDownNormal() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 2)); }
-    GEBitmap* GetSBBitmapDownPressed() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 3)); }
-    GEBitmap* GetSBBitmapLeftNormal() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 4)); }
-    GEBitmap* GetSBBitmapLeftPressed() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 5)); }
-    GEBitmap* GetSBBitmapRightNormal() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 6)); }
-    GEBitmap* GetSBBitmapRightPressed() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 7)); }
-    GEBitmap* GetSBBitmapUpNormal() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 8)); }
-    GEBitmap* GetSBBitmapUpPressed() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 9)); }
     unsigned long GetScreen() const { return (unsigned long)this->Call(EeUiManagerCall::Screen); }
     SESoundManager* GetSoundManager() const { return reinterpret_cast<SESoundManager*>(this->Call(EeUiManagerCall::SoundManager)); }
     UResourceFile* GetStringTable() const { return reinterpret_cast<UResourceFile*>(this->Call(EeUiManagerCall::StringTable)); }
     unsigned long GetUITextureBitDepth() const { return (unsigned long)this->Call(EeUiManagerCall::TextureBitDepth); }
-    bool IsFormVisible(UIForm* inForm) { return this->Call(EeUiManagerCall::IsFormVisible, (intptr_t)inForm) != 0; }
     // Loads the UI database (fonts, forms, backgrounds, controls, control and form events, hot keys) from a directory
     void LoadDatabase(FSPath* inPath, const UString& inDirectory) { ee_ui_manager_load_database(this, inPath, &inDirectory); }
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }
@@ -110,21 +70,13 @@ public:
     void RedrawAll() { this->Call(EeUiManagerCall::RedrawAll); }
     void RegisterControlEventCallback(UIEvent* (*inCallback)(UIForm*, unsigned long)) { this->Call(EeUiManagerCall::RegisterControlCallback, (intptr_t)inCallback); }
     void RegisterFormEventCallback(UIEvent* (*inCallback)(UIManager*, unsigned long)) { this->Call(EeUiManagerCall::RegisterFormCallback, (intptr_t)inCallback); }
-    // Re-lays out every stacked form to the window size and rebuilds the clip rectangles
-    void RelayoutAllForms() { this->Call(EeUiManagerCall::RelayoutAllForms); }
     // Swaps the left and right mouse buttons when the left-handed setting changes
     static void SetMouseLeftHanded(bool inLeftHanded) { ee_ui_manager_set_mouse_left_handed(inLeftHanded); }
-    // Replaces the top form with another (unless already stacked), re-showing what the old one covered; returns OK
-    long SwapForm(UIForm* inForm) { return (long)this->Call(EeUiManagerCall::SwapForm, (intptr_t)inForm); }
     // Sets the music volume; stops the music at 0 and restarts the last track (or the intro) when raised from 0
     void SetMusicVolume(float inVolume) { this->CallPoint(EeUiManagerCall::SetMusicVolume, inVolume, 0.0f); }
     // Loads and starts a music track unless it is the current one (names compared lower-cased)
     void StartMusic(const UWideString& inFileName) { this->Call(EeUiManagerCall::StartMusic, (intptr_t)(const char*)inFileName); }
     void UnlockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 1); }
-    // Runs one UI update: keyboard, mouse, queued events, then any pending music stop or start; returns the mouse result
-    long UpdateUI(const GE2DPoint& inMouseLocation) { return (long)this->CallPoint(EeUiManagerCall::UpdateUi, inMouseLocation.GetX(), inMouseLocation.GetY()); }
-    // Passes a translated character to the top form unless its repeat count is 16 or more; returns its result
-    long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->Call(EeUiManagerCall::UpdateTranslatedKey, (intptr_t)inKey, (intptr_t)inRepeat); }
     // The game's (EEUserInterface.cpp, ee_screens ui_manager.rs): F9 screenshots outside text entry, then the keys
     // passed to the top form when the keyboard changed, a control holds it, or an update is forced; the mouse location
     // and buttons to the top form when the mouse changed, it is captured, or an update is forced
@@ -145,7 +97,6 @@ public:
     // the record's forms as their classes (+0x12c GetFormByID(0xb) in the ctor; +0x130 CreateScenarioEditor's)
     class EEUIFScenarioEditor* GetScenarioEditorForm() const { return (class EEUIFScenarioEditor*)this->mScenarioEditorForm; }
     class EEUIFMainGame* GetMainGameForm() const { return (class EEUIFMainGame*)this->mMainGameForm; }
-    bool GetInScenarioEditor() const { return this->mInScenarioEditor; }
     // the Rust manager's calls out that are not Rust's (ee_ui lle_manager.rs: ee_ui_manager_host comes first)
     // the forwarders' one call into the Rust manager (with a rectangle, with two floats)
     intptr_t Call(EeUiManagerCall inCall, intptr_t inA = 0, intptr_t inB = 0, intptr_t inC = 0, float* ioF = NULL) const { return ee_ui_manager_call(this->mRust, inCall, inA, inB, inC, ioF); }

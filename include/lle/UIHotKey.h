@@ -29,14 +29,6 @@ public:
     UIHotKey(UIForm* inForm, const UIHotKey& inHotKey) : UIEntity(0) { ee_ui_hotkey_copy(this, ee_ui_hotkey_host, const_cast<UIHotKey*>(&inHotKey), inForm, this); }
     ~UIHotKey() { this->Call(EeUiHotKeyCall::Release); }
     void GetHotKeyName(UWideString& outName) { outName = ee_ui_hotkey_display_name(this); }
-    void SetAlwaysFire(bool inAlwaysFire) { this->mAlwaysFire = inAlwaysFire; }
-    void SetDoublePressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 0, (intptr_t)inEvent); }
-    void SetEnabled(bool inEnabled) { this->mEnabled = inEnabled; }
-    void SetJustPressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 1, (intptr_t)inEvent); }
-    void SetJustUnpressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 3, (intptr_t)inEvent); }
-    void SetKey(unsigned long inKey) { this->Call(EeUiHotKeyCall::SetKey, (intptr_t)inKey); }
-    void SetModifier(unsigned long inKey, unsigned char inIndex) { this->Call(EeUiHotKeyCall::SetModifier, (intptr_t)inKey, inIndex); }
-    void SetPressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 2, (intptr_t)inEvent); }
     intptr_t Call(EeUiHotKeyCall inCall, intptr_t a = 0, intptr_t b = 0) { return ee_ui_hotkey_call(this, inCall, a, b); }
     // (the original's sPressedPoll is UIManager.cpp's hot key poll; its sPressedPollAmount, written, read by nothing,
     // went in UI round 16)

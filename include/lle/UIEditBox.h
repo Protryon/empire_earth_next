@@ -26,25 +26,15 @@ public:
         : UIControl(kControlTypeEditBox, inId, inRectangle, inForm, inIndex, inBorderThickness),
       mRust(ee_ui_edit_new(this, ee_ui_edit_host, inFont, inMaxChars, ee_ui_edit_flags(inNumbersOnly, inMultiLine, inPasswordBox),
                            inBorderThickness)) { this->mControlKind = EeUiControlKind::EditBox; }
-    void DeleteText(unsigned long inStartIndex, unsigned long inStartLine, unsigned long inEndIndex,
-                    unsigned long inEndLine) { this->Call(EeUiEditCall::DeleteRange, inStartIndex, inStartLine, inEndIndex, inEndLine); }
     void DeleteText() { this->Call(EeUiEditCall::Clear); }
-    void GetAllText(UWideString& outString) const { outString = (const char*)this->Call(EeUiEditCall::AllText); }
     GEText* GetGEText() const { return reinterpret_cast<GEText*>(this->Call(EeUiEditCall::Text)); }
     unsigned long GetLineCount() const { return (unsigned long)this->Call(EeUiEditCall::LineCount); }
     const char* GetText(unsigned long inLine) const { return (const char*)this->Call(EeUiEditCall::Line, inLine); }
     long GetTextAsInt(unsigned long inLine) const { return atoi(this->GetText(inLine)); }
-    void SelectText() { this->Call(EeUiEditCall::SelectAll); }
-    void SelectText(unsigned long inCaretIndex, unsigned long inStartIndex, unsigned long inCaretLine,
-                    unsigned long inStartLine) { this->Call(EeUiEditCall::Select, inCaretIndex, inStartIndex, inCaretLine, inStartLine); }
     void SetCaretLocation(unsigned long inIndex, unsigned long inLine) { this->Call(EeUiEditCall::SetCaretLocation, inIndex, inLine); }
-    void SetCursorColor(const GEColor& inColor) { this->CallColor(EeUiEditCall::SetCursorColor, inColor); }
-    void SetSelectedBgColor(const GEColor& inColor) { this->CallColor(EeUiEditCall::SetSelectedBgColor, inColor); }
     void SetText(const UWideString& inString) { this->Call(EeUiEditCall::SetText, (intptr_t)(const char*)inString); }
     void SetText(unsigned long inValue) { ee_ui_edit_set_number(this->mRust, inValue); }   // _itoa's decimal
     void ProcessEnterKey() { this->KindVirt(EeUiControlSlot::ProcessEnterKey) || this->Call(EeUiEditCall::ProcessEnterKey); } // slot 0x8c
-    intptr_t CallColor(EeUiEditCall c, const GEColor& k) const { return this->Call(c, 0, 0, 0, 0, k.GetRed(), k.GetGreen(), k.GetBlue()); }
-    intptr_t CallPoint(EeUiEditCall c, const GE2DPoint& p, intptr_t a = 0) const { return this->Call(c, a, 0, 0, 0, p.GetX(), p.GetY()); }
     intptr_t Call(EeUiEditCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, intptr_t d = 0, float f0 = 0.0f, float f1 = 0.0f, float f2 = 0.0f) const { return ee_ui_edit_call(this->mRust, c, a, b, cc, d, UIF4(f0, f1, f2)); }
     EeUiEdit* mRust;                        // the state (editobj.rs)
 };

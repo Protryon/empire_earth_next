@@ -15,8 +15,6 @@
 class LLE_API UIFontTable {
 public:
     UIFontTable() { }
-    // Returns a shared font for a table entry scaled to a pixel height on the screen (NULL for an empty entry)
-    static GEFont* CreateClosestFont(unsigned long inIndex, unsigned long inPixelHeight) { return reinterpret_cast<GEFont*>( ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, inIndex, inPixelHeight, 0, 0, ee_ui_font_table_host)); }
     // Returns a shared font with the given face, style, quality and size, creating it on first use; adds a reference
     static GEFont* FindOrCreateFont(const UString& inName, unsigned long inStyle, unsigned long inQuality, unsigned long inSize) { return reinterpret_cast<GEFont*>(ee_ui_font_tables(EeUiFontsCall::FindOrCreateFont, (intptr_t)&inName, inStyle, inQuality, inSize, ee_ui_font_table_host)); }
 };

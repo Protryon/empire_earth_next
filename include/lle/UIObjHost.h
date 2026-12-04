@@ -39,8 +39,6 @@ struct UIF4 {
     UIF4(const GEColor& c) : f{c.GetRed(), c.GetGreen(), c.GetBlue(), 0.0f} {}
     UIF4(const GERectangle& r) : f{r.mBottom, r.mLeft, r.mRight, r.mTop} {}
     operator float*() { return this->f; }
-    GE2DPoint Point() const { return GE2DPoint(this->f[0], this->f[1]); }
-    GEColor Color() const { return GEColor(this->f[0], this->f[1], this->f[2]); }
     // a number's bits as a float (a buffer slot that carries an integer)
     static float Bits(int32_t inValue)
     {
@@ -50,15 +48,7 @@ struct UIF4 {
     }
     float f[4];
 };
-// the floats a Rust call writes (inCall(args..., f) on a fresh buffer)
-template <class F, class... A> UIF4 UIOut(F inCall, A... inArgs)
-{
-    UIF4 theOut;
-    inCall(inArgs..., theOut.f);
-    return theOut;
-}
 
-// a rectangle as the Rust record (EeUiRect is GERectangle's layout: lle/UILayoutUtility.h's asserts)
 inline EeUiRect UIRect(const GERectangle& inRectangle) { return *reinterpret_cast<const EeUiRect*>(&inRectangle); }
 
 struct UIObjHost {

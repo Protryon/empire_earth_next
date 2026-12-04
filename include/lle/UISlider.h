@@ -20,10 +20,6 @@ public:
     UISlider(unsigned long inId, const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeSlider, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::Slider; this->mRust = ee_ui_slider_new(this, ee_ui_slider_host, inSliderStyle); }
     long GetCurrentRangeValue() const { return (long)this->Call(EeUiSliderCall::CurrentRangeValue); }
     long GetMaxRange() const { return (long)this->Call(EeUiSliderCall::MaxRange); }
-    void SetCurrentRangeValue(long inValue) { this->Call(EeUiSliderCall::SetCurrentRangeValue, inValue); }
-    void SetPageSize(unsigned long inPageSize) { this->Call(EeUiSliderCall::SetPageSize, inPageSize); }
-    void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiSliderCall::SetRange, inMin, inMax); }
-    void ChangeRange(unsigned long inValue) { this->KindVirt(EeUiControlSlot::ChangeRange, inValue) || this->Call(EeUiSliderCall::ChangeRange, inValue); } // slot 0x90
 
     intptr_t Call(EeUiSliderCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_slider_call(this->mRust, c, a, b, f); }
     EeUiSlider* mRust;                      // the state (sliderobj.rs)

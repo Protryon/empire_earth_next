@@ -51,29 +51,23 @@ public:
         { return this->CreateBitmap(inManager, inRectangle, this->GetNormalFileName(), this->GetNormalHasAlpha(), this->GetNormalTextureRect()); }
     GEBitmap* CreatePressedBitmap(UIManager* inManager, const GERectangle& inRectangle) const
         { return this->CreateBitmap(inManager, inRectangle, this->GetPressedFileName(), this->GetPressedHasAlpha(), this->GetPressedTextureRect()); }
-    GEColor GetBackground() const { return reinterpret_cast<const GEColor&>(this->D().background); }
     GEColor GetTextForeground() const { return reinterpret_cast<const GEColor&>(this->D().text_foreground); }
     UString GetNormalFileName() const { return UString(this->D().names[0]); }
     UString GetPressedFileName() const { return UString(this->D().names[1]); }
     UString GetFocusedFileName() const { return UString(this->D().names[2]); }
     GEFont* GetFont() const { return static_cast<GEFont*>(this->D().font); }
-    float GetBackgroundOpacity() const { return this->F().background_opacity; }
     long GetID() const { return this->F().id; }
     long GetFormID() const { return this->F().form_id; }
-    unsigned long GetControlType() const { return this->F().control_type; }
     long GetFormIndex() const { return this->F().form_index; }
     long GetBorderThickness() const { return this->F().border_thickness; }
-    unsigned long GetStringTableID() const { return this->F().string_table_id; }
     const UILayoutUtility& GetLayout() const { return reinterpret_cast<const UILayoutUtility&>(this->D().layout); }
     const GERectangle& GetNormalTextureRect() const { return reinterpret_cast<const GERectangle&>(this->D().normal_rect); }
     const GERectangle& GetPressedTextureRect() const { return reinterpret_cast<const GERectangle&>(this->D().pressed_rect); }
     const GERectangle& GetFocusedTextureRect() const { return reinterpret_cast<const GERectangle&>(this->D().focused_rect); }
-    bool GetIsVisible() const { return this->F().is_visible; }
     bool GetStartChecked() const { return this->F().start_checked; }
     bool GetFocusedHasAlpha() const { return this->F().focused_has_alpha; }
     bool GetPressedHasAlpha() const { return this->F().pressed_has_alpha; }
     bool GetNormalHasAlpha() const { return this->F().normal_has_alpha; }
-    bool GetAlwaysDirty() const { return this->F().always_dirty; }
     bool GetLoopMovie() const { return this->F().loop_movie; }
     // Picks the description's font: scaled to the control or window height when the record asks, else the table font
     void SetupFont(UIManager* inManager, const GERectangle& inRectangle, bool inScaleToWindow) { ee_ui_controls_table_call(this->mRust, EeUiTableCall::SetupFont, (intptr_t)inManager, inScaleToWindow, const_cast<float*>(&inRectangle.mBottom)); }

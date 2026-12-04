@@ -20,8 +20,6 @@ struct UIButtonRust {
     {
         return ee_ui_button_call(inButton->mRust, inCall, a, b, UIF4(f0, f1, f2, f3));
     }
-    static EeUiPoint Point(const GE2DPoint& inPoint) { return EeUiPoint{inPoint.GetX(), inPoint.GetY()}; }
-    static GE2DPoint Point(const EeUiPoint& inPoint) { return GE2DPoint(inPoint.x, inPoint.y); }
     static EeUiRect Rect(const GERectangle& inRectangle)
     {
         return EeUiRect{inRectangle.mBottom, inRectangle.mLeft, inRectangle.mRight, inRectangle.mTop};

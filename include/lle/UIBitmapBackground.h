@@ -23,18 +23,12 @@ public:
         ee_ui_bg_texture(this, reinterpret_cast<const float*>(&inTextureRectangle),
                          reinterpret_cast<const EeUiTextureDescription*>(&inDescription), inTextureFileName);
     }
-    UString GetTextureFileName() const { return UString(reinterpret_cast<const char*>(this->mName)); }
-    // the game's map background (EEUIBMapBackground::LoadBackground) describes the textures it cuts
-    void SetTextureDescription(const GETextureDescription& inDescription)
-        { this->mTextureDescription = *reinterpret_cast<const EeUiTextureDescription*>(&inDescription); }
-    void SetTextureRectangle(const GERectangle& inRectangle) { this->mTextureRectangle = *reinterpret_cast<const EeUiRect*>(&inRectangle); }
 };
 
 
 class LLE_API UIBitmapBackground : public UITextureBackground {
 public:
     UIBitmapBackground(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription, const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, bool inVisible) : UITextureBackground(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm, inDrawPriority, inVisible) { this->Call(EeUiBgCall::BitmapInit); this->mKind = EeUiBgKind::Bitmap; }
-    GEBitmap* GetBitmap() { return static_cast<GEBitmap*>(this->mBitmap); }
     void SetBitmapTexture(GETexture* inTexture) { this->Call(EeUiBgCall::BitmapSetTexture, (intptr_t)inTexture); }
 };
 

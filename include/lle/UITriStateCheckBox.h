@@ -23,18 +23,7 @@ public:
                    UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), false)), inForm, inIndex,
                    inBorderThickness)
     {
-        this->mControlKind = EeUiControlKind::TriStateCheckBox; Call(EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
-    }
-    // ICF-folded (0x100660be)
-    unsigned long GetCheckState() const { return (unsigned long)Call(EeUiButtonCall::TriCheckState); }
-    // ICF-folded (0x100633b1)
-    UITextLabel* GetTextLabel() const { return (UITextLabel*)Call(EeUiButtonCall::TextLabel); }
-    void SetText(const UWideString& inText, GEFont* inFont) { Call(EeUiButtonCall::TriSetText, (intptr_t)&inText, (intptr_t)inFont); }
-    // the original's members (+0x104 mTextLabel, +0x108 mCheckState 0 off, 1 on, 2 "not", +0x10c mHasText; sizeof
-    // 0x110) are the Rust button's record (checkobj.rs)
-    intptr_t Call(EeUiButtonCall inCall, intptr_t a = 0, intptr_t b = 0, float f0 = 0.0f, float f1 = 0.0f) const
-    {
-        return UIButtonRust::Call(this, inCall, a, b, f0, f1);
+        this->mControlKind = EeUiControlKind::TriStateCheckBox; UIButtonRust::Call(this, EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
     }
 };
 
