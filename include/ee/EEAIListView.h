@@ -1,9 +1,6 @@
-// New (port): read-only views of the continent cluster's lists that Rust holds (ee_sim::astar continent.rs, cm.rs).
-// EEAIListView is a view of plain values (valid until that list next changes; it converts to a std::vector copy);
-// EEAIHandleView a view of object addresses held as 64-bit handles (each entry read as the pointer it holds).
+// EEAIListView.h
 #ifndef EE_EEAILISTVIEW_H
 #define EE_EEAILISTVIEW_H
-
 #include <stddef.h>
 #include <stdint.h>
 #include <vector>
@@ -11,7 +8,6 @@
 
 template <class T> class EEAIListView {
 public:
-    // the list a Rust accessor answers: inGet(inArgs..., &count) -> its data (any element type of T's layout)
     template <class F, class... A> EEAIListView(F inGet, A... inArgs) : mSize(0) { this->mData = reinterpret_cast<const T*>(inGet(inArgs..., &this->mSize)); }
     const T* begin() const { return this->mData; }
     size_t size() const { return this->mSize; }
@@ -31,10 +27,8 @@ private:
     size_t mSize;
 };
 
-// the C++ lists the Rust fillers write (one call each)
 template <class V> void EEAIClearList(void* inList) { static_cast<V*>(inList)->clear(); }
 inline void EEAIPushPoint(void* inList, long inX, long inY) { static_cast<std::vector<U2DPoint<long> >*>(inList)->push_back(U2DPoint<long>(inX, inY)); }
 inline void EEAIResizeIDs(void* inList, size_t inSize) { static_cast<std::vector<unsigned short>*>(inList)->resize(inSize); }
 inline uint16_t* EEAIIDsData(void* inList) { return static_cast<std::vector<unsigned short>*>(inList)->data(); }
-
 #endif

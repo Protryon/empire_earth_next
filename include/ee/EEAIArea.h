@@ -31,7 +31,6 @@ public:
 
 protected:
     static EeHullPoint HullPoint(const U2DPoint<long>& inPoint) { EeHullPoint thePoint = {inPoint.mX, inPoint.mY}; return thePoint; }
-    static U2DPoint<long> PointOf(const EeHullPoint& inPoint) { return U2DPoint<long>(inPoint.x, inPoint.y); }
 
 private:
     EEAIArea(const EEAIArea&);

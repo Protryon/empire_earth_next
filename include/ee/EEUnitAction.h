@@ -1,25 +1,17 @@
-// EEUnitAction.h (RECONSTRUCTION; file name inferred). An action (state) of a unit AI script (the unit's +0x1e8,
-// mCommand, is one) and the action and trigger ids. New (port, R5b.4 round 20): the scripts are Rust's (ee_units
-// script.rs: the parser of Unit AI Scripts\*.tai, the actions and their triggers, the name tables, the cache); an
-// action is a Rust object whose first field is its id, all the C++ reads of it. EEUnitTrigger is gone.
+// EEUnitAction.h
 #ifndef EE_EEUNITACTION_H
 #define EE_EEUNITACTION_H
-
 #include <stdint.h>
 
 #include "rust/sim/records.h"
-
 
 class EEUnitAction {
 public:
     uint32_t mType;                         // the action id (5000 is the idle action)
 
-
 private:
     EEUnitAction();                         // made only by the Rust scripts
 };
 
-// The action and trigger ids: Rust's enums (ee_sim unit_ids.rs), emitted back as plain C++ enums with their evidence comments.
 #include "rust/sim/unit_ids.h"
-
 #endif

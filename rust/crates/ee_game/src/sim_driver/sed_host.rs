@@ -748,7 +748,7 @@ pub fn hsb(op: O, p: usize, s: &[u8]) -> i64 {
 /// A text the object holds (its bytes).
 pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
     // SAFETY: the step's live manager or element (the op's object)
-    if let Some(t) = unsafe { scenario_text(op, p, a) } {
+    if let Some(t) = unsafe { scenario_text(op, p, a) }.or_else(|| crate::test_fixture::sed_direct_text(op, p, a)) {
         return t;
     }
     let text = s.map(|s| c_text(s.as_bytes()));

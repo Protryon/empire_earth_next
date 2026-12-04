@@ -7,7 +7,7 @@
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::null_mut;
 
-use ee_base::math::types::Ge3DPoint;
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall};
 use ee_won_gui::compmade::{
@@ -51,6 +51,8 @@ const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 /// cbindgen:ignore
 mod sys {
     use ee_base::math::types::Ge3DPoint;
+    #[cfg(not(test))]
+    use std::ffi::c_char;
     use std::ffi::{c_long, c_ulong, c_void};
 
     extern "C" {
@@ -72,7 +74,23 @@ mod sys {
         pub fn ee_units_pm_step0(kind: i32, unit: *mut c_void);
         pub fn ee_units_group_command_sweep();
         pub fn ee_units_ghost_more(what: i32, ghost: *mut c_void, arg: *mut c_void, a: c_long, b: c_long) -> i64;
+        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
+        pub fn ee_units_uck_dispatch(
+            what: usize,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut f32,
+        ) -> i64;
         pub fn ee_screens_ga_paint_set_area(paint: *mut c_void, l: i32, t: i32, r: i32, b: i32) -> i32;
+        #[cfg(not(test))]
+        pub fn ee_screens_shell_name(s: *const c_void) -> *const c_char;
+        #[cfg(not(test))]
+        pub fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
+        #[cfg(not(test))]
+        pub fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void;
     }
 }
 
@@ -131,6 +149,118 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
 
     let i = c.i;
     let r = match c.op {
+        Op::CanGetTo => {
+            // SAFETY: c.h is a live EEComplexUnit*
+            i64::from(unsafe { ee_sim::astar::cm_unit::ee_astar_cm_can_get_to(c.h, i[0] as c_long, i[1] as c_long) })
+        }
+        Op::CalamityCount => {
+            let m = gc::calamity_objects::calamity_manager();
+            if m != 0 {
+                gc::calamity_objects::mgr(m).mCalamityClasses.mCount as c_ulong as i64
+            } else {
+                0
+            }
+        }
+        Op::FxMessageType => {
+            // SAFETY: c.h is a live NEMessage*
+            i64::from(unsafe { (*(c.h as *const crate::lle::netrecord::EeNeRecordObj)).message_type })
+        }
+        Op::FxMessageLocal => {
+            let cur = rec::world_current_player(rec::g_world());
+            if cur != 0 {
+                // SAFETY: c.h is a live NEMessage*
+                let slot = unsafe { (*(c.h as *const crate::lle::netrecord::EeNeRecordObj)).originating_slot };
+                let by_slot = gc::world::ee_gamecpp_world_player_by_slot(rec::g_world() as *mut c_void, slot) as usize;
+                i64::from(by_slot == cur)
+            } else {
+                0
+            }
+        }
+        Op::FxMouseLock => {
+            // SAFETY: gMouse is live
+            unsafe { ee_base::ts::ee_ts_section_enter(rec::g_mouse_rts().mInputLock.cast()) };
+            0
+        }
+        Op::FxMouseUnlock => {
+            // SAFETY: gMouse is live
+            unsafe { ee_base::ts::ee_ts_section_leave(rec::g_mouse_rts().mInputLock.cast()) };
+            0
+        }
+        Op::FxMouseX => {
+            c.f[0] = rec::g_mouse_rts().mPosition.x;
+            0
+        }
+        Op::FxMouseY => {
+            c.f[0] = rec::g_mouse_rts().mPosition.y;
+            0
+        }
+        Op::FxModifierState => i64::from(
+            ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2),
+        ),
+        Op::FxTileSeenByLocal => {
+            i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
+        }
+        Op::FxCalamityClassAt => {
+            let m = gc::calamity_objects::calamity_manager() as *mut c_void;
+            gc::calamity_objects::ee_gamecpp_calamity_class_of(m, i[0] as c_ulong) as usize as i64
+        }
+        Op::FxCastAtUnit => {
+            let m = gc::calamity_objects::calamity_manager() as *mut c_void;
+            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
+                m,
+                2,
+                i[0] as c_ulong,
+                i[1] as c_ulong,
+                i[3] as c_ulong,
+                0,
+                0,
+                i[2] as c_ulong,
+            ))
+        }
+        Op::FxCastAtLocation => {
+            let m = gc::calamity_objects::calamity_manager() as *mut c_void;
+            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
+                m,
+                1,
+                i[0] as c_ulong,
+                i[1] as c_ulong,
+                0,
+                i[3] as c_long,
+                i[4] as c_long,
+                i[2] as c_ulong,
+            ))
+        }
+        Op::FxCastGlobal => {
+            let m = gc::calamity_objects::calamity_manager() as *mut c_void;
+            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
+                m,
+                0,
+                i[0] as c_ulong,
+                i[1] as c_ulong,
+                0,
+                0,
+                0,
+                i[2] as c_ulong,
+            ))
+        }
+        Op::FxCalamityCount => {
+            gc::calamity_objects::mgr(gc::calamity_objects::calamity_manager()).mCalamities.mCount as i64
+        }
+        Op::FxCalamityEnumAt => {
+            let m = gc::calamity_objects::calamity_manager();
+            // SAFETY: caller checked index against FxCalamityCount
+            let cal = unsafe { *gc::calamity_objects::mgr(m).mCalamities.mData.add(i[0] as usize) } as usize;
+            let kl = rec::cal_links(cal).mClass as usize;
+            // SAFETY: kl is a live EECalamityClass*
+            unsafe { (*rec::kl_fields(kl)).mClassEnum as c_ulong as i64 }
+        }
+        Op::FxCalamityTimeAlive => {
+            let m = gc::calamity_objects::calamity_manager();
+            // SAFETY: caller checked index against FxCalamityCount
+            let cal = unsafe { *gc::calamity_objects::mgr(m).mCalamities.mData.add(i[0] as usize) } as usize;
+            // SAFETY: cal is a live EECalamity*
+            unsafe { (*rec::cal_fields(cal)).mTimeAlive as c_long as i64 }
+        }
         Op::CanDelete => {
             // SAFETY: c.h is a live EEComplexUnit*
             i64::from(unsafe { sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, c.h as *mut c_void, 0, 0, 0) } != 0)
@@ -476,6 +606,112 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     use EeSimDriverSim as O;
 
     let r = match op {
+        O::EditorForm => rec::ui_manager().mScenarioEditorForm as usize as i64,
+        O::ScreenEventOf => {
+            if p != 0
+                // SAFETY: p is a live UIEvent*
+                && unsafe { (*ee_ui::eventobj::fields_of(p as *mut c_void)).mEventKind == ee_ui::eventobj::EeUiEventKind::Screen }
+            {
+                p as i64
+            } else {
+                0
+            }
+        }
+        O::ScreenEventCode => {
+            // SAFETY: p is a live UIEvent*
+            unsafe { (*ee_ui::eventobj::fields_of(p as *mut c_void)).mEventArgs[0] as i64 }
+        }
+        O::PhysicsRandom => {
+            let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
+            if !phys.is_null() {
+                // SAFETY: phys is live
+                unsafe { core::ptr::addr_of_mut!((*phys).random) as usize as i64 }
+            } else {
+                0
+            }
+        }
+        O::MiniMapSnapshot => {
+            let mm = gc::globals::get!(gMiniMap) as *const crate::rts::minimap::EeRtsMiniMapFields;
+            // SAFETY: gMiniMap is live
+            unsafe {
+                crate::app::world_capture::ee_app_capture_minimap_snapshot(
+                    (*mm).mRust.cast(),
+                    (*mm).mPixels,
+                    (*mm).mPixelsPerRow,
+                );
+            }
+            0
+        }
+        O::DmPhysLastOos => {
+            let phys = gc::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
+            // SAFETY: gPhysics is live
+            unsafe { (*phys).members.mLastOutOfSynchChecksum as i64 }
+        }
+        O::DmPhysSetLastOos => {
+            let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
+            // SAFETY: gPhysics is live
+            unsafe { (*phys).members.mLastOutOfSynchChecksum = a[0] as c_ulong };
+            0
+        }
+        O::DmPhysInputs => {
+            let phys = gc::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
+            // SAFETY: gPhysics is live
+            unsafe { (*phys).members.mInputMessagesProcessed as i64 }
+        }
+        O::DmTownHullCount => {
+            let mut len = 0usize;
+            // SAFETY: p is a live EEAIArea* (headed by EeAStarAreaRecord)
+            unsafe {
+                ee_sim::astar::area::ee_astar_area_hull_points(
+                    p as *const ee_sim::astar::area::EeAStarAreaRecord,
+                    &mut len,
+                );
+            }
+            len as c_ulong as i64
+        }
+        O::DmTownHullX => {
+            let mut len = 0usize;
+            // SAFETY: p is a live EEAIArea*; caller bounds a[0] by DmTownHullCount
+            unsafe {
+                let ptr = ee_sim::astar::area::ee_astar_area_hull_points(
+                    p as *const ee_sim::astar::area::EeAStarAreaRecord,
+                    &mut len,
+                );
+                (*ptr.add(a[0] as c_ulong as usize)).x as i64
+            }
+        }
+        O::DmTownHullY => {
+            let mut len = 0usize;
+            // SAFETY: p is a live EEAIArea*; caller bounds a[0] by DmTownHullCount
+            unsafe {
+                let ptr = ee_sim::astar::area::ee_astar_area_hull_points(
+                    p as *const ee_sim::astar::area::EeAStarAreaRecord,
+                    &mut len,
+                );
+                (*ptr.add(a[0] as c_ulong as usize)).y as i64
+            }
+        }
+        O::DmCxCommand => {
+            let cmd = rec::cx(p).mCommand as *const u32;
+            if !cmd.is_null() {
+                // SAFETY: cmd is a live EEUnitAction* (first field mType: u32)
+                unsafe { *cmd as c_long as i64 }
+            } else {
+                -1
+            }
+        }
+        O::DmCxAffectingUnitId => {
+            // SAFETY: caller checked index against DmCxAffectingCount
+            let ae = unsafe { *rec::cx(p).mAffectingAreaEffects.mItems.add(a[0] as usize) }
+                as *const ee_sim::world::heads::AreaEffectHead;
+            // SAFETY: ae is a live Rust-owned EEAreaEffect
+            let u = unsafe { (*ae).fields.mUnit } as usize;
+            if u != 0 {
+                rec::rts(u).mUnitID as c_ulong as i64
+            } else {
+                0
+            }
+        }
         O::PlayerSetStance => {
             let has_map = !rec::g_rts().mMap.is_null();
             let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
@@ -523,13 +759,140 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     Some(r)
 }
 
+/// Direct Rust answers for [`EeSimDriverSim`] float cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sim_float`.
+pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f64> {
+    use gc::records as rec;
+    use EeSimDriverSim as O;
+
+    Some(match op {
+        O::DmCxAeX => {
+            // SAFETY: caller checked index against DmCxAeCount
+            let ae = unsafe { *rec::cx(p).mAreaEffects.mItems.add(a[0] as usize) }
+                as *const ee_sim::world::heads::AreaEffectHead;
+            // SAFETY: ae is a live Rust-owned EEAreaEffect
+            f64::from(unsafe { (*ae).fields.mLocation.x })
+        }
+        O::DmCxAeY => {
+            // SAFETY: caller checked index against DmCxAeCount
+            let ae = unsafe { *rec::cx(p).mAreaEffects.mItems.add(a[0] as usize) }
+                as *const ee_sim::world::heads::AreaEffectHead;
+            // SAFETY: ae is a live Rust-owned EEAreaEffect
+            f64::from(unsafe { (*ae).fields.mLocation.y })
+        }
+        _ => return None,
+    })
+}
+
+/// Direct Rust answers for [`EeSimDriverSim`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sim_text`.
+pub fn sim_direct_text(op: EeSimDriverSim, p: usize) -> Option<String> {
+    match op {
+        #[cfg(not(test))]
+        EeSimDriverSim::ShellKindName => {
+            // SAFETY: p is a live EEUIShell* (first field mState)
+            let state = unsafe { *(p as *const *const c_void) };
+            // SAFETY: state is the shell's Rust state
+            let s = unsafe { sys::ee_screens_shell_name(state) };
+            Some(if s.is_null() {
+                String::new()
+            } else {
+                // SAFETY: static C string returned by ee_screens_shell_name
+                unsafe { std::ffi::CStr::from_ptr(s) }.to_string_lossy().into_owned()
+            })
+        }
+        _ => {
+            let _ = p;
+            None
+        }
+    }
+}
+
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
-pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> Option<i64> {
+pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE;
     use gc::records as rec;
     use EeSimDriverSed as O;
 
     let r = match op {
+        #[cfg(not(test))]
+        O::ShellOp => {
+            // SAFETY: p is a live UIControl*
+            unsafe { sys::ee_screens_shell_op_at(p as *const c_void, a[0] as u32, a[1], a[2], null_mut()) }
+        }
+        #[cfg(not(test))]
+        O::ShellOf => {
+            // SAFETY: p is a live UIControl*
+            unsafe { sys::ee_screens_shell_of_control(p as *mut c_void) as usize as i64 }
+        }
+        O::ProcessEvent => {
+            // SAFETY: p is a live UIEvent*, a[0] is a UIControl* or NULL
+            unsafe {
+                ee_ui::eventobj::ee_ui_event_process(
+                    ee_ui::eventobj::fields_of(p as *mut c_void),
+                    rec::ui_manager().mScenarioEditorForm,
+                    a[0] as *mut c_void,
+                ) as i64
+            }
+        }
+        O::ProcessEventOn => {
+            // SAFETY: p is a live UIEvent*, a[0] is UIForm*, a[1] is UIControl*
+            unsafe {
+                ee_ui::eventobj::ee_ui_event_process(
+                    ee_ui::eventobj::fields_of(p as *mut c_void),
+                    a[0] as *mut c_void,
+                    a[1] as *mut c_void,
+                ) as i64
+            }
+        }
+        O::C12DoneNew => {
+            ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64
+        }
+        O::MouseSetPosition => {
+            rec::g_mouse_rts().mPosition = Ge2DPoint { x: f[0], y: f[1] };
+            0
+        }
+        O::MapTile | O::MapGetTile => {
+            gc::map::map_tile(gc::map::world_map(), a[0] as c_long as i64, a[1] as c_long as i64) as i64
+        }
+        O::OptionsPlayerColor => {
+            let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
+                as *const crate::app::game_options::EeAppOptionsPlayerFields;
+            // SAFETY: slot is a valid player slot in gWorld.mGameOptions
+            unsafe { (*slot).mColor as i64 }
+        }
+        O::OptionsPlayerB36 => {
+            let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
+                as *const crate::app::game_options::EeAppOptionsPlayerFields;
+            // SAFETY: slot is a valid player slot in gWorld.mGameOptions
+            i64::from(unsafe { (*slot).mB36 })
+        }
+        O::GhostsChanged => {
+            gc::globals::set!(gGhostUnitsChanged, true);
+            0
+        }
+        O::GhostCreate => {
+            let pl = rec::g_player(a[1] as usize) as *mut c_void;
+            // SAFETY: pl is gWorld.mPlayers[a[1]]
+            unsafe { sys::ee_units_ghost_create(a[0] as c_long as i64, pl, f[2], 0) };
+            0
+        }
+        O::GhostLocationToTile => {
+            // SAFETY: p is a live EEGhostUnit*
+            let g = unsafe { &mut *rec::ghost_fields(p) };
+            let at = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
+            // SAFETY: g is live and at/mTileX/mTileY are valid pointers
+            unsafe {
+                sys::ee_units_uck_dispatch(
+                    ee_sim::units::cls_dispatch::EE_UNITS_BODY_LOCATION_TO_TILE,
+                    g.mUnitClass.cast(),
+                    null_mut(),
+                    &at as *const Ge3DPoint as u64,
+                    &mut g.mTileX as *mut c_long as i64,
+                    &mut g.mTileY as *mut c_long as i64,
+                    null_mut(),
+                );
+            }
+            0
+        }
         O::PaintSetArea => {
             // SAFETY: p is a live EESEAPaint*
             i64::from(unsafe {
@@ -564,6 +927,31 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         _ => return None,
     };
     Some(r)
+}
+
+/// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
+pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64) -> Option<Vec<u8>> {
+    use EeSimDriverSed as O;
+
+    Some(match op {
+        // SAFETY: p is a live EEPlayer*
+        O::PlayerName => unsafe { (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes().to_vec() },
+        // SAFETY: p is a live EEPlayer*
+        O::PlayerCivilizationFile => unsafe {
+            (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes().to_vec()
+        },
+        O::SmMediaSection => {
+            let media = ee_sim::scenario::entry::manager_media(p as *mut c_void);
+            // SAFETY: media is &SM->mMediaStrings
+            let ws = unsafe { ee_sim::scenario::elements::ee_scenario_media_section(media.cast(), a as c_ulong) }
+                as *const ee_base::ustring::EeUWideStringObj;
+            // SAFETY: ws points to a live UWideString
+            unsafe { (*ws).bytes().to_vec() }
+        }
+        // SAFETY: p is a live UWideString*
+        O::WideText => unsafe { (*(p as *const ee_base::ustring::EeUWideStringObj)).bytes().to_vec() },
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

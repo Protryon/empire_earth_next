@@ -1,7 +1,4 @@
-// EECivilizationBuilder.h (RECONSTRUCTION; file name inferred; provisional names). The civilization builder's entry
-// points: Civilization Builder/EECivilizationBuilder.cpp (0x27efca..0x27fdfe) and the unit after it,
-// EECBCivilizationFiles.cpp (0x27fdfe..0x2813f4). The builder is Rust's whole (ee_screens civ_whole.rs: the forms'
-// helpers, the timer, the edited civilization, the files' writing, the builder's events' ops); these forward.
+// EECivilizationBuilder.h
 #ifndef EE_EECIVILIZATIONBUILDER_H
 #define EE_EECIVILIZATIONBUILDER_H
 #include "ee/EECivUpgrade.h"
@@ -9,9 +6,6 @@
 
 class UString;
 
-
 long CivBuilderSaveCivilization(const UString& inName, bool inOverwrite);  // 0x28015d (the edited civilization as inName)
 inline void CivBuilderEditCurrentCivilization() { ee_screens_cb_edit_current(); }   // 0x280bb1 (the current player's civilization edited)
-// EEProcessTimerExpired: ee/EEUserInterface.h; EESetCivBuilderButtonBlinking: ee/EmpireEarth.h
-
 #endif

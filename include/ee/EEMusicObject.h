@@ -1,26 +1,16 @@
-// C:\EEX\Empire Earth\Data Pre-Loading Thread\EEMusicObject.h (RECONSTRUCTION; file name inferred; provisional
-// names). A song of the database (RTTI EEMusicObject > UReferenceCounter, EEMedia@+8; vtables 0x43f7a0 / 0x43f7b0).
-// EEMusicObject.cpp 0xd9b2b..0xda3be. Only what the decompiled units use. Requires
-// lle/UReferenceCounter.h, ee/EEMedia.h.
+// EEMusicObject.h
 #ifndef EE_EEMUSICOBJECT_H
 #define EE_EEMUSICOBJECT_H
-
 #include "rust/data/records.h"
 #include "rust/game/preload_media.h"
 #include "ee/EEMedia.h"
 
-// The record's members (the reverb, mInEpoch) are EeDataMusicFields (rust/crates/ee_data tables.rs: the record and
-// its copy), the third base; the score's use count (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs), the fourth.
 class EEMusicObject : public UReferenceCounter, public EEMedia, public EeDataMusicFields, public EeDataMediaUse {
 public:
-    // ??_G 0xd9f1c (EEMedia's thunk 0xda3a6), dtor 0xd9f38
     ~EEMusicObject() {  }
 
     UWideString mFileName;                  // +0x0c (passed to the conductor's LoadScore)
     long mScoreID;                          // +0x20 (-1 when unloaded)
 
-    // each epoch's songs and their shuffled play order (0x4e8568 / 0x4e8470: [15] arrays in the original): one list
-    // per epoch of the rules (epochs.yaml music, or dbmusic's flags; ee/EERules.h)
 };
-
 #endif

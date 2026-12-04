@@ -1,14 +1,6 @@
-// ee/EERules.h (new, not in the original game): the game rules that were literals in the code, as data
-// (docs/DATA_FORMATS.md 8.8). Rules documents next to the db tables, db\combat.yaml, db\gameoptions.yaml,
-// db\civbuilder.yaml, db\civpowers.yaml, db\aipersonalities.yaml, plus each epoch's media in db\epochs.yaml. The
-// fields and their defaults are generated from tools/eedata/rules_schema.json (ee_data rules_gen.rs); the reader is Rust
-// (rust/crates/ee_data/src/rules.rs). Every member starts at the original game's value; a document on the data path
-// sets every value it holds (references by id, resolved by the db tables' Content). Without the documents (the binary
-// db tree) the game plays with these defaults, which equal the vanilla documents tools/eedata writes (eedata.py
-// cppgate: the content dumps match). Portable C++17 (no engine headers): also built into the converter's gate.
+// EERules.h
 #ifndef EE_EERULES_H
 #define EE_EERULES_H
-
 #include <algorithm>
 #include <cstddef>
 #include <string>
@@ -16,9 +8,6 @@
 
 struct EeDataRules;
 
-// A number that is a constant or one of dbworld's values: `fanaticism.F2` (the constant's id, then F, F2, L or L2:
-// mFloatValue, mFloatValue2, mLongValue, mLongValue2). The game reads a world value through gWorldTable when it uses
-// the number (EERulesWorld.h), so it follows the loaded dbworld.
 struct EERuleNumber {
     float mFloat = 0.0f;                    // a constant (mWorldRow < 0): its value
     long mLong = 0;                         // ... as an integer (a float constant: truncated)
@@ -27,9 +16,6 @@ struct EERuleNumber {
 
 };
 
-// How a hit's damage is formed (EEDamageForm): Rust's enums (ee_sim game_ids.rs), emitted back as plain C++ enums with their evidence comments.
-
-// A list the Rust rules own (ee_data rules.rs RuleListC): read like a const std::vector
 template <class T>
 struct EERuleList {
     const T* mData = nullptr;
@@ -43,7 +29,6 @@ struct EERuleList {
     bool contains(const T& inValue) const { return std::find(begin(), end(), inValue) != end(); }
 };
 
-// A NUL-terminated text the Rust rules own (ee_data rules.rs RuleTextC)
 struct EERuleText {
     const char* mData = "";
     size_t mSize = 0;
@@ -52,41 +37,27 @@ struct EERuleText {
     operator std::string() const { return str(); }
 };
 
-// The rules documents' records and enums (EECombatRules .. EERulesData; EECivStat, EECivMode, EECivPowerAction,
-// EEAICheat): Rust's (ee_data generated/rules_gen.rs, from tools/eedata/rules_schema.json), emitted back by cbindgen.
-// Rust writes every value in place (EERules::Refresh); the lists and texts point into the Rust rules' storage.
 #include "rust/data/generated.h"
 #include "rust/data/ffi.h"
 
-// ------------------------------------------------------------------------------------------------ all of them
-
-// the members (EERulesData): mCombat, mGameOptions, mCivBuilder, mCivPowers, mAIPersonalities, mEpochs (by epoch
-// position, the original's 15 by default), mEpochMusicFromText (the songs came from epochs.yaml, else dbmusic's flags)
 struct EERules : EERulesData {
     EERules() : mRust(ee_data_rules_new()) { this->Refresh(); }
-    // over the game's rules (ee_data_rules_game: Rust keeps them and this mirror's address)
     explicit EERules(EeDataRules* inRust) : mRust(inRust) { this->Refresh(); }
     ~EERules() { ee_data_rules_free(this->mRust); }
     EERules(const EERules&) = delete;
     EERules& operator=(const EERules&) = delete;
 
-    // the media of an epoch position (past the list: the last epoch's)
     const EEEpochMedia& Epoch(long inEpoch) const { return *static_cast<const EEEpochMedia*>(ee_data_rules_epoch(static_cast<const EERulesData*>(this), inEpoch)); }
-    // the Rust rules the C++ structs snapshot (ee_tech's civilization manager reads them in place)
     const EeDataRules* RustRules() const { return mRust; }
-    // the C++ structs written by the Rust rules (EELoadRules: db_text.rs)
     void Refresh() { ee_data_rules_mirror(this->mRust, static_cast<EERulesData*>(this)); }
 
 private:
     EeDataRules* mRust;                     // the rules' owner (rust/crates/ee_data)
 };
 
-// The game's rules (constructed on first use; filled by EELoadRules at database load)
 inline EERules& EEGetRules()
 {
     static EERules sRules(ee_data_rules_game());
     return sRules;
 }
-// (a difficulty's computer player level: ee_data_rules_ai_level, rust/data/ffi.h)
-
 #endif

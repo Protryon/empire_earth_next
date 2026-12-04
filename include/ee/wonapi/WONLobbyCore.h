@@ -6,9 +6,5 @@
 #else
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyGUI.h"
-#include "rust/won_lobby/gameprv.h"
-namespace WONAPI {
-inline Container* LobbyGetContainer() { return (Container*)ee_won_lobby_get_container(); }
-}
 #endif
 #endif
