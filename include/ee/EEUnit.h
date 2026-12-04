@@ -18,14 +18,11 @@ class EEComplexUnit;
 template <class T> class UMemoryPool;
 class EEGraphicObject;
 typedef EEGraphicObject EEModel;
-class EETechTreeNode;
-class EEPlayer;
 class EEUnitClass;
 class EEPhysicsModel;
 
 class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
 public:
-    uint64_t Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue);
     EEUnitClassImprovement mImprovement;
     UWideString mName;
     volatile bool mIsLoadingMedia;
@@ -39,10 +36,6 @@ public:
     ~EEUnit();
     static EEUnit* Create() { return new EEUnit; }
     void LastDereference();
-    unsigned long GetUnitID() const { return this->mUnitID; }
-    EEUnitClass* GetUnitClass() const { return this->mUnitClass; }
-    EEPlayer* GetPlayer() const { return this->mPlayer; }
-    EETechTreeNode* GetTechTreeNode();
 };
 
 class EEUnitStoreModel : public GEPhysicalModel {
@@ -71,9 +64,6 @@ class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, pub
 public:
     EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel);
     ~EEUnitClass();
-    long GetTechnology() const { return this->mTechnology; }
-    long GetNumResearchTechnologies() { return this->mResearchTechnologies.size(); }
-    long GetUnitType() const { return this->mUnitType; }
 
     UString mAIScriptName;
     UString mName;

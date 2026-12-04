@@ -41,8 +41,4 @@ inline void EEDeleteCommunications(NESynchronousCommunications* inCommunications
     else if (inCommunications != NULL)
         delete static_cast<EEClient*>(inCommunications);
 }
-inline EEServer* EEServerCast(NESynchronousCommunications* inCommunications)
-{
-    return inCommunications != NULL && inCommunications->IsServer() ? static_cast<EEServer*>(inCommunications) : NULL;
-}
 #endif
