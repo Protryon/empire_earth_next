@@ -170,6 +170,14 @@ pub(crate) unsafe fn new_attack(attacker: u64, target: u64, arg: bool) -> usize 
     unsafe { crate::units::goal_calls::ee_units_goal_new_call(2, arg, op, attacker, target, 0, 0, 0) as usize }
 }
 
+thread_local! {
+    /// `ee_units_cls_cond_host`'s sunk-test locals (`sCondSunkPosition`, `sCondSunkTransformation`, `sCondSunkBox`).
+    static COND_SUNK_POS: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+    static COND_SUNK_XFORM: std::cell::Cell<ee_base::math::types::GeTransformation> =
+        const { std::cell::Cell::new(ee_base::math::types::GeTransformation::IDENTITY) };
+    static COND_SUNK_TOP_Z: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
 /// The answer of the trigger host's statement `op` when its member's body is Rust (None: the C++ host's).
 ///
 /// # Safety
@@ -343,6 +351,69 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 let model = crate::units::host_fwd::unit_model(a);
                 let anim = (*cx(a)).mAnimation as usize;
                 (*crate::units::rec::graphic(model)).mFrameCounts[anim] as i64
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_POSITION => {
+                let pos = crate::units::host_fwd::unit_position(a);
+                COND_SUNK_POS.with(|cell| cell.set(pos));
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_LOCATE => {
+                let gm = crate::units::host_fwd::unit_pm_model(a);
+                let frame = crate::units::host_fwd::unit_frame(a);
+                let mut internal = [[0.0f32; 4]; 4];
+                crate::units::host_fwd::sys::gemod_internal_transform(gm, frame, &mut internal);
+                let loc = ee_base::math::types::GeTransformation { m: crate::units::host_fwd::unit_transform(a) };
+                let applied = loc.compose(&ee_base::math::types::GeTransformation { m: internal });
+                COND_SUNK_XFORM.with(|cell| cell.set(applied));
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_SCALE => {
+                let s = crate::units::host_fwd::unit_scale(a);
+                COND_SUNK_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.scale(s, s, s);
+                    cell.set(t);
+                });
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_SET_X => {
+                let pos = COND_SUNK_POS.with(|cell| cell.get());
+                COND_SUNK_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.m[0][3] = pos[0];
+                    cell.set(t);
+                });
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_SET_Y => {
+                let pos = COND_SUNK_POS.with(|cell| cell.get());
+                COND_SUNK_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.m[1][3] = pos[1];
+                    cell.set(t);
+                });
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_SET_Z => {
+                let pos = COND_SUNK_POS.with(|cell| cell.get());
+                COND_SUNK_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.m[2][3] = pos[2];
+                    cell.set(t);
+                });
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_BOX => {
+                let gm = crate::units::host_fwd::unit_pm_model(a);
+                let frame = crate::units::host_fwd::unit_frame(a);
+                let t = COND_SUNK_XFORM.with(|cell| cell.get());
+                let z = crate::units::host_fwd::sys::gemod_box_transform_top_z(gm, frame, &t.m);
+                COND_SUNK_TOP_Z.with(|cell| cell.set(z));
+                0
+            }
+            crate::units::cls_condition::EE_UNITS_COND_SUNK_TOP_Z => {
+                (*io).f = COND_SUNK_TOP_Z.with(|cell| cell.get());
+                0
             }
             _ => return None,
         })

@@ -304,10 +304,6 @@ pub(crate) fn game_host() -> impl LfHost {
 pub(crate) mod game {
     use super::*;
 
-    extern "C" {
-        fn ee_units_lf_host(op: i32, a: u64, b: u64, c: i64, d: i64, f: *mut [f32; 4]) -> i64;
-    }
-
     pub(super) struct Game;
 
     impl LfHost for Game {
@@ -330,10 +326,10 @@ pub(crate) mod game {
                         if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
                             return v;
                         }
-                        if let Some(v) = crate::units::host_fwd::lf(op, a, c, f) {
+                        if let Some(v) = crate::units::host_fwd::lf(op, a, b, c, d, f) {
                             return v;
                         }
-                        ee_units_lf_host(op, a, b, c, d, f)
+                        0
                     }
                 }
             }

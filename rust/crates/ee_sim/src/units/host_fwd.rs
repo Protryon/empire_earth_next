@@ -27,7 +27,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 /// module is)
 /// cbindgen:ignore
 pub(crate) mod sys {
-    use std::os::raw::{c_long, c_void};
+    use std::os::raw::{c_long, c_ulong, c_void};
     extern "C" {
         /// The maps' and terrain meshes' questions (ee_game gamecpp unit_map.rs; `map` 0: the world's)
         #[link_name = "ee_units_map_mesh_q"]
@@ -343,6 +343,48 @@ pub(crate) mod sys {
         pub(crate) fn gfx_orbital_update(angle: *mut f32, speed: f32, dt: f32);
         #[link_name = "ee_units_uu_host_sound_view"]
         pub(crate) fn uu_host_sound_view(which: i32, location: *const [f32; 3], out: *mut [f32; 4]) -> f32;
+        #[link_name = "ee_units_gobj_model"]
+        pub(crate) fn gobj_model(gobj: *const c_void, anim: usize) -> *mut c_void;
+        #[link_name = "ee_units_gobj_main_model"]
+        pub(crate) fn gobj_main_model(gobj: *const c_void) -> *mut c_void;
+        #[link_name = "ee_units_gobj_sound"]
+        pub(crate) fn gobj_sound(gobj: *const c_void, which: i32, anim: usize) -> *mut c_void;
+        #[link_name = "ee_units_gobj_tag_points"]
+        pub(crate) fn gobj_tag_points(gobj: *const c_void, anim: usize) -> *mut c_void;
+        #[link_name = "ee_units_gobj_find_tags"]
+        pub(crate) fn gobj_find_tags(gobj: *const c_void, part: usize, kind: c_long) -> *mut c_void;
+        #[link_name = "ee_units_gobj_point"]
+        pub(crate) fn gobj_point(gobj: *const c_void, top: bool, out: *mut [f32; 3]);
+        #[link_name = "ee_units_gobj_vec_len"]
+        pub(crate) fn gobj_vec_len(gobj: *const c_void, which: i32) -> usize;
+        #[link_name = "ee_units_gobj_turret_part"]
+        pub(crate) fn gobj_turret_part(gobj: *const c_void, idx: usize, pos: *mut [f32; 3], xform: *mut [[f32; 4]; 4]);
+        #[link_name = "ee_units_gemod_box_top"]
+        pub(crate) fn gemod_box_top(model: *const c_void, frame: c_ulong, out: *mut [f32; 3]);
+        #[link_name = "ee_units_gemod_box_transform_top_z"]
+        pub(crate) fn gemod_box_transform_top_z(model: *const c_void, frame: c_ulong, t: *const [[f32; 4]; 4]) -> f32;
+        #[link_name = "ee_units_gemod_internal_transform"]
+        pub(crate) fn gemod_internal_transform(model: *const c_void, frame: c_ulong, out: *mut [[f32; 4]; 4]);
+        #[link_name = "ee_units_gemod_parent"]
+        pub(crate) fn gemod_parent(model: *const c_void) -> *mut c_void;
+        #[link_name = "ee_units_gemod_frame_count"]
+        pub(crate) fn gemod_frame_count(model: *const c_void) -> c_ulong;
+        #[link_name = "ee_units_gemod_tag_point"]
+        pub(crate) fn gemod_tag_point(model: *const c_void, idx: c_ulong, frame: c_ulong, out: *mut [f32; 3]);
+        #[link_name = "ee_gfx_tag_point"]
+        pub(crate) fn gfx_tag_point(
+            tag: *const c_void,
+            frame: c_ulong,
+            t: *const [[f32; 4]; 4],
+            scale: *const f32,
+            out: *mut [f32; 3],
+        );
+        #[link_name = "ee_gfx_tag_offset"]
+        pub(crate) fn gfx_tag_offset(tag: *const c_void, frame: c_ulong, scale: *const f32, out: *mut [f32; 3]);
+        #[link_name = "ee_gfx_tags_scale"]
+        pub(crate) fn gfx_tags_scale(t: *mut [[f32; 4]; 4], scale: f32);
+        #[link_name = "ee_preload_find_turret_part"]
+        pub(crate) fn preload_find_turret_part(gobj: *const c_void, model: *const c_void, out: *mut c_ulong) -> bool;
         #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
         #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
         pub(super) static mut REGION_SIZE: *const c_long;
@@ -356,6 +398,29 @@ pub(crate) const MAP_Q_SPACE_TILE: u32 = 2;
 pub(crate) const MAP_Q_REFERENCE_TILE: u32 = 3;
 pub(crate) const MAP_Q_DEREFERENCE_TILE: u32 = 4;
 pub(crate) const MAP_Q_Z_BITS: u32 = 5;
+
+/// `EETagPoint` layout (ee/EEGraphicObject.h).
+#[repr(C)]
+pub(crate) struct TagPoint {
+    pub model: *mut c_void,
+    pub index: c_ulong,
+}
+
+/// `EETagPointList` layout (ee/EEGraphicObject.h).
+#[repr(C)]
+pub(crate) struct TagList {
+    pub data: *mut *mut TagPoint,
+    pub size: usize,
+    pub _cap: usize,
+}
+
+thread_local! {
+    /// `cu_more.rs`'s shared locals (EEComplexUnit.cpp's `sCuMoreTransformation`, `sCuMorePoint`, `sCuMoreVector`).
+    static CUM_XFORM: std::cell::Cell<ee_base::math::types::GeTransformation> =
+        const { std::cell::Cell::new(ee_base::math::types::GeTransformation::IDENTITY) };
+    static CUM_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+    static CUM_VECTOR: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+}
 
 /// `unit->mStats->mModel` (`EEModel*`).
 ///
@@ -377,9 +442,7 @@ pub(crate) unsafe fn unit_stats_model(unit: u64) -> *mut c_void {
 pub(crate) fn tick_seconds() -> f32 {
     // SAFETY: simulation thread read of live world
     let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::WorldView::global(&t)
-        .and_then(|w| w.physics())
-        .map_or(0.0, |p| crate::world_field!(p, mTickSeconds))
+    crate::world::WorldView::global(&t).and_then(|w| w.physics()).map_or(0.0, |p| crate::world_field!(p, mTickSeconds))
 }
 
 /// `player->mTechnologies->mCurrentEpoch`.
@@ -412,7 +475,11 @@ pub(crate) fn epoch_sound(epoch: c_long, thunder: bool) -> u64 {
     let rules = unsafe { (*ee_data::ffi::ee_data_rules_game()).rules() };
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
-        if thunder { none.mRemovalThunder } else { none.mRemovalSound }
+        if thunder {
+            none.mRemovalThunder
+        } else {
+            none.mRemovalSound
+        }
     } else {
         let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
         let e = &rules.epochs[idx];
@@ -1180,6 +1247,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
         ee_units_cgq_capture_ignored, ee_units_cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
     };
     use crate::combat::world as cw;
+    use crate::units::cu_more::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let affecting = std::ptr::addr_of_mut!((*cx(unit)).mAffectingAreaEffects);
@@ -1790,6 +1858,181 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 );
                 0
             }
+            EE_UNITS_CU_S_ANIMATION_MODEL => {
+                let m = sys::gobj_model(p(unit_model(unit)), (*cx(unit)).mAnimation as usize);
+                set_unit_pm_model(unit, m);
+                0
+            }
+            EE_UNITS_CU_PM_SET_MODEL => {
+                set_unit_pm_model(unit, sys::gobj_model(p(a), b as usize));
+                0
+            }
+            EE_UNITS_CU_MODEL_SOUND1 => sys::gobj_sound(p(a), 0, b as usize) as u64 as i64,
+            EE_UNITS_CU_MODEL_SOUND2 => sys::gobj_sound(p(a), 1, b as usize) as u64 as i64,
+            EE_UNITS_CU_PM_SET_FOUNDATION_MODEL => {
+                let g = crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+                    (*rts(unit)).mPlayer as u64,
+                    (*uf(unit)).mUnitClass as u64,
+                    0,
+                    0,
+                    0,
+                ) as u64;
+                set_unit_pm_model(unit, sys::gobj_main_model(p(g)));
+                0
+            }
+            EE_UNITS_CU_PM_SET_ANIMATION_MODEL => {
+                set_unit_pm_model(unit, sys::gobj_model(p(a), (*cx(unit)).mAnimation as usize));
+                0
+            }
+            EE_UNITS_CU_RESIZE_TURRET_ANGLES => {
+                let n = sys::gobj_vec_len(p(a), 0) as i64;
+                crate::units::cu_more::game::ee_units_cu_more(
+                    crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
+                    p(unit),
+                    n,
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    null_mut(),
+                    null_mut(),
+                );
+                0
+            }
+            EE_UNITS_CU_MODEL_ORBITAL_COUNT | EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT => sys::gobj_vec_len(p(a), 1) as i64,
+            EE_UNITS_CU_UNIT_MODEL_PARTS => sys::gobj_vec_len(p(unit_model(a)), 0) as i64,
+            EE_UNITS_CU_GRAPHIC_NUM_PARTS => sys::gobj_vec_len(p(a), 0) as i64,
+            EE_UNITS_CUM_EFFECT_TOP => {
+                let frame = if b != 0 { unit_frame(unit) } else { 0 };
+                let gm = sys::gobj_model(p(unit_model(unit)), (*cx(unit)).mAnimation as usize);
+                let mut top = [0.0f32; 3];
+                sys::gemod_box_top(gm, frame, &mut top);
+                let loc = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
+                let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(top[0], top[1], top[2]));
+                CUM_POINT.with(|cell| cell.set([pt.x, pt.y, pt.z]));
+                0
+            }
+            EE_UNITS_CUM_POINT_OUT => {
+                let pt = CUM_POINT.with(|cell| cell.get());
+                f[0] = pt[0];
+                f[1] = pt[1];
+                f[2] = pt[2];
+                0
+            }
+            EE_UNITS_CUM_LOAD_LOCATION => {
+                CUM_XFORM.with(|cell| cell.set(ee_base::math::types::GeTransformation { m: unit_transform(unit) }));
+                0
+            }
+            EE_UNITS_CUM_LOCATION_OUT => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                f[0] = t.m[0][3];
+                f[1] = t.m[1][3];
+                f[2] = t.m[2][3];
+                0
+            }
+            EE_UNITS_CUM_SET_YPR => {
+                CUM_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
+                    cell.set(t);
+                });
+                0
+            }
+            EE_UNITS_CUM_APPLY_TRANSFORMATION => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                crate::units::u12a_small::game::ee_units_cu_set_transformation(p(unit), (&raw const t.m).cast(), true);
+                0
+            }
+            EE_UNITS_CUM_GROUND_POINT => {
+                let mut pt = [0.0f32; 3];
+                sys::map_ground_point(0, f.as_ptr(), pt.as_mut_ptr());
+                CUM_POINT.with(|cell| cell.set(pt));
+                0
+            }
+            EE_UNITS_CUM_CLASS_GROUND => {
+                let mut pt = CUM_POINT.with(|cell| cell.get());
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION,
+                    (*uf(unit)).mUnitClass.cast(),
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    pt.as_mut_ptr(),
+                );
+                CUM_POINT.with(|cell| cell.set(pt));
+                0
+            }
+            EE_UNITS_CUM_POSITION_AT_POINT => {
+                let pt = CUM_POINT.with(|cell| cell.get());
+                CUM_XFORM.with(|cell| {
+                    let mut t = cell.get();
+                    t.m[0][3] = pt[0];
+                    t.m[1][3] = pt[1];
+                    t.m[2][3] = pt[2];
+                    cell.set(t);
+                });
+                0
+            }
+            EE_UNITS_CUM_APPLY_UP => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                let v = t.apply_vector(ee_base::math::types::GeVector::new(0.0, 1.0, 0.0));
+                CUM_VECTOR.with(|cell| cell.set([v.x, v.y, v.z]));
+                0
+            }
+            EE_UNITS_CUM_VECTOR_OUT => {
+                let v = CUM_VECTOR.with(|cell| cell.get());
+                f[0] = v[0];
+                f[1] = v[1];
+                f[2] = v[2];
+                0
+            }
+            EE_UNITS_CUM_TERRAIN_PITCH => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                let m = {
+                    let r = crate::world::WorldRead::begin();
+                    crate::world::WorldView::global(&r).and_then(|w| w.map()).map_or(0, |m| m.handle())
+                };
+                f[0] = sys::gamecpp_map_terrain_pitch(p(m), &t.m);
+                0
+            }
+            EE_UNITS_CUM_TERRAIN_ROLL => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                let m = {
+                    let r = crate::world::WorldRead::begin();
+                    crate::world::WorldView::global(&r).and_then(|w| w.map()).map_or(0, |m| m.handle())
+                };
+                f[0] = sys::gamecpp_map_terrain_roll(p(m), &t.m);
+                0
+            }
+            EE_UNITS_CUM_SET_LOCATION => {
+                let t = CUM_XFORM.with(|cell| cell.get());
+                set_unit_transform(unit, t.m);
+                0
+            }
+            EE_UNITS_CUM_HAS_MODEL => {
+                i64::from(!(*uf(a)).mComplexUnit.is_null() && !sys::gobj_main_model(p(unit_model(a))).is_null())
+            }
+            EE_UNITS_CUM_TOP_POINT_OF => {
+                let mut pt = [0.0f32; 3];
+                sys::gobj_point(p(unit_model(a)), true, &mut pt);
+                f[0] = pt[0];
+                f[1] = pt[1];
+                f[2] = pt[2];
+                0
+            }
+            EE_UNITS_CUM_APPLY_OF => {
+                let loc = ee_base::math::types::GeTransformation { m: unit_transform((*uf(a)).mComplexUnit as u64) };
+                let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]));
+                CUM_POINT.with(|cell| cell.set([pt.x, pt.y, pt.z]));
+                0
+            }
+            EE_UNITS_CUM_POSITION_OF => {
+                CUM_POINT.with(|cell| cell.set(unit_position(a)));
+                0
+            }
             _ => return None,
         })
     }
@@ -2198,7 +2441,8 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
             crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
                 let dop = &*crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
                 let media_id = (*crate::units::rec::graphic(dop.mModel as u64)).mMediaIndex as c_long;
-                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
+                let mut io =
+                    crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
                 i64::from(crate::units::save_prim::game::ee_units_save_primitive(
                     p(a),
                     crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
@@ -2223,6 +2467,29 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
                     (*crate::units::rec::class(unit)).mUnitType as c_long,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                 );
+                0
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => sys::gobj_vec_len(p(unit_model(unit)), 0) as i64,
+            crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
+                let model = unit_stats_model(unit);
+                let tags = sys::gobj_tag_points(model, (*cx(unit)).mAnimation as usize) as *const TagList;
+                i64::from(!tags.is_null() && (*tags).size as c_ulong <= (*cx(unit)).mWeaponTagPoint)
+            }
+            crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => {
+                let m = unit_model(unit);
+                if m != 0 {
+                    sys::gobj_vec_len(p(m), 0) as i64
+                } else {
+                    0
+                }
+            }
+            crate::units::dop_more::EE_UNITS_DOPX_CLAMP_FRAME => {
+                let dop = &mut *crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
+                let gm = sys::gobj_main_model(p(a));
+                let last = sys::gemod_frame_count(gm).wrapping_sub(1);
+                if dop.mFrame > last {
+                    dop.mFrame = last;
+                }
                 0
             }
             _ => return None,
@@ -3438,6 +3705,28 @@ pub(crate) unsafe fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Optio
                 out[..3].copy_from_slice(&pos);
                 0
             }
+            // spot 6: GetModel()->mModel != NULL
+            6 => i32::from(!sys::gobj_main_model(p(unit_model(unit))).is_null()),
+            // spot 7: GetModel()->mTopPoint
+            7 => {
+                let mut pt = [0.0f32; 3];
+                sys::gobj_point(p(unit_model(unit)), true, &mut pt);
+                out[0] = pt[0];
+                out[1] = pt[1];
+                out[2] = pt[2];
+                0
+            }
+            // spot 13030: wall model box top at its frame
+            13030 => {
+                let cxu = (*uf(unit)).mComplexUnit as u64;
+                let gm = sys::gobj_model(p(unit_model(unit)), (*cx(cxu)).mAnimation as usize);
+                let mut pt = [0.0f32; 3];
+                sys::gemod_box_top(gm, unit_frame(cxu), &mut pt);
+                out[0] = pt[0];
+                out[1] = pt[1];
+                out[2] = pt[2];
+                0
+            }
             _ => return None,
         })
     }
@@ -3447,12 +3736,44 @@ pub(crate) unsafe fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Optio
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) unsafe fn lf(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_fill::*;
     use crate::units::uu_line::*;
     // SAFETY: the host's contract
     unsafe {
         Some(match op {
+            EE_UNITS_LF_TAG_LIST => sys::gobj_tag_points(p(a), (*cx(b)).mAnimation as usize) as u64 as i64,
+            EE_UNITS_LF_NUM_PARTS => sys::gobj_vec_len(p(a), 0) as i64,
+            EE_UNITS_LF_FIND_TURRET => {
+                let list = &*(b as usize as *const TagList);
+                let tag = &**list.data.add(c as c_ulong as usize);
+                i64::from(sys::preload_find_turret_part(p(a), tag.model, d as usize as *mut c_ulong))
+            }
+            EE_UNITS_LF_LIST_POINT_AT => {
+                let list = &*(a as usize as *const TagList);
+                *list.data.offset(c as isize) as u64 as i64
+            }
+            EE_UNITS_LF_LIST_SIZE | EE_UNITS_LF_TAG_POINT_COUNT => (*(a as usize as *const TagList)).size as i64,
+            EE_UNITS_LF_LIST_TAG_POINT => {
+                let list = &*(a as usize as *const TagList);
+                *list.data.add(c as c_ulong as usize) as u64 as i64
+            }
+            EE_UNITS_LF_BOX_TOP => {
+                let gm = sys::gobj_model(p(a), (*cx(b)).mAnimation as usize);
+                sys::gemod_box_top(gm, c as c_ulong, d as usize as *mut [f32; 3]);
+                0
+            }
+            EE_UNITS_LF_POINT_LOCAL => {
+                let tag = &*(a as usize as *const TagPoint);
+                sys::gemod_tag_point(tag.model, tag.index, c as c_ulong, d as usize as *mut [f32; 3]);
+                0
+            }
+            EE_UNITS_LF_POINT_MODEL => (*(a as usize as *const TagPoint)).model as u64 as i64,
+            EE_UNITS_LF_INTERNAL_TRANSFORM => {
+                sys::gemod_internal_transform(p(a), c as c_ulong, d as usize as *mut [[f32; 4]; 4]);
+                0
+            }
+            EE_UNITS_LF_PARENT => sys::gemod_parent(p(a)) as u64 as i64,
             EE_UNITS_LF_LOCATION => {
                 *(c as usize as *mut [[f32; 4]; 4]) = unit_transform(a);
                 0

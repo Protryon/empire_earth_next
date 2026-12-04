@@ -1548,18 +1548,19 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let wheel = *(*cx(unit)).mWheels.cast::<*mut EeWheel>().add(b as usize);
                 let cxf = &*cx(unit);
                 let stats = &*crate::units::rec::stats(unit);
-                (*wheel).angle = crate::units::cu_wheel::ee_units_cu_wheel_angle(crate::units::cu_wheel::EeUnitsWheelIn {
-                    angle: (*wheel).angle,
-                    scale: crate::units::host_fwd::unit_scale(unit),
-                    radius: (*wheel).radius,
-                    mode: cxf.mCurrentPhysicsAction as u32,
-                    speed: cxf.mVelocity,
-                    yaw: cxf.mAngularVelocity.yaw,
-                    inverse_max_velocity: stats.mInverseMaxVelocity,
-                    inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
-                    max_velocity: stats.mMaxVelocity,
-                    tick_seconds: crate::units::host_fwd::tick_seconds(),
-                });
+                (*wheel).angle =
+                    crate::units::cu_wheel::ee_units_cu_wheel_angle(crate::units::cu_wheel::EeUnitsWheelIn {
+                        angle: (*wheel).angle,
+                        scale: crate::units::host_fwd::unit_scale(unit),
+                        radius: (*wheel).radius,
+                        mode: cxf.mCurrentPhysicsAction as u32,
+                        speed: cxf.mVelocity,
+                        yaw: cxf.mAngularVelocity.yaw,
+                        inverse_max_velocity: stats.mInverseMaxVelocity,
+                        inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
+                        max_velocity: stats.mMaxVelocity,
+                        tick_seconds: crate::units::host_fwd::tick_seconds(),
+                    });
                 0
             }
             crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND => {
@@ -1583,18 +1584,155 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let cam = [cam_out[0], cam_out[1], cam_out[2]];
                 let cxu = (*uf(a)).mComplexUnit as u64;
                 let loc = crate::units::host_fwd::unit_transform(cxu);
-                crate::units::uu_ffi::ee_units_uu_doppler_pitch_unnoted(
-                    *v,
-                    (*cx(cxu)).mVelocity,
-                    &loc,
-                    &cam,
-                    pitch,
-                );
+                crate::units::uu_ffi::ee_units_uu_doppler_pitch_unnoted(*v, (*cx(cxu)).mVelocity, &loc, &cam, pitch);
                 0
             }
             EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
                 let epoch = crate::units::host_fwd::player_epoch((*rts(unit)).mPlayer as u64);
                 crate::units::host_fwd::epoch_sound(epoch, op == EE_UNITS_UCP_THUNDER_SOUND) as i64
+            }
+            EE_UNITS_UC_MODEL_SOUND1 => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_sound(p(m), 0, (*cx(unit)).mAnimation as usize) as u64 as i64
+            }
+            EE_UNITS_UC_MODEL_SOUND2 => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_sound(p(m), 1, (*cx(unit)).mAnimation as usize) as u64 as i64
+            }
+            EE_UNITS_UC_MODEL_SOUNDS1_AT => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_sound(p(m), 0, b as usize) as u64 as i64
+            }
+            EE_UNITS_UC_MODEL_SOUNDS2_AT => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_sound(p(m), 1, b as usize) as u64 as i64
+            }
+            EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_tag_points(p(m), (*cx(unit)).mAnimation as usize) as u64 as i64
+            }
+            EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE | EE_UNITS_UCA_TAG_COUNT => {
+                (*(a as usize as *const crate::units::host_fwd::TagList)).size as i64
+            }
+            EE_UNITS_UC_FIND_TURRET_PART => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                let list = &*(crate::units::host_fwd::sys::gobj_tag_points(p(m), (*cx(unit)).mAnimation as usize)
+                    as *const crate::units::host_fwd::TagList);
+                let tag = &**list.data.add((*cx(unit)).mWeaponTagPoint as usize);
+                i64::from(crate::units::host_fwd::sys::preload_find_turret_part(
+                    p(m),
+                    tag.model,
+                    a as usize as *mut c_ulong,
+                ))
+            }
+            EE_UNITS_UC_MODEL_TAGS => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_find_tags(p(m), b as c_ulong as usize, c as c_long) as u64 as i64
+            }
+            EE_UNITS_UC_RIPPLE_TAGS => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_find_tags(p(m), (*cx(unit)).mAnimation as usize, 0x22) as u64 as i64
+            }
+            EE_UNITS_UC_TURRET_PART_COUNT => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_vec_len(p(m), 0) as i64
+            }
+            EE_UNITS_UC_TURRET_PART_POSITION => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                let mut pos = [0.0f32; 3];
+                crate::units::host_fwd::sys::gobj_turret_part(p(m), b as usize, &mut pos, null_mut());
+                f[0] = pos[0];
+                f[1] = pos[1];
+                f[2] = pos[2];
+                0
+            }
+            EE_UNITS_UC_TURRET_PART_TRANSFORM => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                crate::units::host_fwd::sys::gobj_turret_part(
+                    p(m),
+                    b as usize,
+                    null_mut(),
+                    a as usize as *mut [[f32; 4]; 4],
+                );
+                0
+            }
+            EE_UNITS_UC_TAGS_SCALE => {
+                crate::units::host_fwd::sys::gfx_tags_scale(
+                    b as usize as *mut [[f32; 4]; 4],
+                    crate::units::host_fwd::unit_scale(unit),
+                );
+                0
+            }
+            EE_UNITS_UC_TAG_POINT_AT => {
+                let list = &*(a as usize as *const crate::units::host_fwd::TagList);
+                let tag = *list.data.add(b as c_ulong as usize);
+                let mut pt = [0.0f32; 3];
+                crate::units::host_fwd::sys::gfx_tag_point(
+                    tag.cast(),
+                    crate::units::host_fwd::unit_frame(unit),
+                    c as usize as *const [[f32; 4]; 4],
+                    std::ptr::null(),
+                    &mut pt,
+                );
+                f[0] = pt[0];
+                f[1] = pt[1];
+                f[2] = pt[2];
+                0
+            }
+            EE_UNITS_UCB_TAGS_EMPTY => i64::from((*(a as usize as *const crate::units::host_fwd::TagList)).size == 0),
+            EE_UNITS_UCB_TAGS_SCALE_STATS => {
+                crate::units::host_fwd::sys::gfx_tags_scale(
+                    b as usize as *mut [[f32; 4]; 4],
+                    (*crate::units::rec::stats(unit)).mScale,
+                );
+                0
+            }
+            EE_UNITS_UCB_TAG0_POINT => {
+                let list = &*(a as usize as *const crate::units::host_fwd::TagList);
+                let tag = *list.data;
+                let mut pt = [0.0f32; 3];
+                crate::units::host_fwd::sys::gfx_tag_point(
+                    tag.cast(),
+                    crate::units::host_fwd::unit_frame(b as u64),
+                    c as usize as *const [[f32; 4]; 4],
+                    std::ptr::null(),
+                    &mut pt,
+                );
+                f[0] = pt[0];
+                f[1] = pt[1];
+                f[2] = pt[2];
+                0
+            }
+            EE_UNITS_UCB_UPDATE_TURRETS => {
+                let m = crate::units::host_fwd::unit_model(unit);
+                if crate::units::host_fwd::sys::gobj_vec_len(p(m), 0) != 0 {
+                    crate::units::uc_create::game::ee_units_uc_call(
+                        crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
+                        (*uf(unit)).mUnitClass.cast(),
+                        p(unit),
+                        0,
+                        0,
+                        0,
+                        std::ptr::null(),
+                        std::ptr::null(),
+                    );
+                }
+                0
+            }
+            EE_UNITS_UCA_TAG_OFFSET => {
+                let list = &*(a as usize as *const crate::units::host_fwd::TagList);
+                let tag = *list.data.add((*cx(unit)).mWeaponTagPoint as usize);
+                let mut pt = [0.0f32; 3];
+                crate::units::host_fwd::sys::gfx_tag_offset(
+                    tag.cast(),
+                    crate::units::host_fwd::unit_frame(unit),
+                    std::ptr::null(),
+                    &mut pt,
+                );
+                f[0] = pt[0];
+                f[1] = pt[1];
+                f[2] = pt[2];
+                0
             }
             _ => return None,
         })
@@ -1736,6 +1874,25 @@ pub(crate) unsafe fn cls(
             }
             crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
                 crate::units::u12a_small::game::ee_units_cu_set_location(p(a), io.p[0], io.p[1], io.p[2], false);
+                0
+            }
+            crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_LIST => {
+                let m = crate::units::host_fwd::unit_model(a);
+                crate::units::host_fwd::sys::gobj_tag_points(p(m), (*cx(a)).mAnimation as usize) as u64 as i64
+            }
+            crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_COUNT => {
+                (*(b as usize as *const crate::units::host_fwd::TagList)).size as i64
+            }
+            crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG => {
+                let list = &*(d as usize as *const crate::units::host_fwd::TagList);
+                let tag = *list.data.add(c as usize);
+                crate::units::host_fwd::sys::gfx_tag_point(
+                    tag.cast(),
+                    crate::units::host_fwd::unit_frame(b),
+                    io.list as *const [[f32; 4]; 4],
+                    std::ptr::null(),
+                    &mut io.p,
+                );
                 0
             }
             _ => return None,

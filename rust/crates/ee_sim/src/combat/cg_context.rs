@@ -29,16 +29,6 @@ struct QueryContext {
 }
 
 extern "C" {
-    /// EEComplexUnit.cpp: the statements of the query host (`read` true: an `EE_COMBAT_Q_*` read of `object`) and
-    /// of the world host (`EE_COMBAT_W_*`) that call other lanes' C++
-    fn ee_units_cgq_host(
-        code: i32,
-        read: bool,
-        unit: u64,
-        object: u64,
-        other: u64,
-        args: *mut EeCombatWorldArgs,
-    ) -> u64;
     /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
     fn ee_units_cgq_intersects(
         ctx: *mut c_void,
@@ -127,10 +117,24 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
             let epoch = crate::units::host_fwd::player_epoch((*crate::units::rec::rts(object)).mPlayer as u64);
             crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
         }),
+        EE_COMBAT_Q_TAG_COUNT => Some(unsafe {
+            let model = crate::units::host_fwd::unit_model(object);
+            let anim = (*crate::units::rec::complex(object)).mAnimation as usize;
+            let tags = crate::units::host_fwd::sys::gobj_tag_points(model as usize as *const c_void, anim)
+                as *const crate::units::host_fwd::TagList;
+            if tags.is_null() {
+                0
+            } else {
+                (*tags).size as u32
+            }
+        }),
+        EE_COMBAT_Q_TURRET_PARTS => Some(unsafe {
+            let model = crate::units::host_fwd::unit_model(object);
+            crate::units::host_fwd::sys::gobj_vec_len(model as usize as *const c_void, 0) as u32
+        }),
         _ => None,
     };
-    // SAFETY: the C++ statements on the live handles
-    answer.unwrap_or_else(|| unsafe { ee_units_cgq_host(code, true, me, object, 0, std::ptr::null_mut()) as u32 })
+    answer.unwrap_or(0)
 }
 
 /// `EEQueryHandle`: every read is the views' (cg_view.rs).
@@ -308,7 +312,20 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 .mUnitType as usize;
                 crate::units::player_upgrades::at((*crate::units::rec::rts(object)).mPlayer as u64, unit_type)
             }
-            _ => ee_units_cgq_host(code, false, c.fields.mUnit as u64, object, other, a),
+            EE_COMBAT_W_DM_HAS_MODEL => {
+                let model = crate::units::host_fwd::unit_model(object);
+                u64::from(!crate::units::host_fwd::sys::gobj_main_model(model as usize as *const c_void).is_null())
+            }
+            EE_COMBAT_W_DM_DEFAULT_POINT => {
+                let model = crate::units::host_fwd::unit_model(object);
+                crate::units::host_fwd::sys::gobj_point(
+                    model as usize as *const c_void,
+                    false,
+                    a[0] as usize as *mut [f32; 3],
+                );
+                0
+            }
+            _ => 0,
         }
     }
 }

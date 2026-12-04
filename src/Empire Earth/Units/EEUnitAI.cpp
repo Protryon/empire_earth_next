@@ -57,35 +57,12 @@ extern FSPath* gDataPath;
 // the common one, golden USST kind 2); this switch is their host, each case the original's expression or statement.
 // The units' lane, round 8: the compound cases and EEUnitClass::AttackNearby (0x22d95f) are Rust (uai_cond.rs), each
 // statement an EE_UNITS_UAI_* case
-static EEComplexUnit* CondUnit(uint64_t inUnit) { return static_cast<EEComplexUnit*>((EEUnit*)(uintptr_t)inUnit); }
-static EEUnit* CondSimple(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
-
-// the statements' shared locals: the sunk test's
-static GE3DPoint sCondSunkPosition;
-static GETransformation sCondSunkTransformation(false);
-static GEBoundingBox sCondSunkBox;
-
 // the script file read's name (ee_units script.rs; its file spec, length and count are the Rust body's)
 static UString sScriptName;
 
 extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, EeUnitsCondIo* ioIo)
 {
-    EEComplexUnit* theUnit = CondUnit(inA);
     switch (inOp) {
-    // (the goals and their queues, the last attacker, the line of sight, the cargo count, the position, the distance
-    // to a unit, the initial contact, the tile, the crusader test and the mine's depletion: ee_units cls_host.rs)
-    // the waypoints' cases: Rust (cls_host.rs over waypoints.rs)
-    // the sunk test's statements (cls_condition.rs sunk; sCondSunk*: its locals)
-    case EE_UNITS_COND_SUNK_POSITION: theUnit->GetPosition(sCondSunkPosition = GE3DPoint(0.0f, 0.0f, 0.0f)); return 0;
-    case EE_UNITS_COND_SUNK_LOCATE:
-        theUnit->mPhysicalModel.GetLocation().Apply(theUnit->mPhysicalModel.GetModel()->GetInternalTransform(theUnit->mPhysicalModel.GetFrame()), sCondSunkTransformation = GETransformation(false));
-        return 0;
-    case EE_UNITS_COND_SUNK_SCALE: sCondSunkTransformation.Scale(theUnit->mPhysicalModel.GetScale(), theUnit->mPhysicalModel.GetScale(), theUnit->mPhysicalModel.GetScale()); return 0;
-    case EE_UNITS_COND_SUNK_SET_X: sCondSunkTransformation.SetX(sCondSunkPosition.GetX()); return 0;
-    case EE_UNITS_COND_SUNK_SET_Y: sCondSunkTransformation.SetY(sCondSunkPosition.GetY()); return 0;
-    case EE_UNITS_COND_SUNK_SET_Z: sCondSunkTransformation.SetZ(sCondSunkPosition.GetZ()); return 0;
-    case EE_UNITS_COND_SUNK_BOX: theUnit->mPhysicalModel.GetModel()->GetBoundingBox(theUnit->mPhysicalModel.GetFrame()).Transform(sCondSunkTransformation, sCondSunkBox); return 0;
-    case EE_UNITS_COND_SUNK_TOP_Z: ioIo->f = sCondSunkBox.GetTopRightBack().GetZ(); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
     case EE_UNITS_SCRIPT_H_NAME: sScriptName.Copy((const char*)std::string((const char*)(uintptr_t)inA, (size_t)inB).c_str(), 0, (unsigned long)inB, 0, true); return 0;
     case EE_UNITS_SCRIPT_H_FIND: return gDataPath->FindFile("Unit AI Scripts\\" + sScriptName + ".tai", *(FSFileSpec**)(uintptr_t)inA);
