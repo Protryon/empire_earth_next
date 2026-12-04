@@ -52,9 +52,6 @@ mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
         pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
-        pub fn ee_units_uc_cpp_research_resize(cls: *mut c_void, n: usize);
-        pub fn ee_units_uc_cpp_table_assign(n: usize);
-        pub fn ee_units_uc_cpp_new_class(is_complex: c_long, record: *mut c_void, pm: *mut c_void) -> u64;
         pub fn ee_units_uc_related_slot(cls: *mut c_void, index: i32) -> *mut *mut c_void;
         pub fn ee_units_pm_model(index: i64) -> *mut c_void;
         pub fn ee_units_script_get(name: *const u8, len: usize) -> u64;
@@ -113,7 +110,6 @@ mod sys {
             flag: bool,
         ) -> i64;
         pub fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void;
-        pub fn ee_units_unit_create(cls: *mut c_void, x: c_long, y: c_long, player: *mut c_void) -> u64;
         pub fn ee_screens_ae_covers(ae: usize, player: u64, unit: usize, x: f32, y: f32) -> bool;
         pub fn ee_uwstring_load_file(s: *mut c_void, file: *mut c_void) -> i32;
         pub fn ee_uwstring_save_file(s: *const c_void, file: *mut c_void) -> i32;
@@ -285,7 +281,7 @@ pub unsafe extern "C" fn uc_host(
     match op {
         EE_UNITS_UC_RESEARCH_RESIZE => {
             #[cfg(not(test))]
-            sys::ee_units_uc_cpp_research_resize(cls, b as usize);
+            super::unit_objs::uc_research_resize(cls, b as usize);
             0
         }
         EE_UNITS_UC_RESEARCH_SET => {
@@ -382,14 +378,14 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN => {
             #[cfg(not(test))]
-            sys::ee_units_uc_cpp_table_assign(b as usize);
+            super::unit_objs::uc_table_assign(b as usize);
             0
         }
         EE_UNITS_UC_NEW_CLASS => {
             #[cfg(not(test))]
             {
                 let pm = if b >= 0 { sys::ee_units_pm_model(b) } else { null_mut() };
-                sys::ee_units_uc_cpp_new_class(c_long::from(b >= 0), a as usize as *mut c_void, pm) as i64
+                super::unit_objs::unit_class_new(c_long::from(b >= 0), a as usize as *mut c_void, pm) as i64
             }
             #[cfg(test)]
             0
@@ -481,7 +477,7 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_SIMPLE_CREATE => {
             #[cfg(not(test))]
             {
-                sys::ee_units_unit_create(cls, b as c_long, c as c_long, a as usize as *mut c_void) as i64
+                super::unit_objs::unit_create(cls, b as c_long, c as c_long, a as usize as *mut c_void) as i64
             }
             #[cfg(test)]
             0

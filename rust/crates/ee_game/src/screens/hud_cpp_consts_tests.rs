@@ -16,12 +16,11 @@ use crate::screens::status_button::*;
 use crate::screens::ui_manager_calls::*;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 7] = [
+const HEADERS: [&str; 6] = [
     "rust/crates/ee_base/src/string_ids.rs",
     "include/rust/sim/game_ids.h",
     "include/rust/sim/unit_ids.h",
     "include/rust/data/world_constants.h",
-    "include/ee/EEControlEventID.h",
     "include/rust/base/lle_enums.h",
     "include/rust/ui/ids.h",
 ];
@@ -104,7 +103,7 @@ fn status_button_constants() {
 /// Once EEUIManager.cpp's "ui_manager_calls.rs' ids".
 #[test]
 fn ui_manager_ids() {
-    assert_eq!(EE_SCREENS_UMC_WNS_CANCEL as i64, c("kControlEventWNSCancel"));
+    assert_eq!(EE_SCREENS_UMC_WNS_CANCEL as i64, 106);
     assert_eq!(EE_SCREENS_UMC_BACKGROUND_GENERIC as i64, c("kBackgroundGeneric"));
     for (rust, cpp) in [
         (EE_SCREENS_UMC_STATUS_BUTTON, "kDbControlStatusButton"),

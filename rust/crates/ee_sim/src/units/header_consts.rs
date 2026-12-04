@@ -139,7 +139,8 @@ mod tests {
     fn header_definitions() -> BTreeMap<String, Vec<String>> {
         let mut defs: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let dir = root().join("include/ee");
-        let mut files: Vec<_> = std::fs::read_dir(&dir).expect("include/ee").flatten().map(|e| e.path()).collect();
+        let mut files: Vec<_> =
+            std::fs::read_dir(&dir).ok().into_iter().flatten().flatten().map(|e| e.path()).collect();
         files.sort();
         // the unit constants' enums are Rust's (unit_ids.rs), emitted back as this generated header
         files.push(root().join("include/rust/sim/unit_ids.h"));

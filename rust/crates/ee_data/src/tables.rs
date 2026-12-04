@@ -2849,6 +2849,26 @@ pub struct EeDataWorldEntry {
 
 const _: () = assert!(core::mem::size_of::<EeDataWorldEntry>() == 28);
 
+/// One row of dbambientsounds (`EEAmbientSoundRecord`, 152 bytes; docs/DATA_FORMATS.md).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DbAmbientSound {
+    pub mLabel: [u8; 100],
+    pub mUnusedDatabaseID: i32,
+    pub mIndex: i32,
+    pub mSoundID: i32,
+    pub mMaximumVolume: f32,
+    pub mStartVolume: f32,
+    pub mFadeUp: f32,
+    pub mFadeDown: f32,
+    pub mProbability: f32,
+    pub _u84: [u8; 12],
+    pub mIntervalSeconds: i32,
+    pub _u94: [u8; 4],
+}
+
+const _: () = assert!(core::mem::size_of::<DbAmbientSound>() == 152);
+
 /// `gWorldTable`'s rows (the C++ class is its inline readers since the game's leaves round 2).
 static WORLD: std::sync::RwLock<Vec<EeDataWorldEntry>> = std::sync::RwLock::new(Vec::new());
 

@@ -12,7 +12,7 @@ const HEADERS: [&str; 6] = [
     "include/rust/sim/tech_consts.h",
     "include/rust/render/gestate.h",
     "include/rust/sim/tech_tree_ids.h",
-    "include/ee/EEStringIDs.h",
+    "rust/crates/ee_base/src/string_ids.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.

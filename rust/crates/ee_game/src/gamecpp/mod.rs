@@ -75,6 +75,7 @@ pub mod sim_calls;
 
 // ---- round 9, lane E: the entry points, the start screen, the fixture's host (Empire Earth)
 pub mod entry;
+pub(crate) mod unit_objs;
 //
 //
 
