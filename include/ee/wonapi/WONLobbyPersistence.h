@@ -31,16 +31,20 @@ inline void FileReaderCheck(int inStatus)
 // game filters, reconnect ids, LAN names, direct connects, the password key, the files, every rule). The functions
 // below forward to it; without lobby data (LobbyPersist() NULL) each answers what the original did without it. The
 // class is the C++ handle WONLobbyPrv keeps (its constructor and the object's host: LobbyPersistentData.cpp).
+#ifdef EE_WON_DRIVER
 class LobbyPersistentData : public RefCount {
 public:
     LobbyPersistentData();
     ~LobbyPersistentData() { ee_won_persist_free(this->mRust); }
     EeWonPersist* mRust;
 };
-EeWonPersist* LobbyPersist(); // the lobby's object (0x75c900's), NULL without lobby data
+EeWonPersist* LobbyPersist();
+#else
+inline EeWonPersist* LobbyPersist() { return ee_won_persist_lobby(); }
+#endif
 // a saved login user (0x18 bytes in the original): the Rust record, alive while the user is saved
 typedef EeWonPersistUser LobbyUserInfo;
-class LobbyFriend;
+WON_MODEL_FWD(LobbyFriend);
 
 typedef EeWonPersistCall LobbyPC_;
 inline EeWonPersistText LobbyPersistIn(const GUIString& inText)

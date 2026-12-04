@@ -1227,6 +1227,50 @@ pub fn text(row: usize) -> Vec<u32> {
     unsafe { ee_won_gui::guistrobj::data_units(string_data(row) as *const std::ffi::c_void) }
 }
 
+/// Releases every image and sound and empties every string in `gLobbyResources` (`LobbyShutdown`).
+pub fn clear_all() {
+    let base = SLOTS.load(std::sync::atomic::Ordering::Relaxed);
+    let stride = SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 || stride == 0 {
+        return;
+    }
+    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
+    for (i, row) in RESOURCES.iter().enumerate() {
+        let slot = base + i * stride;
+        match row.kind {
+            EeWonResKind::String => {
+                let p = slot as *mut isize;
+                // SAFETY: bound `GUIString` slot
+                let old = unsafe { *p };
+                if old != empty {
+                    crate::hostops::rc(true, empty);
+                    // SAFETY: bound `GUIString` slot
+                    unsafe { *p = empty };
+                    if old != 0 {
+                        crate::hostops::rc(false, old);
+                    }
+                }
+            }
+            EeWonResKind::Image => {
+                let p = (slot + std::mem::size_of::<usize>()) as *mut isize;
+                // SAFETY: bound `SmartPtr<Image>` slot
+                let old = unsafe { std::ptr::replace(p, 0) };
+                if old != 0 {
+                    crate::hostops::rc(false, old);
+                }
+            }
+            EeWonResKind::Sound => {
+                let p = (slot + 2 * std::mem::size_of::<usize>()) as *mut isize;
+                // SAFETY: bound `SmartPtr<Sound>` slot
+                let old = unsafe { std::ptr::replace(p, 0) };
+                if old != 0 {
+                    crate::hostops::rc(false, old);
+                }
+            }
+        }
+    }
+}
+
 // ---- the game's resource loaders (R6 WON round 54: LobbyResource_SafeGlueResources, LobbyResource_Init and
 // EELobbyResource_Load were C++ over the resource table's forwards)
 

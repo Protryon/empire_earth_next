@@ -91,6 +91,28 @@ impl EeWonLogicMgr {
             if let Some(r) = crate::lobbytext::logicmgr_op(op, a) {
                 return r;
             }
+            if crate::logicshell::is_made(a as *const std::ffi::c_void) {
+                use crate::logicshell::EeWonLogicShellV as V;
+                use EeWonLogicMgrOp as O;
+                let l = a as *mut std::ffi::c_void;
+                match op {
+                    O::InitComponent => return crate::logicshell::made_virtual(l, V::InitComponent, b, 0, 0, 0),
+                    O::Kill => {
+                        crate::logicshell::made_kill(l);
+                        return 0;
+                    }
+                    O::HandleControlEvent => {
+                        return crate::logicshell::made_virtual(l, V::HandleControlEvent, b, 0, 0, 0);
+                    }
+                    O::HandleComponentEvent => {
+                        // SAFETY: `r` is a live `EeWonCompEventRec`
+                        let kind = ee_won_gui::compobj::event_rec(b).map_or(0, |r| unsafe { (*r).kind });
+                        return crate::logicshell::made_virtual(l, V::HandleComponentEvent, b, kind as isize, 0, 0);
+                    }
+                    O::Reset => return crate::logicshell::made_virtual(l, V::Reset, 0, 0, 0, 0),
+                    _ => {}
+                }
+            }
         }
         match self.host {
             // SAFETY: the host's contract (each op on a live logic or event)

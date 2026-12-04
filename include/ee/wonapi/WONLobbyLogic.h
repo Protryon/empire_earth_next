@@ -1,5 +1,5 @@
-// Lobby logic modules: LobbyLogic (their base), LobbyLogicMgr and RustLogic (the shell of the logics that are Rust
-// objects; NetLogic, LAN or internet play, is its name for the two network kinds)
+// Lobby logic modules: RustLogic is a Rust-made RcBoxed record (R6 WON round 56: logicshell.rs); LobbyLogicMgr is
+// logicmgr.rs without a C++ host. Drivers keep the C++ classes under EE_WON_DRIVER.
 #ifndef EE_WONAPI_WONLOBBYLOGIC_H
 #define EE_WONAPI_WONLOBBYLOGIC_H
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
@@ -15,110 +15,34 @@
 namespace WONAPI {
 class ComponentConfig;
 class ComponentEvent;
-class LobbyGame;
-class LobbyClient;
-class RustLogic;
-typedef RustLogic LobbyLogic; // the original's base class (vtable 0x855a04: the five empty virtuals), RustLogic's
-// LobbyLogicMgr (0x0c bytes, no vtable): owns the logic modules and dispatches events to them. Its list and every
-// method are a Rust object since R6 WON lobby and network round 35 (rust/crates/ee_won_lobby/src/logicmgr.rs; the
-// host is LobbyLogicMgr.cpp's): these forward; a logic's exception comes back and is thrown again here.
-class LobbyLogicMgr {
-    intptr_t Call(EeWonLogicMgrCall c, intptr_t a = 0, intptr_t b = 0) { return WonRethrow(ee_won_logicmgr_call(this->mRust, c, a, b)); }
-public:
-    LobbyLogicMgr();
-    ~LobbyLogicMgr();
-    void AddLogic(LobbyLogic* l) { this->Call(EeWonLogicMgrCall::AddLogic, (intptr_t)l); } // 0x7e5c10
-    void Init(ComponentConfig* c) { this->Call(EeWonLogicMgrCall::Init, (intptr_t)c); }
-    void Kill() { this->Call(EeWonLogicMgrCall::Kill); }
-    #include EE_WON_DRV(Logic_LobbyLogicMgr) // the drivers' members
-    void DispatchTimerEvent() { this->Call(EeWonLogicMgrCall::DispatchTimerEvent); } // 0x7e5e30; Reset (slot 0x0c)
-    void HandleComponentEvent(ComponentEvent* e); // the event's type passed with it (LobbyLogicMgr.cpp)
-    EeWonLogicMgr* mRust; // owned
-private:
-    LobbyLogicMgr(const LobbyLogicMgr&);
-    LobbyLogicMgr& operator=(const LobbyLogicMgr&);
-};
-
-// The one shell of the lobby's logics that are Rust objects (R6 WON lobby and network round 36): AccountLogic,
-// DialogLogic, InitLogic, RoutingLogic, StagingLogic and LanLogic were six classes; each is a RustLogic of its kind
-// now. The virtuals, the dialogs InitComponent looks up and the completions are routed by
-// rust/crates/ee_won_lobby/src/logicshell.rs to the kind's Rust object (mRust: an EeWonLogic, EeWonDlgLogic,
-// EeWonRouteLogic, EeWonStaging or EeWonLan); the kind's host (its unit's) reaches the C++ objects the class held
-// through the slots. NetLogic (14 pure virtuals; RoutingLogic and LanLogic) is this class too: its calls are the
-// same-named methods. The slots are destroyed as the classes' members were: the dialogs last to first, then the
-// others. LobbyLogic, the base (the op tracker and the killed flag), is this class since R6 WON round 40.
-class RustLogic : public RefCount {
-public:
-    typedef void* (*Maker)(RustLogic* inSelf); // the kind's Rust object over the shell and its unit's host
-    RustLogic(EeWonLogicShellKind inKind, Maker inMake);
-    virtual ~RustLogic();
-    void Kill(); // killed, every tracked op killed, then the kill hook
-    bool RemoveTrackedOp(AsyncOp* inOp) { return ee_won_op_tracker_remove(this->mTracker.p, inOp); } // whether it was tracked
-    void KillHook() { this->V(EeWonLogicShellV::KillHook); }
-    void InitComponent(ComponentConfig* inConfig) { WonRethrow(this->V(EeWonLogicShellV::InitComponent, (intptr_t)inConfig)); }
-    void Reset() { this->V(EeWonLogicShellV::Reset); }
-    void HandleControlEvent(int inControlId) { this->V(EeWonLogicShellV::HandleControlEvent, inControlId); }
-    void HandleComponentEvent(ComponentEvent* inEvent); // with the event's type
-    // NetLogic's (the LAN and routing kinds; nothing and 0 for another kind)
-    bool HostGame(LobbyGame* inGame) { return this->V(EeWonLogicShellV::HostGame, (intptr_t)inGame) != 0; }
-    bool JoinGame(LobbyGame* inGame) { return this->V(EeWonLogicShellV::JoinGame, (intptr_t)inGame) != 0; }
-    LobbyClient* GetMyClient() { return reinterpret_cast<LobbyClient*>(this->V(EeWonLogicShellV::GetMyClient)); }
-    void SendToCaptain(const ByteBuffer* inBuffer) { this->VMessage(EeWonLogicShellV::SendToCaptain, inBuffer, NULL); }
-    void BroadcastToGame(const ByteBuffer* inBuffer) { this->VMessage(EeWonLogicShellV::BroadcastToGame, inBuffer, NULL); }
-    void SendToClient(LobbyClient* inClient, const ByteBuffer* inBuffer) { this->VMessage(EeWonLogicShellV::SendToClient, inBuffer, inClient); }
-    void AdvertiseGame(LobbyGame* inGame) { this->V(EeWonLogicShellV::AdvertiseGame, (intptr_t)inGame); }
-    void RemoveGameAdvertisement(LobbyGame* inGame) { this->V(EeWonLogicShellV::RemoveGameAdvertisement, (intptr_t)inGame); }
-    void KickClient(LobbyClient* inClient, bool inBan) { this->V(EeWonLogicShellV::KickClient, (intptr_t)inClient, inBan); }
-    void SetGameInProgress(bool inFlag) { this->V(EeWonLogicShellV::SetGameInProgress, inFlag); }
-    void LeaveGame(LobbyGame* inGame) { this->V(EeWonLogicShellV::LeaveGame, (intptr_t)inGame); }
-    void Suspend() { this->V(EeWonLogicShellV::Suspend); }
-    void Resume(); // LanLogic's leaves the current game
-    void Logout() { this->V(EeWonLogicShellV::Logout); }
-    intptr_t V(EeWonLogicShellV inVirtual, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0, intptr_t d = 0);
-    // a message virtual: the buffer, the client, the buffer's bytes and their length
-    void VMessage(EeWonLogicShellV inVirtual, const ByteBuffer* inMessage, LobbyClient* inClient)
-    { this->V(inVirtual, (intptr_t)inMessage, (intptr_t)inClient, inMessage != NULL ? (intptr_t)inMessage->data() : 0, inMessage != NULL ? (intptr_t)inMessage->length() : 0); }
-    // the kind's own calls (the caller knows the kind)
-    intptr_t Call(EeWonLogicCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0)
-    { return ee_won_logic_call(static_cast<EeWonLogic*>(this->mRust), inCall, a, b, c); }
-    intptr_t Call(EeWonRouteLogicCall inCall, intptr_t a = 0, intptr_t b = 0)
-    { return ee_won_routelogic_call(static_cast<EeWonRouteLogic*>(this->mRust), inCall, a, b); }
-    intptr_t Call(EeWonStagingCall inCall, void* a = NULL, void* b = NULL, intptr_t c = 0, intptr_t d = 0)
-    { return ee_won_staging_call(static_cast<EeWonStaging*>(this->mRust), inCall, a, b, c, d); }
-    intptr_t Call(EeWonLanCall inCall, void* a = NULL, void* b = NULL, intptr_t c = 0, intptr_t d = 0)
-    { return ee_won_lan_call(static_cast<EeWonLan*>(this->mRust), inCall, a, b, c, d); }
-    intptr_t Call(EeWonDlgLogicCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0, intptr_t d = 0, intptr_t e = 0)
-    { return ee_won_dlglogic_call(static_cast<EeWonDlgLogic*>(this->mRust), inCall, a, b, c, d, e); }
-    // a staging or LAN message call: the ByteBuffer, the client, the bytes and their length
-    template <class C> void CallMessage(C inCall, const ByteBuffer* inMessage, LobbyClient* inClient)
-    { this->Call(inCall, const_cast<ByteBuffer*>(inMessage), inClient, inMessage != NULL ? (intptr_t)inMessage->data() : 0, inMessage != NULL ? (intptr_t)inMessage->length() : 0); }
-    template <class T> T* Slot(int inSlot) const { return static_cast<T*>(this->mSlot[inSlot].get()); }
-    WonOpTracker mTracker;
-    bool mKilled;
-    EeWonLogicShellKind mKind;
-    SmartPtr<RefCount> mSlot[3]; // the kind's other objects (its unit names them)
-    std::string mText; // InitLogic's cross-promotion link (0x44)
-    SmartPtr<Component> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
-    void* mRust; // owned; made last: the maker may fill the slots
-};
+WON_MODEL_FWD(LobbyGame);
+WON_MODEL_FWD(LobbyClient);
+#ifdef EE_WON_DRIVER
+#include "won_frozen_LobbyLogic.h"
+#else
+typedef RefCount RustLogic;
+typedef RustLogic LobbyLogic;
 typedef RustLogic NetLogic;
-// The kinds' slots and dialogs, named (the classes' members, in their order; WONLobbyAccountLogic.h's and
-// WONLobbyRoutingLogic.h's until R6 WON round 39). The Init kind's cross-promotion link is mText (0x44) (its
-// firewall test address, mAddr at 0x5c, is logicshell.rs's since R6 WON lobby and network round 42); the routing
-// kind's game data type was "G".
-enum { kAccountCredits, kAccountTOU }; // mDialog: mCreditsDialog (0x54), mTOUDialog (0x58)
-enum { kInitAdapter }; // mDialog: mNetworkAdapterDialog (0x84)
-enum { kInitSession, kInitAcceptOp, kInitFirewallSocket }; // mSlot: mHTTPSession (0x40), mAcceptOp (0x54), mFirewallSocket (0x58)
-enum { kRoutingServerList, kRoutingGameList }; // mSlot: mServerList (0x54), mGameList (0x58)
-// mDialog: 0x74 (AddFriend) .. 0x88 (Password)
+inline intptr_t LogicV(RustLogic* l, EeWonLogicShellV v, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0, intptr_t d = 0)
+{ return ee_won_logicshell_made_virtual(l, v, a, b, c, d); }
+inline void LogicVMessage(RustLogic* l, EeWonLogicShellV v, const ByteBuffer* m, LobbyClient* cl)
+{ LogicV(l, v, (intptr_t)m, (intptr_t)cl, m != NULL ? (intptr_t)m->data() : 0, m != NULL ? (intptr_t)m->length() : 0); }
+inline void* LogicRust(RustLogic* l) { return ee_won_logicshell_made_rust(l); }
+template <class T> inline T* LogicSlot(RustLogic* l, int s) { return static_cast<T*>(ee_won_logicshell_made_slot(l, s)); }
+inline void LogicSetSlot(RustLogic* l, int s, RefCount* o) { ee_won_logicshell_made_set_slot(l, s, o); }
+inline Component* LogicDialog(RustLogic* l, int s) { return static_cast<Component*>(ee_won_logicshell_made_dialog(l, s)); }
+#endif
+enum { kAccountCredits, kAccountTOU };
+enum { kInitAdapter };
+enum { kInitSession, kInitAcceptOp, kInitFirewallSocket };
+enum { kRoutingServerList, kRoutingGameList };
 enum { kRoutingAddFriend, kRoutingAdminAction, kRoutingBadUser, kRoutingCreateRoom, kRoutingRoom, kRoutingPassword };
-// The kinds' makers (each in its host's unit)
-void* AccountLogicMake(RustLogic* inSelf);
-void* DialogLogicMake(RustLogic* inSelf);
-void* InitLogicMake(RustLogic* inSelf);
-void* RoutingLogicMake(RustLogic* inSelf);
-void* StagingLogicMake(RustLogic* inSelf);
-void* LanLogicMake(RustLogic* inSelf);
-void* PingLogicMake(RustLogic* inSelf);
+void* AccountLogicMake(void* inSelf);
+void* DialogLogicMake(void* inSelf);
+void* InitLogicMake(void* inSelf);
+void* RoutingLogicMake(void* inSelf);
+void* StagingLogicMake(void* inSelf);
+void* LanLogicMake(void* inSelf);
+void* PingLogicMake(void* inSelf);
 }
 #endif

@@ -676,10 +676,9 @@ pub(crate) fn ee_hook(game: isize, call: crate::eegame::EeWonEeGameCall, a: isiz
     (!ee.is_null()).then(|| unsafe { crate::eegame::ee_won_eegame_call(ee, call, a, b, 0, 0) })
 }
 
-/// `Held(LobbyPlayer::CreatePlayer())` through `shell`'s model host (its factories are the C++'s).
+/// `Held(LobbyPlayer::CreatePlayer())` through `shell`'s model host (or Rust-made in the game).
 pub(crate) fn new_player(shell: isize) -> isize {
-    // SAFETY: the host's contract
-    unsafe { (must(shell).host)(EeWonModelOp::NewPlayer, 0, 0, 0) }
+    must(shell).op(EeWonModelOp::NewPlayer, 0, 0, 0)
 }
 
 /// A shell's model object (`mModel`, as an integer).
@@ -688,17 +687,149 @@ pub(crate) fn shell_model(shell: isize) -> isize {
     unsafe { *((shell as usize + SHELL_MODEL) as *const isize) }
 }
 
-/// The model host's ops the game answers in Rust (LobbyModelHost.cpp's ModelHost until WON lobby/net 43): the
-/// saved settings' reads, the game's hooks (the Rust game's when the
-/// shell holds one; a plain game's, and the player's, are the base's: no C++ class overrides them since EELobbyGame
-/// and EELobbyPlayer were folded), the connection's close and the summary read over a reader of the bytes. The
-/// factories stay C++ (WONLobbyPrv.cpp's ModelHost).
+/// The EE game's host (`EELobbyGameHost`), registered once at start-up so Rust-made `LobbyGame`s carry it.
+static EE_GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers `EELobbyGameHost` for Rust-made `LobbyGame` shells.
+#[no_mangle]
+pub extern "C" fn ee_won_model_set_ee_game_host(host: crate::eegame::EeWonEeGameHostFn) {
+    EE_GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
+}
+
+unsafe extern "C" fn made_model_host(_op: EeWonModelOp, _a: isize, _b: isize, _c: isize) -> isize {
+    0
+}
+
+unsafe fn free_made_plain(data: *mut c_void, _extra: *mut c_void) {
+    // SAFETY: `data` came from `ee_won_model_new`
+    unsafe { ee_won_model_free(data as *mut EeWonModel) };
+}
+
+unsafe fn free_made_game(data: *mut c_void, extra: *mut c_void) {
+    // `~LobbyGame()` frees `mEE` before `~LobbyModelObject()` frees `mModel`
+    // SAFETY: `extra` came from `ee_won_eegame_new_model` (or is NULL), `data` from `ee_won_model_new`
+    unsafe {
+        crate::eegame::ee_won_eegame_free(extra as *mut crate::eegame::EeWonEeGame);
+        ee_won_model_free(data as *mut EeWonModel);
+    }
+}
+
+/// A new Rust-made model shell (`LobbyModelObject`, 0 references).
+pub fn made_new(kind: EeWonModelKind) -> *mut c_void {
+    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as *mut c_void;
+    ee_won_net::rckind::boxed_new_extra(
+        |shell| {
+            // SAFETY: `shell` is the new `RcBoxedExtra`; `empty` is the empty `GUIStringData`
+            let m = unsafe { ee_won_model_new(shell, kind, made_model_host, empty) };
+            (m as *mut c_void, std::ptr::null_mut())
+        },
+        free_made_plain,
+    )
+}
+
+/// A new Rust-made model shell with 1 reference (`Held`).
+pub fn made_new_held(kind: EeWonModelKind) -> isize {
+    let p = made_new(kind) as isize;
+    crate::hostops::rc(true, p);
+    p
+}
+
+/// A new Rust-made `LobbyGame` of `game_type` (0 references), with its `EeWonEeGame` when registered.
+pub fn made_new_game(game_type: isize) -> *mut c_void {
+    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as *mut c_void;
+    let host_addr = EE_GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    let shell = ee_won_net::rckind::boxed_new_extra(
+        |shell| {
+            // SAFETY: `shell` is the new `RcBoxedExtra`
+            let m = unsafe { ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty) };
+            let ee = if host_addr != 0 {
+                // SAFETY: stored by `ee_won_model_set_ee_game_host`
+                let h: crate::eegame::EeWonEeGameHostFn = Some(unsafe {
+                    std::mem::transmute::<
+                        usize,
+                        unsafe extern "C" fn(
+                            *mut c_void,
+                            crate::eegame::EeWonEeGameOp,
+                            isize,
+                            isize,
+                            isize,
+                            isize,
+                        ) -> isize,
+                    >(host_addr)
+                });
+                crate::eegame::ee_won_eegame_new_model(shell, h) as *mut c_void
+            } else {
+                std::ptr::null_mut()
+            };
+            (m as *mut c_void, ee)
+        },
+        free_made_game,
+    );
+    // SAFETY: `shell` is a live `LobbyGame`
+    unsafe { shell_set(shell as isize, EeWonModelField::GameType, game_type) };
+    shell
+}
+
+/// A new Rust-made `LobbyGame` of `game_type` with 1 reference (`Held`).
+pub fn made_new_game_held(game_type: isize) -> isize {
+    let p = made_new_game(game_type) as isize;
+    crate::hostops::rc(true, p);
+    p
+}
+
+/// A new Rust-made `LobbyGameList` of `list_type` (0 references).
+pub fn made_new_game_list(list_type: isize) -> *mut c_void {
+    let shell = made_new(EeWonModelKind::GameList);
+    // SAFETY: `shell` is a live `LobbyGameList`
+    unsafe { shell_set(shell as isize, EeWonModelField::GameListType, list_type) };
+    shell
+}
+
+/// A new Rust-made `LobbyFriend` with `units` and `user_id` (1 reference, `Held`).
+pub fn made_new_friend_held(units: &[u32], user_id: usize) -> isize {
+    let shell = made_new_held(EeWonModelKind::Friend);
+    let text = ee_won_gui::guistrobj::gstr_from_units(units);
+    // SAFETY: `shell` is a live `LobbyFriend`; `text` has 1 ref released after `shell_set` takes one
+    unsafe {
+        shell_set(shell, EeWonModelField::FriendName, text as isize);
+        ee_won_gui::guistrobj::gstr_release(text);
+        shell_set(shell, EeWonModelField::FriendUserId, user_id as isize);
+    }
+    shell
+}
+
+/// C++ entry: a new Rust-made model shell (`LobbyClient`, `LobbyClientList`, `LobbyServerList`, etc.; 0 refs).
+#[no_mangle]
+pub extern "C" fn ee_won_model_made_new(kind: EeWonModelKind) -> *mut c_void {
+    made_new(kind)
+}
+
+/// C++ entry: a new Rust-made `LobbyGame` of `game_type` (0 refs).
+#[no_mangle]
+pub extern "C" fn ee_won_model_made_game(game_type: i32) -> *mut c_void {
+    made_new_game(game_type as isize)
+}
+
+/// C++ entry: a new Rust-made `LobbyGameList` of `list_type` (0 refs).
+#[no_mangle]
+pub extern "C" fn ee_won_model_made_game_list(list_type: i32) -> *mut c_void {
+    made_new_game_list(list_type as isize)
+}
+
+/// The model host's ops the game answers in Rust (R6 WON round 56: the factories too — every model shell is
+/// Rust-made via `RcBoxedExtra`, so `ModelHost` is gone).
 fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameCall as G;
     use EeWonModelOp as O;
     Some(match op {
         // the references (ee_won_net rc.rs; WON lobby/net 43's crash was the rows' AddRef, not these: hostops.rs)
         O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
+        O::NewClient => made_new_held(EeWonModelKind::Client),
+        O::NewClientList => made_new_held(EeWonModelKind::ClientList),
+        O::NewGroup => made_new_held(EeWonModelKind::Group),
+        O::NewServer => made_new_held(EeWonModelKind::Server),
+        O::NewGame => made_new_game_held(a),
+        O::NewPlayer => made_new_held(EeWonModelKind::EePlayer),
         O::NameIgnored | O::CdKeyBlocked | O::FindFriend => crate::persistobj::game_model_op(op, a),
         // the base's IsTeammate (false), CopyFromHook (nothing), GetJoinStatusHook (joinable)
         O::PlayerIsTeammate | O::GameCopyFromHook | O::GameJoinStatusHook => 0,
@@ -2758,6 +2889,7 @@ pub(crate) fn route_op(
     let call =
         |x: &EeWonModel, k: EeWonModelCall, p: isize, q: isize, r: isize| unsafe { dispatch(x, k, p, q, r, empty) };
     Some(match op {
+        O::GameCreate => made_new_game_held(2), // LobbyGameType_Internet
         O::ServerNum => match bb {
             0 => m().server().clients.get(),
             1 => m().server().connection.get(),
@@ -3113,6 +3245,33 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
     // a plain game's hooks (no Rust game) allow everything
     let allows = |hook: H| ee_hook(a, hook, 0, 0).is_none_or(|r| r != 0);
     Some(match op {
+        O::PlayerCreateHeld => made_new_held(EeWonModelKind::EePlayer),
+        O::LanClientAlloc => made_new_held(EeWonModelKind::Client),
+        O::LanClientSocket => {
+            // SAFETY: `a` is a live Rust-made `LobbyLanClient` (`RcBoxedExtra` whose `extra` is `mSocket`)
+            unsafe { ee_won_net::rckind::boxed_extra(a as *const c_void) as isize }
+        }
+        O::LanNewSocket => {
+            unsafe extern "C" fn lan_client_add_ref(client: *mut c_void) {
+                crate::hostops::rc(true, client as isize);
+            }
+            unsafe extern "C" fn lan_client_release(client: *mut c_void) {
+                crate::hostops::rc(false, client as isize);
+            }
+            unsafe extern "C" fn lan_client_set_socket(client: *mut c_void, socket: *mut c_void) {
+                // SAFETY: `client` is a live Rust-made `LobbyLanClient` (`RcBoxedExtra`)
+                unsafe { ee_won_net::rckind::boxed_set_extra(client, socket) };
+            }
+            static HOOKS: ee_won_net::qsock::EeWonLanSocketHooks = ee_won_net::qsock::EeWonLanSocketHooks {
+                client_add_ref: Some(lan_client_add_ref),
+                client_release: Some(lan_client_release),
+                client_set_socket: Some(lan_client_set_socket),
+            };
+            // SAFETY: `HOOKS` is static and valid for the lifetime of the socket
+            let s = unsafe { ee_won_net::netmade::ee_won_netmade_lan_socket(&HOOKS) } as isize;
+            crate::hostops::rc(true, s);
+            s
+        }
         // `Held(g)`
         O::GameHold => {
             if a != 0 {
@@ -3149,9 +3308,8 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
             set(F::GameShowDetails, (c != 0) as isize);
             0
         }
-        // `Held(LobbyGame::CreateGame(g->GetGameType()))`: the model host's factory, held
-        // SAFETY: the host's contract
-        O::GameCreateHeld => unsafe { (m().host)(EeWonModelOp::NewGame, m().game().game_type.get() as isize, 0, 0) },
+        // `Held(LobbyGame::CreateGame(g->GetGameType()))`: the model host's factory (or Rust-made in the game), held
+        O::GameCreateHeld => m().op(EeWonModelOp::NewGame, m().game().game_type.get() as isize, 0, 0),
         O::PlayerSetReady => {
             set(F::PlayerReady, (c != 0) as isize);
             0
@@ -3239,6 +3397,7 @@ pub(crate) fn game_is_host(game: isize) -> bool {
 pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, bb: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     let f = match op {
+        O::GameCreate => return Some(made_new_game_held(bb)),
         O::GameIsHost => return Some(b(game_is_host(a))),
         O::GameRust => return Some(shell_ee(a) as isize),
         O::GameSetAskToJoin => EeWonModelField::GameAskToJoin,

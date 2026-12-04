@@ -278,7 +278,7 @@ const ENTRIES: [(EeWonGuiReg, EeWonCfgKind, Make); 66] = [
     (EeWonGuiReg::ImageFilter, EeWonCfgKind::ImageFilter, Make::Fn(0)),
     (EeWonGuiReg::Font, EeWonCfgKind::Font, Make::Fn(0)),
     (EeWonGuiReg::WONSkin, EeWonCfgKind::WonSkin, CPP),
-    (EeWonGuiReg::WONButtonSkin, EeWonCfgKind::WonButton, CPP),
+    (EeWonGuiReg::WONButtonSkin, EeWonCfgKind::WonButton, Make::Shell(EeWonShellKind::WonButton, [0, 0, 0])),
     (EeWonGuiReg::WONScrollbarSkin, EeWonCfgKind::WonScrollbar, Make::Shell(EeWonShellKind::WonScrollbar, [1, 0, 0])),
     (
         EeWonGuiReg::WONHeaderButtonSkin,
@@ -346,6 +346,8 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::TreeArea => M::TreeArea,
         EeWonGuiReg::InputBox => M::InputBox,
         EeWonGuiReg::TabCtrl => M::TabCtrl,
+        // R6 WON round 56
+        EeWonGuiReg::ScreenContainer => M::ScreenContainer,
         _ => return None,
     })
 }
@@ -356,17 +358,36 @@ pub type EeWonGuiRegHostFn = Option<unsafe extern "C" fn(entry: EeWonGuiReg) -> 
 /// The control ids `WONGUIConfig_Init` registers last (WONLobbyGUI.h `ControlId_Ok`, `ControlId_Cancel`).
 const CONTROL_IDS: [(&str, i32); 2] = [("Ok", 100001), ("Cancel", 100002)];
 
+/// The game's `RegHost`, registered once at static initialisation (WindowManager.cpp).
+static REG_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[no_mangle]
+pub extern "C" fn ee_won_gui_config_set_reg_host(host: EeWonGuiRegHostFn) {
+    REG_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
+}
+
+/// Runs `WONGUIConfig_Init` using the registered `RegHost`.
+pub fn game_config_init() {
+    let h = REG_HOST.load(std::sync::atomic::Ordering::Acquire);
+    // SAFETY: stored by `ee_won_gui_config_set_reg_host`
+    let host: EeWonGuiRegHostFn = (h != 0).then(|| unsafe { std::mem::transmute(h) });
+    // SAFETY: `host` is the game's `RegHost`
+    unsafe { ee_won_gui_config_init(host) };
+}
+
 /// `WONGUIConfig_Init`: every entry's allocator added (the first of a name stays), then the control ids.
 ///
 /// # Safety
 /// `host` answers every `EeWonGuiReg` with function pointers the configs' allocation calls.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
-    let Some(host) = host else { return };
+    if host.is_none() && !crate::compobj::is_real_game() {
+        return;
+    }
     for (name, (e, kind, comp)) in NAMES.iter().zip(ENTRIES) {
-        // SAFETY: the caller's host
-        let comp = if comp == CPP { Make::Fn(unsafe { host(e) } as usize) } else { comp };
-        // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48: their C++ factories went)
+        // SAFETY: the caller's host (or 0 in the game where every entry is Rust-made)
+        let comp = if comp == CPP { Make::Fn(host.map_or(0, |h| unsafe { h(e) } as usize)) } else { comp };
+        // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48..56: their C++ factories went)
         let comp = match (comp, made_class(e)) {
             (Make::Fn(0), Some(k)) if crate::compobj::is_real_game() => Make::Made(k),
             _ => comp,

@@ -6,13 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-
-/// The popup kinds.
-enum class EeWonLobbyPopupKind : uint32_t {
-  Client = 0,
-  Game = 1,
-  Friend = 2,
-};
+#include "rust/won_lobby/records.h"
 
 /// The ops (`a`, `b`, `c` as documented; "the popup" is the C++ popup this object belongs to).
 enum class EeWonLobbyPopupOp : uint32_t {

@@ -123,6 +123,8 @@ enum class EeWonMadeClass : uint32_t {
   /// `BrowserComponent` (R6 WON round 52): a container, `mHTMLView` (held) and its Rust record (`mRust`) in the
   /// tail, its layer
   Browser = 73,
+  /// `ScreenContainer` (R6 WON round 56): a container with `mCurScreen` (borrowed, at `tail[0]`)
+  ScreenContainer = 75,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).

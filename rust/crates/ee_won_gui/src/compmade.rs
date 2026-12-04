@@ -81,6 +81,8 @@ pub enum EeWonMadeClass {
     /// `BrowserComponent` (R6 WON round 52): a container, `mHTMLView` (held) and its Rust record (`mRust`) in the
     /// tail, its layer
     Browser = 73,
+    /// `ScreenContainer` (R6 WON round 56): a container with `mCurScreen` (borrowed, at `tail[0]`)
+    ScreenContainer = 75,
 }
 
 /// The words of a Rust-made component after Component's: its class's members (an input box's sixteen and its
@@ -120,6 +122,7 @@ const _: () = {
     assert!(EeWonMadeClass::ImageButton as u32 == K::ImageButton.raw());
     assert!(EeWonMadeClass::Root as u32 == K::Root.raw());
     assert!(EeWonMadeClass::Browser as u32 == K::Browser.raw());
+    assert!(EeWonMadeClass::ScreenContainer as u32 == K::ScreenContainer.raw());
 };
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -176,6 +179,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::ImageButton,
         M::Root,
         M::Browser,
+        M::ScreenContainer,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -192,6 +196,7 @@ pub(crate) fn is_made(kind: u32) -> bool {
         || (EeWonMadeClass::Scrollbar as u32..=EeWonMadeClass::ImageButton as u32).contains(&kind)
         || kind == EeWonMadeClass::Root as u32
         || kind == EeWonMadeClass::Browser as u32
+        || kind == EeWonMadeClass::ScreenContainer as u32
 }
 
 /// Whether `k` is a Rust-made button (Button or a class derived from it).
@@ -227,6 +232,7 @@ fn is_container(k: EeWonMadeClass) -> bool {
                 | M::Dialog
                 | M::Root
                 | M::Browser
+                | M::ScreenContainer
         )
 }
 
@@ -281,6 +287,7 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Dialog => new_dialog(),
         EeWonMadeClass::ImageButton => new_image_button(),
         EeWonMadeClass::Browser => new_browser(),
+        EeWonMadeClass::ScreenContainer => new_screen_container(),
         _ => new_component(),
     }
 }
@@ -411,6 +418,13 @@ pub(crate) fn new_dialog() -> isize {
     let d = unsafe { crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct) };
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = d as isize };
+    c
+}
+
+/// `new ScreenContainer`: a container with `mCurScreen` (borrowed, `tail[0]`) cleared. No reference yet.
+pub(crate) fn new_screen_container() -> isize {
+    let c = make(EeWonMadeClass::ScreenContainer);
+    container(c);
     c
 }
 
@@ -1141,6 +1155,7 @@ pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mu
             | M::Component
             | M::ImageButton
             | M::Browser
+            | M::ScreenContainer
     ) {
         return new_of(class) as *mut c_void;
     }

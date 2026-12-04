@@ -88,19 +88,20 @@ struct WonOpTracker {
 #include "rust/won_net/reqmake.h"
 #include "rust/won_net/authcpp.h"
 namespace WONAPI {
-// GetCertOp(auth) (2e3c30; certhost.rs): a server op with the auth context's server context and the context
+#ifdef EE_WON_DRIVER
 inline RefCount* WonNewGetCert(AuthContext* inContext)
 {
     return static_cast<RefCount*>(ee_won_netmade_host_op_init(ee_won_hostop_getcert(), EeWonHostInit::GetCert,
                                                               inContext->GetServerContext().get(), static_cast<RefCount*>(inContext), 0));
 }
-// a ServerRequestOp on the context with a Rust op derived from it (ee_won_reqop_* constructors), taken
-inline RefCount* WonNewRequest(EeWonReqOp* inOp, ServerContext* inContext)
-{ return static_cast<RefCount*>(ee_won_hostop_new_request(inOp, true, inContext, NULL, -1, NULL)); }
 inline void* AuthContext::NewCertOp(void* inContext) // the certificate op the auth flow makes (authcpp.rs)
 { return WonNewGetCert(static_cast<AuthContext*>(static_cast<RefCount*>(inContext))); }
 inline void AuthContext::Init()
 { this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(ServerContextNew())); }
+#endif
+// a ServerRequestOp on the context with a Rust op derived from it (ee_won_reqop_* constructors), taken
+inline RefCount* WonNewRequest(EeWonReqOp* inOp, ServerContext* inContext)
+{ return static_cast<RefCount*>(ee_won_hostop_new_request(inOp, true, inContext, NULL, -1, NULL)); }
 // HTTPConnection and HTTPSession are wholly ee_won's (httpengine.rs) behind a Rust-made RefCount (rustref.rs)
 inline RefCount* HttpSessionNew()
 { return static_cast<RefCount*>(ee_won_rustref_make(EeWonCoreObject::HttpSession, WonCore())); }

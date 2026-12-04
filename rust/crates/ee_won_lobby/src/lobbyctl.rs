@@ -1850,8 +1850,7 @@ impl EeWonLobbyCtl {
                     && match s.ty {
                         T::Component => true,
                         T::Container => ee_won_gui::compmem::get(found as isize).ct != 0,
-                        // SAFETY: the live component: its vtable word (NULL in a Rust-made one)
-                        T::ScreenContainer => unsafe { *(found as *const usize) != 0 },
+                        T::ScreenContainer => ee_won_comp_made_is(found, M::ScreenContainer),
                         _ => !ee_won_lobbyctl_of(found, Kind::ServerList as u32).is_null(),
                     };
                 if !fits {

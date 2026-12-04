@@ -269,6 +269,26 @@ pub unsafe extern "C" fn ee_won_chatparser_free(p: *mut EeWonChatParser) {
         drop(x);
     }
 }
+
+unsafe fn free_made_chatparser(data: *mut c_void) {
+    // SAFETY: `data` came from `ee_won_chatparser_new`
+    unsafe { ee_won_chatparser_free(data as *mut EeWonChatParser) };
+}
+
+/// A new Rust-made `ChatCommandParser` (`EeWonRcKind::Boxed`, 0 references; `EeWonChatParser*` at +16).
+pub fn made_new() -> *mut c_void {
+    ee_won_net::rckind::boxed_new(|_| ee_won_chatparser_new().cast(), free_made_chatparser)
+}
+
+/// The `EeWonChatParser*` inside a Rust-made `ChatCommandParser*`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub fn made_parser(p: *const c_void) -> *mut EeWonChatParser {
+    if p.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `p` is a live Rust-made `ChatCommandParser` (`RcBoxed`)
+    unsafe { ee_won_net::rckind::boxed_data(p) as *mut EeWonChatParser }
+}
 /// A number.
 ///
 /// # Safety

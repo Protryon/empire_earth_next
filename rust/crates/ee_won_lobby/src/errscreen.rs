@@ -248,9 +248,16 @@ fn game_build(out: &dyn Fn(EeWonErrScreenOp) -> isize) {
 /// `host` answers the ops (LobbyErrorScreen.cpp's statements).
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_error_container(host: EeWonErrScreenHostFn) -> isize {
-    let Some(f) = host else { return 0 };
-    // SAFETY: the caller's host
-    container(&|op| unsafe { f(op) })
+    container(&|op| {
+        if let Some(r) = crate::gameprv::errscreen_op(op) {
+            return r;
+        }
+        // SAFETY: the caller's host
+        match host {
+            Some(f) => unsafe { f(op) },
+            None => 0,
+        }
+    })
 }
 
 #[cfg(test)]

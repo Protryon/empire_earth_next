@@ -507,6 +507,15 @@ EeWonCompCfg *ee_won_cc_new(void *this_, EeWonCcHost host);
 /// The game's host for the configs Rust makes (WindowManager.cpp at static initialisation: R6 WON round 55).
 void ee_won_cc_set_game_host(EeWonCcHost host);
 
+/// `table->AddConfig(section, NULL)->AddSound(key, sound)` for the EE lobby glue (`WONLobbyPrv.cpp` `ResAddMusic`).
+///
+/// # Safety
+/// `table` must be null or a live `RcBoxed` resource table; `section` and `key` must be null or valid NUL-terminated C strings.
+void ee_won_cc_table_add_sound(void *table,
+                               const char *section,
+                               const char *key,
+                               void *sound);
+
 /// `new ResourceConfig` in the game (no reference yet): a Rust-made ConfigObject over its group object, the C++
 /// class a view (R6 WON round 55).
 void *ee_won_cc_res_made();

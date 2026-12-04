@@ -277,7 +277,7 @@ static DATA_ROOT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// `WONAPICore::GetDefaultFileDirectory()`: the directory set on the core, else the data root (the original
 /// returned "" there: files relative to the current directory, which is the game's data root; named explicitly
 /// here, so every WON file has an absolute path).
-pub(crate) fn file_directory() -> Vec<u8> {
+pub fn file_directory() -> Vec<u8> {
     let d = FILE_DIRECTORY.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !d.is_empty() {
         return d;

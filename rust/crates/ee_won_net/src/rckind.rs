@@ -94,6 +94,8 @@ pub enum EeWonRcKind {
     Browser = 73,
     /// the game's `WindowManager` (ee_won_gui gamewin.rs `new_manager`, R6 WON round 54)
     WindowManager = 74,
+    /// `ScreenContainer` (ee_won_gui compmade.rs, R6 WON round 56)
+    ScreenContainer = 75,
     /// a network completion (opobj.rs)
     Completion = 32,
     /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)
@@ -127,6 +129,9 @@ pub enum EeWonRcKind {
     CfgObjectExt = 101,
     /// a game `ComponentConfig` (ee_won_gui compcfg.rs `made_new`)
     CompCfg = 102,
+    /// a Rust-made RefCount with two pointer slots (`data` at +16, `extra` at +24; [`boxed_new_extra`]: model
+    /// shells, `LobbyGame` with `mEE`, `LobbyLanClient` with `mSocket`, R6 WON round 56)
+    BoxedExtra = 103,
 }
 
 impl EeWonRcKind {
@@ -138,6 +143,7 @@ impl EeWonRcKind {
             || raw == Self::Boxed as u32
             || raw == Self::CfgObject as u32
             || raw == Self::CfgObjectExt as u32
+            || raw == Self::BoxedExtra as u32
             || crate::netmade::is_made(raw)
     }
 }
@@ -153,6 +159,11 @@ pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
         let b = unsafe { Box::from_raw(p as *mut RcBoxed) };
         // SAFETY: its object, freed once by the free it was made with
         unsafe { (b.free)(b.data) };
+    } else if kind == EeWonRcKind::BoxedExtra as u32 {
+        // SAFETY: the contract: one boxed_new_extra made
+        let b = unsafe { Box::from_raw(p as *mut RcBoxedExtra) };
+        // SAFETY: its objects, freed once by the free it was made with
+        unsafe { (b.free)(b.data, b.extra) };
     } else if kind == EeWonRcKind::CfgObjectExt as u32 {
         // SAFETY: the contract: one cfgobject.rs made
         unsafe { crate::cfgobject::free_made_ext(p) }
@@ -216,4 +227,56 @@ pub fn boxed_new(
 pub unsafe fn boxed_data(r: *const std::ffi::c_void) -> *mut std::ffi::c_void {
     // SAFETY: the contract
     unsafe { (*(r as *const RcBoxed)).data }
+}
+
+/// A RefCount without a vtable over a Rust object (`data` at +16) and a second pointer (`extra` at +24)
+/// ([`EeWonRcKind::BoxedExtra`]): freed with its objects at its last reference.
+#[repr(C)]
+struct RcBoxedExtra {
+    vtable: *const std::ffi::c_void,
+    refs: i32,
+    kind: u32,
+    data: *mut std::ffi::c_void,
+    extra: *mut std::ffi::c_void,
+    free: unsafe fn(*mut std::ffi::c_void, *mut std::ffi::c_void),
+}
+
+/// A new RefCount (no reference yet) whose `(data, extra)` `make` makes from the RefCount itself, freed by `free`.
+pub fn boxed_new_extra(
+    make: impl FnOnce(*mut std::ffi::c_void) -> (*mut std::ffi::c_void, *mut std::ffi::c_void),
+    free: unsafe fn(*mut std::ffi::c_void, *mut std::ffi::c_void),
+) -> *mut std::ffi::c_void {
+    let r = Box::into_raw(Box::new(RcBoxedExtra {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EeWonRcKind::BoxedExtra.raw(),
+        data: std::ptr::null_mut(),
+        extra: std::ptr::null_mut(),
+        free,
+    }));
+    let (data, extra) = make(r.cast());
+    // SAFETY: the new RefCount, its slots set once
+    unsafe {
+        (*r).data = data;
+        (*r).extra = extra;
+    }
+    r.cast()
+}
+
+/// The second pointer (`extra`, at +24) of a RefCount [`boxed_new_extra`] made.
+///
+/// # Safety
+/// `r` is a live RefCount [`boxed_new_extra`] made.
+pub unsafe fn boxed_extra(r: *const std::ffi::c_void) -> *mut std::ffi::c_void {
+    // SAFETY: the contract
+    unsafe { (*(r as *const RcBoxedExtra)).extra }
+}
+
+/// Sets the second pointer (`extra`, at +24) of a RefCount [`boxed_new_extra`] made.
+///
+/// # Safety
+/// `r` is a live RefCount [`boxed_new_extra`] made.
+pub unsafe fn boxed_set_extra(r: *mut std::ffi::c_void, extra: *mut std::ffi::c_void) {
+    // SAFETY: the contract
+    unsafe { (*(r as *mut RcBoxedExtra)).extra = extra };
 }

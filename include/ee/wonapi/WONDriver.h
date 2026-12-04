@@ -7,7 +7,9 @@
 #define EE_WON_DRV_TEXT(x) #x
 #ifdef EE_WON_DRIVER
 #define EE_WON_DRV(name) EE_WON_DRV_TEXT(won_drv_##name.inl)
+#define WON_MODEL_FWD(name) class name
 #else
 #define EE_WON_DRV(name) "ee/wonapi/WONDriver.h"
+#define WON_MODEL_FWD(name) class LobbyModelObject; typedef LobbyModelObject name
 #endif
 #endif
