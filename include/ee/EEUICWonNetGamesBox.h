@@ -56,9 +56,7 @@ public:
     const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
     unsigned long FrontDrawCount() const { return this->GetDrawCount(); }
     unsigned long FrontLineHeight() const { return this->GetLineHeight(); }
-    unsigned long FrontCopyCount() const { return (unsigned long)this->mCopyLineArray.size(); }
     const EEUICWNGBLine& FrontCopyLine(unsigned long inIndex) const { return this->mCopyLineArray[inIndex]; }
-    void FrontClearCopiedSelection() { this->SetCopiedHasSelection(false); }
     UWideString mPasswordLabel;             // +0x134
     UWideString mPrivateLabel;              // +0x148
     UWideString mInProgressLabel;           // +0x15c

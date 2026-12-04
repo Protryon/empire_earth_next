@@ -31,7 +31,6 @@ public:
                                     reinterpret_cast<EeFsSpec*>(&outDirectory));
     }
     const FSArchive& GetArchive(unsigned long inIndex) const { return *reinterpret_cast<const FSArchive*>(ee_fs_path_archive(this->mRust, inIndex)); }
-    long GetArchive(unsigned long inIndex, FSArchive& outArchive) const { return ee_fs_path_get(this->mRust, false, inIndex, &outArchive); }
     unsigned long GetArchiveCount() const { return ee_fs_path_count(this->mRust, false); }
     long GetDirectory(unsigned long inIndex, FSFileSpec& outDirectory) const { return ee_fs_path_get(this->mRust, true, inIndex, &outDirectory); }
     unsigned long GetDirectoryCount() const { return ee_fs_path_count(this->mRust, true); }

@@ -9,7 +9,6 @@
 #define LLE_UIBLINKINGBUTTON_H
 
 #include "lle/UIButton.h"
-#include "lle/UIButtonRust.h"
 
 class LLE_API UIBlinkingButton : public UIButton {
 public:
@@ -19,9 +18,8 @@ public:
         : UIButton(inId, inNormalBitmap, inFocusedBitmap, inPressedBitmap, inRectangle, inForm, inIndex,
                    inBorderThickness)
     {
-        this->mControlKind = EeUiControlKind::BlinkingButton; UIButtonRust::Call(this, EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
+        this->mControlKind = EeUiControlKind::BlinkingButton; this->SubCall(EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
     }
-    void SetIsBlinking(bool inBlinking) { UIButtonRust::Call(this, EeUiButtonCall::BlinkSetIsBlinking, inBlinking); }
     // the original's members (+0x108 TMPoll mPoll: one blink phase, +0x128 mBlinkPhase, +0x12c mBlinkRate, the full
     // opacities +0x130..+0x13c, +0x140 mSavedAlwaysDirty, +0x141 mNeedsOpacities, +0x142 mIsBlinking; sizeof 0x148)
     // are the Rust button's (variantobj.rs; the poll is now a heap object it makes and deletes)

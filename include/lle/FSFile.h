@@ -39,17 +39,12 @@ static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 &&
 class LLE_API FSFile {
 public:
     long Delete() { return ee_fs_file_delete(Rec()); }                         // +0x10
-    void GetDirectory(UString& outDirectory) const { outDirectory = this->mDirectory; }   // +0x18
     const UString& GetDirectory() const { return this->mDirectory; }           // +0x14
-    void GetFile(UString& outFile) const { outFile = this->mFile; }           // +0x20
     const UString& GetFile() const { return this->mFile; }                     // +0x1c
-    void GetVolume(UString& outVolume) const { outVolume = this->mVolume; }   // +0x2c
     const UString& GetVolume() const { return this->mVolume; }                 // +0x28
     void SetDirectory(const UString& inDirectory) { this->mDirectory = inDirectory; }     // +0x68
     void SetFile(const UString& inFile) { this->mFile = inFile; }             // +0x6c
     void SetVolume(const UString& inVolume) { this->mVolume = inVolume; }     // +0x70
-
-    unsigned long GetFileAccess() const { return this->mFileAccess; }  // inline: GESurface/GETexture read +0x34 directly; export folded 0x4c365
 
     long Close() { return ee_fs_file_close(Rec()); }                            // +0x08
     long Copy(const UString& inDestination, bool inOverwrite, bool inKeepTimes)   // +0x0c

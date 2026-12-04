@@ -4,10 +4,7 @@
 #ifndef LLE_FSARCHIVE_H
 #define LLE_FSARCHIVE_H
 
-#include <map>
 #include <vector>
-
-#include <stdio.h>
 #include "lle/FSMemoryFile.h"                // FindFile's new memory file
 #include "rust/base/fs.h"                    // the members' Rust (rust/crates/ee_base/src/fs/archive_obj.rs)
 
@@ -55,7 +52,6 @@ public:
     static void AssignTag(void* inValue, const char* inText) { *static_cast<UWideString*>(inValue) = inText; }
     static EeFsArchiveObj* Rec(FSArchive* inArchive) { return reinterpret_cast<EeFsArchiveObj*>(inArchive); }
     static const EeFsArchiveObj* Rec(const FSArchive* inArchive) { return reinterpret_cast<const EeFsArchiveObj*>(inArchive); }
-    static EeFsSpec* Spec(FSFileSpec* inSpec) { return reinterpret_cast<EeFsSpec*>(inSpec); }
     static const EeFsSpec* Spec(const FSFileSpec* inSpec) { return reinterpret_cast<const EeFsSpec*>(inSpec); }
     static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
 

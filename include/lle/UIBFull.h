@@ -11,8 +11,6 @@
 class LLE_API UIBFull : public UITextureBackground {
 public:
     UIBFull(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription, const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, unsigned long inColumns, unsigned long inRows, bool inVisible) : UITextureBackground(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm, inDrawPriority, inVisible) { this->Call(EeUiBgCall::BFullInit, inColumns, inRows); this->mKind = EeUiBgKind::BFull; }
-    void SetBitmapTexture(GETexture* inTexture, unsigned long inColumn, unsigned long inRow) { this->Call(EeUiBgCall::BFullSetBitmapTexture, (intptr_t)inTexture, inColumn, UIF4(UIF4::Bits((int32_t)inRow))); } // slot 0x1c
-    void SetNumberColumnsAndRows(unsigned long inColumns, unsigned long inRows) { this->Call(EeUiBgCall::BFullSetGrid, inColumns, inRows); }
 };
 
 #endif

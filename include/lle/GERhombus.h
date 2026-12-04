@@ -12,17 +12,11 @@ class LLE_API GERhombus {
 public:
     GERhombus() : mRust(ee_ge_game_prim_new(this, EeGePrimKind::Rhombus)) {}
     ~GERhombus() { ee_ge_prim_destroy(this->mRust); }
-    const GERectangle& GetRectangle() const { return *(const GERectangle*)ee_ge_prim_rectangle(this->mRust); }
-    GERhombus& operator=(const GERhombus& inRhombus) { ee_ge_prim_assign(this->mRust, inRhombus.mRust); return *this; }
     void GetColorPerVertex(GEColor& outTopLeft, GEColor& outTopRight, GEColor& outBottomRight,
                            GEColor& outBottomLeft) const
         { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexGetColor, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
-    void SetColor(const GEColor& inColor) { this->SetColorPerVertex(inColor, inColor, inColor, inColor); }
-    void SetColorPerVertex(const GEColor& inTopLeft, const GEColor& inTopRight, const GEColor& inBottomRight,
-                           const GEColor& inBottomLeft)
-        { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexSetColor, &inTopLeft, &inTopRight, &inBottomRight, &inBottomLeft); }
-    void SetOpacity(float inOpacity) { ee_ge_prim_set_opacities(this->mRust, 4, inOpacity, inOpacity, inOpacity, inOpacity); }
-    void SetRectangle(const GERectangle& inRectangle) { ee_ge_prim_place(this->mRust, (const EeGeRectangle*)&inRectangle, 0.0f); }
+    void SetColor(const GEColor& inColor)
+        { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexSetColor, &inColor, &inColor, &inColor, &inColor); }
     URust<EeGePrim> mRust;                        // the rhombus (ee_ge prim.rs)
 };
 

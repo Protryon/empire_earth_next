@@ -10,11 +10,10 @@
 
 class EEColorTable {
 public:
-    // the colours of a player colour: the main, the second, its 60% dark shade, the fourth
-    enum { kMain = 0, kSecond, kDark, kFourth };
+    // the colours of a player colour: the main, the second, its 60% dark shade
+    enum { kMain = 0, kSecond, kDark };
     // Loads the player colours from db\dbcolortable; returns the last read status
     template <class F> static long Load(F* inFile) { return EEDbLoadList(inFile, EeDataList::Colors); }
-    static void Unload() { ee_data_list_clear(EeDataList::Colors); }
     // the index of the player colour whose main colour equals inColor, else 0
     static unsigned long FindIndex(const GEColor& inColor)
         { return (unsigned long)ee_data_player_color_find(inColor.mRed, inColor.mGreen, inColor.mBlue); }

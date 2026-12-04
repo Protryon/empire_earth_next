@@ -21,14 +21,9 @@ class LLE_API UIBackgroundTable : public EeUiBgTableFields {
 public:
     // an entry read from the database (the Rust record's fields, the texture file's name)
     UIBackgroundTable(const EeUiBgTableFields& inFields, const char* inTextureFile) : EeUiBgTableFields(inFields), mTextureFile(inTextureFile) {}
-    bool GetAttribute1() const { return this->mAttribute1; }
-    bool GetAttribute2() const { return this->mAttribute2; }
-    bool GetAttribute3() const { return this->mAttribute3; }
     unsigned long GetBackgroundID() const { return this->mBackgroundID; }
-    unsigned long GetBackgroundType() const { return this->mBackgroundType; }
     const GEColor& GetColor() const { return *reinterpret_cast<const GEColor*>(&this->mColor); }
     unsigned long GetDrawPriority() const { return this->mDrawPriority; }
-    unsigned long GetFormID() const { return this->mFormID; }
     bool GetHasAlpha() const { return this->mHasAlpha; }
     const UILayoutUtility& GetLayout() const { return *reinterpret_cast<const UILayoutUtility*>(&this->mLayout); }
     long GetNumCols() const { return this->mNumCols; }

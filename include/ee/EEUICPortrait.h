@@ -11,8 +11,6 @@
 #include "ee/EEUIRustControl.h"
 #include "rust/game/records.h"
 
-class EEUnit;
-
 class EEUICPortrait : public EEUIRustControl, public EeScreensPortraitFields {
 public:
     // 0x25861c (the user-defined control factory 0x274965; the scenario editor 0x1a4f39)

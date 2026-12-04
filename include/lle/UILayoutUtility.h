@@ -27,18 +27,6 @@ public:   // the record is Rust's (layout.rs; UI round 13)
         ee_ui_layout_calculate(this, reinterpret_cast<const EeUiRect*>(&inParent), reinterpret_cast<EeUiRect*>(&outRectangle),
                                inExclusive);
     }
-    float GetBottomOffset() const { return this->bottom_offset; }
-    unsigned long GetBottomOffsetType() const { return this->bottom_type; }
-    float GetLeftOffset() const { return this->left_offset; }
-    unsigned long GetLeftOffsetType() const { return this->left_type; }
-    float GetRightOffset() const { return this->right_offset; }
-    unsigned long GetRightOffsetType() const { return this->right_type; }
-    float GetTopOffset() const { return this->top_offset; }
-    unsigned long GetTopOffsetType() const { return this->top_type; }
-    void SetBottom(unsigned long inType, float inOffset) { ee_ui_layout_set(this, EeUiEdge::Bottom, inType, inOffset); }
-    void SetLeft(unsigned long inType, float inOffset) { ee_ui_layout_set(this, EeUiEdge::Left, inType, inOffset); }
-    void SetTop(unsigned long inType, float inOffset) { ee_ui_layout_set(this, EeUiEdge::Top, inType, inOffset); }
-    void SetRight(unsigned long inType, float inOffset) { ee_ui_layout_set(this, EeUiEdge::Right, inType, inOffset); }
 };
 
 // the edge offset types (UILayoutType): rust/ui/ids.h (ee_ui ids.rs)

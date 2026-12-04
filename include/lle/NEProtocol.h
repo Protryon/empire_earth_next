@@ -8,7 +8,6 @@
 #define LLE_NEPROTOCOL_H
 #include "lle/LLEForward.h"
 
-#include <string.h>
 #include <string>
 #include <vector>
 #include "rust/net/net.h"

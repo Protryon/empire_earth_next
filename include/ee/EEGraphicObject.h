@@ -6,7 +6,6 @@
 #ifndef EE_EEGRAPHICOBJECT_H
 #define EE_EEGRAPHICOBJECT_H
 #include "rust/render/gfx.h"
-class FSFile;
 struct EeGfxGraphicTags;
 
 #include <vector>
@@ -17,7 +16,6 @@ struct EeGfxGraphicTags;
 class GETexture;
 class GETransformation;
 class GE3DPoint;
-class GEColor;
 class GEModel;
 class EEWheel;
 class EESoundObject;
@@ -65,8 +63,6 @@ public:
     void GetPoint(unsigned long inFrame, const GETransformation& inTransformation, GE3DPoint& outPoint) { ee_gfx_tag_point(reinterpret_cast<const EeGfxTagPoint*>(this), inFrame, GERust(inTransformation), NULL, GERust(outPoint)); }
     // 0xdab97 (the point at inFrame in the model's space)
     void GetOffset(unsigned long inFrame, GE3DPoint& outPoint) { ee_gfx_tag_offset(reinterpret_cast<const EeGfxTagPoint*>(this), inFrame, NULL, GERust(outPoint)); }
-    // 0xdac22: GetOffset with the part's own transformation inPart first (provisional name)
-    void GetOffset(unsigned long inFrame, const GETransformation& inPart, GE3DPoint& outPoint) { ee_gfx_tag_offset(reinterpret_cast<const EeGfxTagPoint*>(this), inFrame, GERust(inPart), GERust(outPoint)); }
 
     GEModel* mModel;                        // +0x00
     unsigned long mIndex;                   // +0x04
@@ -89,7 +85,6 @@ public:
         size_t size() const { return this->mSize; }
         bool empty() const { return this->mSize == 0; }
         EETagPoint* operator[](size_t inIndex) const { return this->mData[inIndex]; }
-        EETagPoint* front() const { return this->mData[0]; }
         EETagPoint** begin() const { return this->mData; }
     } mPoints;                              // +0x00
 };
@@ -112,11 +107,6 @@ public:
     // 0xd907e (vtable 0x43f788 +0x08: the EEMedia override): releases the loaded models, textures and sounds when the
     // load count is 1 (provisional name)
     long UnloadMedia();
-    // Reads the graphics table into the media table (each record after its 32 names; the record and its copy are ee_data
-    // tables.rs': the animation states, the sounds by id, alpha and mip settings); entries with media index 0 are dropped.
-    // Returns the last read result
-    // original-backed 0xd7833; caller1414a3, FSFile IO proof
-    static long LoadTable(FSFile* inFile) { return ee_preload_load_graphic_objects(inFile); }
     // +0x004 not decoded (the ctor 0xd7354: vectors at +0x04/+0x14/+0x24, 14 more at +0x34, a map at +0x14c, ...)
     std::vector<EETurretPart*> mTurretParts; // actual original third-party-free record/vector at+4
     std::vector<EEOrbital*> mOrbitals;      // +0x014 (EEE3DDisease copies each) (provisional name)

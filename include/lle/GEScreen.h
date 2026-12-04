@@ -21,11 +21,8 @@ public:
     GEScreen(void* inMonitor, GXDirectDraw* inDirectDraw, const UString& inName, bool inAttachedToDesktop,
              bool inSharesPrimary);
     ~GEScreen() { ee_dx7sc_destroy(this->mDX7); }
-    operator GXDirectDraw*() { return static_cast<GXDirectDraw*>(ee_dx7sc_direct_draw(this->mDX7)); }
 
     long Capture(const GEWindow* inWindow, bool inToClipboard) { return ee_dx7sc_capture(this->mDX7, const_cast<GEWindow*>(inWindow), inToClipboard); }
-    long CreateSurface(GESurfaceDescription& inDescription, GESurface** outSurface)
-        { return ee_dx7sc_create_surface(this->mDX7, reinterpret_cast<EeDx7SurfaceDescription*>(&inDescription), reinterpret_cast<void**>(outSurface)); }
     // Creates a window (a platform window: style 1 a framed, resizable window with an inWidth x inHeight client area,
     // else a topmost borderless one at inOrigin; DX7Rasterizer.cpp). VC6 bound temporaries to non-const references:
     // the strings are const here.
@@ -35,7 +32,6 @@ public:
     const GEVideoMode& GetCurrentMode() const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_current_mode(this->mDX7)); }
     const GERectangle& GetDesktopRectangle() { return *reinterpret_cast<const GERectangle*>(ee_dx7sc_desktop_rectangle(this->mDX7)); }
     const GEVideoMode& GetMode(unsigned long inIndex) const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_mode(this->mDX7, inIndex)); }
-    const UString& GetName() const { return *static_cast<const UString*>(ee_dx7sc_name(this->mDX7)); }
     long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
 
     GETextureManager* GetTextureManager() const { return this->mTextureManager; }

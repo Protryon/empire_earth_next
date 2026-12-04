@@ -8,9 +8,7 @@
 #include "platform/PlatString.h"
 #include "rust/base/ustring.h"
 
-#include <vector>
 #include <string.h>
-#include <ctype.h>
 
 #include "lle/LLEForward.h"
 
@@ -27,7 +25,6 @@ public:
     unsigned long GetLength() const { return ee_ustring_length(this->mState); }
     bool Equals(const char* inString) const { return ee_ustring_compare(*this, inString) == 0; }
     bool Equals(const char* inString, unsigned long inCount) const { return ee_ustring_compare_count(*this, inString, inCount) == 0; }
-    bool EqualsIgnoreCase(const char* inString) const { return ee_ustring_equals_ignore_case(*this, inString, false, 0); }
     bool EqualsIgnoreCase(const char* inString, unsigned long inCount) const { return ee_ustring_equals_ignore_case(*this, inString, true, inCount); }
     unsigned long SizeOf() { return ee_ustring_size_of(this->mState); }   // 0x1220: mCapacity + 0xc
     char operator[](int inIndex) const { return ee_ustring_at(this->mState, inIndex); }

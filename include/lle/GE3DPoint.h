@@ -14,14 +14,6 @@ class GEVector : public EeGeVector {   // the Rust record (mX, mY, mZ; rust/base
 public:
     GEVector() : EeGeVector{0.0f, 0.0f, 0.0f} {}
     GEVector(float inX, float inY, float inZ) : EeGeVector{inX, inY, inZ} {}
-    GEVector operator-() const { return GEVector(-this->mX, -this->mY, -this->mZ); }
-    // component by component (each component reads only its own)
-    GEVector& operator+=(const GEVector& inVector)
-        { return *this = GEVector(this->mX + inVector.mX, this->mY + inVector.mY, this->mZ + inVector.mZ); }
-    GEVector& operator-=(const GEVector& inVector)
-        { return *this = GEVector(this->mX - inVector.mX, this->mY - inVector.mY, this->mZ - inVector.mZ); }
-    bool operator==(const GEVector& inVector) const { return this->mX == inVector.mX && this->mY == inVector.mY && this->mZ == inVector.mZ; }
-    bool operator!=(const GEVector& inVector) const { return this->mX != inVector.mX || this->mY != inVector.mY || this->mZ != inVector.mZ; }
     float GetX() const { return this->mX; }  // inline (exported, ICF-folded with GE2DPoint's)
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
@@ -34,13 +26,7 @@ public:
         return theVector;
     }
     void Normalize() { ee_ge_vector_normalize(GERust(*this)); }
-    // inline (no import in Default.dll; LLE's exported body 0xc3d4 is this expression; 0xc29f keeps the scale in
-    // st0 across the three products, its tail-merged branches load only the scale)
     void Scale(float inScale, GEVector& outVector) const { outVector = GEVector(inScale * this->mX, inScale * this->mY, inScale * this->mZ); }
-    void SetX(float inX) { this->mX = inX; }  // inline (exported 0x54ae4 / 0xc56c / 0xc576)
-    void SetY(float inY) { this->mY = inY; }
-    template <class F> long Load(F& inFile) { return ee_ge_vector_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(F& inFile) const { return ee_ge_vector_save(GERust(*this), GERustFile(inFile)); }
 };
 
 class GE3DPoint : public EeGe3DPoint {   // the Rust record (mX, mY, mZ; rust/base/math.h)
@@ -48,34 +34,9 @@ public:
     GE3DPoint() : EeGe3DPoint{0.0f, 0.0f, 0.0f} {}
     GE3DPoint(float inX, float inY, float inZ) : EeGe3DPoint{inX, inY, inZ} {}
     GE3DPoint(const GETransformation& inTransformation);   // at its position (lle/GETransformation.h)
-    // component by component (each component reads only its own: an argument that is this point gives the same)
-    GE3DPoint& operator+=(const GE3DPoint& inPoint)
-        { return *this = GE3DPoint(this->mX + inPoint.mX, this->mY + inPoint.mY, this->mZ + inPoint.mZ); }
-    GE3DPoint& operator+=(const GEVector& inVector)
-        { return *this = GE3DPoint(this->mX + inVector.mX, this->mY + inVector.mY, this->mZ + inVector.mZ); }
-    GE3DPoint& operator-=(const GE3DPoint& inPoint)
-        { return *this = GE3DPoint(this->mX - inPoint.mX, this->mY - inPoint.mY, this->mZ - inPoint.mZ); }
-    GE3DPoint& operator-=(const GEVector& inVector)
-        { return *this = GE3DPoint(this->mX - inVector.mX, this->mY - inVector.mY, this->mZ - inVector.mZ); }
-    bool operator==(const GE2DPoint& inPoint) const { return inPoint.mX == this->mX && inPoint.mY == this->mY; }
-    // inline (GEModel::Verify, GELODMetaVertex::BuildMetaVertexList/CollapseEdge expand it); GE2DPoint.cpp's block
-    // emits the exported copy 0x1000c47e (ICF-folded with GEVector's/GEColor's ==)
-    bool operator==(const GE3DPoint& inPoint) const { return mX == inPoint.mX && mY == inPoint.mY && mZ == inPoint.mZ; }
-    bool operator==(const GETransformation& inTransformation) const;   // (exact; lle/GETransformation.h)
-    // inline (InterpolateTo 0xdae4 expands it); its exported copy is ICF-folded into GEVector's 0x1000c29f
-    bool operator!=(const GE3DPoint& inPoint) const { return mX != inPoint.mX || mY != inPoint.mY || mZ != inPoint.mZ; }
-    void Clear() { *this = GE3DPoint(); }
-    void GetChecksum(ESChecksum& ioChecksum) const {}
     float GetX() const { return this->mX; }
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
-    // x, y and z from (to) an open file; kErrorNotOpen when it is not open, else the first read (write) error
-    template <class F> long Load(F& inFile) { return ee_ge_3d_point_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Load(unsigned long, unsigned long, F& inFile) { return this->Load(inFile); }
-    template <class F> long Save(F& inFile) const { return ee_ge_3d_point_save(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(unsigned long, unsigned long, F& inFile) const { return this->Save(inFile); }
-    void SetX(float inX) { this->mX = inX; }
-    void SetY(float inY) { this->mY = inY; }
 };
 
 #endif

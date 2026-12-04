@@ -19,8 +19,6 @@ public:
     ~UIEntityGroup() { ee_ui_entity_group_free(this->mRust); }
     void Disable() { this->Call(EeUiEntityGroupCall::Disable); }
     void Enable() { this->Call(EeUiEntityGroupCall::Enable); }
-    UIEntity* GetEntity(unsigned long inIndex) { return (UIEntity*)this->Call(EeUiEntityGroupCall::Entity, inIndex); }
-    unsigned long GetEntityCount() { return (unsigned long)this->Call(EeUiEntityGroupCall::Count); }
     bool GetIsEnabled() { return this->Call(EeUiEntityGroupCall::IsEnabled) != 0; }
     intptr_t Call(EeUiEntityGroupCall inCall, intptr_t a = 0) { return ee_ui_entity_group_call(this->mRust, inCall, a); }
 

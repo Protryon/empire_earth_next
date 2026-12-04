@@ -22,8 +22,6 @@ public:
     // the object is NULL while it is made)
     GEFontBitmap(GERasterizer* inRasterizer, GEFont* inFont, unsigned long inScreen)
         : UReferenceCounter(URefKind<GEFontBitmap>(EeRefKind::GeFontBitmap)), mRust(NULL) { this->mRust = ee_ge_fb_new(&GEFontBitmap::Host, this, inRasterizer, inFont, inScreen); }
-    bool operator==(GEFont* inFont) { return true; }
-    long Draw(GEText* inText, GERasterizer* inRasterizer, unsigned long inScreen) { return ee_ge_fb_draw(this->mRust, inText, NULL, inRasterizer, inScreen); }
     long Draw(GEText* inText, const GERectangle& inRectangle, GERasterizer* inRasterizer, unsigned long inScreen)
         { return ee_ge_fb_draw(this->mRust, inText, GERust(inRectangle), inRasterizer, inScreen); }
     // 0x159ac (protected: released through Dereference): its drawing bitmap released
@@ -34,8 +32,6 @@ public:
 
     URust<EeGeFontBitmap> mRust;                  // the cells, the drawing bitmap, the first character (ee_ge fbobj.rs)
 };
-
-struct PlatFont;   // platform/PlatFont.h (a GDI HFONT in the original)
 
 class LLE_API GEFont : public UReferenceCounter {
 public:
@@ -49,7 +45,6 @@ public:
     unsigned long GetFontSize() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Size); }
     unsigned long GetFontStyle() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Style); }
     long GetHeight() const { return ee_ge_font_value(this->mRust, EeGeFontValue::Height); }
-    EeGeFont* GetRust() const { return this->mRust; }
     URust<EeGeFont> mRust;                        // the font (ee_ge smallobj.rs)
 };
 

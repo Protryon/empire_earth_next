@@ -10,8 +10,6 @@
 #define LLE_FSFILESPEC_H
 
 #include <stddef.h>   // offsetof
-#include <stdio.h>
-#include "platform/PlatFile.h"
 #include "lle/FSFile.h"     // the base class
 
 class LLE_API FSFileSpec : public FSFile {

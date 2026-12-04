@@ -14,14 +14,8 @@
 class LLE_API UIStatusBar : public UIControl {
 public:
     UIStatusBar(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeStatusBar, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::StatusBar; this->mRust = ee_ui_status_bar_new(this, ee_ui_status_bar_host, inBorderThickness); }
-    GEText* GetGEText() { return reinterpret_cast<GEText*>(this->Call(EeUiStatusBarCall::Text)); }
-    void SetCurrentRangeValue(long inValue) { this->Call(EeUiStatusBarCall::SetCurrentRangeValue, inValue); }
-    void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
-    void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiStatusBarCall::SetRange, inMin, inMax); }
     void SetStatusBarColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
-    void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiStatusBarCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
 
-    intptr_t Call(EeUiStatusBarCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_status_bar_call(this->mRust, c, a, b, f); }
     EeUiStatusBar* mRust;                   // the state (statusobj.rs)
 };
 

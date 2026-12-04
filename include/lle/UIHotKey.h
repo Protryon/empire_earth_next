@@ -17,27 +17,13 @@
 #include "lle/UIObjHost.h"
 
 
-// winspool.h's `#define SetForm SetFormA` would rename UIHotKey::SetForm (exported ?SetForm@UIHotKey@@QAEXPAVUIForm@@@Z)
-#ifdef SetForm
-#undef SetForm
-#endif
-
 class LLE_API UIHotKey : public UIEntity, public EeUiHotKeyFields {
 public:
     // a hot key with no keys or events, enabled; a copy onto a form, referencing its events
     UIHotKey() : UIEntity(0) { ee_ui_hotkey_init(this, ee_ui_hotkey_host, this); }
     UIHotKey(UIForm* inForm, const UIHotKey& inHotKey) : UIEntity(0) { ee_ui_hotkey_copy(this, ee_ui_hotkey_host, const_cast<UIHotKey*>(&inHotKey), inForm, this); }
-    ~UIHotKey() { this->Call(EeUiHotKeyCall::Release); }
+    ~UIHotKey() { ee_ui_hotkey_call(this, EeUiHotKeyCall::Release, 0, 0); }
     void GetHotKeyName(UWideString& outName) { outName = ee_ui_hotkey_display_name(this); }
-    void SetAlwaysFire(bool inAlwaysFire) { this->mAlwaysFire = inAlwaysFire; }
-    void SetDoublePressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 0, (intptr_t)inEvent); }
-    void SetEnabled(bool inEnabled) { this->mEnabled = inEnabled; }
-    void SetJustPressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 1, (intptr_t)inEvent); }
-    void SetJustUnpressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 3, (intptr_t)inEvent); }
-    void SetKey(unsigned long inKey) { this->Call(EeUiHotKeyCall::SetKey, (intptr_t)inKey); }
-    void SetModifier(unsigned long inKey, unsigned char inIndex) { this->Call(EeUiHotKeyCall::SetModifier, (intptr_t)inKey, inIndex); }
-    void SetPressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 2, (intptr_t)inEvent); }
-    intptr_t Call(EeUiHotKeyCall inCall, intptr_t a = 0, intptr_t b = 0) { return ee_ui_hotkey_call(this, inCall, a, b); }
     // (the original's sPressedPoll is UIManager.cpp's hot key poll; its sPressedPollAmount, written, read by nothing,
     // went in UI round 16)
 };

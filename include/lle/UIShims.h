@@ -25,12 +25,6 @@ struct EeUiShimText {
     size_t len;
 };
 
-// the UI database files' calls (UIHotKey.cpp), shared by the database loaders' shims
-extern "C" void ee_uicpp_file_open(void* inFile);
-extern "C" long ee_uicpp_file_read_count(void* inFile, unsigned long* outCount);
-extern "C" long ee_uicpp_file_read(void* inFile, unsigned char* outData, unsigned long inLength);
-extern "C" void ee_uicpp_file_close(void* inFile);
-
 // (the hosts the moved cases plug into, ee_ui_*_host: their modules' headers, included above)
 
 // a host case (ee_ui lle_hosts.rs: the Rust host's table names the op's shim): one statement on inObj, the host's

@@ -12,9 +12,6 @@
 #include "ee/EEGameUI.h"
 #include "lle/UIManager.h"
 
-class EEUIFMainGame;
-class EEUIFScenarioEditor;
-
 // the message boxes' button callbacks (EEUIFError, 0x260ffb)
 typedef void (*EEUIFErrorCallback)(UIForm* inForm);
 // the password prompt's callback: gets the typed text (EEUIFError 0x26151a stores it with the edit box's text;
@@ -59,11 +56,6 @@ struct EEUIManagerCall : public EeScreensManagerCallObjects {   // the pointers:
 // 0x274df1 DisplayQuestion: inAlignment EEUIFError::Display*'s) and 0x274e69 StartScenarioEditor (a local server
 // with a human in slot 0 and computers in slots 1..15, then loading)
 typedef UIManager EEUIManager;
-inline void UIManager::DisplayCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm,
-                                     EEUIFErrorCallback inCallback, UIForm* inCancel)
-{
-    EEUIFErrorDisplay(this, EE_SCREENS_DIALOG_CANCEL, inMessage, inAlignment, inForm, inCallback, NULL, inCancel, false);
-}
 inline void UIManager::DisplayYesNoCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm,
                                           EEUIFErrorCallback inYes, EEUIFErrorCallback inNo)
 {

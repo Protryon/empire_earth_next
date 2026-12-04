@@ -8,7 +8,6 @@
 
 #include "lle/LLEForward.h"
 class GXSurface;
-struct HDC__;
 
 // How a surface is created (GEScreen::CreateSurface). Fields from GETextureManager::LoadTexture/RefreshAllTextures
 // (0x33cd4, 0x341d9), which fill it from a GETextureDescription or from an existing surface's getters, and from
@@ -31,20 +30,11 @@ public:
     long Clear(GEColor& inColor, float inAlpha) { return ee_dx7sf_clear(this->mDX7, NULL, reinterpret_cast<const float*>(&inColor), inAlpha); }
     long Clear(GERectangle& inRectangle, GEColor& inColor, float inAlpha)
         { return ee_dx7sf_clear(this->mDX7, reinterpret_cast<const float*>(&inRectangle), reinterpret_cast<const float*>(&inColor), inAlpha); }
-    unsigned long GetAllocatedSize() { return ee_dx7sf_allocated_size(this->mDX7); }
     GESurface* GetAttachedSurface(unsigned long inIndex) { return static_cast<GESurface*>(ee_dx7sf_attached(this->mDX7, inIndex)); }
-    unsigned long GetAttachedSurfaceCount() { return ee_dx7sf_attached_count(this->mDX7); }
     unsigned long GetBytesPerRow() const { return ee_dx7sf_bytes_per_row(this->mDX7); }
     unsigned long GetHeight() const { return ee_dx7sf_logical_size(this->mDX7, this->mLogicalHeight, this->mLogicalShift, true); }
-    bool GetIs3DRenderable() const { return this->GetSurfaceDescription().mIs3DRenderable; }
-    bool GetIsTransparencyEnabled() const { return this->GetSurfaceDescription().mIsTransparencyEnabled; }
     unsigned char* GetMemoryAddress() const { return ee_dx7sf_memory(this->mDX7); }
-    GEScreen* GetParentScreen() const { return static_cast<GEScreen*>(ee_dx7sf_parent(this->mDX7)); }
-    unsigned long GetPixelFormat() const { return this->GetSurfaceDescription().mPixelFormat; }
-    unsigned long GetPixelDepth() const { return this->GetSurfaceDescription().mPixelDepth; }
-    unsigned long GetSurfaceVolatility() const { return this->GetSurfaceDescription().mSurfaceVolatility; }
     const GESurfaceDescription& GetSurfaceDescription() const { return *reinterpret_cast<const GESurfaceDescription*>(ee_dx7sf_description(this->mDX7)); }
-    unsigned long GetType() const { return this->GetSurfaceDescription().mType; }
     unsigned long GetWidth() const { return ee_dx7sf_logical_size(this->mDX7, this->mLogicalWidth, this->mLogicalShift, false); }
 
     // Image files (inType: GEImageFileType): Rust (ee_openformats surface_file.rs), GETexture.cpp forwards
@@ -53,18 +43,8 @@ public:
     static long GetImageFileAttributes(FSFileSpec& inFile, unsigned char inType, unsigned long& outWidth,
                                        unsigned long& outHeight, unsigned long& outDepth);
 
-    // port: a surface's two sizes (docs/DATA_FORMATS.md "Texture packs"). GetWidth/GetHeight are its LOGICAL size,
-    // the one every layout, source rectangle, UV and hot spot of the game is computed in; its PIXEL size (what its
-    // memory and GPU copy hold) is that times 1 << the logical shift: 0 for every surface but a texture pack's (2:
-    // 4x pixels, 1: 2x). The surface converts at the bottom: CopyTo, CopyWithFilter and Clear take logical
-    // rectangles; Lock/GetMemoryAddress/GetBytesPerRow address pixels (CPU code reads GetPixelWidth/Height).
+    // port: logical size vs pixel size (docs/DATA_FORMATS.md "Texture packs")
     unsigned long GetLogicalShift() const { return this->mLogicalShift; }
-    void SetLogicalShift(unsigned long inShift) { this->mLogicalShift = inShift; }
-    // An explicit logical size for a surface whose pixels are not a power of two times it (the WON lobby's frame:
-    // 1024x768 logical at the window's pixels); 0, 0 goes back to the logical shift
-    void SetLogicalSize(unsigned long inWidth, unsigned long inHeight) { this->mLogicalWidth = inWidth; this->mLogicalHeight = inHeight; }
-    unsigned long GetPixelWidth() const { return this->GetSurfaceDescription().mWidth; }
-    unsigned long GetPixelHeight() const { return this->GetSurfaceDescription().mHeight; }
 
     EeDx7Surface* mDX7;                     // the surface (ee_render dx7 surfobj.rs)
 

@@ -19,11 +19,6 @@
 #include "lle/UIShims.h"
 
 
-// winspool.h maps GetForm to GetFormA; the export is ?GetForm@UIBackground@@
-#ifdef GetForm
-#undef GetForm
-#endif
-
 class LLE_API UIBackground : public EeUiBackgroundFields {
 public:
     UIBackground(unsigned long inBackgroundID, const UILayoutUtility& inLayout, UIForm* inForm,
@@ -33,22 +28,8 @@ public:
 }
     UIBackground(const UIBackground&) = delete;
     UIBackground& operator=(const UIBackground&) = delete;
-    ~UIBackground() { this->Virtual(EeUiBgSlot::Release); ee_ui_bg_free(this); }
-    void Close() { this->Call(EeUiBgCall::Close); }                   // (once slot 0x04)
-    void Open() { this->Virtual(EeUiBgSlot::Open); }
-    long LoadBackground() { return (long)this->Virtual(EeUiBgSlot::Load); }      // (once slot 0x10)
-    long DrawBackground(const GERectangle& inRectangle) { return (long)ee_ui_bg_virtual(this, EeUiBgSlot::Draw, UIF4(inRectangle)); }
-    long UnloadBackground() { return (long)this->Virtual(EeUiBgSlot::Unload); }  // (once slot 0x18)
-    intptr_t Virtual(EeUiBgSlot inSlot) { return ee_ui_bg_virtual(this, inSlot, NULL); }
-    unsigned long GetBackgroundID() const { return this->mBackgroundID; }
-    unsigned long GetDrawPriority() const { return this->mDrawPriority; }
-    UIForm* GetForm() { return static_cast<UIForm*>(this->mForm); }
-    bool GetIsVisible() const { return this->mIsVisible; }
-    const GERectangle& GetRectangle() const { return *reinterpret_cast<const GERectangle*>(&this->mRectangle); }
-    void SetRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiBgCall::SetRectangle, inRectangle); }
-    void SetVisibility(bool inVisible) { this->Call(EeUiBgCall::SetVisibility, inVisible); }
+    ~UIBackground() { ee_ui_bg_virtual(this, EeUiBgSlot::Release, NULL); ee_ui_bg_free(this); }
     intptr_t Call(EeUiBgCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_bg_call(this, inCall, a, b, f); }
-    intptr_t CallRect(EeUiBgCall inCall, const GERectangle& inRectangle) { return ee_ui_bg_call(this, inCall, 0, 0, UIF4(inRectangle)); }
 };
 
 #endif

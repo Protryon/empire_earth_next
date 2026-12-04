@@ -11,11 +11,6 @@
 #include "rust/render/gfx.h"
 
 class GEScreen;
-class GESurface;
-class TSCriticalSection;
-class UReferenceCounter;
-
-struct EeGfxMouseFrame;                      // ee_gfx mouse_frame.rs
 
 // The bodies are Rust (ee_game rts mouse.rs: RTSMouse's; gamecpp ro_views.rs: EEMouse's Load and Release); the
 // plain members are the record EeRtsMouseFields, the base (mSensitivity, mDesktopHeight, mDesktopWidth, mWheel,
@@ -32,8 +27,6 @@ public:
     long Load(GEScreen* inScreen);
     // 0x10aa38: the extra pointer images, then the engine's (RTSMouse's 0x11b373); 0
     long Release();
-    // 0x11b3cc (under mInputLock after ISMouse::RefreshXY; provisional name)
-    void Update() { ee_rts_mouse_update(this); }
     // (SaveUnder 0x10a9f1.., Draw, RestoreUnder 0x11ae5d: the frame's calls, rts ge_direct.rs)
     // inline: the game settings store the mouse sensitivity value first, then load gMouse (0x1d6c80, 0x1d88eb;
     // provisional name)

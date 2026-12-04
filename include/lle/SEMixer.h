@@ -10,7 +10,6 @@
 #include "rust/audio/sound.h"
 #include "rust/audio/mixer.h"
 
-struct IDirectSound;
 #include "lle/LLEForward.h"
 
 // SEConductor (SEConductor.h, RECONSTRUCTION, merged here in LLE/UI round 2). Music score playback, on the music

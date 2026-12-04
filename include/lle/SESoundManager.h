@@ -16,8 +16,6 @@ inline unsigned long EeSoundWide(uint32_t inValue)
 }
 #include "lle/SESMInstanceNode.h"
 
-#include "lle/LLEForward.h"
-
 class LLE_API SESoundManager : URustView {
 public:
     static SESoundManager* Create(FSPath* inPath, SEMixer* inMixer, unsigned long inCategoryCount,
@@ -34,8 +32,8 @@ public:
     bool GetIsLooping(SESMInstanceNode* inNode) { return ee_sound_manager_node_is_looping(Rust(), Node(inNode)); }
     bool GetIsPlaying(unsigned long inInstanceID) { return ee_sound_manager_is_playing(Rust(), (uint32_t)inInstanceID); }
     bool GetIsPlaying(SESMInstanceNode* inNode) { return ee_sound_manager_node_is_playing(Rust(), Node(inNode)); }
-    float GetMasterVolume() const { return ee_sound_manager_master_volume(CRust()); }
-    unsigned long GetMaxChannels() const { return ee_sound_manager_mixer_value(CRust(), 1); }
+    float GetMasterVolume() const { return ee_sound_manager_master_volume(Rust()); }
+    unsigned long GetMaxChannels() const { return ee_sound_manager_mixer_value(Rust(), 1); }
     unsigned long GetSampleID(unsigned long inInstanceID) { return EeSoundWide(ee_sound_manager_sample_id(Rust(), (uint32_t)inInstanceID)); }
     unsigned long GetSampleID(SESMInstanceNode* inNode) { return EeSoundWide(ee_sound_manager_node_sample_id(Rust(), Node(inNode))); }
     float GetVolume(unsigned long inInstanceID) { return ee_sound_manager_volume(Rust(), (uint32_t)inInstanceID); }
@@ -75,7 +73,6 @@ public:
     long Unload(unsigned long inSampleID) { return ee_sound_manager_unload(Rust(), (uint32_t)inSampleID); }
     EeSoundManager* Rust() { return reinterpret_cast<EeSoundManager*>(this); }
     const EeSoundManager* Rust() const { return reinterpret_cast<const EeSoundManager*>(this); }
-    const EeSoundManager* CRust() const { return reinterpret_cast<const EeSoundManager*>(this); }
     static EeSoundNode* Node(SESMInstanceNode* inNode) { return reinterpret_cast<EeSoundNode*>(inNode); }
 };
 
