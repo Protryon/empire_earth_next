@@ -97,6 +97,7 @@ mod sys {
         #[cfg(not(test))]
         pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_screens_ga_set_location(action: *mut c_void, x: i32, y: i32);
+        pub fn ee_screens_ga_select_in_rectangle(r: *mut c_void, rect: *const c_void);
         pub fn ee_screens_actions_post(action: *mut c_void);
         #[cfg(not(test))]
         pub fn ee_screens_shell_name(s: *const c_void) -> *const c_char;
@@ -1014,6 +1015,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let u = unsafe { *((p + l.contact_node_data as usize) as *const usize) };
             if u != 0 { rec::rts(u).mUnitID as c_ulong as i64 } else { 0 }
         }
+        O::FormShellOf => form_shell_of(p),
         _ => return None,
     };
     Some(r)
@@ -1056,6 +1058,20 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
         }
         _ => return None,
     })
+}
+
+/// `EEUIShell::Of(UIForm*)`: `EEUIShell` base subobject of `EEUIShellForm` (`UIForm` is 1 pointer).
+fn form_shell_of(p: usize) -> i64 {
+    if p == 0 {
+        return 0;
+    }
+    let f = ee_ui::direct::find(ee_ui::direct::Kind::Form, p as *mut c_void) as *const ee_ui::formobj::EeUiForm;
+    // SAFETY: p is a live UIForm*
+    if unsafe { ee_ui::formobj::ee_ui_form_kind(f) } == ee_ui::formobj::EeUiFormKind::Shell {
+        (p + core::mem::size_of::<usize>()) as i64
+    } else {
+        0
+    }
 }
 
 /// `EEFixtureFormTypeName`: MSVC `typeid(...).name()` for a `UIForm*`.
@@ -1104,6 +1120,23 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
     let r = match op {
         O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
         O::ControlType => ee_ui::direct::with_fields(p as *mut c_void, |r| r.mControlType as i64).unwrap_or(0),
+        O::ControlBgColor => {
+            let rh = ee_ui::direct::with_fields(p as *mut c_void, |r| r.mBgRhombus).unwrap_or(null_mut());
+            // SAFETY: rh is a live GERhombus*, a[0] is a writable GEColor*
+            unsafe {
+                let bmp = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(rh as usize);
+                let out = a[0] as *mut c_void;
+                ee_render::ge::bmpobj::ee_ge_bmp_quad(
+                    bmp,
+                    ee_render::ge::bmpobj::EeGeBmpQuadCall::Colors,
+                    out,
+                    out,
+                    out,
+                    out,
+                );
+            }
+            0
+        }
         O::RadioCheck => {
             ee_ui::direct::button_call(p as *mut c_void, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
             0
@@ -1115,6 +1148,121 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::ComboChange => {
             ee_ui::direct::combo_call(p as *mut c_void, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
             0
+        }
+        #[cfg(not(test))]
+        O::FileComboSelect => {
+            let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
+            // SAFETY: p is a live UIControl*
+            let res = unsafe {
+                sys::ee_screens_shell_op_at(
+                    p as *const c_void,
+                    crate::screens::shells_files::EE_SCREENS_SKOP_FILE_SELECT,
+                    &w as *const _ as i64,
+                    0,
+                    null_mut(),
+                )
+            };
+            // SAFETY: freeing our temporary UWideString
+            unsafe { w.free() };
+            res
+        }
+        O::ListCopyData => {
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::CopyData, 0, 0);
+            0
+        }
+        O::EditSetText => {
+            let mut buf = s.unwrap_or(&[]).to_vec();
+            buf.push(0);
+            ee_ui::direct::edit_call(
+                p as *mut c_void,
+                ee_ui::editobj::EeUiEditCall::SetText,
+                buf.as_ptr() as isize,
+                0,
+            );
+            0
+        }
+        O::EditSetNumber => {
+            let e = ee_ui::direct::find(ee_ui::direct::Kind::Edit, p as *mut c_void) as *const ee_ui::editobj::EeUiEdit;
+            // SAFETY: p is a live UIEditBox*
+            unsafe { ee_ui::editobj::ee_ui_edit_set_number(e, a[0] as c_ulong) };
+            0
+        }
+        O::EdgeScrollEdges => {
+            (p + core::mem::size_of::<crate::screens::actions::RustAction>()
+                + core::mem::size_of::<Ge2DPoint>()) as i64
+        }
+        O::ClickSetMessage => {
+            // SAFETY: p is a live EEARust*
+            unsafe { (*crate::screens::actions::ga_fields(p)).mMessage = a[0] as *mut c_void };
+            0
+        }
+        #[cfg(not(test))]
+        O::LassoSelectInRectangle => {
+            let r = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
+            // SAFETY: p is a live EESEALasso*
+            unsafe {
+                sys::ee_screens_ga_select_in_rectangle(
+                    crate::screens::actions::ga_fields(p).cast(),
+                    &r as *const _ as *const c_void,
+                );
+            }
+            0
+        }
+        O::SpecFOpen => {
+            let mut mode = s.unwrap_or(&[]).to_vec();
+            mode.push(0);
+            // SAFETY: p is a live FSFileSpec*, mode is NUL-terminated
+            unsafe {
+                ee_base::fs::cppfile::ee_fs_file_fopen(
+                    p as *mut ee_base::fs::spec::EeFsSpec,
+                    mode.as_ptr().cast(),
+                ) as i64
+            }
+        }
+        O::SpecGets => {
+            extern "C" {
+                fn fgets(s: *mut std::ffi::c_char, n: core::ffi::c_int, stream: *mut c_void) -> *mut std::ffi::c_char;
+            }
+            // SAFETY: p is a live open FSFileSpec*, a[0] is buffer of size a[1]
+            unsafe {
+                let fp = (*(p as *const ee_base::fs::spec::EeFsSpec)).stream;
+                fgets(a[0] as *mut std::ffi::c_char, a[1] as core::ffi::c_int, fp) as usize as i64
+            }
+        }
+        O::SpecPuts => {
+            extern "C" {
+                fn fputs(s: *const std::ffi::c_char, stream: *mut c_void) -> core::ffi::c_int;
+            }
+            let mut buf = s.unwrap_or(&[]).to_vec();
+            buf.push(0);
+            // SAFETY: p is a live open FSFileSpec*, buf is NUL-terminated
+            unsafe {
+                let fp = (*(p as *const ee_base::fs::spec::EeFsSpec)).stream;
+                fputs(buf.as_ptr().cast(), fp);
+            }
+            0
+        }
+        O::UiFormShellOf => form_shell_of(p),
+        O::CivListReset => {
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, 0, 0);
+            0
+        }
+        O::ListAutoSelect => i64::from(
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::AutoSelect, 0, 0).unwrap_or(0)
+                != 0,
+        ),
+        O::ListSelectionIndex => {
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::SelectionIndex, 0, 0).unwrap_or(0)
+                as c_ulong as i64
+        }
+        O::ListCopiedHasSelection => i64::from(
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::CopiedHasSelection, 0, 0)
+                .unwrap_or(0)
+                != 0,
+        ),
+        O::ListDrawCount => {
+            ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::DrawCount, 0, 0).unwrap_or(0)
+                as c_ulong as i64
         }
         O::TextFgColor => {
             // SAFETY: p is a live GEText*
@@ -1399,6 +1547,38 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64) -> Option<Vec<u8>> 
                 let vol = (*ee_base::ustring::ee_ustring_startup_path(false)).bytes();
                 let dir = (*ee_base::ustring::ee_ustring_startup_path(true)).bytes();
                 [vol, dir].concat()
+            }
+        }
+        O::EditText => {
+            let ptr = ee_ui::direct::edit_call(
+                p as *mut c_void,
+                ee_ui::editobj::EeUiEditCall::Line,
+                a as c_ulong as isize,
+                0,
+            )
+            .unwrap_or(0) as *const std::ffi::c_char;
+            if ptr.is_null() {
+                Vec::new()
+            } else {
+                // SAFETY: live C string returned by UIEditBox::GetText
+                unsafe { std::ffi::CStr::from_ptr(ptr) }.to_bytes().to_vec()
+            }
+        }
+        O::LabelText => {
+            let mut f = [0f32; 4];
+            let ptr = ee_ui::direct::label_call_f(
+                p as *mut c_void,
+                ee_ui::labelobj::EeUiLabelCall::Line,
+                a as c_ulong as isize,
+                0,
+                &mut f,
+            )
+            .unwrap_or(0) as *const ee_base::ustring::EeUWideStringObj;
+            if ptr.is_null() {
+                Vec::new()
+            } else {
+                // SAFETY: live UWideString* returned by UITextLabel::GetText
+                unsafe { (*ptr).bytes().to_vec() }
             }
         }
         O::UiFormTypeName => form_type_name(p).as_bytes().to_vec(),
