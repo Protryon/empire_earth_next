@@ -130,9 +130,6 @@ mod sys {
         pub fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
         #[cfg(not(test))]
         pub fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void;
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        pub static mut gUnitPicker: u8;
     }
 }
 
@@ -511,10 +508,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxPickUnit => {
             let pt = [c.f[0], c.f[1]];
-            // SAFETY: gUnitPicker is process-wide static storage
+            // SAFETY: Rust-owned unit picker
             unsafe {
                 gc::picker::ee_gamecpp_picker_pick(
-                    core::ptr::addr_of_mut!(sys::gUnitPicker).cast(),
+                    gc::picker::unit_picker() as *mut c_void,
                     pt.as_ptr(),
                     i[0] as c_long,
                     false,

@@ -2302,11 +2302,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 *addr_of_mut!(g::gMiniMap) = mm.cast();
                 let map = (*(p as *const ee_sim::records::EeRtsWorldFields)).mMap;
                 super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
-                let f = (*addr_of!(g::gEEGameUI))[7];
-                if !f.is_null() {
-                    let update: unsafe extern "C" fn(*mut c_void) = core::mem::transmute(f);
-                    update(mm.cast());
-                }
+                #[cfg(not(test))]
+                crate::screens::mini_map_calls::ffi::ee_screens_mm_update(mm as usize);
                 0
             }
             O::GeInitialize => ee_render::ge::startup::ee_ge_initialize(*addr_of!(g::gInstance)) as i64,
@@ -2352,7 +2349,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewUIManager => {
                 let pr = gobj::pref();
-                let f = (*addr_of!(g::gEEGameUI))[8];
+                let f = (*addr_of!(g::gEEGameUI))[2];
                 if !f.is_null() {
                     let db = TempUStr::from_bytes(b"db\\");
                     let make: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *const c_void) -> *mut c_void =

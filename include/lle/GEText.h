@@ -26,7 +26,6 @@ public:
     ~GEText() = delete;
     void operator=(const GEText& t) { ee_ge_text_assign(this->mRust, t.mRust); }
     GEFont* GetFont() const { return static_cast<GEFont*>(ee_ge_text_font(this->mRust)); }
-    const UWideString& GetText() const { return *static_cast<const UWideString*>(ee_ge_text_string(this->mRust)); }
     const GERectangle& GetTextExtent() const { return *reinterpret_cast<const GERectangle*>(ee_ge_text_extent_of(this->mRust)); }
     void SetAlignment(unsigned long a) { ee_ge_text_set_alignment(this->mRust, a); }
     void SetBgColor(const GEColor& c) { *reinterpret_cast<GEColor*>(ee_ge_text_color(this->mRust, false)) = c; }

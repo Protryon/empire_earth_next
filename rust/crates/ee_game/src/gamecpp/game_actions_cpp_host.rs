@@ -5,7 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use core::mem::offset_of;
-use core::ptr::{addr_of, addr_of_mut, null_mut};
+use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
@@ -124,9 +124,6 @@ mod sys {
             out: *mut c_void,
         ) -> i64;
         pub fn ee_fs_mem_save_prefixed(file: *mut c_void, file_obj: *mut c_void) -> i32;
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        pub static mut gUnitPicker: u8;
         #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
         #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
         pub static gMiniMapTransformation: GeTransformation;
@@ -184,7 +181,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             {
                 let pt = [fv(0), fv(1)];
                 crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                    addr_of_mut!(sys::gUnitPicker).cast(),
+                    crate::gamecpp::picker::unit_picker() as *mut c_void,
                     pt.as_ptr(),
                     0,
                     iv(0) != 0,

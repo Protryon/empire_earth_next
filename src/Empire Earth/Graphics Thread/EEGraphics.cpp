@@ -1,6 +1,5 @@
 // Graphics Thread & User Interface Thread remaining C++ entry points, globals, layout registration, and shims.
 #include <windows.h>
-#include <map>
 #include <new>
 #include <type_traits>
 #include <vector>
@@ -33,10 +32,8 @@
 #include "ee/EEButtonObject.h"
 #include "ee/EECampaignFormManager.h"
 #include "ee/EECBUIListBox.h"
-#include "ee/EEClient.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGameSound.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EEGlobalStorage.h"
 #include "ee/EEGraphicEffect.h"
@@ -48,12 +45,10 @@
 #include "ee/EEServer.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
-#include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIMiniMap.h"
 #include "ee/EEUIShell.h"
 #include "ee/EEUnit.h"
-#include "ee/EEUnitPicker.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEWorld.h"
 #include "ee/wonapi/WONRouting.h"
@@ -87,10 +82,6 @@ unsigned long EEGraphics::Main(void* inGraphics)
 
 extern "C" unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 
-EEUnitPicker gUnitPicker(0x600);
-EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
-EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
-
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
@@ -118,9 +109,6 @@ void EEGfxObjectLayoutRegister()
 static const bool kGfxLayoutRegistered = (EEGfxObjectLayoutRegister(), true);
 
 // ==== User Interface Thread shims & registrations (folded from EEUserInterface.cpp) =================================
-void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer);
-std::map<const void*, unsigned long> gSeetAlignments;   // TEST ONLY (EETestFixture.cpp)
-EE_CONSTRUCT_GLOBAL(UString, gMultiplayerString, (""));
 
 static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWideString& inMessage,
                            unsigned long inAlignment, void* inData, EEUIFErrorCallback inFirst,
@@ -131,6 +119,7 @@ static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWi
                            reinterpret_cast<const void*>(inSecond), inCloseForm, inFlag);
 }
 
+extern SESoundManager* gSoundManager;
 UIManager::UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen, const UString&)
     : mRust(ee_ui_manager_new(this, ee_ui_manager_host, inRasterizer, gSoundManager, inNumberOfSurfaces,
                               gTexturePixelDepth, gResource, inScreen))
@@ -206,9 +195,6 @@ public:
     unsigned long mRowHeight;
 };
 extern "C" {
-void ee_screenscpp_preview_wall(const long (*inTiles)[2], size_t inCount, long inTechnology, long inPlayer) { std::vector<EETileCoordinate> v(reinterpret_cast<const EETileCoordinate*>(inTiles), reinterpret_cast<const EETileCoordinate*>(inTiles) + inCount); EEPreviewWall(v, inTechnology, inPlayer); }
-void ee_screenscpp_seetx_align_note(const void* inObj, uint32_t inAlign) { gSeetAlignments[inObj] = inAlign; }
-void ee_screenscpp_um_new_server() { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 void ee_screenscpp_um_new_editor(uintptr_t inManager) { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
 uintptr_t ee_screenscpp_um_base_create_form(uintptr_t inManager, uintptr_t inData) { return (uintptr_t)new UIForm(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData), true); }
@@ -217,8 +203,6 @@ uintptr_t ee_screenscpp_ct_new_cb_list_box(uintptr_t inTable, uintptr_t inForm, 
 uintptr_t ee_screenscpp_ct_new_rooms_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 uintptr_t ee_screenscpp_ct_new_games_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
-void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 int64_t ee_screenscpp_shell(void*, uint32_t inOp, int64_t a, int64_t b, float*) { return inOp == EE_SCREENS_SH_PAINT_NEW ? (int64_t)static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b)) : 0; }
 }
 #undef UMG
@@ -259,11 +243,6 @@ static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == s
               sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor) &&
               sizeof(GEVector) == sizeof(EeGeVector) && sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) &&
               sizeof(EETileCoordinate) == 2 * sizeof(long), "GE mirrors");
-static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id), "EEUnitPickerEntry");
-static_assert(offsetof(EEUnitPicker, mViewport) == 0 &&
-              offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
-              offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
-              offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
 static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*) && sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs");
 static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*) &&
               offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "fx & tile");
@@ -274,8 +253,5 @@ static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 
               offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields) &&
               offsetof(EEARust, mEdges) == offsetof(EEARust, mPoint) + sizeof(GE2DPoint) &&
               offsetof(EEARust, mText) == offsetof(EEARust, mPoll) + sizeof(TMPoll), "EEARust");
-static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) && offsetof(EEUIFSEBrushGroup, mButtons) == offsetof(EeScreensSeBrushGroup, buttons) &&
-              offsetof(EEUIFSEBrushGroup, mTitle) == offsetof(EeScreensSeBrushGroup, title) && offsetof(EEUIFSEBrushGroup, mBrushSize) == offsetof(EeScreensSeBrushGroup, brush_size) &&
-              offsetof(EEUIFSEBrushGroup, mIsCentered) == offsetof(EeScreensSeBrushGroup, centered) &&
-              offsetof(EEUIFScenarioEditor, mC1A0) == sizeof(void*) &&
+static_assert(offsetof(EEUIFScenarioEditor, mC1A0) == sizeof(void*) &&
               sizeof(EECampaign) == 88 && offsetof(EECampaign, mAuthorEmail) == 24 && offsetof(EECampaign, mRequiredCiv) == 80, "editor & campaign");

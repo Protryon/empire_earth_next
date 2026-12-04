@@ -980,17 +980,11 @@ pub(crate) fn create_unit(c: P, unit_class_index: c_long, t: P, player: c_long) 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse() -> P {
-    extern "C" {
-        // EEGraphics.cpp's C++ object
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        static mut gUnitPicker: u8;
-    }
     let position = super::records::g_mouse_rts().mPosition;
     // SAFETY: the live picker and a readable point (two floats)
     unsafe {
         super::picker::ee_gamecpp_picker_pick(
-            core::ptr::addr_of_mut!(gUnitPicker) as *mut c_void,
+            super::picker::unit_picker() as *mut c_void,
             core::ptr::addr_of!(position) as *const f32,
             0,
             true,

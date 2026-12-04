@@ -213,7 +213,7 @@ pub mod editor_groups;
 #[cfg(not(test))]
 mod editor_groups_ffi;
 #[cfg(not(test))]
-mod editor_hosts;
+pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]

@@ -724,7 +724,7 @@ shims! {
     fn physics_run_owed_ticks() = cpp_direct::physics_run_owed_ticks;
     fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = uit_globals::communications;
-    fn new_client() = ee_screenscpp_new_client;
+    fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
     fn boot_client_new(id: i32) -> usize = ui15a_direct::boot_client_new;
     fn music_pause() = ui15a_direct::music_pause;
@@ -967,7 +967,7 @@ shims! {
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
     fn comms_delete() = ui15a_direct::delete_communications;
-    fn um_new_server() = ee_screenscpp_um_new_server;
+    fn um_new_server() = ui15a_direct::new_local_server;
     fn server_clear_load_responses() = ui14a_direct::server_clear_load_responses;
     fn lobby_set_map_size(value: u32) = uit_lobby::lobby_set_map_size;
     fn lobby_set_load_type(value: u32) = uit_lobby::lobby_set_load_type;
@@ -2839,7 +2839,7 @@ shims! {
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     fn uim_error_has_callback(data: usize) -> bool = uit_globals::uim_error_has_callback;
     fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
-    fn uim_delete_form(form: usize) = ee_screenscpp_uim_delete_form;
+    fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     fn uim_chat_show(main: usize, entry: usize) = ui15a_direct::uim_chat_show;
     fn uim_chat_type(entry: usize) -> i64 = ee_screens_chat_entry_kind;

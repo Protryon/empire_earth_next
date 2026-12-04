@@ -24,12 +24,6 @@ mod sys {
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_screenscpp_preview_wall(
-            tiles: *const [core::ffi::c_long; 2],
-            count: usize,
-            technology: core::ffi::c_long,
-            player: core::ffi::c_long,
-        );
     }
 }
 
@@ -190,9 +184,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_PREVIEW_WALL => {
                 let wall = crate::screens::editor_more_direct::unit_wall(p[1]);
                 let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
-                sys::ee_screenscpp_preview_wall(
-                    tiles.as_ptr(),
-                    tiles.len(),
+                crate::screens::ui15a_direct::preview_wall_rust(
+                    &tiles,
                     wall.technology as c_long,
                     wall.player as c_long,
                 );

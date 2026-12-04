@@ -1590,13 +1590,6 @@ void ee_gamecpp_picker_clear(void *picker);
 /// EEUnitPicker::Reset: emptied, then the frame's viewport, projection and see-through mode taken.
 void ee_gamecpp_picker_reset(void *picker);
 
-/// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
-void ee_gamecpp_pz_construct(void *picker,
-                             unsigned long capacity);
-
-/// EEUnitPicker's destructor: its units and entries released, its lock destroyed.
-void ee_gamecpp_pz_destroy(void *picker);
-
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
 void ee_gamecpp_ro_initialise_scene();

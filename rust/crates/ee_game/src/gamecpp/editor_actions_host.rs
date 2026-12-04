@@ -4,7 +4,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
-use core::ptr::{addr_of, addr_of_mut, null_mut};
+use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;
@@ -36,9 +36,6 @@ mod sys {
         pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
         pub fn ee_units_store_set_location(id: u32, unit: usize, x: u32, y: u32, z: u32);
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        pub static mut gUnitPicker: u8;
     }
 }
 
@@ -244,7 +241,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 let mouse = *addr_of!(g::gMouse) as *const EeRtsMouseFields;
                 let pt = [(*mouse).mPosition.x, (*mouse).mPosition.y];
                 crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                    addr_of_mut!(sys::gUnitPicker).cast(),
+                    crate::gamecpp::picker::unit_picker() as *mut c_void,
                     pt.as_ptr(),
                     0,
                     false,

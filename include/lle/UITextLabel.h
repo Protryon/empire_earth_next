@@ -18,9 +18,7 @@ public:
 class LLE_API UITextLabel : public UIControl {
 public:
     void AppendText(const UWideString& t) { SetText(t, false); }
-    GEText* GetGEText() const { return reinterpret_cast<GEText*>(Call(EeUiLabelCall::Text)); }
     const UIScrollBar* GetScrollBar() const { return reinterpret_cast<const UIScrollBar*>(Call(EeUiLabelCall::ScrollBar)); }
-    const UWideString& GetText(unsigned long l) const { return *reinterpret_cast<const UWideString*>(Call(EeUiLabelCall::Line, l)); }
     void SetStartingDisplayLine(unsigned long l) { Call(EeUiLabelCall::SetStartingDisplayLine, l); }
     void SetText(const UWideString& t) { SetText(t, true); }
     void SetText(const UWideString& t, bool r) { Call(EeUiLabelCall::SetText, (intptr_t)(const char*)t, r); }
