@@ -62,13 +62,9 @@
 #include "ee/EEWorldLayout.h"
 #include "ee/EEMessage.h"
 #include "ee/EEMouse.h"
-#include "ee/EEEvent.h"
-#include "ee/EEDatabase.h"
 #include "ee/EEDatabaseTables.h"
-#include "ee/EEAIUnitTargetingTable.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
-#include "ee/EECivPowersManager.h"
 #include "EEDataTextSpecs.h"
 
 // Layout and constant invariants verified against Rust mirrors.
@@ -85,12 +81,7 @@ static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGa
 
 extern long gDefaultTerrain;
 extern EEMiniMap* gMiniMap;
-extern HINSTANCE gInstance;
 extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThreadName, gMousePointerThreadName, gScenarioEditorThreadName;
-extern EEEvent gEvent;
-extern EEToHitTable gToHitTable;
-extern EEAIUnitTargetingTable gAIUnitTargetingTable;
-extern EETerrainTypeTable gTerrainTypeTable;
 
 // Global objects constructed in original link order (0x53e967..0x53f27c).
 UWideString gGameVersion("2002.8.17.v1.00");
@@ -103,21 +94,14 @@ EE_CONSTRUCT_GLOBAL(UString, gCampaignExtension, (".ssa"));
 EE_CONSTRUCT_GLOBAL(GEViewport, gViewport, );
 EE_CONSTRUCT_GLOBAL(EEGamePreferences, gGamePreferences, );
 EE_CONSTRUCT_GLOBAL(EEWorld, gWorld, );
-EE_CONSTRUCT_GLOBAL(EEEvent, gEvent, );
-EE_CONSTRUCT_GLOBAL(EEDatabase, gDatabaseObjects, );
-EE_CONSTRUCT_GLOBAL(EEToHitTable, gToHitTable, );
-EE_CONSTRUCT_GLOBAL(EEAIUnitTargetingTable, gAIUnitTargetingTable, );
 EE_CONSTRUCT_GLOBAL(EEPathManager, gPathManager, );
 EE_CONSTRUCT_GLOBAL(EEAIContinentManager, gContinentManager, );
-EE_CONSTRUCT_GLOBAL(EEWorldTable, gWorldTable, );
-EE_CONSTRUCT_GLOBAL(EETerrainTypeTable, gTerrainTypeTable, );
 EE_CONSTRUCT_GLOBAL(EEGameState, gGameState, );
 EE_CONSTRUCT_GLOBAL(EEUnitSetManager, gUnitSetManager, );
 EE_CONSTRUCT_GLOBAL(EEAEManager, gAEManager, );
 EE_CONSTRUCT_GLOBAL(EEAmbientSoundManager, gAmbientSoundManager, );
 EE_CONSTRUCT_GLOBAL(EECivilizationManager, gCivilizationManager, );
 EE_CONSTRUCT_GLOBAL(EEDoppelgangerManager, gDoppelgangerManager, );
-EE_CONSTRUCT_GLOBAL(EECivPowersManager, gCivPowersManager, );
 EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCRoman, ("AOCRoman"));
 EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCPacific, ("AOCPacific"));
 EE_CONSTRUCT_GLOBAL(UWideString, gCampaignAOCAsian, ("AOCAsian"));
