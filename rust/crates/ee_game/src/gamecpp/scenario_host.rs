@@ -76,16 +76,11 @@ mod sys {
         pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, queue: u32);
         pub fn ee_units_group_contains(group: *const c_void, unit: *const c_void) -> bool;
         pub fn ee_units_statistics_file(stats: *mut c_void, file: *mut c_void, save: bool) -> c_long;
-        pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long;
+        pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong)
+            -> c_long;
         pub fn ee_scenario_en_effect_expand_tokens(effect: *mut c_void, src: *mut c_void, dst: *mut c_void);
         pub fn ee_scenario_en_area_tiles(area: *mut c_void, out: *mut c_void);
-        pub fn ee_scenario_cap_players(
-            kind: i32,
-            single: bool,
-            result: i32,
-            players: *const c_void,
-            seed: u32,
-        );
+        pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: *const c_void, seed: u32);
         pub fn ee_astar_area_get_tiles(
             area: *const c_void,
             count_before: usize,
@@ -589,7 +584,12 @@ unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
         EE_SCENARIO_CAP_SAVE_MANAGER => {
             #[cfg(not(test))]
             {
-                sys::ee_scenario_en_manager_save(p as *mut c_void, a as usize as *mut c_void, (b >> 32) as c_ulong, b as u32 as c_ulong) as i64
+                sys::ee_scenario_en_manager_save(
+                    p as *mut c_void,
+                    a as usize as *mut c_void,
+                    (b >> 32) as c_ulong,
+                    b as u32 as c_ulong,
+                ) as i64
             }
             #[cfg(test)]
             0
@@ -624,7 +624,11 @@ unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
         EE_SCENARIO_CAP_LONGS => {
             let ptrs = p as *const *const c_long;
             let (begin, end) = (*ptrs, *ptrs.add(1));
-            if begin.is_null() || end <= begin { 0 } else { end.offset_from(begin) as i64 }
+            if begin.is_null() || end <= begin {
+                0
+            } else {
+                end.offset_from(begin) as i64
+            }
         }
         EE_SCENARIO_CAP_LONGS_AT => {
             let begin = *(p as *const *const c_long);
@@ -882,7 +886,11 @@ unsafe fn sme_sound_path() -> Vec<u8> {
     if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
         let rec = (*(addr_of!(gobj::gU52A280) as *const EeFsString)).rec;
         let p = ee_base::ustring::ee_ustring_text(rec);
-        if p.is_null() { Vec::new() } else { CStr::from_ptr(p).to_bytes().to_vec() }
+        if p.is_null() {
+            Vec::new()
+        } else {
+            CStr::from_ptr(p).to_bytes().to_vec()
+        }
     } else {
         Vec::new()
     }
@@ -1579,10 +1587,8 @@ unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i
                     .get(a[0] as c_ulong as usize)
                     .copied()
                     .unwrap_or(0) as *mut c_void;
-                let tiles_vec = crate::gamecpp::Owned::new(
-                    crate::gamecpp::O::MpTileVecNew,
-                    crate::gamecpp::O::MpTileVecDelete,
-                );
+                let tiles_vec =
+                    crate::gamecpp::Owned::new(crate::gamecpp::O::MpTileVecNew, crate::gamecpp::O::MpTileVecDelete);
                 sys::ee_scenario_en_area_tiles(area, tiles_vec.0 as *mut c_void);
                 let ptrs = tiles_vec.0 as *const *const [c_long; 2];
                 let (begin, end) = (*ptrs, *ptrs.add(1));
@@ -1604,9 +1610,8 @@ unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i
             {
                 let pt = *(a[0] as usize as *const [f32; 3]);
                 let dist = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]);
-                let mut tiles: Vec<[i32; 2]> = WZ_TILES.with(|t| {
-                    t.borrow().iter().map(|p| [p[0] as i32, p[1] as i32]).collect()
-                });
+                let mut tiles: Vec<[i32; 2]> =
+                    WZ_TILES.with(|t| t.borrow().iter().map(|p| [p[0] as i32, p[1] as i32]).collect());
                 ee_sim::units::uu_ffi::tiles_near_point(pt, dist, &mut tiles);
                 WZ_TILES.with(|t| {
                     let mut v = t.borrow_mut();

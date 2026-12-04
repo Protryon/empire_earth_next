@@ -19,8 +19,7 @@ use crate::rts::mouse::EeRtsMouseFields;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_long, c_void};
-    use ee_base::math::types::Ge3DPoint;
+    use core::ffi::c_void;
     extern "C" {
         pub fn ee_screenscpp_seax_cpp(
             op: u32,
@@ -36,7 +35,6 @@ mod sys {
         pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
         pub fn ee_units_store_set_location(id: u32, unit: usize, x: u32, y: u32, z: u32);
-        pub fn ee_gamecpp_map_closest_tile(map: *mut c_void, pt: *const Ge3DPoint, x: *mut c_long, y: *mut c_long);
         #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
         #[cfg_attr(not(windows), link_name = "gUnitPicker")]
         pub static mut gUnitPicker: u8;
@@ -76,14 +74,7 @@ unsafe fn unit_deref(u: usize) {
 /// cbindgen:ignore
 #[export_name = "ee_screenscpp_seax"]
 #[allow(unused_variables)]
-pub unsafe extern "C" fn seax(
-    op: u32,
-    p: *mut c_void,
-    q: *mut c_void,
-    t: *mut f32,
-    i: *mut i32,
-    f: *mut f32,
-) -> isize {
+pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
     use crate::screens::editor_actions::*;
     use crate::screens::editor_place::*;
     use crate::screens::editor_seax::*;
@@ -157,7 +148,13 @@ pub unsafe extern "C" fn seax(
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                sys::ee_units_eu_body(ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO, u as *mut c_void, -10000, -10000, 1);
+                sys::ee_units_eu_body(
+                    ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO,
+                    u as *mut c_void,
+                    -10000,
+                    -10000,
+                    1,
+                );
             }
             0
         }
@@ -198,9 +195,7 @@ pub unsafe extern "C" fn seax(
             }
             0
         }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE => {
-            crate::lle::nemsg::message_type(p as P) as isize
-        }
+        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE => crate::lle::nemsg::message_type(p as P) as isize,
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT => {
             let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 1, 4) as *const u32;
             at.read_unaligned() as usize as isize
@@ -248,10 +243,8 @@ pub unsafe extern "C" fn seax(
             ) as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL => {
-            crate::gamecpp::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageUnselectAllUnits as u8,
-                &[],
-            ) as isize
+            crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUnselectAllUnits as u8, &[])
+                as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_RECTANGLE => {
             let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 3, core::mem::size_of::<GeRectangle>())
@@ -358,18 +351,16 @@ pub unsafe extern "C" fn seax(
             0
         }
         EE_SCREENS_SEAX_CLOSEST_TILE => {
-            #[cfg(not(test))]
-            {
-                let tr = *(t as *const GeTransformation);
-                let pt = Ge3DPoint { x: tr.m[3][0], y: tr.m[3][1], z: tr.m[3][2] };
-                let (mut x, mut y) = (0 as c_long, 0 as c_long);
-                sys::ee_gamecpp_map_closest_tile(rec::g_rts().mMap.cast(), &pt, &mut x, &mut y);
-                SEAX.with(|s| {
-                    let mut b = s.borrow_mut();
-                    b.longs[0] = x;
-                    b.longs[1] = y;
-                });
-            }
+            let tr = *(t as *const GeTransformation);
+            let pt = Ge3DPoint { x: tr.m[3][0], y: tr.m[3][1], z: tr.m[3][2] };
+            let (mut x, mut y) = (0 as c_long, 0 as c_long);
+            let mesh = crate::gamecpp::rast::mesh_of(rec::g_rts().mMap as P);
+            ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(mesh, &pt, &mut x, &mut y);
+            SEAX.with(|s| {
+                let mut b = s.borrow_mut();
+                b.longs[0] = x;
+                b.longs[1] = y;
+            });
             0
         }
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
@@ -399,13 +390,7 @@ pub unsafe extern "C" fn seax(
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
             #[cfg(not(test))]
-            sys::ee_units_eu_body(
-                ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO,
-                p,
-                iv(0) as i64,
-                iv(1) as i64,
-                1,
-            );
+            sys::ee_units_eu_body(ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO, p, iv(0) as i64, iv(1) as i64, 1);
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {

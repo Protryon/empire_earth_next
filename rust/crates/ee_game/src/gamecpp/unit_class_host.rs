@@ -9,7 +9,10 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_base::ustring::{ee_ustring_assign_text, ee_ustring_length, ee_ustring_text, ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, EeUStringObj, EeUWideStringObj};
+use ee_base::ustring::{
+    ee_ustring_assign_text, ee_ustring_length, ee_ustring_text, ee_uwstring_assign, ee_uwstring_delete,
+    ee_uwstring_new, EeUStringObj, EeUWideStringObj,
+};
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::world::layout::layout;
@@ -68,7 +71,12 @@ mod sys {
             levels: *mut i32,
             total_cost: *mut c_long,
             ctx: *mut c_void,
-            host: unsafe extern "C" fn(*mut c_void, i32, u32, *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo) -> i32,
+            host: unsafe extern "C" fn(
+                *mut c_void,
+                i32,
+                u32,
+                *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
+            ) -> i32,
             major: u32,
             minor: u32,
         ) -> c_long;
@@ -114,7 +122,9 @@ mod sys {
 /// Tail members of `EEUnitClass` after `EeUnitsUnitClassLinks` (`mAIScriptName`, `mName`, `mResearchTechnologies`,
 /// `mIsMediaLoaded`).
 unsafe fn uc_tail(cls: usize) -> usize {
-    layout().class_links as usize + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>() + cls
+    layout().class_links as usize
+        + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
+        + cls
 }
 
 unsafe fn uc_script_name(cls: usize) -> *mut EeUStringObj {
@@ -136,7 +146,11 @@ unsafe fn uc_media_loaded(cls: usize) -> *mut bool {
 unsafe fn research_len(cls: usize) -> usize {
     let v = uc_research_vec(cls);
     let (begin, end) = (*v, *v.add(1));
-    if begin.is_null() || end <= begin { 0 } else { end.offset_from(begin) as usize }
+    if begin.is_null() || end <= begin {
+        0
+    } else {
+        end.offset_from(begin) as usize
+    }
 }
 
 unsafe fn research_at(cls: usize, idx: usize) -> c_long {
@@ -148,7 +162,8 @@ unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_lo
     #[cfg(not(test))]
     {
         let cls = (*upg).links.mUnitClass as usize;
-        let cls_links = &*((cls + layout().class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
+        let cls_links =
+            &*((cls + layout().class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
         sys::ee_units_improve_change_level_records(
             cls as *mut c_void,
             cls_links.mImprovements.cast(),
@@ -207,7 +222,13 @@ unsafe extern "C" fn improvement_host(
     }
 }
 
-unsafe fn upgrade_media(upg: *mut EeUnitClassUpgradeObj, op: i32, arg: c_long, player: *mut c_void, value: *mut c_void) -> u64 {
+unsafe fn upgrade_media(
+    upg: *mut EeUnitClassUpgradeObj,
+    op: i32,
+    arg: c_long,
+    player: *mut c_void,
+    value: *mut c_void,
+) -> u64 {
     #[cfg(not(test))]
     {
         let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
@@ -292,10 +313,10 @@ pub unsafe extern "C" fn uc_host(
             addr_of!(gobj::gTechTree) as *mut c_void,
             research_at(cls_p, b as usize),
         ) as usize as i64,
-        EE_UNITS_UC_RESEARCH_NODE => {
-            crate::tech_tree::objects::ee_gamecpp_tech_obj_get(a as usize as *mut c_void, research_at(cls_p, b as usize))
-                as usize as i64
-        }
+        EE_UNITS_UC_RESEARCH_NODE => crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
+            a as usize as *mut c_void,
+            research_at(cls_p, b as usize),
+        ) as usize as i64,
         EE_UNITS_UC_SCRIPT_NAME_LENGTH => ee_ustring_length((*uc_script_name(cls_p)).rec) as i64,
         EE_UNITS_UC_SET_AI_SCRIPT => {
             #[cfg(not(test))]
@@ -431,7 +452,8 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_EFFECT_OWNER => {
-            let ae = (a as usize + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
+            let ae =
+                (a as usize + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             (*ae).mUnit as usize as i64
         }
         EE_UNITS_UC_EFFECT_COVERS => {
@@ -470,8 +492,11 @@ pub unsafe extern "C" fn uc_host(
             let list = *((model + ee_render::gfx::effect_reads::layout().gobj_tag_points as usize + anim * 8)
                 as *const *const ee_render::gfx::tags::EeGfxTagList);
             let tp = *(*list).points.add(c as usize);
-            let frame = *((unit_p + layout().complex_location as usize + core::mem::size_of::<GeTransformation>()
-                + core::mem::size_of::<usize>() + 4) as *const c_ulong);
+            let frame = *((unit_p
+                + layout().complex_location as usize
+                + core::mem::size_of::<GeTransformation>()
+                + core::mem::size_of::<usize>()
+                + 4) as *const c_ulong);
             let launch_in = &mut *(b as usize as *mut ee_sim::combat::launch::EeCombatLaunchIn);
             let mut local = [0.0f32; 3];
             crate::gamecpp::unit_gfx::ee_units_gemod_tag_point((*tp).mModel.cast(), (*tp).mIndex, frame, &mut local);
@@ -514,9 +539,8 @@ pub unsafe extern "C" fn uc_host(
                 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
                 let form = crate::screens::ui_objects::main_game_form();
                 if !form.is_null() {
-                    let main_group =
-                        crate::screens::uit_direct::with_rec!(form as P, MainFormObjects, MfObjects, |r| r.mMainGroup)
-                            as P;
+                    let main_group = crate::screens::uit_direct::with_rec!(form as P, MainFormObjects, MfObjects, |r| r
+                        .mMainGroup) as P;
                     crate::gamecpp::msg_direct::main_group_reset(main_group);
                 }
             }
@@ -531,11 +555,7 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UCS_CAPTURE_IMPACT => {
-            let tag = if b != 0 {
-                u32::from_le_bytes(*b"CBWI")
-            } else {
-                u32::from_le_bytes(*b"CBGI")
-            };
+            let tag = if b != 0 { u32::from_le_bytes(*b"CBWI") } else { u32::from_le_bytes(*b"CBGI") };
             ee_sim::combat::captured::ee_combat_capture(
                 tag,
                 a as usize as *const u8,

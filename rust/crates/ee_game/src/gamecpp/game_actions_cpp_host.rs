@@ -15,7 +15,6 @@ use crate::gamecpp::P;
 #[cfg(not(test))]
 mod sys {
     use core::ffi::{c_long, c_ulong, c_void};
-    use ee_base::math::types::Ge3DPoint;
     extern "C" {
         pub fn ee_screenscpp_ga_cpp(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64;
         pub fn ee_units_eu_can_gather(
@@ -38,10 +37,8 @@ mod sys {
             out: *mut f32,
         ) -> i64;
         pub fn ee_units_events_next(list: *mut c_void, x: *mut c_long, y: *mut c_long) -> bool;
-        pub fn ee_gamecpp_map_closest_tile(map: *mut c_void, pt: *const Ge3DPoint, x: *mut c_long, y: *mut c_long);
         pub fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void;
         pub fn ee_gfx_manager_find(m: *mut c_void, handle: u32) -> *mut c_void;
-        pub fn ee_units_statistics_record(stats: *mut c_void, op: i32, series: c_long, value: c_long);
         #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
         #[cfg_attr(not(windows), link_name = "gUnitPicker")]
         pub static mut gUnitPicker: u8;
@@ -91,11 +88,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            #[cfg(not(test))]
-            {
-                let sg = ee_sim::units::player_objects::statistics_of(cur_pl() as u64);
-                sys::ee_units_statistics_record(sg.cast(), 1, 0x15, 1);
-            }
+            crate::gamecpp::msg_direct::statistics_record(cur_pl(), 1, 0x15, 1);
             0
         }
         EE_SCREENS_GA_OP_PICK => {
@@ -219,16 +212,14 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_FD_SIZE => GA_FARMERS.with(|v| v.borrow().len() as i64),
         EE_SCREENS_GAH_FD_FIRST_ID => GA_FARMERS.with(|v| rec::rts(v.borrow()[0] as usize).mUnitID as i64),
         EE_SCREENS_GAH_M_CLOSEST => {
-            #[cfg(not(test))]
-            {
-                let pt = Ge3DPoint { x: fv(0), y: fv(1), z: fv(2) };
-                sys::ee_gamecpp_map_closest_tile(
-                    rec::g_rts().mMap.cast(),
-                    &pt,
-                    i.add(1) as *mut c_long,
-                    i.add(2) as *mut c_long,
-                );
-            }
+            let pt = Ge3DPoint { x: fv(0), y: fv(1), z: fv(2) };
+            let mesh = crate::gamecpp::rast::mesh_of(rec::g_rts().mMap as P);
+            ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(
+                mesh,
+                &pt,
+                i.add(1) as *mut c_long,
+                i.add(2) as *mut c_long,
+            );
             0
         }
         EE_SCREENS_GAH_FX_CREATE => {

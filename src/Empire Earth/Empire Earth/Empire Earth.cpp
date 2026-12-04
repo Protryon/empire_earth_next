@@ -1231,7 +1231,9 @@ EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NUL
 extern "C" void ee_units_uc_cpp_research_resize(void* inClass, size_t inSize) { static_cast<EEUnitClass*>(inClass)->mResearchTechnologies.resize(inSize); }
 extern "C" void ee_units_uc_cpp_table_assign(size_t inSize) { gUnitClassTable.assign(inSize, NULL); }
 extern "C" uint64_t ee_units_uc_cpp_new_class(long inIsComplex, void* inRecord, void* inPM) { return (uint64_t)(uintptr_t)new EEUnitClass(inIsComplex, static_cast<EEUnitClassRecord*>(inRecord), static_cast<EEPhysicsModel*>(inPM)); }
+uint64_t EEUnitClassUpgrade::Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue) { EeUnitsUpgradeMedia m = {reinterpret_cast<void**>(&this->mButton), const_cast<bool*>(&this->mIsLoadingMedia), static_cast<EeUnitsUnitClassUpgradeFields*>(this), this, inPlayer}; return ee_units_upgrade_media(&m, inOp, inArg, inValue); }
 
+#include "rust/sim/world.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEDoppelgangerManager.h"
@@ -1299,6 +1301,7 @@ extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int6
 }
 
 #include "ee/EESEARust.h"
+#include "ee/EEUIShell.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIMiniMap.h"
 void EESEAChangeLoadText::Post(const UWideString& inText) { this->mText = inText; gUserInterface->PostAction(this); }

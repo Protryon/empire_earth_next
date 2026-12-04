@@ -102,14 +102,7 @@ pub extern "C" fn cu_leaked_push(unit: usize) {
 /// cbindgen:ignore
 #[export_name = "ee_units_cu_host"]
 #[allow(unused_variables)]
-pub unsafe extern "C" fn cu_host(
-    op: i32,
-    unit: *mut c_void,
-    a: u64,
-    b: i64,
-    c: i64,
-    io_f: *mut [f32; 4],
-) -> i64 {
+pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: *mut [f32; 4]) -> i64 {
     use ee_sim::units::cu_body::*;
     use ee_sim::units::cu_cargo::EE_UNITS_CU_CONTACT_ADD_HEAD;
     use ee_sim::units::cu_dump::*;
@@ -226,10 +219,15 @@ pub unsafe extern "C" fn cu_host(
         }
         EE_UNITS_CU_MODEL_WHEEL_COUNT | EE_UNITS_CU_GRAPHIC_WHEEL_COUNT => {
             let model = a as usize;
-            let vec_off = ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
+            let vec_off =
+                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
             let ptrs = (model + vec_off) as *const *const *const c_void;
             let (begin, end) = (*ptrs, *ptrs.add(1));
-            if begin.is_null() || end <= begin { 0 } else { end.offset_from(begin) as i64 }
+            if begin.is_null() || end <= begin {
+                0
+            } else {
+                end.offset_from(begin) as i64
+            }
         }
         EE_UNITS_CU_NEW_WHEELS => {
             let n = rec::cx(u).mNumWheels as usize;
@@ -239,7 +237,8 @@ pub unsafe extern "C" fn cu_host(
         }
         EE_UNITS_CU_NEW_WHEEL => {
             let model = a as usize;
-            let vec_off = ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
+            let vec_off =
+                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
             let begin = *((model + vec_off) as *const *const *const EeSubPart);
             let src = *(*begin.add(b as usize));
             let copy = Box::into_raw(Box::new(src));
@@ -309,15 +308,18 @@ pub unsafe extern "C" fn cu_host(
         EE_UNITS_CU_AFFECTING_KIND => {
             let items = rec::cx(u).mAffectingAreaEffects.mItems;
             let ae = *items.add(b as usize) as usize;
-            let ae_fields = (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
+            let ae_fields =
+                (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
-            let tmpl_fields = (tmpl + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
+            let tmpl_fields =
+                (tmpl + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
             (*tmpl_fields).mKind as i64
         }
         EE_UNITS_CU_SET_OUT_EFFECT => {
             let items = rec::cx(u).mAffectingAreaEffects.mItems;
             let ae = *items.add(b as usize) as usize;
-            let ae_fields = (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
+            let ae_fields =
+                (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
             let links_off = (core::mem::size_of::<usize>()
                 + core::mem::size_of::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>()
@@ -374,7 +376,8 @@ pub unsafe extern "C" fn cu_host(
         }
         EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
             let gobj = a as usize;
-            let vec_off = ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
+            let vec_off =
+                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
             let begin = *((gobj + vec_off) as *const *const *const EeSubPart);
             let src = *(*begin.add(b as usize));
             *(c as usize as *mut *mut EeSubPart).add(b as usize) = Box::into_raw(Box::new(src));

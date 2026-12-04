@@ -519,7 +519,9 @@ impl MemFile {
         unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
         spec.kind = EE_FS_KIND_MEMORY;
         let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
-        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P)
+        MemFile(
+            Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P
+        )
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).

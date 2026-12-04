@@ -20324,10 +20324,6 @@ void ee_units_uu_step_aside(uint64_t unit,
 /// `group` is a live active group; `pieces` a live unit vector.
 void ee_units_uu_build_wall(uint64_t group, const void *pieces);
 
-/// `EEPlanWall` (74) (the new pieces appended to `out`).
-///
-/// # Safety
-/// `class` and `player` are live; `out` a live unit vector.
 void ee_units_uu_plan_wall(float start_x,
                            float start_y,
                            float end_x,

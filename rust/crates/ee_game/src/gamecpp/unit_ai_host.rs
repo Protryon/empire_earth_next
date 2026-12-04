@@ -907,11 +907,8 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             #[cfg(not(test))]
             {
                 let corners = UB_SCRATCH.with(|s| s.borrow().corners.clone());
-                let corners_hdr: [*const c_long; 3] = [
-                    corners.as_ptr(),
-                    corners.as_ptr().add(corners.len()),
-                    corners.as_ptr().add(corners.capacity()),
-                ];
+                let corners_hdr: [*const c_long; 3] =
+                    [corners.as_ptr(), corners.as_ptr().add(corners.len()), corners.as_ptr().add(corners.capacity())];
                 let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
                     tiles: a as usize as *const c_void,
                     corners: corners_hdr.as_ptr().cast(),
