@@ -10,7 +10,7 @@
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"
 #include "platform/PlatWindow.h"
-#include "lle/UIEvent.h"
+#include "lle/UIForm.h"
 class EEAction; class EEMouse; class GEColor; class GERasterizer; class GEViewport; class SEMixer; class UIForm; class UIManager; class UWideString;
 class EEGraphics : public EeRtsGraphicsFields {
 public:

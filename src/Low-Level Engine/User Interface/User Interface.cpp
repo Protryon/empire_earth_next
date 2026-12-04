@@ -7,7 +7,6 @@
 #include "lle/GETexture.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
 #include "lle/GETextureSet.h"
 #include "lle/GEModel.h"
 #include "lle/GEModelManager.h"
@@ -31,8 +30,8 @@ static_assert(sizeof(UIBackgroundTable) ==
 static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
 static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle's layout");
 static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
-EE_UI_VOID(form_delete_part) { delete reinterpret_cast<UIControl*>(a); }
-EE_UI_VOID(mgr_form_delete) { delete reinterpret_cast<UIForm*>(a); }
+extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIControl*>(a); }
+extern "C" void ee_uicpp_mgr_form_delete(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIForm*>(a); }
 // TEST ONLY: the harness's presentation bridge's EETestUI* (ee_ui direct.rs), kept by the linker for it
 #if defined(_MSC_VER)
 #pragma comment(linker, "/include:EETestUILock")

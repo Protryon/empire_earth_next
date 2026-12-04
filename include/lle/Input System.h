@@ -1,9 +1,8 @@
-// Input System (ISKeyboard, ISMouse): whole in Rust (ee_base input).
 #ifndef LLE_INPUTSYSTEM_H
 #define LLE_INPUTSYSTEM_H
 #include "lle/LLEForward.h"
 #include "platform/PlatKeys.h"
-#include "lle/ISEntity.h"
+#include "rust/base/input.h"
 #include "rust/base/lle_enums.h"
 class LLE_API ISKeyboard : URustView {
 public:
