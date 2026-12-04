@@ -1,0 +1,747 @@
+//! Rust-allocated toolkit `UIControl` subclasses (UI round 16): replaces `User Interface.cpp`'s
+//! `ee_uicpp_tbl_make_*` C++ `new` shims with direct `Box::into_raw` allocations matching each
+//! C++ control class's exact memory layout and base-constructor sequence.
+//!
+//! Every control created here stores its matching `free_box::<T>` deallocator in
+//! `EeUiControlFields::mRustFree`, so both Rust-initiated deletion (`delete_part`) and C++
+//! `delete` (`UIControl::operator delete` -> `ee_ui_control_free_mem`) free it with the exact
+//! matching Rust allocator.
+
+#![cfg(not(any(test, feature = "no_cpp")))]
+
+use core::ffi::{c_char, c_ulong, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr::{self, addr_of_mut};
+
+use ee_base::ustring::{
+    ee_uwstring_assign, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text,
+};
+use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
+use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
+
+use crate::buttonobj::{ee_ui_button_call, ee_ui_button_new, EeUiButton, EeUiButtonCall};
+use crate::checkobj::ee_ui_button_box_rect;
+use crate::comboobj::EeUiCombo;
+use crate::controlobj::EeUiControlKind;
+use crate::direct::{self, Cpp};
+use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
+use crate::filelistobj::{ee_ui_file_list_new, EeUiFileList};
+use crate::formobj::EeUiFormCall;
+use crate::graphobj::{ee_ui_graph_new, EeUiGraph, EeUiGraphFormatFn, EeUiGraphKind};
+use crate::ids::UIControlType;
+use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
+use crate::listobj::{
+    ee_ui_list_call, ee_ui_list_control_kind, ee_ui_list_new, ee_ui_list_new_text, ee_ui_list_set_kind, EeUiLineOps,
+    EeUiList, EeUiListCall, EeUiListKind,
+};
+use crate::lle_bg_edit::ee_ui_edit_host;
+use crate::lle_combo::ee_ui_combo_construct;
+use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
+use crate::lle_hosts::{
+    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host, ee_ui_graph_host,
+    ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host,
+};
+use crate::managerobj::EeUiManagerCall;
+use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
+use crate::obj::EeUiOp;
+use crate::rect::{UiPoint, UiRect};
+use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
+use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
+use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
+use crate::tableobj::{EeUiTableKind as K, EeUiTableMake};
+
+/// `UIControl` + single `mRust` pointer (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
+/// `UIStatusBar`, `UIEditBox`, `UIGraph`, `UIComboBox`, and their zero-member subclasses).
+#[repr(C)]
+struct RustControlPtr<T> {
+    head: RustControlHead,
+    rust: *mut T,
+}
+
+/// `UIBitmap`: `UIControl` + `EeUiBitmapFields`.
+#[repr(C)]
+struct RustControlBitmap {
+    head: RustControlHead,
+    bitmap: EeUiBitmapFields,
+}
+
+/// `UIFileComboBox`: `UIComboBox` (`head` + `combo`) + `EeUiFileList*`.
+#[repr(C)]
+struct RustFileComboBox {
+    head: RustControlHead,
+    combo: *mut EeUiCombo,
+    file_list: *mut EeUiFileList,
+}
+
+/// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
+#[repr(C)]
+struct RustLinesView {
+    list: *mut EeUiList,
+    which: u32,
+}
+
+/// `UILBString`: `UIListBox<UWideString>` + `mText` + `mCopiedText`.
+#[repr(C)]
+struct RustLBString {
+    head: RustControlHead,
+    rust: *mut EeUiList,
+    data: RustLinesView,
+    copy: RustLinesView,
+    text: *mut c_void,
+    copied_text: *mut c_void,
+}
+
+/// `UIFileListBox`: `UILBString` + `EeUiFileList*`.
+#[repr(C)]
+struct RustFileListBox {
+    base: RustLBString,
+    file_list: *mut EeUiFileList,
+}
+
+/// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
+#[repr(C)]
+struct CppWideVec {
+    begin: *const CppUWideString,
+    end: *const CppUWideString,
+    cap: *const CppUWideString,
+}
+
+impl CppWideVec {
+    const EMPTY: Self = Self { begin: ptr::null(), end: ptr::null(), cap: ptr::null() };
+
+    unsafe fn slice_parts(p: *const c_void) -> (*const c_void, usize) {
+        if p.is_null() {
+            return (ptr::null(), 0);
+        }
+        // SAFETY: `p` is a live `std::vector<UWideString>` (3 pointers)
+        let v = unsafe { &*(p as *const Self) };
+        if v.begin.is_null() {
+            (ptr::null(), 0)
+        } else {
+            let count = (v.end as usize - v.begin as usize) / size_of::<CppUWideString>();
+            (v.begin.cast(), count)
+        }
+    }
+}
+
+// ---- UWideString line ops (mirrors C++ UILineOps<UWideString>) ----
+
+unsafe extern "C" fn wline_make() -> *mut c_void {
+    Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new() })).cast()
+}
+
+unsafe extern "C" fn wline_clone(line: *const c_void) -> *mut c_void {
+    // SAFETY: `line` is a live `UWideString`
+    let rec = unsafe { ee_uwstring_new_copy((*(line as *const CppUWideString)).rec) };
+    Box::into_raw(Box::new(CppUWideString { rec })).cast()
+}
+
+unsafe extern "C" fn wline_free(line: *mut c_void) {
+    if !line.is_null() {
+        // SAFETY: `line` was allocated by `wline_make`/`wline_clone`/`wline_from_text`
+        unsafe { owned::wstr_delete(line as usize) };
+    }
+}
+
+unsafe extern "C" fn wline_assign(to: *mut c_void, from: *const c_void) {
+    // SAFETY: both are live `UWideString`s
+    unsafe {
+        let dst = (*(to as *const CppUWideString)).rec;
+        let src = (*(from as *const CppUWideString)).rec;
+        ee_uwstring_assign(dst, src);
+    }
+}
+
+unsafe extern "C" fn wline_text(line: *const c_void) -> *const c_char {
+    // SAFETY: `line` is a live `UWideString`
+    unsafe { ee_uwstring_text((*(line as *const CppUWideString)).rec) }
+}
+
+unsafe extern "C" fn wline_from_text(text: *const c_char) -> *mut c_void {
+    // SAFETY: `text` is a NUL-terminated C string
+    let rec = unsafe { ee_uwstring_new_text(text) };
+    Box::into_raw(Box::new(CppUWideString { rec })).cast()
+}
+
+/// `EeUiLineOps` for `UWideString` lines (identical semantics to `UILineOps<UWideString>::kOps`).
+pub static WSTRING_LINE_OPS: EeUiLineOps = EeUiLineOps {
+    make: wline_make,
+    clone: wline_clone,
+    free: wline_free,
+    assign: wline_assign,
+    text: wline_text,
+    from_text: wline_from_text,
+    wide: true,
+};
+
+// ---- Helpers ----
+
+fn rect_floats(r: UiRect) -> [f32; 4] {
+    [r.bottom, r.left, r.right, r.top]
+}
+
+unsafe fn init_head<T>(
+    ctl: *mut c_void,
+    head: *mut RustControlHead,
+    control_type: UIControlType,
+    id: c_ulong,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+    border_type: c_ulong,
+) {
+    let rf = rect_floats(rect);
+    // SAFETY: `head` is the live `RustControlHead` at the start of `ctl`
+    unsafe {
+        (*head).entity_type = 1;
+        ee_ui_control_construct(
+            addr_of_mut!((*head).fields),
+            ctl,
+            control_type as c_ulong,
+            id,
+            rf.as_ptr(),
+            form,
+            index,
+            border,
+            border_type,
+        );
+        (*head).fields.mRustFree = Some(free_box::<T>);
+    }
+}
+
+unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
+    let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
+    direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
+}
+
+unsafe extern "C" fn rust_bitmap_op(
+    obj: *mut c_void,
+    op: EeUiOp,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    f: *mut f32,
+) -> isize {
+    let ctl = (obj as usize - offset_of!(RustControlBitmap, bitmap)) as *mut c_void;
+    // SAFETY: `obj` is `&mut (*ctl).bitmap`
+    unsafe { ee_ui_bitmap_host(ctl, op, a, b, c, d, f) }
+}
+
+unsafe fn init_button_in_place<T>(
+    ctl: *mut RustControlPtr<EeUiButton>,
+    id: c_ulong,
+    normal: *mut c_void,
+    focused: *mut c_void,
+    pressed: *mut c_void,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+) {
+    // SAFETY: `ctl` is freshly allocated
+    unsafe {
+        init_head::<T>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            UIControlType::kControlTypeButton,
+            id,
+            rect,
+            form,
+            index,
+            border,
+            1,
+        );
+        (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), normal, focused, pressed);
+        (*ctl).head.fields.mControlKind = EeUiControlKind::Button;
+    }
+}
+
+unsafe fn init_label_in_place<T>(
+    ctl: *mut RustControlPtr<EeUiLabel>,
+    text_cstr: *const c_char,
+    font: *mut c_void,
+    id: c_ulong,
+    rect: UiRect,
+    form: *mut c_void,
+    label_type: c_ulong,
+    index: c_ulong,
+    border: c_ulong,
+) {
+    let mut rf = rect_floats(rect);
+    let mut zero = [0.0f32; 4];
+    // SAFETY: `ctl` is freshly allocated
+    unsafe {
+        init_head::<T>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            UIControlType::kControlTypeTextLabel,
+            id,
+            rect,
+            form,
+            index,
+            border,
+            0,
+        );
+        (*ctl).rust = ee_ui_label_new(ctl.cast(), Some(ee_ui_label_host), rf.as_mut_ptr(), font, label_type, border);
+        (*ctl).head.fields.mControlKind = EeUiControlKind::TextLabel;
+        ee_ui_label_call((*ctl).rust, EeUiLabelCall::Init, text_cstr as isize, 0, zero.as_mut_ptr());
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn init_lbstring_in_place<T>(
+    ctl: *mut RustLBString,
+    id: c_ulong,
+    strings_vec: *const c_void,
+    font: *mut c_void,
+    auto_select: bool,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+    kind: EeUiListKind,
+) {
+    // SAFETY: `ctl` is freshly allocated; `font` is a live `GEFont*`
+    unsafe {
+        init_head::<T>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            UIControlType::kControlTypeListBox,
+            id,
+            rect,
+            form,
+            index,
+            border,
+            0,
+        );
+        let (data_ptr, count) = CppWideVec::slice_parts(strings_vec);
+        let line_height = (ee_ge_font_value(counted(font as usize), EeGeFontValue::Height) + 1) as c_ulong;
+        let rust = ee_ui_list_new(
+            ctl.cast(),
+            Some(ee_ui_list_host),
+            &WSTRING_LINE_OPS,
+            data_ptr,
+            count,
+            size_of::<CppUWideString>(),
+            line_height,
+            auto_select,
+            border,
+        );
+        (*ctl).rust = rust;
+        (*ctl).data = RustLinesView { list: rust, which: 0 };
+        (*ctl).copy = RustLinesView { list: rust, which: 1 };
+        (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
+        ee_ui_list_call(rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
+        ee_ui_list_set_kind(rust, kind);
+        (*ctl).text = ee_ui_list_new_text(rust, font);
+        (*ctl).copied_text = ee_ui_list_new_text(rust, font);
+    }
+}
+
+// ---- Public makers ----
+
+/// Constructs a Rust-allocated `UIGraph` (line graph or post-game summary graph).
+///
+/// # Safety
+/// `form` is a live `UIForm*`.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn make_graph(
+    id: c_ulong,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+    kind: EeUiGraphKind,
+    format: EeUiGraphFormatFn,
+) -> *mut c_void {
+    // SAFETY: zeroed storage initialized immediately below
+    let ctl = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustControlPtr<EeUiGraph>>() }));
+    // SAFETY: `ctl` is freshly allocated
+    unsafe {
+        init_head::<RustControlPtr<EeUiGraph>>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            UIControlType::kControlTypeGraph,
+            id,
+            rect,
+            form,
+            index,
+            border,
+            0,
+        );
+        (*ctl).head.fields.mControlKind = EeUiControlKind::Graph;
+        (*ctl).rust = ee_ui_graph_new(ctl.cast(), Some(ee_ui_graph_host), kind, format);
+    }
+    ctl.cast()
+}
+
+/// Constructs a Rust-allocated `UITriStateCheckBox`.
+///
+/// # Safety
+/// `text` is a live `UWideString*`, `font` is a live `GEFont*`, `form` is a live `UIForm*`.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn make_tristate(
+    id: c_ulong,
+    text: *const c_void,
+    font: *mut c_void,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+) -> *mut c_void {
+    // SAFETY: zeroed storage initialized immediately below
+    let ctl = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustControlPtr<EeUiButton>>() }));
+    // SAFETY: `ctl` is freshly allocated
+    unsafe {
+        let normal = manager_bitmap(form, 11);
+        let pressed = manager_bitmap(form, 12);
+        let box_rect = ee_ui_button_box_rect(rect, false);
+        init_button_in_place::<RustControlPtr<EeUiButton>>(
+            ctl,
+            id,
+            normal,
+            ptr::null_mut(),
+            pressed,
+            box_rect,
+            form,
+            index,
+            border,
+        );
+        (*ctl).head.fields.mControlKind = EeUiControlKind::TriStateCheckBox;
+        let mut f = [rect.height(), 0.0, 0.0, 0.0];
+        ee_ui_button_call((*ctl).rust, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
+    }
+    ctl.cast()
+}
+
+/// Constructs any of the 18 toolkit `UIControl` kinds described by `m` (`TblMake`).
+///
+/// # Safety
+/// `m` holds valid pointers (`form`, `font`, `text`, `strings`, bitmaps) for `m.kind`.
+pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
+    let form = m.form as *mut c_void;
+    let font = m.font as *mut c_void;
+    let normal = m.normal as *mut c_void;
+    let focused = m.focused as *mut c_void;
+    let pressed = m.pressed as *mut c_void;
+    let rect = m.rect;
+    // SAFETY: every arm mirrors its C++ constructor's exact base-init chain
+    unsafe {
+        match m.kind {
+            K::Bitmap => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlBitmap>()));
+                init_head::<RustControlBitmap>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeBitmap,
+                    m.id,
+                    rect,
+                    form,
+                    m.index,
+                    0,
+                    0,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::Bitmap;
+                (*ctl).head.fields.mKindRecord = addr_of_mut!((*ctl).bitmap).cast();
+                ee_ui_bitmap_call(addr_of_mut!((*ctl).bitmap), Some(rust_bitmap_op), EeUiBitmapCall::Init, m.normal);
+                ctl.cast()
+            }
+            K::Button | K::DualButton => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                    ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
+                );
+                ctl.cast()
+            }
+            K::ScalableButton => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                    ctl, m.id, normal, focused, pressed, rect, form, m.index, 0,
+                );
+                ctl.cast()
+            }
+            K::BlinkingButton => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                    ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::BlinkingButton;
+                let mut f = [0.0f32; 4];
+                ee_ui_button_call((*ctl).rust, EeUiButtonCall::BlinkInit, m.blink_rate as isize, 0, f.as_mut_ptr());
+                ctl.cast()
+            }
+            K::CheckBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                let chk_off = manager_bitmap(form, 11);
+                let chk_down = manager_bitmap(form, 12);
+                let box_rect = ee_ui_button_box_rect(rect, m.flag_a);
+                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                    ctl,
+                    m.id,
+                    chk_off,
+                    ptr::null_mut(),
+                    chk_down,
+                    box_rect,
+                    form,
+                    m.index,
+                    m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::CheckBox;
+                let mut f = [rect.height(), if m.flag_a { 1.0 } else { 0.0 }, 0.0, 0.0];
+                ee_ui_button_call((*ctl).rust, EeUiButtonCall::CheckInit, m.text, m.font, f.as_mut_ptr());
+                ctl.cast()
+            }
+            K::RadioButton => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                let rad_off = manager_bitmap(form, 17);
+                let rad_down = manager_bitmap(form, 18);
+                let box_rect = ee_ui_button_box_rect(rect, m.flag_c);
+                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                    ctl,
+                    m.id,
+                    rad_off,
+                    ptr::null_mut(),
+                    rad_down,
+                    box_rect,
+                    form,
+                    m.index,
+                    m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::RadioButton;
+                let mut f = [
+                    rect.height(),
+                    if m.flag_a { 1.0 } else { 0.0 },
+                    if m.flag_b { 1.0 } else { 0.0 },
+                    if m.flag_c { 1.0 } else { 0.0 },
+                ];
+                ee_ui_button_call((*ctl).rust, EeUiButtonCall::RadioInit, m.text, m.font, f.as_mut_ptr());
+                ctl.cast()
+            }
+            K::ComboBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiCombo>>()));
+                init_head::<RustControlPtr<EeUiCombo>>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeComboBox,
+                    m.id,
+                    rect,
+                    form,
+                    m.index,
+                    0,
+                    0,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
+                ee_ui_combo_construct(
+                    ctl.cast(),
+                    m.style as c_ulong,
+                    m.strings as *const c_void,
+                    font,
+                    &rect,
+                    m.list_height as c_ulong,
+                    form,
+                    m.max_chars as c_ulong,
+                    m.border,
+                );
+                ctl.cast()
+            }
+            K::FileComboBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustFileComboBox>()));
+                let tl = rect.top_left();
+                let combo_rect = UiRect::new(tl.x, tl.y, tl.x + m.length, tl.y + 20.0);
+                init_head::<RustFileComboBox>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeComboBox,
+                    m.id,
+                    combo_rect,
+                    form,
+                    m.index,
+                    0,
+                    0,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
+                let empty = CppWideVec::EMPTY;
+                ee_ui_combo_construct(
+                    ctl.cast(),
+                    1,
+                    (&empty as *const CppWideVec).cast(),
+                    font,
+                    &combo_rect,
+                    m.list_height as c_ulong,
+                    form,
+                    m.max_chars as c_ulong,
+                    m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::FileComboBox;
+                (*ctl).file_list = ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_combo_host), true);
+                ctl.cast()
+            }
+            K::EditBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiEdit>>()));
+                init_head::<RustControlPtr<EeUiEdit>>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeEditBox,
+                    m.id,
+                    rect,
+                    form,
+                    m.index,
+                    m.border,
+                    0,
+                );
+                (*ctl).rust = ee_ui_edit_new(
+                    ctl.cast(),
+                    Some(ee_ui_edit_host),
+                    font,
+                    m.max_chars as c_ulong,
+                    ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
+                    m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
+                ctl.cast()
+            }
+            K::FileListBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustFileListBox>()));
+                let empty = CppWideVec::EMPTY;
+                init_lbstring_in_place::<RustFileListBox>(
+                    addr_of_mut!((*ctl).base),
+                    m.id,
+                    (&empty as *const CppWideVec).cast(),
+                    font,
+                    false,
+                    rect,
+                    form,
+                    m.index,
+                    m.border,
+                    EeUiListKind::String,
+                );
+                (*ctl).base.head.fields.mControlKind = EeUiControlKind::FileListBox;
+                (*ctl).file_list = ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_list_host), false);
+                ctl.cast()
+            }
+            K::LineGraph => make_graph(m.id, rect, form, m.index, m.border, EeUiGraphKind::Line, None),
+            K::ListBox => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustLBString>()));
+                init_lbstring_in_place::<RustLBString>(
+                    ctl,
+                    m.id,
+                    m.strings as *const c_void,
+                    font,
+                    m.flag_a,
+                    rect,
+                    form,
+                    m.index,
+                    m.border,
+                    EeUiListKind::String,
+                );
+                ctl.cast()
+            }
+            K::ScrollBar => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiScrollBar>>()));
+                let tl = rect.top_left();
+                let layout = ee_ui_scroll_bar_layout(UiPoint { x: tl.x, y: tl.y }, m.length, m.style as c_ulong);
+                init_head::<RustControlPtr<EeUiScrollBar>>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeScrollBar,
+                    m.id,
+                    layout.rect,
+                    form,
+                    m.index,
+                    0,
+                    0,
+                );
+                let mut f = [tl.x, tl.y, m.length, 0.0];
+                (*ctl).rust = ee_ui_scroll_bar_new(
+                    ctl.cast(),
+                    Some(ee_ui_scroll_bar_host),
+                    f.as_mut_ptr(),
+                    m.style as c_ulong,
+                    m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::ScrollBar;
+                ctl.cast()
+            }
+            K::ScrollingLabel => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiLabel>>()));
+                let cstr = wstr_text(m.text as usize);
+                init_label_in_place::<RustControlPtr<EeUiLabel>>(
+                    ctl, cstr, font, m.id, rect, form, 1, m.index, m.border,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::TLScrolling;
+                let mut zero = [0.0f32; 4];
+                ee_ui_label_call((*ctl).rust, EeUiLabelCall::ScrollInit, m.font, 0, zero.as_mut_ptr());
+                ctl.cast()
+            }
+            K::Slider => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiSlider>>()));
+                init_head::<RustControlPtr<EeUiSlider>>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeSlider,
+                    m.id,
+                    rect,
+                    form,
+                    m.index,
+                    m.border,
+                    0,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
+                (*ctl).rust = ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong);
+                ctl.cast()
+            }
+            K::StatusBar => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiStatusBar>>()));
+                init_head::<RustControlPtr<EeUiStatusBar>>(
+                    ctl.cast(),
+                    addr_of_mut!((*ctl).head),
+                    UIControlType::kControlTypeStatusBar,
+                    m.id,
+                    rect,
+                    form,
+                    m.index,
+                    m.border,
+                    0,
+                );
+                (*ctl).head.fields.mControlKind = EeUiControlKind::StatusBar;
+                (*ctl).rust = ee_ui_status_bar_new(ctl.cast(), Some(ee_ui_status_bar_host), m.border);
+                ctl.cast()
+            }
+            K::TextLabel => {
+                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiLabel>>()));
+                let cstr = if m.text != 0 { wstr_text(m.text as usize) } else { m.chars };
+                init_label_in_place::<RustControlPtr<EeUiLabel>>(
+                    ctl,
+                    cstr,
+                    font,
+                    m.id,
+                    rect,
+                    form,
+                    m.style as c_ulong,
+                    m.index,
+                    m.border,
+                );
+                ctl.cast()
+            }
+        }
+    }
+}
+
+/// Host op `DeletePart` (shared by `form` and `part` tables): frees Rust-allocated controls directly
+/// in Rust, falling back to C++ `delete` (`ee_uicpp_form_delete_part`) for C++-allocated subclasses.
+///
+/// # Safety
+/// `a` is NULL or a live `UIControl*` not used again.
+pub(crate) unsafe fn delete_part(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+    // SAFETY: the contract
+    if !unsafe { delete_control_rust(a as *mut c_void) } {
+        extern "C" {
+            fn ee_uicpp_form_delete_part(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
+        }
+        // SAFETY: C++-allocated subclass control
+        unsafe { ee_uicpp_form_delete_part(o, a, b, c, d, f) };
+    }
+    0
+}

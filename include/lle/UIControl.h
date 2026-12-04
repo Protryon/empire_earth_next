@@ -70,7 +70,7 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // has a destructor of its own (LLE/UI round 11: the family has no vtable), so a delete through any pointer type is
     // the whole object's; the deallocation is unsized (the object may be a subclass)
     ~UIControl() { ee_ui_control_destruct(this); }
-    static void operator delete(void* inObject) { ::operator delete(inObject); }
+    static void operator delete(void* inObject) { if (!ee_ui_control_free_mem(inObject)) ::operator delete(inObject); }
     // Creates a shown, dirty control with a transparent black background and its two rhombi; the first one looks up
     // the shared UI keys (ee_ui lle_control.rs, controlobj.rs)
     UIControl(unsigned long inType, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm,

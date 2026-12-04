@@ -173,7 +173,7 @@ tables! {
         PartDrawPolygons => x chains::part_draw_polygons,
         PartDrawText => x chains::part_draw_text,
         PartSetLocation => x chains::part_set_location,
-        DeletePart => v ee_uicpp_form_delete_part,
+        DeletePart => x crate::lle_make::delete_part,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
         FormCtlSetDisplayMode => x chains::form_ctl_set_display_mode,
         FormCtlHide => x chains::part_hide,
@@ -413,7 +413,7 @@ tables! {
     }
     /// a part's ops (another control's virtuals, a the part)
     part {
-        DeletePart => v ee_uicpp_obj_delete_part,
+        DeletePart => x crate::lle_make::delete_part,
         PartCopyData => x chains::part_copy_data,
         PartDrawPolygons => x chains::part_draw_polygons,
         PartDrawText => x chains::part_draw_text,

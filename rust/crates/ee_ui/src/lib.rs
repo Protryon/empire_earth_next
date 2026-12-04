@@ -58,6 +58,8 @@ pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
 pub mod lle_hosts;
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub mod lle_make;
 pub mod lle_manager;
 pub mod lle_table;
 pub mod manager;

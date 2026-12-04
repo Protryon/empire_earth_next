@@ -1245,6 +1245,8 @@ struct EeUiControlFields {
   /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
   /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
   void *mKindRecord;
+  /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
+  void (*mRustFree)(void*);
 };
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.

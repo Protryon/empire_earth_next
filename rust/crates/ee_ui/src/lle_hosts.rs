@@ -1087,39 +1087,12 @@ pub unsafe extern "C" fn ee_ui_bg_table_host(
 
 // ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)
 
-/// A shim answering a number.
-#[cfg(not(any(test, feature = "no_cpp")))]
-type Shim = unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize;
-
 /// A table setter: a Rust op of [`chains`] (LLE/UI round 2 pass 2; the C++ shims Rust since LLE/UI round 11).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum SetFn {
     R(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
 }
-
-/// `TblMake`'s constructors by [`EeUiTableKind`](crate::tableobj::EeUiTableKind) (UIControlsTable.cpp).
-#[cfg(not(any(test, feature = "no_cpp")))]
-const MAKE: [Shim; 18] = [
-    ee_uicpp_tbl_make_bitmap,
-    ee_uicpp_tbl_make_button,
-    ee_uicpp_tbl_make_blinking_button,
-    ee_uicpp_tbl_make_scalable_button,
-    ee_uicpp_tbl_make_button,
-    ee_uicpp_tbl_make_check_box,
-    ee_uicpp_tbl_make_combo_box,
-    ee_uicpp_tbl_make_file_combo_box,
-    ee_uicpp_tbl_make_edit_box,
-    ee_uicpp_tbl_make_file_list_box,
-    ee_uicpp_tbl_make_line_graph,
-    ee_uicpp_tbl_make_list_box,
-    ee_uicpp_tbl_make_radio_button,
-    ee_uicpp_tbl_make_scroll_bar,
-    ee_uicpp_tbl_make_scrolling_label,
-    ee_uicpp_tbl_make_slider,
-    ee_uicpp_tbl_make_status_bar,
-    ee_uicpp_tbl_make_text_label,
-];
 
 /// `TblSet`'s setters by [`Set`] (`None`: Rust's, [`table_set`] and [`table_call`]).
 #[cfg(not(any(test, feature = "no_cpp")))]
@@ -1189,17 +1162,13 @@ const TEXT: [unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isi
 /// # Safety
 /// The host contract: `a` a live [`crate::tableobj::EeUiTableMake`].
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn table_make(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
-    let kind = unsafe { (*(a as *const crate::tableobj::EeUiTableMake)).kind } as usize;
+pub(crate) unsafe fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
     use crate::buttonobj::EeUiButtonCall as B;
     use crate::tableobj::EeUiTableKind as K;
-    // SAFETY: the contract; the kind's constructor
-    let control = unsafe { MAKE[kind](o, a, b, c, d, f) };
-    // the folded button subclasses' constructor parts (UI round 16): UIScalableButton's three slice rectangles and
-    // its text rectangle (the control's), UIDualButton's right button
     // SAFETY: the contract
     let m = unsafe { &*(a as *const crate::tableobj::EeUiTableMake) };
+    // SAFETY: the contract; Rust-allocated toolkit control
+    let control = unsafe { crate::lle_make::make_control(m) } as isize;
     let button = |call: B, i: isize, r: &crate::rect::UiRect| {
         let mut buf = [r.bottom, r.left, r.right, r.top];
         let o = crate::direct::find(crate::direct::Kind::Button, control as *const c_void);
@@ -1571,7 +1540,7 @@ pub(crate) mod makers {
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
         // SAFETY: the case reads only its control, live and not used again (the caller's)
-        unsafe { super::ee_uicpp_form_delete_part(null, control as isize, 0, 0, 0, null as *mut f32) }
+        unsafe { crate::lle_make::delete_part(null, control as isize, 0, 0, 0, null as *mut f32) };
     }
 
     /// `delete key` (a `UIHotKey*`).

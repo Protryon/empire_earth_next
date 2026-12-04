@@ -37,23 +37,13 @@
 #include "platform/PlatSim.h"
 #include "lle/UIBackgroundTable.h"
 #include "lle/UIControlsTable.h"
-#include "lle/UIBitmap.h"
 #include "lle/UResourceFile.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "lle/UIBlinkingButton.h"
-#include "lle/UICheckBox.h"
-#include "lle/UIRadioButton.h"
-#include "lle/UITLScrolling.h"
-#include "lle/UIStatusBar.h"
 #include "lle/UIFontTable.h"
 #include "lle/UIHotKey.h"
-#include "lle/UIListBox.h"
-#include "lle/UIEditBox.h"
-#include "lle/UILBString.h"
-#include "lle/UIFileComboBox.h"
+#include "lle/UIComboBox.h"
 #include "lle/UIFileListBox.h"
-#include "lle/UIGraph.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
 #include "rust/ui/form_state.h"
 
@@ -73,8 +63,7 @@ EE_UI_CASE(bgt_make_user) { return (intptr_t)static_cast<UIManager*>(inObj)->Cre
 // C:\EEX\Low-Level Engine\User Interface\UIComboBox.cpp & UIControl.cpp
 static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
 static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle's layout");
-
-EE_UI_VOID(obj_delete_part) { delete reinterpret_cast<UIControl*>(a); }
+static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
 
 // C:\EEX\Low-Level Engine\User Interface\UIControlsTable.cpp (tableobj.rs, lle_table.rs)
 #define MGR(x) reinterpret_cast<UIManager*>(x)
@@ -93,43 +82,6 @@ extern "C" void ee_uicpp_file_list_add_extension(uintptr_t inControl, uintptr_t 
 EE_UI_VOID(tbl_strings_delete) { delete reinterpret_cast<std::vector<UWideString>*>(a); }
 EE_UI_CASE(tbl_user_defined) { return (intptr_t)TM->CreateUserDefinedControl(*static_cast<UIControlsTable*>(inObj)); }
 #undef TM
-// A control's constructor (the factories' new: CreateBitmap .. CreateTextLabel), its arguments at a
-#define MK (*reinterpret_cast<const EeUiTableMake*>(a))
-#define MK_R GERectangle(MK.rect.left, MK.rect.top, MK.rect.right, MK.rect.bottom)
-#define MK_FORM reinterpret_cast<UIForm*>(MK.form)
-#define MK_FONT reinterpret_cast<GEFont*>(MK.font)
-#define MK_TEXT reinterpret_cast<const UWideString*>(MK.text)
-#define MK_STRINGS reinterpret_cast<std::vector<UWideString>*>(MK.strings)
-#define MK_N reinterpret_cast<GEBitmap*>(MK.normal)
-#define MK_FO reinterpret_cast<GEBitmap*>(MK.focused)
-#define MK_P reinterpret_cast<GEBitmap*>(MK.pressed)
-EE_UI_CASE(tbl_make_bitmap) { return (intptr_t)static_cast<UIControl*>(new UIBitmap(MK.id, MK_N, MK_R, MK_FORM, MK.index)); }
-EE_UI_CASE(tbl_make_button) { return (intptr_t)static_cast<UIControl*>(new UIButton(MK.id, MK_N, MK_FO, MK_P, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_blinking_button) { return (intptr_t)static_cast<UIControl*>(new UIBlinkingButton(MK.id, MK_N, MK_FO, MK_P, MK_R, MK_FORM, MK.index, MK.border, MK.blink_rate)); }
-// (the scalable and dual buttons are buttons whose Rust record the factory then sets: lle_hosts.rs table_make)
-EE_UI_CASE(tbl_make_scalable_button) { return (intptr_t)static_cast<UIControl*>(new UIButton(MK.id, MK_N, MK_FO, MK_P, MK_R, MK_FORM, MK.index, 0)); }
-EE_UI_CASE(tbl_make_check_box) { return (intptr_t)static_cast<UIControl*>(new UICheckBox(MK.id, *MK_TEXT, MK_FONT, MK_R, MK_FORM, MK.index, MK.border, MK.flag_a)); }
-EE_UI_CASE(tbl_make_combo_box) { return (intptr_t)static_cast<UIControl*>(new UIComboBox(MK.id, MK.style, *MK_STRINGS, MK_FONT, MK_R, MK.list_height, MK_FORM, MK.index, MK.max_chars, MK.border)); }
-EE_UI_CASE(tbl_make_file_combo_box) { return (intptr_t)static_cast<UIControl*>(new UIFileComboBox(MK.id, 1, *MK_STRINGS, MK_FONT, MK_R.GetTopLeft(), MK.length, MK.list_height, MK_FORM, MK.index, MK.max_chars, MK.border)); }
-EE_UI_CASE(tbl_make_edit_box) { return (intptr_t)static_cast<UIControl*>(new UIEditBox(MK.id, MK_FONT, MK.max_chars, MK.flag_a, MK_R, MK_FORM, MK.index, MK.border, MK.flag_b, MK.flag_c)); }
-EE_UI_CASE(tbl_make_file_list_box) { return (intptr_t)static_cast<UIControl*>(new UIFileListBox(MK.id, MK_FONT, false, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_line_graph) { return (intptr_t)static_cast<UIControl*>(new UIGraph(MK.id, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_list_box) { return (intptr_t)static_cast<UIControl*>(new UILBString(MK.id, *MK_STRINGS, MK_FONT, MK.flag_a, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_radio_button) { return (intptr_t)static_cast<UIControl*>(new UIRadioButton(MK.id, *MK_TEXT, MK_FONT, MK_R, MK_FORM, MK.index, MK.border, MK.flag_a, MK.flag_b, MK.flag_c)); }
-EE_UI_CASE(tbl_make_scroll_bar) { return (intptr_t)static_cast<UIControl*>(new UIScrollBar(MK.id, MK_R.GetTopLeft(), MK.length, MK.style, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_scrolling_label) { return (intptr_t)static_cast<UIControl*>(new UITLScrolling(*MK_TEXT, MK_FONT, MK.id, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_slider) { return (intptr_t)static_cast<UIControl*>(new UISlider(MK.id, MK_R, MK.style, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_status_bar) { return (intptr_t)static_cast<UIControl*>(new UIStatusBar(MK.id, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_text_label) { return (intptr_t)static_cast<UIControl*>(new UITextLabel(MK.text ? *MK_TEXT : UWideString(MK.chars), MK_FONT, MK.id, MK_R, MK_FORM, MK.style, MK.index, MK.border)); }
-#undef MK_P
-#undef MK_FO
-#undef MK_N
-#undef MK_STRINGS
-#undef MK_TEXT
-#undef MK_FONT
-#undef MK_FORM
-#undef MK_R
-#undef MK
 
 // C:\EEX\Low-Level Engine\User Interface\UIForm.cpp, UIManager.cpp
 extern "C" uintptr_t ee_uicpp_mgr_create_form(uintptr_t inM, EeUiShimText inData)
