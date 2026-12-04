@@ -3275,6 +3275,9 @@ int32_t ee_gamecpp_camera_host(void *context, int32_t op, EeAppCameraIo *io);
 /// `AddKey`: a key appended to the camera's path -> 0, or 5 while a path plays (the camera locked).
 long ee_gamecpp_camera_add_key(void *camera, const void *key);
 
+/// `ee_musiccpp_song_score_id` (was Empire Earth.cpp): reads `EEMusicObject::mScoreID` from `EeGameMusicObject`.
+int32_t ee_musiccpp_song_score_id(void *song);
+
 /// The constructor: no song, intensity 0, ten minutes to the next song, the generator seeded with the time, the
 /// seven events, the music thread started at `priority` and waited for, then the conductor's intensity.
 void ee_gamecpp_music_init(void *manager,

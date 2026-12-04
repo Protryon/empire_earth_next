@@ -2,6 +2,7 @@
 // its own comment, in link order, with one include list.
 #include <windows.h>
 #include "rust/sim/units.h"
+#include "rust/sim/app.h"
 #include "rust/game/preload_media.h"
 #include "rust/render/gfx.h"
 #include "rust/sim/astar.h"
@@ -27,7 +28,6 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
-#include "ee/EECombatGoals.h"
 #include "lle/NEMessage.h"
 #include "lle/NESynchronousServer.h"
 #include "ee/EECommunications.h"
@@ -45,25 +45,17 @@
 #include "ee/RTSUnit.h"
 #include "rust/base/math.h"
 #include "rust/game/rts.h"
-#include "ee/EEAIHill.h"
-#include "ee/EEAIContinent.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
 #include "ee/EEEnvironmentManager.h"
-#include "ee/EECPASGFlags.h"
 #include "ee/EEGraphicEffect.h"
 #include "lle/UResourceFile.h"
 #include "ee/EEGameState.h"
-#include "ee/EECPEngine.h"
 #include "ee/EERulesWorld.h"
-#include "ee/EEColorTable.h"
 #include "ee/EECampaignFormManager.h"
 #include "ee/EEScenarioManager.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "ee/EERandomMapClass.h"
-#include "ee/EEMusicObject.h"
-#include "ee/EEMusicManager.h"
 #include "gx/GX.h"
 #include "platform/PlatSim.h"
 #include "lle/GETextureManager.h"
@@ -74,11 +66,7 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EEWonNet.h"
 #include "rust/won_lobby/wonnet.h"
-#include "ee/EECalamityManager.h"
-#include "ee/EEInfluenceTable.h"
 #include "ee/EEGameSound.h"
-#include "ee/EECampaignProgress.h"
-#include "ee/EEGameVariant.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEStringIDs.h"
@@ -86,8 +74,6 @@
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEMessage.h"
-#include "ee/EEUnitBehavior.h"
-#include "ee/EEUGRust.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEMedia.h"
 #include "ee/EEUIFMGMainGroup.h"
@@ -121,9 +107,6 @@ struct EEAmbientManagerMirror { EeAppAmbientFields mFields; EeAppAmbientCounts m
 static_assert(offsetof(EEAmbientSoundManager, mRandom) == offsetof(EEAmbientManagerMirror, mRandom) && sizeof(URandom) == 16
                   && offsetof(EEAmbientSoundManager, mSounds) == offsetof(EEAmbientManagerMirror, mSounds),
               "gamecpp ambient_io.rs");
-// the members the Rust reads in place (gamecpp music_io.rs EeGamecppMusicMembers: the manager's address)
-static_assert(offsetof(EEMusicManager, mRandom) == 0 && offsetof(EEMusicManager, mRequestedIntensity) == 16 + 10 * sizeof(void*) + 5 * sizeof(long),
-              "gamecpp music_io.rs");
 static_assert(kUnitCategoryResource == 1 && kTechEpochPrehistoric == 0, "gamecpp cheats.rs");
 
 // Creates the ambient sound manager, disabled and unpaused, updating every 10 frames
@@ -228,20 +211,12 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
     switch (inOp) {
     case O::EntryNewClient: gCommunications = new EEClient;
         break;
-    case O::EntryClientSetTries: static_cast<EEClient*>(gCommunications)->SetMaxNumConnectionTrys((long)a[0]);
-        break;
-    case O::EntryClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
-        break;
     case O::EntryDeleteCommunicationsKeep: EEDeleteCommunications(gCommunications);
         break;
     case O::EntryProcessOnMainMenu: ((UIEvent*)p)->ProcessEvent(gUIManager->GetFormByID(kFormMainMenu), NULL);
         break;
     case O::EntryNewJoinOrHost: return P64(static_cast<EEAction*>(new EEAJoinOrHostAGame((long)a[0], UWideString((const char*)a[1]), UWideString((const char*)a[2]))));
     case O::EntryNewServer: gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true);
-        break;
-    case O::EntryServerStartThreads: SERVER->StartThreads();
-        break;
-    case O::EntryServerStopPing: SERVER->StopPing();
         break;
     // "update_saved_games" (gamecpp saved_games.rs)
     default: return EERoUnitsOp(inOp, p, a, f);
@@ -252,57 +227,7 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #undef SPEC
 #undef SERVER
 
-// ==== EEEMStorm.cpp ===============================================================================================
-// C:\EEX\Empire Earth\Empire Earth\EEEMStorm.cpp (name from RTTI EEEMStorm; no __FILE__). 0x12dba8..0x12ed4e: the
-// storm keys and colours ($E chains), the storm route planners (Snow/Rain +4), GetTypeName, EEEMStorm (ctor .. Update)
-// and EEAIBPGModifierStormShaper. EECommandLine.cpp ends at 0x12dba8, EEEnvironmentManager.cpp starts at 0x12ed4e.
-// Unit flags: the exe's module set. (provisional names)
-// (the storm itself, its two unreferenced keys "Storm-Data" and "Environment-Data" and gStormColor, the default
-// colour Step's reset writes: ee_game gamecpp weather.rs' Storm, game core round 25)
-
-// (the storms' route planners and shaper, EEStormModifiers.h before: ee_sim::astar modifier_obj.rs)
-
-// ------------------------------------------------------------------------- round 10, lane D: the storm
-
-int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EECameraControl.cpp (the environment manager's, the cheats', the civilization's and the wonder's: EEGameLog.cpp)
-
-static_assert(sizeof(EEEffectHandle) == 4 && kStormRain == 1 && kStormSnow == 2 && kStormHurricane == 3 && kStormBlizzard == 4
-                  && kGraphicEffectRain == 0x54 && kGraphicEffectSnow == 0xac
-                  && sizeof(EECPASGFlags) == (sizeof(long) + 17 + sizeof(long) - 1) / sizeof(long) * sizeof(long)
-                  && sizeof(U2DRectangle<long>) == 4 * sizeof(long) && sizeof(EEAIAStarBounds) == 4 * sizeof(long),
-              "gamecpp weather.rs");
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define PL ((EEPlayer*)p)
-#define POINTS(i) (*(std::vector<U2DPoint<long> >*)a[i])
-
-// the C++ calls of the storm's bodies in Rust (gamecpp weather.rs), one statement each
-int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::DsLargestLand: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryLand)]));
-    case O::DsLargestAny: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryNone)]));
-    case O::DsLargestWater: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryWater)]));
-    case O::DsRandomCliff: return P64(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryCliff, gPhysics->mRandom))));
-    case O::DsRandomHill: return P64(static_cast<EEAIArea*>(static_cast<EEAIHill*>(gContinentManager.GetRandomArea(kAIAreaHill, gPhysics->mRandom, 0))));
-    case O::DsPointsNew: return P64(new std::vector<U2DPoint<long> >);
-    case O::DsPointsDelete: delete (std::vector<U2DPoint<long> >*)p;
-        break;
-    case O::DsFindPath: gPathManager.FindPath(NULL, gWorld.GetMap(), *(U2DPoint<long>*)p, *(U2DPoint<long>*)a[4], *(EEAIAStarBounds*)a[0], POINTS(1), 4, 0x6e, (EeAStarModifier*)a[2], &POINTS(3));
-        break;
-    case O::DsCreateWeather: gWorld.mEffectManager->CreateWeatherEffect(*(std::vector<U2DPoint<long> >*)p, (EEGraphicEffect*)a[0], (EEEffectHandle*)a[1]);
-        break;
-    case O::DsCancelRequest: gPathManager.CancelAutoPathRequest((EEAutoPathRequest*)p);
-        break;
-    case O::DsRequestPath: return P64(gPathManager.RequestPath(0, *(U2DPoint<long>*)p, *(U2DPoint<long>*)a[2], (EECPASGFlags*)a[1], 1, 500, (EeAStarModifier*)a[0], 0));
-    default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
-    }
-    return 0;
-}
-#undef P64
-#undef PL
-#undef POINTS
+// (EECore10OpD2: all storm/path/continent cases ported to Rust app_direct_ops.rs)
 
 // ==== EEEnvironmentManager.cpp ====================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEEnvironmentManager.cpp (name from RTTI EEEnvironmentManager; no __FILE__).
@@ -332,8 +257,6 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 
 // (0x529b38, the empty slot every constructor and SetDefaults copied into the sixteen players: a default slot,
 // ee_game gamecpp options.rs's EoSlotEmpty)
-
-#include "ee/EEStartingResources.h"
 
 // Creates an empty, closed player slot with no name, colour, team or starting citizens
 EEGameOptionsPlayer::EEGameOptionsPlayer()
@@ -394,19 +317,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StDeleteScenario: delete (EEScenarioManager*)p;
         break;
-    case O::StDeleteEffects: delete (EEEffectManager*)p;
-        break;
     case O::StDeleteEnvironment: delete (EEEnvironmentManager*)p;
         break;
     case O::StNewMap: return P64(new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain));
     case O::StNewEmptyMap: return P64(new EEMap);
     case O::PwUnitCreate: return P64(EEUnit::Create());   // a bare unit for a saved player's load (gamecpp player_hosts.rs)
     case O::StNewScenarioManager: return P64(new EEScenarioManager);
-    case O::StNewEffectManager: return P64(new EEEffectManager);
     case O::StNewEnvironmentManager: return P64(new EEEnvironmentManager);
-    // the options and their slots
-    case O::OptPlayerAssign: *SLOT = *(EEGameOptionsPlayer*)a[0];
-        break;
     // the strings, the files and the data path
     case O::FileSpecNew: return P64(new FSFileSpec);
     case O::CampaignNew: return P64(new EECampaign);
@@ -431,31 +348,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 #undef SLOT
 #undef PL
 #undef WSTR
-
-// ==== EEMusicManager.cpp ==========================================================================================
-// C:\EEX\Empire Earth\Empire Earth\EEMusicManager.cpp (__FILE__ 0x4bfd1c). The music thread: 0x131b7c..0x13242b (the
-// two fade globals and the thread name first, then the class in definition order; the two fades are file statics,
-// each after its first user). Unit flags: the exe's module set. Data: the fade constants 0x441fb0/0x441fb4, the vtable
-// 0x441fbc, the song delay constants 0x441fc0/0x441fc4.
-// The decisions (the thread's step, start, pause, stop, the song changes, the fades, the intensity rules, the time
-// to the next song) are Rust: rust/crates/ee_audio/src/sound music.rs (docs/RUST_PLAN.md R3.6); the thread, its events,
-// the wait, the members, the conductor and the trampolines ee_musiccpp_* are ee_game gamecpp music_io.rs. This file
-// keeps the constructor's and destructor's forwarders and the songs' score trampoline (the random song is
-// preload_media.rs').
-extern "C" int32_t ee_musiccpp_song_score_id(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->mScoreID; }
-
-// (the music thread, MusicManagerMain: ee_game gamecpp music_io.rs ee_gamecpp_music_main)
-
-// Requests a new music intensity, delaying a drop by five seconds; the music thread applies it
-void EEMusicManager::SetIntensity(unsigned long inIntensity)
-{
-    ee_music_request_intensity(this, (uint32_t)inIntensity);
-    this->mSetIntensity->Set();
-}
-
-// out of line from ee/EEMusicManager.h (its Rust function headers stay out of it)
-EEMusicManager::EEMusicManager(SEConductor* inConductor, long inThreadPriority) : mConductor(inConductor) { ee_gamecpp_music_init(this, inThreadPriority); }
-EEMusicManager::~EEMusicManager() { ee_gamecpp_music_destroy(this); }
 
 // ==== EEPreferences.cpp ===========================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEPreferences.cpp (file name inferred: no __FILE__ or RTTI; it sorts between
@@ -527,26 +419,11 @@ EEWorld::~EEWorld()
     ee_rts_world_destruct(this);
 }
 
-// Adds the world's state and the game's random seed to a sync checksum
-void EEWorld::GetChecksum(ESChecksum& ioChecksum)
-{
-    ee_rts_world_checksum(this, &ioChecksum);   // the players' and the map's (rts world.rs)
-    unsigned long theSeed = gUserInterface->mRandomSeed;
-    ioChecksum.AddChecksum("EEWorld", theSeed);
-}
-
 // Replaces the world's map, deleting the old one
 void EEWorld::SetMap(EEMap* inMap)
 {
     delete this->mMap;
     this->mMap = inMap;
-}
-
-// Creates the influence table for a map and the world's player count
-void EEWorld::CreateInfluenceTable(EEMap* inMap)
-{
-    delete this->mInfluenceTable;   // SetInfluenceTable 0x13c201
-    this->mInfluenceTable = new EEInfluenceTable(inMap->mSize, this->mNumPlayers);
 }
 
 // Replaces the minimap with a new one for the world's map, viewed by the game state's local player
@@ -629,24 +506,11 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::WDeleteScenario: delete W->mScenarioManager;
         break;
-    case O::WDeleteInfluence: delete W->mInfluenceTable;
-        break;
     case O::GhostDelete: delete (EEGhostUnit*)p;
-        break;
-    case O::WCopyGameOptions: W->mGameOptions = gGameState.mGameOptions;
         break;
     case O::WSetMap: W->SetMap((EEMap*)a[0]);
         break;
-    case O::WSetEffectManager: delete W->mEffectManager;   // the owning setter 0x13a219
-        W->mEffectManager = (EEEffectManager*)a[0];
-        break;
-    case O::WCreateInfluenceTable: W->CreateInfluenceTable((EEMap*)a[0]);
-        break;
     case O::WCreateMiniMap: W->CreateMiniMap((EEGameState*)a[0]);
-        break;
-    case O::WOptionsPlayerGet: *(EEGameOptionsPlayer*)a[1] = W->mGameOptions.mPlayers[a[0]];
-        break;
-    case O::WOptionsPlayerSet: W->mGameOptions.mPlayers[a[0]] = *(EEGameOptionsPlayer*)a[1];
         break;
     case O::WorldLayoutRegister: EEWorldLayoutRegister();   // port: where Rust's views read the world's objects (ee/EEWorldLayout.h)
         break;
@@ -657,7 +521,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
-    case O::PlNewPatrolGoal: return P64((EEUnitGoal*)ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p), NULL));
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
         break;
     case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);
@@ -666,27 +529,8 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlDumpCount: if (((EEUnitStats*)p)->mMediaCount > 0) fprintf(*(FSFileSpec*)a[0], "\t%s has a media count of %ld\n", (const char*)((EEUnitStats*)p)->mUnitClass->mName, ((EEUnitStats*)p)->mMediaCount);
         break;
-    case O::TechApplySaved: ((EETechTree*)p)->ApplySavedState(gWorld.mLoadingSavedGame, true);
-        break;
-    case O::OptionsPlayerNew: return P64(new EEGameOptionsPlayer);
-    case O::OptionsPlayerDelete: delete (EEGameOptionsPlayer*)p;
-        break;
     // the map, the managers and the globals
-    case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
-    case O::SightScopeDelete: delete (EESightScope*)p;
-        break;
-    case O::MiniMapDelete: delete gMiniMap;
-        break;
-    case O::PickerLock: gUnitPicker.GetLock()->Enter();
-        break;
-    case O::PickerUnlock: gUnitPicker.GetLock()->Leave();
-        break;
     case O::UiEditorClearSelection: gUIManager->GetScenarioEditorForm()->ClearSelection();
-        break;
-    case O::CampaignProgressNew: return P64(new EECampaignProgress);
-    case O::CampaignProgressDelete: delete (EECampaignProgress*)p;
-        break;
-    case O::CampaignRestoreCivilization: ((EECampaignProgress*)p)->RestoreCivilization(UWideString(gDefaultCampaignUser), ((EEGameState*)a[0])->mGameOptions.mCampaignName, ((EEGameState*)a[0])->mGameOptions.mScenarioName, ((EEGameState*)a[0])->mGameOptions.mCampaignChecksum);
         break;
     case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
     case O::MemFileDelete: delete (FSMemoryFile*)p;
@@ -729,7 +573,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EEEvent.h"
 #include "ee/EEDatabase.h"
 #include "ee/EEAIUnitTargetingTable.h"
-#include "ee/EETerrainColorTable.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEDoppelgangerManager.h"
@@ -829,18 +672,6 @@ extern HINSTANCE gInstance;                 // 0x5319d8 (WinMain's instance: gam
 // (the loading splash screen, EEStartScreen: ee_game gamecpp start_screen.rs; the start-up and shutdown bodies, the
 // game timer sTimer 0x5319ec and the start-up video mode 0x52a1a8: startup.rs, which calls them by path)
 
-// Sums a checksum over the directory's files matching the pattern (name order, one encrypted name skipped): file
-// bytes, or write time and size when asked
-#include <algorithm>
-// The original's sort helpers (0x547719..) call FSFileSpec's GetFile (vtable +0x1c), then UString's operator<;
-// the comparison object is empty (one byte)
-struct EEFileNameSorter {
-    bool operator()(const FSFileSpec& inFirst, const FSFileSpec& inSecond) const
-    {
-        return inFirst.GetFile() < inSecond.GetFile();
-    }
-};
-
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
@@ -849,7 +680,6 @@ struct EEFileNameSorter {
 #include "lle/Input System.h"
 
 #include "ee/EEMouse.h"
-#include "ee/EEDataPreLoading.h"
 
 #include "lle/UIControl.h"
 
@@ -886,20 +716,12 @@ EEGameState::~EEGameState()
 
 
 
-#include "ee/EEUnitBehavior.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEAnimal.h"
-#include "ee/EEUCUpgradeTable.h"
-#include "ee/EECPBehavior.h"
-#include "ee/EEPhysicsModel.h"
-#include "ee/EEArtificialIntelligence.h"
-#include "ee/EECheatCodes.h"
 #include "EEDataTextSpecs.h"
 
 // The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)
 // against their sources' static_asserts; were EEDataTextFile.cpp's)
 static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry, "dbworld record layout");
-static_assert(sizeof(EECPBehavior) == kEEDTSize_EECPBehavior, "dbcpbehavior record layout");
 static_assert(sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord, "dbtechtree record layout");
 static_assert(sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "dbobjects record layout");
 
@@ -946,10 +768,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     // the floating point, the engines
     case O::GeInitialize: return GEInitialize(EEStartupDirectorySpec(), gInstance);
-    case O::SeInitialize: return ee_sound_initialize(&EEStartupDirectorySpec(), gGameWindow);
     case O::RegisterShutdownPersistents: return URegisterShutdown(FSPersistentList::Shutdown);
-    case O::NewUserInterface: gUserInterface = new EEUserInterface;
-        break;
     // the graphics: the managers, the window, the render objects, the fonts
     case O::NewTextureManager: gTextureManager = new GETextureManager(gDataPath);
         break;
@@ -975,53 +794,20 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the data paths and folders
     case O::NewFsPath: return P64(new FSPath);
     // the threads
-    case O::NewMusicManager: gMusicManager = new EEMusicManager(&gConductor->GetConductor(), 0);
-        break;
-    case O::MusicManagerDelete: delete std::exchange(gMusicManager, nullptr);
-        break;
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0);
         break;
     case O::GfxDelete: delete std::exchange(gGraphics, nullptr);
-        break;
-    case O::NewDataPreLoading: gDataPreLoading = new EEDataPreLoading(0);
-        break;
-    case O::PreloadDelete: delete std::exchange(gDataPreLoading, nullptr);
         break;
     case O::CommDelete: EEDeleteCommunications(gCommunications);
         break;
     case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));
         break;
-    case O::UserInterfaceDelete: delete std::exchange(gUserInterface, nullptr);
-        break;
-    // the sound
-    case O::SoundsPoolInit: SESoundManager::InitializeSoundsPool((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
-        break;
     // the database
-    case O::DbLoadStartingResources: return EEStartingResources::Load(SPEC);
-    case O::DbLoadUnitBehavior: return EEUnitBehavior::Load(SPEC);
-    case O::DbLoadWorld: return gWorldTable.Load(SPEC);
-    case O::DbLoadFamily: return EETerrainTypeTable::LoadDamageTables(SPEC);
-    case O::DbLoadColorTable: return EEColorTable::Load(SPEC);
-    case O::DbLoadAIUnitTargeting: return EEAIUnitTargetingTable::Load(SPEC);
-    case O::DbLoadTerrainType: return EETerrainTypeTable::Load(SPEC);
-    case O::DbLoadWeaponToHit: return EEToHitTable::Load(SPEC);
-    case O::DbLoadCalamity: return ee_gamecpp_calamity_load_classes(EECalamityManager::GetInstance(), SPEC);
-    case O::DbLoadUnitSet: return gUnitSetManager.Load(SPEC);
-    case O::DbLoadAreaEffect: return gAEManager.Load(SPEC);
-    case O::DbLoadUpgrade: return EEUCUpgradeTable::Load(SPEC);
-    case O::DbLoadCPBehavior: return EECPBehavior::Load(SPEC);
-    case O::DbLoadGameVariant: return EEGameVariant::Load(SPEC);
     case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
-    case O::CalamityManagerDestroy: USingleton<EECalamityManager>::DestroyInstance();
-        break;
-    case O::DeleteResource: delete gResource;
-        break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
-        break;
-    // the game objects
         break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
     case O::MouseRelease: gMouse->Release();
@@ -1030,25 +816,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteUIManager: delete std::exchange(gUIManager, nullptr);
         break;
-    case O::NewArtificialIntelligence: gArtificialIntelligence = new EEArtificialIntelligence;
-        break;
-    case O::DeleteArtificialIntelligence: delete std::exchange(gArtificialIntelligence, nullptr);
-        break;
-    case O::NewCheatCodes: gCheatCodes = new EECheatCodes;
-        break;
-    case O::DeleteCheatCodes: delete std::exchange(gCheatCodes, nullptr);
-        break;
     // the entry's bodies (gamecpp entry.rs)
-    case O::EntrySpecVecNew: return P64(new std::vector<FSFileSpec>);
-    case O::EntrySpecVecDelete: delete SPECS;
-        break;
-    case O::EntrySpecVecPush: SPECS->push_back(*(FSFileSpec*)a[0]);
-        break;
-    case O::EntrySpecVecSort: std::sort(SPECS->begin(), SPECS->end(), EEFileNameSorter());
-        break;
-    case O::EntrySpecVecSize: return (int64_t)SPECS->size();
-    case O::EntrySpecVecGet: *(FSFileSpec*)a[1] = (*SPECS)[(size_t)a[0]];
-        break;
     case O::EntryNeInitialize: return NEInitialize(*SPEC);
     case O::EntryRegisterNeMessages: NEMessage::RegisterKnownMessages();
         break;
@@ -1056,9 +824,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // records' deletion (a message's last Dereference: ee_game lle nemsg.rs, by the kind)
     case O::EntryRegisterEeMessages: NEMessage::RegisterBuilder(0x41, 0xfd, [](unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); });
         break;
-    case O::EntryArchiveTimestamp: return gDataPath->GetArchive((unsigned long)a[0]).GetTag(UWideString("Timestamp"), WSTR) == kErrorOK;
-    // round 12, fork D (gamecpp window_pump.rs)
-    case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
     default: return EECore9OpA(inOp, p, a, f);
     }
     return 0;
@@ -1110,51 +875,10 @@ bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& ou
     return ee_gamecpp_point_unit_or_tile(&inPoint, (void**)&outTile, &outPoint, inFlag);
 }
 
-// ------------------------------------------------------------------------- round 10, lane D: the Empire Earth directory's managers and utilities
-
-int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEEMStorm.cpp
-double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EECameraControl.cpp
-
-static_assert(kGraphicEffectCommandConfirmationMouseClickNoUnit == 0xd1 && kGraphicEffectCommandConfirmationMouseClickUnit == 0xd3
-                  && kServerStateOpen == 0 && kServerStateRunning == 3 && kServerStatePaused == 4
-                  && sizeof(GEVideoMode) == 5 * sizeof(unsigned long),
-              "gamecpp utilities.rs");
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define GO ((EEGraphicObject*)p)
-#define NODE ((SESMInstanceNode*)p)
-#define CS ((ESChecksum*)p)
-#define ERRORS ((std::vector<UString>*)p)
-#define SP(i) (*(const GE2DPoint*)a[i])
-#define PT(i) (*(GE3DPoint*)a[i])
-
-// the C++ calls and members of lane D's bodies in Rust (gamecpp utilities.rs; EeGameCpp's round 10 lane D section):
-// one statement each; the other files' cases follow (EEEMStorm.cpp, EEEnvironmentManager.cpp, EECheatCodes.cpp,
-// EECivilization.cpp, EECameraControl.cpp)
-int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+// (EECore10OpD: all cases ported to Rust app_direct_ops.rs; stub kept for EEGraphics.cpp's EERoUnitsOp chain)
+int64_t EECore10OpD(EeGameCpp inOp, uintptr_t, const int64_t*, const float*)
 {
-    typedef EeGameCpp O;
-    switch (inOp) {
-    // the failure report
-    case O::DuNewChecksum: return P64(new ESChecksum(CS->GetIsVerboseMode()));
-    case O::DuWorldChecksum: gWorld.GetChecksum(*CS);
-        break;
-    case O::DuChecksumTotal: return CS->GetTotalChecksum();
-    case O::DuChecksumCompare: return CS->Compare(*(ESChecksum*)a[0], *(std::vector<UString>*)a[1]);
-    case O::DuChecksumVerbose: return CS->GetIsVerboseMode();
-    case O::DuChecksumDelete: delete CS;
-        break;
-    case O::DuErrorsNew: return P64(new std::vector<UString>);
-    case O::DuErrorsDelete: delete ERRORS;
-        break;
-    case O::DuErrorCount: return (int64_t)ERRORS->size();
-    case O::DuErrorAt: return P64((const char*)(*ERRORS)[a[0]]);
-    case O::DuSetErrorString: gUIManager->GetMainGameForm()->SetErrorString(UWideString((const char*)a[0]), 0x1c);
-        break;
-    case O::DuNotifyDisconnect: gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientDisconnectionNotification, {true}), kSlotNone);
-        break;
-    default: return EECore10OpD2(inOp, p, a, f);
-    }
+    ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);
     return 0;
 }
 
@@ -1206,7 +930,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p; break;
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear(); break;
     case O::MpNewTextureSet: return (int64_t)(intptr_t)new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage);
-    case O::TlLoadImage: return (int64_t)(intptr_t)gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]); break;
     default: return EECommandLineOp(inOp, p, a, f);
     }

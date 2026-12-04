@@ -77,6 +77,13 @@ const EVENT_EXPRESSIONS: [&[u8]; 7] = [
     b"TSScheduler::CreateEvent(this->mStop, false) == keseOK",
 ];
 
+/// `ee_musiccpp_song_score_id` (was Empire Earth.cpp): reads `EEMusicObject::mScoreID` from `EeGameMusicObject`.
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_song_score_id(song: *mut c_void) -> i32 {
+    // SAFETY: live `EeGameMusicObject` allocated by `preload_media::music_new`.
+    unsafe { (*(song as *const crate::preload_media::EeGameMusicObject)).mScoreID as i32 }
+}
+
 /// The constructor: no song, intensity 0, ten minutes to the next song, the generator seeded with the time, the
 /// seven events, the music thread started at `priority` and waited for, then the conductor's intensity.
 #[no_mangle]
