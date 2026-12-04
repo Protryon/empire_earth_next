@@ -193,7 +193,6 @@ pub(crate) enum Rec {
     /// `EEUnitClass::mName`
     ClassName = 21,
     /// `EEUnitClassUpgrade::mName`
-    #[allow(dead_code)]
     UpgradeName = 22,
     /// `EEUIFMainGame::mStrings`
     MainFormStrings = 23,

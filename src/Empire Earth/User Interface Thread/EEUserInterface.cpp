@@ -282,154 +282,30 @@ EEUIFMGMainGroup::EEUIFMGMainGroup(EEUIFMainGame* inOwner)
     ee_screens_main_group_fields(this, static_cast<EeScreensMainGroupFields*>(this));   // (the record zeroed)
 }
 
-// The panel groups' values (ee_screens panel_groups_ffi.rs, which prints their texts): each one call, no logic
-extern "C" int32_t ee_screenscpp_group_conversions() { return ee_units_stats_value(gWorld.GetCurrentPlayer()->mSavedGroups.mStats, 5, 1); }
-
-// ---- the one-statement shims of ee_screens main_group_calls.rs (UI lane round 8: the group's host, ShowCommands,
-// the status buttons' hot keys): each one call, no logic
-#define MG(x) reinterpret_cast<EEUIFMGMainGroup*>(x)
-#define MGU(x) reinterpret_cast<EEUnit*>(x)
-#define MGC(x) reinterpret_cast<EEComplexUnit*>(x)
-#define MGK(x) reinterpret_cast<UIHotKey*>(x)
-#define SBN(x) reinterpret_cast<EETechTreeNode*>(x)
-#define SBB(x) reinterpret_cast<EEUIFMGStatusButton*>(x)
-// the status box's control slots EE_SCREENS_MGR_OP_BOX_BIND binds (main_group.rs' order)
-static void* EEUIFMGStatusBox::* const kMGBoxSlots[8] = {
-    &EEUIFMGStatusBox::mC8C, &EEUIFMGStatusBox::mC94, &EEUIFMGStatusBox::mC90, &EEUIFMGStatusBox::mC84,
-    &EEUIFMGStatusBox::mC88, &EEUIFMGStatusBox::mC98, &EEUIFMGStatusBox::mCAC, &EEUIFMGStatusBox::mCA8};
-extern "C" uintptr_t ee_screenscpp_mg_owner(uintptr_t inGroup) { return (uintptr_t)MG(inGroup)->mOwner; }
-extern "C" void ee_screenscpp_mg_remove_hot_keys(uintptr_t inGroup)
-{ MG(inGroup)->mOwner->RemoveAllHotKeysForAGroup(2); }
 extern "C" int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit)
-{ return MGU(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
+{ return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
 extern "C" int64_t ee_screenscpp_mg_research_tech(uintptr_t inUnit, int64_t inIndex)
-{ return MGU(inUnit)->mUnitClass->mResearchTechnologies[inIndex]; }
-extern "C" bool ee_screenscpp_mg_complex_rally(uintptr_t inComplex)
-{ return MGC(inComplex)->mUnitClass->HasRallyPoint(); }
-extern "C" bool ee_screenscpp_mg_research_queued(uintptr_t inComplex, uintptr_t inNode)
-{ return MGC(inComplex)->IsResearchQueued(SBN(inNode)->mData->mID); }
-extern "C" void ee_screenscpp_mg_add_hot_key(uintptr_t inGroup, uintptr_t inKey)
-{ MG(inGroup)->mOwner->AddHotKey(*MGK(inKey), 2); }
+{ return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->mResearchTechnologies[inIndex]; }
 extern "C" uintptr_t ee_screenscpp_mg_hot_key_copy(uintptr_t inGroup, uintptr_t inKey)
-{ return (uintptr_t)new UIHotKey(MG(inGroup)->mOwner, *MGK(inKey)); }
+{ return (uintptr_t)new UIHotKey(reinterpret_cast<EEUIFMGMainGroup*>(inGroup)->mOwner, *reinterpret_cast<UIHotKey*>(inKey)); }
 extern "C" uintptr_t ee_screenscpp_mg_hot_key_event_new(uintptr_t inButton, bool inPressed)
 { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_HOT_KEY, inButton, inPressed)); }
-extern "C" void ee_screenscpp_mg_button_hot_key_down(uintptr_t inButton) { SBB(inButton)->HotKeyDown(); }
-extern "C" void ee_screenscpp_mg_saved_groups_reset() { gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, 1); }
-extern "C" void ee_screenscpp_mg_box_fill(uintptr_t inGroup, uintptr_t inUnit)
-{ MG(inGroup)->mStatusBox->Fill(MGU(inUnit)); }
-extern "C" void ee_screenscpp_mg_box_refresh(uintptr_t inGroup, uintptr_t inUnit)
-{ MG(inGroup)->mStatusBox->Refresh(MGU(inUnit)); }
-extern "C" void ee_screenscpp_mg_box_hide(uintptr_t inGroup) { MG(inGroup)->mStatusBox->HideBackgrounds(); }
-extern "C" void ee_screenscpp_mg_box_queued(uintptr_t inGroup, uintptr_t inUnit)
-{ MG(inGroup)->mStatusBox->UpdateQueuedCounts(MGU(inUnit)->GetComplexUnit(), (long)ee_units_queued_op(MGU(inUnit)->GetComplexUnit()->GetPlayer()->mQueued, 2, MGU(inUnit)->GetComplexUnit()->GetClass()->GetUnitType(), 0)); }
-extern "C" void ee_screenscpp_mg_box_bind(uintptr_t inGroup, uint32_t inSlot, uint32_t inControl)
-{ MG(inGroup)->mStatusBox->*kMGBoxSlots[inSlot] = MG(inGroup)->mOwner->GetControl(inControl); }
-extern "C" void ee_screenscpp_mg_box_pair(uintptr_t inGroup, uint32_t inIndex)
-{ ee_screens_status_box_set_controls(MG(inGroup)->mStatusBox, (int64_t)((long)inIndex), MG(inGroup)->mOwner->GetControl(inIndex + 0x45), MG(inGroup)->mOwner->GetControl(inIndex + 0x20)); }
-extern "C" bool ee_screenscpp_mg_unit_behavior_is(uintptr_t inUnit, int64_t inBehavior)
-{ return MGU(inUnit)->GetComplexUnit()->mBehavior == EEUnitBehavior::Get(inBehavior); }
-extern "C" void ee_screenscpp_mg_timer_text(uintptr_t inGroup, uint32_t inControl, EeScreensShimText inText)
-{ static_cast<UIButton*>(MG(inGroup)->mOwner->GetControl(inControl))->SetText(EEShimText(inText), gU531930); }
-extern "C" uintptr_t ee_screenscpp_mg_player_unit(uint32_t inId)
-{ return (uintptr_t)gWorld.GetCurrentPlayer()->GetUnit((unsigned long)inId); }
-extern "C" void ee_screenscpp_mg_verify(int64_t inLine) { ESVERIFY_AT(false, (long)inLine); }
 
 // the command buttons as the rest of the game shows them (the saved group's selection: ee/EEGameUI.h)
 static const bool sShowCommandsRegistered =
     (gEEGameUI.mShowCommands = [](EEUIFMGMainGroup* inGroup, EEUnit* inUnit) { ee_screens_mg_show_commands((uintptr_t)inGroup, (uintptr_t)inUnit); }, true);
-#undef MG
-#undef MGU
-#undef MGC
-#undef MGK
-#undef SBN
-#undef SBB
 
 // ==== EEUIFMGStatusBar.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGStatusBar.cpp (__FILE__ 0x4cdcb0, ESVERIFY lines 125/148). An
-// improvement button drawn as an icon, a status bar and two value labels (RTTI EEUIFMGStatusBar > EEUIBUpgrade;
-// vtable 0x44acc4): 0x2691b2..0x269ca8 (ctor, ??_G, GEFontBitmap's local ??_G, dtor, the overrides, MoveIcon).
-// Unit flags: the exe module set.
-// ---- the one-statement shims of ee_screens status_bar_calls.rs (UI lane round 8: the constructor's layout, the
-// destructor, CopyData, DrawPolygons, DrawTextA): each one call, no logic
-#define SBA(x) reinterpret_cast<EEUIFMGStatusBar*>(x)
-#define SBAF(x) reinterpret_cast<UIForm*>(x)
-static void* EEUIFMGStatusBar::* const kSBAValues[2] = {&EEUIFMGStatusBar::mValue, &EEUIFMGStatusBar::mValue2};
-extern "C" void ee_screenscpp_sba_bar_verify(uintptr_t inBar) { ESVERIFY_AT(static_cast<UIStatusBar*>(SBA(inBar)->mBar), 125); }
 extern "C" void ee_screenscpp_sba_font_bitmap_new(uintptr_t inFont, uintptr_t inForm)
-{ (new GEFontBitmap(SBAF(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), SBAF(inForm)->GetManager()->GetScreen()))->Dereference(); }
-extern "C" void ee_screenscpp_sba_value_verify(uintptr_t inBar) { ESVERIFY_AT(static_cast<UITextLabel*>(SBA(inBar)->mValue), 148); }
-extern "C" void ee_screenscpp_sba_bar_delete(uintptr_t inBar) { delete static_cast<UIStatusBar*>(SBA(inBar)->mBar); }
-extern "C" void ee_screenscpp_sba_icon_delete(uintptr_t inBar) { delete static_cast<UIBitmap*>(SBA(inBar)->mIcon); }
-extern "C" void ee_screenscpp_sba_value_delete(uintptr_t inBar, uint32_t inWhich)
-{ delete static_cast<UITextLabel*>(SBA(inBar)->*kSBAValues[inWhich]); }
-#undef SBA
-#undef SBAF
+{ (new GEFontBitmap(reinterpret_cast<UIForm*>(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), reinterpret_cast<UIForm*>(inForm)->GetManager()->GetScreen()))->Dereference(); }
 
 // ==== EEUIFMGStatusBox.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGStatusBox.cpp (__FILE__ 0x4cdcfc). The main group's status box
-// (no vtable; ctor 0x26ada8): 0x269ca8..0x26de97 (the init chains of three GEColors and the two icon tables, the
-// icon cell ctor, the ctor, the selection members, the icon textures, EEUIFMGStatusBar's SetIconBitmap after its first
-// user, the exchange-button helpers 0x26ddb7/0x26de3b). Unit flags: the exe module set.
-static GEColor kStatusColor1(0.0f, 0.0f, 1.0f);
-static GEColor kStatusColor2(1.0f, 1.0f, 0.0f);
-static GEColor kStatusColor3(0.0f, 1.0f, 0.5f);
-// (the icon cells' table, 0x564890, is Rust's: ee_screens status_box.rs CELLS)
-extern bool sIconsLoaded;                           // 0x5652ec; cross-TU flag (stored in EEGlobals.cpp)
-
-// ---- the one-statement shims of ee_screens status_box_calls.rs (UI lane round 8; once HostOp's cases and
-// EEUIFMGStatusBar::SetIconBitmap): each one call, no logic
-#define SBC(x) (*reinterpret_cast<EEUIFMGStatusBoxCall*>(x))
-#define SBX(x, i) static_cast<UIControl*>(ee_screens_status_box_control(static_cast<const EEUIFMGStatusBox*>(static_cast<EEUIFMGStatusBox*>(SBC(x).mBox)), i))
-#define SBBAR(x, i) static_cast<EEUIFMGStatusBar*>(SBX(x, i))
-static const GEColor* const kSBBarColors[3] = {&kStatusColor3, &kStatusColor1, &kStatusColor2};
-static const char* const kSBTextureNames[4] = {"", "textures\\unit improvements_01", "textures\\unit improvements_02",
-                                               "textures\\unit upgrades_03"};
-extern "C" bool ee_screenscpp_sb_name_empty_fill(uintptr_t inCall)
-{ return static_cast<EEUnit*>(SBC(inCall).mUnit)->mStats->mName == gEmptyString; }
-extern "C" bool ee_screenscpp_sb_name_empty(uintptr_t inCall) { return static_cast<EEUnit*>(SBC(inCall).mUnit)->GetStats()->mName == ""; }
-extern "C" void ee_screenscpp_sb_text_stats_name(uintptr_t inCall)
-{ SBC(inCall).mText = static_cast<EEUnit*>(SBC(inCall).mUnit)->GetStats()->mName; }
-extern "C" void ee_screenscpp_sb_text_civ(uintptr_t inCall)
-{ SBC(inCall).mText = static_cast<EEUnit*>(SBC(inCall).mUnit)->GetPlayer()->mCivilization.mName; }
-extern "C" uintptr_t ee_screenscpp_sb_bar_control(uintptr_t inCall, int64_t inCtl)
-{ return (uintptr_t)SBBAR(inCall, inCtl); }
-extern "C" void ee_screenscpp_sb_bar_color(uintptr_t inCall, int64_t inCtl, uint32_t inColor)
-{ static_cast<UIStatusBar*>(SBBAR(inCall, inCtl)->mBar)->SetStatusBarColor(*kSBBarColors[inColor]); }
-extern "C" void ee_screenscpp_sb_stretch(uintptr_t inCall, int64_t inIcon, int64_t inRectangle, int64_t inCtl)
-{ static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->ComputeStretchedCoordsAndScale(static_cast<EEUIFMGAttribute*>(SBX(inCall, inRectangle))->GetIconRectangle(), static_cast<EEUIFMGAttribute*>(SBX(inCall, inRectangle))->GetIconRectangle(), static_cast<const GERectangle&>(ee_screens_icon_bitmap(inIcon)->mRectangle), SBX(inCall, inCtl)->GetScreenIndex()); }
-extern "C" void ee_screenscpp_sb_verify_armor_count()
-{ ESVerify(__FILE__, 367, "this->mArmorAttributeCount <= keeuifmgsbMaxAttributes"); }
-extern "C" void ee_screenscpp_sb_verify_count()
-{ ESVerify(__FILE__, 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes"); }
-extern "C" uint32_t ee_screenscpp_sb_primary_width()
-{ return (uint32_t)gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth(); }
-extern "C" void ee_screenscpp_sb_set_description(uintptr_t inCall, int32_t inDrop)
-{ SBC(inCall).mDescription = GETextureDescription{1, 0, gTexturePixelDepth, inDrop, false, false, true, false}; }
-extern "C" uintptr_t ee_screenscpp_sb_description(uintptr_t inCall) { return (uintptr_t)&SBC(inCall).mDescription; }
-extern "C" void ee_screenscpp_sb_set_reload_description(int32_t inDrop)
-{ EEScratch<GETextureDescription>(kScratchSBReload) = GETextureDescription{1, 0, gTexturePixelDepth, inDrop, false, false, true, false}; }
-extern "C" int64_t ee_screenscpp_sb_reload(int64_t inIndex)
-{ return gTextureManager->ReloadTexture(UString(kSBTextureNames[inIndex]), EEScratch<GETextureDescription>(kScratchSBReload)); }
-extern "C" void ee_screenscpp_sb_bar_bitmap(uintptr_t inBar, uintptr_t inBitmap)
-{ static_cast<UIBitmap*>(reinterpret_cast<EEUIFMGStatusBar*>(inBar)->mIcon)->SetBitmap(reinterpret_cast<GEBitmap*>(inBitmap)); }
-
 // the icons' load, unload and reload as the game's media calls them (Empire Earth.cpp: ee/EEGameUI.h)
 static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = EEUIFMGStatusBox::LoadIcons,
                                       gEEGameUI.mUnloadIcons = EEUIFMGStatusBox::UnloadIcons,
                                       gEEGameUI.mReloadIcons = EEUIFMGStatusBox::ReloadIcons, true);
-#undef SBC
-#undef SBX
-#undef SBBAR
 
 // ==== EEUIFMGStatusButton.cpp =======================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGStatusButton.cpp (__FILE__ 0x4cde4c, ESVERIFY line 195). The
-// main game form's command buttons (RTTI EEUIFMGStatusButton > UIButton; vtable 0x44ad98): 0x26de97..0x271319 (ctor,
-// ??_G, dtor, the overrides and members, the EEM* inline ctors after their first users, EEUIManager's two main-group
-// setters, EEUIEndCinematicModeEvent::ProcessEvent, the main game form's button tests 0x26fc22..0x27115c and its
-// UpdateKeyboard/UpdateMouse). Unit flags: the exe module set.
-// 0x20d571 / 0x20da86: EEGetConversionCost / EECanConvert (ee/EEAreaUtilities.h; EEUCBasicPriest.cpp)
-
 // Creates a main game command button with its icon, dither and queue count text
 EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle& inRectangle, UIControlsTable& inTable)
     : UIButton(inTable.GetID(), NULL, NULL, NULL, inRectangle, inManager->GetFormByID(inTable.GetFormID()),
@@ -441,54 +317,8 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
     ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
 }
 
-// the right press's and tab's shims (ee_screens hud_more.rs)
-#define SBM(b) reinterpret_cast<EEUIFMGStatusButton*>(b)
-
-// ---- the one-statement shims of ee_screens status_button_calls.rs (UI lane round 8): each one call, no logic
-#define SBR(x) reinterpret_cast<EEUIFMGFormCall*>(x)
-#define SBRB(x) static_cast<EEUIFMGStatusButton*>(SBR(x)->mButton)
-#define SBB(x) reinterpret_cast<EEUIFMGStatusButton*>(x)
-#define SBU(x) reinterpret_cast<EEComplexUnit*>(x)
-#define SBN(x) reinterpret_cast<EETechTreeNode*>(x)
-#define SBK(x) reinterpret_cast<EEUnitClass*>(x)
-#define SBM(x) reinterpret_cast<UIManager*>(x)
-#define SBT(x) (*reinterpret_cast<UIControlsTable*>(x))
-extern "C" int64_t ee_screenscpp_sbt_conversion_cost(uintptr_t inUnit)
-{ return EEGetConversionCost(SBU(inUnit)->mComplexUnit); }
-extern "C" uintptr_t ee_screenscpp_sbt_node_calamity_class(uintptr_t inNode)
-{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)SBN(inNode)->mData->mCalamity)); }
-extern "C" uintptr_t ee_screenscpp_sbt_calamity_class(int64_t inCalamity)
-{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)inCalamity)); }
-extern "C" bool ee_screenscpp_sbt_class_upgrade_named(uintptr_t inClass)
-{ return gWorld.GetCurrentPlayer()->mUnitClassUpgrades[SBK(inClass)->mUnitType]->mName.GetLength() != 0; }
 extern "C" void ee_screenscpp_sbt_hot_key_name(uintptr_t inRec, uintptr_t inHotKey)
-{ reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(SBR(inRec)->mText); }
-extern "C" void ee_screenscpp_sbt_text_upgrade_name(uintptr_t inRec, int64_t inClass)
-{ SBR(inRec)->mText = gWorld.GetCurrentPlayer()->mUnitClassUpgrades[gUnitClassTable[inClass]->mUnitType]->mName; }
-extern "C" void ee_screenscpp_sbt_object_pressed_icon(uintptr_t inRec)
-{ ee_gamecpp_db_button_bitmap(static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject), false, static_cast<GEBitmap*>(SBRB(inRec)->mIcon), &(SBRB(inRec)->GetRectangle()), SBRB(inRec)->GetScreenIndex()); }
-extern "C" void ee_screenscpp_sbt_object_face_icon(uintptr_t inRec)
-{ ee_gamecpp_db_button_bitmap(static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject), true, static_cast<GEBitmap*>(SBRB(inRec)->mIcon), &(SBRB(inRec)->GetRectangle()), SBRB(inRec)->GetScreenIndex()); }
-extern "C" void ee_screenscpp_sbt_draw_count(uintptr_t inButton)
-{ SBB(inButton)->GetForm()->DrawClippedText(SBB(inButton)->GetRectangle(), static_cast<GEText*>(SBB(inButton)->mBuildQueue), SBB(inButton)); }
-extern "C" uintptr_t ee_screenscpp_sbt_normal_bitmap(uintptr_t inButton, uintptr_t inManager, uintptr_t inTable)
-{ return (uintptr_t)SBT(inTable).CreateNormalBitmap(SBM(inManager), SBB(inButton)->GetRectangle()); }
-extern "C" uintptr_t ee_screenscpp_sbt_pressed_bitmap(uintptr_t inButton, uintptr_t inManager, uintptr_t inTable)
-{ return (uintptr_t)SBT(inTable).CreatePressedBitmap(SBM(inManager), SBB(inButton)->GetRectangle()); }
-extern "C" void ee_screenscpp_sbt_queue_verify(uintptr_t inButton) { ESVERIFY_AT(static_cast<GEText*>(SBB(inButton)->mBuildQueue), 195); }
-extern "C" void ee_screenscpp_sbt_queue_setup(uintptr_t inButton, uintptr_t inTable)
-{ SBT(inTable).SetupGEText(static_cast<GEText*>(SBB(inButton)->mBuildQueue)); }
-extern "C" uintptr_t ee_screenscpp_sbt_load_dither(uintptr_t inManager)
-{ return (uintptr_t)SBM(inManager)->GetRasterizer()->GetTextureManager(SBM(inManager)->GetScreen())->LoadTexture("textures\\Dither", GETextureDescription{1, 0, SBM(inManager)->GetUITextureBitDepth(), 0, false, false, true, true}); }
-
-#undef SBM
-#undef SBR
-#undef SBRB
-#undef SBB
-#undef SBU
-#undef SBN
-#undef SBK
-#undef SBT
+{ reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(inRec)->mText); }
 
 // ==== EEUIManager.cpp ===============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIManager.cpp (file name inferred: no __FILE__; RTTI class
