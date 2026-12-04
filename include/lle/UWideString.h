@@ -1,24 +1,16 @@
 // C:\EEX\Low-Level Engine\Utilities\UWideString.h (RECONSTRUCTION; UWideString.cpp 0x838f7..0x847e1). A multibyte
-// (MBCS) string: lengths through _mbslen/_mbsnbcnt; UTF-8 since decision D6 (platform/PlatString.h). Capacity grows in blocks of sDefaultAllocationLength.
-// Whole in Rust (rust/crates/ee_base/src/ustring wide.rs): since LLE/UI round 5 the class is a handle, one pointer to its
-// Rust-owned record (handle.rs; the record is opaque here), and every member is a Rust call. sprintf stays a C++
-// formatter writing into the record's buffer.
 #ifndef LLE_UWIDESTRING_H
 #define LLE_UWIDESTRING_H
 #include "platform/PlatString.h"
 #include "rust/base/ustring.h"
 #include "lle/UString.h"           // UFormat
-
 #include <string.h>
-
 #include "lle/LLEForward.h"
-
 class LLE_API UWideString {                // the original's sizeof 0x14 (TCP NPIMGetStatus stack local)
 public:
     UWideString() : mState(ee_uwstring_new()) {}
     UWideString(const UWideString& inString) : mState(ee_uwstring_new_copy(inString.mState)) {}
     UWideString(const char* inString) : mState(ee_uwstring_new_text(inString)) {}
-    // capacity for inLength characters (2 * inLength + 2 bytes)
     UWideString(unsigned long inLength) : mState(ee_uwstring_new_characters(inLength)) {}
     ~UWideString() { ee_uwstring_delete(this->mState); }
     UWideString& operator=(const UWideString& inString) { return this->Do(ee_uwstring_assign, inString.mState); }
@@ -34,29 +26,21 @@ public:
     UWideString GetIndexedSubstring(unsigned long inFirst, unsigned long inLast) const
         { return UWideString(kUnset, ee_uwstring_indexed_substring, this->mState, inFirst, inLast); }
     void InsertString(const char* inString, unsigned long inPosition, bool inReplace) { ee_uwstring_insert(this->mState, inString, inPosition, inReplace); }
-    // the byte size and the bytes, both counting the terminator (lle/FSFile.h: on a failed read the string is left
-    // empty and the error returned; an old Windows-1252 string is converted, D6)
     long Load(FSFile& inFile) { return ee_uwstring_load_file(this->mState, &inFile); }
     long Save(FSFile& inFile) const { return ee_uwstring_save_file(this->mState, &inFile); }
     unsigned long GetLength() const { return ee_uwstring_length(this->mState); }
     unsigned long GetTCHARLength() const { return ee_uwstring_byte_length(this->mState); }
     void Clear() { ee_uwstring_clear(this->mState); }
     static const unsigned char* Bytes(const char* inString) { return reinterpret_cast<const unsigned char*>(inString); }
-
     enum Unset { kUnset };                  // a result the Rust side initialises
-    // a result the Rust call inFill initialises (its first argument the blank record)
     template <class F, class... A> UWideString(Unset, F inFill, A... inArguments) : mState(ee_uwstring_blank()) { inFill(this->mState, inArguments...); }
-    // the Rust call inChange on the record, then the string itself (the assignments and appends)
     template <class F, class... A> UWideString& Do(F inChange, A... inArguments)
     {
         inChange(this->mState, inArguments...);
         return *this;
     }
-
     EeUWideString* mState;                  // the Rust-owned record (the original's mString, mByteLength, mLength,
-                                            // mCapacity)
 };
-
 inline UWideString operator+(const UWideString& inLeft, const UWideString& inRight)
 {
     return UWideString(UWideString::kUnset, ee_uwstring_concat, inLeft.GetLength() + inRight.GetLength() + 1,
@@ -67,8 +51,6 @@ inline UWideString operator+(const UWideString& inLeft, const char* inRight)
     return UWideString(UWideString::kUnset, ee_uwstring_concat, inLeft.GetLength() + strlen(inRight) + 1,
                        inLeft.mState, inRight);
 }
-// the comparisons: multibyte order (a UWideString on the right, or as an argument of Equals, EqualsIgnoreCase,
-// += and InsertString, converts to its text)
 inline int UWCompare(const char* inLeft, const char* inRight) { return PlatMbsCmp(UWideString::Bytes(inLeft), UWideString::Bytes(inRight)); }
 inline bool operator==(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) == 0; }
 inline bool operator!=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) != 0; }
@@ -76,11 +58,9 @@ inline bool operator<(const UWideString& inLeft, const char* inRight) { return U
 inline bool operator<=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) <= 0; }
 inline bool operator>(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) > 0; }
 inline bool operator>=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) >= 0; }
-// formats into the string's buffer, then measures it (lle/LowLevelEngineCore.h UFormat)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgcc-compat"
 template <class... A> LLE_PRINTF_TEMPLATE(2, 3) inline long sprintf(UWideString& outString, const char* inFormat, A... inArguments)
     { return UFormat(outString.mState, ee_uwstring_format_buffer, ee_uwstring_format_end, inFormat, inArguments...); }
 #pragma clang diagnostic pop
-
 #endif

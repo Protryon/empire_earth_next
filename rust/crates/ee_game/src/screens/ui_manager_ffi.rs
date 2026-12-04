@@ -53,16 +53,52 @@ pub extern "C" fn ee_screens_ui_manager_construct(call: *mut c_void) {
     ui_manager::construct(&mut ManagerHost(call));
 }
 
-/// `EEUIManager`'s constructor body (UI round 16): its own members' record `rec` made (the default state, the
-/// manager registered), then [`ee_screens_ui_manager_construct`] on `call`.
+/// `EEUIManager`'s constructor body (UI round 16): registers the game's `ee_ui` manager hooks, makes its own members'
+/// record `rec` (the default state, the manager registered), then runs [`ee_screens_ui_manager_construct`].
 ///
 /// # Safety
-/// `rec` is the live manager's record base; `call` its call record.
+/// `rec` is the live manager's record base.
 #[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields, call: *mut c_void) {
+pub unsafe extern "C" fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
+    #[cfg(not(test))]
+    {
+        unsafe fn create_bg(manager: usize, table: usize) -> usize {
+            crate::screens::ui_manager_calls::create_background(&mut crate::screens::game_cpp::Ffi, manager, table)
+        }
+        unsafe fn create_ctl(manager: usize, table: usize) -> usize {
+            crate::screens::ui_manager_calls::create_control(&mut crate::screens::game_cpp::Ffi, manager, table)
+        }
+        unsafe fn create_form(manager: usize, data: usize) -> usize {
+            crate::screens::ui_manager_calls::create_form(&mut crate::screens::game_cpp::Ffi, manager, data)
+        }
+        unsafe fn update_kb(manager: usize) -> isize {
+            let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects {
+                mManager: manager as *mut c_void,
+                mMouse: core::ptr::null(),
+            };
+            ui_manager::update_keyboard(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
+        }
+        unsafe fn update_mouse(manager: usize, x: f32, y: f32) -> isize {
+            let pt = ee_base::math::types::Ge2DPoint { x, y };
+            let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects {
+                mManager: manager as *mut c_void,
+                mMouse: (&pt as *const ee_base::math::types::Ge2DPoint).cast(),
+            };
+            ui_manager::update_mouse(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
+        }
+        ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
+            create_background: create_bg,
+            create_control: create_ctl,
+            create_form,
+            update_keyboard: update_kb,
+            update_mouse,
+        });
+    }
     // SAFETY: the contract
     unsafe { ui_objects::ee_screens_ui_manager_fields(rec) };
-    ee_screens_ui_manager_construct(call);
+    let mut call =
+        crate::screens::hud_fields::EeScreensManagerCallObjects { mManager: rec.cast(), mMouse: core::ptr::null() };
+    ee_screens_ui_manager_construct(&mut call as *mut _ as *mut c_void);
 }
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.

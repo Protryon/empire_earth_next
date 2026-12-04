@@ -2,16 +2,51 @@
 #ifndef LLE_UIFORM_H
 #define LLE_UIFORM_H
 #include "lle/LLEForward.h"
+#include <stddef.h>
 #include <stdint.h>
 #include <vector>
-#include "lle/UILayoutUtility.h"
+#include "rust/ui/records.h"
+#include "rust/ui/layout_ffi.h"
+#include "rust/ui/bgtableobj.h"
+#include "rust/ui/controls_table.h"
+#include "rust/ui/groupobj.h"
+#include "rust/ui/tableobj.h"
+#include "rust/ui/lle_hosts.h"
 #include "rust/ui/formobj.h"
 #include "rust/ui/lle_form.h"
 #include "rust/ui/ids.h"
-#include "rust/ui/records.h"
 #include "lle/UIObjHost.h"
-#include "lle/UIShims.h"
-
+static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && offsetof(GERectangle, mBottom) == offsetof(EeUiRect, bottom) &&
+              offsetof(GERectangle, mLeft) == offsetof(EeUiRect, left) && offsetof(GERectangle, mRight) == offsetof(EeUiRect, right) &&
+              offsetof(GERectangle, mTop) == offsetof(EeUiRect, top), "ee_ui/src/rect.rs");
+class LLE_API UILayoutUtility : public EeUiLayout {
+public:
+    UILayoutUtility() { ee_ui_layout_init(this); }
+};
+class LLE_API UIBackgroundTable : public EeUiBgTableFields {
+public:
+    UString mTextureFile;
+};
+class LLE_API UIControlsTable {
+public:
+    GEFont* GetFont() const { return static_cast<GEFont*>(this->D().font); }
+    long GetID() const { return this->F().id; }
+    long GetFormIndex() const { return this->F().form_index; }
+    long GetBorderThickness() const { return this->F().border_thickness; }
+    bool GetStartChecked() const { return this->F().start_checked; }
+    void SetupFont(UIManager* inManager, const GERectangle& inRectangle, bool inScaleToWindow) { ee_ui_controls_table_call(this->mRust, EeUiTableCall::SetupFont, (intptr_t)inManager, inScaleToWindow, const_cast<float*>(&inRectangle.mBottom)); }
+    const EeUiControlsTableData& D() const { return *ee_ui_controls_table_data(this->mRust); }
+    const EeUiControlsTableFields& F() const { return this->D().fields; }
+    URust<EeUiControlsTable> mRust;
+};
+class LLE_API UIEntityGroup {
+public:
+    void Disable() { this->Call(EeUiEntityGroupCall::Disable); }
+    void Enable() { this->Call(EeUiEntityGroupCall::Enable); }
+    bool GetIsEnabled() { return this->Call(EeUiEntityGroupCall::IsEnabled) != 0; }
+    intptr_t Call(EeUiEntityGroupCall inCall, intptr_t a = 0) { return ee_ui_entity_group_call(this->mRust, inCall, a); }
+    URust<EeUiEntityGroup> mRust;
+};
 class LLE_API UIForm {
 public:
     UIForm(unsigned long inControlCount, unsigned long inControlGroupCount, UIManager* inManager,
@@ -55,8 +90,6 @@ public:
     intptr_t Virtual(EeUiFormSlot inSlot, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) { return ee_ui_form_virtual(this, inSlot, inA, inB, ioF); }
     EeUiFormKind GetKind() const { return ee_ui_form_kind(this->mRust); }
     intptr_t Call(EeUiFormCall inCall, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) const { return ee_ui_form_call(this->mRust, inCall, inA, inB, ioF); }
-
     URust<EeUiForm> mRust;
 };
-
 #endif

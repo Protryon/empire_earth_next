@@ -1,11 +1,9 @@
 // C:\EEX\Low-Level Engine\File System\FSPath.h (RECONSTRUCTION). Whole in Rust (ee_base fs path_obj.rs).
 #ifndef LLE_FSPATH_H
 #define LLE_FSPATH_H
-
 #include <set>
 #include "lle/UReferenceCounter.h"
 #include "rust/base/fs.h"
-
 class LLE_API FSPath : public UReferenceCounter {
 public:
     FSPath() : UReferenceCounter(URefKind<FSPath>(EeRefKind::FsPath)) { this->mRust = ee_fs_path_new(&kCalls); }
@@ -16,12 +14,10 @@ public:
         { return ee_fs_path_find_file(this->mRust, Text(&inName), reinterpret_cast<EeFsSpec**>(&outFile), NULL); }
     const FSArchive& GetArchive(unsigned long inIndex) const { return *reinterpret_cast<const FSArchive*>(ee_fs_path_archive(this->mRust, inIndex)); }
     ~FSPath() { ee_fs_path_free(this->mRust); }
-
     static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
     static const EeFsPathCalls kCalls;
     EeFsPath* mRust;
 };
-
 inline const EeFsPathCalls FSPath::kCalls = {
     [](const EeFsArchiveObj* a) -> EeFsArchiveObj* { return reinterpret_cast<EeFsArchiveObj*>(&(*new FSArchive = *reinterpret_cast<const FSArchive*>(a))); },
     [](EeFsArchiveObj* a) { delete reinterpret_cast<FSArchive*>(a); },
@@ -34,5 +30,4 @@ inline const EeFsPathCalls FSPath::kCalls = {
     FSPath::Text(&gStartupVolume),
     FSPath::Text(&gStartupDirectory),
 };
-
 #endif

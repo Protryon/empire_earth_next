@@ -5,14 +5,9 @@
 #include "ee/EETechTreeTechID.h"
 #include "rust/game/screens.h"
 #include "lle/GEColor.h"
-
 typedef EeScreensBuildWallFields EEUIBuildWall;
 typedef EeScreensBuildGateFields EEUIBuildGate;
-void EEUIBuildWallUpdate(EEUIBuildWall* inWall, const GE2DPoint& inLocation);
-void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation);
-
 class UIForm;
-
 struct EESEUnit {
     explicit EESEUnit(UIForm* inForm) : mForm(inForm) { this->mRhombus.SetColor(GEColor(0.0f, 0.0f, 0.0f)); }
     GERhombus mRhombus;                     // +0x04

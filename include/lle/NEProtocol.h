@@ -5,12 +5,9 @@
 #include <string>
 #include <vector>
 #include "rust/net/net.h"
-
 class NEConnection;
 class NEServer;
-
 inline long NEInitialize(FSFileSpec&) { return ee_net_initialize(); }
-
 class LLE_API NEProtocol : URustView {
 public:
     static unsigned long GetCount() { return ee_net_pr_count(); }
@@ -36,5 +33,4 @@ public:
     }
     EeNetProtocol* Rust() const { return reinterpret_cast<EeNetProtocol*>(const_cast<NEProtocol*>(this)); }
 };
-
 #endif

@@ -1,16 +1,10 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\Graphics Engine.h (RECONSTRUCTION). The Graphics Engine's start-up and
-// pixel-format packing (GERasterizer.cpp: Graphics Engine.cpp was folded in R4.3 part 15).
 #ifndef LLE_GRAPHICSENGINE_H
 #define LLE_GRAPHICSENGINE_H
-
 #include "lle/LLEForward.h"
 #include "lle/GEColor.h"
 #include "rust/render/ge.h"
-
-// Starts the graphics engine (the directory is not read; ee_render ge startup.rs)
 inline long GEInitialize(FSFileSpec&, HINSTANCE__* const inInstance) { return ee_ge_initialize(inInstance); }
-// The pixel formats (ee_ge pixel.rs): a colour and alpha (0..1 floats) packed into a pixel
 inline unsigned long GEPackColor(unsigned long inFormat, const GEColor& inColor, float inAlpha)
     { return ee_ge_pack_color_float(inFormat, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue(), inAlpha); }
-
 #endif

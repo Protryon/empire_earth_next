@@ -955,9 +955,9 @@ shims! {
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
     fn um_call_manager(call: usize) -> usize = uit_direct::um_call_manager;
-    fn um_register_game_event(manager: usize) = ee_screenscpp_um_register_game_event;
-    fn um_register_wns_event(manager: usize) = ee_screenscpp_um_register_wns_event;
-    fn um_register_form_event(manager: usize) = ee_screenscpp_um_register_form_event;
+    fn um_register_game_event(manager: usize) = ui15a_direct::um_register_game_event;
+    fn um_register_wns_event(manager: usize) = ui15a_direct::um_register_wns_event;
+    fn um_register_form_event(manager: usize) = ui15a_direct::um_register_form_event;
     fn um_load_database(manager: usize) = ui15a_direct::um_load_database;
     fn um_add_like(manager: usize, control: usize) -> i64 = ui15a_direct::um_add_like;
     fn um_move(moves: usize) -> i64 = ui15a_direct::um_move;

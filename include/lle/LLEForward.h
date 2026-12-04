@@ -1,9 +1,6 @@
 // The Low-Level Engine's classes by name: one list for every header that only names them (LLE and UI floor lane,
-// round 1), and the two forms a C++ class over a Rust object takes: URust, the owned object (its class is not copied),
-// and URustView, a class that is the Rust object itself (never made or destroyed in C++). Requires nothing.
 #ifndef LLE_LLEFORWARD_H
 #define LLE_LLEFORWARD_H
-
 class ESChecksum;
 class FSFile;
 class FSFileSpec;
@@ -17,12 +14,10 @@ class GEBoundingBox;
 class GEColor;
 class GEFont;
 class GELine;
-class GEMaterial;
 class GEModel;
 class GEModelManager;
 class GEOrientation;
 class GEPhysicalModel;
-class GEPolygonArray;
 class GEQuaternion;
 class GERasterizer;
 class GERectangle;
@@ -33,18 +28,15 @@ struct GESurfaceDescription;
 class GETerrainMesh;
 class GEText;
 class GETexture;
-class GETextureCoordinate;
 struct GETextureDescription;
 class GETextureManager;
 class GETextureSet;
 class GETransformation;
 class GEVector;
-class GEVertexArray;
 class GEViewport;
 class GEWindow;
 class ISEntity;
 class NEMessage;
-class SEScore;
 class SESoundManager;
 class TSCriticalSection;
 class TSEvent;
@@ -71,7 +63,6 @@ class UIScrollBar;
 class UITextLabel;
 class UResourceFile;
 class UString;
-
 template <class T> struct URust {
     URust(T* inObject = nullptr) : mObject(inObject) {}
     URust(const URust&) = delete;
@@ -81,10 +72,8 @@ template <class T> struct URust {
     T* operator->() const { return this->mObject; }
     T* mObject;
 };
-
 struct URustView {
     URustView() = delete;
     ~URustView() = delete;
 };
-
 #endif

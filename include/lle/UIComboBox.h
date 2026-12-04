@@ -3,7 +3,6 @@
 #define LLE_UICOMBOBOX_H
 #include "rust/ui/comboobj.h"
 #include "lle/UILBString.h"
-
 class LLE_API UIComboBox : public UIControl {
 public:
     intptr_t Call(EeUiComboCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_combo_call(this->mRust, inCall, a, b, f); }
@@ -17,5 +16,4 @@ public:
     unsigned long GetSelectionIndex() const { return (unsigned long)this->Call(EeUiComboCall::Selection); }
     EeUiCombo* mRust;
 };
-
 #endif

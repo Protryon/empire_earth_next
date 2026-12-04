@@ -1,15 +1,9 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GE3DPoint.h (RECONSTRUCTION). Requires GE2DPoint.h, <vector>. GEVector
-// (GEVector.h in the original) is here too (LLE/UI round 2).
 #ifndef LLE_GE3DPOINT_H
 #define LLE_GE3DPOINT_H
-
 #include "lle/GERust.h"
-
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
-
-// C:\EEX\Low-Level Engine\Graphics Engine\GEVector.h (RECONSTRUCTION). GEVector.cpp (__FILE__ anchor, ~0x10036755)
-// held the quantized-vector code and the magnitudes (Rust: ee_base vector.rs; lle/GERust.h).
 class GEVector : public EeGeVector {   // the Rust record (mX, mY, mZ; rust/base/math.h)
 public:
     GEVector() : EeGeVector{0.0f, 0.0f, 0.0f} {}
@@ -19,7 +13,6 @@ public:
     float GetZ() const { return this->mZ; }
     void Scale(float inScale, GEVector& outVector) const { outVector = GEVector(inScale * this->mX, inScale * this->mY, inScale * this->mZ); }
 };
-
 class GE3DPoint : public EeGe3DPoint {   // the Rust record (mX, mY, mZ; rust/base/math.h)
 public:
     GE3DPoint() : EeGe3DPoint{0.0f, 0.0f, 0.0f} {}
@@ -29,5 +22,4 @@ public:
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
 };
-
 #endif

@@ -1,7 +1,6 @@
 // EEUserInterface.h: gUserInterface (backed by Rust ee_game::screens::ui_objects).
 #ifndef EE_EEUSERINTERFACE_H
 #define EE_EEUSERINTERFACE_H
-
 #include "rust/game/records.h"
 #include "rust/data/tables.h"
 #include "rust/game/screens.h"
@@ -11,12 +10,10 @@
 #include "ee/EEGraphics.h"
 #include "platform/PlatWindow.h"
 #include "lle/UIEvent.h"
-
 class EEAction;
 class GEColor;
 class UIForm;
 class UWideString;
-
 class EEUserInterface : public EeScreensUserInterfaceFields {
 public:
     EEUserInterface() { ee_screens_ui_construct(this); }
@@ -25,13 +22,8 @@ public:
     {
         return ee_screens_ui_post(this, (uint32_t)inMessage, const_cast<void*>(inParameter1), const_cast<void*>(inParameter2));
     }
-
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
     void UpdateJITManufacturing() { this->Post(0x416); }
-    void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
-    void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
-    void SetLoadingText(long inX) { this->Post(0x40b, (void*)(intptr_t)inX); }
-
     long AddChatLogEntry(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
                          unsigned long inTime, unsigned long inType)
     {
@@ -43,7 +35,5 @@ public:
                                      ee_data_world_entry((uint32_t)kWorldChatLogDisplayTime).mLongValue * 3, 2);
     }
 };
-
 long EEProcessTimerExpired();
-
 #endif

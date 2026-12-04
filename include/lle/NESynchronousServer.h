@@ -4,7 +4,6 @@
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NEProtocol.h"
 #include "rust/game/lle.h"
-
 class LLE_API NESynchronousServer : public NESynchronousCommunications {
 public:
     NESynchronousServer(EeNetSvHostFn inHost, EeNetMmHostFn inMessageManagerHost, unsigned char inMaxPlayers, unsigned long inDefaultSendInterval, unsigned char inPTsPerCT, unsigned long inMaxPhysicsTicksPerSecond,
@@ -22,7 +21,6 @@ public:
     }
 protected:
     ~NESynchronousServer() { ee_net_sv_free(this->mServer); }
-
 public:
     bool GetGameWasPublished() const { return ee_net_sv_get(this->mServer, EeNetSvGet::GameWasPublished) != 0; }
     void SetSendToSlotForPlayer(unsigned char inPlayer, unsigned char inSlot) { ee_net_sv_set_send_to_slot_for_player(this->mServer, inPlayer, inSlot); }
@@ -32,5 +30,4 @@ public:
     void UnpauseGame() { ee_net_sv_pause_game(this->mServer, false); }
     void StartThreads() { ee_net_sv_start_threads(this->mServer); }
 };
-
 #endif

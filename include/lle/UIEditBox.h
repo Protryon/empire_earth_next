@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <vector>
 #include "rust/ui/editobj.h"
-
 class LLE_API UIEditBox : public UIControl {
 public:
     void DeleteText() { this->Call(EeUiEditCall::Clear); }
@@ -20,5 +19,4 @@ public:
     intptr_t Call(EeUiEditCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, intptr_t d = 0, float f0 = 0.0f, float f1 = 0.0f, float f2 = 0.0f) const { return ee_ui_edit_call(this->mRust, c, a, b, cc, d, UIF4(f0, f1, f2)); }
     EeUiEdit* mRust;
 };
-
 #endif

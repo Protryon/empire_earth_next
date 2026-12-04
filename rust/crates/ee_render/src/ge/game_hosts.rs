@@ -156,6 +156,63 @@ pub unsafe extern "C" fn ee_ge_game_win_new(
     unsafe { crate::ge::smallobj::ee_ge_win_new(GEObjectHost, owner, window, width, height, depth, is_full_screen) }
 }
 
+unsafe extern "C" fn noop_man_host(
+    _: *mut c_void,
+    _: crate::ge::manobj::EeGeManOp,
+    _: *mut c_void,
+    _: isize,
+    _: isize,
+    _: isize,
+) -> isize {
+    0
+}
+
+unsafe extern "C" fn tset_dereference(texture: *mut c_void) {
+    #[cfg(not(test))]
+    // SAFETY: live GETexture* (counted object)
+    unsafe {
+        crate::ge::texobj_tex::ee_ge_tex_dereference(crate::ge::cppobj::counted(texture as usize));
+    }
+    #[cfg(test)]
+    let _ = texture;
+}
+
+/// `GEModelManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ge_game_modman_new(
+    owner: *mut c_void,
+    path: *mut c_void,
+) -> *mut crate::ge::manobj::EeGeModelManager {
+    // SAFETY: the caller's contract
+    unsafe { crate::ge::manobj::ee_ge_modman_new(noop_man_host, owner, path) }
+}
+
+/// `GETextureManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ge_game_texman_new(
+    owner: *mut c_void,
+    path: *mut c_void,
+) -> *mut crate::ge::texobj::EeGeTextureManager {
+    // SAFETY: the caller's contract
+    unsafe { crate::ge::texobj::ee_ge_texman_new(noop_man_host, owner, path) }
+}
+
+/// `GETextureSet(width, height, coverage)` over the game's Rust texture dereference.
+#[no_mangle]
+pub extern "C" fn ee_ge_game_tset_new(
+    width: c_ulong,
+    height: c_ulong,
+    coverage: c_ulong,
+) -> *mut crate::ge::texset::EeGeTextureSet {
+    crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference)
+}
+
 #[cfg(not(test))]
 unsafe extern "C" fn noop_rast_host(
     _: *mut c_void,

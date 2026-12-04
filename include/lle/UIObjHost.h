@@ -1,36 +1,32 @@
-// The toolkit's whole objects (R6 ui round 10, rust/crates/ee_ui/src/obj.rs): the float buffer's rectangles. The
-// ops every whole object's host shares (UIControl's, the media's, a part's) are Rust tables over UIControl.cpp's
-// one-statement shims (ee_ui lle_hosts.rs, UI lane round 14). Requires nothing.
+// UIEntity, UIF4, UIObjHost, and UI host shim macros/headers.
 #ifndef LLE_UIOBJHOST_H
 #define LLE_UIOBJHOST_H
-#include "rust/ui/records.h"
-#include "rust/ui/rect.h"
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <string>
+#include "lle/LLEForward.h"
+#include "lle/UString.h"
+#include "lle/UWideString.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GEColor.h"
 #include "lle/GERectangle.h"
-
-// The toolkit's classes its headers name (one list: lle/UIControl.h, UIForm.h, UIManager.h, UIControlsTable.h and the
-// controls' headers include this one)
-#include "lle/LLEForward.h"
+#include "rust/ui/records.h"
+#include "rust/ui/rect.h"
+#include "rust/ui/lle_bg_edit.h"
+#include "rust/ui/lle_combo.h"
+#include "rust/ui/lle_control.h"
+#include "rust/ui/lle_form.h"
+#include "rust/ui/lle_manager.h"
+#include "rust/ui/lle_table.h"
 struct UIDbDataForms;
-
-// C:\EEX\Low-Level Engine\User Interface\UIEntity.h (RECONSTRUCTION; port: here, in the header both its includers,
-// lle/UIControl.h and UIHotKey.h, include). Base of every UI element (controls and the UIEntityGroup members). No
-// UIEntity.cpp in the stretch: the members are inline, emitted first by UIBackground.cpp (0x10058e86..0x10058f03).
-// sizeof 8 (??_E stride, 0x10058eb4).
 class LLE_API UIEntity {
 public:
-    // port: no element is copied (every control and hot key holds a Rust object)
     UIEntity(const UIEntity&) = delete;
     UIEntity& operator=(const UIEntity&) = delete;
-    // 0x10058e86: the vptr is stored before mType (assigned in the body)
     UIEntity(unsigned long inType) { this->mType = inType; }
-
-    unsigned long mType;                    // +0x04
+    unsigned long mType;
 };
-
-// Four floats for a Rust call (ee_ui obj.rs's buffer: a point's x and y, a colour's red, green and blue, a
-// rectangle's bottom, left, right and top), alive for the call's full expression
 struct UIF4 {
     UIF4(float a = 0.0f, float b = 0.0f, float c = 0.0f, float d = 0.0f) : f{a, b, c, d} {}
     UIF4(const GEColor& c) : f{c.GetRed(), c.GetGreen(), c.GetBlue(), 0.0f} {}
@@ -38,9 +34,13 @@ struct UIF4 {
     operator float*() { return this->f; }
     float f[4];
 };
-
 struct UIObjHost {
     static GERectangle Rect(const float* f) { return GERectangle(f[1], f[3], f[2], f[0]); }
 };
-
+struct EeUiShimText {
+    const uint8_t* ptr;
+    size_t len;
+};
+#define EE_UI_CASE(name) extern "C" intptr_t ee_uicpp_##name(void* inObj, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
+#define EE_UI_VOID(name) extern "C" void ee_uicpp_##name(void* inObj, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
 #endif
