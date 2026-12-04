@@ -9,15 +9,6 @@ use std::sync::Mutex;
 use crate::screens::menus::*;
 use crate::screens::single_player::EeScreensSinglePlayerSlot;
 
-/// cbindgen:ignore
-pub(crate) mod sys {
-    extern "C" {
-        // the settings form's (settings_form_ffi.rs)
-        /// the game's settings (`gGamePreferences.GetSettings()`), or the defaults (`sDefaultSettings`, read only)
-        pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-    }
-}
-
 /// The menus' state (the UI thread's; locked only around its own reads and writes).
 static MENUS: Mutex<Menus> = Mutex::new(Menus {
     descriptions: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],

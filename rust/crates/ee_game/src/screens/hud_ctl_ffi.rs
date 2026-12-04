@@ -302,27 +302,15 @@ pub unsafe extern "C" fn ee_screens_command_units(
     }
 }
 
-/// cbindgen:ignore
-mod su_sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_su_hide(box_: *mut c_void);
-    }
-}
-
 /// `EEUICSelectUnits`' constructor body (0x25958f): hidden, its click and lasso handlers referenced, always dirty.
 ///
 /// # Safety
 /// `box_` is the box being constructed (its handlers set).
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
-    // SAFETY: the contract
-    unsafe {
-        su_sys::ee_screenscpp_su_hide(box_);
-        su_handlers(box_, crate::screens::obj_direct::ref_reference);
-        crate::screens::uit_sound::su_always_dirty(box_ as usize);
-    }
+    ee_ui::direct::with_fields(box_, |r| r.mDisplayMode = 0);
+    su_handlers(box_, crate::screens::obj_direct::ref_reference);
+    crate::screens::uit_sound::su_always_dirty(box_ as usize);
 }
 
 /// `EEUICSelectUnits`' destructor body: its click and lasso handlers released.

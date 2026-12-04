@@ -134,6 +134,19 @@ impl CppDialog {
                 direct::group_call(group, ee_ui::groupobj::EeUiEntityGroupCall::Enable, 0);
                 0
             }
+            EE_SCREENS_DLG_MESSAGE_SIZE => {
+                crate::screens::ui15a_direct::control_set_rect(label, 0.0, 0.0, a as f32 - 1.0, b as f32 - 1.0);
+                0
+            }
+            EE_SCREENS_DLG_SWITCH => {
+                crate::screens::ui15a_direct::ui_switch_to_form(form);
+                0
+            }
+            EE_SCREENS_DLG_PLACE => {
+                crate::screens::ui15a_direct::dlg_place(slot(a));
+                0
+            }
+            EE_SCREENS_DLG_LINE_HEIGHT => crate::screens::ui15a_direct::dlg_line_height(),
             _ => return None,
         })
     }
@@ -142,25 +155,19 @@ impl CppDialog {
 #[cfg(not(test))]
 impl DialogCpp for CppDialog {
     fn dialog(&self, form: Cpp, slots: *mut usize, op: u32, a: u32, b: u32) -> u32 {
-        extern "C" {
-            fn ee_screenscpp_dialog(dialog: *mut core::ffi::c_void, slots: *mut usize, op: u32, a: u32, b: u32) -> u32;
-        }
         if let Some(r) = self.direct(form, slots, op, a, b) {
             return r;
         }
         // SAFETY: the kind's six slots, live for the call
-        if let Some(r) = crate::screens::dialog_calls::call(
+        crate::screens::dialog_calls::call(
             &mut crate::screens::game_cpp::Ffi,
             form as usize,
             unsafe { &mut *(slots as *mut [usize; 6]) },
             op,
             a,
             b,
-        ) {
-            return r;
-        }
-        // SAFETY: the live box and its slots
-        unsafe { ee_screenscpp_dialog(form, slots, op, a, b) }
+        )
+        .unwrap_or(0)
     }
 }
 

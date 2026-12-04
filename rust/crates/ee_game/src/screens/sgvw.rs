@@ -139,14 +139,6 @@ mod game {
 
     use super::Lines;
 
-    /// cbindgen:ignore
-    mod sys {
-        extern "C" {
-            /// `gWorld.mLock` (TEST ONLY, `UI Events/EEScreens.cpp`).
-            pub fn ee_screenscpp_sgvw_world_lock() -> *const core::ffi::c_void;
-        }
-    }
-
     struct Sink {
         file: std::fs::File,
         lines: Lines,
@@ -175,8 +167,7 @@ mod game {
     /// A read begins: `None` when the trace is off.
     pub(crate) fn begin() -> Option<Begun> {
         sink()?;
-        // SAFETY: a TEST ONLY accessor of a global's member
-        let lock = unsafe { sys::ee_screenscpp_sgvw_world_lock() };
+        let lock = crate::gamecpp::records::world_rts(crate::gamecpp::records::g_world()).mLock;
         let held = if lock.is_null() { (0, 0) } else { ee_base::ts::held::held(lock as usize) };
         Some(Begun(held, THREAD.with(|t| *t)))
     }

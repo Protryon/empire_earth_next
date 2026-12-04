@@ -3,20 +3,10 @@
 
 use core::ffi::c_void;
 
+use crate::screens::ui15a_direct;
 use crate::screens::ui_manager;
 use crate::screens::ui_objects::{self, EeScreensUiManagerFields};
 use crate::screens::ui_thread::UiHost;
-
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_um_music(call: *mut c_void);
-        pub fn ee_screenscpp_um_base_keyboard(call: *mut c_void) -> i64;
-        pub fn ee_screenscpp_um_base_mouse(call: *mut c_void) -> i64;
-    }
-}
 
 struct ManagerHost(*mut c_void);
 
@@ -32,29 +22,26 @@ impl UiHost for ManagerHost {
         {
             return r;
         }
-        // SAFETY: the host's live call record (the mouse's location set for the base mouse)
-        unsafe {
-            match op {
-                ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => {
-                    crate::cp_engine::ee_cp_engine_choice_count() as core::ffi::c_ulong as i64
-                }
-                ui_manager::EE_SCREENS_UM_OP_MUSIC => {
-                    sys::ee_screenscpp_um_music(self.0);
-                    0
-                }
-                ui_manager::EE_SCREENS_UM_OP_CITIZENS => crate::screens::uit_lobby::world_long(
-                    ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32,
-                ),
-                ui_manager::EE_SCREENS_UM_OP_POST_F9 => {
-                    crate::screens::ui_helpers::post_f9(&mut crate::screens::game_cpp::Ffi);
-                    0
-                }
-                ui_manager::EE_SCREENS_UM_OP_BASE_KEYBOARD => sys::ee_screenscpp_um_base_keyboard(self.0),
-                ui_manager::EE_SCREENS_UM_OP_BASE_MOUSE => sys::ee_screenscpp_um_base_mouse(self.0),
-                _ => {
-                    let _ = (b, c);
-                    0
-                }
+        match op {
+            ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => {
+                crate::cp_engine::ee_cp_engine_choice_count() as core::ffi::c_ulong as i64
+            }
+            ui_manager::EE_SCREENS_UM_OP_MUSIC => {
+                ui15a_direct::um_music(self.0);
+                0
+            }
+            ui_manager::EE_SCREENS_UM_OP_CITIZENS => crate::screens::uit_lobby::world_long(
+                ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32,
+            ),
+            ui_manager::EE_SCREENS_UM_OP_POST_F9 => {
+                crate::screens::ui_helpers::post_f9(&mut crate::screens::game_cpp::Ffi);
+                0
+            }
+            ui_manager::EE_SCREENS_UM_OP_BASE_KEYBOARD => ui15a_direct::um_base_keyboard(self.0),
+            ui_manager::EE_SCREENS_UM_OP_BASE_MOUSE => ui15a_direct::um_base_mouse(self.0),
+            _ => {
+                let _ = (b, c);
+                0
             }
         }
     }
