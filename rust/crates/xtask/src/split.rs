@@ -29,33 +29,25 @@ pub const RECORDS: &str = "records";
 /// render FFI change would rebuild a records header's users. A member of that type stays `EeGeBoundingBox` (the
 /// class's base).
 pub const CPP_VALUES: &[(&str, &str, &str)] = &[
-    ("EeGe2DPoint", "GE2DPoint", "lle/GE2DPoint.h"),
-    ("EeGe3DPoint", "GE3DPoint", "lle/GE3DPoint.h"),
-    ("EeGeVector", "GEVector", "lle/GE3DPoint.h"),
-    ("EeGe3DLine", "GE3DLine", "lle/GE3DLine.h"),
-    ("EeGe3DPlane", "GE3DPlane", "lle/GE3DLine.h"),
-    ("EeGeTransformation", "GETransformation", "lle/GETransformation.h"),
-    ("EeGeOrientation", "GEOrientation", "lle/GETransformation.h"),
-    ("EeGeQuaternion", "GEQuaternion", "lle/GEQuaternion.h"),
-    ("EeGeRectangle", "GERectangle", "lle/GERectangle.h"),
-    ("EeGeColor", "GEColor", "lle/GEColor.h"),
-    ("EeU2DPointLong", "U2DPoint<long>", "lle/U2DPoint.h"),
-    ("EeU2DPointFloat", "U2DPoint<float>", "lle/U2DPoint.h"),
+    ("EeGe2DPoint", "GE2DPoint", "lle/LowLevelEngine.h"),
+    ("EeGe3DPoint", "GE3DPoint", "lle/LowLevelEngine.h"),
+    ("EeGeVector", "GEVector", "lle/LowLevelEngine.h"),
+    ("EeGe3DLine", "GE3DLine", "lle/LowLevelEngine.h"),
+    ("EeGe3DPlane", "GE3DPlane", "lle/LowLevelEngine.h"),
+    ("EeGeTransformation", "GETransformation", "lle/LowLevelEngine.h"),
+    ("EeGeOrientation", "GEOrientation", "lle/LowLevelEngine.h"),
+    ("EeGeQuaternion", "GEQuaternion", "lle/LowLevelEngine.h"),
+    ("EeGeRectangle", "GERectangle", "lle/LowLevelEngine.h"),
+    ("EeGeColor", "GEColor", "lle/LowLevelEngine.h"),
+    ("EeU2DPointLong", "U2DPoint<long>", "lle/LowLevelEngine.h"),
+    ("EeU2DPointFloat", "U2DPoint<float>", "lle/LowLevelEngine.h"),
     // the string handles (LLE/UI round 5: one pointer to a Rust-owned record)
-    ("EeUStringObj", "UString", "lle/UString.h"),
-    ("EeUWideStringObj", "UWideString", "lle/UWideString.h"),
+    ("EeUStringObj", "UString", "lle/LowLevelEngine.h"),
+    ("EeUWideStringObj", "UWideString", "lle/LowLevelEngine.h"),
 ];
 
-/// The lle math headers a records header that uses a C++ value class includes first, in the engine's order (they
-/// need each other: `lle/LowLevelEngine.h`'s geometry block).
-const CPP_VALUE_CHAIN: &[&str] = &[
-    "lle/LowLevelEngineCore.h",
-    "lle/GE2DPoint.h",
-    "lle/GE3DPoint.h",
-    "lle/GE3DLine.h",
-    "lle/GERectangle.h",
-    "lle/GETransformation.h",
-];
+/// The lle header a records header that uses a C++ value class includes first.
+const CPP_VALUE_CHAIN: &[&str] = &["lle/LowLevelEngine.h"];
 
 /// The crate directories whose records headers keep the mirrors' C names (see [`CPP_VALUES`]).
 const NO_CPP_VALUES: &[&str] = &["base", "render"];
@@ -1014,11 +1006,7 @@ pub struct G { pub x: u8 }
         let records = &headers["sim/records"];
         assert!(records.contains("struct EeUnitsFields {\n  GE3DPoint mPos;\n  Kind mKind;\n};"), "{records}");
         assert!(records.contains("enum class Kind"));
-        assert!(
-            records.contains("#include \"rust/base/records.h\"\n#include \"lle/LowLevelEngineCore.h\"\n"),
-            "{records}"
-        );
-        assert!(records.contains("#include \"lle/GE3DPoint.h\"\n"), "{records}");
+        assert!(records.contains("#include \"rust/base/records.h\"\n#include \"lle/LowLevelEngine.h\"\n"), "{records}");
         assert!(records.contains("static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint)"));
         assert!(!records.contains("extern \"C\""));
         assert!(headers["base/records"].contains("struct EeGe3DPoint {"));
