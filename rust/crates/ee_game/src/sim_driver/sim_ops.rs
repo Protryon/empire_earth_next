@@ -367,7 +367,7 @@ pub fn location(cx: usize) -> GeTransformation {
 }
 
 /// The float operations answered here (as [`direct`]).
-fn direct_float(op: O, p: usize) -> Option<f64> {
+fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
     use gc::records as rec;
     Some(match op {
         O::ComplexAttack => f64::from(rec::stats(rec::un(p).mStats as usize).mAttack),
@@ -375,7 +375,7 @@ fn direct_float(op: O, p: usize) -> Option<f64> {
         O::DmCxLocX => f64::from(location(p).m[0][3]),
         O::DmCxLocY => f64::from(location(p).m[1][3]),
         O::DmCxLocZ => f64::from(location(p).m[2][3]),
-        _ => return None,
+        _ => return crate::test_fixture::sim_direct_float(op, p, a),
     })
 }
 
@@ -387,7 +387,7 @@ fn direct_text(op: O, p: usize, a: i64) -> Option<String> {
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default(),
         ),
-        _ => None,
+        _ => crate::test_fixture::sim_direct_text(op, p),
     }
 }
 
@@ -435,7 +435,7 @@ pub fn hd(op: O, p: usize, a: &[i64], f: &[f32]) -> f32 {
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct_float(op, p) {
+    if let Some(r) = direct_float(op, p, &ai) {
         return r as f32;
     }
     // SAFETY: as call
@@ -447,7 +447,7 @@ pub fn hdd(op: O, p: usize, a: &[i64]) -> f64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let fi = [0f32; 4];
-    if let Some(r) = direct_float(op, p) {
+    if let Some(r) = direct_float(op, p, &ai) {
         return r;
     }
     // SAFETY: as call
