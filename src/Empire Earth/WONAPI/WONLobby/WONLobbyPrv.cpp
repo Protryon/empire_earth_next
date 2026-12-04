@@ -11,6 +11,7 @@
 #include <set>
 #include <vector>
 #include "lle/LowLevelEngine.h"
+#include "lle/GETextureManager.h"
 #include "lle/NEMessage.h"
 #include "lle/NEProtocol.h"
 #include "lle/NESynchronousCommunications.h"
@@ -35,6 +36,8 @@
 #include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_gui/soundobj.h" // the lobby's sounds
 #include "rust/won_gui/listenobj.h"
+#include "rust/won_gui/gamewin.h"
+#include "rust/won_gui/compcfg.h"
 #include "platform/PlatThread.h"
 #include "rust/won_lobby/errscreen.h"
 #include "rust/won_lobby/lobbyrun.h"
@@ -54,6 +57,19 @@ using namespace WONAPI;
 // of ee_won's table (resource.rs: each one's section, key and kind in the original's load order, EeWonLobbyRes their
 // names); the original's named globals (0x5663f4..0x566a9c) are one slot per row (LOBBY_STRING(name) etc.)
 LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT]; // (loaded by resource.rs's glue, R6 WON round 54)
+
+// GUI static-init registrations (folded from WindowManager.cpp when deleted in R6 WON round 56)
+namespace WONAPI {
+static intptr_t WonPackShiftHost(EeWonImageHost op, intptr_t, intptr_t, intptr_t, intptr_t)
+{ switch (op) { case EeWonImageHost::PackShift: return WindowManager::GetDefaultWindowManager() != NULL ? (intptr_t)GETextureManager::GetTexturePackLogicalShift() : 0; default: return 0; } }
+static void WonGuiRef(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
+[[maybe_unused]] static const bool sWonGuiInit = (
+    ee_won_wm_set_image_host(WonPackShiftHost),
+    ee_won_graphics_register(NULL, EE_WON_SCHEME_COLORS_AT),
+    ee_won_comp_host_register(ee_won_comp_game_host),
+    ee_won_gui_ref_register(WonGuiRef),
+    true);
+}
 
 // the makers lobbyalloc.rs's allocators call (R6 WON round 56: LobbyCtrlHost and LobbyDialogHost gone)
 namespace WONAPI {
@@ -571,13 +587,6 @@ static EEGameOptionsPlayer sEELobbyPlayer; // the game player being made (EELobb
 static EEGameOptionsPlayer sEELobbyHostMe; // the host's player
 static UWideString sEELocalAddress; // the local address handed out
 static ResourceConfigTablePtr sEELobbyResources;
-static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
-{
-    SmartPtr<Component> aPtr;
-    SafeGetDialog(inConfig, aPtr, inKind, inName, "EELobbyInit.cpp", inLine);
-    if (aPtr.get() != NULL) aPtr->AddRef();
-    return (intptr_t)aPtr.get();
-}
 
 static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
 {
@@ -593,11 +602,11 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, i
     case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
     case Op::ResInit: sEELobbyResources = WONNewResourceTable(); return (intptr_t)sEELobbyResources->mTable; // (eeresource.rs game_init)
     // EELobbyAddResources: the LobbyGlobal section with the lobby music
-    case Op::ResAddMusic: sEELobbyResources->AddConfig("LobbyGlobal", NULL)->AddSound("LobbyMusic", (Sound*)ee_won_eesound_music()); return 0;
+    case Op::ResAddMusic: ee_won_cc_table_add_sound(sEELobbyResources.mPtr, "LobbyGlobal", "LobbyMusic", ee_won_eesound_music()); return 0;
     case Op::ResAddLoader: ee_won_lobby_add_loader(sEELobbyResources.mPtr, [](void* c) { ee_won_eeglue_call(EeWonEeGlueCall::GetComponents, (intptr_t)c, 0, 0); }); return 0;
     case Op::ResDone: sEELobbyResources = NULL; return 0;
-    case Op::FindConnectDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", 329);
-    case Op::FindFileDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", 328);
+    case Op::FindConnectDialog: return (intptr_t)ee_won_lobby_find_dialog_held(reinterpret_cast<void*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", "EELobbyInit.cpp", 329);
+    case Op::FindFileDialog: return (intptr_t)ee_won_lobby_find_dialog_held(reinterpret_cast<void*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", "EELobbyInit.cpp", 328);
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
     case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)

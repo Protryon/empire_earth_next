@@ -1377,6 +1377,33 @@ pub extern "C" fn ee_won_lobby_show_error(title: *const c_void, text: *const c_v
     lobbyprv::dlg_call(EeWonDlgLogicCall::ShowError, title as isize, text as isize, 0);
 }
 
+/// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_lobby_find_dialog_held(
+    config: *mut c_void,
+    kind: crate::lobbydlg::EeWonLobbyDlgKind,
+    name: *const c_char,
+    file: *const c_char,
+    line: i32,
+) -> *mut c_void {
+    if name.is_null() || file.is_null() {
+        return null_mut();
+    }
+    // SAFETY: static C strings
+    let (name_c, file_c) = unsafe { (std::ffi::CStr::from_ptr(name), std::ffi::CStr::from_ptr(file)) };
+    let d = ee_won_gui::compcfg::game_child_component(config as isize, name_c.to_bytes());
+    let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
+    // SAFETY: `r` is null or live `EeWonLobbyDlg`
+    if r.is_null() || unsafe { crate::lobbydlg::ee_won_lobbydlg_kind(r) } != kind {
+        ee_won_gui::compcfg::raise_missing(name_c.to_bytes(), file_c, line);
+        return null_mut();
+    }
+    if !d.is_null() {
+        rc(true, d as isize);
+    }
+    d
+}
+
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client: *mut c_void) {

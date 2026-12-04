@@ -62,7 +62,7 @@ CHECKS = [
                             "TextAppendParserTarget", "TextAppendQuoteClose", "TextHeldOut", "TextDrop")}),
     # the generic widget shells' calls out (R6 WONLobby round 20): the C++ host answers what the base classes'
     # Rust objects do not (shell.rs Sh routes the component's, button's and MS button's calls to them in the game)
-    dict(enum="EeWonShellHostOp", header="won_gui/shell.h", hosts=[GUI / "WindowManager.cpp"],
+    dict(enum="EeWonShellHostOp", header="won_gui/shell.h", hosts=[],
          # R6 WON GUI round 37: the references are the game's reference function's (gamewin.rs rf)
          rust=[(RS / "ee_won_gui" / "src" / "shell.rs", "host", True),
                # R6 WON GUI round 38: the message box's window calls on a game window (gamewin.rs)
@@ -78,7 +78,7 @@ CHECKS = [
                       # R6 WON GUI round 46: the skin layouts' calls are the game's before the host's
                       SkinCall="gamehost.rs skin_op answers it in the game; a driver's host otherwise")),
     # the images' calls out (R6 WONLobby round 24: imgobj.rs): every one the images' host answers
-    dict(enum="EeWonImageHost", header="won_gui/imgobj.h", hosts=[GUI / "WindowManager.cpp"],
+    dict(enum="EeWonImageHost", header="won_gui/imgobj.h", hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_gui" / "src" / "imgobj.rs", "href", True),
                # R6 WON GUI round 39: the Graphics is gfxrun.rs's record, made and run there in the game
                (RS / "ee_won_gui" / "src" / "gfxrun.rs", "image_host_op"),
@@ -86,12 +86,13 @@ CHECKS = [
                (RS / "ee_won_gui" / "src" / "imgobj.rs", "wrap", True),
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "image_game_op", True)], allowed={}),
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
-    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
+    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
          # R6 WON round 53: ComponentConfig's hooks (compcfg.rs Cx::game_virtual)
          # R6 WON round 54: ConfigObject's group calls on the Rust groups (compcfg.rs Cx::group_op)
+         # R6 WON round 56: CcHost moved to compcfg.rs rust_cc_host (WindowManager.cpp deleted)
          rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op"), (RS / "ee_won_gui" / "src" / "compcfg.rs", "game_virtual"),
-               (RS / "ee_won_gui" / "src" / "compcfg.rs", "group_op")],
+               (RS / "ee_won_gui" / "src" / "compcfg.rs", "group_op"), (RS / "ee_won_gui" / "src" / "compcfg.rs", "rust_cc_host")],
          allowed={**{v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
                   for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")},
@@ -103,7 +104,7 @@ CHECKS = [
                      for v in ("AllocConfig", "Glue")},
                   "SetMessage": "R6 WON round 54: the game's message is the exception channel's (exc.rs); the drivers' "
                                 "frames take it"}),
-    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
+    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[],
          rust=[], allowed={v: "R6 WON round 34: compcfg.rs's ref_op picks the kind's AddRef / Release op (no C++ case)"
                            for v in ("Config", "Res", "Image", "Font", "Sound", "Component")}),
     # the lobby events' members are read in Rust (R6 WONLobby round 18)

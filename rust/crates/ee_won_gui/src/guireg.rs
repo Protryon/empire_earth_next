@@ -278,7 +278,7 @@ const ENTRIES: [(EeWonGuiReg, EeWonCfgKind, Make); 66] = [
     (EeWonGuiReg::ImageFilter, EeWonCfgKind::ImageFilter, Make::Fn(0)),
     (EeWonGuiReg::Font, EeWonCfgKind::Font, Make::Fn(0)),
     (EeWonGuiReg::WONSkin, EeWonCfgKind::WonSkin, CPP),
-    (EeWonGuiReg::WONButtonSkin, EeWonCfgKind::WonButton, CPP),
+    (EeWonGuiReg::WONButtonSkin, EeWonCfgKind::WonButton, Make::Shell(EeWonShellKind::WonButton, [0, 0, 0])),
     (EeWonGuiReg::WONScrollbarSkin, EeWonCfgKind::WonScrollbar, Make::Shell(EeWonShellKind::WonScrollbar, [1, 0, 0])),
     (
         EeWonGuiReg::WONHeaderButtonSkin,
@@ -346,6 +346,8 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::TreeArea => M::TreeArea,
         EeWonGuiReg::InputBox => M::InputBox,
         EeWonGuiReg::TabCtrl => M::TabCtrl,
+        // R6 WON round 56
+        EeWonGuiReg::ScreenContainer => M::ScreenContainer,
         _ => return None,
     })
 }
@@ -379,11 +381,13 @@ pub fn game_config_init() {
 /// `host` answers every `EeWonGuiReg` with function pointers the configs' allocation calls.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
-    let Some(host) = host else { return };
+    if host.is_none() && !crate::compobj::is_real_game() {
+        return;
+    }
     for (name, (e, kind, comp)) in NAMES.iter().zip(ENTRIES) {
-        // SAFETY: the caller's host
-        let comp = if comp == CPP { Make::Fn(unsafe { host(e) } as usize) } else { comp };
-        // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48: their C++ factories went)
+        // SAFETY: the caller's host (or 0 in the game where every entry is Rust-made)
+        let comp = if comp == CPP { Make::Fn(host.map_or(0, |h| unsafe { h(e) } as usize)) } else { comp };
+        // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48..56: their C++ factories went)
         let comp = match (comp, made_class(e)) {
             (Make::Fn(0), Some(k)) if crate::compobj::is_real_game() => Make::Made(k),
             _ => comp,

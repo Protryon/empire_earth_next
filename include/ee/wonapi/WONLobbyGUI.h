@@ -287,13 +287,13 @@ protected:
 template<> struct WONMadeClassOf<LayoutPoint> { static constexpr EeWonMadeClass k = EeWonMadeClass::LayoutPoint; };
 template<> struct WONMadeClassOf<Container> { static constexpr EeWonMadeClass k = EeWonMadeClass::Container; };
 
-// ScreenContainer (0x88 bytes); constructor 0x306a20, destructor 0x306a60; points at the current screen.
+#ifdef EE_WON_DRIVER
 class ScreenContainer : public Container {
 public:
     ScreenContainer() : mCurScreen(NULL) {}
-    // Implicit destructor (0x306a60) jumps to Container's at 0x2f5e80; the screen at +0x84 is not owned.
     Component* mCurScreen; //84, borrowed
 };
+#endif
 
 
 // The child layout instructions (R6 WON round 31): each class's numbers, its component list, its group and its enabled

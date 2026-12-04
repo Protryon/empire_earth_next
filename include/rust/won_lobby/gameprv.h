@@ -107,6 +107,13 @@ int32_t ee_won_lobby_message_box_yes_no(const void *title, const void *text, boo
 /// `gLobbyData->mDialogLogic->ShowError(title, text)` (`title`/`text` are `const GUIString*`).
 void ee_won_lobby_show_error(const void *title, const void *text);
 
+/// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
+void *ee_won_lobby_find_dialog_held(void *config,
+                                    EeWonLobbyDlgKind kind,
+                                    const char *name,
+                                    const char *file,
+                                    int32_t line);
+
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
 void ee_won_lobby_staging_bytes(const void *data, size_t len, void *client);
 
