@@ -101,6 +101,10 @@ mod sys {
         ) -> i32;
         /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
+        /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
+        pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, out_shielded: *mut bool) -> bool;
+        /// `ee_units_lf_can_heal` (`ee_sim::units::uu_fill`).
+        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
     }
 }
 
@@ -1576,4 +1580,403 @@ pub(crate) fn bars_copy_text_rect(control: usize, out: crate::screens::game_cpp:
 
 pub(crate) fn bars_line_height(control: usize) -> u64 {
     direct::list_call(control as Cpp, EeUiListCall::LineHeight, 0, 0).unwrap_or(0) as c_ulong as u64
+}
+
+// ---- Batch 1: map background image, upgrade, command units, portrait, select units, unit hack, cursor
+
+fn mb_image_attrs(kind: ee_render::gestate::GEImageFileType) -> i64 {
+    use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
+    let file = ptr_slot(S::kScratchMBFile) as *mut c_void;
+    let desc = plain::<SurfDesc>(S::kScratchMBDescription);
+    let bits = plain::<c_ulong>(S::kScratchMBBits);
+    // SAFETY: live scratch file spec, surface description, and bit-depth out slot
+    unsafe {
+        ee_render::openformats::surface_file::surf_attributes(
+            file,
+            kind as u8,
+            &mut (*desc).width,
+            &mut (*desc).height,
+            bits,
+        ) as i64
+    }
+}
+
+fn mb_image_load(kind: ee_render::gestate::GEImageFileType) -> i64 {
+    let image = ptr_slot(S::kScratchMBImage) as *mut c_void;
+    let file = ptr_slot(S::kScratchMBFile) as *mut c_void;
+    // SAFETY: live scratch GESurface* and FSFileSpec*
+    unsafe { ee_render::openformats::surface_file::surf_load(image, file, kind as u8) as i64 }
+}
+
+pub(crate) fn mb_attributes_png() -> i64 {
+    mb_image_attrs(ee_render::gestate::GEImageFileType::kImageFilePNG)
+}
+
+pub(crate) fn mb_attributes_jpg() -> i64 {
+    mb_image_attrs(ee_render::gestate::GEImageFileType::kImageFileJPG)
+}
+
+pub(crate) fn mb_load_png() -> i64 {
+    mb_image_load(ee_render::gestate::GEImageFileType::kImageFilePNG)
+}
+
+pub(crate) fn mb_load_jpg() -> i64 {
+    mb_image_load(ee_render::gestate::GEImageFileType::kImageFileJPG)
+}
+
+/// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): pointers, then `mText`, then `mReason`.
+#[repr(C)]
+struct UpgradeCallHead {
+    o: crate::screens::hud_fields::EeScreensUpgradeCallObjects,
+    text: crate::screens::hud_direct::CppWide,
+    reason: crate::screens::hud_direct::CppWide,
+}
+
+unsafe extern "C" fn assign_wide_rec(target: *mut c_void, text: *const c_char) {
+    // SAFETY: live `EeUWideString` handle and NUL-terminated C string
+    unsafe { ee_base::ustring::ee_uwstring_assign_text(target as *mut ee_base::ustring::EeUWideString, text) };
+}
+
+fn editor_first_selected_unit() -> usize {
+    // SAFETY: live scenario editor form
+    unsafe {
+        if crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) == 0 {
+            0
+        } else {
+            let id = crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), 0);
+            ee_sim::units::ffi::ee_units_resolve(id) as usize
+        }
+    }
+}
+
+pub(crate) fn upx_editor_unit(_call: usize, _a: i64, _b: i64) -> i64 {
+    editor_first_selected_unit() as i64
+}
+
+pub(crate) fn up_editor_complex(_call: usize) -> usize {
+    let u = editor_first_selected_unit();
+    r::un(u).mComplexUnit as usize
+}
+
+pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
+    let c = call as *mut UpgradeCallHead;
+    // SAFETY: live `EEUIBUpgradeCall`, live `EEUnit*` and `EEUIBUpgrade*`
+    let btn = unsafe { (*c).o.mButton as usize };
+    let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
+    let stats = r::un(a as usize).mStats as usize;
+    let uc = r::stats_links(stats).mUnitClass as usize;
+    // SAFETY: live class fields and upgrade call string handle
+    unsafe {
+        ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr, assign_wide_rec, (*c).text.rec.cast());
+    }
+}
+
+pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
+    let c = call as *mut UpgradeCallHead;
+    // SAFETY: live `EEUIBUpgradeCall`
+    let btn = unsafe { (*c).o.mButton as usize };
+    let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
+    let stats = r::un(a as usize).mStats as usize;
+    let uc = r::stats_links(stats).mUnitClass as usize;
+    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
+    // SAFETY: live unit class, upgrade table, stats, levels, and call text
+    unsafe {
+        let gain = ee_sim::units::improve::ee_units_improve_gain_records(
+            r::uc(uc),
+            r::uc_links(uc).mImprovements,
+            r::stats(stats),
+            levels,
+            b as i32,
+            attr as i32,
+        );
+        let text = format!(" + {gain}");
+        crate::screens::hud_direct::wide_assign(&mut (*c).text, text.as_bytes());
+    }
+}
+
+pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
+    let c = call as *const UpgradeCallHead;
+    // SAFETY: live `EEUIBUpgradeCall`
+    let btn = unsafe { (*c).o.mButton as usize };
+    let (attr, se) = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| {
+        (f.mAttribute, f.mScenarioEditor)
+    });
+    // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_UPGRADE)` and live unit
+    unsafe {
+        let action = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE) as usize;
+        let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
+        crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
+            fields,
+            a as usize as *mut c_void,
+            attr as i32,
+            b != 0,
+            !se,
+        );
+        crate::screens::obj_direct::ref_release(action);
+    }
+}
+
+pub(crate) fn cu_model_new(cu: usize) {
+    let mm_ptr = get!(gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager;
+    // SAFETY: live `gModelManager` (sole member `mRust`)
+    let model = unsafe {
+        ee_render::ge::manobj::ee_ge_modman_create(*mm_ptr, 2, 4, 1, 0, 1, 0, c"Unit Direction Model".as_ptr(), 1)
+    };
+    with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = model);
+}
+
+fn pt_unit(p: usize) -> usize {
+    let id = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| f.mUnitID);
+    ee_sim::units::ffi::ee_units_resolve(id) as usize
+}
+
+pub(crate) fn pt_unit_release(p: usize) {
+    // SAFETY: live portrait unit
+    unsafe { ee_sim::units::cu_fwd_view::unit_dereference(pt_unit(p) as u64) };
+}
+
+pub(crate) fn pt_unit_acquire(p: usize) {
+    // SAFETY: live portrait unit
+    unsafe { ee_sim::units::cu_fwd_view::unit_reference(pt_unit(p) as u64) };
+}
+
+pub(crate) fn pt_face_texture(p: usize) {
+    let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
+        (f.mPortrait as usize, f.mButton as usize)
+    });
+    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index());
+}
+
+pub(crate) fn pt_face_bitmap(p: usize) {
+    let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
+        (f.mPortrait as usize, f.mButton as usize)
+    });
+    button_set_face(btn, bmp, p);
+}
+
+pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
+    let stats = r::un(unit).mStats as usize;
+    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
+    // SAFETY: live unit upgrade's 16 improvement levels
+    unsafe { *levels.add(kind as c_long as usize) as c_long as i64 }
+}
+
+pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
+    let row = (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64
+        + kind as c_long as i64) as u32;
+    ee_data::tables::ee_data_world_entry(row).mLongValue as c_ulong as i64
+}
+
+pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
+    let row = (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64
+        + kind as c_long as i64) as u32;
+    ee_data::tables::ee_data_world_entry(row).mLongValue2 as c_ulong as i64
+}
+
+pub(crate) fn pt_total_cost(unit: usize) -> i64 {
+    let stats = r::un(unit).mStats as usize;
+    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
+    // SAFETY: `EEUnitClassImprovement::mTotalCost` immediately follows `int32_t mLevels[16]`
+    unsafe { *(levels.add(16) as *const c_long) as i64 }
+}
+
+pub(crate) fn pt_unit_building(p: usize) -> bool {
+    let uc = r::un(pt_unit(p)).mUnitClass as usize;
+    let cat = r::uc(uc).mCategory as usize;
+    cat < 256
+        && ee_sim::units::cls_dispatch::EE_UNIT_CLASS_BODIES[ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING]
+            [cat]
+            == 1
+}
+
+pub(crate) fn pt_name_improvement(p: usize) {
+    let u = pt_unit(p);
+    let stats = r::un(u).mStats as usize;
+    let stats_uc = r::stats_links(stats).mUnitClass as usize;
+    let uc = r::un(u).mUnitClass as usize;
+    let player = r::rts(u).mPlayer as u64;
+    // SAFETY: live unit, player, queued improvement table, and scratch string
+    unsafe {
+        let queued = (*ee_sim::world::player_fields::fields_of(player)).mQueued;
+        let unit_type = r::uc(uc).mUnitType as c_ulong;
+        let kind = ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as c_long;
+        ee_sim::units::improve::ee_units_improvement_name(
+            r::uc(stats_uc),
+            kind,
+            assign_wide_rec,
+            str_direct::scratch_handle(S::kScratchPTName).cast(),
+        );
+    }
+}
+
+pub(crate) fn su_lasso_type(ctl: usize, unit: usize, mode: i64) {
+    let lasso =
+        with_rec!(ctl, SelectUnits, crate::screens::hud_fields::EeScreensSelectUnitsObjects, |f| f.mLasso as usize);
+    let vp = core::ptr::addr_of!(gobj::gViewport) as *const GeViewport;
+    let unit_type = r::uc(r::un(unit).mUnitClass as usize).mUnitType as u32;
+    let unit_id = r::rts(unit).mUnitID as i32;
+    // SAFETY: live lasso action, viewport rectangle, and unit
+    unsafe {
+        crate::screens::game_actions_ffi::ee_screens_ga_select_units(
+            rec::<crate::screens::game_actions::EeScreensGaFields>(lasso, Rec::Action),
+            core::ptr::addr_of!((*vp).view_rectangle).cast(),
+            mode as c_long as i32,
+            unit_type,
+            unit_id,
+        );
+    }
+}
+
+pub(crate) fn su_point_at(ctl: usize) {
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(crate::screens::uit_direct::sh_control_form(ctl));
+    let p = Ge2DPoint { x, y };
+    crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+        (&p as *const Ge2DPoint).cast(),
+        plain::<*mut c_void>(S::kScratchShimTile),
+        plain::<Ge3DPoint>(S::kScratchUHPoint).cast(),
+        false,
+    );
+}
+
+pub(crate) fn uh_class_name(index: i32, name: EeScreensShimOut) {
+    let uc = r::uc_at(index as usize);
+    let mname = rec::<EeUStringObj>(uc, Rec::ClassName);
+    // SAFETY: live `EEUnitClass::mName` and out buffer
+    unsafe {
+        let s = ee_ustring_text((*mname).rec);
+        if !s.is_null() {
+            let bytes = core::ffi::CStr::from_ptr(s).to_bytes();
+            crate::screens::game_cpp::ee_screens_shim_out(name.0, bytes.as_ptr(), bytes.len());
+        }
+    }
+}
+
+pub(crate) fn uh_point(x: f32, y: f32) -> bool {
+    let p = Ge2DPoint { x, y };
+    crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+        (&p as *const Ge2DPoint).cast(),
+        plain::<*mut c_void>(S::kScratchShimTile),
+        plain::<Ge3DPoint>(S::kScratchUHPoint).cast(),
+        true,
+    )
+}
+
+fn cursor_read(ctx: usize) -> &'static crate::screens::hud_direct::EeScreensCursorRead {
+    // SAFETY: live cursor read context
+    unsafe { &*(ctx as *const crate::screens::hud_direct::EeScreensCursorRead) }
+}
+
+fn can_attack_class(cx: usize, target_class: usize) -> bool {
+    let target = r::uc(target_class);
+    let stats = r::stats(r::un(cx).mStats as usize);
+    let own_uc = r::uc(r::un(cx).mUnitClass as usize);
+    // SAFETY: reading C++ `bool` as raw byte
+    let is_flare = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(target.mIsFlare).cast::<u8>()) != 0 };
+    stats.mAttack > 0.0
+        && !is_flare
+        && ee_sim::combat::damage_table::ee_combat_damage_factor(target.mFamily as i32, own_uc.mAmmoType as i32) > 0.0
+}
+
+pub(crate) fn cur_mouse_over(ctx: usize) -> usize {
+    direct::form_call(cursor_read(ctx).form, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as usize
+}
+
+pub(crate) fn cur_t_has_model(ctx: usize) -> bool {
+    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize;
+    let off = ee_render::gfx::effect_reads::layout().gobj_model as usize;
+    // SAFETY: live graphic object's `mModel`
+    unsafe { *((gobj + off) as *const usize) != 0 }
+}
+
+pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::EeScreensShimF32Out) {
+    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize;
+    let off = ee_render::gfx::effect_reads::layout().gobj_default_point as usize;
+    // SAFETY: live graphic object's `mDefaultPoint` and caller's 3-float out buffer
+    unsafe {
+        let p = *((gobj + off) as *const Ge3DPoint);
+        *point.0 = p.x;
+        *point.0.add(1) = p.y;
+        *point.0.add(2) = p.z;
+    }
+}
+
+pub(crate) fn cur_t_place(ctx: usize, x: f32, y: f32, z: f32, aim: crate::screens::game_cpp::EeScreensShimF32Out) {
+    let cx = r::un(cursor_read(ctx).target as usize).mComplexUnit as usize;
+    let off = ee_sim::world::layout::layout().complex_location as usize;
+    // SAFETY: live complex unit's `mPhysicalModel.mLocation` and caller's 3-float out buffer
+    unsafe {
+        let loc = *((cx + off) as *const ee_base::math::types::GeTransformation);
+        let p = loc.apply_point(Ge3DPoint { x, y, z });
+        *aim.0 = p.x;
+        *aim.0.add(1) = p.y;
+        *aim.0.add(2) = p.z;
+    }
+}
+
+pub(crate) fn cur_can_gather(ctx: usize, flags: u32) -> bool {
+    let cr = cursor_read(ctx);
+    let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
+    let target = cr.target as usize;
+    let rts = r::rts(target);
+    // SAFETY: live selected group and target unit
+    unsafe {
+        let u = ee_sim::units::group_host::ee_units_group_get(grp, 4, flags as c_ulong as i64) as usize;
+        ee_sim::units::eu_body::game::ee_units_eu_can_gather(
+            u as *mut c_void,
+            cr.target,
+            rts.mTileX as i64,
+            rts.mTileY as i64,
+            0,
+            0,
+        ) != 0
+    }
+}
+
+pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
+    let cr = cursor_read(ctx);
+    let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
+    let target_cx = r::un(cr.target as usize).mComplexUnit;
+    // SAFETY: live selected group, target complex unit, and scratch bool slot
+    unsafe {
+        let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as c_long);
+        sys::ee_units_ucp_can_convert(u, target_cx.cast(), plain::<bool>(S::kScratchCurShielded))
+    }
+}
+
+pub(crate) fn cur_seen(ctx: usize) -> bool {
+    let cr = cursor_read(ctx);
+    // SAFETY: live target unit and player
+    unsafe {
+        ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(cr.target as usize as u64, cr.player as usize as u64, true)
+    }
+}
+
+pub(crate) fn cur_can_heal(ctx: usize) -> bool {
+    let cr = cursor_read(ctx);
+    let target_cx = r::un(cr.target as usize).mComplexUnit as usize as u64;
+    // SAFETY: live first unit and target complex unit
+    unsafe { sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0 }
+}
+
+pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
+    let cr = cursor_read(ctx);
+    let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
+    // SAFETY: live selected group and target unit
+    let u = unsafe { ee_sim::units::group_host::ee_units_group_unit(grp, index as c_long) as usize };
+    let cx = r::un(u).mComplexUnit as usize;
+    let tc = r::un(cr.target as usize).mUnitClass as usize;
+    can_attack_class(cx, tc)
+}
+
+pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
+    let cr = cursor_read(ctx);
+    let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
+    // SAFETY: live selected group, cargo entry, and target unit
+    unsafe {
+        let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as c_long) as usize;
+        let cx = r::un(u).mComplexUnit as usize;
+        let cargo_u = *r::cx(cx).mCargo.mData.add(cargo as usize) as usize;
+        let tc = r::un(cr.target as usize).mUnitClass as usize;
+        can_attack_class(cargo_u, tc)
+    }
 }

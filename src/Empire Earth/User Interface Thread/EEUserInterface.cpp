@@ -113,13 +113,6 @@
 // ---- the one-statement shims of ee_screens backgrounds_calls.rs (UI lane round 8: the frame's fill and pieces,
 // Open, the map's LoadBackground): each one call, no logic
 static_assert(sizeof(GEColor) == 3 * sizeof(float), "the generic background's mColor: hud_fields.rs [f32; 3]");
-// LoadBackground's image (the rest: ee_screens tk_direct.rs)
-extern "C" int64_t ee_screenscpp_mb_attributes_png()
-{ return GESurface::GetImageFileAttributes(*EEScratch<FSFileSpec*>(kScratchMBFile), kImageFilePNG, EEScratch<GESurfaceDescription>(kScratchMBDescription).mWidth, EEScratch<GESurfaceDescription>(kScratchMBDescription).mHeight, EEScratch<unsigned long>(kScratchMBBits)); }
-extern "C" int64_t ee_screenscpp_mb_attributes_jpg()
-{ return GESurface::GetImageFileAttributes(*EEScratch<FSFileSpec*>(kScratchMBFile), kImageFileJPG, EEScratch<GESurfaceDescription>(kScratchMBDescription).mWidth, EEScratch<GESurfaceDescription>(kScratchMBDescription).mHeight, EEScratch<unsigned long>(kScratchMBBits)); }
-extern "C" int64_t ee_screenscpp_mb_load_png() { return EEScratch<GESurface*>(kScratchMBImage)->Load(*EEScratch<FSFileSpec*>(kScratchMBFile), kImageFilePNG); }
-extern "C" int64_t ee_screenscpp_mb_load_jpg() { return EEScratch<GESurface*>(kScratchMBImage)->Load(*EEScratch<FSFileSpec*>(kScratchMBFile), kImageFileJPG); }
 
 // ==== EEUIBuildGate.cpp =============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIBuildGate.cpp (file name inferred: no __FILE__; RTTI class
@@ -145,35 +138,6 @@ extern "C" void ee_screenscpp_pl_wall_load_media(int32_t inPlayer, int32_t inTec
 extern "C" void ee_screenscpp_pl_wall_unload_media(int32_t inPlayer, int32_t inTechnology)
 { gWorld.GetPlayer(inPlayer)->UnloadUnitClassMedia(gWorld.GetPlayer(inPlayer)->GetTechTree()->Get(inTechnology)->mData->mUnitClass); }
 
-// ==== EEUIBUpgrade.cpp ==============================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIBUpgrade.cpp (file name inferred: no __FILE__; RTTI class EEUIBUpgrade).
-// The in-game improvement button: 0x256845..0x257223 (ctor, the in-class mouse forwarders, ??_G, then the out-of-line
-// members in alphabetical order; EEUICChatLine's ctor at 0x257223). Unit flags: the exe module set.
-// The button's host (upgrade.rs EE_SCREENS_UP_OP_*): units (as EEUnit*) and nodes as handles (the selection's reads
-// are hud_views.rs')
-// the host's one-statement ops (upgrade_ops.rs; EEUIBUpgrade::HostOp's switch until UI lane round 16), on the call
-// record's button, the unit (a) and the button's improvement
-#define UPX_CALL (*static_cast<EEUIBUpgradeCall*>(reinterpret_cast<void*>(inCall)))
-#define UPX_BUTTON static_cast<EEUIBUpgrade*>(UPX_CALL.mButton)
-#define UPX_UNIT reinterpret_cast<EEUnit*>(inA)
-extern "C" int64_t ee_screenscpp_upx_editor_unit(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)((int64_t) static_cast<EEUIFScenarioEditor*>(UPX_BUTTON->GetForm())->GetFirstSelectedUnit()); }
-extern "C" void ee_screenscpp_upx_text_name(uintptr_t inCall, int64_t inA, int64_t inB) { ee_units_improvement_name(UPX_UNIT->GetStats()->mUnitClass, UPX_BUTTON->mAttribute, UResourceFile::Assign, &UPX_CALL.mText); }
-extern "C" void ee_screenscpp_upx_text_gain(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_CALL.mText = (" + " + std::to_string(ee_units_improve_gain_records(UPX_UNIT->GetStats()->mUnitClass, UPX_UNIT->GetStats()->mUnitClass->mImprovements, UPX_UNIT->GetStats(), UPX_UNIT->GetStats()->mImprovement.mLevels, (int32_t)inB, (int32_t)UPX_BUTTON->mAttribute))).c_str(); }
-extern "C" void ee_screenscpp_upx_upgrade(uintptr_t inCall, int64_t inA, int64_t inB) { (new EEAUpgradeImprovement(UPX_UNIT, UPX_BUTTON->mAttribute, inB != 0, !UPX_BUTTON->mScenarioEditor))->Dereference(); }
-#undef UPX_CALL
-#undef UPX_BUTTON
-#undef UPX_UNIT
-
-// ---- the host's multi-statement cases (UI lane round 9: ee_game screens upgrade_calls.rs), each one statement on
-// the call record's button
-#define UPC(inCall) (*reinterpret_cast<EEUIBUpgradeCall*>(inCall))
-#define UPB(inCall) static_cast<EEUIBUpgrade*>(UPC(inCall).mButton)
-extern "C" uintptr_t ee_screenscpp_up_editor_complex(uintptr_t inCall)
-{ return (uintptr_t)static_cast<EEUnit*>(static_cast<EEUIFScenarioEditor*>(UPB(inCall)->GetForm())->GetFirstSelectedUnit()->GetComplexUnit()); }
-// the constructor's body and the draw, dirty, mouse and press overrides: hud_bodies.rs over these (UI lane round 12)
-#undef UPC
-#undef UPB
-
 // ==== EEUICCommandUnits.cpp =========================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUICCommandUnits.cpp (file name inferred: no __FILE__; RTTI class
 // EEUICCommandUnits). The main game form's right-drag command control: 0x257881..0x258464 (ctor, ??_G, dtor, then
@@ -197,49 +161,6 @@ EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigne
     }
 }
 
-// ---- the one-statement shims of ee_screens command_units_calls.rs (UI lane round 8: the constructor's arrow, the
-// destructor): each one call, no logic
-#define CU(x) reinterpret_cast<EEUICCommandUnits*>(x)
-extern "C" void ee_screenscpp_cu_model_new(uintptr_t inCu)
-{ CU(inCu)->mModel = gModelManager->CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1); }
-#undef CU
-
-// ==== EEUICPortrait.cpp =============================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUICPortrait.cpp (file name inferred: no __FILE__; RTTI class
-// EEUICPortrait). The main game form's selected-unit portrait: 0x25861c..0x25952f (ctor, ??_G, dtor, then the members
-// in alphabetical order with EEPlayer's two inline lookups after their first users; EEUICSelectUnits' init chains at
-// 0x25952f). Unit flags: the exe module set.
-// Creates the selected-unit portrait with its research (green) and improvement (yellow) progress bars over a
-// red background, and a level text
-
-// The portrait's own ops (portrait.rs EE_SCREENS_PT_OP_*: units and nodes as handles), its constructor's,
-// destructor's, DrawTextA's and MouseMove's bodies: portrait_calls.rs over the one-statement shims below (UI lane
-// round 11)
-#define PT(p) ((EEUICPortrait*)(p))
-#define PT_UNIT(p) EEUnitHandleResolved<EEUnit>(PT(p)->mUnitID)   // the portrait's unit (NULL: none or gone)
-#define PT_CU(u) ((EEComplexUnit*)(u))
-// (a unit's Reference and Dereference are its own: the last one deletes it as its class)
-extern "C" void ee_screenscpp_pt_unit_release(uintptr_t inP) { PT_UNIT(inP)->Dereference(); }
-extern "C" void ee_screenscpp_pt_unit_acquire(uintptr_t inP) { PT_UNIT(inP)->Reference(); }
-
-extern "C" void ee_screenscpp_pt_face_texture(uintptr_t inP)
-{ static_cast<GEBitmap*>(PT(inP)->mPortrait)->SetTexture(static_cast<EEButtonObject*>(PT(inP)->mButton)->GetTexture(), gScreenIndex); }
-extern "C" void ee_screenscpp_pt_face_bitmap(uintptr_t inP)
-{ ee_gamecpp_db_button_bitmap(static_cast<EEButtonObject*>(PT(inP)->mButton), true, static_cast<GEBitmap*>(PT(inP)->mPortrait), &(PT(inP)->GetRectangle()), gScreenIndex); }
-extern "C" int64_t ee_screenscpp_pt_improvement_level(uintptr_t inUnit, int64_t inKind)
-{ return PT_CU(inUnit)->GetStats()->mImprovement.GetLevel((long)inKind); }
-extern "C" int64_t ee_screenscpp_pt_improvement_time(int64_t inKind)
-{ return gWorldTable.GetLongValue(EEWorldImprovementTime((long)inKind)); }
-extern "C" int64_t ee_screenscpp_pt_improvement_time2(int64_t inKind)
-{ return gWorldTable.GetLongValue2(EEWorldImprovementTime((long)inKind)); }
-extern "C" int64_t ee_screenscpp_pt_total_cost(uintptr_t inUnit)
-{ return PT_CU(inUnit)->GetStats()->mImprovement.mTotalCost; }
-extern "C" bool ee_screenscpp_pt_unit_building(uintptr_t inP) { return PT_UNIT(inP)->GetUnitClass()->IsBuilding(); }
-extern "C" void ee_screenscpp_pt_name_improvement(uintptr_t inP)
-{ ee_units_improvement_name(PT_UNIT(inP)->mStats->mUnitClass, (long)ee_units_queued_op(PT_UNIT(inP)->GetPlayer()->mQueued, 2, PT_UNIT(inP)->GetUnitClass()->GetUnitType(), 0), UResourceFile::Assign, &EEScratch<UWideString>(kScratchPTName)); }
-#undef PT
-#undef PT_CU
-
 // ==== EEUICSelectUnits.cpp ==========================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUICSelectUnits.cpp (file name inferred: no __FILE__; RTTI class
 // EEUICSelectUnits). The main game form's left-drag selection control: 0x25952f..0x259f7f (the two GEColor `$E`
@@ -259,18 +180,6 @@ EEUICSelectUnits::EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned 
         this->mRightButton = false;
     }
 }
-
-// the constructor's and destructor's calls (hud_ctl_ffi.rs)
-extern "C" void ee_screenscpp_su_hide(EEUICSelectUnits* inBox) { EEUICSelectUnits::Hide(inBox); }
-
-// the class's ops (select_units_ops.rs; its RustOp until UI lane round 16)
-#define SUC(x) reinterpret_cast<EEUICSelectUnits*>(x)
-extern "C" void ee_screenscpp_su_lasso_type(uintptr_t inBox, uintptr_t inUnit, int64_t inMode)
-{ ee_screens_ga_select_units(static_cast<EEALasso*>(SUC(inBox)->mLasso), &(gU4E8F08.GetViewRectangle()), (int32_t)((long)inMode), (uint32_t)(reinterpret_cast<EEUnit*>(inUnit)->GetUnitClass()->mUnitType), (int32_t)(reinterpret_cast<EEUnit*>(inUnit)->mUnitID)); }
-// the trigger tab's (EESEUICTriggerSelectUnits): the point under the mouse into the unit hack's scratch point
-extern "C" void ee_screenscpp_su_point_at(uintptr_t inBox)
-{ EEPointUnitOrTile(SUC(inBox)->GetMouseLocation(), EEScratch<EETile*>(kScratchShimTile), EEScratch<GE3DPoint>(kScratchUHPoint), false); }
-#undef SUC
 
 // ==== EEUIFError.cpp ================================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIFError.cpp (__FILE__ 0x4cd490). The game's message box:
@@ -308,46 +217,9 @@ void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (the calamity
 // EESetCivBuilderButtonBlinking 0x27fcf0: ee/EmpireEarth.h (Open passes mIsButtonBlinking)
 extern float& gMasterVolume;                 // 0x530830 (the master volume Open restores)
 
-// The unit hack whole in Rust (ee_screens unit_hack.rs): the original's members 0x2628e5 (ctor: the sorted
-// class names), 0x262a91 (dtor), 0x262aa5 PlaceUnit, 0x262c6f FillComboBox, 0x262cdc LoadUnitData, 0x262d66
-// Update, 0x262e29 GetSelection, and the two message ctors' COMDATs 0x262c24 (EEMHackANewUnit) and 0x262d32
-// (EEMLoadUnitData). The host answers its ops (EE_SCREENS_UH_OP_*): the class table, the object and player lists,
-// the keys, the mouse, the messages.
-// the moved cases' shims (ee_screens unit_hack_calls.rs asks them first)
-extern "C" void ee_screenscpp_uh_class_name(int32_t inIndex, void* inName)
-{ EEShimOut(inName, UWideString((const char*)gUnitClassTable[inIndex]->mName)); }
-extern "C" bool ee_screenscpp_uh_point(float inX, float inY)
-{ return EEPointUnitOrTile(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchShimTile), EEScratch<GE3DPoint>(kScratchUHPoint), true); }
-
 // (EEUIFMGFormCall, one call of the form's work in Rust: ee/EEUIFMainGame.h; its strings follow the Rust record as
 // hud_direct.rs FormCallHead has them)
 static_assert(offsetof(EEUIFMGFormCall, mText) == sizeof(EeScreensFormCallObjects), "hud_direct.rs FormCallHead");
-
-// The world's answers to the cursor's ops (EE_SCREENS_CURSOR_OP_*): the target, the selection by index, an air
-// base's cargo by index; the positions' floats into outF
-#define CR(x) static_cast<EeScreensCursorRead*>(reinterpret_cast<void*>(x))
-extern "C" uintptr_t ee_screenscpp_cur_mouse_over(uintptr_t inCtx)
-{ return (uintptr_t)static_cast<EEUIFMainGame*>(CR(inCtx)->mForm)->GetMouseOverControl(); }
-extern "C" bool ee_screenscpp_cur_t_has_model(uintptr_t inCtx)
-{ return static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetModel()->mModel != NULL; }
-extern "C" void ee_screenscpp_cur_t_default_point(uintptr_t inCtx, float* inPoint)
-{ *reinterpret_cast<GE3DPoint*>(inPoint) = static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetModel()->mDefaultPoint; }
-extern "C" void ee_screenscpp_cur_t_place(uintptr_t inCtx, float inX, float inY, float inZ, float* inAim)
-{ static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetComplexUnit()->mPhysicalModel.GetLocation().Apply(GE3DPoint(inX, inY, inZ), *reinterpret_cast<GE3DPoint*>(inAim)); }
-extern "C" bool ee_screenscpp_cur_can_gather(uintptr_t inCtx, uint32_t inFlags)
-{ return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(static_cast<EESelectedGroup*>(CR(inCtx)->mGroup), 4, (int64_t)(unsigned long)inFlags)))->CanGather(static_cast<EEUnit*>(CR(inCtx)->mTarget), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileX(), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileY(), false, false); }
-extern "C" bool ee_screenscpp_cur_convert(uintptr_t inCtx, uint32_t inIndex)
-{ return ee_units_ucp_can_convert(static_cast<EEComplexUnit*>(ee_units_group_unit(static_cast<EESelectedGroup*>(CR(inCtx)->mGroup), inIndex)), static_cast<EEUnit*>(CR(inCtx)->mTarget)->mComplexUnit, &(EEScratch<bool>(kScratchCurShielded))); }
-// UpdateCursorKind's reads (cursor_ffi.rs ee_screens_update_cursor_kind) and its result
-// the host's one-call ops (cursor_calls.rs; the host's switch until UI lane round 16)
-#define CRU(x, i) static_cast<EEComplexUnit*>(ee_units_group_unit(static_cast<EESelectedGroup*>(CR(x)->mGroup), i))
-#define CRT(x) static_cast<EEUnit*>(CR(x)->mTarget)
-extern "C" bool ee_screenscpp_cur_seen(uintptr_t inCtx) { return EECombatIsSeenBy(CRT(inCtx), static_cast<EEPlayer*>(CR(inCtx)->mPlayer), true); }
-extern "C" bool ee_screenscpp_cur_can_heal(uintptr_t inCtx) { return EECanHeal(static_cast<EEComplexUnit*>(CR(inCtx)->mFirst), CRT(inCtx)->mComplexUnit); }
-extern "C" bool ee_screenscpp_cur_sel_can_attack(uintptr_t inCtx, uint32_t inA)
-{ return CRU(inCtx, inA)->GetComplexUnit()->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
-extern "C" bool ee_screenscpp_cur_cargo_can_attack(uintptr_t inCtx, uint32_t inA, uint32_t inB)
-{ return CRU(inCtx, inA)->GetComplexUnit()->mCargo.mData[inB]->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
 
 // Tracks the mouse in wall placement (ee_screens mouse_modes.rs wall_update): a left click sets the start, then
 // builds each segment and chains from its end; a right click cancels; moving previews the wall ghosts
@@ -470,9 +342,6 @@ extern "C" void ee_screenscpp_mfb_group_main(uintptr_t inForm)
 extern "C" void ee_screenscpp_mfb_destroy_error_section(uintptr_t inForm)
 { TSScheduler::DestroyCriticalSection(static_cast<TSCriticalSection*>(MFB(inForm)->mErrorCriticalSection)); }
 extern "C" void ee_screenscpp_mfb_group_delete(uintptr_t inForm) { delete MFB(inForm)->mMainGroup; }
-#undef CR
-#undef CRU
-#undef CRT
 #undef MF
 #undef MFB
 
@@ -1079,6 +948,7 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
 // ==== the game classes' Rust records ================================================================================
 // The offset of each class's Rust record (its second base), for uit_direct.rs's reads and writes of the members
 #define EE_REC(C, R) (intptr_t)static_cast<R*>(reinterpret_cast<C*>(0x1000)) - 0x1000
+#define EE_MEM(C, M) ((intptr_t)&(reinterpret_cast<C*>(0x1000)->M) - 0x1000)
 static_assert(offsetof(EEUIFErrorCallbackData, mData) == sizeof(void*) && sizeof(EEUIFErrorCallbackData) == 2 * sizeof(void*),
               "screens uit_globals.rs ErrorCallbackData");
 static_assert(sizeof(EEGroup) == sizeof(EeUnitsGroup), "screens uit_world.rs group_count: an EEGroup is its record");
@@ -1097,7 +967,8 @@ extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
         0 /* the scenario intro's manager: Rust-made (form_managers.rs) */,
         // (from the UIControl* the shell controls' calls hand over)
         (intptr_t)static_cast<EeScreensShellSlots*>(static_cast<EEUIShellControl*>(reinterpret_cast<UIControl*>(0x1000))) - 0x1000,
-        EE_REC(EEUICSelectUnits, EeScreensSelectUnitsObjects)};
+        EE_REC(EEUICSelectUnits, EeScreensSelectUnitsObjects), EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName)};
     return kOffsets[inKind];
 }
 #undef EE_REC
+#undef EE_MEM

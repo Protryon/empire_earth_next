@@ -190,6 +190,11 @@ pub(crate) enum Rec {
     ShellSlots = 19,
     /// `EEUICSelectUnits`' handlers
     SelectUnits = 20,
+    /// `EEUnitClass::mName`
+    ClassName = 21,
+    /// `EEUnitClassUpgrade::mName`
+    #[allow(dead_code)]
+    UpgradeName = 22,
 }
 
 extern "C" {
