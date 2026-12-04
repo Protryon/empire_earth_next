@@ -289,7 +289,7 @@ pub mod game_actions;
 #[cfg(test)]
 mod game_actions_cpp_consts_tests;
 #[cfg(not(test))]
-mod game_actions_ffi;
+pub(crate) mod game_actions_ffi;
 #[cfg(test)]
 mod game_actions_golden;
 pub mod game_actions_host;

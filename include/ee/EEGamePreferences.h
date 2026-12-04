@@ -1,24 +1,12 @@
-// EEGamePreferences.h
+// EEGamePreferences.h: prefix view of Rust-owned gGamePreferences for EEServer.h / EEWonFrontHost.inl.
 #ifndef EE_EEGAMEPREFERENCES_H
 #define EE_EEGAMEPREFERENCES_H
-#include "ee/EEGameOptions.h"
 #include "rust/game/records.h"
-
 class EEGameSettings : public EeAppSettingsFields {
 public:
     EEGameSettings() = delete;
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
-
-    EEGameOptions mGameOptions;
-    UWideString mHostGameName, mLoadGameName, mLastQuickSave, mLastAutoSave, mPlayerName, mSierraUserID, mSierraGameName;
-    UString mRasterizerName, mInstalledFromVolume, mInstalledFromDirectory, mLastGameFile, mLastScenarioFile, mWonNetPassword;
 };
-
-class EEGamePreferences {
-public:
-    EEGameSettings mSettings;
-    static EEGameSettings sDefaultSettings;
-};
-
+class EEGamePreferences { public: EEGameSettings mSettings; };
 extern EEGamePreferences gGamePreferences;
 #endif

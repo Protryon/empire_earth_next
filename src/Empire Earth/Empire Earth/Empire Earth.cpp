@@ -9,6 +9,7 @@
 #include "rust/sim/world.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/rts.h"
+#include "rust/game/screens.h"
 #include "rust/render/ge.h"
 
 #include "lle/LowLevelEngine.h"
@@ -17,7 +18,6 @@
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEUnit.h"
-#include "ee/EEARust.h"
 #include "ee/EEDatabaseTables.h"
 #include "EEDataTextSpecs.h"
 
@@ -25,7 +25,6 @@
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GEQuaternion) == sizeof(EeGeQuaternion), "GE mirrors");
 static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry && sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord && sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "EEDT record layouts");
 static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoint) == 2 * sizeof(float) && sizeof(GERectangle) == sizeof(EeGeRectangle), "startup.rs");
-static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
 extern GEViewport gViewport;
 
@@ -53,10 +52,6 @@ EEComplexUnit::EEComplexUnit() : mWaypoints(ee_units_waypoints_new()) { this->mA
 EEComplexUnit::~EEComplexUnit() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); ee_units_waypoints_free(this->mWaypoints); }
 EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
 EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); this->mObjectKind.mValue = 0; ESVERIFY_AT(this->mIsValid == false, 62); ee_units_store_remove_object((uint64_t)(uintptr_t)this); delete this->mTileNode; }
-
-// Link stubs for EEGraphics.cpp (0 C++ EeGameCpp cases remain).
-int64_t EECore9OpB2(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
-int64_t EECore10OpD(EeGameCpp, uintptr_t, const int64_t*, const float*) { return 0; }
 
 // Remaining extern "C" C++ allocation / container shims.
 extern "C" void ee_scenariocpp_strings_push_text(void* p, const char* s) { static_cast<std::vector<UWideString>*>(p)->push_back(UWideString(s)); }
@@ -92,7 +87,3 @@ extern "C" int64_t ee_units_cu_cpp_pool(int32_t inOp, void* inUnit, uint64_t inA
     return 0;
 }
 extern "C" void ee_units_eu_cpp_delete(void* inUnit) { delete static_cast<EEUnit*>(inUnit); }
-
-// Game action C++ shims (EEARust has std::vector<unsigned long> mPlayers).
-extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }
-extern "C" uintptr_t ee_screenscpp_cbh_reset_players_from(const unsigned long* inPlayers, size_t inCount) { return (uintptr_t) new EEAResetAllPlayerInfo(std::vector<unsigned long>(inPlayers, inPlayers + inCount)); }

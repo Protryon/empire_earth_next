@@ -64,8 +64,6 @@ mod sys {
     use core::ffi::{c_char, c_ulong, c_void};
 
     extern "C" {
-        /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
         pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
         /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
@@ -430,13 +428,13 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
 /// `static_cast<EEAction*>(new EEAUserPauseGame)`.
 pub(crate) fn user_pause_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(kind)`
-    unsafe { sys::ee_screenscpp_ga_new(EE_SCREENS_GA_PAUSE) as usize }
+    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(EE_SCREENS_GA_PAUSE) as usize }
 }
 
 /// `static_cast<EEAction*>(new EEAPlayerEvent)`.
 pub(crate) fn player_event_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(kind)`
-    unsafe { sys::ee_screenscpp_ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize }
+    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize }
 }
 
 pub(crate) fn new_local_server() {
@@ -501,7 +499,8 @@ struct GaActionStrings {
 pub(crate) fn boot_client_new(id: i32) -> usize {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
     unsafe {
-        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT)
+            as *mut GaActionStrings;
         (*act).action.ga.mStringID = id;
         (*act).action.ga.mNoPop = true;
         act as usize
@@ -512,7 +511,8 @@ pub(crate) fn boot_client_new(id: i32) -> usize {
 pub(crate) fn boot_client_host_gone_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
     unsafe {
-        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT)
+            as *mut GaActionStrings;
         (*act).action.ga.mStringID = ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32;
         (*act).action.ga.mNoPop = false;
         act as usize
@@ -523,8 +523,8 @@ pub(crate) fn boot_client_host_gone_new() -> usize {
 pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_SAVE_GAME)` and live shim texts
     unsafe {
-        let act =
-            sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME)
+            as *mut GaActionStrings;
         (*act).action.ga.mFlag = true;
         ee_base::ustring::ee_ustring_copy_text((*act).file_name.rec, name.ptr.cast(), 0, name.len as c_ulong, 0, true);
         ee_base::ustring::ee_ustring_copy_text(
@@ -1302,7 +1302,9 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         EE_SCREENS_SH_PAINT_NEW => {
             // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record
             unsafe {
-                let p = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+                let p = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+                );
                 let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
                 (*fields).mPaint =
                     crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0);
@@ -1879,7 +1881,8 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
     });
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_UPGRADE)` and live unit
     unsafe {
-        let action = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE) as usize;
+        let action =
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE) as usize;
         let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
         crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
             fields,
