@@ -373,7 +373,7 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi) {
+    if let Some(r) = direct(op, p, &ai, &fi, s) {
         return r;
     }
     let text = s.map(c_text);
@@ -389,7 +389,7 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
-fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
+fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::scenario::entry as en;
     use ee_ui::buttonobj::EeUiButtonCall as B;
     use ee_ui::direct as ui;
@@ -544,7 +544,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         #[cfg(not(test))]
         O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
         O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
-        _ => return crate::test_fixture::sed_direct(op, p, a, f),
+        _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
     };
     Some(r)
 }
