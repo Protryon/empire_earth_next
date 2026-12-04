@@ -149,6 +149,8 @@ using EeWonGuiRegHostFn = ptrdiff_t(*)(EeWonGuiReg entry);
 
 extern "C" {
 
+void ee_won_gui_config_set_reg_host(EeWonGuiRegHostFn host);
+
 /// `WONGUIConfig_Init`: every entry's allocator added (the first of a name stays), then the control ids.
 ///
 /// # Safety

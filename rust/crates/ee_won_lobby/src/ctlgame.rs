@@ -598,7 +598,7 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             }
             0
         }
-        _ => return None,
+        _ => return crate::gameprv::ctl_op(op, a, b),
     })
 }
 

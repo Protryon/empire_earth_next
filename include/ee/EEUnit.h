@@ -1,416 +1,72 @@
-// C:\EEX\Empire Earth\Units\EEUnit.h (RECONSTRUCTION; file name inferred). A unit (RTTI EEUnit > RTSUnit >
-// UReferenceCounter; vtable 0x447a20, sizeof 0x48, ctor 0x228cd2; cluster 0x228c56) and the complex unit most game
-// code works with (RTTI EEComplexUnit > EEUnit; vtable 0x446ddc, sizeof 0x364, ctor 0x1f5999). Virtual slots come
-// from the vtables; unknown ones are named by offset. Only what the decompiled units use;
-// names are provisional. Requires lle/LowLevelEngine.h (lle/GETransformation.h), ee/EEAreaEffect.h.
+// EEUnit.h: EEUnitClassUpgrade, EEUnit, EEComplexUnit, and EEUnitClass.
 #ifndef EE_EEUNIT_H
 #define EE_EEUNIT_H
-
-#include "ee/EEAreaEffect.h"            // the destructor frees the area-effect lists (ee_screens_ael_clear)
-#include "ee/EEEffectManager.h"         // EEComplexUnit holds an EEEffectHandle by value (+0x310)
-#include <deque>
-#include <algorithm>
 #include <vector>
-#include <utility>
-#include "lle/UList.h"                  // EEComplexUnit+0xc4
-#include "lle/U2DPoint.h"               // EEComplexUnit+0x1a4
-#include "lle/GEColor.h"                // EEComplexUnit+0x1ac
-#include "ee/EEResourceType.h"         // kResourceAny (CanTake)
-class GETerrainMesh;
-#include "lle/GEPhysicalModel.h"        // EEComplexUnit+0x130 (it uses GE3DLine/GEViewport by reference)
+#include "lle/UList.h"
+#include "lle/U2DPoint.h"
+#include "lle/GEColor.h"
+#include "lle/GEPhysicalModel.h"
+#include "ee/EEAreaEffect.h"
+#include "ee/EEEffectManager.h"
+#include "ee/EEUnitAction.h"
+#include "ee/EEUnitVectorItem.h"
+#include "ee/EEUnitClassImprovement.h"
+#include "ee/RTSUnit.h"
 
 class EEComplexUnit;
-class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
-template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
-class EEGraphicEffect;
-class SESMInstanceNode;                 // lle/SESMInstanceNode.h (EEComplexUnit::SetSound)
-class EEGraphicObject;                      // ee/EEGraphicObject.h
-typedef EEGraphicObject EEModel;            // (see below: WriteDetailsHook's)
-class EEActiveGroup;
-class EETechTreeNode;
-class EEUnit;
-typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-#include "ee/EEUnitAction.h"             // EEComplexUnit::mCommand (+0x1e8)
-class EEUnitBehavior;                      // ee/EEUnitBehavior.h (EEComplexUnit+0x208, EEUnitClass+0x118)
-#include "ee/EEUnitVectorItem.h"        // the element of EEComplexUnit::mGoalQueues (inline GetQueueGoals, the destructor)
-class GEModel;
-class EEPlayer;
+template <class T> class UMemoryPool;
+class EEGraphicObject;
+typedef EEGraphicObject EEModel;
 class EEUnitClass;
-class EEUnitGoal;
-class EEAIContinent;                        // ee/EEAIContinent.h (EEUnitClass::GetContainerContinent)
-class EEPhysicsModel;                       // ee/EEPhysicsModel.h (EEUnitClass +0x110)
-class EESoundObject;
+class EEPhysicsModel;
 
-#include "ee/EEUnitClassImprovement.h"
-#include "ee/EEUnitKind.h"               // EEClassBody (EEUnitClass::IsBuilding, Virtual70)
-
-// What +0x34 of a unit points to: the owner's RTTI EEUnitClassUpgrade for the unit's class (vtable 0x449ad8, sizeof
-// 0x16c, ctor 0x23b6ae(EEUnitClass*); EEPlayer's Reset news one per gUnitClassTable entry into its vector at +0x884).
-// Proven: every method called on it (0x23b82b, 0x23be6f..0x23c185) sits in EEUnitClassUpgrade.cpp
-// 0x23b61a..0x23c332, and +0x04 is the embedded EEUnitClassImprovement (GetLevel on &mStats->+4). Layout
-// gap-free from the ctor, the dtor 0x23b729 (deletes +0x68..+0x80 through slot +0x08 when mL154 > 0) and Init
-// 0x23b891 (copies from mUnitClass; `layout.py EEUnitClassUpgrade`); member types by those stores, (provisional names)
-// (the names users rely on are kept). EEUnitStats stays as a typedef for the old spelling.
-// New (R5b.4, round 28): the plain members (the stats, their inverses, the counts and flags: names, types and order
-// kept) are the Rust record EeUnitsUnitClassUpgradeFields (ee_units stats.rs), read in place by the Rust readers;
-// Init's copies and SetMaxVelocity are Rust. The volatile busy flags stay here.
-class EEButtonObject;
-class FSFileSpec;
 class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
 public:
-    EEUnitClassUpgrade(EEUnitClass* inUnitClass);   // 0x23b6ae (then Init)
-    ~EEUnitClassUpgrade();  // dtor 0x23b729 (??_G 0x23b70d; player/tech round 9: no vtable, nothing overrides it)
-
-    // the media bodies (ee_units upgrade_media.rs) over the eight media members (mButton .. mSelectionSounds[1],
-    // contiguous), the busy flags and the record's counts
-    uint64_t Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue);
-    void SetName(UWideString inName) { this->mName = inName; }  // inline COMDAT 0x1bcb00
-    // EEUnitClassUpgrade.cpp (provisional names)
-    void ChangeLevel(long inImprovement, long inDelta) { this->mImprovement.ChangeLevel(this->mUnitClass, this, inImprovement, inDelta); }  // 0x23b87a (mImprovement.ChangeLevel)
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // 0x23bbf9 (mName, then mImprovement)
-    EEUnitClass* GetUnitClass() { return this->mUnitClass; }  // 0x1f1f81 (mUnitClass; ICF-shared; EEScenarioManager::Prepare's trace) (provisional name)
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);   // 0x23be43 (EEPlayer::Save; provisional name)
-    // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
-    // inline: EEUGAttackUnit::EvaluateCondition keeps it in a temporary across the GetLineOfSight call (0x21dce8)
-    float GetScale() const { return this->mScale; }  // inline (EESGUnitSorter::Compare loads both operands)
-    float GetAttack() const { return this->mAttack; }  // inline (likewise)
-    // inline (EEWheel::Update 0x23c957 loads them as values) (provisional names)
-    float GetMaxVelocity() const { return this->mMaxVelocity; }
-    float GetAcceleration() const { return this->mAcceleration; }  // inline (EEPMMissile::Accelerate 0x55b041 loads it as a value) (provisional name)
-    float GetLineOfSight() const { return this->mLineOfSight; }  // inline (EEActiveGroup::SpreadAroundUnit loads it after GetRange as a value) (provisional name)
-
-    EEUnitClassImprovement mImprovement;    // +0x04 (ctor 0x23a5bf)
-    UWideString mName;                      // +0x4c (= "" in the ctor)
-    // +0x60 mUnitClass, +0x64 mButton .. +0x7c mSelectionSounds[1]: the Rust record EeUnitsUnitClassUpgradeLinks (a base)
-    // +0x84 mAreaEffectScale .. +0x168 mIsInitialized: the record EeUnitsUnitClassUpgradeFields (the base above)
-    volatile bool mIsLoadingMedia;          // +0x169 (ctor: false; a busy flag polled with Sleep(1): volatile, 0x63bcc3)
-    volatile bool mIsLoadingButtons;        // +0x16a (ctor: false; 0x23bc29 sets it while loading the media and the
-                                            //  other loaders poll it with Sleep(1): `mov byte ptr`, re-read each pass)
+    EEUnitClassImprovement mImprovement;
+    UWideString mName;
+    volatile bool mIsLoadingMedia;
+    volatile bool mIsLoadingButtons;
 };
 typedef EEUnitClassUpgrade EEUnitStats;
 
-// What EEUnit::GetModel returns (mStats +0x68): the unit class's EEGraphicObject (ee/EEGraphicObject.h; slots 0/4/8
-// are EEMedia's, its +0x244 part is mModels[0]). EEModel was its provisional name here (merged into
-// EEGraphicObject.h; the typedef is at the top of this header)
-
-#include "ee/RTSUnit.h"                // RTSUnitLink, RTSUnit (the RTS layer's header since R5a.6)
-
-// RTSUnit's plain members (mTileX, mTileY, mUnitID, mIsQueuedForDelete, mIsEditorSelected, mIsNodeFreed, mIsValid,
-// with mTileNode, mNext, mPrevious, mTile, mPlayer before them, the port's mObjectKind and mInUnitStore) are the Rust
-// record EeUnitsRtsUnitFields, EEUnit's (mResourceType, mHitPoints, mResourceAmount, mHiddenFlags, with mUnitClass,
-// mComplexUnit and mStats) EeUnitsUnitFields (ee_sim world unit_fields.rs); the unit store reads them directly.
-// Units round 19 (class families): RTSUnit (no other subclass) is folded in, and the class has no vtable: the
-// original's UReferenceCounter base is its count (RTSUnitReferenceCount, offset 0), every virtual a plain member
-// calling Rust's ee_units_unit_call (ee_sim units unit_calls.rs), which matches mObjectKind (1 EEUnit, 2
-// EEComplexUnit; 0 a destroyed unit) and runs the class's body as the vtable chose it. The destructors are not
-// virtual: a unit is deleted as its own class (EEUnit's LastDereference, the complex units' pool).
 class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
-    void Reference() { this->mReferenceCount++; }
-    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
-    // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
-    // the class's LastDereference); every caller still calls it out of line
-    void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
-    // RTSUnit's and EEUnit's slots (the original's vtables 0x449b10, 0x447a20): their callers call Rust's
-    // ee_units_unit_call (ee_sim units unit_calls.rs, by kind; units round 20: the members went); these three stay
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c (0x23db4f, the kind its depth)
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
-    void LastDereference();                 // +0x34 (RTSUnit::Dereference calls it at the last reference)
-    unsigned long GetUnitID() const { return this->mUnitID; }
-    // inline: the cloaking calamity loads both into registers before it pushes them (0xafd92)
-    long GetTileX() const { return this->mTileX; }
-    long GetTileY() const { return this->mTileY; }
-    // inline (out-of-line COMDAT 0x8203 in EECPASGUMechProphet.cpp: [ret] = mTileX, [ret + 4] = mTileY, `ret 4`;
-    // EEMBuildUnit::Execute 0xbbcc4) provisional name and spelling
-    EETileCoordinate GetTile() const
-    {
-        // the constructed return value (COMDAT 0x408203 stores X before it loads Y)
-        return EETileCoordinate(this->mTileX, this->mTileY);
-    }
-    EEComplexUnit* GetComplexUnit() const { return this->mComplexUnit; }  // inline (drop object 0xb0121)
-    EEUnitClass* GetClass() const { return this->mUnitClass; }  // inline (named by EEUGAttackUnit::SetTarget's asserts)
-    // inline: EEMLockUnlock loads +0x2c before its dynamic_cast pushes
-    EEUnitClassUpgrade* GetStats() { return this->mStats; }  // inline COMDAT 0x1bcb1b
-    EEUnitClass* GetUnitClass() const { return this->mUnitClass; }
-    // inline (the logic bomb's Update: with the other accessors they make VC6 refuse its earlier nested
-    // GE3DPoint::operator=, as the original does)
-    long GetHitPoints() const { return this->mHitPoints; }
-    EEPlayer* GetPlayer() const { return this->mPlayer; }
-    // inline setters (`if (m != v) m = v`; EEUCResource::SimpleUnitCreated) (provisional names)
-    void SetResourceAmount(long inValue) { if (this->mResourceAmount != inValue) this->mResourceAmount = inValue; }
-    // inline in the real header (out-of-line COMDAT 0x9d5e: mPlayer->mTechnologies->Get(mUnitClass's +0x1e4)); body not
-    // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
-    EETechTreeNode* GetTechTreeNode();
-
-    ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a; RTSUnit's 0x23d909 asserts !mIsValid)
-    // +0x54: mStats's +0x68 (EEComplexUnit 0x1fa473: a foundation's is the player's foundation graphic) (provisional name)
-    EEModel* GetModel();
-    bool IsFoundation();                    // +0x58 (EEUnit: false; EEComplexUnit 0x1f5b67: mIsFoundation)
-    void GetPosition(GE3DPoint& outPosition);  // +0x5c (the calamities read the caster's)
-
-    EEUnit();                               // 0x228cd2: RTSUnit() (0x23d8cc: Reset, +0x2b = 0, +0x2a = 1), the vptr, Reset() twice over, then the count = 0
-    // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional
-    // name)
-    // (inArg4/inArg5 read as bytes: bool)
-    bool CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount);
-    // 0x229278 / 0x2292ad (cdecl): a new EEUnit, then Init (provisional names)
-    static EEUnit* Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer);
+    EEUnit();
+    ~EEUnit();
     static EEUnit* Create() { return new EEUnit; }
-    void Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer);
-    void Init(EEUnitClass* inClass, EEPlayer* inPlayer);   // 0x2296b3 (mComplexUnit = this) (provisional name)
-    void SetHitPoints(long inHitPoints);
-    void MoveTo(long inX, long inY, bool inUpdateTiles);  // 0x229ac3 (Init's last call; moves the unit to a tile: regions, influence, mini map) (provisional name)
-    // 0x22a4c3 (cdecl): unit types 0x24b, 0x24c, 0x2fb, 0x306, 0x307, 0x340..0x345, 0x348 (0x22a3fd skips them)
-    // (provisional name)
-
-    // mUnitClass (+0x2c), mComplexUnit (+0x30: the complex unit this unit belongs to) and mStats (+0x34): the record
-    // EeUnitsUnitFields (ee_sim world unit_fields.rs), with
-    // +0x38 mResourceType (saved), +0x3c mHitPoints (> 0: alive), +0x40 mResourceAmount (saved), +0x44 mHiddenFlags
-    // (0x10: MoveTo moved it; 0x20 and the low 2 bits: Virtual40 0x228f90): EeUnitsUnitFields
+    void LastDereference();
 };
 
-// EEComplexUnit::mIgnoredTargets's element (0x18 bytes; ctor 0x1f5d8b out of line right after its first user
-// IgnoreTarget: six zero stores): an attacker record, found by its unit id (std::find 0x200eb6 with an unsigned long)
-// (provisional names). The ctor's six zero stores are the members' initializers; its out-of-line memberwise copy
-// 0x20018a (the deque erase family's) is the implicit one.
-// (the struct: the Rust record EEComplexUnitAttacker, ee_sim world unit_fields.rs EeUnitsIgnoredTarget: the attacked
-// unit's tile mTileX, mTileY, the attacker's mFromX, mFromY, mUnitID and mTime, gPhysics +0xd0 plus 30000; units round 11)
-
-// A queued research/production order (EEComplexUnit::mBuildQueue; 0x1f5f97 pushes (technology, player flag)): the
-// Rust record EEProductionEntry (ee_sim world unit_fields.rs EeUnitsProductionEntry: mTechnology, mFlag; units
-// round 11). std::find(mBuildQueue.begin(), mBuildQueue.end(), inTechnology) in IsResearchQueued 0x937dd compares
-// the first dword with the value (the find COMDAT 0x963ff).
-inline bool operator==(const EEProductionEntry& inEntry, long inTechnology) { return inEntry.mTechnology == inTechnology; }
-
-// New (R5b.4): EEComplexUnit::mPhysicalModel. GEPhysicalModel's layout (no member of its own); its location setters
-// report the new location to the unit store (ee/EEUnitStore.h: the record's x, y, z). Not copied: it lives only in
-// its unit. A write through a GEPhysicalModel reference would bypass it (none does: USCK compares the location)
 class EEUnitStoreModel : public GEPhysicalModel {
 public:
     EEUnitStoreModel() {}
-    EEUnitStoreModel(const EEUnitStoreModel& inOther) = delete;
-    EEUnitStoreModel& operator=(const EEUnitStoreModel& inOther) = delete;
-    void SetLocation(const GETransformation& inLocation)
-    {
-        GEPhysicalModel::SetLocation(inLocation);
-        EEUnitStoreMoved(this);
-    }
-    void SetLocationXY(float inX, float inY)
-    {
-        GEPhysicalModel::SetLocationXY(inX, inY);
-        EEUnitStoreMoved(this);
-    }
-    void SetLocationXYZ(const GE3DPoint& inPoint)
-    {
-        GEPhysicalModel::SetLocationXYZ(inPoint);
-        EEUnitStoreMoved(this);
-    }
+    EEUnitStoreModel(const EEUnitStoreModel&) = delete;
+    EEUnitStoreModel& operator=(const EEUnitStoreModel&) = delete;
 };
 
-// 0x241419 (cdecl): the model a unit of inClass shows for inPlayer (EEComplexUnit::GetModel when +0x351 is set;
-// provisional name)
-EEModel* EEGetPlayerClassGraphic(EEPlayer* inPlayer, EEUnitClass* inClass);
-
-// New (R5b.4, round 26): the plain members from mHeight (+0x210) to mRoll (+0x360) and the port's
-// mHasShiftQueuedBuild (their names, types and order; not mSound and the three effect handles, which stay here) are the
-// Rust record EeUnitsComplexUnitFields (ee_units unit_fields.rs), the second base after EEUnit (RTSUnit still at offset
-// 0). The unit store reads the record directly.
 class EEComplexUnit : public EEUnit, public EeUnitsComplexUnitFields {
 public:
-    // the save keys and the pool (EEComplexUnit.cpp's `$E` chains 0x1f5805..0x1f5954, one guard byte 0x963210;
-    // definition order as listed). Provisional names (from the keys)
-    // 0x963198, bit 0x20 (ctor 0x1ffe45 stores UMemoryPool<EEComplexUnit>'s vtable; dtor 0x121790)
     static UMemoryPool<EEComplexUnit> sMemoryPool;
-    // inline: the calamities load it into a register before their GetCost() call (EECalamityClass 0xadf12, cloaking
-    // 0xafd57)
-    long GetPower() const { return this->mPower; }
-    EEUnitGoal* GetGoal() const { return this->mGoalState; }  // inline (EEMAddPatrolPoint)
-    void SetPower(long inValue) { if (this->mPower != inValue) this->mPower = inValue; }  // inline (the cast-calamity goal's cost)
-
-    void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
-    void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
-    // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
-    EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
-    bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
-    // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
-    // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
-    EEUnitGoal* GetQueuedGoal(unsigned long inIndex);
-    float GetLineOfSight() { return this->GetStats()->mLineOfSight + this->mSight; }                 // 0x1f9dcb (compared with mStats->mF9C)
-    bool IsRepairable() { return this->mHitPoints > 0 && this->mHitPoints < this->GetStats()->mMaxHitPoints && this->mIsBuilt; }                    // 0x1fbd5f (can be healed)
-    void SetAnimationTime(unsigned long inValue) { if (this->mAnimationTime != inValue) this->mAnimationTime = inValue; }  // (EEUnitAI.cpp action 5000)
-    float GetGrowth() const { return this->mGrowth; }  // inline (EEHerd::GrowUnit 0xa31fd loads it as a value) (provisional name)
-    // inline setters (EEUGBuildRepair::BeginBuilding)
-    void SetFlightTime(long inValue) { if (this->mFlightTime != inValue) this->mFlightTime = inValue; }  // inline (meteor storm 0xb29ac)
-    // inline (COMDAT 0xb3976, first emitted by EECCTeleport.cpp) (provisional name)
-    void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }
-    // time warp (provisional names)
-    // inline (COMDAT 0xd5c5 after its first user EECPASGUSpaceCarrier::Retarget)
-    unsigned long GetNumCargoUnits() { return this->mCargo.mCount; }
-    // 0x229314: a free tile near inUnit for this unit (EEMPathTo; returns a distance; provisional name)
-
-    // 0xc7486 (EEMessage.cpp's range; EEActiveGroup::SpreadAroundUnit/SpreadAroundResource call it): stats +0xd8 > 0 and the table
-    // gDamageTable [inClass +0x1c8][class +0x1cc] > 0 for a class whose MarkInvalid holds (can attack it) (provisional name)
-    bool CanAttackClass(EEUnitClass* inClass);
-    // inline (out-of-line COMDAT 0x940eb, 26 callers)
-    // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
-    // provisional name)
-    // inline (GetEffectHeight 0x1fa4dc loads mFirstFrame2 before the WriteDetailsHook call that indexes the models with it)
-    unsigned long GetAnimation() const { return this->mAnimation; }
-    // inline (COMDAT 0xb45b0, first emitted by EECCTimeWarp.cpp)
-    void SetColor(const GEColor& inColor) { if (this->mColor != inColor) this->mColor = inColor; }
-    unsigned long GetNumGoalQueues() { return this->mGoalQueues.size(); }   // inline in the real header (COMDAT 0x41da1)
-    // 0x1fa661: +0x347 set and +0x358 is 0x1a or 0x1c (the logic bomb refuses such targets) (provisional name)
-    bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
-    // EEComplexUnit's overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85) are the kind's bodies of
-    // RTSUnit's and EEUnit's members since units round 19 (ee_sim units unit_calls.rs)
-    ~EEComplexUnit();                       // 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
-
-    EEComplexUnit();   // eu_more.rs
-    // 0x1fb18f: Init (provisional name; types inferred)
-    void Init(EEUnitClass* inClass, const GETransformation& inPlacement,
-                         EEPlayer* inPlayer, unsigned long inGoalQueueCount);
-    // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
-    // mCitizenBuildQueue[inIndex] (provisional name)
-    EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue.mData[inIndex]; }
-    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.mData, this->mBuildQueue.mData + this->mBuildQueue.mCount, inTechnology) != this->mBuildQueue.mData + this->mBuildQueue.mCount; }  // 0x937dd (the main group's technology buttons) (provisional name)
-    void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
-    // inline setters (EEUnitClass::UnitCreated 0x23511e) (provisional name)
-    void SetAmmunition(unsigned long inValue) { if (this->mAmmunition != inValue) this->mAmmunition = inValue; }
-    void SetBehavior(EEUnitBehavior* inValue) { if (this->mBehavior != inValue) this->mBehavior = inValue; }
-    void SetTrailEffectTimer(long inValue) { if (this->mTrailEffectTimer != inValue) this->mTrailEffectTimer = inValue; }  // (EEUnitClass::UpdateTrail)
-    void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
-    // 0x1ff7f8 UpdateAreaEffects (EEAEManager 0x27b693: the area effects at the unit's 2D location): ae_direct.rs
-    // (HasSwimAnimation 0x1566e5, IsSwimming 0x156681: ee_sim units pm_host.rs, game core round 27)
-
-    // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
-    // 0x1fac37, the dtor 0x1f5ba7 (member dtors) and the slots' Load/Save (FSFile Read/Write overloads give the
-    // scalar types). Container element types inferred unless a named COMDAT gives them.
-    // +0x048 mBuildQueue: the record's (a Rust-owned array of EEProductionEntry, units round 18)
-    // +0x058 mCitizenBuildQueue, +0x0a0 mIgnoredTargets: the record's (Rust-owned arrays, units round 18; were deques)
-    // +0x06c mCargo: the record's (a Rust-owned array, units round 18)
-    EeUnitsWaypoints* mWaypoints;           // +0x07c the path: a Rust list of EeUnitsWaypoint (ee_sim units waypoints.rs)
-    std::vector<EEUnitVectorItem> mGoalQueues;  // +0x090 (0x28-byte polymorphic elements: `_Buy` 0x10918a multiplies by 40, dtor 0x776bb)
-    // +0x0b4 mHeldUnits, +0x0cc mUnitVariables, +0x194 mBoundedPathTiles: the record's (Rust-owned arrays, units round 18)
-    UList<EEComplexUnit*> mContacts;                // +0x0c4 (4-byte data: the node's next at +8; dtor 0x200d66)
-    // +0x0dc mU0DC (U2DPoint<float>: Save is U2DPoint<float>::Save, COMDAT 0x5f53fc), +0x10c mProjectileStart,
-    // +0x118 mInitialContactLocation, +0x124 mLastMapPosition, +0x17c mAngularVelocity, +0x188 mOrientation, +0x1ac
-    // mColor and +0x1c4 mPatrolGroup: the record EeUnitsComplexUnitFields's (units round 17)
-    // +0x0e4 mAreaEffects, +0x0f8 mAffectingAreaEffects: the record EeUnitsComplexUnitFields's (Rust-owned arrays;
-    // player/tech round 8; the destructor frees them, the affecting list first as the original's member order did)
-    // +0x130..+0x17c: the ctor runs GEPhysicalModel's inline ctor (GETransformation(), mModel = 0, mScale = 1,
-    // mFrame = 0), the dtor calls ~GEPhysicalModel. Its position is mPhysicalModel.GetLocation() (the area effects'
-    // source location; switching every reader to the accessor changed no row)
-    // New (R5b.4): an EEUnitStoreModel (GEPhysicalModel's layout; its location setters report to the unit store)
-    EEUnitStoreModel mPhysicalModel;        // +0x130
-    // +0x1b8..+0x20c and +0x25c, the pointer members (mOrbitals, mWheels, mLauncherClass, mActiveGroup,
-    // mPreviousPart, mNextPart, mHomeBase, mContainer, mLastAttacker, mOwner, mHolder, mCommand, mActiveGoal,
-    // mGoalState, mLastResource, mGatheredResource, mMine, mHerd, mTurretAngles, mBehavior, mBlockingUnit, mSound):
-    // the record EeUnitsComplexUnitFields (ee_sim world unit_fields.rs; the views read them there)
-    // mCollisionTile (+0x1a4) and the effect handles mConversionEffect (+0x2c0), mHealEffect (+0x2c4) and mFireEffect
-    // (+0x310): the record's (units round 12)
-    // Port (not in the original, not saved): a human shift-queued a build or repair (EEMBuildUnit, EEMRepairUnit),
-    // so the citizen idles at the end of its build queue instead of taking a smart task (EEUGBuildRepair::Step).
-    // OrderRepair and ClearBuildTargets clear it, and so does going idle with an empty build queue.
+    EEComplexUnit();
+    ~EEComplexUnit();
+    EeUnitsWaypoints* mWaypoints;
+    std::vector<EEUnitVectorItem> mGoalQueues;
+    UList<EEComplexUnit*> mContacts;
+    EEUnitStoreModel mPhysicalModel;
 };
 
-// 0x246c87 (cdecl): the complex unit acting on inUnit, 0 if none (SetGatheredResource) (provisional name)
-EEComplexUnit* EEGetWaitingGatherer(EEUnit* inUnit);
-
-// The weapon kinds of a unit class (EEUnitClass::GetWeapon; only the bound is named, by EEUGAttackUnit's assert)
-enum EEUnitClassWeapon { kWeaponTotal = 6, keeucwTotal = kWeaponTotal /* spelled this way in the original's assert strings */ };
-
-// 0x5636ac..0x564448 (871; loops end at 0x964448): every unit class by index (provisional name); constant-index reads
-// like [827] (0x241419) are elements
 extern std::vector<EEUnitClass*> gUnitClassTable;
-// The number of unit class slots: one per unit type, sized from dbobjects by EEUnitClass::CreateUnitClasses (the
-// original's fixed 0x367 = 871 slots; vanilla AoC fills 848). Every "for each unit class" loop and every unit type
-// range check uses this.
 inline unsigned long EEUnitClassCount() { return (unsigned long)gUnitClassTable.size(); }
-// "no unit class" in the fields that used the old table size 0x367 as that value (EEPlayer::mHackUnitClass,
-// EEMHackANewUnit's "the sender's chosen class"), and "any unit type" for EEALasso::SelectUnits (was 0x366)
-const unsigned long kNoUnitClass = 0xffffffffUL;
-const unsigned long kAnyUnitType = 0xffffffffUL;
-// Unit action names use the real UString value in EEUnitAction::sActionNames (0x563668).
 
-// 0x22c7e0 (cdecl): the key map of a unit class's +0x08 name (EEUnitClass ctor: mAIScript) (provisional name)
-// 0x563a6c is gUnitClassTable[0xf0] (inside the table, not after it): the wall class the ghost of unit type 0x42 adds
-// three of (EEGhostUnit::Create); there is no separate gWallUnitClass extern (the readers index the table)
-
-
-// 0x20b687 (cdecl): whether tile (inX, inY) takes a unit (special location; first argument 0) (provisional name)
-
-
-// EEActiveGroup (the group object at EEComplexUnit +0x1c8) is defined in ee/EEPlayer.h after its base EEGroup
-// (RTTI EEActiveGroup > EEGroup, ctor 0x1ebc86)
-
-// 0x24e518 (cdecl; 17 callers, the meteor storm after it has placed its meteor) provisional name and argument types
-void EEUpdateUnitTile(GETransformation* inTransformation, EEComplexUnit* inUnit, long* outX, long* outY);
-
-// A unit type (RTTI EEUnitClass > UReferenceCounter; vtable 0x447b10; EEUnitClass.cpp around 0x2358b1). Names
-// are provisional.
-struct EEUnitClassRecord;                   // a dbunits.dat record (the ctor copies it field by field; +0x374 a count)
-
-// The class's improvement table (EEUnitClass::mImprovements) is the upgrade table's Rust record EeDataUpgradeFields
-// (rust/data/tables.h; EEUCUpgradeTable's base): per improvement attribute a factor (mScale the cost factor, mOffset
-// the step factor; attribute 12 has no cost) and the maximum level (units round 11: the C++ views of it,
-// EEUnitClassImprovementTable and its entry, are gone).
-
-// The plain members (mAirTrafficType, mCommands and the block mCruiseAltitude +0x11c .. mIsParatrooperBomber +0x326:
-// numbers, flags and their arrays, names and types kept) are the Rust record EeUnitsUnitClassFields (ee_units
-// unit_class_fields.rs), the second base after UReferenceCounter; the ctor's copies from the db row are its fill.
+struct EEUnitClassRecord;
 class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks {
 public:
-    // an object's handle for the Rust calls of the inline members (its address)
-    static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
-    // 0x22f317 (out of line; every EEUC* ctor calls it with 1, its record and its class's global) (provisional names)
     EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel);
-    ~EEUnitClass();  // +0x00 0x2305ee (dereferences the effects and classes)
-    bool IsBuilding() { return EEClassBody(this, EE_UNITS_BODY_IS_BUILDING) == 1; }   // +0x48
-    bool IsLandBuilding();  // +0x54
-    bool CanBeAttacked() { return !this->mIsFlare; }  // +0x68 inline (COMDAT 0x216d81; the Hero unit tests al)
-    long GetPopulationCost() { return this->mWeight; }  // +0x6c (mL258)
-    // inline (COMDAT 0x221b9, first emitted by EEAIContinentManager.cpp; every caller passes it to an EEDebugTrace
-    // and calls it out of line) (provisional name)
-    const UString& GetName() { return this->mName; }
-    // inline (named by EEUGAttackUnit::SetTarget's assert: 0 <= GetWeapon() < keeucwTotal)
-    unsigned long GetWeapon() const { return this->mWeapon; }  // unsigned: the assert compiles to one `cmp 6; jb`
-    // inline: the garrison goal's ComputeUpgrade loads both before its tech-tree lookups (0x226bfa) (provisional names)
-    long GetTechnology() const { return this->mTechnology; }
-    long GetNumResearchTechnologies() { return this->mResearchTechnologies.size(); }      // 0x196dff (EECPDefenseCommander 0x78dc8: mResearchTechnologies's count) (provisional name)
-    // 0x564448: the unit types registered in gUnitClassTable (RegisterUnitClass push_backs them; the vector right after
-    // the table; guarded dtor: a class static) (provisional name)
-    // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
-    // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers
-    bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
+    ~EEUnitClass();
 
-    // inline (EEContagionFunctor::CanInfect 0xb66ff loads both before the virtual call)
-    unsigned long GetCategory() const { return this->mCategory; }
-    long GetUnitType() const { return this->mUnitType; }  // inline (conscription 0xafed3: loaded before GetUnitSet())
-    long GetTileSize() const { return this->mTileSize; }  // inline (the teleport loads it before the other pushes) (provisional name)
-    float GetCruiseAltitude() const { return this->mCruiseAltitude; }  // inline (the airplanes' scale by height loads it as a value: fld; fdivp; EEPMAirplane 0x55726c) (provisional name)
-    // inline: its COMDAT 0x1cf0a2 follows its first user EETechTreeNode::GetCost (`push 1; pop eax` of an ||
-    // chain) (provisional name)
-    bool HasRallyPoint() { return (this->IsLandBuilding() && this->mCanSetRallyPoint) || ((this->mCategory == kUnitCategoryNavalBuilding || this->mCategory == kUnitCategorySpaceBuilding) && this->mAirTrafficType != 0) || this->mUnitType == kUnitTypeCpMissileBase; }
-    // 0x211747: the last unit of inUnit's +0x1d0 chain; 0x211723: that unit's +0x1cc (the logic bomb; ecx unused)
-    // (provisional names)
-    EEComplexUnit* GetLastLinked(EEComplexUnit* inUnit);
-    EEComplexUnit* GetLastLinkedCarrier(EEComplexUnit* inUnit) { return this->GetLastLinked(inUnit)->mPreviousPart; }
-
-    // Layout (no gaps; sizeof 0x32c: every subclass EEUC* is 0x32c): the ctor 0x22f317
-    // (EEUnitClass(bool, record, ...): it copies a database record field by field) and the dtor 0x2305ee. Types by
-    // the stores' width (float: fld/fstp); member names are provisional.
-    UString mAIScriptName;                  // +0x008 the ctor's member ctor, then UString::Copy
-    UString mName;                          // +0x018 the ctor's member ctor, then UString::Copy
-    std::vector<long> mResearchTechnologies;  // +0x02c 4-byte elements: the ctor's `_Buy(0)`
-    // +0x060 mAIScript .. +0x118 mBehavior (the effects, media, related classes, physics model, improvements,
-    // behaviour): the Rust record EeUnitsUnitClassLinks (the third base above)
-    // inline (EEE3DDamageVent::SetUp 0xeabb5 loads it as a value before the effect's height)
-    // (provisional name)
-    float GetScale() const { return this->mScale; }
-    float GetMaxVelocity() const { return this->mMaxVelocity; }  // inline (read as a value)
-    long GetAttack() const { return this->mAttack; }  // inline (EESMEffect 0x5c2507's free sites)
-    float GetAcceleration() const { return this->mAcceleration; }  // inline (read as a value)
-    volatile bool mIsMediaLoaded;           // +0x328 the ctor stores it (volatile: VirtualB4 0x638432 clears it with `mov byte`, not `and`)
+    UString mAIScriptName;
+    UString mName;
+    std::vector<long> mResearchTechnologies;
+    volatile bool mIsMediaLoaded;
 };
-
 #endif

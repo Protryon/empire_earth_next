@@ -452,6 +452,54 @@ pub fn opt_player_name(player: usize) -> usize {
     player + offset_of!(GameOptionsPlayerM, mName)
 }
 
+/// Allocates an `EEGameOptions` on the Rust heap and initializes it as a copy of `other` (was `new EEGameOptions(other)`).
+///
+/// # Safety
+/// `other` is a live `EEGameOptions*`.
+pub(crate) unsafe fn new_game_options_copy(other: usize) -> usize {
+    use ee_base::ustring::ee_uwstring_new;
+    let mut opts = Box::new(GameOptionsM {
+        base: unsafe { core::mem::zeroed() },
+        mPlayers: core::array::from_fn(|_| {
+            let mut slot = GameOptionsPlayerM {
+                base: unsafe { core::mem::zeroed() },
+                mName: UWideStringM { rec: ee_uwstring_new() },
+            };
+            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot
+        }),
+        mCampaignName: UWideStringM { rec: ee_uwstring_new() },
+        mScenarioName: UWideStringM { rec: ee_uwstring_new() },
+        mMapType: UWideStringM { rec: ee_uwstring_new() },
+        mMapName: UWideStringM { rec: ee_uwstring_new() },
+        mLock: core::ptr::null_mut(),
+    });
+    let ptr = (&mut *opts as *mut GameOptionsM).cast::<c_void>();
+    crate::gamecpp::options::ee_gamecpp_options_copy(ptr, other as *const c_void);
+    Box::into_raw(opts) as usize
+}
+
+/// Destroys and frees an `EEGameOptions` allocated by [`new_game_options_copy`] (was `delete options`).
+///
+/// # Safety
+/// `ptr` was returned by [`new_game_options_copy`] (or 0) and is not used again.
+pub(crate) unsafe fn delete_game_options(ptr: usize) {
+    if ptr == 0 {
+        return;
+    }
+    let opts = unsafe { Box::from_raw(ptr as *mut GameOptionsM) };
+    unsafe {
+        ee_base::ts::ee_ts_lock_free(opts.mLock.cast());
+        ee_base::ustring::ee_uwstring_free(opts.mCampaignName.rec);
+        ee_base::ustring::ee_uwstring_free(opts.mScenarioName.rec);
+        ee_base::ustring::ee_uwstring_free(opts.mMapType.rec);
+        ee_base::ustring::ee_uwstring_free(opts.mMapName.rec);
+        for slot in &opts.mPlayers {
+            ee_base::ustring::ee_uwstring_free(slot.mName.rec);
+        }
+    }
+}
+
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).
 #[cfg(test)]
 fn class_of(object: &str) -> &'static str {
@@ -576,8 +624,6 @@ mod tests {
         assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
-        // the effect manager (persistent.rs: mRust its one member)
-        assert_eq!(field("EEEffectManager", "mRust"), Some(0));
         assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
         assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
         assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));

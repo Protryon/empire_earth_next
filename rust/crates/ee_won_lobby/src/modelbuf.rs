@@ -558,10 +558,15 @@ struct GameWriteBuffer {
     writer: *mut EeWonWriteBuffer,
 }
 
+/// `new WriteBuffer(len_size, inc_field)` as a [`GameWriteBuffer`].
+pub(crate) fn game_writer_new_cfg(len_size: u8, inc_field: bool) -> isize {
+    let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(len_size, inc_field) };
+    Box::into_raw(Box::new(w)) as isize
+}
+
 /// `new WriteBuffer(0, true)` as a [`GameWriteBuffer`] (the lobby game's messages too: eegame.rs).
 pub(crate) fn game_writer_new() -> isize {
-    let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(0, true) };
-    Box::into_raw(Box::new(w)) as isize
+    game_writer_new_cfg(0, true)
 }
 
 /// `delete wb` of a [`game_writer_new`] buffer.
@@ -586,25 +591,44 @@ pub(crate) fn game_writer_take(wb: isize) -> *mut c_void {
 }
 
 /// A `WriteBuffer*`'s writer (`wb->mBuffer`, after the vtable pointer).
-fn writer(wb: isize) -> *mut EeWonWriteBuffer {
+pub(crate) fn writer(wb: isize) -> *mut EeWonWriteBuffer {
     // SAFETY: a live WriteBuffer (the C++ class or a GameWriteBuffer)
     unsafe { (*(wb as *const GameWriteBuffer)).writer }
 }
 
 /// A `ReadBuffer*`'s state (the class is its `EeWonReadBuffer` by value: WONBuffer.h asserts it).
-fn reader<'a>(rb: isize) -> &'a mut EeWonReadBuffer {
+pub(crate) fn reader<'a>(rb: isize) -> &'a mut EeWonReadBuffer {
     // SAFETY: a live ReadBuffer
     unsafe { &mut *(rb as *mut EeWonReadBuffer) }
 }
 
 /// `rb->Read*()`: `n` bytes little-endian, or None past the end (`ReadBufferException`).
-fn read_le(rb: isize, n: u64) -> Option<i64> {
+pub(crate) fn read_le(rb: isize, n: u64) -> Option<i64> {
     let r = reader(rb);
     let at = r.take(n)?;
     let mut v = [0u8; 8];
     // SAFETY: `take` checked the `n` bytes at `at`
     unsafe { std::ptr::copy_nonoverlapping(r.data.wrapping_add(at), v.as_mut_ptr(), n as usize) };
     Some(i64::from_le_bytes(v))
+}
+
+/// `ReadWString(text, 2)` as a new `GUIStringData*` with one reference, or None past the end.
+pub(crate) fn read_wstring_held(rb: isize) -> Option<isize> {
+    let r = reader(rb);
+    let mut len = 0u32;
+    // SAFETY: `r` is a live `EeWonReadBuffer`
+    if !unsafe { ee_won_net::buffer::ee_won_reader_length(r, 2, &mut len) } {
+        return None;
+    }
+    let byte_len = u64::from(len) * 2;
+    let at = r.take(byte_len)?;
+    let mut units = Vec::with_capacity(len as usize);
+    // SAFETY: `take` checked `byte_len` bytes at `at`
+    let bytes = unsafe { std::slice::from_raw_parts(r.data.wrapping_add(at), byte_len as usize) };
+    for &chunk in bytes.as_chunks::<2>().0 {
+        units.push(u32::from(u16::from_le_bytes(chunk)));
+    }
+    Some(ee_won_gui::guistrobj::gstr_from_units(&units) as isize)
 }
 
 /// A held text (`HeldText(GUIString&)`): the GUIString's data with a reference more.

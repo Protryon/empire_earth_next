@@ -16,6 +16,13 @@ struct EeSparseArray;
 /// platform's timer thread, so every field is atomic (the original raced on plain fields).
 struct EeTimeTimer;
 
+/// `TSEvent`: a platform event (manual or automatic reset).
+struct EeTsEvent;
+
+/// `TSThread`: a platform thread with its message-id queue (under the message lock, which callers may hold too) and
+/// its posted-message queue (under the post lock).
+struct EeTsThread;
+
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
 /// C++.
 struct EeUString;

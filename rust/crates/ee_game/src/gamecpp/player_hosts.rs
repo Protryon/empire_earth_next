@@ -157,7 +157,7 @@ mod game {
 /// the player's load and save with their units, and the share bonus. A C++ callee is one gamecpp op.
 #[cfg(not(test))]
 mod hosts {
-    use crate::gamecpp::{h, hd, hf, pa, records, O, P};
+    use crate::gamecpp::{h, pa, records, O, P};
     use ee_base::math::types::GeTransformation;
     use ee_sim::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
     use ee_sim::cp::player_game::{
@@ -368,7 +368,7 @@ mod hosts {
                 let class = records::stats_links(up).mUnitClass as P;
                 // SAFETY: the upgrade's live class
                 let kind = unsafe { (*records::uc_fields(class)).mUnitType } as i64;
-                hf(O::UpgradeHitPoints, up, &[kind, pa(p)], &[io.f[0]]);
+                crate::gamecpp::app_direct::upgrade_hit_points(up, kind, io.f[0], p);
             }
             EE_UNITS_PLAYER_CHANGE_LEVEL => {
                 // SAFETY: the player's live upgrade
@@ -404,7 +404,7 @@ mod hosts {
             // SAFETY (both): a live upgrade's improvement
             EE_UNITS_PLAYER_X_UP_TOTAL => return unsafe { *(levels(a[0] as P).add(16) as *const c_long) } as i64,
             EE_UNITS_PLAYER_X_UP_LEVEL => return unsafe { *levels(a[0] as P).add(a[1] as usize) } as i64,
-            EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = hd(O::VariantFactor, records::g_world(), &[a[0]], &[]),
+            EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
         }
         0

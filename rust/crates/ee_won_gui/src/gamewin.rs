@@ -87,7 +87,17 @@ pub(crate) fn new_image(w: isize, h: isize) -> isize {
 /// of the file at `a` (none without a default window); each a handle with one reference. None in a driver's world.
 pub(crate) fn image_game_op(op: crate::imgobj::EeWonImageHost, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::imgobj::EeWonImageHost as H;
-    if !matches!(op, H::CreateImage | H::Decode) || !crate::compobj::is_real_game() {
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    if op == H::Throw {
+        let msg = ee_won_net::file::ee_won_file_status_text(a as i32);
+        // SAFETY: static C string
+        let bytes = unsafe { std::ffi::CStr::from_ptr(msg) }.to_bytes();
+        ee_won_net::exc::raise_file(bytes);
+        return Some(0);
+    }
+    if !matches!(op, H::CreateImage | H::Decode) {
         return None;
     }
     let f = IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
@@ -553,7 +563,7 @@ pub extern "C" fn ee_won_wm_default() -> *mut c_void {
     DEFAULT_MANAGER.load(std::sync::atomic::Ordering::Acquire) as *mut c_void
 }
 
-fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
+pub(crate) fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
     let f = GAME_IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
     assert!(f != 0, "a window manager made before the game's image host");
     // SAFETY: a value ee_won_wm_set_image_host stored from an image host
@@ -682,6 +692,10 @@ pub mod made {
     /// `SetEventForward(f)`.
     pub fn set_event_forward(m: isize, f: crate::platloop::EeWonPlatForward) {
         of(m).forward = f;
+    }
+    /// The manager's `EeWonWm*`.
+    pub fn wm_obj(m: isize) -> *mut crate::wmobj::EeWonWm {
+        of(m).wm
     }
     /// One of the manager's methods (`EeWonWmCall`: `MessageLoop()`, `ExitMessageLoop()` ...).
     pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {
@@ -893,6 +907,22 @@ fn plat(p: &Parts, c: P, a: isize, b: isize, cc: isize, d: isize) -> isize {
     // SAFETY: the window's live platform window (the bind's contract); the call re-enters through its entry
     unsafe { ee_won_plat_win(p.plat, c, a, b, cc, d) }
 }
+/// `((Window*)window)->GetRect(r, client)` of the game's window: its platform rectangle (zeros for no window).
+pub fn window_rect(window: isize, client: bool) -> crate::guictl::EeWonRect4 {
+    let mut r = crate::guictl::EeWonRect4::default();
+    if let Some(me) = parts(window) {
+        plat(&me, P::GetRect, &mut r as *mut crate::guictl::EeWonRect4 as isize, isize::from(client), 0, 0);
+    }
+    r
+}
+
+/// `((Window*)window)->SetPosSize(x, y, w, h)` of the game's window.
+pub fn window_set_pos_size(window: isize, r: crate::guictl::EeWonRect4) {
+    if let Some(me) = parts(window) {
+        plat(&me, P::SetPosSize, r.x as isize, r.y as isize, r.w as isize, r.h as isize);
+    }
+}
+
 fn win(p: &Parts, c: C, a: isize, b: isize) -> isize {
     // SAFETY: the window's live Rust window (the bind's contract)
     unsafe { (*p.win).call(c, a, b) }
@@ -2398,11 +2428,12 @@ pub(crate) fn text_host_op(op: Op, a: isize, b: isize, c: isize, out: &dyn Fn(Op
     let s = Seg { p: a as usize, at };
     Some(match op {
         Op::TextSetLinkParam => 0,
-        // `a->IsLink()`: a Rust-made segment (no vtable) is none; every C++-made one is the chat's link, a link while
-        // it is enabled (ChatLink's override: R6 WON GUI round 49, the virtual gone)
-        // SAFETY: the live segment: its first word is its vtable pointer, the link's flag at its offset
+        // `a->IsLink()`: a plain segment is none; the chat's link (compmade.rs, by its kind) is one while it is
+        // enabled (ChatLink's override: R6 WON GUI round 49, the virtual gone)
         Op::SegIsLink if crate::compobj::is_real_game() => {
-            isize::from(unsafe { *(a as *const usize) } != 0 && s.flag(crate::records::EE_WON_CHAT_LINK_ENABLED_AT))
+            let l = crate::compmade::link_of(a);
+            // SAFETY: the live link
+            isize::from(!l.is_null() && unsafe { (*l).enabled })
         }
         Op::SegNew if crate::compobj::is_real_game() => crate::compmade::new_segment(),
         Op::SegLineBreak => isize::from(s.flag(at.line_break)),

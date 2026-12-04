@@ -276,6 +276,46 @@ impl EeDx7Rasterizer {
                     unsafe { ee_ts_section_leave(obj as *const EeTsSection) };
                     return 0;
                 }
+                EeDx7RastOp::ScreenNew => {
+                    // SAFETY: live GXDirectDraw and C string; game_obj_host set by ee_ge_game_dx7r_new
+                    return unsafe {
+                        cppobj::made::screen_make(
+                            crate::dx7::surfobj::game_obj_host(),
+                            obj,
+                            a as *const std::ffi::c_char,
+                            (b & 1) != 0,
+                            (b & 2) != 0,
+                        ) as isize
+                    };
+                }
+                EeDx7RastOp::ScreenDelete => {
+                    // SAFETY: from screen_make
+                    unsafe { cppobj::made::screen_free(obj) };
+                    return 0;
+                }
+                EeDx7RastOp::SurfaceDereference => {
+                    // SAFETY: live GESurface
+                    unsafe { cppobj::release(obj as usize) };
+                    return 0;
+                }
+                EeDx7RastOp::TextureDereference => {
+                    // SAFETY: live GETexture
+                    unsafe { crate::ge::texobj_tex::ee_ge_tex_dereference(texture()) };
+                    return 0;
+                }
+                EeDx7RastOp::Verify => {
+                    if a == 0 {
+                        // SAFETY: NUL-terminated C strings
+                        unsafe {
+                            ee_base::error::ee_error_verify(
+                                c"DX7Rasterizer".as_ptr(),
+                                b as c_ulong,
+                                c"a != 0".as_ptr(),
+                            );
+                        }
+                    }
+                    return 0;
+                }
                 EeDx7RastOp::Time => return ee_base::time::ee_time_get() as isize,
                 _ => {}
             }

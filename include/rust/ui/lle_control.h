@@ -109,6 +109,13 @@ void ee_ui_control_construct(EeUiControlFields *rec,
 /// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 void ee_ui_control_destruct(EeUiControlFields *rec);
 
+/// Frees a Rust-allocated `UIControl` from `UIControl::operator delete` (after `~UIControl()` has run).
+/// Returns `true` if freed (or NULL), `false` if C++-allocated (caller runs `::operator delete`).
+///
+/// # Safety
+/// `obj` is NULL or a `UIControl*` whose destructor just ran.
+bool ee_ui_control_free_mem(void *obj);
+
 }  // extern "C"
 
 #endif  // EE_RUST_UI_LLE_CONTROL_H

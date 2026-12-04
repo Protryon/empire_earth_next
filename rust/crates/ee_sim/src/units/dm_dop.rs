@@ -49,6 +49,10 @@ pub const EE_UNITS_DM_DG_POOL_RELEASE: i32 = 4016;
 pub const EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: i32 = 4017;
 /// `mComplexPool.Release()`
 pub const EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: i32 = 4018;
+/// `mPool.SetSize(a, b, 1)`
+pub const EE_UNITS_DM_DG_POOL_SET_SIZE: i32 = 4019;
+/// `mComplexPool.SetSize(a, b, 1)`
+pub const EE_UNITS_DM_DG_COMPLEX_POOL_SET_SIZE: i32 = 4020;
 
 /// `RepairPointers`' failure (a unit or a player gone)
 const REPAIR_FAILED: i64 = 9;

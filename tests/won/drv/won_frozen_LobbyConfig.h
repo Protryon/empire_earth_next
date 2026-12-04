@@ -1,0 +1,40 @@
+// Frozen WONLobbyPrv for tests/won drivers (R6 WON round 56: gameprv.rs owns the lobby singleton in Rust).
+class LobbyPersistentData;
+class LobbyContainer;
+class WindowEventBase;
+class ChatCommandParser;
+class WONLobbyPrv : public RefCount {
+public:
+    WONLobbyPrv();
+    virtual ~WONLobbyPrv();
+    bool Init(ResourceConfigTable*,void (*)(ComponentConfig*));
+    void InitAuth(const std::wstring&,const char* = NULL);
+    void Destroy();
+    SmartPtr<LobbyPersistentData> mPersistentData;
+    SmartPtr<LobbyConfig> mConfig;
+    SmartPtr<LobbyContainer> mLobbyContainer;
+    GUIString mInitError;
+    SmartPtr<RustLogic> mAccountLogic;
+    SmartPtr<RustLogic> mDialogLogic;
+    SmartPtr<RustLogic> mInitLogic;
+    SmartPtr<RustLogic> mRoutingLogic;
+    SmartPtr<RustLogic> mStagingLogic;
+    SmartPtr<RustLogic> mLanLogic;
+    SmartPtr<RustLogic> mPingLogic;
+    LobbyLogicMgr mLogicMgr;
+    SmartPtr<RefCount> mUDPManager;
+    SmartPtr<WindowEventBase> mTimerEvent;
+    SmartPtr<ServerContext> mAccountServers;
+    SmartPtr<ServerContext> mAuthServers;
+    SmartPtr<ServerContext> mDirServers;
+    SmartPtr<ServerContext> mRoomDirServers;
+    SmartPtr<ServerContext> mFirewallDetectServers;
+    SmartPtr<ServerContext> mPatchServers;
+    SmartPtr<AuthContext> mAuthContext;
+    CDKey mCDKey;
+    std::wstring mLoginCommunity;
+    std::string mSysTOUPath,mGameTOUPath;
+    SmartPtr<ChatCommandParser> mChatCommandParser;
+    LobbyGameType mCurGameType;
+};
+extern SmartPtr<WONLobbyPrv> gLobbyData;

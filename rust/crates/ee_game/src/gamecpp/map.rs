@@ -286,8 +286,8 @@ pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
     tile_visibility(t, id as usize) > 1 || sees_all
 }
 
-/// `tile->mDoppelgangers`: the doppelgangers seen on the tile (a `std::vector`, the tile's last member: begin, end,
-/// capacity; EEGraphics.cpp asserts its place).
+/// `tile->mDoppelgangers`: the doppelgangers seen on the tile (a 3-pointer `[begin, end, cap]` vector, the tile's
+/// last member; EEGraphics.cpp asserts its place).
 pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
     // SAFETY: a live tile's vector (its elements live while the world is read)
     unsafe {
@@ -297,6 +297,87 @@ pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
         }
         std::slice::from_raw_parts(v[0], v[1].offset_from(v[0]) as usize)
     }
+}
+
+/// `tile->AddDoppelganger(dop)` in pure Rust (grows the 3-pointer `[begin, end, cap]` buffer at the end of `EETile`).
+///
+/// # Safety
+/// `tile` is a live `EETile*` from `map_new_tiles`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void) {
+    let dop_off = lay().tile_stride as usize - 3 * std::mem::size_of::<P>();
+    let v = &mut *((tile as usize + dop_off) as *mut [*mut P; 3]);
+    let len = if v[0].is_null() { 0 } else { v[1].offset_from(v[0]) as usize };
+    let cap = if v[0].is_null() { 0 } else { v[2].offset_from(v[0]) as usize };
+    if len == cap {
+        let new_cap = if cap == 0 { 4 } else { cap * 2 };
+        let new_layout = std::alloc::Layout::array::<P>(new_cap).unwrap();
+        let new_ptr = if cap == 0 {
+            std::alloc::alloc(new_layout) as *mut P
+        } else {
+            let old_layout = std::alloc::Layout::array::<P>(cap).unwrap();
+            std::alloc::realloc(v[0].cast(), old_layout, new_layout.size()) as *mut P
+        };
+        assert!(!new_ptr.is_null(), "tile_add_doppelganger allocation failed");
+        v[0] = new_ptr;
+        v[1] = new_ptr.add(len);
+        v[2] = new_ptr.add(new_cap);
+    }
+    v[1].write(dop as P);
+    v[1] = v[1].add(1);
+}
+
+/// `map->mTileArray = new EETile[count]` in pure Rust (zero-initialized `EETile`s).
+///
+/// # Safety
+/// `m` is a live `EEMap*` whose previous `mTileArray` has been deleted.
+#[cfg(not(test))]
+pub(crate) unsafe fn map_new_tiles(m: P, count: usize) {
+    if count == 0 {
+        objects(m).mTileArray = std::ptr::null_mut();
+        return;
+    }
+    let stride = lay().tile_stride as usize;
+    let layout = std::alloc::Layout::from_size_align(count * stride, std::mem::align_of::<P>()).unwrap();
+    let ptr = std::alloc::alloc_zeroed(layout);
+    assert!(!ptr.is_null(), "map_new_tiles allocation failed");
+    objects(m).mTileArray = ptr.cast();
+}
+
+/// `delete[] map->mTileArray` in pure Rust (runs `ee_rts_tile_remove_all_units` and frees each tile's
+/// `mDoppelgangers` buffer, then deallocates the array).
+///
+/// # Safety
+/// `m` is a live `EEMap*` whose `mTileArray` (if non-null) was allocated by `map_new_tiles`.
+#[cfg(not(test))]
+pub(crate) unsafe fn map_delete_tiles(m: P) {
+    let arr = objects(m).mTileArray;
+    if arr.is_null() {
+        return;
+    }
+    let count = fields(m).mTileArrayCount as usize;
+    let stride = lay().tile_stride as usize;
+    let dop_off = stride - 3 * std::mem::size_of::<P>();
+    for i in 0..count {
+        let tile = (arr as usize) + i * stride;
+        #[cfg(not(test))]
+        crate::rts::tile::ffi::ee_rts_tile_remove_all_units(tile as *mut c_void);
+        let v = &mut *((tile + dop_off) as *mut [*mut P; 3]);
+        if !v[0].is_null() {
+            let cap = v[2].offset_from(v[0]) as usize;
+            if cap > 0 {
+                let layout = std::alloc::Layout::array::<P>(cap).unwrap();
+                std::alloc::dealloc(v[0].cast(), layout);
+            }
+            *v = [std::ptr::null_mut(); 3];
+        }
+    }
+    if count > 0 {
+        let layout = std::alloc::Layout::from_size_align(count * stride, std::mem::align_of::<P>()).unwrap();
+        std::alloc::dealloc(arr.cast(), layout);
+    }
+    objects(m).mTileArray = std::ptr::null_mut();
+    fields(m).mTileArrayCount = 0;
 }
 
 /// The visibility words of a tile: two players a word.

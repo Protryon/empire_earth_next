@@ -395,7 +395,7 @@ fn dump_unit(o: &mut Out, u: usize) {
         waypoints as u64,
         i64::from(unsafe { (*r).mIsPathDone }),
         i64::from(unsafe { (*r).mHasArrived }),
-        hexf(f64::from(gc::hd(gc::O::EcVelocity, x, &[], &[]))),
+        hexf(f64::from(crate::gamecpp::records::cx(x).mVelocity)),
         unit_id(unsafe { (*r).mBlockingUnit } as usize)
     ));
     s.push_str(&format!(

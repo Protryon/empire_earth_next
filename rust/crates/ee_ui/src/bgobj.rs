@@ -95,6 +95,8 @@ pub struct EeUiBackgroundFields {
     /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
     /// members are [`Bg::virt`]'s match).
     pub mKind: EeUiBgKind,
+    /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
+    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
@@ -405,6 +407,7 @@ impl Bg {
                 mVerticalCount: 0.0,
                 mIsVisible: visible,
                 mKind: EeUiBgKind::Bitmap,
+                mRustFree: None,
             }
         });
         self.op(Op::BgAdd, 0, 0);
@@ -467,6 +470,7 @@ impl Bg {
                 mVerticalCount: 0.0,
                 mIsVisible: false,
                 mKind: EeUiBgKind::Full,
+                mRustFree: None,
             }
         });
         self.set_name(name);
@@ -919,6 +923,46 @@ pub unsafe extern "C" fn ee_ui_bg_full_init(
 pub unsafe extern "C" fn ee_ui_bg_free(rec: *mut EeUiBackgroundFields) {
     // SAFETY: the contract
     unsafe { bg_free(rec) }
+}
+
+/// Allocates a `UIFullBackground` in Rust (`new UIFullBackground(...)`). Freed by [`full_background_free`].
+///
+/// # Safety
+/// `name` is a NUL-terminated C string; `form` is a live `UIForm*`.
+pub unsafe fn full_background_new(
+    name: *const c_char,
+    columns: c_ulong,
+    rows: c_ulong,
+    form: *mut c_void,
+    designed_width: c_ulong,
+    designed_height: c_ulong,
+) -> *mut EeUiBackgroundFields {
+    // SAFETY: all-zero record is initialized by `ee_ui_bg_full_init`
+    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiBackgroundFields>() }));
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    let host: EeUiHostFn = Some(crate::lle_hosts::ee_ui_background_full_host);
+    #[cfg(any(test, feature = "no_cpp"))]
+    let host: EeUiHostFn = None;
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_ui_bg_full_init(bg, bg.cast(), host, name, columns, rows, form, designed_width, designed_height);
+    }
+    bg
+}
+
+/// Frees a `UIFullBackground` allocated by [`full_background_new`].
+///
+/// # Safety
+/// `bg` was returned by [`full_background_new`] and is freed once.
+pub unsafe fn full_background_free(bg: *mut EeUiBackgroundFields) {
+    if bg.is_null() {
+        return;
+    }
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_ui_bg_full_free(bg);
+        drop(Box::from_raw(bg));
+    }
 }
 
 /// `UIFullBackground`'s destructor: its tiles released ([`EeUiBgCall::FullRelease`]), then [`ee_ui_bg_free`].

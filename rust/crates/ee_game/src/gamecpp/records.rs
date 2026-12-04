@@ -436,24 +436,15 @@ pub fn user_interface<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUser
     unsafe { &mut *crate::screens::ui_objects::ui().expect("gUserInterface") }
 }
 
-/// `gGamePreferences`' settings (`GetSettings()`: EEScreens.cpp's cast).
+/// `gGamePreferences`' settings (`GetSettings()`).
 pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
     // SAFETY: the preferences live for the process
-    unsafe { &mut *sys::ee_screenscpp_settings_fields(false) }
+    unsafe { &mut *super::global_objects::settings() }
 }
 
 /// `EEGamePreferences::sDefaultSettings` (read only).
 pub fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
-    // SAFETY: the defaults live for the process
-    unsafe { sys::ee_screenscpp_settings_fields(true) }
-}
-
-/// cbindgen:ignore
-mod sys {
-    extern "C" {
-        /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
-        pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-    }
+    super::preferences::default_settings_object() as *mut crate::app::settings::EeAppSettingsFields
 }
 
 /// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs, at the layout's offset).

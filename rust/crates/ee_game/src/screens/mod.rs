@@ -180,7 +180,7 @@ pub mod diplomacy;
 mod diplomacy_ffi;
 pub mod editor_actions;
 #[cfg(not(test))]
-mod editor_actions_ffi;
+pub(crate) mod editor_actions_ffi;
 pub mod editor_area;
 #[cfg(not(test))]
 mod editor_area_ffi;
@@ -208,12 +208,12 @@ mod editor_elevation_ffi;
 pub mod editor_events;
 pub mod editor_form;
 #[cfg(not(test))]
-mod editor_form_ffi;
+pub(crate) mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
-mod editor_groups_ffi;
+pub(crate) mod editor_groups_ffi;
 #[cfg(not(test))]
-mod editor_hosts;
+pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -221,6 +221,8 @@ mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 mod editor_map_ffi;
+#[cfg(not(test))]
+mod editor_more_direct;
 pub mod editor_object;
 #[cfg(not(test))]
 mod editor_object_ffi;
@@ -232,21 +234,28 @@ pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
 #[cfg(not(test))]
+mod editor_seax_more;
+#[cfg(not(test))]
 mod editor_seax_native;
 pub mod editor_sefmx;
 #[cfg(not(test))]
 mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
+pub(crate) mod editor_selt_direct;
+#[cfg(not(test))]
 mod editor_selt_ffi;
 pub mod editor_sepl;
 pub mod editor_seplx;
+#[cfg(not(test))]
+mod editor_setlb_direct;
 pub mod editor_setnx;
 pub mod editor_seunx;
 #[cfg(not(test))]
 mod editor_seunx_direct;
 #[cfg(not(test))]
 mod editor_shells;
+mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;
@@ -263,14 +272,14 @@ pub mod editor_trigx;
 pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
-mod editor_tscreen_ffi;
+pub(crate) mod editor_tscreen_ffi;
 pub mod editor_tsubs;
 pub mod editor_unit;
 #[cfg(not(test))]
-mod editor_unit_ffi;
+pub(crate) mod editor_unit_ffi;
 pub mod editor_whole;
 #[cfg(not(test))]
-mod editor_whole_ffi;
+pub(crate) mod editor_whole_ffi;
 pub(crate) mod editor_world;
 pub mod factories;
 pub mod frame;
@@ -351,7 +360,7 @@ mod panel_groups_ffi;
 pub mod ping;
 // the message box's Display inputs, absent from a test binary
 #[cfg(not(test))]
-mod dialog_inputs_ffi;
+pub(crate) mod dialog_inputs_ffi;
 // the wall and gate placements' start and end, absent from a test binary
 #[cfg(not(test))]
 mod placement_ffi;
@@ -413,7 +422,7 @@ pub mod shells_seditor;
 pub mod shells_tech;
 pub mod shells_unit;
 pub mod single_player;
-mod single_player_ffi;
+pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
 mod splash_ffi;
@@ -488,6 +497,17 @@ pub(crate) mod texts_calls;
 #[cfg(not(test))]
 pub(crate) mod tk_direct;
 mod toolkit;
+#[cfg(not(test))]
+pub(crate) mod ui14a_direct;
+#[cfg(test)]
+pub(crate) mod ui14a_direct {
+    #[allow(dead_code)]
+    pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
+        0
+    }
+}
+#[cfg(not(test))]
+pub(crate) mod ui15a_direct;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
@@ -499,6 +519,8 @@ pub(crate) mod ui_game_calls;
 mod ui_game_ffi;
 pub(crate) mod ui_helpers;
 pub mod ui_ids;
+#[cfg(not(test))]
+pub(crate) mod ui_make;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]
@@ -506,7 +528,7 @@ pub(crate) mod ui_manager_ffi;
 pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
-mod ui_objects_ffi;
+pub(crate) mod ui_objects_ffi;
 #[cfg(not(test))]
 pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;

@@ -255,7 +255,7 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
     b: isize,
 ) -> isize {
     let op = |o: Op, a: isize, b: isize, c: isize| {
-        let game = game_op(o, a);
+        let game = game_op(o, a).or_else(|| crate::gameprv::netdisp_op(o, a, b, c));
         match (game, host) {
             (Some(r), _) => r,
             // SAFETY: the contract
@@ -278,6 +278,10 @@ pub extern "C" fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
 
 /// One entry point over the game's host (`None` before the game gave it: the drivers').
 pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<isize> {
+    if ee_won_gui::compobj::is_real_game() {
+        // SAFETY: `gameprv::netdisp_op` answers every op in the game
+        return Some(unsafe { ee_won_netdisp_call(None, call, a, b) });
+    }
     let h = GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if h == 0 {
         return None;

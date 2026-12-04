@@ -15044,284 +15044,6 @@ constexpr static const uint32_t EE_SCREENS_UPV_MOUSE = 3;
 
 constexpr static const uint32_t EE_SCREENS_UPV_TABS = 4;
 
-/// The scratch objects: one slot per C++ object the shims keep between calls (each the type named), by the file
-/// that uses it.
-///
-enum EeScreensScratch : uint32_t {
-  /// EEAEManager `std::vector<EEComplexUnit*>` (sAEMUnits): the living units around the location
-  kScratchAEMUnits,
-  /// EEAEManager `U2DRectangle<long>` (sAEMRect)
-  kScratchAEMRect,
-  /// EEAEManager `EEAreaEffectData` (sAESData): the record being read
-  kScratchAESData,
-  /// EEAEManager `unsigned long` (sAESRead)
-  kScratchAESRead,
-  /// EEAreaEffect `EETileCoordinate` (sAETile): the continent's tile
-  kScratchAETile,
-  /// EEAreaEffect `U2DRectangle<long>` (sAERect): the morale buildings' rectangle
-  kScratchAERect,
-  /// EEAreaEffect `std::vector<EEComplexUnit*>` (sAEUnits): and the units collected in it
-  kScratchAEUnits,
-  /// EECBCivilizationFiles `unsigned long` (sCFCost): an upgrade's cost (CanAfford's)
-  kScratchCFCost,
-  /// EECBCivilizationFiles `UWideString` (sCFFormat): the refusal's format and line
-  kScratchCFFormat,
-  /// EECBCivilizationFiles `UWideString` (sCFText)
-  kScratchCFText,
-  /// EECBCivilizationFiles `std::vector<unsigned char>` (sCivlBytes): the file's bytes (the original's local)
-  kScratchCivlBytes,
-  /// EECBCivilizationFiles `unsigned long` (sCivlGot)
-  kScratchCivlGot,
-  /// EECivCapture `std::vector<long>` (sCivcTypes): a unit set's types (the original's collector's)
-  kScratchCivcTypes,
-  /// EECivCapture `UWideString` (sCivcName): a premade file's name as loaded
-  kScratchCivcName,
-  /// EECivilizationBuilder `FSPath*` (sCBPath): the file list's search path being made
-  kScratchCBPath,
-  /// EECivilizationBuilder `FSFileSpec` (sCBSpec): its directory
-  kScratchCBSpec,
-  /// EECivilizationBuilder `UWideString` (sCBString): a string read, printed or loaded
-  kScratchCBString,
-  /// EECivilizationBuilder `UWideString` (sCBFormat): a format read
-  kScratchCBFormat,
-  /// EECivilizationBuilder `unsigned long` (sCBWritten): the civilization file's bytes written
-  kScratchCBWritten,
-  /// EECivilizationBuilder `std::vector<unsigned long>` (sCBPlayers): the players whose civilization is reloaded
-  kScratchCBPlayers,
-  /// EECivilizationBuilder `GERectangle` (sCBRect): the list line's rectangle
-  kScratchCBRect,
-  /// EECivilizationManager `unsigned char[0x1000]` (sCivmChunk): a chunk read (the original's local)
-  kScratchCivmChunk,
-  /// EECivilizationManager `unsigned long` (sCivmRead)
-  kScratchCivmRead,
-  /// EECivilizationManager `unsigned char` (sCivmByte)
-  kScratchCivmByte,
-  /// EEScreens `EECivilization` (sCivilization): 0x962f08: the civilization the editors' sub-menu opens the builder
-  /// on
-  kScratchCivilization,
-  /// EEScreens `UWideString` (sCampaignError): the last campaign load's error (EE_SCREENS_TEXT_CAMPAIGN_ERROR)
-  kScratchCampaignError,
-  /// EEScreens `UIForm*` (sSaveObject)
-  kScratchSaveObject,
-  /// EEScreens `EEGameOptionsPlayer*` (sLobbyBoot): the boot question's slot copy (its answer frees it)
-  kScratchLobbyBoot,
-  /// EEScreens `EEPSaveGameHeader*` (sLobbyHeader): the load screen's header (the next load replaces it)
-  kScratchLobbyHeader,
-  /// EEScreens `FSFileSpec*` (sLobbyFile): its file (the transfers read it; never freed, as the original's)
-  kScratchLobbyFile,
-  /// EEScreens `EEGameOptions*` (sLobbyCopy): the game type's copy of the options (a random map's)
-  kScratchLobbyCopy,
-  /// EEScreens `UWideString` (sLobbyMissing): the last options check's missing lines, each ended by a line break
-  kScratchLobbyMissing,
-  /// EEScreens `unsigned long` (sLobbyStartTime): 0x562fd0: the lobby's Start time (provisional name)
-  kScratchLobbyStartTime,
-  /// EEScreens `FSFileSpec*` (sLLCheck)
-  kScratchLLCheck,
-  /// EEScreens `EEGameOptions` (sLLOptions)
-  kScratchLLOptions,
-  /// EEScreens `EEGameOptions` (sLLCurrent)
-  kScratchLLCurrent,
-  /// EEScreens `std::vector<EEComplexUnit*>` (sHotKeyUnits)
-  kScratchHotKeyUnits,
-  /// EEScreens `GE3DPoint` (sHotKeyTarget): the aircraft's target (a local of the original)
-  kScratchHotKeyTarget,
-  /// EEScreens `UWideString` (sChatLogString): the last read's string and colour (ee_screenscpp_cl_last)
-  kScratchChatLogString,
-  /// EEScreens `GEColor` (sChatLogColour)
-  kScratchChatLogColour,
-  /// EEScreens `unsigned long` (sChatLogValue): a write's value
-  kScratchChatLogValue,
-  /// EEScreens `float[4]` (sPgsRectangle): the rectangle register (left, top, right, bottom)
-  kScratchPgsRectangle,
-  /// EEScreens `NEProtocol*` (sPgsProtocol): the reports' protocol
-  kScratchPgsProtocol,
-  /// EEScreens `EECampaignFormManager*` (sPgsCampaign): Exit's campaign manager
-  kScratchPgsCampaign,
-  /// EEScreens `std::vector<EECivilizationEntry>` (sPdcsCivs): EE_SCREENS_GAME_PDCS_CIVS's, for the names and files
-  kScratchPdcsCivs,
-  /// EEScreens `UWideString` (sPdcsName): the last EE_SCREENS_TEXT_PDCS_LOAD's civilization
-  kScratchPdcsName,
-  /// EEScreens `EESoundObject*` (sDebugSound): EE_SCREENS_GAME_DSU_SOUND's, for EE_SCREENS_GAME_DSU_VOLUME
-  kScratchDebugSound,
-  /// EEScreens `EEComplexUnit*` (sDsuUnit): EE_SCREENS_GAME_DSU_SOUND's first selected unit (a local of the original
-  /// case)
-  kScratchDsuUnit,
-  /// EEScreens `UWideString` (sCampaignEditorTranslated): the last EE_SCREENS_TEXT_CE_TRANSLATE's
-  kScratchCampaignEditorTranslated,
-  /// EEScreens `EECampaign` (sCampaignEditorCampaign): 0x562df4 (gCampaignEditor's campaign)
-  kScratchCampaignEditorCampaign,
-  /// EEScreens `UWideString` (sCampaignEditorKept): the last string or error
-  kScratchCampaignEditorKept,
-  /// EEScreens `std::vector<UWideString>` (sCampaignEditorLines): the last scenario list
-  kScratchCampaignEditorLines,
-  /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's;
-  /// LLE/UI round 7: a Rust name list, str_direct.rs)
-  kScratchCampaignEditorFiles,
-  /// EEScreens `FSPath*[2]` (sCampaignEditorPaths): Reset's campaign and scenario paths
-  kScratchCampaignEditorPaths,
-  /// EEScreens `FSFileSpec` (sCampaignEditorDirectory): Reset's directory
-  kScratchCampaignEditorDirectory,
-  /// EEScreens `FSFileSpec*` (sCampaignEditorSpec): Reset's found campaign file (FindFile's out)
-  kScratchCampaignEditorSpec,
-  /// EEScreens `FSMemoryFile*` (sCampaignEditorFile): Reset's archived scenario
-  kScratchCampaignEditorFile,
-  /// EEScreens `std::vector<UWideString>` (sCEMScenarios): SET_SCENARIOS' lines (the original's local)
-  kScratchCEMScenarios,
-  /// EEScreens `FSFileSpec` (sCEMDelete): DELETE's file
-  kScratchCEMDelete,
-  /// EEScreens `unsigned char` (sCEMByte): CHECK's byte read
-  kScratchCEMByte,
-  /// EEScreens `UWideString` (sCEMFormat): CHECK's message format
-  kScratchCEMFormat,
-  /// EEScreens `UWideString` (sCEMMessage): and the message
-  kScratchCEMMessage,
-  /// EEScreens `EEWonNetGameInfo` (sWonInfo): the lobby's WON game info between its shims (a local of the original
-  /// cases)
-  kScratchWonInfo,
-  /// EEScreens `UWideString` (sShimMessage): a validation's message between its shims (a local of the original case)
-  kScratchShimMessage,
-  /// EEScreens `NEProtocol*` (sShimProtocol): the protocol between its shims (a local of the original case)
-  kScratchShimProtocol,
-  /// EEScreens `EEStatisticsSeries` (sPgsSeries): the series a record's shims read (a copy: GetSeries')
-  kScratchPgsSeries,
-  /// EEScreens `ISEntity*` (sScreensMouse): the mouse axis a case reads (EEScreensMouseEntity's local)
-  kScratchScreensMouse,
-  /// EEScreens `UWideString` (sPgsFileName): PGS_CAMPAIGN_LOAD's file name and error
-  kScratchPgsFileName,
-  /// EEScreens `UWideString` (sPgsError)
-  kScratchPgsError,
-  /// EEScreens `char[32]` (sServerHost): PGS_SERVER's host and port
-  kScratchServerHost,
-  /// EEScreens `char[20]` (sServerPort)
-  kScratchServerPort,
-  /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' files (a Rust name list, str_direct.rs), path, directory
-  kScratchTextFiles,
-  /// EEScreens `FSPath*` (sTextPath)
-  kScratchTextPath,
-  /// EEScreens `FSFileSpec` (sTextDirectory)
-  kScratchTextDirectory,
-  /// EEScreens `std::vector<UWideString>` (sTextList): ADAPTERS', CS_SCENARIOS' and CS_COMPLETED's lists
-  kScratchTextList,
-  /// EEScreens `NEProtocol*` (sAdaptersProtocol)
-  kScratchAdaptersProtocol,
-  /// EEScreens `char[16][128]` (sOutputNames): OUTPUT_DEVICES' names
-  kScratchOutputNames,
-  /// EEScreens `EECampaignProgress*` (sTextProgress): CS_COMPLETED's progress
-  kScratchTextProgress,
-  /// EEScreens `UWideString` (sTextFormat): CS_PROGRESS' format and text
-  kScratchTextFormat,
-  /// EEScreens `UWideString` (sTextOut)
-  kScratchTextOut,
-  /// EEUIBGenericBackground `GETextureCoordinate[4]` (sGBCoordinates): a piece's coordinates (the original's local)
-  kScratchGBCoordinates,
-  /// EEUIBGenericBackground `FSFileSpec*` (sMBFile)
-  kScratchMBFile,
-  /// EEUIBGenericBackground `FSFileSpec` (sMBDirectory)
-  kScratchMBDirectory,
-  /// EEUIBGenericBackground `GESurface*` (sMBImage)
-  kScratchMBImage,
-  /// EEUIBGenericBackground `GESurface*` (sMBCell)
-  kScratchMBCell,
-  /// EEUIBGenericBackground `GESurfaceDescription` (sMBDescription)
-  kScratchMBDescription,
-  /// EEUIBGenericBackground `GESurfaceDescription` (sMBCellDescription)
-  kScratchMBCellDescription,
-  /// EEUIBGenericBackground `unsigned long` (sMBBits)
-  kScratchMBBits,
-  /// EEUIBGenericBackground `GERectangle` (sMBSource): a cell's copy
-  kScratchMBSource,
-  /// EEUIBGenericBackground `GERectangle` (sMBDestination): a cell's copy
-  kScratchMBDestination,
-  /// EEUICCommandUnits `GETextureDescription` (sCUDescription): the arrow texture's description
-  kScratchCUDescription,
-  /// EEUICPortrait `UWideString*` (sPortraitHelp)
-  kScratchPortraitHelp,
-  /// EEUICPortrait `UWideString` (sPTFormat): the tooltip's format
-  kScratchPTFormat,
-  /// EEUICPortrait `UWideString` (sPTName): the tooltip's name
-  kScratchPTName,
-  /// EEUIFError `GERectangle` (sDialogRectangle)
-  kScratchDialogRectangle,
-  /// EEUIFError `GEFont*` (sDialogFont)
-  kScratchDialogFont,
-  /// EEUIFError `float[9]` (sDialogFloats): the constructor's sizes, colours and layout (EE_SCREENS_DLG_FLOAT)
-  kScratchDialogFloats,
-  /// EEUIFError `UWideString` (sDialogText): a button's text (a local of the original case)
-  kScratchDialogText,
-  /// EEUIFError `UILayoutUtility` (sDialogLayout): the layout's and the background's layout (locals of the original
-  /// cases)
-  kScratchDialogLayout,
-  /// EEUIFMGStatusBox `UWideString` (sSBSuffix): the gate's lock state (the original's local)
-  kScratchSBSuffix,
-  /// EEUIFMGStatusBox `GETextureDescription` (sSBReload): ReloadIcons' description
-  kScratchSBReload,
-  /// EEUIFMGStatusButton `UWideString` (sSBTString): the chat line's string (the original's local)
-  kScratchSBTString,
-  /// EEUIFMainGame `GE3DPoint` (sUHPoint): the point's out (a local of the original case)
-  kScratchUHPoint,
-  /// EEUIFMainGame `EETile*` (sShimTile): the mouse tile's other out (a local of the original case)
-  kScratchShimTile,
-  /// EEUIFMainGame `bool` (sCurShielded): EECanConvert's in-out shielded flag (a local of the original case)
-  kScratchCurShielded,
-  /// EEUIFMainGame `EETileCoordinate` (sMFTile): FIND_GATE_WALL's tile, PREVIEW_WALL's tiles
-  kScratchMFTile,
-  /// EEUIFMainGame `std::vector<EETileCoordinate>` (sMFTiles)
-  kScratchMFTiles,
-  /// EEUIFMainGame `UWideString` (sMFFormat): TEXT_WONDER's format
-  kScratchMFFormat,
-  /// EEUIFMainGame `GE3DPoint` (sMFPoint): MD_POINT's point
-  kScratchMFPoint,
-  /// EEUIFMainGame `bool` (sMFInRange): MD_CAN_CONVERT's in-range flag
-  kScratchMFInRange,
-  /// EEUIManager `ISEntity*` (sUMKey): the key um_key_load found
-  kScratchUMKey,
-  /// EEUIManager `GERectangle` (sUMParent): CreateUserDefinedControl's window and control rectangles
-  kScratchUMParent,
-  /// EEUIManager `GERectangle` (sUMRect): CreateUserDefinedControl's window and control rectangles
-  kScratchUMRect,
-  /// EEUIManager `std::vector<UWideString>` (sUMStrings): and its strings
-  kScratchUMStrings,
-  /// EEUIMiniMap `GEBitmap*` (sMapBitmap): 0x565328 the terrain texture
-  kScratchMapBitmap,
-  /// EEUIMiniMap `GEBitmap*` (sWorldBitmap): 0x56532c the units' texture (twice the scale)
-  kScratchWorldBitmap,
-  /// EEUIMiniMap `GEBitmap*` (sFlareBitmap): 0x565330 "textures\Flare"
-  kScratchFlareBitmap,
-  /// EEUIMiniMap `GEColor` (sFlareBlinkColor): 0x5652f8 (1, 1, 1)
-  kScratchFlareBlinkColor,
-  /// EEUIMiniMap `GETextureDescription` (sMMDescription): LoadMedia's description
-  kScratchMMDescription,
-  /// EEUIMiniMap `GERectangle` (sMMViewRect): DrawPolygons' kept view rectangle
-  kScratchMMViewRect,
-  /// EEUIMiniMap `GEViewport` (sMMViewport): and its viewport (the original's locals)
-  kScratchMMViewport,
-  /// EEUIShell `EETile*` (sShimTile): the paint areas' pick: its tile and point (locals of the original case)
-  kScratchUIShellShimTile,
-  /// EEUIShell `GE3DPoint` (sShimPoint)
-  kScratchShimPoint,
-  /// EEUIShell `EEMapTile*` (sShimMapTile): the map tile read's
-  kScratchShimMapTile,
-  /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order (a Rust name list, str_direct.rs)
-  kScratchShFiles,
-  /// EEUIShell `UWideString` (sShText)
-  kScratchShText,
-  /// EEUIShell `UWideString` (sShFormat): APPEND_NUMBERED's format
-  kScratchShFormat,
-  /// EEUIShell `UILBNoSort<UWideString>` (sShNoSort): LIST_INSERT_BYTES' order
-  kScratchShNoSort,
-  /// EEUIShell `GETransformation` (sShTransformation): ROTATE's
-  kScratchShTransformation,
-  /// EEUIShell `ISEntity*` (sShKey): KEY's and SPACE's
-  kScratchShKey,
-  /// EEUIShell `GE3DLine` (sShLine): SCREEN_LINE's
-  kScratchShLine,
-  /// EEScreens `FSFileSpec` (EEScreensScenario's sScenario): the intro's scenario file (GetScenario's, for Start's
-  /// load or game)
-  kScratchScenario,
-  /// the slot count
-  kScratchCount,
-};
-
 /// Control indices (UIForm::GetControl: the control's index in the form, dbuicontrols +0x29c) of form 32 'Available
 /// Games (Sierra) Form'; names from the dbuicontrols control names (form prefix dropped).
 ///
@@ -16096,6 +15818,30 @@ struct EeScreensCursorRead {
 /// and sounds), untyped; NULL until set.
 struct EeScreensShellSlots {
   void *mSlots[4];
+};
+
+/// One line of the terrain type list (`EESEUITTData`, ee/EEUIFSETerrain.h: the layout asserted there).
+struct EeScreensSeTerrainLine {
+  /// The terrain's name (a `UWideString`).
+  EeUWideStringObj name;
+  /// Its preview texture (a counted `GETexture*`, or NULL).
+  size_t texture;
+  /// The colour list's line for this terrain.
+  long color_set;
+};
+
+/// `EESELoadThread` (ee/EESELoadThread.h is its C++ view: the layout asserted there).
+struct EeScreensSeLoadThread {
+  /// The editor (the ghost statement reads its mouse location and unit tab).
+  size_t mEditor;
+  EeTsThread *mThread;
+  EeTsEvent *mThreadCreated;
+  EeTsEvent *mThreadDone;
+  EeTsEvent *mMessageQueueDone;
+  /// The text action (an `EESEAChangeLoadText*`: made in the constructor, released by the destructor).
+  size_t mChangeLoadText;
+  /// The quit flag (Main loops until it is set).
+  bool mIsDone;
 };
 
 /// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,
@@ -16910,8 +16656,6 @@ EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
 /// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
 EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
 
-extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
-
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
 void ee_screens_ping_init(EeScreensPingFields *rec, void *ctl, float x, float y);
 
@@ -17084,9 +16828,10 @@ void ee_screens_group_call(size_t rec,
                            uint32_t kind,
                            uint32_t call);
 
-/// `EEUIFErrorShow` (`EEUIFErrorDisplay` through the game's UI table): the new box `dialog` (its `UIForm*`) shown as
-/// `kind` with the message, its alignment, the callbacks and their data, the form Cancel closes and the flag.
-void ee_screens_dialog_show(void *dialog,
+/// `EEUIFErrorShow` (`UIManager::DisplayMessage` / `DisplayPasswordPrompt`): allocates a dialog shell form
+/// for `manager` and shows it as `kind` with the message, its alignment, the callbacks and their data, the form
+/// Cancel closes and the flag.
+void ee_screens_dialog_show(void *manager,
                             uint32_t kind,
                             const void *message,
                             uint32_t alignment,
@@ -17161,16 +16906,6 @@ void ee_screens_save_post(void *action);
 /// campaign editor's delete has no "no").
 const void *ee_screens_question_answer(uint32_t table,
                                        uint32_t index);
-
-/// Slot `slot`'s object (`size` bytes aligned to `align`), made on its first use by `make` (none: the zeros).
-///
-/// # Safety
-/// Every call for a slot passes the same size, alignment and `make`; `make` constructs its object at the address
-/// it is given and does not call this function.
-void *ee_screens_scratch(EeScreensScratch slot,
-                         size_t size,
-                         size_t align,
-                         void (*make)(void*));
 
 void ee_screens_mfb_create_group(size_t form, uint32_t index);
 
@@ -17396,6 +17131,9 @@ void ee_screens_sci_set_blinking(bool blinking);
 /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
 void ee_screens_sba_construct(size_t bar, size_t rect, size_t form, bool editor, bool large_icon);
 
+/// `EEUIFMGStatusBox::LoadIcons`.
+void ee_screens_sb_load_icons();
+
 /// `EEUIFMGStatusBox::UnloadIcons`.
 void ee_screens_sb_unload_icons();
 
@@ -17405,6 +17143,9 @@ int64_t ee_screens_sb_reload_icons();
 /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
 /// `UIControlsTable*`).
 void ee_screens_sbt_construct(size_t button, size_t manager, size_t rectangle, size_t table);
+
+/// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
+extern void *ee_screenscpp_ga_new(uint32_t kind);
 
 /// `EEUserInterface::ChangeRasterizer`.
 void ee_screens_ui_change_rasterizer(long rasterizer, long screen);
@@ -17436,6 +17177,12 @@ void ee_screens_ui_member(void *ui,
                           int64_t b,
                           int64_t c);
 
+/// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
+///
+/// # Safety
+/// `ctl` is NULL or a live `UIControl*`.
+void *ee_screens_shell_of_control(void *ctl);
+
 /// `EECreateGameEvent(form, id)`: the event (a `UIEvent*`) or 0.
 size_t ee_screens_um_game_event(size_t form, uint32_t id);
 
@@ -17464,13 +17211,12 @@ size_t ee_screens_um_create_control(size_t manager, size_t table);
 /// `EEUIManager`'s constructor's work after its base, on the host's call record `call`.
 void ee_screens_ui_manager_construct(void *call);
 
-/// `EEUIManager`'s constructor body (UI round 16): its own members' record `rec` made (the default state, the
-/// manager registered), then [`ee_screens_ui_manager_construct`] on `call`.
+/// `EEUIManager`'s constructor body (UI round 16): registers the game's `ee_ui` manager hooks, makes its own members'
+/// record `rec` (the default state, the manager registered), then runs [`ee_screens_ui_manager_construct`].
 ///
 /// # Safety
-/// `rec` is the live manager's record base; `call` its call record.
-void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec,
-                               void *call);
+/// `rec` is the live manager's record base.
+void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec);
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.
 void ee_screens_ui_manager_start_editor(void *call);
@@ -17528,8 +17274,6 @@ long ee_screens_ui_post(const EeScreensUserInterfaceFields *rec,
 /// `EEUserInterface::PostMessage424Once` (0x279756): the icon bar's update, once until it is handled (nothing on a
 /// NULL object, as the original's `this != NULL` test).
 void ee_screens_ui_post_icon_bar_once(EeScreensUserInterfaceFields *rec);
-
-extern ptrdiff_t ee_screenscpp_rec_offset(uint32_t kind);
 
 /// `EEUserInterface::HandleEvent`: the window event of type `kind` (its key's `virtual_key`, its zero-terminated
 /// `text`, the composition's `cursor` and `length`).

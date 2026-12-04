@@ -290,14 +290,9 @@ pub(crate) const TRIGGER_BUTTON_UP: c_ulong = 0x3f0;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_void};
-
-    use super::EeSimDriverSed;
+    use std::ffi::c_void;
 
     extern "C" {
-        // EETestFixture.cpp
-        pub fn ee_simcpp_sed(op: EeSimDriverSed, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
-        pub fn ee_simcpp_sed_text(op: EeSimDriverSed, p: usize, a: i64, s: *const c_char) -> *const c_char;
         // ee_sim units (an export of a private module)
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut std::ffi::c_long) -> i64;
     }
@@ -373,23 +368,17 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(op, p, &ai, &fi) {
+    if let Some(r) = direct(op, p, &ai, &fi, s) {
         return r;
     }
     let text = s.map(c_text);
     // SAFETY: the step's live scenario manager or element (the op's object)
-    if let Some(r) = unsafe { scenario(op, p, &ai, &fi, text.as_deref()) } {
-        return r;
-    }
-    // SAFETY: the host's operation over the C++ objects the editor's step holds (the UI thread, the world locked)
-    unsafe {
-        sys::ee_simcpp_sed(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
-    }
+    unsafe { scenario(op, p, &ai, &fi, text.as_deref()) }.unwrap_or(0)
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
-fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
+fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::scenario::entry as en;
     use ee_ui::buttonobj::EeUiButtonCall as B;
     use ee_ui::direct as ui;
@@ -543,7 +532,12 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::CivEdit => crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization() as i64,
         #[cfg(not(test))]
         O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
-        _ => return None,
+        O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
+        #[cfg(not(test))]
+        O::AlignmentHas => i64::from(crate::screens::editor_hosts::seet_alignment_has(p)),
+        #[cfg(not(test))]
+        O::AlignmentGet => i64::from(crate::screens::editor_hosts::seet_alignment_get(p)),
+        _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
     };
     Some(r)
 }
@@ -748,19 +742,7 @@ pub fn hsb(op: O, p: usize, s: &[u8]) -> i64 {
 /// A text the object holds (its bytes).
 pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
     // SAFETY: the step's live manager or element (the op's object)
-    if let Some(t) = unsafe { scenario_text(op, p, a) } {
-        return t;
-    }
-    let text = s.map(|s| c_text(s.as_bytes()));
-    // SAFETY: as call; the text is the object's (or the host's buffer), copied at once
-    unsafe {
-        let t = sys::ee_simcpp_sed_text(op, p, a, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
-        if t.is_null() {
-            Vec::new()
-        } else {
-            CStr::from_ptr(t).to_bytes().to_vec()
-        }
-    }
+    unsafe { scenario_text(op, p, a) }.or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).

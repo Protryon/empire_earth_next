@@ -841,7 +841,7 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     if io.b != 0 {
         // a complex unit: built flag and placement
         io.v[6] = cxf(u).mIsBuilt as i64;
-        h(O::EcLocation, u, &[io.m.as_mut_ptr() as usize as i64]);
+        crate::gamecpp::gameops_direct::cx_location(u, &[io.m.as_mut_ptr() as usize as i64], &[]);
     }
 }
 

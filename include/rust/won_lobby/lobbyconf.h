@@ -65,6 +65,10 @@ EeWonLobbyConf *ee_won_lobbyconf_new(EeWonCfgObject *group);
 /// `conf` is from `ee_won_lobbyconf_new` (or NULL), not used afterwards.
 void ee_won_lobbyconf_free(EeWonLobbyConf *conf);
 
+/// `new LobbyConfig` in the game (no reference yet): a Rust-made ConfigObject over its record, the C++ class a view
+/// (R6 WON round 55).
+void *ee_won_lobbyconf_made();
+
 /// `HandleValueInstruction(parser, key, values)`: a LOBBYDEFINE line (its name, then its value; a nameless one
 /// ignored) is the record's (1); any other key the group's base reader's (its answer; -1/-2 an exception in `exc`,
 /// as `ee_won_cfgo_handle_value_instruction`).

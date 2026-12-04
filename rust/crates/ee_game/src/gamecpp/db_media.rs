@@ -339,6 +339,12 @@ pub(super) fn terrain_get(i: c_long) -> P {
     }
 }
 
+/// `EETerrainTable::Get(i)->mColor`.
+#[cfg_attr(test, allow(dead_code))]
+pub(super) fn terrain_color(i: c_long) -> GeColor {
+    terrain_obj(terrain_get(i)).members.mColor
+}
+
 /// A terrain's record (`EETerrainTable`'s base).
 pub(super) fn terrain_fields<'a>(t: P) -> &'a mut EeDataTerrainFields {
     &mut terrain_obj(t).fields
@@ -374,6 +380,11 @@ pub(super) fn first_cliff_terrain() -> c_long {
 /// The cliff terrains' count (`EETerrainTable::GetNumCliffTerrains`).
 pub(super) fn cliff_count() -> c_ulong {
     cliff_terrains().len() as c_ulong
+}
+
+/// `EETerrainTable::GetCliff(i)`: the cliff terrain at an index.
+pub(super) fn cliff_get(i: c_ulong) -> P {
+    cliff_terrains().at(i as usize) as P
 }
 
 /// A cliff terrain's record (`sCliffTable[i]`; None for an empty row or past the table).

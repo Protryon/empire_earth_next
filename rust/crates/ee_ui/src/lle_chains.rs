@@ -1620,6 +1620,15 @@ ops! {
         }
         0
     };
+    /// `((UIRadioButton*)s->GetForm()->GetControl(a))->UnCheck()`: the kind's, else the radio button's.
+    button_radio_un_check_at => |o, a, b, f| {
+        let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+        let ctl = direct::control(form, a as c_ulong);
+        if !kind_virt(ctl, Ks::UnCheck, 0) {
+            direct::button_call(ctl, Bt::RadioUnCheck, 0, 0);
+        }
+        0
+    };
     /// `((UIControl*)a)->GetType()`.
     form_ctl_type => |o, a, b, f| {
         let r = direct::fields(p(a));

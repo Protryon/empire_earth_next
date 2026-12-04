@@ -261,7 +261,7 @@ pub fn set_cloud_offset(offset: f32) {
 
 /// A C++ bool global by its address op.
 /// `gOrthographicView`.
-fn orthographic() -> bool {
+pub(crate) fn orthographic() -> bool {
     h(O::RoOrthographic, 0, &[]) != 0
 }
 

@@ -109,7 +109,7 @@ fn unit(s: &mut Scan, u: usize) {
     for (axis, op) in [("x", O::DmCxLocX), ("y", O::DmCxLocY), ("z", O::DmCxLocZ)] {
         s.d(|| named(&format!("location.{axis}")), hdd(op, x, &[]));
     }
-    s.d(|| named("velocity"), f64::from(gc::hd(gc::O::EcVelocity, x, &[], &[])));
+    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::cx(x).mVelocity));
     for w in 0..h(O::DmCxWpCount, x, &[]) {
         for (part, op) in [
             ("x", O::DmCxWpX),

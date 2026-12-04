@@ -41,6 +41,9 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
     use crate::netdisp::EeWonNetDispCall as NC;
     use crate::resource::string_slot;
     use crate::stagingobj::EeWonStagingCall as SC;
+    if let Some(r) = crate::modelobj::game_lobby_op(op, a as isize, b as isize, c) {
+        return Some(r);
+    }
     match op {
         Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
         Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),

@@ -297,11 +297,11 @@ pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     let c = c as P;
     super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
-        h(O::RefUnitDereference, target(c), &[]);
+        super::app_direct::unit_dereference(target(c));
         super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     }
     if caster(c) != 0 {
-        h(O::RefUnitDereference, caster(c), &[]);
+        super::app_direct::unit_dereference(caster(c));
         super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
     {
@@ -389,7 +389,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
     };
     let old = *slot(c) as P;
     if old != 0 {
-        h(O::RefUnitDereference, old, &[]);
+        super::app_direct::unit_dereference(old);
         if is_target {
             cal(c).mTargetUnitID = !0;
         } else {
@@ -459,6 +459,28 @@ static MANAGER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 /// The calamity manager (0 if the C++ has not handed it over yet).
 pub fn calamity_manager() -> P {
     MANAGER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Returns the Rust-owned calamity manager, allocating it on first use (`USingleton<EECalamityManager>::GetInstance`).
+pub fn calamity_manager_get_or_init() -> P {
+    let cur = MANAGER.load(std::sync::atomic::Ordering::Relaxed);
+    if cur != 0 {
+        return cur;
+    }
+    // SAFETY: EeCalamityManagerFields is a plain repr(C) struct of zero-initialized arrays.
+    let boxed = Box::new(unsafe { core::mem::zeroed::<ee_sim::tech::calamity_record::EeCalamityManagerFields>() });
+    let ptr = Box::into_raw(boxed) as P;
+    MANAGER.store(ptr, std::sync::atomic::Ordering::Relaxed);
+    ptr
+}
+
+/// Destroys the Rust-owned calamity manager (`USingleton<EECalamityManager>::DestroyInstance`).
+pub fn calamity_manager_destroy() {
+    let ptr = MANAGER.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if ptr != 0 {
+        // SAFETY: allocated by `calamity_manager_get_or_init`.
+        unsafe { drop(Box::from_raw(ptr as *mut ee_sim::tech::calamity_record::EeCalamityManagerFields)) };
+    }
 }
 
 /// The manager deleted (the shutdown's `USingleton<EECalamityManager>::DestroyInstance`).
@@ -958,17 +980,11 @@ pub(crate) fn create_unit(c: P, unit_class_index: c_long, t: P, player: c_long) 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse() -> P {
-    extern "C" {
-        // EEGraphics.cpp's C++ object
-        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
-        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
-        static mut gUnitPicker: u8;
-    }
     let position = super::records::g_mouse_rts().mPosition;
     // SAFETY: the live picker and a readable point (two floats)
     unsafe {
         super::picker::ee_gamecpp_picker_pick(
-            core::ptr::addr_of_mut!(gUnitPicker) as *mut c_void,
+            super::picker::unit_picker() as *mut c_void,
             core::ptr::addr_of!(position) as *const f32,
             0,
             true,
@@ -993,7 +1009,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c
     let u = pick_unit_at_mouse();
     if u != 0 {
         id = rts(u).mUnitID as c_long;
-        h(O::RefUnitDereference, u, &[]);
+        super::app_direct::unit_dereference(u);
     }
     id
 }

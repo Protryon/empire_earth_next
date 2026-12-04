@@ -34,7 +34,7 @@ use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 use ee_sim::units::{player_body as pb, player_rest as pr};
 
-use super::{h, hd, hf, hp, pa, O, P};
+use super::{h, hd, hp, pa, O, P};
 
 /// The per-player media the world loads and unloads, in the C++'s order: the foundations 1x1, 2x2, 3x3, 6x6 and
 /// the airport's, the citizen and the female citizen.
@@ -334,7 +334,7 @@ fn kill_units(pl: P) {
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued() {
     for (u, _) in crate::rts::world::take_queued() {
-        h(O::RefUnitDereference, u as P, &[]);
+        super::app_direct::unit_dereference(u as P);
     }
 }
 
@@ -366,15 +366,17 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
+    super::unit_ai_host::register_goal_host();
     let w = w as P;
     h(O::WorldLayoutRegister, 0, &[]);
+    super::fx_world::register_gfx_layout();
     wf(w).mWindYaw = 0.0;
     wf(w).mEffectManager = core::ptr::null_mut();
     wf(w).mUB80 = 0;
     wf(w).mEnvironmentManager = core::ptr::null_mut();
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
-    h(O::WCreateGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock_create(w);
     for i in 0..10 {
         wf(w).mUB30[i] = 1;
     }
@@ -412,7 +414,7 @@ pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     let w = w as P;
-    h(O::C13bGhostLockFree, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock_free(w);
     h(O::WDeleteInfluence, w, &[]);
     h(O::WSetEffectManager, w, &[0]);
     for i in 0..ee_sim::app::ghosts::count() {
@@ -450,19 +452,19 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         super::startup::ee_gamecpp_startup_data_paths();
     }
     ee_gamecpp_world_unload_media(w as *mut c_void);
-    h(O::WGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, true);
     ee_gamecpp_world_clear_ghosts(w as *mut c_void);
-    h(O::WGhostUnlock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, false);
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         h(O::WDeleteEnvironment, w, &[]);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
-    h(O::PathFreePaths, 0, &[]);
+    super::app_direct::path_manager_call(4);
     let effects = wf(w).mEffectManager as P;
     if effects != 0 {
-        h(O::EffClearEffects, effects, &[]);
+        super::app_direct::clear_effects(effects);
     }
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
     crate::gamecpp::sim_calls::ae_clear(true);
@@ -498,7 +500,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     super::startup::ee_gamecpp_startup_stop_sounds();
     h(O::MiniMapDelete, 0, &[]);
     super::globals::set!(gMiniMap, core::ptr::null_mut());
-    h(O::PathReset, 0, &[]);
+    super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     active_clear();
     ee_sim::units::patrol_group::ee_units_pg_reset_ids();
@@ -523,7 +525,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
-    let mut u = hp(O::WFirstUnit, w, &[]);
+    let mut u = super::app_direct::world_first_unit(w);
     while u != 0 {
         crate::gamecpp::sim_calls::unit_call(
             if on {
@@ -587,7 +589,7 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     let tech = crate::tech_tree::objects::player_tree(new);
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
     let mut k: i64 = 0;
-    while k < h(O::PlNumPending, new, &[]) {
+    while k < super::app_direct::num_pending(new) {
         let u = direct::pending_unit(new, k);
         direct::update_tile(u, m as P);
         rts_add_unit_entry(w, u);
@@ -630,7 +632,7 @@ pub extern "C" fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
         kill_units(pl);
     }
     drop_queued();
-    h(O::WSetFirstUnitRaw, w, &[0]);
+    super::app_direct::world_set_first_unit(w, 0);
     if was_clear {
         wf(w).mClearing = false;
     }
@@ -640,7 +642,7 @@ pub extern "C" fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
     let w = w as P;
-    h(O::WGhostLock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, true);
     loop {
         let ghost = ee_sim::app::ghosts::ee_app_ghost_pop() as P;
         if ghost == 0 {
@@ -648,7 +650,7 @@ pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
         }
         h(O::GhostDelete, ghost, &[]);
     }
-    h(O::WGhostUnlock, w, &[]);
+    crate::gamecpp::app_direct::ghost_lock(w, false);
 }
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
@@ -659,7 +661,7 @@ pub extern "C" fn ee_gamecpp_world_set_stance(w: *mut c_void, id: c_ulong, other
     let pl = player(w, id);
     let ot = player(w, other as c_ulong);
     let was_allied = psaved(pl).mEnemies[other as usize] == 0;
-    h(O::PlSetStance, pl, &[pa(ot), stance as i64, pa(map(w))]);
+    super::app_direct::set_stance(pl, ot, stance as i64 as c_long as c_ulong, map(w) != 0);
     if stance == 0 {
         if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
             unsafe { super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32) };
@@ -675,11 +677,11 @@ pub extern "C" fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
     let w = w as P;
     let gaia = player(w, 0);
     for k in 1..num_players(w) {
-        h(O::PlSetStance, gaia, &[pa(player(w, k)), 1, pa(map(w))]);
+        super::app_direct::set_stance(gaia, player(w, k), 1, map(w) != 0);
     }
     for m in 1..num_players(w) {
         if player(w, m) != 0 {
-            h(O::PlSetStance, player(w, m), &[pa(player(w, 0)), 1, pa(map(w))]);
+            super::app_direct::set_stance(player(w, m), player(w, 0), 1, map(w) != 0);
         }
     }
 }
@@ -699,8 +701,7 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
     crate::preload_media::dump_sounds(file);
     super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
-    h(O::DumpTextures, file, &[]);
-    h(O::DumpModels, file, &[]);
+    super::app_direct::dump_textures_and_models(file);
     if leaks == true {
         // EEDumpLeakedUnits(file) (ee_sim cu_small.rs; units round 21: was EEComplexUnit.cpp's)
         // SAFETY: the dump's open file spec
@@ -853,7 +854,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     let loaded = sf(st).mIsLoadedGame;
     let mut moved = false;
     if !locked {
-        h(O::WWriteLock, w, &[]);
+        crate::gamecpp::app_direct::world_write_lock(w, true);
     }
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
@@ -900,7 +901,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
     ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as c_ulong);
     progress(18);
-    h(O::WClearContinents, w, &[]);
+    super::app_direct::continents_clear(map(w));
     // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
     // below)
     let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
@@ -930,7 +931,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
-    hf(O::WSetGameSpeed, w, &[], &[sf(st).mGameSpeed]);
+    super::app_direct::set_game_speed(w, sf(st).mGameSpeed);
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
@@ -967,7 +968,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     if num_players(w) as i64 != map_players(map(w)) {
         super::map::ee_gamecpp_map_set_player_count(map(w) as *mut std::ffi::c_void, num_players(w) as c_ulong);
     }
-    h(O::MiniMapSetViewer, 0, &[pa(player(w, current(w) as c_ulong))]);
+    super::minimap::set_viewer(player(w, current(w) as c_ulong));
     if sf(st).mRevealMap == true {
         let scope = hp(O::SightRevealScopeNew, 0, &[]); // TSGT (TEST ONLY)
         let mut y: c_long = 0;
@@ -979,8 +980,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                     x += 1;
                     continue;
                 }
-                h(O::MeshReferenceTile, 0, &[x as i64, y as i64]);
-                h(O::MeshDereferenceTile, 0, &[x as i64, y as i64]);
+                super::app_direct::mesh_reference_tile(x, y, false);
+                super::app_direct::mesh_reference_tile(x, y, true);
                 for p in 1..num_players(w) {
                     use ee_sim::units::tile_sight_host as ts;
                     let pl = player(w, p) as u64;
@@ -1020,18 +1021,15 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
     progress(24);
     if saved_regions {
-        h(O::ContinentRestoreRegions, 0, &[]); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+        super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
-        h(O::ContinentBuildRegions, 0, &[pa(map(w))]);
+        super::app_direct::continents_build_regions(map(w));
     }
-    h(O::PathReset, 0, &[]);
+    super::app_direct::path_manager_call(2);
     progress(25);
     if (wf(w).mEnvironmentManager as P) != 0 {
         let enabled = super::records::settings().mDisplayWeatherEffects && !super::cheats::multiplayer_session();
         super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
-    }
-    if (wf(w).mEnvironmentManager as P) != 0 {
-        h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
     }
     set_calamity_helper(w, sf(st).mCalamityHelper as P);
     if let Some(list) = super::persist_parts::pch(wf(w).mCalamityHelper as P).calamities() {
@@ -1055,7 +1053,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     crate::gamecpp::sim_calls::picker_reset();
     h(O::PickerUnlock, 0, &[]);
     super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
-    h(O::PathRequestPending, 0, &[pa(map(w))]);
+    super::app_direct::path_manager_call(5);
     progress(27);
     for i in 1..num_players(w) {
         let pl =
@@ -1096,7 +1094,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     ee_gamecpp_world_load_media(w as *mut c_void);
     progress(28);
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 {
-        h(O::ScenarioPrepare, 0, &[]);
+        super::app_direct::scenario_prepare();
     }
     direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_APPLY_PENDING);
     progress(29);
@@ -1125,7 +1123,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     wf(w).mUserPaused = false;
     wf(w).mLagStatus = 0;
     if !locked {
-        h(O::WWriteUnlock, w, &[]);
+        crate::gamecpp::app_direct::world_write_lock(w, false);
     }
     h(O::StrFree, civ_name, &[]);
     h(O::CampaignProgressDelete, progress_obj, &[]);
@@ -1157,7 +1155,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             );
         }
         let mut j: i64 = 0;
-        while j < h(O::PlNumPending, pl, &[]) {
+        while j < super::app_direct::num_pending(pl) {
             let u = direct::pending_unit(pl, j);
             direct::update_tile(u, sf(st).mMap as P);
             if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
@@ -1183,9 +1181,9 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
                 k += 1;
                 continue;
             }
-            let unit_type = h(O::UpgradeUnitType, upgrade, &[]);
-            let factor = hd(O::VariantFactor, w, &[unit_type], &[]);
-            hf(O::UpgradeHitPoints, upgrade, &[unit_type, pa(pl)], &[factor]);
+            let unit_type = super::app_direct::upgrade_unit_type(upgrade);
+            let factor = super::app_direct::variant_factor(unit_type);
+            super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
             k += 1;
         }
         if !media_loaded(w) && i != 0 {
@@ -1199,7 +1197,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         // port (saves from 0.260 on): the computer players' managers are restored once every player is repaired
         // (their tasks name other players' towns, rebuilt by those players' RepairPointers;
         // EEComputerPlayer::RestoreManagers), unless a computer player is replaced on load (the original order then)
-        let mut defer = h(O::SaveHasTowns, 0, &[major, minor]) != 0;
+        let mut defer = ee_sim::save_versions::EESaveHasTowns(major as c_ulong, minor as c_ulong);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
             let cp = pobj(super::state::player(i as usize)).mComputerPlayer as P;
@@ -1340,7 +1338,7 @@ fn active_refs(id: u32, delta: i32) {
         crate::gamecpp::unit_reference(cx);
     }
     for _ in delta.min(0)..0 {
-        h(O::RefUnitDereference, cx, &[]);
+        super::app_direct::unit_dereference(cx);
     }
 }
 
@@ -1348,7 +1346,7 @@ fn active_refs(id: u32, delta: i32) {
 fn active_clear() {
     ee_sim::app::active::Lists::world().clear(&mut active_refs, &mut || {
         for cx in std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner())) {
-            h(O::RefUnitDereference, cx, &[]);
+            super::app_direct::unit_dereference(cx);
         }
     });
 }
@@ -1392,7 +1390,7 @@ pub extern "C" fn ee_gamecpp_world_queue_born() {
         if rts(cx).mUnitID as u32 == u32::MAX
             || !ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32)
         {
-            h(O::RefUnitDereference, cx, &[]); // (queued: the reference DeactivateUnit took goes with it)
+            super::app_direct::unit_dereference(cx); // (queued: the reference DeactivateUnit took goes with it)
         }
     }
 }
@@ -1403,7 +1401,7 @@ pub extern "C" fn ee_gamecpp_world_queue_born() {
 pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
-    let mut u = hp(O::WFirstUnit, crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, &[]);
+    let mut u = super::app_direct::world_first_unit(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize);
     while u != 0 {
         let cx = complex(u);
         let skip = cx == 0
@@ -1425,7 +1423,7 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
-    h(O::EffClearEffects, wf(w).mEffectManager as P, &[]);
+    super::app_direct::clear_effects(wf(w).mEffectManager as P);
     if super::calamity_objects::calamity_manager() != 0 {
         super::calamity_objects::ee_gamecpp_calamity_destroy_all(
             super::calamity_objects::calamity_manager() as *mut c_void
@@ -1478,7 +1476,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
         return;
     }
     let prev = tile_prev(cx);
-    let dummy = hp(O::DummyHead, prev, &[]);
+    let dummy = super::app_direct::dummy_head(prev);
     let mut next = tile_next(cx);
     if dummy != 0 && next == 0 {
         return;
@@ -1503,7 +1501,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
         if rts(at).mTileX > x {
             next = at;
             at = tile_prev(at);
-            stop = hp(O::DummyHead, at, &[]);
+            stop = super::app_direct::dummy_head(at);
         } else {
             at = next;
             next = tile_next(next);
@@ -1588,7 +1586,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
         }
         // likewise the unit to place it after (its creator) may have left the list: search from the head instead
         if at != 0
-            && hp(O::DummyHead, at, &[]) == 0
+            && super::app_direct::dummy_head(at) == 0
             && (!rts(at).mIsValid
                 || crate::gamecpp::gameops_direct::un_tile_node(at, &[], &[]) as usize == 0
                 || tile_prev(at) == 0)
@@ -1622,12 +1620,17 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             );
             if ucf(unit_class(u)).mInfluence != 0 {
                 let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
-                h(O::InfluenceAddUnit, wf(w).mInfluenceTable as P, &[pa(u), tx as i64, ty as i64]);
+                super::app_direct::influence_add_unit(
+                    wf(w).mInfluenceTable as P,
+                    u,
+                    tx as i64 as c_long,
+                    ty as i64 as c_long,
+                );
             }
         }
         if at == 0 {
-            let mut head = hp(O::WUnitsHead, w, &[]);
-            let mut node = hp(O::WFirstUnit, w, &[]);
+            let mut head = super::app_direct::world_units_head(w);
+            let mut node = super::app_direct::world_first_unit(w);
             while node != 0 && x > rts(node).mTileX {
                 head = node;
                 node = tile_next(node);
@@ -1638,7 +1641,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 at = tile_prev(at);
                 let mut done = false;
                 while !done {
-                    if hp(O::DummyHead, at, &[]) == 0 && x < rts(at).mTileX {
+                    if super::app_direct::dummy_head(at) == 0 && x < rts(at).mTileX {
                         at = tile_prev(at);
                     } else {
                         done = true;
@@ -1691,7 +1694,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         }
         let _ = selected;
         wf(world).mCurrentPlayer = index as c_long;
-        h(O::MiniMapSetViewer, 0, &[pa(player(world, index))]);
+        super::minimap::set_viewer(player(world, index));
         super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
         super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
         player_body(pl, pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);

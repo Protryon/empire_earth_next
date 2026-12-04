@@ -651,3 +651,479 @@ pub(crate) fn cbh_campaign_name() -> bool {
     let name = crate::screens::str_direct::cbh_string_at() as *mut c_void;
     crate::gamecpp::options::ee_gamecpp_options_campaign_map_name(crate::screens::civ_direct::game_options(), name)
 }
+
+// ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)
+
+/// cbindgen:ignore
+mod cb_sys {
+    use core::ffi::c_void;
+    extern "C" {
+        pub fn ee_screenscpp_cbh_reset_players_from(players: *const core::ffi::c_ulong, count: usize) -> usize;
+        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
+        pub fn ee_ui_font_table_host(
+            obj: *mut c_void,
+            op: ee_ui::obj::EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize;
+        pub fn ee_units_player_virtual(
+            refs: *const c_void,
+            what: i32,
+            target: *mut c_void,
+            a: i64,
+            b: i64,
+            flag: bool,
+        ) -> i64;
+        pub fn ee_units_lists_add(l: *mut c_void, list: u32, item: u64);
+    }
+}
+
+static CB_PLAYERS: Mutex<Vec<c_ulong>> = Mutex::new(Vec::new());
+
+fn shim_bytes(t: EeScreensShimText) -> &'static [u8] {
+    if t.len == 0 || t.ptr.is_null() {
+        b""
+    } else {
+        // SAFETY: a shim text lives for the call
+        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
+    }
+}
+
+fn shim_cstr(t: EeScreensShimText) -> CString {
+    let b = shim_bytes(t);
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    // SAFETY: `end` stops before any NUL byte
+    unsafe { CString::from_vec_unchecked(b[..end].to_vec()) }
+}
+
+pub(crate) fn cbh_close_form() -> i32 {
+    crate::gamecpp::msg_direct::ui_close_form();
+    0
+}
+
+pub(crate) fn cbh_print_float(value: f32) {
+    use crate::screens::scratch::EeScreensScratch as S;
+    let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
+    let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
+    let mut buf = [0u8; 1024];
+    // SAFETY: live scratch UWideStrings; snprintf NUL-terminates `buf`
+    unsafe {
+        let fmt = ee_base::ustring::ee_uwstring_text(fmt_rec);
+        if !fmt.is_null() {
+            libc::snprintf(buf.as_mut_ptr().cast(), buf.len(), fmt, value as f64);
+        }
+        ee_base::ustring::ee_uwstring_assign_text(out_rec, buf.as_ptr().cast());
+    }
+}
+
+pub(crate) fn cbh_print_text(text: EeScreensShimText) {
+    use crate::screens::scratch::EeScreensScratch as S;
+    let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
+    let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
+    let c = shim_cstr(text);
+    let mut buf = [0u8; 1024];
+    // SAFETY: live scratch UWideStrings; snprintf NUL-terminates `buf`
+    unsafe {
+        let fmt = ee_base::ustring::ee_uwstring_text(fmt_rec);
+        if !fmt.is_null() {
+            libc::snprintf(buf.as_mut_ptr().cast(), buf.len(), fmt, c.as_ptr());
+        }
+        ee_base::ustring::ee_uwstring_assign_text(out_rec, buf.as_ptr().cast());
+    }
+}
+
+pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
+    let b = shim_bytes(text);
+    let mut q = ee_data::ffi::EeDataBytes { ptr: core::ptr::null_mut(), len: 0 };
+    // SAFETY: `b` is readable for `b.len()`; `ee_data_quote_text` allocates `q` freed by `ee_data_bytes_free`
+    unsafe {
+        ee_data::ffi::ee_data_quote_text(b.as_ptr(), b.len(), &mut q);
+        if !q.ptr.is_null() {
+            crate::screens::game_cpp::ee_screens_shim_out(out.0, q.ptr, q.len);
+        }
+        ee_data::ffi::ee_data_bytes_free(q);
+    }
+}
+
+unsafe extern "C" fn cb_answer_write(form: *mut c_void) {
+    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_WRITE, form);
+}
+unsafe extern "C" fn cb_answer_delete(form: *mut c_void) {
+    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_DELETE, form);
+}
+unsafe extern "C" fn cb_answer_accept(form: *mut c_void) {
+    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_ACCEPT, form);
+}
+
+pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
+    const ANSWERS: [crate::gamecpp::server_direct::Callback; 3] = [cb_answer_write, cb_answer_delete, cb_answer_accept];
+    let manager = crate::gamecpp::globals::get!(gUIManager).cast();
+    let b = shim_bytes(text);
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    crate::gamecpp::server_direct::error_display(
+        manager,
+        crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
+        &b[..end],
+        form as *mut c_void,
+        Some(ANSWERS[answer as usize]),
+        None,
+        false,
+    );
+}
+
+pub(crate) fn cbh_set_blink_flag(value: bool) {
+    if let Some(f) = crate::gamecpp::records::main_form() {
+        f.mIsButtonBlinking = value;
+    }
+}
+
+pub(crate) fn cbh_main_builder_button(form: usize) -> usize {
+    let ctl = ee_ui::direct::control(form as *mut c_void, 5); // kMainGameCivSelectorBuilder
+    if ctl.is_null() {
+        return 0;
+    }
+    let fields = ee_ui::direct::find(ee_ui::direct::Kind::Control, ctl) as *const ee_ui::controlobj::EeUiControlFields;
+    if !fields.is_null()
+        && unsafe { ee_ui::controlobj::ee_ui_control_is(fields, ee_ui::controlobj::EeUiControlKind::BlinkingButton) }
+    {
+        ctl as usize
+    } else {
+        0
+    }
+}
+
+pub(crate) fn cbh_players_clear() {
+    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub(crate) fn cbh_players_push(player: u32) {
+    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player as c_ulong);
+}
+
+pub(crate) fn cbh_reset_players_new() -> usize {
+    let players = CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: `players` slice is valid for the duration of the C++ constructor
+    unsafe { cb_sys::ee_screenscpp_cbh_reset_players_from(players.as_ptr(), players.len()) }
+}
+
+fn ui_list(list: usize) -> *const ee_ui::listobj::EeUiList {
+    ee_ui::direct::find(ee_ui::direct::Kind::List, list as *const c_void) as *const ee_ui::listobj::EeUiList
+}
+
+fn ge_text(text: usize) -> *mut ee_render::ge::smallobj::EeGeText {
+    // SAFETY: live `GEText` (sole member `*mut EeGeText`)
+    unsafe { *(text as *const *mut ee_render::ge::smallobj::EeGeText) }
+}
+
+pub(crate) fn cbl_set_line(list: usize, line: u32, text: EeScreensShimText) {
+    let l = ui_list(list);
+    if l.is_null() {
+        return;
+    }
+    let c = shim_cstr(text);
+    // SAFETY: live list and `UWideString` line at `line`
+    unsafe {
+        let slot = ee_ui::listobj::ee_ui_list_line(l, 0, line as usize);
+        if !slot.is_null() {
+            ee_base::ustring::ee_uwstring_assign_text(crate::gamecpp::wstr::state(slot as usize), c.as_ptr());
+        }
+    }
+}
+
+pub(crate) fn cbl_copy_line(list: usize, line: u32, out: EeScreensShimOut) {
+    let l = ui_list(list);
+    if l.is_null() {
+        return;
+    }
+    // SAFETY: live list; `copy_line_at` returns a `UWideString*`
+    unsafe {
+        let slot = (*l).copy_line_at(line as usize);
+        if slot != 0 {
+            crate::screens::str_direct::out_wide(out, crate::gamecpp::wstr::state(slot));
+        }
+    }
+}
+
+pub(crate) fn cbl_rect_copy(list: usize) {
+    let ptr = ee_ui::direct::list_call(list as *mut c_void, ee_ui::listobj::EeUiListCall::CopyTextRectangle, 0, 0)
+        .unwrap_or(0) as *const ee_ui::rect::UiRect;
+    if !ptr.is_null() {
+        // SAFETY: live rectangle returned by `CopyTextRectangle`
+        *cb_rect() = unsafe { *ptr };
+    }
+}
+
+pub(crate) fn cbl_copy_top(list: usize) -> f32 {
+    let ptr = ee_ui::direct::list_call(list as *mut c_void, ee_ui::listobj::EeUiListCall::CopyTextRectangle, 0, 0)
+        .unwrap_or(0) as *const ee_ui::rect::UiRect;
+    if ptr.is_null() {
+        0.0
+    } else {
+        // SAFETY: live rectangle
+        unsafe { (*ptr).top }
+    }
+}
+
+pub(crate) fn cbl_text(list: usize) -> usize {
+    let l = ui_list(list);
+    if l.is_null() {
+        0
+    } else {
+        // SAFETY: live string list
+        unsafe { (*l).text(0) }
+    }
+}
+
+fn cbl_font_style(text: usize, bold: bool) {
+    use ee_render::ge::smallobj::{
+        ee_ge_font_name, ee_ge_font_value, ee_ge_text_font, ee_ge_text_set_font, EeGeFont, EeGeFontValue as V,
+    };
+    let t = ge_text(text);
+    // SAFETY: live `GEText` and its `GEFont`
+    unsafe {
+        let font_cpp = ee_ge_text_font(t) as usize;
+        if font_cpp == 0 {
+            return;
+        }
+        let f = ee_render::ge::cppobj::counted::<EeGeFont>(font_cpp);
+        let name = ee_ge_font_name(f);
+        let bit = ee_render::gestate::GEFontStyle::kFontStyleBold as c_ulong;
+        let cur = ee_ge_font_value(f, V::Style) as c_ulong;
+        let style = if bold { cur | bit } else { cur & !bit };
+        let quality = ee_ge_font_value(f, V::Quality) as c_ulong;
+        let size = ee_ge_font_value(f, V::Size) as c_ulong;
+        let next = ee_ui::fonttableobj::ee_ui_font_tables(
+            ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
+            name as isize,
+            style as isize,
+            quality as isize,
+            size as isize,
+            Some(cb_sys::ee_ui_font_table_host),
+        ) as *mut c_void;
+        ee_ge_text_set_font(t, next);
+    }
+}
+
+pub(crate) fn cbl_font_bold(text: usize) {
+    cbl_font_style(text, true);
+}
+
+pub(crate) fn cbl_font_plain(text: usize) {
+    cbl_font_style(text, false);
+}
+
+pub(crate) fn cbl_align_right(text: usize) {
+    // SAFETY: live `GEText`; `kTextAlignRight == 2`
+    unsafe { ee_render::ge::smallobj::ee_ge_text_set_alignment(ge_text(text), 2) };
+}
+
+pub(crate) fn cbl_align_left(text: usize) {
+    // SAFETY: live `GEText`; `kTextAlignLeft == 0`
+    unsafe { ee_render::ge::smallobj::ee_ge_text_set_alignment(ge_text(text), 0) };
+}
+
+pub(crate) fn cbl_text_set(text: usize, value: EeScreensShimText) {
+    let b = shim_bytes(value);
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    let mut w = crate::screens::hud_direct::CppWide::from_bytes(&b[..end]);
+    // SAFETY: live `GEText` and temporary `UWideString`
+    unsafe {
+        ee_render::ge::smallobj::ee_ge_text_set_text(ge_text(text), &w as *const _ as *const c_void);
+        w.free();
+    }
+}
+
+pub(crate) fn cbl_colour(text: usize, red: f32, green: f32, blue: f32) {
+    // SAFETY: live `GEText` foreground color (3 floats)
+    unsafe {
+        let c = ee_render::ge::smallobj::ee_ge_text_color(ge_text(text), true);
+        *c = red;
+        *c.add(1) = green;
+        *c.add(2) = blue;
+    }
+}
+
+pub(crate) fn cbl_location_top_right(text: usize) {
+    let r = *cb_rect();
+    // SAFETY: live `GEText`
+    unsafe {
+        *ee_render::ge::smallobj::ee_ge_text_location(ge_text(text)) =
+            ee_base::records::Ge2DPoint { x: r.right, y: r.top };
+    }
+}
+
+pub(crate) fn cbl_location_top_left(text: usize) {
+    let r = *cb_rect();
+    // SAFETY: live `GEText`
+    unsafe {
+        *ee_render::ge::smallobj::ee_ge_text_location(ge_text(text)) =
+            ee_base::records::Ge2DPoint { x: r.left, y: r.top };
+    }
+}
+
+pub(crate) fn cbl_draw_clipped(list: usize, text: usize) -> i32 {
+    let fields = ee_ui::direct::find(ee_ui::direct::Kind::Control, list as *const c_void)
+        as *const ee_ui::controlobj::EeUiControlFields;
+    if fields.is_null() {
+        return 0;
+    }
+    // SAFETY: live control's fields record
+    let form = unsafe { (*fields).mForm };
+    if form.is_null() {
+        return 0;
+    }
+    let r = *cb_rect();
+    let mut f = [r.left, r.top, r.right, r.bottom];
+    ee_ui::direct::form_call_f(
+        form,
+        ee_ui::formobj::EeUiFormCall::DrawClippedText,
+        text as isize,
+        list as isize,
+        &mut f,
+    ) as i32
+}
+
+pub(crate) fn cbb_setup_text(table: usize, list: usize) {
+    let text = cbl_text(list);
+    if text != 0 {
+        // SAFETY: live `UIControlsTable` and `GEText`
+        unsafe { cb_sys::ee_ui_table_setup_text(table as *mut c_void, text as *mut c_void) };
+    }
+}
+
+pub(crate) fn cbb_lines_count(lines: usize) -> usize {
+    let ptrs = lines as *const *const ee_base::ustring::EeUWideStringObj;
+    // SAFETY: live `std::vector<UWideString>`
+    let (begin, end) = unsafe { (*ptrs, *ptrs.add(1)) };
+    if begin.is_null() || end <= begin {
+        0
+    } else {
+        unsafe { end.offset_from(begin) as usize }
+    }
+}
+
+pub(crate) fn cbb_line(lines: usize, index: usize, out: EeScreensShimOut) {
+    let ptrs = lines as *const *const ee_base::ustring::EeUWideStringObj;
+    // SAFETY: live `std::vector<UWideString>` and valid `index`
+    unsafe {
+        let begin = *ptrs;
+        let item = &*begin.add(index);
+        crate::screens::str_direct::out_wide(out, item.rec);
+    }
+}
+
+pub(crate) fn civf_send(message: usize) {
+    crate::screens::es_direct::send_local(message as *mut c_void);
+}
+
+pub(crate) fn civf_chat_type() {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+    use ee_sim::message_ids::EEMessageID as M;
+    let m = new_record(M::kMessageSelectPlayerChatType as u8, &[V::integer(0)]);
+    crate::screens::es_direct::send_local(m as *mut c_void);
+}
+
+pub(crate) fn civf_chat() {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+    use crate::screens::scratch::EeScreensScratch as S;
+    use ee_sim::message_ids::EEMessageID as M;
+    let rec = crate::screens::str_direct::scratch(S::kScratchCFText);
+    // SAFETY: live scratch UWideString
+    let text = unsafe { ee_base::ustring::ee_uwstring_text(rec) };
+    let bytes = if text.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: NUL-terminated string
+        unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes()
+    };
+    let mut w = crate::screens::hud_direct::CppWide::from_bytes(bytes);
+    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&w as *const _ as crate::gamecpp::P)]);
+    // SAFETY: temporary wide string freed after record copied it
+    unsafe { w.free() };
+    crate::screens::es_direct::send_local(m as *mut c_void);
+}
+
+pub(crate) fn civf_random() {
+    let _ = crate::gamecpp::app_direct::random_long(0, 1);
+}
+
+pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
+    let p = player_handle(player as i64) as usize;
+    if p == 0 {
+        return;
+    }
+    let up = crate::screens::civ_direct::civh_upgrade(player, kind);
+    crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
+}
+
+pub(crate) fn civh_population_limit(player: i32) -> i64 {
+    let p = player_handle(player as i64) as usize;
+    if p == 0 {
+        return 0;
+    }
+    let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
+    // SAFETY: live player
+    unsafe {
+        cb_sys::ee_units_player_virtual(
+            (&refs as *const ee_sim::units::player::EeUnitsPlayerRefs).cast(),
+            ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+            core::ptr::null_mut(),
+            0,
+            0,
+            false,
+        ) as c_long as i64
+    }
+}
+
+pub(crate) fn civh_sound(kind: i64) -> usize {
+    crate::preload_media::sound_get(kind as c_long as c_ulong)
+}
+
+pub(crate) fn civh_sound_load(sound: usize) {
+    if sound != 0 {
+        // SAFETY: live `EESoundObject*` (`EEMedia` is its first base)
+        unsafe { crate::preload_media::ee_media_load(sound as *mut c_void, true) };
+    }
+}
+
+pub(crate) fn civh_effect(kind: i64) -> usize {
+    ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as c_long as c_ulong) as usize
+}
+
+fn effect_to_media(effect: usize) -> usize {
+    effect + layout().graphic_effect_fields as usize - core::mem::size_of::<usize>()
+}
+
+pub(crate) fn civh_effect_load(effect: usize) {
+    if effect != 0 {
+        // SAFETY: live `EEGraphicEffect*`
+        unsafe { crate::preload_media::ee_media_load(effect_to_media(effect) as *mut c_void, true) };
+    }
+}
+
+pub(crate) fn civh_add_effect(player: i32, effect: usize) {
+    let p = player_handle(player as i64);
+    if p == 0 || effect == 0 {
+        return;
+    }
+    // SAFETY: live player's objects record and media list
+    unsafe {
+        let lists = (*objects_of(p)).mLists;
+        cb_sys::ee_units_lists_add(
+            lists.cast(),
+            ee_sim::units::player_lists::EE_UNITS_LISTS_MEDIA,
+            effect_to_media(effect) as u64,
+        );
+    }
+}
+
+pub(crate) fn civm_powers_cost() -> i64 {
+    // SAFETY: live game rules
+    unsafe {
+        crate::gamecpp::options::rule_long(&(*ee_data::ffi::ee_data_rules_game()).rules().civ_builder.powers_cost)
+            as c_long as i64
+    }
+}

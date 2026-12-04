@@ -20,6 +20,7 @@
 #include <set>
 #include <vector>
 #include "lle/LowLevelEngine.h"
+#include "platform/PlatMessage.h"
 #include "ee/EEWonNet.h"
 #include "ee/wonapi/WONRouting.h"
 #include "rust/won_net/status_codes.h"

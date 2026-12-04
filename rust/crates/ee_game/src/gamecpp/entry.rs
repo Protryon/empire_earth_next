@@ -375,7 +375,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
         h(O::EntrySetHostGameName, 0, &[pa(other.as_ptr() as P)]);
     }
     h(O::EntryPushMainMenu, 0, &[]);
-    let event = hp(O::EntryNewMultiPlayerEvent, 0, &[]);
+    let event = super::server_direct::new_screen_event(crate::screens::menus::EE_SCREENS_MAIN_MULTI_PLAYER);
     h(O::EntryProcessOnMainMenu, event, &[]);
     h(O::EntryDereferenceEvent, event, &[]);
     let action = hp(O::EntryNewJoinOrHost, 0, &[kind, pa(player.as_ptr() as P), pa(other.as_ptr() as P)]);

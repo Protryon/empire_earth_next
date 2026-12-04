@@ -200,39 +200,6 @@ enum class EeGeFbOp : uint32_t {
   VerifyTexture,
 };
 
-/// The calls the four classes make on other objects.
-enum class EeGeObjOp : uint32_t {
-  /// `new UString` -> the string.
-  StrNew = 1,
-  /// `new UString(*a)` -> the string.
-  StrCopy,
-  /// `delete obj` (a `UString`).
-  StrDelete,
-  /// `new UWideString(a)` (a capacity in characters) -> the string.
-  WStrNew,
-  /// `delete obj` (a `UWideString`).
-  WStrDelete,
-  /// `obj->Dereference()` (a `GETexture`: its own).
-  TexDereference,
-  /// `obj->Dereference()` (a `UReferenceCounter`).
-  RefDereference,
-  /// `PlatFontCreate(obj, a, b & 1, (b >> 1) & 1, (b >> 2) & 1, (b >> 3) & 1)` (face, height, bold, italic,
-  /// underline, antialiased) -> the font or NULL.
-  PlatFontCreate,
-  /// `PlatFontDestroy(obj)`.
-  PlatFontDestroy,
-  /// `PlatFontGetMetrics(obj, ...)`'s `mHeight`.
-  PlatFontHeight,
-  /// The platform's text functions (`GeTextOps`: `font_ffi::platform_text_ops`).
-  TextOps,
-  /// `PlatWindowDestroy(obj)`.
-  PlatWindowDestroy,
-  /// `PlatWindowSetSize(obj, a, b)`.
-  PlatWindowSetSize,
-  /// `PlatWindowGetPosition(obj, a, b)` (`int32_t*` outputs).
-  PlatWindowPosition,
-};
-
 /// Which class a default constructor builds.
 enum class EeGePrimKind : uint32_t {
   /// `GELine()`: two white opaque vertices at the origin facing -z, texture coordinates (0, 0) and (1, 1).
@@ -605,6 +572,39 @@ enum class EeGeRastState : uint32_t {
   WaitForVSync,
   ZBuffer,
   ZCompare,
+};
+
+/// The calls the four classes make on other objects.
+enum class EeGeObjOp : uint32_t {
+  /// `new UString` -> the string.
+  StrNew = 1,
+  /// `new UString(*a)` -> the string.
+  StrCopy,
+  /// `delete obj` (a `UString`).
+  StrDelete,
+  /// `new UWideString(a)` (a capacity in characters) -> the string.
+  WStrNew,
+  /// `delete obj` (a `UWideString`).
+  WStrDelete,
+  /// `obj->Dereference()` (a `GETexture`: its own).
+  TexDereference,
+  /// `obj->Dereference()` (a `UReferenceCounter`).
+  RefDereference,
+  /// `PlatFontCreate(obj, a, b & 1, (b >> 1) & 1, (b >> 2) & 1, (b >> 3) & 1)` (face, height, bold, italic,
+  /// underline, antialiased) -> the font or NULL.
+  PlatFontCreate,
+  /// `PlatFontDestroy(obj)`.
+  PlatFontDestroy,
+  /// `PlatFontGetMetrics(obj, ...)`'s `mHeight`.
+  PlatFontHeight,
+  /// The platform's text functions (`GeTextOps`: `font_ffi::platform_text_ops`).
+  TextOps,
+  /// `PlatWindowDestroy(obj)`.
+  PlatWindowDestroy,
+  /// `PlatWindowSetSize(obj, a, b)`.
+  PlatWindowSetSize,
+  /// `PlatWindowGetPosition(obj, a, b)` (`int32_t*` outputs).
+  PlatWindowPosition,
 };
 
 /// A material's unsigned fields (`ee_ge_mat_get` / `ee_ge_mat_set`).
@@ -1462,10 +1462,6 @@ void ee_ge_text_extent(const EeGeTextOps *ops,
                        int32_t height,
                        EeGeRectangle *out);
 
-extern ptrdiff_t GEVertexHost(void *owner, EeGeBmpOp op, void *obj, ptrdiff_t a, ptrdiff_t b);
-
-extern ptrdiff_t GEObjectHost(void *owner, EeGeObjOp op, void *obj, ptrdiff_t a, ptrdiff_t b);
-
 /// `GEBitmap()` over the game's vertex host.
 ///
 /// # Safety
@@ -1510,6 +1506,60 @@ EeGeFont *ee_ge_game_font_new(void *owner,
                               unsigned long size,
                               unsigned long style,
                               unsigned long quality);
+
+/// `GEWindow(window, width, height, depth, full_screen)` over the game's object host.
+///
+/// # Safety
+/// `owner` is the C++ window, live until `ee_ge_win_destroy`.
+EeGeWin *ee_ge_game_win_new(void *owner,
+                            void *window,
+                            unsigned long width,
+                            unsigned long height,
+                            unsigned long depth,
+                            bool is_full_screen);
+
+/// `GEModelManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+EeGeModelManager *ee_ge_game_modman_new(void *owner, void *path);
+
+/// `GETextureManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+EeGeTextureManager *ee_ge_game_texman_new(void *owner, void *path);
+
+/// `GETerrainMesh()` over the game's Rust host (frees Rust-allocated `GETextureSet*`s).
+///
+/// # Safety
+/// `owner` is the live `GETerrainMesh*`.
+EeGeTerrainMesh *ee_ge_tm_game_new(void *owner);
+
+/// `GERasterizer(name)` over the game's Rust hosts and 2D draw callback.
+///
+/// # Safety
+/// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
+EeGeRasterizer *ee_ge_game_rast_new(void *owner, const void *name);
+
+/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode`, `ESDebugOut` error logging, and Rust
+/// `GEWindow` allocation).
+///
+/// # Safety
+/// `title` is a NUL-terminated C string; `out_window` is a valid pointer.
+int32_t ee_dx7sc_game_create_window(float x,
+                                    float y,
+                                    unsigned long width,
+                                    unsigned long height,
+                                    const char *title,
+                                    unsigned long style,
+                                    void **out_window);
+
+/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust hosts.
+///
+/// # Safety
+/// `owner` and `base` are live.
+EeDx7Rasterizer *ee_ge_game_dx7r_new(void *owner, EeGeRasterizer *base, bool tnl);
 
 /// `GELight()`.
 ///

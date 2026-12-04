@@ -642,10 +642,6 @@ pub(crate) mod game {
     use crate::combat::search_ffi::SearchWorld;
     use crate::combat::walks_ffi::TargetWorld;
 
-    extern "C" {
-        fn ee_units_sr_host(op: i32, unit: u64, a: u64, c: i64, f: *mut [f32; 4]) -> i64;
-    }
-
     struct Game;
 
     impl SrHost for Game {
@@ -717,7 +713,7 @@ pub(crate) mod game {
                         if let Some(v) = crate::units::host_fwd::sr(op, unit, a, c, f) {
                             return v;
                         }
-                        crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or_else(|| ee_units_sr_host(op, unit, a, c, f))
+                        crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or(0)
                     }
                 }
             }

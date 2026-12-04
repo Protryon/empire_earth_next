@@ -7,8 +7,7 @@
 #![cfg(not(test))]
 
 use crate::units::sight_host::{
-    ee_units_sight_host, EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE,
-    EE_UNITS_SIGHT_SHOW_TILE_OFF,
+    EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE, EE_UNITS_SIGHT_SHOW_TILE_OFF,
 };
 use crate::units::tile_sight::{self, SightWorld};
 use crate::world::{MapView, PlayerView, TileView, WorldRead, WorldView};
@@ -67,11 +66,9 @@ impl<'t> Game<'t> {
         unsafe { TileView::of(self.token, t) }
     }
     fn host(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) {
-        // SAFETY: the C++ switch calls the world objects the body names (units round 21: the Rust callees first)
+        // SAFETY: all sight ops are answered in Rust
         unsafe {
-            if crate::units::host_fwd::sight(op, a, b, c, d, &mut [0.0; 3]).is_none() {
-                ee_units_sight_host(op, 0, a, b, c, d, &mut [0.0; 3], std::ptr::null_mut());
-            }
+            let _ = crate::units::host_fwd::sight(op, a, b, c, d, &mut [0.0; 3]);
         }
     }
 }

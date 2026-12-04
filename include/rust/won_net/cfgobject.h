@@ -75,6 +75,9 @@ extern "C" {
 /// A new group for the C++ object `owner`, its calls out through `host`.
 EeWonCfgObject *ee_won_cfgo_new(void *owner, EeWonCfgoHost host);
 
+/// The Rust object of the game's ConfigObject `owner` (its constructor's; a subclass's C++ or Rust maker).
+EeWonCfgObject *ee_won_cfgo_new_game(void *owner);
+
 /// The destructor: the group objects, the values and the children released.
 ///
 /// # Safety

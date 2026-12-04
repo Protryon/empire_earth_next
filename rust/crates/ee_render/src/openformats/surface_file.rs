@@ -884,6 +884,39 @@ pub unsafe fn surf_attributes(
     unsafe { ee_of_surf_attributes(file_host, file, kind, width, height, depth) }
 }
 
+/// [`surf_load`], [`surf_save`] and [`surf_attributes`] for C++ (`GESurface`'s members, lle/GESurface.h).
+///
+/// # Safety
+/// As those.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_load(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_load(surface, file, kind) }
+}
+/// # Safety
+/// As [`surf_save`].
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_save(surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_save(surface, file, kind) }
+}
+/// # Safety
+/// As [`surf_attributes`].
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_of_surf_file_attributes(
+    file: *mut c_void,
+    kind: u8,
+    width: *mut c_ulong,
+    height: *mut c_ulong,
+    depth: *mut c_ulong,
+) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { surf_attributes(file, kind, width, height, depth) }
+}
+
 #[cfg(test)]
 #[path = "surface_file_tests.rs"]
 mod tests;

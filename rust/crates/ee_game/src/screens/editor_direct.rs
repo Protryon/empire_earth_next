@@ -711,15 +711,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
 /// As `ee_screenscpp_sepl`: `p` points at the three handles of the op.
 #[cfg(not(test))]
 pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            pub fn ee_screenscpp_sepl(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-            pub fn ee_screenscpp_sepx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     // SAFETY: the contract (three handles)
     let q = unsafe { [*p as usize, *p.add(1) as usize, *p.add(2) as usize] };
     // SAFETY: the contract
@@ -753,9 +744,7 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
             if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
                 return r;
             }
-            let p = p.map(|v| v as *mut c_void);
-            // SAFETY: the statements take the composed op's live handles
-            unsafe { sys::ee_screenscpp_sepx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+            crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
         };
         if crate::screens::editor_seplx::needs_prestep(op) {
             // SAFETY: the maker's statements take its live record in p0
@@ -770,8 +759,8 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     if let Some(r) = crate::screens::editor_tech::sepl(op, i) {
         return r;
     }
-    // SAFETY: the contract
-    unsafe { sys::ee_screenscpp_sepl(op, p, i.as_mut_ptr(), f.as_mut_ptr()) }
+    // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
+    crate::screens::editor_more_direct::sepl(op, q, i).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host

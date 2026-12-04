@@ -81,6 +81,8 @@ pub enum EeWonMadeClass {
     /// `BrowserComponent` (R6 WON round 52): a container, `mHTMLView` (held) and its Rust record (`mRust`) in the
     /// tail, its layer
     Browser = 73,
+    /// `ScreenContainer` (R6 WON round 56): a container with `mCurScreen` (borrowed, at `tail[0]`)
+    ScreenContainer = 75,
 }
 
 /// The words of a Rust-made component after Component's: its class's members (an input box's sixteen and its
@@ -120,6 +122,7 @@ const _: () = {
     assert!(EeWonMadeClass::ImageButton as u32 == K::ImageButton.raw());
     assert!(EeWonMadeClass::Root as u32 == K::Root.raw());
     assert!(EeWonMadeClass::Browser as u32 == K::Browser.raw());
+    assert!(EeWonMadeClass::ScreenContainer as u32 == K::ScreenContainer.raw());
 };
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -176,6 +179,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::ImageButton,
         M::Root,
         M::Browser,
+        M::ScreenContainer,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -192,6 +196,7 @@ pub(crate) fn is_made(kind: u32) -> bool {
         || (EeWonMadeClass::Scrollbar as u32..=EeWonMadeClass::ImageButton as u32).contains(&kind)
         || kind == EeWonMadeClass::Root as u32
         || kind == EeWonMadeClass::Browser as u32
+        || kind == EeWonMadeClass::ScreenContainer as u32
 }
 
 /// Whether `k` is a Rust-made button (Button or a class derived from it).
@@ -227,6 +232,7 @@ fn is_container(k: EeWonMadeClass) -> bool {
                 | M::Dialog
                 | M::Root
                 | M::Browser
+                | M::ScreenContainer
         )
 }
 
@@ -281,6 +287,7 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Dialog => new_dialog(),
         EeWonMadeClass::ImageButton => new_image_button(),
         EeWonMadeClass::Browser => new_browser(),
+        EeWonMadeClass::ScreenContainer => new_screen_container(),
         _ => new_component(),
     }
 }
@@ -411,6 +418,13 @@ pub(crate) fn new_dialog() -> isize {
     let d = unsafe { crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct) };
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = d as isize };
+    c
+}
+
+/// `new ScreenContainer`: a container with `mCurScreen` (borrowed, `tail[0]`) cleared. No reference yet.
+pub(crate) fn new_screen_container() -> isize {
+    let c = make(EeWonMadeClass::ScreenContainer);
+    container(c);
     c
 }
 
@@ -1141,6 +1155,7 @@ pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mu
             | M::Component
             | M::ImageButton
             | M::Browser
+            | M::ScreenContainer
     ) {
         return new_of(class) as *mut c_void;
     }
@@ -2115,6 +2130,102 @@ const _: () = assert!(std::mem::offset_of!(MadeSegment, text) == crate::records:
 const _: () = assert!(std::mem::offset_of!(MadeSegment, color) == crate::records::EE_WON_SEGMENT_TEXT_AT + 8);
 const _: () = assert!(std::mem::offset_of!(MadeSegment, font) == crate::records::EE_WON_SEGMENT_TEXT_AT + 16);
 const _: () = assert!(std::mem::offset_of!(MadeSegment, line_break) == crate::records::EE_WON_SEGMENT_TEXT_AT + 24);
+
+/// The kind of the chat's link (R6 WON round 55: `ChatLink`, the one `TextLink`, Rust-made).
+pub const EE_WON_RC_CHAT_LINK: u32 = ee_won_net::rckind::EeWonRcKind::ChatLink.raw();
+
+/// The chat's link, as the C++ `ChatLink` laid it out (the text area reads the segment's and the link's members in
+/// place): the segment, TextLink's press state and colours, then the link's kind (0 room, 1 accept, 2 reject, 3
+/// client, 4 friend, 5 friend's location), address (owned), room id, client and friend (held), whether it is still
+/// clickable, the next link of its chain (held) and the previous one (borrowed).
+#[repr(C)]
+pub struct EeWonMadeLink {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    pub text: isize,
+    pub color: i32,
+    pub font: isize,
+    pub line_break: bool,
+    _pad0: [u8; 7],
+    pub pressed: bool,
+    pub down_color: i32,
+    pub normal_color: i32,
+    _pad1: u32,
+    pub link_kind: i32,
+    pub address: *mut ee_won_net::ipobj::EeWonIpAddr,
+    pub group_id: u16,
+    pub client: isize,
+    pub friend: isize,
+    pub enabled: bool,
+    pub next: isize,
+    pub previous: isize,
+}
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, text) == crate::records::EE_WON_SEGMENT_TEXT_AT);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, pressed) == crate::records::EE_WON_SEGMENT_TEXT_AT + 32);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, normal_color) == crate::records::EE_WON_SEGMENT_TEXT_AT + 40);
+const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, enabled) == crate::records::EE_WON_CHAT_LINK_ENABLED_AT);
+
+/// `new ChatLink` before its constructor's body: the empty text (held), red while pressed, a default address, no
+/// reference to it yet.
+pub fn new_link(link_kind: i32) -> *mut EeWonMadeLink {
+    let text = crate::guistrobj::ee_won_gstr_empty() as isize;
+    // SAFETY: the shared empty text
+    unsafe { ee_won_net::rc::add(text as *mut c_void) };
+    Box::into_raw(Box::new(EeWonMadeLink {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_CHAT_LINK,
+        text,
+        color: 0,
+        font: 0,
+        line_break: false,
+        _pad0: [0; 7],
+        pressed: false,
+        down_color: 0xff0000,
+        normal_color: 0,
+        _pad1: 0,
+        link_kind,
+        address: ee_won_net::ipobj::ee_won_ipaddr_new(),
+        group_id: 0,
+        client: 0,
+        friend: 0,
+        enabled: false,
+        next: 0,
+        previous: 0,
+    }))
+}
+
+/// The chat link at `p` (`dynamic_cast<ChatLink*>` of a RefCount), NULL for any other object.
+pub fn link_of(p: isize) -> *mut EeWonMadeLink {
+    let l = p as *mut EeWonMadeLink;
+    // SAFETY: a live RefCount (the callers'): its vtable word and kind
+    if p != 0 && unsafe { (*l).vtable.is_null() && (*l).kind == EE_WON_RC_CHAT_LINK } {
+        l
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+/// A chat link freed at its last reference (~ChatLink): the next link, the friend, the client, the address, the
+/// font and the text given back.
+///
+/// # Safety
+/// `p` came from `new_link` and is not used again.
+pub(crate) unsafe fn free_link(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let l = unsafe { Box::from_raw(p as *mut EeWonMadeLink) };
+    for o in [l.next, l.friend, l.client] {
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
+    }
+    // SAFETY: the link's own address
+    unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(l.address) };
+    for o in [l.font, l.text] {
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
+    }
+}
 
 /// `new TextSegment`: the empty text (held), colour 0, no font, no line break; no reference to it yet.
 pub(crate) fn new_segment() -> isize {

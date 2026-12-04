@@ -298,6 +298,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
+    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
+    #[cfg(not(test))]
+    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
     ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
@@ -343,6 +346,8 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
+    #[cfg(not(test))]
+    ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
     // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
@@ -552,6 +557,8 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+#[cfg(not(test))]
+pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
@@ -560,3 +567,7 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
+// the WON front-end screens host (R6 WON round 58; was include/ee/EEWonFrontHost.inl)
+pub mod won_front;
+// direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
+pub mod test_fixture;

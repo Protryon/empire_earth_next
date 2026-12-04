@@ -356,6 +356,14 @@ const _: () = assert!(
         && std::mem::offset_of!(EeWonMadeFont, style) == crate::records::EE_WON_FONT_STYLE_AT
 );
 
+pub fn ee_won_font_made_rust(font: *const c_void) -> *const EeWonPlatFont {
+    if font.is_null() {
+        return std::ptr::null();
+    }
+    // SAFETY: `font` is a live `EeWonMadeFont*`
+    unsafe { (*(font as *const EeWonMadeFont)).rust }
+}
+
 impl EeWonMadeFont {
     /// The descriptor's face.
     pub fn face(&self) -> &[u8] {

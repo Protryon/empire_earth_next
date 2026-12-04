@@ -1181,6 +1181,21 @@ pub unsafe extern "C" fn ee_won_lobbyres_bind(slots: *const std::ffi::c_void, st
     SLOTS.store(slots as usize, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[repr(C)]
+struct SyncSlots(std::cell::UnsafeCell<[[isize; 3]; EE_WON_LOBBYRES_COUNT]>);
+// SAFETY: accessed under the lobby's lock/UI thread protocol, as C++'s `gLobbyResources` was
+unsafe impl Sync for SyncSlots {}
+
+static RUST_SLOTS: SyncSlots = SyncSlots(std::cell::UnsafeCell::new([[0; 3]; EE_WON_LOBBYRES_COUNT]));
+
+/// Binds Rust-owned storage for the lobby's resource slots when no C++ array is bound.
+pub fn init_rust_slots() {
+    if SLOTS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        SLOT_SIZE.store(std::mem::size_of::<[isize; 3]>(), std::sync::atomic::Ordering::Relaxed);
+        SLOTS.store(RUST_SLOTS.0.get() as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Resource string `row`'s `GUIStringData*` (0 unbound or out of the table).
 pub fn string_data(row: usize) -> isize {
     let at = string_slot(row);
@@ -1225,6 +1240,50 @@ pub fn image(row: usize) -> isize {
 pub fn text(row: usize) -> Vec<u32> {
     // SAFETY: a slot's string is a live `GUIStringData` (or NULL)
     unsafe { ee_won_gui::guistrobj::data_units(string_data(row) as *const std::ffi::c_void) }
+}
+
+/// Releases every image and sound and empties every string in `gLobbyResources` (`LobbyShutdown`).
+pub fn clear_all() {
+    let base = SLOTS.load(std::sync::atomic::Ordering::Relaxed);
+    let stride = SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 || stride == 0 {
+        return;
+    }
+    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
+    for (i, row) in RESOURCES.iter().enumerate() {
+        let slot = base + i * stride;
+        match row.kind {
+            EeWonResKind::String => {
+                let p = slot as *mut isize;
+                // SAFETY: bound `GUIString` slot
+                let old = unsafe { *p };
+                if old != empty {
+                    crate::hostops::rc(true, empty);
+                    // SAFETY: bound `GUIString` slot
+                    unsafe { *p = empty };
+                    if old != 0 {
+                        crate::hostops::rc(false, old);
+                    }
+                }
+            }
+            EeWonResKind::Image => {
+                let p = (slot + std::mem::size_of::<usize>()) as *mut isize;
+                // SAFETY: bound `SmartPtr<Image>` slot
+                let old = unsafe { std::ptr::replace(p, 0) };
+                if old != 0 {
+                    crate::hostops::rc(false, old);
+                }
+            }
+            EeWonResKind::Sound => {
+                let p = (slot + 2 * std::mem::size_of::<usize>()) as *mut isize;
+                // SAFETY: bound `SmartPtr<Sound>` slot
+                let old = unsafe { std::ptr::replace(p, 0) };
+                if old != 0 {
+                    crate::hostops::rc(false, old);
+                }
+            }
+        }
+    }
 }
 
 // ---- the game's resource loaders (R6 WON round 54: LobbyResource_SafeGlueResources, LobbyResource_Init and
