@@ -55,17 +55,10 @@ using namespace WONAPI;
 // names); the original's named globals (0x5663f4..0x566a9c) are one slot per row (LOBBY_STRING(name) etc.)
 LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT]; // (loaded by resource.rs's glue, R6 WON round 54)
 
-// the lobby controls' host (the resource table's factories are lobbyalloc.rs's, R6 WON round 54)
-namespace WONAPI { static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c); }
-// a control of the kind: a Rust-made Container with its Rust control and layer (lobbyctl.rs, R6 WON round 52)
-Component* WONAPI::LobbyNewCtrl(EeWonLobbyCtlKind inKind) { return static_cast<Component*>(ee_won_lobbyctl_make(inKind, LobbyCtrlHost)); }
-typedef EeWonLobbyPrvField PF;
-
+// the makers lobbyalloc.rs's allocators call (R6 WON round 56: LobbyCtrlHost and LobbyDialogHost gone)
 namespace WONAPI {
-
-// the makers lobbyalloc.rs's allocators call (R6 WON round 54: their AddAllocator cases went)
 static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
-static const EeWonLobbyAllocHosts kAllocHosts = {LobbyCtrlHost, [](EeWonLobbyDlgKind k) -> void* { return LobbyNewDialog(k); }, ImgTextBrowse};
+static const EeWonLobbyAllocHosts kAllocHosts = {NULL, NULL, ImgTextBrowse};
 [[maybe_unused]] static const bool sAllocHosts = (ee_won_lobby_alloc_hosts(&kAllocHosts), true);
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 }
@@ -207,13 +200,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::GameNameIsEvent: return GM(a)->MText(LobbyMF::GameName) == LobbyEvtText(reinterpret_cast<ComponentEvent*>(b), LobbyEvtField::RoomName);
     case O::DialogNum: return a == 3 && LogicDialog(L, kRoutingRoom)->GetParent() != NULL; // 1, 2: logicshell.rs's
     case O::RoomDialogEnd: GetLobbyWindow()->EndDialog(-1, NULL, LogicDialog(L, kRoutingRoom)); return 0;
-    case O::BadUserIds: {
-        std::list<unsigned long> ids;
-        LobbyDlgCall(LogicDialog(L, kRoutingBadUser), EeWonLobbyDlgCall::GetIds, (intptr_t)&ids);
-        for (std::list<unsigned long>::iterator i = ids.begin(); i != ids.end(); ++i)
-            ee_won_routelogic_push(reinterpret_cast<void*>(a), *i);
-        return 0;
-    }
     // ---- the events
     case O::EvClientChanged: Broadcast(ClientChangedEvent(C(a), (unsigned int)b, (int)c)); return 0;
     case O::EvGroupChanged: Broadcast(GroupChangedEvent(G(a), S(b), (int)c)); return 0;
@@ -351,73 +337,9 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
 }
 }
 
-// ---- DialogLogic.cpp: the lobby's modal dialogs (dlglogic.rs: the stack, the status op, every method); its host
-
+// (DialogLogicHost is Rust-owned in ee_won_lobby/gameprv.rs since R6 WON round 56.)
 namespace WONAPI {
-
-static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
-
-// ---- the host
-
-static Component* FindDialog(ComponentConfig* inConfig, bool inStatus)
-{
-    SmartPtr<Component> aPtr;
-    if (inStatus) SafeGetDialog(inConfig, aPtr, EeWonLobbyDlgKind::Status, "StatusDialog", "DialogLogic.cpp", 49);
-    else SafeGetDialog(inConfig, aPtr, EeWonLobbyDlgKind::OkCancel, "OkCancelDialog", "DialogLogic.cpp", 48);
-    Component* aFound = aPtr.get();
-    if (aFound != NULL)
-        aFound->AddRef();
-    return aFound;
-}
-
-static SmartPtr<Window> sDlgNewWindow;
-// the dialogs' texts are lobbytext.rs's since R6 WON GUI round 40, which calls a dialog's Rust object, reads a logic's
-// dialogs, an input box's text and a combo box's input box at these offsets
 static const bool sDlgAtRegistered = (ee_won_lobbytext_dialog_at(1, EE_WON_COMBO_PARTS_AT), true);
-
-static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    typedef EeWonDlgLogicOp Op;
-    Component* aComp = reinterpret_cast<Component*>(a);
-    Window* aWindow = reinterpret_cast<Window*>(a);
-    switch (inOp) {
-    case Op::FindOkCancel: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), false);
-    case Op::FindStatus: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), true);
-    case Op::EndDialog: GetLobbyWindow()->EndDialog(-1, NULL, aComp); return 0;
-    case Op::LobbyRoot: return (intptr_t)static_cast<Component*>(GetLobbyRoot());
-    case Op::RootWindow: return (intptr_t)LobbyGetRootWindow();
-    case Op::WindowClose: aWindow->Close(); return 0;
-    case Op::SetClientSize: aWindow->SetClientSize((int)b, (int)c); return 0;
-    case Op::WindowRoot: return (intptr_t)static_cast<Component*>(aWindow->mRoot.get());
-    case Op::WindowCenter: aWindow->Center(true); return 0;
-    case Op::CenterLayout:
-        CenterLayout::Center(static_cast<Container*>(aComp), reinterpret_cast<Component*>(b), true, true);
-        return 0;
-    case Op::WindowShow: aWindow->Show(true); return 0;
-    case Op::RunDialog: return aWindow->RunDialog(reinterpret_cast<Component*>(b));
-    case Op::SoundEffects: return LobbyGetLobbySoundEffects() ? 1 : 0;
-    case Op::PlayErrorSound: LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_Error_Sound).get()); return 0;
-    // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes (WmPopups, Bounds,
-    case Op::WmDefault: return (intptr_t)WONAPI::WindowManager::GetDefaultWindowManager();
-    case Op::WmPopupsOf: return reinterpret_cast<WindowManager*>(a)->GetPopupsInOwnWindow() ? 1 : 0;
-    case Op::NewWindowMake: sDlgNewWindow = CreateNativeWindow(); return 0;
-    case Op::NewWindowOneComponent: sDlgNewWindow->SetOneComponentWindow(true); return 0;
-    case Op::NewWindowGet: return (intptr_t)sDlgNewWindow.get();
-    case Op::NewWindowDrop: sDlgNewWindow = NULL; return 0;
-    case Op::WindowSetParent: aWindow->SetParent(reinterpret_cast<Window*>(b)); return 0;
-    case Op::WindowSetPopupStyle: aWindow->SetStyle(0x22); return 0;
-    case Op::WindowCreatePopup: aWindow->Create(WONRectangle(0, 0, 100, 100)); return 0;
-    case Op::WindowListenRoot: LobbyAddLogicListener(aWindow->mRoot.get()); return 0;
-    case Op::WindowRootSetScheme: aWindow->mRoot->SetColorScheme(LobbyGetColorScheme()); return 0;
-    case Op::InvalidateRect: {
-        const int* aRect = reinterpret_cast<const int*>(b);
-        WONRectangle aBounds(aRect[0], aRect[1], aRect[2], aRect[3]);
-        static_cast<Container*>(aComp)->InvalidateRect(aBounds);
-        return 0;
-    }
-    }
-    return 0;
-}
 }
 
 
@@ -614,56 +536,12 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
 
 // Registers the six logic hosts for gameprv.rs (R6 WON round 56)
 namespace WONAPI {
-static const EeWonLogicHosts kLogicHosts = {InitHost, RoutingHost, AccountHost, PingLogicHost, DialogLogicHost, ee_won_lobbycpp_call};
+static const EeWonLogicHosts kLogicHosts = {InitHost, RoutingHost, AccountHost, PingLogicHost, NULL, ee_won_lobbycpp_call};
 [[maybe_unused]] static const bool sLogicHosts = (ee_won_lobbyprv_set_logic_hosts(&kLogicHosts), true);
 }
 
-// ---- LobbyNetCtrlHost.cpp (merged into this unit, R6 WON lobby and network round 45: most of its cases are
-// ee_won_lobby ctlgame.rs's; what is left needs the C++ classes: the dynamic casts, the shells and their virtuals,
-// the chat links, the config readers' exceptions, the C++ dialogs' and menus' members)
-// The Internet lobby's controls in Rust (R6 WONLobby round 13): ServerListCtrl and its rows (srvlistctl.rs), ChatCtrl
-// (chatctl.rs) and the room tree, the friends and user lists, the quick play, login and account panels, the login
-// screen's pages, the direct-connect tab and the room label (netctl.rs) are lobbyctl.rs kinds, as are the lobby
-// screens' controls (R6 WONLobby round 4: GameBrowserCtrl, GameStagingCtrl, LobbyOptionsCtrl, GameUserListCtrl, the
-// EE room's option controls; lobbyctl.rs). This unit is the controls' host (LobbyCtrlHost.cpp's merged in WON
-// lobby/net 43), their shells, the rows' virtuals (one forward each), the filter combo's row, the chat links, the
-// room, friend and user rows, the config readers and the cross-promotion button.
-// The lobby's small dialogs (R6 WONLobby rounds 1-6: LanNameDialog .. AdminActionDialog, StatusDialog, OkCancelDialog,
-// RoomDialog, TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog, CreditsDialog and the EE game room's connect and
-// saved game dialogs) are lobbydlg.rs objects and the options popups (ClientOptionsPopup, GameOptionsPopup,
-// FriendOptionsPopup) lobbypopup.rs objects; their C++ shells and hosts and the credits' scrolling text component are
-// at the end of this unit (LobbyDialogHost.cpp's until R6 WON lobby/net round 44).
-#include <stdio.h>
-#include <string.h>
-#include "rust/won_gui/guiconf.h"
-#include "rust/won_lobby/chatlink.h"
-#include "rust/won_lobby/rows.h"
-#include "rust/won_net/http.h"
-#include "platform/PlatFile.h"
-using namespace WONAPI;
-
+// (LobbyCtrlHost and LobbyDialogHost are Rust-owned in ee_won_lobby/gameprv.rs since R6 WON round 56.)
 namespace WONAPI {
-
-// ---- the host
-
-static GUIString Txt(intptr_t inData) { return inData != 0 ? GUIString((GUIStringData*)inData) : GUIString(); }
-static intptr_t Dat(const GUIString& inText) { return (intptr_t)inText.mData.get(); }
-static int Lo(intptr_t v) { return (int)(int32_t)(v & 0xffffffff); }
-static int Hi(intptr_t v) { return (int)(v >> 32); }
-static const GUIString& ResText(intptr_t inRes) { return gLobbyResources[inRes].mString; }
-static Image* ResImage(intptr_t inRes) { return gLobbyResources[inRes].mImage.get(); }
-
-// a held text: one reference the Rust gives back
-static intptr_t Held(const GUIString& inText)
-{
-    GUIStringData* aData = inText.mData.get();
-    aData->AddRef();
-    return (intptr_t)aData;
-}
-
-// the locals of the compound cases hostops.rs composes (R6 WON round 35): an HTTP document's path, ChatAddFormatted's
-// links and fonts and DeliverCreateAccount's event (the texts and the events' members are lobbytext.rs's since R6 WON
-// GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
@@ -671,126 +549,6 @@ static_assert(EE_WON_TEXT_ITEM_TEXT_AT + 8 == 48 && EE_WON_TEXT_ITEM_TEXT_AT + 1
               "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT, COMBO_LIST_AT");
 static_assert(offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
 #pragma clang diagnostic pop
-static std::string sEELobbyBytes;
-
-// ---- the config readers: the lobby controls' config kinds (R6 WON lobby/net round 40: ChatCtrlConfig ..
-// CreditsDialogConfig, once nine classes in four units) are lobbycfgrd.rs's whole since R6 WON round 54 (its C++
-// host gone: the game's configs ask it through compcfg.rs set_lobby_reader)
-
-
-// the lobby controls' host (LobbyCtrlHost.cpp's and this unit's until WON lobby/net 43): each op the original's
-// statements on a control, a row, a text, a graphics context or a lobby global, with no decision (the model's, the
-// events', the rows' and the widgets' Rust objects answer theirs before it: lobbyctl.rs)
-static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyCtlOp Op;
-    // the control (a Rust-made Container or Dialog) as its Container
-    Container* inCtl = static_cast<Container*>(inCtx);
-    Component* aComp = reinterpret_cast<Component*>(a);
-    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
-    switch (inOp) {
-    // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
-    // LabelSetRes, below)
-    case Op::BroadcastWhisper:
-        LobbyBroadcastEvent(SetChatInputEvent(2, aClient->MText(LobbyMF::ClientName), (int)b, false), true);
-        return 0;
-    case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, b != 0); return 0;
-    case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
-    case Op::CurrentScreen: return (intptr_t)LobbyGetCurrentScreen();
-    case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
-    case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
-    // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
-    case Op::IconSetRes: ee_won_image_comp_set(reinterpret_cast<Component*>(a), gLobbyResources[b].mImage.get()); return 0;
-    // EELobbyPlayerOptionsCtrl
-    case Op::MyPlayerReady: return GetMyLobbyPlayer()->MGet(LobbyMF::PlayerReady) != 0 ? 1 : 0;
-    // the model's ops are answered by its Rust objects (modelobj.rs) before the host
-    // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
-    // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
-    // (RowTextPaint, RowTextCalc and RowTextCompare, TextListItem's own virtuals, are ee_won_gui itemobj.rs's: rows.rs)
-    // the statements of the cases hostops.rs answers (R6 WONLobby round 29: the ping bars, the rows' counts, the
-    // summaries, the filter row, the room events, the event items, the numbers, the saved game dialog)
-    // the statements of the compound cases hostops.rs composes in the game (R6 WON round 35)
-    case Op::BytesOfHttpDocSys: sEELobbyBytes = WonHostBytes(reinterpret_cast<void*>(a), EE_WON_HTTPDOC_PATH, HTTPDocOwner_Sys); return 0;
-    case Op::BytesOfHttpDocGame: sEELobbyBytes = WonHostBytes(reinterpret_cast<void*>(a), EE_WON_HTTPDOC_PATH, HTTPDocOwner_Game); return 0;
-    case Op::BytesLen: return (intptr_t)sEELobbyBytes.length();
-    case Op::BytesCopy: memcpy(reinterpret_cast<char*>(a), sEELobbyBytes.data(), (size_t)b); return 0;
-    case Op::BytesDrop: std::string().swap(sEELobbyBytes); return 0;
-    case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
-    // the small controls' ops
-    case Op::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case Op::InputSetAuthName: WONInputSetText(aComp, GUIString(reinterpret_cast<AuthContext*>(b)->GetName()), true); return 0;
-    case Op::AuthPassword: return Held(GUIString(reinterpret_cast<AuthContext*>(a)->GetPassword()));
-    case Op::HttpDocIsMotd: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(a)), EE_WON_HTTPDOC_TYPE, 0) == HTTPDocType_MOTD ? 1 : 0;
-    default: break;
-    }
-    return 0;
-}
-
-// ---- the controls' shells (LobbyCtrlHost.cpp's until WON lobby/net 43)
-
-// the lobby's rows (rows.rs) call this host with no control
-[[maybe_unused]] static const bool sRowHost = (ee_won_lobby_rows_host_register(LobbyCtrlHost), true);
-
-// (the shells LobbyRustCtrl and LobbyRustDialogCtrl went in R6 WON round 52: a control's InitComponent and event are
-// its layer's, lobbyctl.rs dlg_ctl_layer)
-}
-
-// (CrossPromotionButton.cpp: ImageTextButton and CrossPromotionButton are imgtext.rs's, R6 WON round 52)
-
-// ---- the lobby's small dialogs and options popups (LobbyDialogHost.cpp's until R6 WON lobby/net round 44)
-// (the adapter list's row, NetworkAdapterListItem, is Rust-made: compmade.rs ee_won_adapter_row_new, R6 WON round 52)
-
-namespace WONAPI {
-
-static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a, intptr_t b, intptr_t c);
-
-// a lobby dialog of the kind: a Rust-made Dialog with its Rust object over this host (R6 WON round 52)
-Component* LobbyNewDialog(EeWonLobbyDlgKind inKind) { return static_cast<Component*>(ee_won_lobbydlg_make(inKind, LobbyDialogHost)); }
-
-// an object with one reference the Rust gives back (NULL stays NULL)
-static intptr_t HeldOrNull(RefCount* inObject)
-{
-    if (inObject != NULL)
-        inObject->AddRef();
-    return (intptr_t)inObject;
-}
-
-static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyDlgOp Op;
-    Container* aDialog = static_cast<Container*>(static_cast<Component*>(inDialog));
-    // the dialog itself (the Rust passes the pointer it was made with) or a held control
-    Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
-    Component* aLabel = reinterpret_cast<Component*>(a);
-    switch (inOp) {
-    // a held control (the end of the original's SmartPtr)
-    // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
-    // round 2: the status and OK/Cancel boxes' sizing (the Component base's reads and calls: lobbydlg.rs comp_op; the
-    // label's font and title text: widgets.rs dlg_op)
-    case Op::RootWidth: return GetLobbyRoot()->Width();
-    case Op::RootHeight: return GetLobbyRoot()->Height();
-    // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
-    // as text (WON's HTML rendering is not ported)
-    case Op::BrowserShowTou: WONBrowserShowFiles(reinterpret_cast<Component*>(a), LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
-    case Op::HttpDocType: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))), EE_WON_HTTPDOC_TYPE, 0);
-    case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
-    case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;
-    // round 3: CreditsDialog
-    case Op::CreditsPlace: aDialog->Fn2F6140(reinterpret_cast<Component*>(a), 0x5003, reinterpret_cast<Component*>(b), reinterpret_cast<Component*>(b)->mParent->Left(), reinterpret_cast<Component*>(b)->mParent->Top(), 0, 0, 0); return 0;
-    case Op::DefaultFontStringWidth: return aDialog->GetDefaultFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(a), 0, reinterpret_cast<const GUIString*>(a)->length());
-    // EELobbyConnectDialog
-    case Op::DoDialog: return LobbyDoDialog(aDialog);
-    case Op::EndDialog: reinterpret_cast<Window*>(a)->EndDialog((int)b, aDialog); return 0;
-    // EELobbyFileDialog
-    case Op::FileAskDelete: return LobbyMessageBoxYesNo(EE_LOBBY_STRING(gEELobbyFileDialog_DeleteTitle), EE_LOBBY_STRING(gEELobbyFileDialog_DeleteDetails), true);
-    }
-    return 0;
-}
-
-// ---- the options popups (R6 WONLobby round 3): their makers, rows and close are lobbypopup.rs's and ctlgame.rs's
-// (LobbyPopupHost's until R6 WON round 54)
-
-// (LobbyOpenRustPopup is an inline forwarder in WONLobbyCore.h since R6 WON round 56)
 
 // ---- the EE lobby glue (EELobbyGlueHost.cpp's until R6 WON round 54; ee_game won_glue.rs answers the rest first):
 // the lobby's root window manager, the resource table's factories, the

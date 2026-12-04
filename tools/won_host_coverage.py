@@ -28,6 +28,7 @@ CHECKS = [
     dict(enum="EeWonLobbyCtlOp", header="won_lobby/lobbyctl.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "ctl_op"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
                # R6 WON GUI round 43: a text row's TextListItem virtuals (ee_won_gui itemobj.rs)
@@ -182,7 +183,8 @@ CHECKS = [
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
                (RS / "ee_won_lobby" / "src" / "dlgsplit.rs", "game_op"),
                # the texts and the events' members (R6 WON GUI round 40)
-               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "dlg_op")],
+               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "dlg_op"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "dlg_op")],
          allowed={"Find": "R6 WON round 55: lobbydlg.rs's op answers it in the game (game_find, the slot's type checked there)"}),
     dict(enum="EeWonLobbyPopupOp", header="won_lobby/lobbypopup.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
@@ -282,6 +284,7 @@ CHECKS = [
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "logicsplit.rs", "dlg_op"),
+               (RS / "ee_won_lobby" / "src" / "gameprv.rs", "dlglogic_op"),
                # the components' members and calls (R6 WON lobby/net round 44)
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlglogic_op"),
                # the dialogs' texts on their Rust objects (R6 WON GUI round 40)

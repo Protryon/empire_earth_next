@@ -891,6 +891,9 @@ impl EeWonLobbyDlg {
 
     /// An op of the C++ host itself.
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
+        if let Some(r) = crate::gameprv::dlg_op(self.dialog as isize, op, a, b) {
+            return r;
+        }
         match self.host {
             // SAFETY: the host is the C++ dialog's (or a test's), called with the dialog it was given for
             Some(f) => unsafe { f(self.dialog, op, a, b, c) },

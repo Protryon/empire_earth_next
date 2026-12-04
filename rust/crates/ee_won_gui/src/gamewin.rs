@@ -683,6 +683,10 @@ pub mod made {
     pub fn set_event_forward(m: isize, f: crate::platloop::EeWonPlatForward) {
         of(m).forward = f;
     }
+    /// The manager's `EeWonWm*`.
+    pub fn wm_obj(m: isize) -> *mut crate::wmobj::EeWonWm {
+        of(m).wm
+    }
     /// One of the manager's methods (`EeWonWmCall`: `MessageLoop()`, `ExitMessageLoop()` ...).
     pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {
         let w = of(m).wm;

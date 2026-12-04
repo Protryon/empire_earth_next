@@ -888,6 +888,15 @@ pub(crate) fn route_op(
     // 41; the texts resource rows)
     match op {
         R::RunWithStatus => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
+        R::BadUserIds => {
+            let mut ids = Vec::<u32>::new();
+            dlg_lcall(logic, 2, crate::lobbydlg::EeWonLobbyDlgCall::GetIds, &mut ids as *mut Vec<u32> as isize, 0);
+            for id in ids {
+                // SAFETY: `a` is the `Vec<u32>` pointer passed by `routelogic.rs`
+                unsafe { crate::routelogic::ee_won_routelogic_push(a as *mut c_void, u64::from(id)) };
+            }
+            return Some(0);
+        }
         R::UserCanceledLast => return dlg_call(DC::Field, 0, 0, 0).map(|r| (r != 0) as isize),
         R::MessageBox => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
         R::YesNo => return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize),
