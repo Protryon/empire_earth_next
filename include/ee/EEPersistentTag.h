@@ -12,7 +12,6 @@
 // gamecpp persistent.rs) matches on it for FSChunk's and FSPersistentList's calls (kFSCppCalls, lle/FSMemoryFile.h).
 struct EEPersistent {
     explicit EEPersistent(long inTagID) : mTagID(inTagID) {}
-    long GetTagID() const { return this->mTagID; }
 
     long mTagID;                            // the chunk tag (kPersistentChecksum .. kPersistentEnvironment)
 };

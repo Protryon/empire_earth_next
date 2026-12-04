@@ -10,8 +10,6 @@
 #define EE_EEDATAPRELOADING_H
 
 #include "rust/game/preload.h"
-class TSEvent;
-class TSThread;
 class UIForm;
 
 // the members are the record EePreloadFields (ee_game preload.rs: the thread and its three events, which Rust drives)
@@ -21,17 +19,7 @@ public:
     // 0xd4121 (??_G 0xd4105; port: not virtual, no class derives from it: mThread at 0)
     ~EEDataPreLoading() { ee_preload_destruct(this); }
 
-    // 0xd4176 (the thread function)
-    static unsigned long Main(void* inThis) { return ee_preload_main(inThis); }
     static void LoadGameErrorDone(UIForm* inForm);          // 0xd4613 (LoadGame's error box callback)
-    // 0xd46a9 (0x402)
-    void PostLoadGame(bool inSkipGameMedia, bool inClearWorld) { this->mThread->Post(0x402, (void*)(inSkipGameMedia == true), (void*)(inClearWorld == true), true); }
-    // 0xd46d2 (0x40a)
-    void PostLoadTechnology(long inPlayer, long inTechnology) { this->mThread->Post(0x40a, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inTechnology), true); }
-    // 0xd46ed (0x404)
-    void PostLoadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x404, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
-    // 0xd4708 (0x40b)
-    void PostUnloadTechnology(long inPlayer, long inTechnology) { this->mThread->Post(0x40b, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inTechnology), true); }
     // 0xd4723 (0x409)
     void PostUnloadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x409, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
     // (+0x14 mQueue, +0x24 mQuit, +0x25 mQueueing: the Rust pre-loader's, ee_game preload.rs)

@@ -10,7 +10,7 @@
 #include <vector>
 #include <type_traits>
 
-#include "ee/EEMessageID.h"
+#include "rust/sim/message_ids.h"
 #include "rust/game/records.h"
 #include "rust/game/gamecpp.h"     // the record's Rust (gamecpp mrecord.rs, msg_objs.rs)
 #include "rust/sim/netmsg.h"      // the record types' flags
@@ -18,12 +18,8 @@
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
 
-class EEGameOptions;
-class GE2DPoint;
 class GERectangle;
 class GEVector;
-struct EeNetMsgSlot;                       // rust/ee_rust.h (the game messages' codec)
-class EEGameOptionsPlayer;
 
 extern bool gLocalPlayerOut;
 
@@ -38,27 +34,10 @@ public:
 
     // (the factory 0xb8f8e, BuildEEMessage, and RegisterKnownMessages: gamecpp msg_objs.rs ee_gamecpp_msg_build,
     // registered by Empire Earth.cpp's EntryRegisterEeMessages)
-    // the physics loop's two ways to execute a message (0x1537ba/0x1537e3; provisional names): types 0x82,
-    // 0x84, 0x96 record their selection id (mU0C) per player, the rest execute only when it is the current one
-    void ExecuteSelectionMessage();
-    void ExecuteMessage();
-
-    // (New, game messages lane, round 1: the codec's side of every game message, its export, export size, import,
-    // codec slots and response rule: gamecpp mrecord.rs, by the kind, game core round 23)
 
     unsigned char mFastSelectionID;         // +0x0c (provisional name; not set by the ctor; EEMSelectPlayerChatType 0x1d2b36 stores +0x0d)
     bool mCanSendWhenOut;                   // +0x0d
 };
-
-// New (port): dynamic_cast<EEMessage*>(inMessage) as the message kind of its type (ee_netmsg: a message is an
-// EEMessage exactly when its type is a game type, 0x41..0xfd); NULL stays NULL
-extern "C" uint8_t ee_netmsg_message_kind(uint8_t message_type);   // rust/ee_rust.h
-inline EEMessage* EEGameMessageCast(NEMessage* inMessage)
-{
-    return inMessage != NULL && ee_netmsg_message_kind(inMessage->GetType()) == 2 /* EE_NETMSG_KIND_GAME */
-               ? static_cast<EEMessage*>(inMessage)
-               : NULL;
-}
 
 // New (game messages lane, round 3): a sender's value for one member of an EEMRecord, converted as the old classes'
 // constructors converted it to the member's type (an integer truncated, a bool as != 0, a float, a point, a vector;
@@ -114,19 +93,6 @@ public:
         memcpy((void*)&theValue, this->Field(inIndex, sizeof(T)), sizeof(T));
         return theValue;
     }
-    template <class T> void Set(uint32_t inIndex, T inValue) { memcpy(this->Field(inIndex, sizeof(T)), (const void*)&inValue, sizeof(T)); }
-    // the list's records as T (each its record's bytes: sizeof(T) is the record's)
-    template <class T> std::vector<T> GetList() const
-    {
-        size_t theSize = 0;
-        const unsigned char* theBytes = this->ListBytes(theSize);
-        std::vector<T> theList(theSize / sizeof(T));
-        if (!theList.empty())
-            memcpy((void*)&theList[0], theBytes, theList.size() * sizeof(T));
-        return theList;
-    }
-    // the list's bytes (NULL when empty) and their count (gamecpp mrecord.rs)
-    const unsigned char* ListBytes(size_t& outSize) const { return ee_gamecpp_mrecord_list(static_cast<const NEMessage*>(this), &outSize); }
     // member inIndex's place in the record (its kind and size verified)
     unsigned char* Field(uint32_t inIndex, size_t inSize) const { return ee_gamecpp_mrecord_field(static_cast<const NEMessage*>(this), inIndex, inSize); }
 

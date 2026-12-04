@@ -8,8 +8,6 @@
 #include <functional>
 #include <vector>
 
-class EEGameOptions;
-class FSFile;
 class FSFileSpec;
 
 extern const unsigned long kSaveGameMajorVersion;

@@ -33,11 +33,4 @@ inline GERectangle EESERect(const float* f) { return GERectangle(f[0], f[1], f[2
 // its Rust event, made by Rust with its members or by its kind and object
 inline UIEvent* EESEENew(EeScreensSeeEvent* inEvent) { return new UIEvent(EeUiEventKind::ScenarioEditor, (uintptr_t)inEvent); }
 
-// EESEEGameUnitLimit(label, modifier, offset): the unit limit per player into the game page's label 0x162, then
-// UIESliderChange's "%g" of the slider's value * modifier + offset into the label (no value maps to a string)
-inline UIEvent* EESEENewUnitLimit(void* inLabel, float inModifier, long inOffset)
-{
-    return EESEENew(ee_screens_see_new_slider(EE_SCREENS_SEE_UNIT_LIMIT, inLabel, "%g", inModifier, (float)inOffset));
-}
-
 #endif

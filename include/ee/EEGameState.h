@@ -11,17 +11,10 @@
 #ifndef EE_EEGAMESTATE_H
 #define EE_EEGAMESTATE_H
 
-#include <vector>
 #include "ee/EEGameOptions.h"
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
 
-class UWideString;
-class EEMap;
-class EEScenarioManager;
-class EEEnvironmentManager;
-class EEEffectManager;
-class EEPCalamityHelper;
 
 // The plain members (mMap .. mRevealMap) are the Rust record EeGameStateFields (ee_sim records.rs), the base.
 class EEGameState : public EeGameStateFields {

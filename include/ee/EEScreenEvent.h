@@ -16,12 +16,4 @@
 // The event of a code: a new EEScreenEvent; NULL for 0
 inline UIEvent* EECreateScreenEvent(unsigned long inEvent) { return inEvent == 0 ? NULL : new UIEvent(EeUiEventKind::Screen, inEvent); }
 
-// A form's middle-button grab scroll (0 the main game form's, 1 the scenario editor's; ee_screens camera.rs): its event
-// made with the form, its record (not grabbing, no saved mouse move event) fresh; released with the form
-inline UIEvent* EECreateGrabScroll(unsigned long inForm)
-{
-    ee_screens_camera_grab_reset(inForm);
-    return EECreateScreenEvent(inForm ? EE_SCREENS_CAM_GRAB_EDITOR : EE_SCREENS_CAM_GRAB_MAIN);
-}
-
 #endif

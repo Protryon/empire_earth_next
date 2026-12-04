@@ -10,7 +10,6 @@
 
 #include "rust/sim/records.h"
 
-class FSFile;
 class TSReadWriteLock;
 
 // One player slot (0x38 bytes in the original). Ctor 0x12f4dd: mType = mU04 = 3, mName = "", the rest 0, mB36 = true.
@@ -54,45 +53,13 @@ public:
     EEGameOptions& operator=(const EEGameOptions& inOther);
     // (Load and Save, the options and the sixteen slots of a saved game: ee_game gamecpp ee_gamecpp_options_load and
     // ee_gamecpp_options_save, called directly)
-    // inline const accessors (EEMFullGameOptions 0xbe6c6 expands all 19; provisional names)
-    const UWideString& GetMapType() const { return this->mMapType; }
-    long GetGameSpeed() const { return this->mGameSpeed; }
-    long GetLoadType() const { return this->mLoadType; }
-    long GetMapSize() const { return this->mMapSize; }
-    long GetEpochStart() const { return this->mEpochStart; }
-    long GetEpochEnd() const { return this->mEpochEnd; }
-    long GetVariant() const { return this->mVariant; }
-    long GetResources() const { return this->mResources; }
-    long GetUnitLimit() const { return this->mUnitLimit; }
-    long GetWondersForVictory() const { return this->mWondersForVictory; }
-    long GetDifficulty() const { return this->mDifficulty; }
-    bool GetVictory() const { return this->mVictory; }
-    bool GetLockTeams() const { return this->mLockTeams; }
-    bool GetLockSpeed() const { return this->mLockSpeed; }
-    bool GetRevealMap() const { return this->mRevealMap; }
-    bool GetCheatCodes() const { return this->mCheatCodes; }
-    bool GetRecordGames() const { return this->mRecordGames; }
-    bool GetAllowCustomCivs() const { return this->mAllowCustomCivs; }
-    bool GetB407() const { return this->mB407; }
-    // inline (SIE Start 0x1e82c1: the temporary of the implicit const char* -> UWideString conversion is re-addressed
-    // with lea)
-    void SetMapType(const UWideString& inMapType) { this->mMapType = inMapType; }
 
-    // inline (the lobby reads one slot through it: the original never CSEs &gGameOptions between a GetPlayer site
-    // and a plain mPlayers[] site) (provisional name)
     EEGameOptionsPlayer mPlayers[16];       // +0x000
     UWideString mCampaignName;              // +0x380
     UWideString mScenarioName;              // +0x394
     UWideString mMapType;                   // +0x3a8 option 2 (the map script name; also the file the lobby loads)
     UWideString mMapName;                   // +0x3bc
-    TSReadWriteLock* GetLock() const { return this->mLock; }
-    void SetLoadType(unsigned long inType) { this->mLoadType = inType; }
-    void SetIsMultiplayer(bool inValue) { this->mIsMultiplayer = inValue; }
     TSReadWriteLock* mLock;                 // +0x3d0
-    bool GetIsScenarioGame() const { return this->mIsScenarioGame; }  // (MGOE OpenOptionsScreen's inline budget)
 };
-
-
-class GEColor;
 
 #endif

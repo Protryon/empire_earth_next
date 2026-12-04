@@ -8,10 +8,6 @@
 #include "rust/sim/records.h"
 #include "rust/game/gamecpp.h"
 #include "ee/EEGamePreferences.h"
-#include <map>
-#include <set>
-
-class EEGameOptionsPlayer;
 
 // The plain tail (mVoted .. mHasLeftGame) is the Rust record EeServerFields (ee_sim records.rs), the second base.
 class EEServer : public NESynchronousServer, public EeServerFields {
@@ -38,14 +34,6 @@ public:
     // 0xcaa86 (??_G 0xcaa6a; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h): the
     // threads stopped, the locks released
     ~EEServer() { ee_gamecpp_server_drop(this); }
-    // (the engine's callbacks, the original's vtable 0x43e384 slots +0x04..+0x6c (EEServer.cpp 0xca90f..0xcd4f9), and
-    // the members they called (the connection requests, the boots and removals, the lobby's input, the votes, the
-    // laggers, the slot info, the connection response, the refused client, the free slot, the warning sound, the
-    // transfer status): gamecpp session_objs.rs ee_gamecpp_server_game_host over ee_netmsg session.rs)
-    // 0xcbc02: a lobby slot's network slot, 0xff if none (the map at +0x214 and GetLobbySlot 0xcbc35, the key of a
-    // value, are Rust's: gamecpp session_objs.rs SEND_TO_SLOTS; the clients' firewall flags at +0x220 too:
-    // server_direct.rs BEHIND_FIREWALL)
-    unsigned char GetSendToSlot(unsigned char inPlayer) { return ee_gamecpp_server_send_to_slot(inPlayer); }
 
     // Layout from the ctor 0xca90f (the locks are named by its asserts). Other names are provisional.
     TSCriticalSection* mAttemptToRemovePlayerLock;   // +0x208
@@ -58,13 +46,6 @@ static_assert(sizeof(NESynchronousServer) == 3 * sizeof(void*)
                   && offsetof(EEServer, mFastSelectionLock) == offsetof(EEServer, mAttemptToRemovePlayerLock) + 2 * sizeof(void*),
               "gamecpp session_objs.rs ServerObject");
 
-// (CancelGameCallback, the callback after the host left: ee/EEClient.h)
-class NEProtocol;
-
-// 0x4bb878 (.data; EEServer.cpp's; also read by the lobby): the default colour of each player slot
-// {0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15} (provisional name)
-extern long gDefaultPlayerColors[16];
-
 #include "ee/EEClient.h"
 // Deletes the game's communications by its kind (no vtable: the server's or the client's; NULL: nothing)
 inline void EEDeleteCommunications(NESynchronousCommunications* inCommunications)
@@ -74,14 +55,10 @@ inline void EEDeleteCommunications(NESynchronousCommunications* inCommunications
     else if (inCommunications != NULL)
         delete static_cast<EEClient*>(inCommunications);
 }
-// dynamic_cast<EEServer*> and dynamic_cast<EEClient*> by the kind (NULL stays NULL)
+// dynamic_cast<EEServer*> by the kind (NULL stays NULL)
 inline EEServer* EEServerCast(NESynchronousCommunications* inCommunications)
 {
     return inCommunications != NULL && inCommunications->IsServer() ? static_cast<EEServer*>(inCommunications) : NULL;
-}
-inline EEClient* EEClientCast(NESynchronousCommunications* inCommunications)
-{
-    return inCommunications != NULL && inCommunications->IsClient() ? static_cast<EEClient*>(inCommunications) : NULL;
 }
 
 #endif

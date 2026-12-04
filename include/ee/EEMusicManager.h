@@ -22,8 +22,6 @@ public:
     ~EEMusicManager();
 
     // (MusicManagerMain 0x131e0a, the thread function: ee_game gamecpp music_io.rs)
-    // 0x131f67: mPause->Set()
-    void Pause() { this->mPause->Set(); }
     void SetIntensity(unsigned long inIntensity);   // 0x131f87 (then mSetIntensity->Set())
     // 0x132000: mStart->Set() (the settings turn the music on)
     void Start() { this->mStart->Set(); }

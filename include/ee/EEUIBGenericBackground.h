@@ -24,15 +24,6 @@ public:
         ee_screens_gb_construct((uintptr_t)this, inOpacity, (uint32_t)inFlags, (uintptr_t)&inColor, inScaleX, inScaleY);
         this->mKind = EeUiBgKind::Generic;
     }
-    // DrawBackground (+0x14 0x255131: the tinted background inside the side insets, then the frame pieces mFrameFlags
-    // asks for, clipped to the redraw rectangle; ee_screens frame.rs) and Open (+0x08 0x255675: the base's, then the
-    // frame scaled to the game window against the form's designed size; backgrounds_calls.rs) are the kind's
-    // (ee_screens list_kinds.rs bg_virt)
-    void SetScale(float inScaleX, float inScaleY)
-    {
-        this->mScaleX = inScaleX;
-        this->mScaleY = inScaleY;
-    }
 
     // (+0x88 mColor, the tint: the record's, three floats as GEColor's)
 };

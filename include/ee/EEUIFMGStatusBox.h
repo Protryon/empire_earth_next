@@ -8,8 +8,6 @@
 #include "rust/game/screens.h"   // EeScreensStatusBoxFields
 #include <stdint.h>
 
-class EEComplexUnit;
-class EEUnit;
 #include "lle/GETextureManager.h"   // GETextureDescription (the call record's)
 
 // The host's record of one status box call (ee_screens status_box.rs): the box, the unit (Fill, Refresh), the
@@ -29,22 +27,6 @@ class EEUIFMGStatusBox : public EeScreensStatusBoxFields {
 public:
     EEUIFMGStatusBox(UIForm* inForm) { ee_screens_status_box_init(this, inForm); }   // (main_form_fields.rs)
     ~EEUIFMGStatusBox() {}                    // (ICF-folded into the empty 0xe123d)
-    // 0x26b593 (the main group's new selection): fills the status box for a unit: name (gate lock state),
-    // civilization, hit point / power / flight / garrison bars, the improvable attribute buttons and the background
-    // panels; clears it without a unit
-    void Fill(EEUnit* inUnit) { ee_screens_status_box_fill(EEUIFMGStatusBoxCall{{this, inUnit, NULL}}.Ptr(), inUnit != NULL); }
-    // 0x26c470 (before the main group fills the controls in): hides the background panels (all but panel 0x7c)
-    void HideBackgrounds() { ee_screens_status_box_hide_backgrounds(EEUIFMGStatusBoxCall{{this, NULL, NULL}}.Ptr()); }
-    // 0x26cbe1 (each update of the same selection): the texts for the unit: name, civilization, hit points,
-    // attributes, cargo, flight time or power, garrison, and the resource it carries
-    void Refresh(EEUnit* inUnit) { ee_screens_status_box_refresh(EEUIFMGStatusBoxCall{{this, inUnit, NULL}}.Ptr()); }
-    // shows on each visible improvement button how many of its improvements the player has queued
-    void UpdateQueuedCounts(EEComplexUnit* inUnit, long inImprovement)
-    {
-        ee_screens_status_box_update_queued(EEUIFMGStatusBoxCall{{this, NULL, inUnit}}.Ptr());
-    }
-    // the rest of EEUIFMGStatusBox.cpp (provisional names; FillArmorAttributes, UpdateArmorTexts and GetAttributeText
-    // are Rust's: ee_screens status_box.rs)
     // 0x26c4fe: loads the three unit improvement textures and points the 50 attribute icons at their cells
     static void LoadIcons() { ee_screens_status_box_load_icons(EEUIFMGStatusBoxCall{{NULL, NULL, NULL}}.Ptr()); }
     // Releases the 50 attribute icon bitmaps

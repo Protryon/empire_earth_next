@@ -14,13 +14,6 @@ public:
     // Destroys the cheat code table
     // (??_G 0x12a589; port: not virtual, no class derives from it)
     ~EECheatCodes() { ee_app_cheats_free(this->mRust); }
-    // 0x12b5d6: looks the chat line up; outCode 0 when it is no cheat
-    // Parses a chat line: "goto x y" and "find [player] id" move the camera; otherwise strips a trailing number as
-    // the parameter and looks the rest up as a cheat code
-    void ParseCheatCode(const UWideString& inText, long& outCode, long& outParameter)
-    {
-        ee_gamecpp_cheats_parse(this->mRust, (const char*)inText, &outCode, &outParameter);
-    }
     // Creates the cheat code table from the string resources
     EECheatCodes() : mRust(ee_gamecpp_cheats_new()) {}
     // port: the original's table (map<UWideString, long> mCodes at +0x04, map<long, bool> mIsSinglePlayerOnly at
