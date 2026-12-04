@@ -168,7 +168,17 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
     if let Some(r) = field(op, v[0], out) {
         return Some(r);
     }
-    let o = |op: Op, a: isize, b: isize| field(op, a, out).unwrap_or_else(|| out(op, a, b, 0, 0, 0, 0));
+    let o = |op: Op, a: isize, b: isize| {
+        if let Some(r) = field(op, a, out) {
+            return r;
+        }
+        if is_game() {
+            if let Some(r) = game_one(op, a, b) {
+                return r;
+            }
+        }
+        out(op, a, b, 0, 0, 0, 0)
+    };
     let [a, b, c, ..] = v;
     if is_game() {
         if let Some(r) = game_one(op, a, b) {

@@ -98,7 +98,12 @@ pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c
         (*m).mRequestedIntensity = 0;
         (*m).mState = 0;
         write_volatile(addr_of_mut!((*m).mTimeToNextSong), 600000);
-        (*m).mRandom.seed = ee_base::time::ee_time_get();
+        (*m).mRandom = EeURandom {
+            seed: ee_base::time::ee_time_get(),
+            multiplier: 0x343fd,
+            modulus: 0x8000_0000,
+            increment: 0x269ec3,
+        };
         for (k, expression) in EVENT_EXPRESSIONS.iter().enumerate() {
             let r = ts::ee_ts_event_new(addr_of_mut!((*m).mEvents[k]), false);
             verify(r == EE_TS_OK, 124 + k as c_ulong, expression);
