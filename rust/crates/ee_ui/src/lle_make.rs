@@ -83,6 +83,15 @@ pub struct RustLinesView {
     pub which: u32,
 }
 
+/// `UIListBox<T>`: `UIControl` + `mRust` + `mData` + `mCopyLineArray`.
+#[repr(C)]
+pub struct RustListBox {
+    pub head: RustControlHead,
+    pub rust: *mut EeUiList,
+    pub data: RustLinesView,
+    pub copy: RustLinesView,
+}
+
 /// `UILBString`: `UIListBox<UWideString>` + `mText` + `mCopiedText`.
 #[repr(C)]
 pub struct RustLBString {
@@ -360,6 +369,61 @@ pub unsafe fn init_lbstring_in_place<T>(
 }
 
 // ---- Public makers ----
+
+/// Constructs a Rust-allocated `UIListBox<T>` (any custom line type `T` with `ops` and `line_size`).
+///
+/// # Safety
+/// `form` is a live `UIForm*`; `ops` is `'static` or outlives the list; `data` points to `count` contiguous `T`s
+/// (or is null when `count == 0`).
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn make_list_box_raw(
+    id: c_ulong,
+    ops: *const EeUiLineOps,
+    data: *const c_void,
+    count: usize,
+    line_size: usize,
+    line_height: c_ulong,
+    auto_select: bool,
+    rect: UiRect,
+    form: *mut c_void,
+    index: c_ulong,
+    border: c_ulong,
+    kind: EeUiListKind,
+) -> *mut c_void {
+    // SAFETY: zero-init before in-place construction; `form` is live
+    unsafe {
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustListBox>()));
+        init_head::<RustListBox>(
+            ctl.cast(),
+            addr_of_mut!((*ctl).head),
+            UIControlType::kControlTypeListBox,
+            id,
+            rect,
+            form,
+            index,
+            border,
+            0,
+        );
+        let rust = ee_ui_list_new(
+            ctl.cast(),
+            Some(ee_ui_list_host),
+            ops,
+            data,
+            count,
+            line_size,
+            line_height,
+            auto_select,
+            border,
+        );
+        (*ctl).rust = rust;
+        (*ctl).data = RustLinesView { list: rust, which: 0 };
+        (*ctl).copy = RustLinesView { list: rust, which: 1 };
+        (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
+        ee_ui_list_call(rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
+        ee_ui_list_set_kind(rust, kind);
+        ctl.cast()
+    }
+}
 
 /// Constructs a Rust-allocated `UIGraph` (line graph or post-game summary graph).
 ///

@@ -268,7 +268,7 @@ pub(crate) unsafe fn unit_wall<'a>(tab: usize) -> &'a mut EeScreensBuildWallFiel
     unsafe { &mut (*(tab as *mut EeScreensSeUnitParts)).mBuildWall }
 }
 
-/// An `EEARust` prefix up to `mText` (ee/EEARust.h: `RustAction`, `mPoint`, `mEdges`, `mPoll`, `mText`).
+/// An `EEARust` prefix up to `mName` (ee/EEARust.h: `RustAction`, `mPoint`, `mEdges`, `mPoll`, strings).
 #[repr(C)]
 struct ActionWithText {
     action: crate::screens::actions::RustAction,
@@ -276,6 +276,11 @@ struct ActionWithText {
     edges: GeRectangle,
     poll: EeTimePoll,
     text: EeUWideStringObj,
+    player_name: EeUWideStringObj,
+    game_name: EeUWideStringObj,
+    file_name: ee_base::ustring::EeUStringObj,
+    description: ee_base::ustring::EeUStringObj,
+    name: ee_base::ustring::EeUStringObj,
 }
 
 /// `EEUIFMGStatusBoxCall` (ee/EEUIFMGStatusBox.h: pointers record, `UWideString mText`, `GETextureDescription`).
@@ -587,6 +592,15 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
     // SAFETY: (every arm) live handles per the statement contract
     unsafe {
         match op {
+            EE_SCREENS_SEFMX_NEW_QUICK_ACTION => {
+                let act =
+                    crate::screens::editor_seunx_direct::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK);
+                let ext = crate::screens::str_direct::g_ustring(
+                    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gScenarioExtension).cast(),
+                );
+                ee_base::ustring::ee_ustring_assign((*(act as *mut ActionWithText)).name.rec, ext);
+                return Some(out_i(i, act));
+            }
             EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND => {
                 let bg = ee_ui::bgobj::full_background_new(
                     c"textures\\Scenfull".as_ptr(),

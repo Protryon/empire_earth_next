@@ -24,8 +24,16 @@ mod sys {
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
+        pub fn ee_screenscpp_preview_wall(
+            tiles: *const [core::ffi::c_long; 2],
+            count: usize,
+            technology: core::ffi::c_long,
+            player: core::ffi::c_long,
+        );
     }
 }
+
+static SEUNX_TILES: std::sync::Mutex<Vec<[c_long; 2]>> = std::sync::Mutex::new(Vec::new());
 
 /// `static_cast<EEAction*>(new EESEARust(kind, NULL, a...))`.
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
@@ -173,6 +181,22 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 s.free();
             }
             EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
+            EE_SCREENS_SEUNX_TILES_CLEAR => {
+                SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            EE_SCREENS_SEUNX_TILES_PUSH => {
+                SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).push([i[0] as c_long, i[1] as c_long]);
+            }
+            EE_SCREENS_SEUNX_PREVIEW_WALL => {
+                let wall = crate::screens::editor_more_direct::unit_wall(p[1]);
+                let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
+                sys::ee_screenscpp_preview_wall(
+                    tiles.as_ptr(),
+                    tiles.len(),
+                    wall.technology as c_long,
+                    wall.player as c_long,
+                );
+            }
             EE_SCREENS_SEUNX_ACTION_LASSO => slot(ga_new(EE_SCREENS_GA_EDITOR_LASSO)),
             EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(sea_new(EE_SCREENS_SEW_PLACE_UNIT, [0; 4])),
             EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(sea_new(EE_SCREENS_SEW_PLACE_GATE, [0; 4])),

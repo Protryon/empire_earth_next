@@ -36,9 +36,7 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_seetx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_sect(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
+        pub fn ee_screenscpp_seetx_align_note(obj: *const c_void, align: u32);
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
@@ -171,19 +169,6 @@ fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
 fn see_wrap(event: *mut c_void) -> usize {
     // SAFETY: a new Rust event, owned by the wrapper made
     unsafe { sys::ee_screenscpp_see_wrap(event) as usize }
-}
-
-/// The C++ host `h`'s statement.
-fn cpp(
-    h: unsafe extern "C" fn(u32, *const *mut c_void, *mut i32, *mut f32) -> i32,
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-) -> i32 {
-    let q = p.map(|v| v as *mut c_void);
-    // SAFETY: the statement's contract, passed through
-    unsafe { h(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
 }
 
 // ---------------------------------------------------------------------------------------- the trigger screen
@@ -639,7 +624,15 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     core::ptr::null_mut(),
                 ) as i32;
             }
-            _ => return seetx_set(op, p, i, f).unwrap_or_else(|| cpp(sys::ee_screenscpp_seetx, op, p, i, f)),
+            EE_SCREENS_SEETX_ALIGN_NOTE => sys::ee_screenscpp_seetx_align_note(p[0] as *const c_void, i[0] as u32),
+            EE_SCREENS_SEETX_CALAMITY => {
+                let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
+                found(
+                    p[2],
+                    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as c_ulong) as usize,
+                );
+            }
+            _ => return seetx_set(op, p, i, f).unwrap_or(0),
         }
     }
     0
@@ -743,12 +736,14 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
                 calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
             }
+            EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
+                crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
+                    .mCalamityClasses
+                    .mCount as i32
+            }
             _ => seet_op(condition, op, p, i)
                 .or_else(|| crate::screens::editor_more_direct::seet(condition, op, p, i, f))
-                .unwrap_or_else(|| {
-                    let h = if condition { sys::ee_screenscpp_sect } else { sys::ee_screenscpp_seet };
-                    cpp(h, op, p, i, f)
-                }),
+                .unwrap_or(0),
         }
     }
 }

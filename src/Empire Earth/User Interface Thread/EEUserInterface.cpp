@@ -7,6 +7,8 @@
 // keeping its comment (its address range, what is whole in Rust); a reference elsewhere to one of them
 // (EEUIFMainGame.cpp's shims, EEUIShell.cpp's shells, ...) names its section. The includes are one list.
 #include <windows.h>
+#include <map>
+#include <vector>
 #include "lle/LowLevelEngine.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
@@ -133,6 +135,13 @@ extern "C" void ee_screenscpp_mf_preview_wall_call(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mTechnology, static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mPlayer); }
 extern "C" void ee_screenscpp_mf_preview_wall_form(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), MF(inRec)->mBuildWall.mTechnology, MF(inRec)->mBuildWall.mPlayer); }
+extern "C" void ee_screenscpp_preview_wall(const long (*inTiles)[2], size_t inCount, long inTechnology, long inPlayer)
+{
+    std::vector<EETileCoordinate> v(reinterpret_cast<const EETileCoordinate*>(inTiles), reinterpret_cast<const EETileCoordinate*>(inTiles) + inCount);
+    EEPreviewWall(v, inTechnology, inPlayer);
+}
+std::map<const void*, unsigned long> gSeetAlignments;   // TEST ONLY (EETestFixture.cpp)
+extern "C" void ee_screenscpp_seetx_align_note(const void* inObj, uint32_t inAlign) { gSeetAlignments[inObj] = inAlign; }
 #undef MF
 
 // ==== EEUIFMGMainGroup.cpp ==========================================================================================
@@ -295,6 +304,14 @@ extern "C" int64_t ee_screenscpp_shell(void*, uint32_t inOp, int64_t a, int64_t 
 static_assert(offsetof(EEUIFErrorCallbackData, mData) == sizeof(void*) && sizeof(EEUIFErrorCallbackData) == 2 * sizeof(void*),
               "screens uit_globals.rs ErrorCallbackData");
 static_assert(sizeof(EEGroup) == sizeof(EeUnitsGroup), "screens uit_world.rs group_count: an EEGroup is its record");
+static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) &&
+                  offsetof(EEUIFSEBrushGroup, mButtons) == offsetof(EeScreensSeBrushGroup, buttons) &&
+                  offsetof(EEUIFSEBrushGroup, mTitle) == offsetof(EeScreensSeBrushGroup, title) &&
+                  offsetof(EEUIFSEBrushGroup, mBrushSize) == offsetof(EeScreensSeBrushGroup, brush_size) &&
+                  offsetof(EEUIFSEBrushGroup, mIsCentered) == offsetof(EeScreensSeBrushGroup, centered),
+              "editor_seplx.rs brush group");
+static_assert(offsetof(EEUIFScenarioEditor, mC1A0) == sizeof(void*), "editor_more_direct.rs editor mC1A0");
+static_assert(offsetof(EEARust, mText) == offsetof(EEARust, mPoll) + sizeof(TMPoll), "editor_more_direct.rs ActionWithText");
 extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {
     static const intptr_t kOffsets[] = {
