@@ -325,7 +325,18 @@ mod game {
     impl Game<'_> {
         fn op(&mut self, op: i32, object: u64) -> c_long {
             // SAFETY: the C++ switch over the live object the entry point was handed
-            unsafe { ee_units_upgrade_host(op, self.0.upgrade, object as usize as *mut c_void, self.0.player) }
+            unsafe {
+                match op {
+                    EE_UNITS_UPGRADE_OP_SOUND_LOAD => {
+                        crate::units::host_fwd::sys::snd_media(object as usize as *mut c_void, true)
+                    }
+                    EE_UNITS_UPGRADE_OP_SOUND_UNLOAD => {
+                        crate::units::host_fwd::sys::snd_media(object as usize as *mut c_void, false);
+                        0
+                    }
+                    _ => ee_units_upgrade_host(op, self.0.upgrade, object as usize as *mut c_void, self.0.player),
+                }
+            }
         }
         fn fields(&mut self) -> &mut crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
             // SAFETY: the live object's record; the borrow ends before any host call

@@ -334,6 +334,133 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let rec = unit as usize as *const ee_data::tables::DbUnitClass;
                 ee_data::ffi::ee_data_animal_find((*rec).mUnitType as c_long) as usize as i64
             }
+            EE_UNITS_UC_SET_CREATION_SOUND => {
+                let rec = unit as usize as *const ee_data::tables::DbUnitClass;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mCreationSound = crate::units::host_fwd::sys::snd_get((*rec).mCreationSound as c_ulong).cast();
+                0
+            }
+            EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => {
+                let rec = unit as usize as *const ee_data::tables::DbUnitClass;
+                let id = if b == 0 { (*rec).mAcknowledgeSound1 } else { (*rec).mAcknowledgeSound2 };
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mAcknowledgeSounds[b as usize] = crate::units::host_fwd::sys::snd_get(id as c_ulong).cast();
+                0
+            }
+            EE_UNITS_UC_SET_SELECTION_SOUND => {
+                let rec = unit as usize as *const ee_data::tables::DbUnitClass;
+                let id = if b == 0 { (*rec).mSelectionSound1 } else { (*rec).mSelectionSound2 };
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mSelectionSounds[b as usize] = crate::units::host_fwd::sys::snd_get(id as c_ulong).cast();
+                0
+            }
+            EE_UNITS_UC_SET_DEATH_SOUND => {
+                let rec = unit as usize as *const ee_data::tables::DbUnitClass;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mDeathSound = crate::units::host_fwd::sys::snd_get((*rec).mDeathSound as c_ulong).cast();
+                0
+            }
+            EE_UNITS_UC_R_SOUND_VOLUME => {
+                f[0] = crate::units::host_fwd::sys::snd_volume(p(a));
+                0
+            }
+            EE_UNITS_UC_R_LOAD_INDICATOR => {
+                let fx =
+                    graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
+                crate::units::host_fwd::sys::fx_media(p(fx), true);
+                0
+            }
+            EE_UNITS_UC_R_UNLOAD_INDICATOR => {
+                let fx =
+                    graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
+                crate::units::host_fwd::sys::fx_media(p(fx), false);
+                0
+            }
+            EE_UNITS_UC_PLAY_SAMPLE => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), 0.0, 0.0, 1.0, true, false);
+                0
+            }
+            EE_UNITS_UC_SOUND_NONE => {
+                crate::units::host_fwd::sys::snd_node_op((*cx(unit)).mSound.cast(), 5, 0.0, 0.0, 0.0)
+            }
+            EE_UNITS_UC_SOUND_SAMPLE => {
+                crate::units::host_fwd::sys::snd_node_op((*cx(unit)).mSound.cast(), 6, 0.0, 0.0, 0.0)
+            }
+            EE_UNITS_UC_SET_SOUND_PARAMETERS => {
+                crate::units::host_fwd::sys::snd_node_op((*cx(unit)).mSound.cast(), 7, f[0], f[1], f[2])
+            }
+            EE_UNITS_UC_PLAY_SOUND => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), f[0], f[1], f[2], false, true);
+                0
+            }
+            EE_UNITS_UC_STOP_SOUND => crate::units::host_fwd::sys::snd_node_op(p(a), 3, 0.0, 0.0, 0.0),
+            EE_UNITS_UC_IS_LOOPING => crate::units::host_fwd::sys::snd_node_op(p(a), 4, 0.0, 0.0, 0.0),
+            EE_UNITS_UC_PLAY_REFERENCED => {
+                crate::units::host_fwd::sys::snd_play_node(p(a), f[0], f[1], f[2]) as usize as i64
+            }
+            EE_UNITS_UC_NODE_DEREFERENCE => crate::units::host_fwd::sys::snd_node_op(p(a), 1, 0.0, 0.0, 0.0),
+            EE_UNITS_UC_SOUND_LOAD => {
+                crate::units::host_fwd::sys::snd_media(p(a), true);
+                0
+            }
+            EE_UNITS_UC_SOUND_UNLOAD => {
+                crate::units::host_fwd::sys::snd_media(p(a), false);
+                0
+            }
+            EE_UNITS_UC_EFFECT_LOAD_ID => {
+                let fx = graphic_effect(b as c_long as u32);
+                crate::units::host_fwd::sys::fx_media(p(fx), true);
+                0
+            }
+            EE_UNITS_UC_EFFECT_UNLOAD_ID => {
+                let fx = graphic_effect(b as c_long as u32);
+                crate::units::host_fwd::sys::fx_media(p(fx), false);
+                0
+            }
+            EE_UNITS_UC_EFFECT_LOAD => {
+                crate::units::host_fwd::sys::fx_media(p(a), true);
+                0
+            }
+            EE_UNITS_UC_EFFECT_UNLOAD => {
+                crate::units::host_fwd::sys::fx_media(p(a), false);
+                0
+            }
+            EE_UNITS_UCP_SOUND_PLAY => {
+                crate::units::host_fwd::sys::snd_play(p(a), f[0], f[1], f[2]);
+                0
+            }
+            EE_UNITS_UCP_PLAY_FULL => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), 1.0, 0.0, 1.0, false, false);
+                0
+            }
+            EE_UNITS_UCP_TOWER_SOUND_AT => {
+                let snd = crate::units::host_fwd::sys::snd_get(
+                    crate::game_ids::EESoundID::kSoundPriestTowerConvert as c_ulong,
+                );
+                let vol = crate::units::host_fwd::sys::snd_volume(snd);
+                let loc = [f[0], f[1], f[2]];
+                crate::units::uu_ffi::ee_units_uu_compute_sound(vol, &loc, &mut f[0], &mut f[1], &mut f[2]);
+                0
+            }
+            EE_UNITS_UCP_PLAY_TOWER_SOUND => {
+                let snd = crate::units::host_fwd::sys::snd_get(
+                    crate::game_ids::EESoundID::kSoundPriestTowerConvert as c_ulong,
+                );
+                crate::units::host_fwd::sys::snd_play_sample(snd, f[0], f[1], f[2], false, false);
+                0
+            }
             EE_UNITS_UC_RECORD_EFFECT => {
                 let id = crate::world::unit_class_fields::ee_units_uc_record_effect(
                     unit as usize as *const ee_data::tables::DbUnitClass,
@@ -1570,6 +1697,15 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
             }
             EE_COMBAT_SHOT_X_SOUND_PARAMETERS => {
                 crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a), f, f.add(1), f.add(2));
+                0
+            }
+            EE_COMBAT_SHOT_X_UNIT_SET => {
+                let set =
+                    (*(a as usize as *const crate::tech::calamity_class::EeCalamityClassFields)).mUnitSet as usize;
+                crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
+            }
+            EE_COMBAT_SHOT_X_PLAY => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), at[0], at[1], at[2], false, true);
                 0
             }
             _ => return None,

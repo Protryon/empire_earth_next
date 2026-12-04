@@ -409,6 +409,19 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 crate::units::atc::ee_units_atc_queue_request(atc, p(unit), p(airport), 0);
                 0
             }
+            EE_UNITS_UPD_X_PLAY_SAMPLE => {
+                let fp = b as usize as *const f32;
+                crate::units::host_fwd::sys::snd_play_sample(p(a as u64), *fp, *fp.add(1), *fp.add(2), false, true);
+                0
+            }
+            EE_UNITS_UPD_X_GATE_SOUND => {
+                crate::units::host_fwd::sys::snd_get(crate::game_ids::EESoundID::kSoundGate as c_ulong) as usize as i64
+            }
+            EE_UNITS_UPD_X_PLAY_SOUND => {
+                let fp = b as usize as *const f32;
+                crate::units::host_fwd::sys::snd_play(p(a as u64), *fp, *fp.add(1), *fp.add(2));
+                0
+            }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
                 let player = (*crate::units::rec::rts(unit)).mPlayer;

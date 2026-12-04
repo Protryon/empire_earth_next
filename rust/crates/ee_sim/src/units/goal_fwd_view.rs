@@ -172,6 +172,21 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
                 0
             }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
+                crate::units::host_fwd::sys::snd_get(io.i[0] as c_long as c_ulong) as usize as i64
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
+                crate::units::host_fwd::sys::snd_play(p(a), io.f[0], io.f[1], io.f[2]);
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
+                crate::units::host_fwd::sys::snd_play(p(a), 1.0, 0.0, 1.0);
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
+                crate::units::host_fwd::sys::snd_play_sample(p(a), 0.0, 0.0, 1.0, true, false);
+                0
+            }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
                 let unit = (a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
                     as *const crate::world::unit_fields::EeUnitsComplexUnitFields;

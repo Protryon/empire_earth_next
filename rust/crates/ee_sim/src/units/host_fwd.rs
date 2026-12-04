@@ -306,6 +306,29 @@ pub(crate) mod sys {
         #[cfg_attr(windows, link_name = "?gCameraFollowing@@3_NA")]
         #[cfg_attr(not(windows), link_name = "gCameraFollowing")]
         pub(crate) static mut CAMERA_FOLLOWING: bool;
+        #[link_name = "ee_units_snd_get"]
+        pub(crate) fn snd_get(index: std::os::raw::c_ulong) -> *mut c_void;
+        #[link_name = "ee_units_snd_media"]
+        pub(crate) fn snd_media(sound: *mut c_void, load: bool) -> c_long;
+        #[link_name = "ee_units_snd_play"]
+        pub(crate) fn snd_play(sound: *mut c_void, vol: f32, pan: f32, pitch: f32) -> c_long;
+        #[link_name = "ee_units_snd_volume"]
+        pub(crate) fn snd_volume(sound: *const c_void) -> f32;
+        #[link_name = "ee_units_snd_play_sample"]
+        pub(crate) fn snd_play_sample(
+            sound: *const c_void,
+            vol: f32,
+            pan: f32,
+            pitch: f32,
+            use_sound_vol: bool,
+            use_sound_looping: bool,
+        );
+        #[link_name = "ee_units_snd_play_node"]
+        pub(crate) fn snd_play_node(sound: *const c_void, vol: f32, pan: f32, pitch: f32) -> *mut c_void;
+        #[link_name = "ee_units_snd_node_op"]
+        pub(crate) fn snd_node_op(node: *mut c_void, op: i32, f0: f32, f1: f32, f2: f32) -> i64;
+        #[link_name = "ee_units_fx_media"]
+        pub(crate) fn fx_media(effect: *mut c_void, load: bool);
         #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
         #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
         pub(super) static mut REGION_SIZE: *const c_long;
@@ -1097,6 +1120,30 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 set_unit_frame(unit, b as c_ulong);
                 0
             }
+            EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => {
+                sys::snd_node_op((*cx(unit)).mSound.cast(), 1, 0.0, 0.0, 0.0)
+            }
+            EE_UNITS_CU_S_SOUND_REFERENCE => sys::snd_node_op((*cx(unit)).mSound.cast(), 0, 0.0, 0.0, 0.0),
+            EE_UNITS_CU_SOUND_STOP => sys::snd_node_op((*cx(unit)).mSound.cast(), 2, 0.0, 0.0, 0.0),
+            EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => sys::snd_node_op((*cx(unit)).mSound.cast(), 3, 0.0, 0.0, 0.0),
+            EE_UNITS_CU_PLAY_FRAME_SOUND => {
+                let node = sys::snd_play_node(p(a), f[0], f[1], f[2]);
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_SET_SOUND,
+                    p(unit),
+                    node,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_INSURANCE_SOUND => {
+                sys::snd_get(crate::game_ids::EESoundID::kSoundInsuranceCollected as c_ulong) as usize as i64
+            }
+            EE_UNITS_CU_PLAY_AT_VOLUME => {
+                let vol = sys::snd_volume(p(a));
+                sys::snd_play(p(a), vol, 0.0, 1.0);
+                0
+            }
             EE_UNITS_CU_MODEL => unit_model(unit) as i64,
             EE_UNITS_CU_PM_SET_FRAME => {
                 set_unit_frame(unit, b as c_long as c_ulong);
@@ -1660,6 +1707,17 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 sys::rts_minimap_ping(minimap(), &pt);
                 0
             }
+            EE_UNITS_EU_DEATH_SOUND_PLAY => {
+                let stats = (*uf(unit)).mStats as u64;
+                let snd = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    stats,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mDeathSound;
+                let fp = a as usize as *const f32;
+                sys::snd_play_sample(snd.cast(), *fp, *fp.add(1), *fp.add(2), false, true);
+                0
+            }
             EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
                 crate::units::dm_body::game::ee_units_dm_body(
                     crate::units::dm_body::EE_UNITS_DM_DO_TILE_SHOWN,
@@ -2165,6 +2223,10 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
                     crate::world::layout::layout().stats_links as usize,
                 ))
                 .mCreationSound as usize as i64
+            }
+            EE_UNITS_UH_PLAY_SOUND => {
+                sys::snd_play_sample(p(b), 0.0, 0.0, 1.0, true, false);
+                0
             }
             EE_UNITS_UH_RESET_POINT => {
                 UH_POINT.set([0.0; 3]);
@@ -3191,6 +3253,11 @@ pub(crate) unsafe fn lf(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64
                 f[0] = (*crate::units::rec::class(a)).mHealThreshold;
                 0
             }
+            EE_UNITS_LF_SET_COUNT => crate::app::unit_sets::ee_unit_sets_count() as i64,
+            EE_UNITS_LF_SET_CONTAINS => i64::from(crate::app::unit_sets::ee_unit_sets_contains(
+                c as c_ulong as usize,
+                (*crate::units::rec::class(a)).mUnitType as u32,
+            )),
             _ => return None,
         })
     }
