@@ -45,6 +45,12 @@ mod sys {
         pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
         pub fn ee_gamecpp_ps_validate(file: *mut c_void, error: *mut c_void) -> c_long;
         pub fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool;
+        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
+        pub fn ee_rts_graphics_shutdown(g: *mut c_void);
+        pub fn ee_rts_graphics_set_surface(g: *mut c_void, s: *mut c_void);
+        pub fn ee_rts_mouse_pointer_post(msg: u32, surface: *mut c_void);
+        pub fn ee_gfx_geffect_sort_media(data: *const *mut c_void, size: usize);
+        pub static ee_db_media: ee_data::db_tables::EeDbPtrTable;
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_w: *mut c_ulong, out_h: *mut c_ulong);
         pub fn PlatWindowShow(win: *mut c_void, show: i32);
         pub fn PlatWindowRaise(win: *mut c_void);
@@ -886,6 +892,257 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuIsClient => (crate::gamecpp::net::global().is_client()) as i64,
             O::DuServerState => {
                 crate::gamecpp::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64
+            }
+
+            // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
+            O::SoundSetPath => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_path(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gDataPath),
+                );
+                0
+            }
+            O::SoundSetMuted => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_muted(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] != 0,
+                );
+                0
+            }
+            O::NewSoundManager => {
+                *core::ptr::addr_of_mut!(g::gSoundManager) = ee_audio::sound::managerobj::ee_sound_manager_new(
+                    *addr_of!(g::gDataPath),
+                    (*addr_of!(g::gConductor)).cast(),
+                    50,
+                    0,
+                )
+                .cast();
+                0
+            }
+            O::SoundSetMaxChannels => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                );
+                0
+            }
+            O::SoundSetMasterVolumePref => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    gobj::pref().mSoundVolume,
+                );
+                0
+            }
+            O::SoundSetCategoryPriority => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    a[1] as c_long as u32,
+                );
+                0
+            }
+            O::SoundSetCategoryPercentage => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    f[0],
+                );
+                0
+            }
+            O::SoundSetLatency => {
+                ee_audio::sound::managerobj::ee_sound_manager_set_latency(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                );
+                0
+            }
+            O::SoundStopOneShots => {
+                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots((*addr_of!(g::gSoundManager)).cast());
+                0
+            }
+            O::SoundManagerDestroy => {
+                let sm = core::mem::replace(&mut *core::ptr::addr_of_mut!(g::gSoundManager), core::ptr::null_mut());
+                ee_audio::sound::managerobj::ee_sound_manager_free(sm.cast());
+                0
+            }
+            O::SoundPoolDump => 0,
+            O::SoundLoad => {
+                let text = ee_ustring_text(wstr::narrow::state(p));
+                let r = ee_audio::sound::managerobj::ee_sound_manager_load(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    text,
+                    a[0] as c_ulong as u32,
+                    1,
+                );
+                if r >= 0xffff_fffeu32 {
+                    r as i32 as c_long as c_ulong as i64
+                } else {
+                    r as i64
+                }
+            }
+            O::SoundPlaySample => {
+                let r = ee_audio::sound::managerobj::ee_sound_manager_play(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    1.0,
+                    0.0,
+                    1.0,
+                    false,
+                );
+                if r >= 0xffff_fffeu32 {
+                    r as i32 as c_long as c_ulong as i64
+                } else {
+                    r as i64
+                }
+            }
+            O::SoundRegisterOneShot => {
+                ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
+                    (*addr_of!(g::gSoundManager)).cast(),
+                    a[0] as c_ulong as u32,
+                    a[1] as c_ulong as u32,
+                );
+                0
+            }
+            O::UiPostUpdateBackground => {
+                sys::ee_screens_ui_post(
+                    (*addr_of!(g::gUserInterface)).cast(),
+                    0x403,
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::UiPostPauseInformation => {
+                sys::ee_screens_ui_post(
+                    (*addr_of!(g::gUserInterface)).cast(),
+                    0x427,
+                    (a[0] != 0) as usize as *mut c_void,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::GraphicsReleaseScene => {
+                super::scenario_host::graphics_post(0x504, 0);
+                0
+            }
+            O::GraphicsInitialiseScene => {
+                super::scenario_host::graphics_post(0x503, 0);
+                0
+            }
+            O::GfxShutdown => {
+                sys::ee_rts_graphics_shutdown(*addr_of!(g::gGraphics));
+                0
+            }
+            O::MousePointerPostSurface => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let surf = super::rast::rast_on(sid).primary_surface();
+                sys::ee_rts_mouse_pointer_post(0x405, surf);
+                0
+            }
+            O::GfxSetSecondarySurface => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let surf = super::rast::rast_on(sid).secondary_surface();
+                sys::ee_rts_graphics_set_surface(*addr_of!(g::gGraphics), surf);
+                0
+            }
+            O::RastPrimaryPresent => (!super::rast::rast_on(a[0] as c_ulong).primary_surface().is_null()) as i64,
+            O::RastSecondaryPresent => (!super::rast::rast_on(a[0] as c_ulong).secondary_surface().is_null()) as i64,
+            O::MouseSetWindowBounds => {
+                let win = *addr_of!(g::gGameWindow) as usize;
+                let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
+                let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
+                0
+            }
+            O::MouseSetPositionXY => {
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mPosition = ee_base::records::Ge2DPoint { x: f[0], y: f[1] };
+                ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
+                0
+            }
+            O::MouseSetSensitivityPref => {
+                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mSensitivity = gobj::pref().mMouseSensitivity;
+                0
+            }
+            O::GfxEffectsSortMedia => {
+                let tbl = &*addr_of!(sys::ee_db_media);
+                sys::ee_gfx_geffect_sort_media(tbl.mData.cast(), tbl.mSize);
+                0
+            }
+            O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(*addr_of!(g::gDataPath) as usize), false) as i64,
+            O::MemFileRewind => {
+                let st = (*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state;
+                ee_base::fs::ffi::ee_fs_mem_set_position(st, 0, 0);
+                0
+            }
+            O::RastPrimaryClear => {
+                let surf = super::rast::rast_on(a[0] as c_ulong).primary_surface() as usize;
+                let rect = *(a[1] as usize as *const [f32; 4]);
+                let black = [0.0f32; 4];
+                ee_dx7sf_clear(
+                    cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
+                    rect.as_ptr(),
+                    black.as_ptr(),
+                    1.0,
+                );
+                0
+            }
+            O::RastSecondaryClear => {
+                let surf = super::rast::rast_on(a[0] as c_ulong).secondary_surface() as usize;
+                let rect = *(a[1] as usize as *const [f32; 4]);
+                let black = [0.0f32; 4];
+                ee_dx7sf_clear(
+                    cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
+                    rect.as_ptr(),
+                    black.as_ptr(),
+                    1.0,
+                );
+                0
+            }
+            O::ScreenCurrentMode => {
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
+                let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
+                *(a[1] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                0
+            }
+            O::ScreenMode => {
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
+                let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, a[1] as c_ulong);
+                *(a[2] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                0
+            }
+            O::ScreenDesktopRect => {
+                let sid = gobj::pref().mScreenID as c_ulong;
+                let scr = super::rast::screen_dx7(super::rast::rast_on(sid).screen_object());
+                let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
+                core::ptr::copy_nonoverlapping(rect, a[0] as usize as *mut f32, 4);
+                0
+            }
+            O::UiSetLeftHandedPref => {
+                ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!gobj::pref().mRightHandMouseOrientation);
+                0
+            }
+            O::UiSetBorderColors => {
+                let dark = [f[0], f[1], f[2], 1.0f32];
+                let light = [f[3], f[4], f[5], 1.0f32];
+                ee_ui::lle_control::ee_ui_set_border_colors(dark.as_ptr(), light.as_ptr());
+                0
+            }
+            O::PreloadShutdown => {
+                let pre = *addr_of!(g::gDataPreLoading) as *const crate::preload::EePreloadFields;
+                super::startup::ee_gamecpp_startup_quit_thread((*pre).mThread.cast(), (*pre).mThreadDone.cast());
+                0
+            }
+            O::SoundMaxChannels => {
+                ee_audio::sound::managerobj::ee_sound_manager_mixer_value((*addr_of!(g::gSoundManager)).cast(), 0)
+                    as i64
+            }
+            O::LogAfterGone => {
+                let id = rec::rts(p).mUnitID;
+                eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
+                0
             }
             _ => return None,
         })

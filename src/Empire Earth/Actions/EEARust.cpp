@@ -112,28 +112,19 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GA_OP_SELECT_UNITS:   // the box selection's record (0x4e, 0x4f, 0x50)
         return (intptr_t) static_cast<EEMessage*>(EENewSelectUnits(*static_cast<const GERectangle*>(p), i[1], (unsigned char)i[0]));
     case EE_SCREENS_GA_OP_SAVED_GROUP_RESET: GA_PL->mSavedGroups.Reset(0x15, 1); return 0;
-    case EE_SCREENS_GA_OP_MOUSE: GA_F2 = gMouse->mPosition; return 0;
     case EE_SCREENS_GA_OP_PICK: return (intptr_t)gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), i[0] != 0);
     case EE_SCREENS_GA_OP_CAN_GATHER:
         return static_cast<EEComplexUnit*>(p)->CanGather(reinterpret_cast<EEUnit*>(i[0]), reinterpret_cast<EEUnit*>(i[0])->GetTileX(), reinterpret_cast<EEUnit*>(i[0])->GetTileY(), false, false);
     case EE_SCREENS_GA_OP_CAN_HEAL: return EECanHeal(static_cast<EEComplexUnit*>(p), reinterpret_cast<EEComplexUnit*>(i[0]));
     case EE_SCREENS_GA_OP_ACTION: return (intptr_t) static_cast<EEAction*>(GA_A);
     // the units (i1 set: p an EEComplexUnit*)
-    case GA_K(UNIT, U_ANIMAL_ON_MAP): return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(GA_U->GetComplexUnit()));
     case GA_K(UNIT, U_PROTECTED): return GA_C->IsProtected();
     case GA_K(UNIT, U_SEEN): return EECombatIsSeenBy(GA_U, GA_PL, true);
-    case GA_K(UNIT, U_FOOTPRINT_VISIBLE): return ee_units_uu_footprint_visible((uint64_t)(uintptr_t)GA_U, (uint64_t)(uintptr_t)GA_PL) != 0;
     case GA_K(UNIT, U_IMPROVEMENT_LEVEL): return GA_U->mStats->mImprovement.GetLevel(i[2]);
-    case GA_K(UNIT, U_HANDLE): return EEUnitHandleID(GA_U);
-    case GA_K(UNIT, U_RESOLVE): return (intptr_t)EEUnitHandle<EEUnit>::FromSavedID((uint32_t)i[2]).Get();
     // the unit classes (of the unit p)
     case GA_K(CLASS, C_LAND_BUILDING): return GA_CLASS->IsLandBuilding();
-    case GA_K(CLASS, C_TARGETABLE): return ee_units_uu_targetable(0, (uint64_t)(uintptr_t)GA_CLASS, 0);
     // the current player
     case EE_SCREENS_GAH_P_EVENT: return ee_units_events_next(GA_PL->mEvents.mList, &reinterpret_cast<EETileLocation*>(&i[1])->mX, &reinterpret_cast<EETileLocation*>(&i[1])->mY);   // (ee_units player_events.rs)
-    // EEGetFirstSelectedUnit, EEPointUnitOrTileXY over the call's slots (in and out: the unit in i1; the tile in i1,
-    // x and y the longs at i2 and i3)
-    case EE_SCREENS_GAH_FS_CALL: return ee_gamecpp_first_selected_unit((void**)&(*reinterpret_cast<EEComplexUnit**>(&i[1])));
     case EE_SCREENS_GAH_PT_CALL: return EEPointUnitOrTileXY(GE2DPoint(f[0], f[1]), *reinterpret_cast<EETile**>(&i[1]), GA_LONG(2), GA_LONG(3), i[0] != 0);
     // the tile p
     case GA_K(TILE, T_DOPPEL_COUNT): return GA_TILE->GetNumDoppelgangers();
@@ -145,28 +136,10 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_FD_SIZE: return sFarmers.size();
     case EE_SCREENS_GAH_FD_FIRST_ID: return sFarmers[0]->GetUnitID();
     // the map
-    case GA_K(MAP, M_VALID_TILE): return gWorld.GetMap()->mTerrainMesh->GetIsValidTile((unsigned long)(long)i[1], (unsigned long)(long)i[2]);
-    case GA_K(MAP, M_MESH_Z): f[0] = gWorld.mMap->mTerrainMesh->GetMeshZ(f[0], f[1]); return 0;
     case EE_SCREENS_GAH_M_CLOSEST: gWorld.mMap->GetClosestTile(&GA_F3, &GA_LONG(1), &GA_LONG(2)); return 0;
-    case EE_SCREENS_GAH_M_PLANE:
-        *reinterpret_cast<GE3DPlane*>(f) = i[1] == 0 ? gWorld.mMap->mTerrainMesh->GetLeftPlane() : i[1] == 1 ? gWorld.mMap->mTerrainMesh->GetRightPlane() : i[1] == 2 ? gWorld.mMap->mTerrainMesh->GetFrontPlane() : gWorld.mMap->mTerrainMesh->GetBackPlane();
-        return 0;
     // the effects
     case EE_SCREENS_GAH_FX_CREATE: gWorld.mEffectManager->CreateEffect(static_cast<EEUnit*>(p), GA_F3, EEGraphicEffect::Get(i[0]), reinterpret_cast<EEEffectHandle*>(&i[1]), 0); return 0;
     case EE_SCREENS_GAH_FX_LOCAL: ee_gamecpp_fw_set_local(gWorld.mEffectManager->GetEffect(*reinterpret_cast<EEEffectHandle*>(&i[2]))->mRecord, (long)(i[1])); return 0;
-    // the current player's technologies
-    case GA_K(TECH, K_CAN_PRODUCE): return ee_units_player_can_produce(GA_PL, i[1], 0x20, 1, true, 3, NULL);
-    // the calamity class p at the point f0..f2 (in and out)
-    case EE_SCREENS_GAH_A_SCREEN_TO_WORLD: ee_gamecpp_world_screen_to_world((const float(*)[2])f, (float(*)[3])(f + 3)); return 0;
-    case EE_SCREENS_GAH_A_TRANSFORM: GETransformation(gWorld.mTransformation).Apply(*reinterpret_cast<GE3DPoint*>(f + 3), GA_F3); return 0;
-    case GA_K(CALAMITY, A_DEFAULT_TARGET): return ee_gamecpp_calamity_class_default_target(static_cast<EECalamityClass*>(p));
-    case GA_K(CALAMITY, A_ORDER_AT_CURSOR): { const GE2DPoint thePoint(f[0], f[1]); ee_gamecpp_order_at_cursor(&thePoint, reinterpret_cast<EEUnit*>(i[1])); } return 0;
-    case GA_K(CALAMITY, A_CAN_CAST):
-        return ee_gamecpp_calamity_class_can_cast(static_cast<EECalamityClass*>(p), reinterpret_cast<EEComplexUnit*>(i[1]), (const float(*)[3])&(GA_F3).mX, i[2], i[3], i[4] != 0, reinterpret_cast<EEUnit*>(i[5]));
-    // the camera
-    case EE_SCREENS_GAH_CAM_MOVE_TO:
-        GA_CAM.MoveTo(static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, 0.0f, 0.0f);
-        return 0;
     // the mini map, the edge scroll
     case GA_K(MINI_MAP, MM_APPLY): gMiniMapTransformation.Apply(GA_A->mPoint, GA_F2); return 0;
     case GA_K(SCROLL, S_EDGES): *reinterpret_cast<GERectangle*>(f) = GA_A->mEdges; return 0;
@@ -175,21 +148,15 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case GA_K(SCROLL, S_POLL_START): GA_A->mPoll.Start(); return 0;
     case GA_K(SCROLL, S_POLL_STOP): GA_A->mPoll.Stop(); return 0;
     // the screens', the lobby's and the network's (only a LAN or WON game reaches most)
-    case GA_K(NET, N_LOBBY_CURRENT): return gUIManager->GetCurrentForm() == gUIManager->GetFormByID(kFormLobby);
-    case EE_SCREENS_GAH_N_CHAT: return (intptr_t) static_cast<UITextLabel*>(gUIManager->GetFormByID(kFormLobby)->GetControl(kLobbyChatPreviousMessages));
     case EE_SCREENS_GAH_N_CHAT_APPEND: GA_CHAT->AppendText(GA_A->mText); return 0;
     case EE_SCREENS_GAH_N_CHAT_BAR: return (intptr_t)GA_CHAT->GetScrollBar();
     case EE_SCREENS_GAH_N_CHAT_MAX: return GA_CHAT->GetScrollBar()->GetSlider()->GetMaxRange();
     case EE_SCREENS_GAH_N_CHAT_CURRENT: return GA_CHAT->GetScrollBar()->GetSlider()->GetCurrentRangeValue();
     case EE_SCREENS_GAH_N_CHAT_START_LINE: GA_CHAT->SetStartingDisplayLine(i[1]); return 0;
-    case GA_K(NET, N_POP): gUIManager->Pop(); return 0;
     case EE_SCREENS_GAH_N_STRING: gResource->GetString(i[1], sMessage); return 0;
     case EE_SCREENS_GAH_N_SHOW: gUIManager->DisplayMessage(sMessage, true, NULL, i[2] ? (void (*)(UIForm*))ee_screens_join_restart_client : NULL, true); return 0;
-    case GA_K(NET, N_BOOT_PLAYER): ee_gamecpp_session(gCommunications, true, EE_NETMSG_SESS_DO_BOOT, GA_A->mPlayer, GA_A->mB0D, GA_A->mIsExiting, 0, NULL, NULL); return 0;
     case EE_SCREENS_GAH_N_PAUSE: EEServerCast(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_N_UNPAUSE: EEServerCast(gCommunications)->UnpauseGame(); return 0;
-    case EE_SCREENS_GAH_N_POST_PAUSE: gUserInterface->PostPauseInformation(i[1] != 0); return 0;
-    case GA_K(NET, N_FIREWALL): return gWonNet ? ee_won_wonnet_call(gWonNet, EeWonNetCall::IsBehindFirewall, 0, 0, 0) != 0 : false;
     case GA_K(NET, N_VALID_NAME): return EEIsValidName(i[1] ? GA_A->mGameName : GA_A->mPlayerName);
     case EE_SCREENS_GAH_N_CLIENT_START: GA_CLIENT->StartThreads(); return 0;
     case EE_SCREENS_GAH_N_NEW_SERVER:
@@ -200,7 +167,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_PLAYER_NAME: gPlayerName = GA_A->mPlayerName; return 0;
     case EE_SCREENS_GAH_N_HOST_NAME: gGamePreferences.mSettings.mHostGameName = GA_A->mGameName; return 0;
     case EE_SCREENS_GAH_N_OPT_COPY: gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions(); return 0;
-    case EE_SCREENS_GAH_N_SLEEP: PlatSleep(i[1]); return 0;
     case EE_SCREENS_GAH_N_FORMAT: gResource->GetString(i[1], sFormat); return 0;
     case EE_SCREENS_GAH_N_PRINT_TEXT: sprintf(sMessage, sFormat, (const char*)GA_A->mText); return 0;
     case EE_SCREENS_GAH_N_PRINT_GAME: sprintf(sMessage, sFormat, (const char*)GA_A->mGameName); return 0;
@@ -222,18 +188,13 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_CLEAR_TEXT: GA_A->mText = UWideString(); return 0;   // the dropped host's name, the new host's and its address
     case EE_SCREENS_GAH_N_CLEAR_GAME_NAME: GA_A->mGameName = UWideString(); return 0;
     case EE_SCREENS_GAH_N_CLEAR_NAME: GA_A->mName = UString(); return 0;
-    case EE_SCREENS_GAH_N_RUN_OWED: ee_physics_run_owed_ticks(gPhysics); return 0;
-    case EE_SCREENS_GAH_N_PLAYER_HUMAN: return gWorld.mPlayers[i[1]]->mHumanPlayer != 0;
-    case EE_SCREENS_GAH_N_RESET_FAST: ee_gamecpp_client_reset_fast(GA_CLIENT); return 0;
     case EE_SCREENS_GAH_N_KEEP_TEXT: GA_A->mText = gWorld.mPlayers[i[1]]->mName; return 0;
     case EE_SCREENS_GAH_N_KEEP_HUMAN: GA_A->mName = gWorld.mPlayers[i[1]]->mHumanName; return 0;
     case EE_SCREENS_GAH_N_KEEP_GAME_NAME: GA_A->mGameName = gWorld.mPlayers[i[1]]->mName; return 0;
     case EE_SCREENS_GAH_N_NEW_MIGRATED:
         gCommunications = new EEServer(UWideString("Migrated Server"), gGamePreferences.mSettings.GetNetworkAdapter(), (unsigned long)i[1], (unsigned long)i[2], false, false);
         return 0;
-    case EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES: ee_physics_clear_server_messages(gPhysics); return 0;
     case EE_SCREENS_GAH_N_SEND_TO_SERVER: GA_SERVER->SetSendToSlotForPlayer(gWorld.mCurrentPlayer, kSlotServer); return 0;
-    case EE_SCREENS_GAH_N_WAIT_TIMED_OUT: ee_gamecpp_session(gCommunications, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0, NULL, NULL); return 0;
     case EE_SCREENS_GAH_N_WAIT_START: GA_SERVER->StartWaitingForReconnects(i[1]); return 0;
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: GA_SYNC->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT:   // the tick, the player
@@ -244,9 +205,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
         return 0;
     case EE_SCREENS_GAH_E_SHOW_UNIT: GA_FORM->UnitCall(EE_SCREENS_SEUN_SHOW_UNIT, 0, static_cast<EEUnit*>(p)); return 0;
     case EE_SCREENS_GAH_E_HELP: GA_FORM->UpdateHelpString(); return 0;
-    case GA_K(EDITOR, E_SOUND):
-        gSoundManager->Play(EESoundObject::Get(i[1] == 1 ? kSoundButton1 : kSoundButton2)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL);
-        return 0;
     case GA_K(EDITOR, E_RESET_COUNT): return GA_A->mPlayers.size();
     case EE_SCREENS_GAH_E_APPLY_CIV: ee_screens_civ_apply_file((const char*)GA_ENTRY->mCivilizationFile, GA_ENTRY); return 0;
     case EE_SCREENS_GAH_E_POST406:
@@ -259,15 +217,11 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case GA_K(EDITOR, E_SAVE): return SaveGame(GA_A->mFileName, TMGetTime(), GA_A->mFlag, GA_A->mDescription);
     case EE_SCREENS_GAH_E_PAUSE: static_cast<NESynchronousServer*>(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_E_UNPAUSE: static_cast<NESynchronousServer*>(gCommunications)->UnpauseGame(); return 0;
-    case EE_SCREENS_GAH_E_SPEC_DIRECTORY: GA_SPEC->SetDirectory(gStartupDirectory + "data\\" + "Scenarios\\"); return 0;
     case EE_SCREENS_GAH_E_SPEC_QUICK: GA_SPEC->SetFile(UString("EEQuickSave") + GA_A->mName); return 0;
     case EE_SCREENS_GAH_E_SPEC_FILE_NAME: GA_SPEC->SetFile(GA_A->mFileName); return 0;
-    case EE_SCREENS_GAH_E_LOAD: return ee_gamecpp_ps_load_saved_game_file(&(*GA_SPEC), true, true, true) != 0;
     case EE_SCREENS_GAH_E_TEXT_NAME: GA_A->mFileName = GetSaveTextName(UString("EEQuickSave") + GA_A->mName, true); return 0;
     case EE_SCREENS_GAH_E_WRITE: ee_gamecpp_ps_write_save(&GA_A->mFileName, TMGetTime(), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p)), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p))); return 0;
-    case EE_SCREENS_GAH_E_OPEN: return GA_SPEC->Open(kFileAccessWrite) == 0;
     case EE_SCREENS_GAH_E_SAVE_INTO: static_cast<FSMemoryFile*>(p)->Save(*reinterpret_cast<FSFileSpec*>(i[1])); return 0;
-    case EE_SCREENS_GAH_E_CLOSE: GA_SPEC->Close(); return 0;
     case GA_K(EDITOR, E_RESUME_GROUP): GA_FORM->ResumeCurrentGroup(); return 0;
     case GA_K(EDITOR, E_OBJECT_SELECTION):   // the trigger tab's object screen's UpdateSelection (it was EESEARust.cpp's)
         GA_FORM->TriggerSubOp(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION);

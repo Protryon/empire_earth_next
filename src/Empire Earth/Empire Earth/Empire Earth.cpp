@@ -741,8 +741,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnIsFoundation: return UN->IsFoundation();
     case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
         break;
-    case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
-        break;
     // the map, the managers and the globals
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
@@ -755,16 +753,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::UiEditorClearSelection: gUIManager->GetScenarioEditorForm()->ClearSelection();
         break;
-    case O::UiPostUpdateBackground: gUserInterface->PostUpdateBackgroundMedia();
-        break;
-    case O::UiPostPauseInformation: gUserInterface->PostPauseInformation(a[0] != 0);
-        break;
-    case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
-        break;
-    case O::GraphicsReleaseScene: gGraphics->PostReleaseScene();
-        break;
-    case O::GraphicsInitialiseScene: gGraphics->PostInitialiseScene();
-        break;
     case O::MusicSetIntensity: gMusicManager->SetIntensity((long)a[0]);
         break;
     case O::MusicStart: gMusicManager->Start();
@@ -775,8 +763,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CampaignRestoreCivilization: ((EECampaignProgress*)p)->RestoreCivilization(UWideString(gDefaultCampaignUser), ((EEGameState*)a[0])->mGameOptions.mCampaignName, ((EEGameState*)a[0])->mGameOptions.mScenarioName, ((EEGameState*)a[0])->mGameOptions.mCampaignChecksum);
         break;
     case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
-    case O::MemFileRewind: ((FSMemoryFile*)p)->SetPosition(0, kFileOriginBegin, false);
-        break;
     case O::MemFileDelete: delete (FSMemoryFile*)p;
         break;
     // DumpMedia's report (p the file)
@@ -1051,8 +1037,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::NewModelManager: gModelManager = new GEModelManager(gDataPath);
         break;
-    case O::SoundSetPath: gSoundManager->SetPath(gDataPath);
-        break;
     case O::PrefSetRasterizerName: SETTINGS.mRasterizerName = gRasterizer->GetName();
         break;
     case O::WindowClientOrigin: *(GE2DPoint*)a[0] = gGameWindow->GetClientOrigin();
@@ -1064,20 +1048,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RasterizerIsPreferred: return gRasterizer->GetName() == SETTINGS.mRasterizerName;
     case O::RastActivateScreen: return gRasterizer->ActivateScreen(SCREEN_ID, gTextureManager, gGameWindow, SETTINGS.GetScreenMode(), a[0] != 0, (long)a[1]);
-    case O::RastPrimaryPresent: return gRasterizer->GetPrimarySurface((unsigned long)a[0]) != NULL;
-    case O::RastSecondaryPresent: return gRasterizer->GetSecondarySurface((unsigned long)a[0]) != NULL;
-    case O::RastPrimaryClear: gRasterizer->GetPrimarySurface((unsigned long)a[0])->Clear(*(GERectangle*)a[1], sStartupBlack, 1.0f);
-        break;
-    case O::RastSecondaryClear: gRasterizer->GetSecondarySurface((unsigned long)a[0])->Clear(*(GERectangle*)a[1], sStartupBlack, 1.0f);
-        break;
-    case O::ScreenCurrentMode: *(GEVideoMode*)a[1] = gRasterizer->GetScreen((unsigned long)a[0])->GetCurrentMode();
-        break;
-    case O::ScreenMode: *(GEVideoMode*)a[2] = gRasterizer->GetScreen((unsigned long)a[0])->GetMode((unsigned long)a[1]);
-        break;
     case O::ScreenCapture: return gRasterizer->GetScreen(SCREEN_ID)->Capture(gGameWindow, SETTINGS.GetFullScreen());
     case O::ScreenReleaseWindow: gRasterizer->GetScreen(SCREEN_ID)->Release(gGameWindow);
-        break;
-    case O::ScreenDesktopRect: *(GERectangle*)a[0] = gRasterizer->GetScreen(SCREEN_ID)->GetDesktopRectangle();
         break;
     case O::DeleteTextureManager: delete std::exchange(gTextureManager, nullptr);
         break;
@@ -1100,19 +1072,11 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MusicStop: gMusicManager->Stop();
         break;
-    case O::MousePointerPostSurface: ee_rts_mouse_pointer_post(0x405, gRasterizer->GetPrimarySurface(SCREEN_ID));
-        break;
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0);
-        break;
-    case O::GfxShutdown: gGraphics->Shutdown();
         break;
     case O::GfxDelete: delete std::exchange(gGraphics, nullptr);
         break;
-    case O::GfxSetSecondarySurface: ee_rts_graphics_set_surface(gGraphics, gRasterizer->GetSecondarySurface(SCREEN_ID));
-        break;
     case O::NewDataPreLoading: gDataPreLoading = new EEDataPreLoading(0);
-        break;
-    case O::PreloadShutdown: ee_gamecpp_startup_quit_thread(gDataPreLoading->mThread, gDataPreLoading->mThreadDone);
         break;
     case O::PreloadDelete: delete std::exchange(gDataPreLoading, nullptr);
         break;
@@ -1140,30 +1104,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::ConductorSetIntensity0: gConductor->GetConductor().SetIntensity(0, false);
         break;
     case O::ConductorSetMusicFolder: return gConductor->GetConductor().SetMusicFolder(WSTR);
-    case O::NewSoundManager: gSoundManager = SESoundManager::Create(gDataPath, gConductor, 50, 0);
-        break;
-    case O::SoundMaxChannels: return gSoundManager->GetMaxChannels();
-    case O::SoundSetMaxChannels: gSoundManager->SetMaxChannels((unsigned long)a[0]);
-        break;
-    case O::SoundSetMasterVolumePref: gSoundManager->SetMasterVolume(SETTINGS.mSoundVolume);
-        break;
-    case O::SoundSetCategoryPriority: gSoundManager->SetCategoryPriority((unsigned long)a[0], (long)a[1]);
-        break;
-    case O::SoundSetCategoryPercentage: gSoundManager->SetCategoryPercentage((unsigned long)a[0], f[0]);
-        break;
-    case O::SoundSetLatency: gSoundManager->SetLatency((unsigned long)a[0]);
-        break;
-    case O::SoundStopOneShots: gSoundManager->StopAllOneShotSounds();
-        break;
-    case O::SoundManagerDestroy: SESoundManager::Destroy(std::exchange(gSoundManager, nullptr));
-        break;
-    case O::SoundPoolDump: SESoundManager::DumpMemoryPoolInfo();
-        break;
     case O::SoundsPoolInit: SESoundManager::InitializeSoundsPool((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
-        break;
-    case O::SoundLoad: return gSoundManager->Load(USTR, (unsigned long)a[0], 1);
-    case O::SoundPlaySample: return gSoundManager->Play((unsigned long)a[0], 1.0f, 0.0f, 1.0f, false, NULL);
-    case O::SoundRegisterOneShot: gSoundManager->RegisterOneShotSound((unsigned long)a[0], (unsigned long)a[1]);
         break;
     // the database
     case O::DbLoadStartingResources: return EEStartingResources::Load(SPEC);
@@ -1180,8 +1121,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadUpgrade: return EEUCUpgradeTable::Load(SPEC);
     case O::DbLoadCPBehavior: return EECPBehavior::Load(SPEC);
     case O::DbLoadGameVariant: return EEGameVariant::Load(SPEC);
-    case O::GfxEffectsSortMedia: EEGraphicEffect::SortMediaByKind();
-        break;
     case O::TileSetUnitListPool: EETile::SetUnitListPoolSize((unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::TileReleaseUnitListPool: EETile::ReleaseUnitListPool();
@@ -1207,19 +1146,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
     case O::MouseRelease: gMouse->Release();
         break;
-    case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
-        break;
-    case O::MouseSetPositionXY: gMouse->SetPosition(GE2DPoint(f[0], f[1]));
-        break;
-    case O::MouseSetSensitivityPref: gMouse->SetSensitivity(SETTINGS.mMouseSensitivity);
-        break;
     case O::NewUIManager: gUIManager = gEEGameUI.mNewManager(gRasterizer, SETTINGS.GetScreenMode() + 1, SCREEN_ID, "db\\");
         break;
     case O::DeleteUIManager: delete std::exchange(gUIManager, nullptr);
-        break;
-    case O::UiSetLeftHandedPref: UIManager::SetMouseLeftHanded(SETTINGS.mRightHandMouseOrientation == false);
-        break;
-    case O::UiSetBorderColors: UIControl::SetBorderColors(GEColor(f[0], f[1], f[2]), GEColor(f[3], f[4], f[5]));
         break;
     case O::NewArtificialIntelligence: gArtificialIntelligence = new EEArtificialIntelligence;
         break;
@@ -1247,7 +1176,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // records' deletion (a message's last Dereference: ee_game lle nemsg.rs, by the kind)
     case O::EntryRegisterEeMessages: NEMessage::RegisterBuilder(0x41, 0xfd, [](unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); });
         break;
-    case O::EntryArchiveCount: return gDataPath->GetArchiveCount();
     case O::EntryArchiveTimestamp: return gDataPath->GetArchive((unsigned long)a[0]).GetTag(UWideString("Timestamp"), WSTR) == kErrorOK;
     // round 12, fork D (gamecpp window_pump.rs)
     case O::RunFsInitialize: FSInitialize("");
