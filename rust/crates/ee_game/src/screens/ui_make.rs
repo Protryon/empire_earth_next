@@ -1641,3 +1641,59 @@ pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
     }
     lb as usize
 }
+
+/// Constructs a WON front-end `UIListBox` subclass (0 rooms, 1 games, 2 stat) via `EEGraphics.cpp`.
+fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
+    #[cfg(not(test))]
+    {
+        extern "C" {
+            fn ee_screenscpp_ct_new_won_box(
+                kind: u32,
+                id: c_ulong,
+                font: *mut c_void,
+                left: f32,
+                top: f32,
+                width: c_ulong,
+                height: c_ulong,
+                form: *mut c_void,
+                form_index: c_ulong,
+                border: c_ulong,
+            ) -> usize;
+        }
+        // SAFETY: live `UIControlsTable` and scratch rect
+        let d = unsafe { table_data(table) };
+        let r = scratch_um_rect();
+        // SAFETY: live font and form pointers
+        unsafe {
+            ee_screenscpp_ct_new_won_box(
+                kind,
+                d.fields.id as c_ulong,
+                d.font,
+                r.left,
+                r.top,
+                (r.right - r.left) as c_ulong,
+                (r.bottom - r.top) as c_ulong,
+                form as *mut c_void,
+                d.fields.form_index as c_ulong,
+                d.fields.border_thickness as c_ulong,
+            )
+        }
+    }
+    #[cfg(test)]
+    {
+        let _ = (kind, table, form);
+        0
+    }
+}
+
+pub(crate) fn ct_new_rooms_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(0, table, form)
+}
+
+pub(crate) fn ct_new_games_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(1, table, form)
+}
+
+pub(crate) fn ct_new_stat_box(table: usize, form: usize) -> usize {
+    ct_new_won_box(2, table, form)
+}

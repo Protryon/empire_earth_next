@@ -304,8 +304,7 @@ static MAKING: Mutex<()> = Mutex::new(());
 /// # Safety
 /// Every call for a slot passes the same size, alignment and `make`; `make` constructs its object at the address
 /// it is given and does not call this function.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_scratch(
+pub(crate) unsafe fn ee_screens_scratch(
     slot: EeScreensScratch,
     size: usize,
     align: usize,

@@ -1,7 +1,5 @@
 // Graphics Thread & User Interface Thread remaining C++ entry points, globals, layout registration, and shims.
 #include <windows.h>
-#include <new>
-#include <type_traits>
 #include <vector>
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
@@ -34,10 +32,8 @@
 #include "ee/EEMouse.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEServer.h"
-#include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
-#include "ee/EEWorld.h"
 #include "ee/EEARust.h"
 #include "ee/wonapi/WONRouting.h"
 
@@ -76,11 +72,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore9OpB2(inOp, p, a, f); }
 
 // ==== User Interface Thread shims & WON list boxes ==================================================================
-
-#define UMF(x) reinterpret_cast<UIForm*>(x)
-#define UMCT(x) (*reinterpret_cast<UIControlsTable*>(x))
-template <class T> static void EEScratchMake(void* at) { ::new (at) T(); }
-template <class T> static T& EEScratch(EeScreensScratch slot) { return *static_cast<T*>(ee_screens_scratch(slot, sizeof(T), alignof(T), std::is_trivially_default_constructible<T>::value ? nullptr : EEScratchMake<T>)); }
 
 struct EEUICWNGBLine : EeWonFrontGamesFields { UWideString mName; };
 class EEUICWonNetGamesBox : public UIListBox<EEUICWNGBLine> {
@@ -129,13 +120,13 @@ public:
     std::vector<EEUICWNSBStat> mStats;
     unsigned long mRowHeight;
 };
-extern "C" {
-uintptr_t ee_screenscpp_ct_new_rooms_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-uintptr_t ee_screenscpp_ct_new_games_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t inForm) { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
+extern "C" uintptr_t ee_screenscpp_ct_new_won_box(uint32_t k, unsigned long id, GEFont* f, float x, float y, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
+{
+    GE2DPoint p(x, y);
+    if (k == 0) return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(id, f, p, w, h, fm, idx, b));
+    if (k == 1) return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(id, f, p, w, h, fm, idx, b));
+    return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(id, f, p, w, h, fm, idx, b));
 }
-#undef UMF
-#undef UMCT
 
 // ==== WON Front Host (EEWonFrontHost.inl kept intact) ===============================================================
 static void OnGamePassword(const char* inPassword);
@@ -161,5 +152,4 @@ static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 
               offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields) &&
               offsetof(EEARust, mEdges) == offsetof(EEARust, mPoint) + sizeof(GE2DPoint) &&
               offsetof(EEARust, mText) == offsetof(EEARust, mPoll) + sizeof(TMPoll), "EEARust");
-static_assert(offsetof(EEUIFScenarioEditor, mC1A0) == sizeof(void*) &&
-              sizeof(EECampaign) == 88 && offsetof(EECampaign, mAuthorEmail) == 24 && offsetof(EECampaign, mRequiredCiv) == 80, "editor & campaign");
+static_assert(sizeof(EECampaign) == 88 && offsetof(EECampaign, mAuthorEmail) == 24 && offsetof(EECampaign, mRequiredCiv) == 80, "campaign");

@@ -1030,9 +1030,9 @@ shims! {
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
     fn ct_setup_font(manager: usize, table: usize) = ui15a_direct::ct_setup_font;
     fn ct_new_cb_list_box(table: usize, form: usize) -> usize = ui_make::ct_new_cb_list_box;
-    fn ct_new_rooms_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_rooms_box;
-    fn ct_new_games_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_games_box;
-    fn ct_new_stat_box(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_stat_box;
+    fn ct_new_rooms_box(table: usize, form: usize) -> usize = ui_make::ct_new_rooms_box;
+    fn ct_new_games_box(table: usize, form: usize) -> usize = ui_make::ct_new_games_box;
+    fn ct_new_stat_box(table: usize, form: usize) -> usize = ui_make::ct_new_stat_box;
     fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
     fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
     fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;

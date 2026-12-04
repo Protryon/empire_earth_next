@@ -203,19 +203,9 @@ pub unsafe extern "C" fn ee_ge_game_texman_new(
     unsafe { crate::ge::texobj::ee_ge_texman_new(noop_man_host, owner, path) }
 }
 
-/// `GETextureSet(width, height, coverage)` over the game's Rust texture dereference.
-#[no_mangle]
-pub extern "C" fn ee_ge_game_tset_new(
-    width: c_ulong,
-    height: c_ulong,
-    coverage: c_ulong,
-) -> *mut crate::ge::texset::EeGeTextureSet {
-    crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference)
-}
-
 /// Allocates a C++-compatible `GETextureSet*` (`Box::into_raw(Box::new(EeGeTextureSet*))`) in Rust.
 pub fn tset_make(width: c_ulong, height: c_ulong, coverage: c_ulong) -> *mut c_void {
-    Box::into_raw(Box::new(ee_ge_game_tset_new(width, height, coverage))).cast()
+    Box::into_raw(Box::new(crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference))).cast()
 }
 
 unsafe extern "C" fn tm_game_host(

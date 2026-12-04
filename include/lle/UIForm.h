@@ -10,9 +10,7 @@
 #include "lle/GERectangle.h"
 #include "rust/ui/records.h"
 #include "rust/ui/rect.h"
-#include "rust/ui/controls_table.h"
 #include "rust/ui/groupobj.h"
-#include "rust/ui/tableobj.h"
 #include "rust/ui/lle_hosts.h"
 #include "rust/ui/formobj.h"
 #include "rust/ui/lle_form.h"
@@ -42,14 +40,6 @@ static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, 
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && offsetof(GERectangle, mBottom) == offsetof(EeUiRect, bottom) &&
               offsetof(GERectangle, mLeft) == offsetof(EeUiRect, left) && offsetof(GERectangle, mRight) == offsetof(EeUiRect, right) &&
               offsetof(GERectangle, mTop) == offsetof(EeUiRect, top), "ee_ui/src/rect.rs");
-class LLE_API UIControlsTable {
-public:
-    GEFont* GetFont() const { return static_cast<GEFont*>(ee_ui_controls_table_data(this->mRust)->font); }
-    long GetID() const { return ee_ui_controls_table_data(this->mRust)->fields.id; }
-    long GetFormIndex() const { return ee_ui_controls_table_data(this->mRust)->fields.form_index; }
-    long GetBorderThickness() const { return ee_ui_controls_table_data(this->mRust)->fields.border_thickness; }
-    URust<EeUiControlsTable> mRust;
-};
 class LLE_API UIEntityGroup {
 public:
     void Disable() { ee_ui_entity_group_call(this->mRust, EeUiEntityGroupCall::Disable, 0); }
@@ -59,8 +49,6 @@ public:
 };
 class LLE_API UIForm {
 public:
-    void AddHotKey(unsigned long k, unsigned long m1, unsigned long m2, unsigned long m3, UIEvent* jp, UIEvent* p, UIEvent* ju, UIEvent* dp, unsigned long g, bool af)
-        { ee_ui_form_add_hot_key(this->mRust, k, m1, m2, m3, jp, p, ju, dp, g, af); }
     long DrawClippedText(const GERectangle& r, GEText* t, UIControl* c) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)t, (intptr_t)c, UIF4(r)); }
     UIControl* GetControl(unsigned long i) const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::Control, (intptr_t)i)); }
     UIEntityGroup* GetEntityGroup(unsigned long i) const { return reinterpret_cast<UIEntityGroup*>(this->Call(EeUiFormCall::EntityGroup, (intptr_t)i)); }
