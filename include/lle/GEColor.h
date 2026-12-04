@@ -17,12 +17,6 @@ public:
     float GetRed() const { return this->mRed; }
     float GetGreen() const { return this->mGreen; }
     float GetBlue() const { return this->mBlue; }
-    void SetRed(float inRed) { this->mRed = inRed; }
-    void SetGreen(float inGreen) { this->mGreen = inGreen; }
-    void SetBlue(float inBlue) { this->mBlue = inBlue; }
-    // red, green and blue from (to) the file (open or not); the first error
-    template <class F> long Load(F& inFile) { return ee_ge_color_load(reinterpret_cast<float(*)[3]>(&mRed), GERustFile(inFile)); }
-    template <class F> long Save(F& inFile) { return ee_ge_color_save(reinterpret_cast<const float(*)[3]>(&mRed), GERustFile(inFile)); }
 
     float mRed;                             // +0x00
     float mGreen;                           // +0x04

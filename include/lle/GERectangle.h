@@ -55,8 +55,6 @@ public:
         return inRectangle.mLeft >= this->mLeft && inRectangle.mRight <= this->mRight && inRectangle.mTop >= this->mTop &&
                inRectangle.mBottom <= this->mBottom;
     }
-    void GetCenter(GE2DPoint& outCenter) const
-        { outCenter = GE2DPoint((this->mRight - this->mLeft) * 0.5f + this->mLeft, (this->mBottom - this->mTop) * 0.5f + this->mTop); }
     GE2DPoint GetTopLeft() const { return GE2DPoint(this->mLeft, this->mTop); }
     GE2DPoint GetTopRight() const { return GE2DPoint(this->mRight, this->mTop); }
     void RoundToNearest()   // each edge to the nearest whole value
@@ -68,9 +66,6 @@ public:
     bool And(const GERectangle& inRectangle) { return ee_ge_rect_and_in_place(GERust(*this), GERust(inRectangle)); }
     bool And(const GERectangle& inRectangle, GERectangle& outRectangle) const
         { return ee_ge_rect_and(GERust(*this), GERust(inRectangle), GERust(outRectangle)); }
-    // left, top, right and bottom from (to) an open file; kErrorNotOpen when it is not open, else the first error
-    template <class F> long Load(F& inFile) { return ee_ge_rect_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(F& inFile) const { return ee_ge_rect_save(GERust(*this), GERustFile(inFile)); }
 };
 
 #endif

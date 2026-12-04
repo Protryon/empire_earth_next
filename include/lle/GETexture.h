@@ -19,9 +19,7 @@ typedef EeGeTStage GETStage;               // sizeof 0x20; the record is Rust's 
 class LLE_API GETexture : public UReferenceCounter {   // sizeof 0x6c (vector deleting dtor 0xe255)
 public:
 
-    void* GetData() { return (void*)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameData); }
     bool GetCreateMIPMaps() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::CreateMipMaps) != 0; }
-    GESurface* GetFrameSurface() const { return (GESurface*)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameSurface); }
     const GETextureCoordinate& GetFrameTopLeftCorner() const { return *(const GETextureCoordinate*)ee_ge_tex_corner(this->mRust); }
     unsigned long GetHeight() const { return this->GetSurface()->GetHeight(); }   // logical (GESurface::GetLogicalShift)
     unsigned long GetWidth() const { return this->GetSurface()->GetWidth(); }
@@ -39,19 +37,6 @@ public:
     void Dereference() { ee_ge_tex_dereference(this->mRust); }
     // Returns the surface's allocated size, times the frame count when each frame has its own texture
     unsigned long GetAllocatedSize() { return ee_ge_tex_allocated_size(this->mRust); }
-    long Lock(unsigned char*& outMemory, unsigned long& outBytesPerRow) { return ee_ge_tex_lock(this->mRust, &outMemory, &outBytesPerRow); }
-    void SetStageAlphaMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::AlphaMode, inMode); }
-    void SetStageColorMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::ColorMode, inMode); }
-    void SetStageMagFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MagFilterMode, inMode); }
-    void SetStageMinFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MinFilterMode, inMode); }
-    // (a texture pack's texture keeps MIP filtering where none is asked for: texobj_tex.rs)
-    void SetStageMipFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MipFilterMode, inMode); }
-    void SetStageTextureAddressingMode(unsigned long inMode, unsigned long inStage)
-    {
-        ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::TextureAddressingMode, inMode);
-    }
-    // Unlocks the texture's surface
-    long Unlock() { return ee_ge_tex_unlock(this->mRust); }
     // ??1GETexture@@MAE@XZ (protected: released through Dereference): its extra animation frames, its rasterizer
     // handle and its surface released
     ~GETexture() { ee_ge_tex_destroy(this->mRust); }
@@ -62,10 +47,6 @@ public:
     GETexture(GESurface* inSurface, GETextureManager* inManager) : UReferenceCounter(URefKind<GETexture>(EeRefKind::GeTexture)) { this->mRust = ee_ge_tex_new_on_surface(&GETexture::Host, this, inManager, inSurface); }
     unsigned long GetFrameFormat() const   // ?GetFrameFormat@GETexture@@ABEKXZ
         { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameFormat); }
-    // port (D9): the frames of a texture's PNG files, decoded by Rust (GEFindTextureFile), in place of a texture file
-    long Load(const EeOfTexture* inTexture, GESurfaceDescription& inDescription, GEScreen* inScreen,
-              bool inCreateMIPMaps, long inNumMipLevelsToDrop, unsigned long inFrameFormat)
-        { return ee_ge_tex_load(this->mRust, inTexture, (EeGeSurfaceDescription*)&inDescription, inScreen, inCreateMIPMaps, inNumMipLevelsToDrop, inFrameFormat); }
     // port: the members the friends read and write (the manager's host, the store gate's digest), this texture's own
     // (GetData, GetIsCompressed and GetIsPromoted read the current frame's)
     bool GetIsManaged() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::IsManaged) != 0; }

@@ -26,22 +26,7 @@ public:
         { GECpp(this->mOrthographicDenormalization).Apply(inPoint, outPoint); }
     void DenormalizePerspectivePoint(const GE3DPoint& inPoint, float inW, GE3DPoint& outPoint) const
         { ee_ge_viewport_denormalize_perspective(this, GERust(inPoint), inW, GERust(outPoint)); }
-    const GETransformation& GetCamera() const { return GECpp(this->mCamera); }
     const GETransformation& GetCameraInverse() const { return GECpp(this->mCameraInverse); }
-    float GetFrontClippingDistance() const { return this->mFrontClippingDistance; }
-    void GetFrustrumWorldPlanes(std::vector<GE3DPlane>& outPlanes, bool inOrthographic) const
-        { this->GetFrustrumWorldPlanes(this->GetViewRectangle(), outPlanes, inOrthographic); }
-    // the six world-space planes of the frustum under a screen rectangle (the vector resized to them)
-    void GetFrustrumWorldPlanes(const GERectangle& inRectangle, std::vector<GE3DPlane>& outPlanes,
-                                bool inOrthographic) const
-    {
-        outPlanes.resize(6);
-        ee_ge_viewport_frustum_planes(this, GERust(inRectangle), inOrthographic, GERust(outPlanes[0]));
-    }
-    float GetHalfHeight() const { return this->mHalfHeight; }
-    float GetHalfWidth() const { return this->mHalfWidth; }
-    const GERectangle& GetOrthographicRectangle() const { return GECpp(this->mOrthographicRectangle); }
-    float GetRearClippingDistance() const { return this->mRearClippingDistance; }
     const GERectangle& GetViewRectangle() const { return GECpp(this->mViewRectangle); }
     float GetXCenter() const { return this->mXCenter; }
     float GetYCenter() const { return this->mYCenter; }
@@ -51,9 +36,6 @@ public:
         { ee_ge_viewport_normalize_camera_point(this, GERust(inPoint), false, GERust(outPoint), &outW); }
     void NormalizePerspectiveCameraPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint, float& outW)
         { ee_ge_viewport_normalize_camera_point(this, GERust(inPoint), true, GERust(outPoint), &outW); }
-    // the camera, its look-at vector and inverse, and the projections
-    void SetCamera(const GETransformation& inCamera) { ee_ge_viewport_set_camera(this, GERust(inCamera)); }
-    void SetOrthographicRectangle(const GERectangle& inRectangle) { ee_ge_viewport_set_orthographic_rectangle(this, GERust(inRectangle)); }
     void SetViewRectangle(const GERectangle& inRectangle) { ee_ge_viewport_set_view_rectangle(this, GERust(inRectangle)); }
 };
 

@@ -44,8 +44,6 @@ public:
     {
         return (GETexture*)ee_ge_texman_load(this->mRust, inName, (const EeGeTextureDescription*)&inDescription);
     }
-    // Wraps a surface in a new managed texture, named by a running counter, with modulate blending
-    GETexture* MakeTexture(GESurface* inSurface) { return (GETexture*)ee_ge_texman_make(this->mRust, inSurface); }
     // Reloads every cached texture from its files (or recreates its surface when they are gone),
     // then reapplies the frames' saved stage settings to the whole texture; returns the last result
     long RefreshAllTextures() { return ee_ge_texman_refresh_all(this->mRust); }
@@ -54,10 +52,6 @@ public:
     // Removes and releases every texture nobody else references; returns 5 if any are still in use
     long RemoveAllTextures() { return ee_ge_texman_remove_all(this->mRust); }
     void SetScreen(GEScreen* inScreen) { ee_ge_texman_set_screen(this->mRust, inScreen); }
-    // the pack's name of a "textures\..." file ("textures\x" -> "textures-4x\x"; false for a name outside
-    // "textures\" or with no pack directory, for a picture read as data and while the pack is off), and the logical
-    // shift and extra MIP drop of its files: for pictures loaded around the texture manager (RTSMouse's pointers)
-    static bool GetTexturePackName(const UString& inName, UString& outName) { return ee_ge_texpack_name(inName, &outName); }
     static long GetTexturePackLogicalShift() { return ee_ge_texpack_logical_shift(); }
     // the calls the Rust object makes on other objects (GETexture.cpp)
     static intptr_t Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);

@@ -21,16 +21,6 @@ public:
     GEVertexArray(unsigned long inType, unsigned long inCount)   // type 0 standard, 1 coloured
         : mRust(ee_ge_va_new(inType, inCount)) { this->mVertices = ee_ge_va_vertices(this->mRust); }
     ~GEVertexArray() { ee_ge_va_destroy(this->mRust); }
-    unsigned long GetType() const { return ee_ge_va_type(this->mRust); }
-    void SetVertex(const GEColor& inColor, const GE3DPoint& inPoint, const GEVector& inNormal,
-                   const GETextureCoordinate& inCoordinate, float inOpacity, unsigned long inIndex)
-    {
-        ee_ge_va_set_vertex(this->mRust, Floats(&inColor), Floats(&inPoint), Floats(&inNormal), Floats(&inCoordinate),
-                            inOpacity, inIndex);
-    }
-    void* GetVertices() const { return this->mVertices; }   // the GPU's vertices (GXVERTEX or GXVERTEX_STD_COLOR)
-
-    static float* Floats(const void* inValue) { return reinterpret_cast<float*>(const_cast<void*>(inValue)); }
 
     void* mVertices;                        // the Rust array's vertices
     EeGeVertexArray* mRust;
@@ -47,7 +37,6 @@ class LLE_API GEPolygonArray {
 public:
     explicit GEPolygonArray(unsigned long inCount) : mRust(ee_ge_pa_new(inCount)) { this->mIndices = ee_ge_pa_indices(this->mRust); }
     ~GEPolygonArray() { ee_ge_pa_destroy(this->mRust); }
-    const unsigned short* GetIndices() const { return this->mIndices; }   // three per triangle
 
     unsigned short* mIndices;               // the Rust array's indices
     EeGePolygonArray* mRust;

@@ -34,13 +34,7 @@ public:
         return theVector;
     }
     void Normalize() { ee_ge_vector_normalize(GERust(*this)); }
-    // inline (no import in Default.dll; LLE's exported body 0xc3d4 is this expression; 0xc29f keeps the scale in
-    // st0 across the three products, its tail-merged branches load only the scale)
     void Scale(float inScale, GEVector& outVector) const { outVector = GEVector(inScale * this->mX, inScale * this->mY, inScale * this->mZ); }
-    void SetX(float inX) { this->mX = inX; }  // inline (exported 0x54ae4 / 0xc56c / 0xc576)
-    void SetY(float inY) { this->mY = inY; }
-    template <class F> long Load(F& inFile) { return ee_ge_vector_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(F& inFile) const { return ee_ge_vector_save(GERust(*this), GERustFile(inFile)); }
 };
 
 class GE3DPoint : public EeGe3DPoint {   // the Rust record (mX, mY, mZ; rust/base/math.h)
@@ -64,18 +58,9 @@ public:
     bool operator==(const GETransformation& inTransformation) const;   // (exact; lle/GETransformation.h)
     // inline (InterpolateTo 0xdae4 expands it); its exported copy is ICF-folded into GEVector's 0x1000c29f
     bool operator!=(const GE3DPoint& inPoint) const { return mX != inPoint.mX || mY != inPoint.mY || mZ != inPoint.mZ; }
-    void Clear() { *this = GE3DPoint(); }
-    void GetChecksum(ESChecksum& ioChecksum) const {}
     float GetX() const { return this->mX; }
     float GetY() const { return this->mY; }
     float GetZ() const { return this->mZ; }
-    // x, y and z from (to) an open file; kErrorNotOpen when it is not open, else the first read (write) error
-    template <class F> long Load(F& inFile) { return ee_ge_3d_point_load(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Load(unsigned long, unsigned long, F& inFile) { return this->Load(inFile); }
-    template <class F> long Save(F& inFile) const { return ee_ge_3d_point_save(GERust(*this), GERustFile(inFile)); }
-    template <class F> long Save(unsigned long, unsigned long, F& inFile) const { return this->Save(inFile); }
-    void SetX(float inX) { this->mX = inX; }
-    void SetY(float inY) { this->mY = inY; }
 };
 
 #endif

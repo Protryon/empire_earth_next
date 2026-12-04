@@ -28,31 +28,11 @@ public:
                            GEColor& outBottomLeft) const
         { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::Colors, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
     float GetHeight() const { return ee_ge_bmp_getf(this->mRust, EeGeBmpFloat::Height); }
-    const GE2DPoint& GetLocation() const { return *(const GE2DPoint*)ee_ge_bmp_location(this->mRust); }  // exported, ICF-folded (0x38b41)
     GETexture* GetTexture(unsigned long inScreen) const { return (GETexture*)ee_ge_bmp_texture(this->mRust, inScreen); }
-    void GetTextureCoordinatesPerVertex(GETextureCoordinate& outTopLeft, GETextureCoordinate& outTopRight,
-                                        GETextureCoordinate& outBottomRight, GETextureCoordinate& outBottomLeft) const
-        { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::Uvs, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
     float GetWidth() const { return ee_ge_bmp_getf(this->mRust, EeGeBmpFloat::Width); }
-    float GetXScale() const { return ee_ge_bmp_getf(this->mRust, EeGeBmpFloat::XScale); }  // exported (ICF-folded 0x100112ce)
-    float GetYScale() const { return ee_ge_bmp_getf(this->mRust, EeGeBmpFloat::YScale); }
-    void SetColor(const GEColor& inColor) { this->SetColorPerVertex(inColor, inColor, inColor, inColor); }
-    void SetColorPerVertex(const GEColor& inTopLeft, const GEColor& inTopRight, const GEColor& inBottomRight,
-                           const GEColor& inBottomLeft)
-        { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::SetColors, &inTopLeft, &inTopRight, &inBottomRight, &inBottomLeft); }
-    void SetLocation(const GE2DPoint& inLocation) { ee_ge_bmp_set_location(this->mRust, (const EeGe2DPoint*)&inLocation); }
-    void SetOpacity(float inOpacity) { ee_ge_bmp_set_values(this->mRust, false, inOpacity, inOpacity, inOpacity, inOpacity); }
+    void SetColor(const GEColor& inColor)
+        { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::SetColors, &inColor, &inColor, &inColor, &inColor); }
     void SetTexture(GETexture* inTexture, unsigned long inScreen) { ee_ge_bmp_set_texture(this->mRust, inTexture, inScreen); }
-    void SetTextureCoordinates(GETextureCoordinate& inTopLeft, GETextureCoordinate& inTopRight,
-                               GETextureCoordinate& inBottomRight, GETextureCoordinate& inBottomLeft)
-        { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::SetUvs, &inTopLeft, &inTopRight, &inBottomRight, &inBottomLeft); }
-#ifdef __clang__
-    // VC6 bound temporaries to the non-const reference parameters above; clang does not. These const overloads
-    // forward to them (clang build only; remove once the parameters themselves are const).
-    void SetTextureCoordinates(const GETextureCoordinate& inTopLeft, const GETextureCoordinate& inTopRight,
-                               const GETextureCoordinate& inBottomRight, const GETextureCoordinate& inBottomLeft)
-        { SetTextureCoordinates(const_cast<GETextureCoordinate&>(inTopLeft), const_cast<GETextureCoordinate&>(inTopRight), const_cast<GETextureCoordinate&>(inBottomRight), const_cast<GETextureCoordinate&>(inBottomLeft)); }
-#endif
     EeGeBitmap* GetRust() const { return this->mRust; }
     static const EeGeRectangle* R(const GERectangle& inRectangle) { return reinterpret_cast<const EeGeRectangle*>(&inRectangle); }
     // (ComputeRotation 0x1000fbb9 is the Rust object's; the calls on other objects are GEVertexHost's, lle/GELine.h)
