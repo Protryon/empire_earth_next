@@ -3548,6 +3548,15 @@ void ee_gamecpp_client_init(void *client);
 /// EEClient's destructor body.
 void ee_gamecpp_client_drop(void *client);
 
+/// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).
+void *ee_gamecpp_comms_alloc(size_t size);
+
+/// Frees memory allocated by `ee_gamecpp_comms_alloc`.
+///
+/// # Safety
+/// `ptr` came from `ee_gamecpp_comms_alloc` (or is NULL) and is not used after.
+void ee_gamecpp_comms_free(void *ptr);
+
 /// EEClient::ResetFastSelection.
 void ee_gamecpp_client_reset_fast(void *client);
 

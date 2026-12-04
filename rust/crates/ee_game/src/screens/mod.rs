@@ -180,7 +180,7 @@ pub mod diplomacy;
 mod diplomacy_ffi;
 pub mod editor_actions;
 #[cfg(not(test))]
-mod editor_actions_ffi;
+pub(crate) mod editor_actions_ffi;
 pub mod editor_area;
 #[cfg(not(test))]
 mod editor_area_ffi;
@@ -279,7 +279,7 @@ pub mod editor_unit;
 pub(crate) mod editor_unit_ffi;
 pub mod editor_whole;
 #[cfg(not(test))]
-mod editor_whole_ffi;
+pub(crate) mod editor_whole_ffi;
 pub(crate) mod editor_world;
 pub mod factories;
 pub mod frame;

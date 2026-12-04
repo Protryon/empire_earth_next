@@ -3,11 +3,8 @@
 #define EE_EECIVILIZATIONMANAGER_H
 #include "rust/sim/tech.h"
 #include "rust/data/ffi.h"
-#include "ee/EECivUpgrade.h"
 
-struct EECivilizationEntry : EeTechCivEntry {
-    const char* GetFileName() const { return this->mFileName; }
-};
+struct EECivilizationEntry : EeTechCivEntry {};
 
 class EECivilizationManager {
 public:

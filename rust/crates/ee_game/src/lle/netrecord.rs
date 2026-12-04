@@ -728,6 +728,9 @@ mod ffi {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) use ffi::ee_ne_record_build;
+
 #[cfg(test)]
 mod tests {
     use super::*;

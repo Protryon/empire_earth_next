@@ -1,7 +1,6 @@
 // EECivilization.h
 #ifndef EE_EECIVILIZATION_H
 #define EE_EECIVILIZATION_H
-#include "ee/EECivUpgrade.h"
 #include "rust/sim/records.h"
 #include "rust/game/civilization.h"
 #include "rust/sim/units.h"

@@ -9,6 +9,8 @@
 #include "rust/sim/units.h"
 #include "rust/sim/app.h"
 #include "rust/sim/world.h"
+#include "rust/sim/tech_tree_ids.h"
+#include "rust/sim/tech_consts.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/rts.h"
 #include "rust/game/tech_tree.h"
@@ -17,18 +19,10 @@
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
-#include "lle/NEMessage.h"
-#include "lle/NESynchronousServer.h"
-#include "lle/UResourceFile.h"
+#include "lle/GEScreen.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/FSChunk.h"
-#include "lle/GETextureSet.h"
-#include "lle/GEScreen.h"
-#include "lle/GERasterizer.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/UITextLabel.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEGlobalStorage.h"
@@ -38,29 +32,18 @@
 #include "ee/EEUnit.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEDoppelgangerManager.h"
-#include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEServer.h"
-#include "ee/EEClient.h"
 #include "ee/EEARust.h"
-#include "ee/EESEARust.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
-#include "ee/EEScreenEvent.h"
-#include "ee/EEPlayer.h"
+#include "ee/EEMouse.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
 #include "ee/EEGameState.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/EEUIMiniMap.h"
-#include "ee/EEUIFScenarioEditor.h"
-#include "ee/EEUIFMainGame.h"
-#include "ee/EEUIShell.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EEWorldLayout.h"
-#include "ee/EEMessage.h"
-#include "ee/EEMouse.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
@@ -78,8 +61,6 @@ static_assert(IDS_ARIAL == 1 && IDS_TIMES_NEW_ROMAN == 2 && IDS_COURIER_NEW == 3
 static_assert(sizeof(GEVideoMode) == 5 * sizeof(unsigned long) && sizeof(GE2DPoint) == 2 * sizeof(float) && sizeof(GERectangle) == sizeof(EeGeRectangle), "startup.rs");
 static_assert(offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields), "game_actions_cpp_host.rs");
 
-extern long gDefaultTerrain;
-extern EEMiniMap* gMiniMap;
 extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThreadName, gMousePointerThreadName, gScenarioEditorThreadName;
 
 // Global objects constructed in original link order (0x53e967..0x53f27c).
@@ -116,24 +97,19 @@ EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTab
 UMemoryPool<EEComplexUnit> EEComplexUnit::sMemoryPool;
 GETransformation gMiniMapTransformation;
 
-// App/World/Map/Unit constructors & destructors.
+// App/World/Unit constructors & destructors.
 EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1) { ee_app_ambient_default(this); }
 EEAmbientSoundManager::~EEAmbientSoundManager() { ee_app_ambient_stop_sounds(this, &this->mAnalyzer, this, ee_gamecpp_ambient_host, false); ee_gamecpp_ambient_clear(this); }
 EECameraControl::EECameraControl() { ee_gamecpp_camera_new(this, this); }
 EEGameOptionsPlayer::EEGameOptionsPlayer() { ee_app_options_player_default(this); this->mName = gEmptyString; }
 EEGameOptions::EEGameOptions() { ee_gamecpp_options_init(this); }
-EEGameOptions::EEGameOptions(const EEGameOptions& inOther) { ee_gamecpp_options_copy(this, &inOther); }
 EEGameOptions::~EEGameOptions() { TSScheduler::DestroyReadWriteLock(this->mLock); }
-EEGameOptions& EEGameOptions::operator=(const EEGameOptions& inOther) { ee_gamecpp_options_assign(this, &inOther); return *this; }
 EEGameSettings::EEGameSettings() { ee_app_settings_default(this); this->mRasterizerName = "Direct3D"; }
 EEGameState::EEGameState() : mChecksum(true) { ee_gamecpp_state_init(this); }
 EEGameState::~EEGameState() { ee_gamecpp_state_destroy(this); }
 EEWorld::EEWorld() { ee_rts_world_construct(this); ee_gamecpp_world_init(this); }
 EEWorld::~EEWorld() { ee_gamecpp_world_destroy(this); ee_rts_world_destruct(this); }
 EECampaign::EECampaign() { this->mDirectory = (const char*)(gStartupDirectory + "data\\"); this->mRequiredCiv = ""; this->mBackgroundImage = ""; }
-EEMap::EEMap() { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct_empty(this); }
-EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain) { ee_rts_map_construct(this, 0.40824828f); this->mTerrainMesh = new GETerrainMesh; ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain); }
-EEMap::~EEMap() { ee_gamecpp_map_destroy(this); ee_rts_map_destruct(this); delete this->mTerrainMesh; }
 
 // Kept out of line for tools/build.py HARNESS_HOOKS.
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)
@@ -141,9 +117,7 @@ bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& ou
     return ee_gamecpp_point_unit_or_tile(&inPoint, (void**)&outTile, &outPoint, inFlag);
 }
 
-void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer) { ee_units_ub_body(EE_UNITS_UB_DO_PREVIEW_WALL, (uint64_t)(uintptr_t)&inTiles, 0, inTechnology, inPlayer, 0); }
 bool EEIsValidName(const UWideString& inName) { return ee_screens_valid_name(inName, inName.GetLength()); }
-RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
 
 // Unit classes, units, and pools.
 EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel) : UReferenceCounter(URefKind<EEUnitClass>(EeRefKind::UnitClass)) { ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
@@ -169,31 +143,20 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     typedef EeGameCpp O;
     switch (inOp) {
     case O::WorldLayoutRegister: EEWorldLayoutRegister(); break;
-    case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false); break;
     case O::PlHerdsPush: ((std::vector<EEHerd*>*)p)->push_back((EEHerd*)a[0]); break;
     case O::MemFileNew: return P64(new FSMemoryFile((unsigned long)a[0], a[1] != 0, (long)a[2]));
     case O::MemFileDelete: delete (FSMemoryFile*)p; break;
-    case O::StDeleteMap: delete (EEMap*)p; break;
-    case O::StNewMap: return P64(new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain));
-    case O::StNewEmptyMap: return P64(new EEMap);
     case O::PwUnitCreate: return P64(EEUnit::Create());
     case O::FileSpecNew: return P64(new FSFileSpec);
     case O::CampaignNew: return P64(new EECampaign);
     case O::CampaignDelete: delete (EECampaign*)p; break;
-    case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
-    case O::CreateGameWindow: return gRasterizer->GetScreen(SCREEN_ID)->CreateAWindow(GE2DPoint(f[0], f[1]), (unsigned long)a[0], (unsigned long)a[1], UString("Empire Earth Expansion"), UString("Empire Earth: The Art of Conquest"), gGameWindow, (long)a[2], NULL);
-    case O::DeleteGameWindow: delete std::exchange(gGameWindow, nullptr); break;
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p); break;
     case O::NewFsPath: return P64(new FSPath);
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0); break;
     case O::GfxDelete: delete std::exchange(gGraphics, nullptr); break;
-    case O::CommDelete: case O::EntryDeleteCommunicationsKeep: EEDeleteCommunications(gCommunications); break;
-    case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr)); break;
     case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1); break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false); break;
-    case O::DeleteUIManager: delete std::exchange(gUIManager, nullptr); break;
-    case O::EntryRegisterNeMessages: NEMessage::RegisterKnownMessages(); break;
     default: return EECore9OpA(inOp, p, a, f);
     }
     return 0;
@@ -205,10 +168,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::MpDeleteTiles: delete[] ((EEMap*)p)->mTileArray; break;
     case O::MpNewTiles: ((EEMap*)p)->mTileArray = new EETile[a[0]]; break;
-    case O::MpNewTextureSet: return P64(new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage));
-    case O::EntryNewClient: gCommunications = new EEClient; break;
-    case O::EntryNewJoinOrHost: return P64(static_cast<EEAction*>(new EEAJoinOrHostAGame((long)a[0], UWideString((const char*)a[1]), UWideString((const char*)a[2]))));
-    case O::EntryNewServer: gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); break;
     default: return EERoUnitsOp(inOp, p, a, f);
     }
     return 0;
@@ -275,28 +234,6 @@ extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int6
     return 0;
 }
 
-// Screens / editor / game action C++ shims.
-extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
-extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs) { return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3])); }
+// Game action C++ shims (EEARust has std::vector<unsigned long> mPlayers).
 extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }
 extern "C" uintptr_t ee_screenscpp_cbh_reset_players_from(const unsigned long* inPlayers, size_t inCount) { return (uintptr_t) new EEAResetAllPlayerInfo(std::vector<unsigned long>(inPlayers, inPlayers + inCount)); }
-extern "C" intptr_t ee_screenscpp_seax_cpp(uint32_t inOp, void*, void*, float*, int32_t* i, float*)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
-    case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
-    case EE_SCREENS_SEAX_PAINT_NEW: return (intptr_t)static_cast<EEAction*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], EETerrainTable::Get(i[0])->mColorType));
-    }
-    return 0;
-}
-
-extern "C" int64_t ee_screenscpp_ga_cpp(uint32_t inOp, EeScreensGaFields* r, void*, int64_t* i, float*)
-{
-    EEARust* a = static_cast<EEARust*>(r);
-    switch (inOp) {
-    case EE_SCREENS_GAH_N_NEW_SERVER: gCommunications = new EEServer(a->mGameName, gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, i[1] != 0); return 0;
-    case EE_SCREENS_GAH_N_EVENT: return (intptr_t)EECreateScreenEvent(i[1]);
-    case EE_SCREENS_GAH_N_NEW_MIGRATED: gCommunications = new EEServer(UWideString("Migrated Server"), gGamePreferences.mSettings.GetNetworkAdapter(), (unsigned long)i[1], (unsigned long)i[2], false, false); return 0;
-    }
-    return 0;
-}

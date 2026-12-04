@@ -3,8 +3,6 @@
 #define EE_EEPLAYER_H
 #include "lle/GEColor.h"
 #include "ee/EECivilization.h"
-#include "ee/EEResourceType.h"
-#include "ee/EETechTreeTechID.h"
 #include "rust/sim/records.h"
 
 class EEPlayer;

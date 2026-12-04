@@ -233,6 +233,115 @@ pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
     unsafe { ee_ts_section_free(client_object(c).fast) };
 }
 
+/// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_comms_alloc(size: usize) -> *mut c_void {
+    // SAFETY: standard C allocator, zeroed
+    unsafe { libc::calloc(1, size.max(1)) }
+}
+
+/// Frees memory allocated by `ee_gamecpp_comms_alloc`.
+///
+/// # Safety
+/// `ptr` came from `ee_gamecpp_comms_alloc` (or is NULL) and is not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_comms_free(ptr: *mut c_void) {
+    if !ptr.is_null() {
+        libc::free(ptr);
+    }
+}
+
+/// `NESynchronousCommunications` 3-pointer head (`mComms`, `mServer`, `mClient`).
+#[repr(C)]
+struct CommsHeadPtrs {
+    comms: *mut ee_net::net::ffi_comms::EeNetComms,
+    server: *mut ee_net::net::ffi_server::EeNetServer,
+    client: *mut ee_net::net::ffi_client::EeNetClient,
+}
+
+/// Allocates and constructs an `EEServer` (`new EEServer(...)`).
+///
+/// # Safety
+/// `name` is a valid NUL-terminated string.
+pub unsafe fn server_new(
+    name: *const core::ffi::c_char,
+    network_adapter: c_ulong,
+    ct: c_ulong,
+    pt: c_ulong,
+    allow_new: bool,
+    announce: bool,
+) -> *mut c_void {
+    let raw = ee_gamecpp_comms_alloc(core::mem::size_of::<ServerObject>());
+    let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct as u32);
+    let net = &mut *(raw as *mut CommsHeadPtrs);
+    net.comms = comms;
+    let pref = super::global_objects::pref();
+    net.server = ee_net::net::ffi_server::ee_net_sv_new_game(
+        raw,
+        ee_gamecpp_server_game_host,
+        ee_gamecpp_server_mm_host,
+        crate::lle::nemsg::ee_lle_ne_queue_host,
+        comms,
+        16,
+        0x15e,
+        0x3c,
+        pref.mMaxPTsPerSecond as c_ulong,
+        pref.mMinPTsPerSecond as c_ulong,
+        100.0f32 / pref.mPTRateTuningThreshold as f32,
+        pref.mMaxCTSendInterval as c_ulong,
+        pref.mCTSendIntervalStepUp as c_ulong,
+        pref.mCTSendIntervalStepDown as c_ulong,
+        ct,
+        pt,
+        name,
+        allow_new,
+        announce,
+        network_adapter,
+    );
+    ee_gamecpp_server_init(raw);
+    raw
+}
+
+/// Allocates and constructs an `EEClient` (`new EEClient`).
+///
+/// # Safety
+/// Must be called on the main thread when the network subsystem is initialized.
+pub unsafe fn client_new() -> *mut c_void {
+    let raw = ee_gamecpp_comms_alloc(core::mem::size_of::<ClientObject>());
+    let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
+    let net = &mut *(raw as *mut CommsHeadPtrs);
+    net.comms = comms;
+    net.client = ee_net::net::ffi_client::ee_net_cl_new(
+        raw,
+        ee_gamecpp_client_game_host,
+        crate::lle::nemsg::ee_lle_ne_queue_host,
+        comms,
+        true,
+    );
+    ee_gamecpp_client_init(raw);
+    raw
+}
+
+/// Destroys and frees an `EEServer` or `EEClient` (`EEDeleteCommunications`).
+///
+/// # Safety
+/// `comms` is NULL or a live `EEServer`/`EEClient` allocated via `ee_gamecpp_comms_alloc`.
+pub unsafe fn comms_delete(comms: *mut c_void) {
+    if comms.is_null() {
+        return;
+    }
+    let net = &*(comms as *const CommsHeadPtrs);
+    if !net.server.is_null() {
+        ee_gamecpp_server_drop(comms);
+        ee_net::net::ffi_server::ee_net_sv_free(net.server);
+    } else {
+        ee_gamecpp_client_drop(comms);
+        ee_net::net::ffi_client::ee_net_cl_free(net.client);
+    }
+    ee_net::net::ffi_comms::ee_net_comms_free(net.comms);
+    ee_gamecpp_comms_free(comms);
+}
+
 /// EEClient::ResetFastSelection.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_client_reset_fast(client: *mut c_void) {

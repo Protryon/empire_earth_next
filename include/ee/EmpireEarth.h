@@ -1,7 +1,6 @@
 // EmpireEarth.h: game globals defined by Empire Earth.cpp.
 #ifndef EE_EMPIREEARTH_H
 #define EE_EMPIREEARTH_H
-#include "ee/EECivUpgrade.h"
 #include <stdint.h>
 
 class GE2DPoint; class GE3DPoint; class UResourceFile; class EEUserInterface;
