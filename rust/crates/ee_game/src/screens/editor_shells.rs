@@ -42,9 +42,9 @@ pub(crate) const SLIDER: u32 = 6;
 pub(crate) const CONTROL: u32 = 7;
 
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
-pub(crate) fn args(id: c_ulong, form: usize, index: c_ulong, border: c_ulong, r: [f32; 4]) -> Make {
+pub(crate) fn args(id: u32, form: usize, index: u32, border: c_ulong, r: [f32; 4]) -> Make {
     let rect = UiRect::new(r[0], r[1], r[2], r[3]);
-    Make::of(K::Button, id, form as *mut c_void, index, border, rect)
+    Make::of(K::Button, id as c_ulong, form as *mut c_void, index as c_ulong, border, rect)
 }
 
 /// `GERectangle(GE2DPoint(x, y), w, h)`: the right and bottom edges inside.
@@ -259,7 +259,7 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
     let text = TEXT.with(|t| t.borrow().clone());
     let lines = || LINES.with(|l| l.borrow().clone());
     let m = |border: c_ulong| {
-        let mut m = args(c.id as c_ulong, form, c.index as c_ulong, border, *f);
+        let mut m = args(c.id as u32, form, c.index as u32, border, *f);
         m.font = font as isize;
         m
     };

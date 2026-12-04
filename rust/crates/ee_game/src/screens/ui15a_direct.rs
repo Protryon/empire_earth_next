@@ -64,8 +64,6 @@ mod sys {
     use core::ffi::{c_char, c_ulong, c_void};
 
     extern "C" {
-        /// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
         pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
         /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
@@ -430,13 +428,13 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
 /// `static_cast<EEAction*>(new EEAUserPauseGame)`.
 pub(crate) fn user_pause_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(kind)`
-    unsafe { sys::ee_screenscpp_ga_new(EE_SCREENS_GA_PAUSE) as usize }
+    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(EE_SCREENS_GA_PAUSE) as usize }
 }
 
 /// `static_cast<EEAction*>(new EEAPlayerEvent)`.
 pub(crate) fn player_event_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(kind)`
-    unsafe { sys::ee_screenscpp_ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize }
+    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize }
 }
 
 pub(crate) fn new_local_server() {
@@ -501,7 +499,8 @@ struct GaActionStrings {
 pub(crate) fn boot_client_new(id: i32) -> usize {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
     unsafe {
-        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT)
+            as *mut GaActionStrings;
         (*act).action.ga.mStringID = id;
         (*act).action.ga.mNoPop = true;
         act as usize
@@ -512,7 +511,8 @@ pub(crate) fn boot_client_new(id: i32) -> usize {
 pub(crate) fn boot_client_host_gone_new() -> usize {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_BOOT)`
     unsafe {
-        let act = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT)
+            as *mut GaActionStrings;
         (*act).action.ga.mStringID = ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32;
         (*act).action.ga.mNoPop = false;
         act as usize
@@ -523,8 +523,8 @@ pub(crate) fn boot_client_host_gone_new() -> usize {
 pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_SAVE_GAME)` and live shim texts
     unsafe {
-        let act =
-            sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME) as *mut GaActionStrings;
+        let act = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME)
+            as *mut GaActionStrings;
         (*act).action.ga.mFlag = true;
         ee_base::ustring::ee_ustring_copy_text((*act).file_name.rec, name.ptr.cast(), 0, name.len as c_ulong, 0, true);
         ee_base::ustring::ee_ustring_copy_text(
@@ -1302,7 +1302,9 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         EE_SCREENS_SH_PAINT_NEW => {
             // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record
             unsafe {
-                let p = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+                let p = crate::gamecpp::game_actions_cpp_host::ga_new(
+                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+                );
                 let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
                 (*fields).mPaint =
                     crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0);
@@ -1879,7 +1881,8 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
     });
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_UPGRADE)` and live unit
     unsafe {
-        let action = sys::ee_screenscpp_ga_new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE) as usize;
+        let action =
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE) as usize;
         let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
         crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
             fields,
@@ -1920,7 +1923,7 @@ pub(crate) fn pt_face_texture(p: usize) {
     let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
         (f.mPortrait as usize, f.mButton as usize)
     });
-    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index());
+    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index() as u32);
 }
 
 pub(crate) fn pt_face_bitmap(p: usize) {
@@ -2351,7 +2354,7 @@ pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
         true,
         bitmap as *mut c_void,
         (&rect as *const ee_ui::rect::UiRect).cast(),
-        scr,
+        scr as c_ulong,
     );
 }
 
@@ -3097,7 +3100,7 @@ pub(crate) fn sb_stretch(call: usize, icon: i64, rectangle: i64, ctl: i64) {
     // SAFETY: live icon bitmap (`GEBitmap` derives from `UReferenceCounter`; `mRust` via `cppobj::counted`)
     unsafe {
         let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*ib).mBitmap as usize);
-        ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr);
+        ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr as c_ulong);
     }
 }
 
@@ -3228,7 +3231,7 @@ fn sbt_object_icon(call: usize, face: bool) {
         face,
         icon,
         (&rect as *const ee_ui::rect::UiRect).cast(),
-        scr,
+        scr as c_ulong,
     );
 }
 
@@ -3354,7 +3357,7 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
 /// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
 pub(crate) fn um_register_game_event(manager: usize) {
     extern "C" fn cb(form: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id)
+        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3362,7 +3365,7 @@ pub(crate) fn um_register_game_event(manager: usize) {
 /// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
 pub(crate) fn um_register_wns_event(manager: usize) {
     extern "C" fn cb(_form: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id)
+        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3370,7 +3373,7 @@ pub(crate) fn um_register_wns_event(manager: usize) {
 /// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
 pub(crate) fn um_register_form_event(manager: usize) {
     extern "C" fn cb(_manager: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id)
+        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterFormCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3666,13 +3669,11 @@ pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {
 
 /// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
 pub(crate) fn mm_set_transformation(minimap: usize) {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
-        #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
-        static mut gMiniMapTransformation: ee_base::math::types::GeTransformation;
-    }
     // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base) and global transformation
-    unsafe { gMiniMapTransformation = (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap };
+    unsafe {
+        *core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gMiniMapTransformation) =
+            (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap;
+    }
 }
 
 // ---- EEUserInterface.cpp's UI thread game host (ug_*)
@@ -3712,7 +3713,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
         ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
         let r = crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
             (&name as *const EeUStringObj).cast(),
-            ee_base::time::ee_time_get(),
+            ee_base::time::ee_time_get() as c_ulong,
             true,
             (&dir as *const EeUStringObj).cast(),
         ) as i64;

@@ -119,15 +119,10 @@ impl Strings for Members<'_> {
     }
 }
 
-/// `&EEGamePreferences::sDefaultSettings` (Empire Earth.cpp's C++ object).
+/// `&EEGamePreferences::sDefaultSettings` (global_objects.rs).
 #[cfg(not(test))]
 pub(crate) fn default_settings_object() -> P {
-    extern "C" {
-        #[cfg_attr(windows, link_name = "?sDefaultSettings@EEGamePreferences@@2VEEGameSettings@@A")]
-        #[cfg_attr(not(windows), link_name = "_ZN17EEGamePreferences16sDefaultSettingsE")]
-        static mut sDefaultSettings: u8;
-    }
-    core::ptr::addr_of_mut!(sDefaultSettings) as P
+    core::ptr::addr_of_mut!(super::global_objects::sDefaultSettings) as P
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.

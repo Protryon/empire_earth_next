@@ -22,16 +22,17 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
-/// `EEAction` base (no vtable, `ee/EEAction.h`).
+/// `EEAction` base (no vtable, `UReferenceCounter` + `mIsUndoable` + `mClass`).
 #[repr(C)]
 pub(crate) struct EeActionHead {
-    pub references: c_long,
-    pub object_kind: usize,
+    pub ref_kind: usize,
+    pub references: c_ulong,
+    pub _pad: u32,
     pub is_undoable: bool,
     pub class: u8,
 }
 
-/// `EEARust` layout (`ee/EEARust.h`, no vtable).
+/// `EEARust` layout (no vtable, Rust-allocated via [`ga_new`]).
 #[repr(C)]
 pub(crate) struct EeARustObj {
     pub action: EeActionHead,
@@ -46,9 +47,61 @@ pub(crate) struct EeARustObj {
     pub description: EeUStringObj,
     pub name: EeUStringObj,
     pub detected_name: EeUWideStringObj,
-    pub players_begin: *const c_ulong,
-    pub players_end: *const c_ulong,
-    pub players_cap: *const c_ulong,
+    pub players: Vec<c_ulong>,
+}
+
+const _: () = {
+    assert!(offset_of!(EeARustObj, fields) == offset_of!(crate::screens::actions::RustAction, ga));
+    assert!(offset_of!(EeActionHead, ref_kind) == 0);
+    assert!(offset_of!(EeActionHead, references) == core::mem::size_of::<usize>());
+};
+
+unsafe extern "C" fn ga_delete(object: *mut c_void) {
+    let mut b = Box::from_raw(object as *mut EeARustObj);
+    #[cfg(not(test))]
+    crate::screens::game_actions_ffi::ee_screens_ga_free(addr_of_mut!(b.fields));
+    b.detected_name.free();
+    b.name.free();
+    b.description.free();
+    b.file_name.free();
+    b.game_name.free();
+    b.player_name.free();
+    b.text.free();
+}
+
+/// Allocates a new `EEARust` (`EeRefKind::ActionRust`) in Rust (replaces C++ `ee_screenscpp_ga_new`).
+pub(crate) unsafe fn ga_new(kind: u32) -> *mut c_void {
+    let ref_kind = ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete);
+    let mut poll: EeTimePoll = core::mem::zeroed();
+    ee_base::time::ee_time_poll_init(&mut poll, 10, 0, false);
+    let obj = Box::new(EeARustObj {
+        action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
+        fields: core::mem::zeroed(),
+        point: core::mem::zeroed(),
+        edges: core::mem::zeroed(),
+        poll,
+        text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        player_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        game_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        file_name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+        description: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+        name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+        detected_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        players: Vec::new(),
+    });
+    let p = Box::into_raw(obj);
+    #[cfg(not(test))]
+    crate::screens::game_actions_ffi::ee_screens_ga_init(addr_of_mut!((*p).fields), kind);
+    #[cfg(test)]
+    let _ = kind;
+    p.cast()
+}
+
+/// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
+pub(crate) unsafe fn reset_players_new(players: &[c_ulong]) -> usize {
+    let p = ga_new(crate::screens::game_actions::EE_SCREENS_GA_RESET_PLAYERS) as *mut EeARustObj;
+    (&mut *p).players.extend_from_slice(players);
+    p as usize
 }
 
 /// `FSMemoryFile` layout (`lle/FSFileSpec.h`, no vtable).
@@ -83,7 +136,6 @@ unsafe fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
 #[cfg(not(test))]
 mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
-    use ee_base::math::types::GeTransformation;
     extern "C" {
         pub fn ee_units_eu_can_gather(
             unit: *mut c_void,
@@ -123,12 +175,6 @@ mod sys {
             out: *mut c_void,
         ) -> i64;
         pub fn ee_fs_mem_save_prefixed(file: *mut c_void, file_obj: *mut c_void) -> i32;
-        #[cfg_attr(windows, link_name = "?gMiniMapTransformation@@3VGETransformation@@A")]
-        #[cfg_attr(not(windows), link_name = "gMiniMapTransformation")]
-        pub static gMiniMapTransformation: GeTransformation;
-        #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
-        #[cfg_attr(not(windows), link_name = "gGameVersion")]
-        pub static gGameVersion: *const c_void;
     }
 }
 
@@ -404,7 +450,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let pt = (*ga_obj(r)).point;
-                let m = sys::gMiniMapTransformation.m;
+                let m = (*addr_of!(crate::gamecpp::global_objects::gMiniMapTransformation)).m;
                 let out = f as *mut Ge2DPoint;
                 (*out).x = pt.y * m[0][1] + pt.x * m[0][0] + m[0][3];
                 (*out).y = pt.x * m[1][0] + pt.y * m[1][1] + m[1][3];
@@ -526,13 +572,13 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESET_COUNT) => {
             let a = ga_obj(r);
-            (*a).players_end.offset_from((*a).players_begin) as i64
+            (&*a).players.len() as i64
         }
         EE_SCREENS_GAH_E_APPLY_CIV => {
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let pl_idx = *(*a).players_begin.add(iv(1) as usize) as usize;
+                let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                     as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
@@ -807,7 +853,10 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let a = ga_obj(r);
                 let vals = [i64::from(iv(1) != 0), *addr_of!(crate::gamecpp::globals::gBinaryChecksum) as i64];
                 let strs = [
-                    ee_uwstring_text(sys::gGameVersion.cast::<ee_base::ustring::EeUWideString>()),
+                    ee_uwstring_text(
+                        *addr_of!(crate::gamecpp::global_objects::gGameVersion)
+                            .cast::<*const ee_base::ustring::EeUWideString>(),
+                    ),
                     ee_uwstring_text((*a).player_name.rec),
                 ];
                 crate::lle::netrecord::new_filled(
@@ -919,7 +968,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let pl_idx = *(*a).players_begin.add(iv(1) as usize) as usize;
+                let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
                 let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;
@@ -942,7 +991,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let pl_idx = *(*a).players_begin.add(iv(1) as usize) as usize;
+                let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
@@ -956,7 +1005,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let pl_idx = *(*a).players_begin.add(iv(1) as usize) as usize;
+                let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
                 let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;

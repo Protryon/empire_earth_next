@@ -17104,9 +17104,6 @@ int32_t ee_screenscpp_civl_length(size_t s,
 long ee_screens_civm_load(size_t file,
                           uint32_t which);
 
-/// `GetCivilizations(out)` (`all`) / `GetCivilizationsOfType(out, era)`.
-void ee_screens_civm_civilizations(size_t out, int32_t era, bool all);
-
 /// `EECivPowersManager::HasPower(player, id)` (`player` an `EEPlayer*`).
 bool ee_screens_civm_has_power(size_t player, long id);
 
@@ -17143,9 +17140,6 @@ int64_t ee_screens_sb_reload_icons();
 /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
 /// `UIControlsTable*`).
 void ee_screens_sbt_construct(size_t button, size_t manager, size_t rectangle, size_t table);
-
-/// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
-extern void *ee_screenscpp_ga_new(uint32_t kind);
 
 /// `EEUserInterface::ChangeRasterizer`.
 void ee_screens_ui_change_rasterizer(long rasterizer, long screen);

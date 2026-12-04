@@ -1,7 +1,7 @@
 //! Game-side logic hosts in Rust (R6 WON round 57): replaces `InitHost`, `AccountHost`, `PingLogicHost`,
 //! `RoutingHost`, `ee_won_lobbycpp_call` (`StagingLogic` / `LanLogic`), and `EELobbyGameHost` in `WONLobbyPrv.cpp`.
 
-use std::ffi::{c_long, c_void, CString};
+use std::ffi::{c_long, c_ulong, c_void, CString};
 use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn game_ping_host(
         O::ReplyNew => modelbuf::game_writer_new_cfg(3, true),
         O::BufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `b` points to `c` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as c_ulong) };
             0
         }
         O::WriteSummary => {
@@ -1204,7 +1204,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         O::WbufNew => modelbuf::game_writer_new(),
         O::WbufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `in_c` points to `in_d` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as c_ulong) };
             0
         }
         O::ClientWritePlayer => {
@@ -1237,13 +1237,13 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         }
         O::BufSkip => {
             let r = modelbuf::reader(b);
-            r.pos = r.pos.wrapping_add(in_c as i32);
+            r.pos = r.pos.wrapping_add(in_c as c_long);
             0
         }
         O::HandleBytes => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as c_ulong) };
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             let data_ptr = rb.data.wrapping_add(rb.pos as usize) as isize;
             let rem = rb.length.saturating_sub(rb.pos) as isize;
@@ -1433,7 +1433,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         O::LanGameReadSummary => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as c_ulong) };
             isize::from(
                 modelbuf::game_call(b, EeWonModelBufCall::ReadSummary, &mut rb as *mut EeWonReadBuffer as isize, 0, 0)
                     != 0,

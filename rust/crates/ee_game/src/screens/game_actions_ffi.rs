@@ -953,7 +953,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     } else {
                         ee_sim::game_ids::EESoundID::kSoundButton2 as u32
                     };
-                    let snd = crate::preload_media::sound_get(sid);
+                    let snd = crate::preload_media::sound_get(sid as core::ffi::c_ulong);
                     let sample = *((snd + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong);
                     ee_audio::sound::managerobj::ee_sound_manager_play(
                         (*addr_of!(g::gSoundManager)).cast(),

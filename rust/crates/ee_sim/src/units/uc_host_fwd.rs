@@ -505,12 +505,10 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 );
                 0
             }
-            EE_UNITS_UC_COMPLEX_CREATE => crate::units::u12a_small::game::ee_units_cu_create_init(
-                p(class),
-                p(a),
-                p(b as u64),
-                c as c_ulong as u32,
-            ) as usize as i64,
+            EE_UNITS_UC_COMPLEX_CREATE => {
+                crate::units::u12a_small::game::ee_units_cu_create_init(p(class), p(a), p(b as u64), c as c_ulong)
+                    as usize as i64
+            }
             EE_UNITS_UC_SET_PHYSICAL_LOCATION => {
                 crate::units::host_fwd::set_unit_transform(other, *(b as usize as *const [[f32; 4]; 4]));
                 0
@@ -1402,7 +1400,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     class,
                     crate::world::layout::layout().class_links as usize,
                 );
-                (*links).mButton = crate::units::host_fwd::sys::btn_get(rec.mButton).cast();
+                (*links).mButton = crate::units::host_fwd::sys::btn_get(rec.mButton as c_long).cast();
                 0
             }
             EE_UNITS_UC_SET_MODEL => {

@@ -1,40 +1,33 @@
-// EEUnit.h: EEUnitClassUpgrade, EEUnit, EEComplexUnit, and EEUnitClass.
+// EEUnit.h: EEUnit, EEComplexUnit, and EEUnitClass.
 #ifndef EE_EEUNIT_H
 #define EE_EEUNIT_H
 #include <vector>
 #include "lle/UList.h"
-#include "lle/U2DPoint.h"
-#include "lle/GEColor.h"
 #include "lle/GEPhysicalModel.h"
-#include "ee/EEAreaEffect.h"
-#include "ee/EEEffectManager.h"
-#include "ee/EEUnitAction.h"
-#include "ee/EEUnitVectorItem.h"
-#include "ee/EEUnitClassImprovement.h"
-#include "ee/RTSUnit.h"
+#include "rust/sim/records.h"
+
+class EEUnit;
+typedef EEUnit RTSUnit;
+struct RTSUnitReferenceCount { RTSUnitReferenceCount() : mReferenceCount(1) {} unsigned long mReferenceCount; };
 
 class EEComplexUnit;
 template <class T> class UMemoryPool;
-class EEGraphicObject;
-typedef EEGraphicObject EEModel;
 class EEUnitClass;
 class EEPhysicsModel;
 
-class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
+class EEUnitVectorItem {
 public:
-    EEUnitClassImprovement mImprovement;
-    UWideString mName;
-    volatile bool mIsLoadingMedia;
-    volatile bool mIsLoadingButtons;
+    explicit EEUnitVectorItem(EEComplexUnit* inUnit);
+    EEUnitVectorItem(const EEUnitVectorItem& inItem);
+    ~EEUnitVectorItem();
+    EEUnitVectorItem& operator=(const EEUnitVectorItem& inItem);
+    EeUnitsGoalQueue* mGoals;
 };
-typedef EEUnitClassUpgrade EEUnitStats;
 
 class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
     EEUnit();
     ~EEUnit();
-    static EEUnit* Create() { return new EEUnit; }
-    void LastDereference();
 };
 
 class EEUnitStoreModel : public GEPhysicalModel {

@@ -1,22 +1,6 @@
-// C:\EEX\Low-Level Engine\User Interface\User Interface.cpp (file name inferred, by analogy with
-#include <windows.h>
-#include <stddef.h>
+// Low-Level Engine User Interface: layout_gen.py anchor and test UI linker includes.
 #include "lle/LowLevelEngine.h"
-#include "lle/GEScreen.h"
-#include "lle/GERasterizer.h"
-#include "lle/GEPhysicalModel.h"
-#include "lle/U2DPoint.h"
-#include "lle/UResourceFile.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIControl.h"
-#include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
-#include "rust/ui/form_state.h"
-static_assert(sizeof(GERectangle) == sizeof(EeUiRect) && sizeof(EeUiColor) == sizeof(GEColor), "ee_ui");
-static_assert(sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs");
-static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
-extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t, intptr_t, float*) { delete reinterpret_cast<UIControl*>(a); }
+
 // TEST ONLY: the harness's presentation bridge's EETestUI* (ee_ui direct.rs), kept by the linker for it
 #if defined(_MSC_VER)
 #pragma comment(linker, "/include:EETestUILock")
@@ -27,19 +11,3 @@ extern "C" void ee_uicpp_form_delete_part(void*, intptr_t a, intptr_t, intptr_t,
 #pragma comment(linker, "/include:EETestUIFormControl")
 #pragma comment(linker, "/include:EETestUIControlIs")
 #endif
-static_assert(sizeof(GEFont) == 3 * sizeof(void*), "cppobj.rs CppCounted");
-static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GERhombus) == sizeof(void*) &&
-              offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
-static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*), "cppobj.rs CppUString");
-static_assert(offsetof(GEScreen, mTextureManager) == 0 && offsetof(GEScreen, mDX7) == 2 * sizeof(void*), "cppobj.rs CppScreen");
-static_assert(sizeof(GEColor) == 3 * sizeof(float) && sizeof(GE3DPoint) == 3 * sizeof(float) &&
-              sizeof(GEVector) == 3 * sizeof(float) && sizeof(GEColor) == sizeof(EeGeRastColor), "GE values");
-#if defined(_WIN32)
-static_assert(sizeof(EeGeRastFog) == 0x20, "fog");
-#endif
-static_assert(offsetof(GEPhysicalModel, mModel) == sizeof(GETransformation) &&
-              offsetof(GEPhysicalModel, mScale) == sizeof(GETransformation) + sizeof(void*), "modobj.rs PlacedModel");
-static_assert(offsetof(GERectangle, mBottom) == 0 && offsetof(GERectangle, mLeft) == 4 && offsetof(GERectangle, mRight) == 8 &&
-              offsetof(GERectangle, mTop) == 12, "dx7 surfobj.rs ge_rect");
-static_assert(sizeof(std::pair<GE3DPoint, float>) == 16 && sizeof(std::pair<U2DPoint<long>, U2DPoint<long> >) == 4 * sizeof(long),
-              "dx7 draw_model.rs draw_3d_line, draw_terrain grid lines");

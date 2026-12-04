@@ -658,7 +658,6 @@ pub(crate) fn cbh_campaign_name() -> bool {
 mod cb_sys {
     use core::ffi::c_void;
     extern "C" {
-        pub fn ee_screenscpp_cbh_reset_players_from(players: *const core::ffi::c_ulong, count: usize) -> usize;
         pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
         pub fn ee_ui_font_table_host(
             obj: *mut c_void,
@@ -805,8 +804,8 @@ pub(crate) fn cbh_players_push(player: u32) {
 
 pub(crate) fn cbh_reset_players_new() -> usize {
     let players = CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: `players` slice is valid for the duration of the C++ constructor
-    unsafe { cb_sys::ee_screenscpp_cbh_reset_players_from(players.as_ptr(), players.len()) }
+    // SAFETY: allocates Rust-owned `EEARust(EE_SCREENS_GA_RESET_PLAYERS)`
+    unsafe { crate::gamecpp::game_actions_cpp_host::reset_players_new(&players) }
 }
 
 fn ui_list(list: usize) -> *const ee_ui::listobj::EeUiList {

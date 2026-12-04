@@ -1,55 +1,15 @@
-// Graphics Thread & User Interface Thread remaining C++ entry points, globals, layout registration, and shims.
+// Graphics Thread remaining C++ entry point (EEGraphics::Main for harness timeshim) and WON front host.
 #include <windows.h>
-#include <vector>
-#include "rust/game/gamecpp.h"
-#include "rust/game/screens.h"
-#include "rust/render/dx7.h"
-#include "rust/won_lobby/wonnet.h"
+#include "rust/game/rts.h"
 #include "rust/won_lobby/wonfront.h"
-#include "rust/won_lobby/records.h"
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEScreen.h"
-#include "lle/GERasterizer.h"
-#include "lle/GEViewport.h"
 #include "lle/NESynchronousServer.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIForm.h"
-#include "lle/UIListBox.h"
-#include "lle/UIManager.h"
-#include "lle/UIRadioButton.h"
-#include "lle/UIEditBox.h"
-#include "lle/UResourceFile.h"
-
-#include "ee/EmpireEarth.h"
-#include "ee/EECampaignFormManager.h"
-#include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGlobalStorage.h"
-#include "ee/EEGraphicEffect.h"
-#include "ee/EEGraphicObject.h"
-#include "ee/EEMap.h"
-#include "ee/EEMouse.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEServer.h"
-#include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
-#include "ee/EEARust.h"
-#include "ee/wonapi/WONRouting.h"
 
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-#endif
-
-// ==== EEGraphics / EEUnitPicker / EEOrbital =========================================================================
-EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
-                       long inThreadPriority)
-{
-    ee_rts_graphics_construct(this, inRasterizer, inScreen, inMouse, inUIManager,
-                              ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority);
-}
-
-EEGraphics::~EEGraphics() { ee_rts_graphics_destruct(this); }
+extern NESynchronousCommunications* gCommunications;
 
 // Win32 Sleep (not PlatSleep): tools/harness/timeshim.c caps frame rate by Sleep's caller return address inside EEGraphics::Main.
 unsigned long EEGraphics::Main(void* inGraphics)
@@ -66,90 +26,6 @@ unsigned long EEGraphics::Main(void* inGraphics)
 
 extern "C" unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 
-int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore10OpD(inOp, p, a, f); }
-int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f) { return EECore9OpB2(inOp, p, a, f); }
-
-// ==== User Interface Thread shims & WON list boxes ==================================================================
-
-struct EEUICWNGBLine : EeWonFrontGamesFields { UWideString mName; };
-class EEUICWonNetGamesBox : public UIListBox<EEUICWNGBLine> {
-public:
-    EEUICWonNetGamesBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
-        : UIListBox<EEUICWNGBLine>(id, std::vector<EEUICWNGBLine>(), f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonGames)
-        { ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)f); }
-    UWideString GetGameName(unsigned long i) { return i < this->mData.size() ? this->mData[i].mName : UWideString(""); }
-    bool GetHasPassword(unsigned long i) { return i < this->mData.size() ? this->mData[i].mHasPassword : false; }
-    bool GetIsInProgress(unsigned long i) { return i < this->mData.size() ? this->mData[i].mIsInProgress : false; }
-    long FrontScrollBarText() { return this->DrawScrollBarText(); }
-    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
-    unsigned long FrontDrawCount() const { return this->GetDrawCount(); }
-    unsigned long FrontLineHeight() const { return this->GetLineHeight(); }
-    const EEUICWNGBLine& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
-    UWideString mPasswordLabel, mPrivateLabel, mInProgressLabel;
-    float mPasswordWidth, mPrivateWidth, mInProgressWidth;
-    GEText *mCopiedText, *mText;
-};
-struct EEUICWNRBLine : EeWonFrontRoomsFields { UWideString mName, mDescription; };
-class EEUICWonNetRoomsBox : public UIListBox<EEUICWNRBLine> {
-public:
-    EEUICWonNetRoomsBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
-        : UIListBox<EEUICWNRBLine>(id, std::vector<EEUICWNRBLine>(), f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonRooms)
-        { ee_won_front_call(EeWonFrontCall::RoomsConstruct, this, (intptr_t)f); }
-    long FrontScrollBarText() { return this->DrawScrollBarText(); }
-    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
-    unsigned long FrontDrawCount() const { return this->GetDrawCount(); }
-    unsigned long FrontLineHeight() const { return this->GetLineHeight(); }
-    const EEUICWNRBLine& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
-    GEText *mCopiedText, *mText;
-};
-struct EEUICWNSBStat : EeWonFrontStatFields { UWideString mText; };
-class EEUICWonNetStatBox : public UIListBox<EEUICWNSBStat> {
-public:
-    EEUICWonNetStatBox(unsigned long id, GEFont* f, const GE2DPoint& p, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
-        : UIListBox<EEUICWNSBStat>(id, mStats, f->GetHeight(), false, GERectangle(p, (float)w, (float)h), fm, idx, b, EeUiListKind::WonStat)
-        { ee_won_front_call(EeWonFrontCall::StatConstruct, this, (intptr_t)f); }
-    void Refresh() { ee_won_front_call(EeWonFrontCall::StatRefresh, this, 0); }
-    long FrontScrollBarText() { return this->DrawScrollBarText(); }
-    const GERectangle& FrontCopyRect() const { return this->GetCopyTextRectangle(); }
-    unsigned long FrontCopyCount() const { return (unsigned long)this->mCopyLineArray.size(); }
-    const EEUICWNSBStat& FrontCopyLine(unsigned long i) const { return this->mCopyLineArray[i]; }
-    void FrontClearCopiedSelection() { this->SetCopiedHasSelection(false); }
-    GEText* mText;
-    std::vector<EEUICWNSBStat> mStats;
-    unsigned long mRowHeight;
-};
-extern "C" uintptr_t ee_screenscpp_ct_new_won_box(uint32_t k, unsigned long id, GEFont* f, float x, float y, unsigned long w, unsigned long h, UIForm* fm, unsigned long idx, unsigned long b)
-{
-    GE2DPoint p(x, y);
-    if (k == 0) return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(id, f, p, w, h, fm, idx, b));
-    if (k == 1) return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(id, f, p, w, h, fm, idx, b));
-    return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(id, f, p, w, h, fm, idx, b));
-}
-
 // ==== WON Front Host (EEWonFrontHost.inl kept intact) ===============================================================
-static void OnGamePassword(const char* inPassword);
-static WONAPI::AuthContext* WonNetUser() { return static_cast<WONAPI::AuthContext*>(ee_won_wonnet_objects(gWonNet)->user); }
-static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(ee_won_wonnet_objects(gWonNet)->servers); }
-static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(EeUiEventKind::WonFront, (uintptr_t)inCall); }
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
-static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }
-
-// ==== Layout checks =================================================================================================
-static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields) && sizeof(EEGroup) == sizeof(EeUnitsGroup), "mouse & group");
-static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
-              sizeof(GERectangle) == sizeof(EeGeRectangle) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
-              sizeof(GEViewport) == sizeof(EeGeViewport) && sizeof(GEColor) == sizeof(EeGfxColor) &&
-              sizeof(GEVector) == sizeof(EeGeVector) && sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) &&
-              sizeof(EETileCoordinate) == 2 * sizeof(long), "GE mirrors");
-static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*) && sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs");
-static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*) &&
-              offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "fx & tile");
-static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter) &&
-              sizeof(EEAction) == sizeof(UReferenceCounter) + sizeof(void*) && offsetof(EEARust, mKind) == sizeof(EEAction) &&
-              offsetof(EEARust, mPoint) == sizeof(EEAction) + sizeof(EeScreensGaFields) &&
-              offsetof(EEARust, mEdges) == offsetof(EEARust, mPoint) + sizeof(GE2DPoint) &&
-              offsetof(EEARust, mText) == offsetof(EEARust, mPoll) + sizeof(TMPoll), "EEARust");
-static_assert(sizeof(EECampaign) == 88 && offsetof(EECampaign, mAuthorEmail) == 24 && offsetof(EECampaign, mRequiredCiv) == 80, "campaign");

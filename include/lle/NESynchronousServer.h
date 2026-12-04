@@ -1,8 +1,16 @@
-#ifndef LLE_NESYNCHRONOUSSERVER_H
-#define LLE_NESYNCHRONOUSSERVER_H
-#include "lle/NESynchronousCommunications.h"
+#pragma once
+#include "rust/net/net.h"
 #include "rust/game/lle.h"
-class LLE_API NESynchronousServer : public NESynchronousCommunications {
+class NESynchronousCommunications {
+public:
+    NESynchronousCommunications(unsigned long cts = 0) : mComms(ee_net_comms_new((uint32_t)cts)) {}
+    EeNetComms* mComms;
+    EeNetServer* mServer = NULL;
+    EeNetClient* mClient = NULL;
+protected:
+    ~NESynchronousCommunications() { ee_net_comms_free(mComms); }
+};
+class NESynchronousServer : public NESynchronousCommunications {
 public:
     NESynchronousServer(EeNetSvHostFn h, EeNetMmHostFn mm, unsigned char mp, unsigned long dsi, unsigned char ppc, unsigned long maxp, unsigned long minp, float pcf,
                         unsigned long msi, unsigned long sii, unsigned long sid, unsigned long ct, unsigned long pt, UWideString& n, bool anc, bool ann, unsigned long na)
@@ -11,4 +19,3 @@ public:
 protected:
     ~NESynchronousServer() { ee_net_sv_free(mServer); }
 };
-#endif
