@@ -145,7 +145,7 @@ pub(crate) unsafe fn camera_move_to(
 pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
     let gfx = *addr_of!(g::gGraphics) as *const EeRtsGraphicsFields;
     if !gfx.is_null() {
-        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg as u64, value as *mut c_void, null_mut(), true);
+        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg, value as *mut c_void, null_mut(), true);
     }
 }
 
@@ -1340,7 +1340,7 @@ unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 
                             ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
                             i,
                         ) as usize;
-                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u64 {
+                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
                             herds.push(herd);
                         }
                     }
