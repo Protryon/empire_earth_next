@@ -123,9 +123,8 @@ fn persist_call2(c: EeWonPersistCall, t1: &[u32], t2: &[u32]) -> isize {
 fn persist_text_units(c: EeWonPersistCall, a: i64) -> Vec<u32> {
     let mut n = 0usize;
     // SAFETY: `ee_won_persist_lobby()` is null or a live `EeWonPersist*`
-    let ptr = unsafe {
-        ee_won_persist_call(ee_won_persist_lobby(), c, persist_none(), persist_none(), a, 0, &mut n)
-    } as *const u32;
+    let ptr = unsafe { ee_won_persist_call(ee_won_persist_lobby(), c, persist_none(), persist_none(), a, 0, &mut n) }
+        as *const u32;
     if ptr.is_null() || n == 0 {
         return Vec::new();
     }
@@ -171,9 +170,8 @@ fn ev_field(ev: isize, f: EF) -> isize {
 fn ev_wide_units(ev: isize, f: EF) -> Vec<u32> {
     let Some(e) = lobbyevt::of(ev) else { return Vec::new() };
     // SAFETY: `e` is a live `EeWonLobbyEvt`
-    let (ptr, byte_len) = unsafe {
-        (lobbyevt::ee_won_lobbyevt_get(e, f) as *const u8, lobbyevt::ee_won_lobbyevt_len(e, f))
-    };
+    let (ptr, byte_len) =
+        unsafe { (lobbyevt::ee_won_lobbyevt_get(e, f) as *const u8, lobbyevt::ee_won_lobbyevt_len(e, f)) };
     if ptr.is_null() || byte_len == 0 {
         return Vec::new();
     }
@@ -189,9 +187,8 @@ fn ev_wide_units(ev: isize, f: EF) -> Vec<u32> {
 fn ev_bytes<'a>(ev: isize, f: EF) -> &'a [u8] {
     let Some(e) = lobbyevt::of(ev) else { return &[] };
     // SAFETY: `e` is a live `EeWonLobbyEvt`
-    let (ptr, byte_len) = unsafe {
-        (lobbyevt::ee_won_lobbyevt_get(e, f) as *const u8, lobbyevt::ee_won_lobbyevt_len(e, f))
-    };
+    let (ptr, byte_len) =
+        unsafe { (lobbyevt::ee_won_lobbyevt_get(e, f) as *const u8, lobbyevt::ee_won_lobbyevt_len(e, f)) };
     if ptr.is_null() || byte_len == 0 {
         return &[];
     }
@@ -305,11 +302,7 @@ pub unsafe extern "C" fn game_ee_game_host(
             0
         }
         Op::TeamChanged => {
-            broadcast_event(
-                lobbyids::LobbyEvent_PlayerTeamChanged,
-                EK::PlayerTeamChanged,
-                &[isize::from(b != 0), a],
-            );
+            broadcast_event(lobbyids::LobbyEvent_PlayerTeamChanged, EK::PlayerTeamChanged, &[isize::from(b != 0), a]);
             0
         }
         Op::LobbyEvent => {
@@ -358,8 +351,8 @@ pub unsafe extern "C" fn game_ping_host(
                 let bytes = ee_won_writer_to_bytes(modelbuf::writer(b), true);
                 let bb = ee_won_net::cppnet::new_bytes((*bytes).bytes());
                 drop(Box::from_raw(bytes));
-                let recv = ee_won_net::cppcore::object_of(c as *mut c_void, EeWonCoreObject::UdpRecv)
-                    as *const EeWonUdpRecvOp;
+                let recv =
+                    ee_won_net::cppcore::object_of(c as *mut c_void, EeWonCoreObject::UdpRecv) as *const EeWonUdpRecvOp;
                 let from = ee_won_udprecvop_address(recv);
                 let mgr = ee_won_net::cppcore::object_of(a as *mut c_void, EeWonCoreObject::UdpManager)
                     as *mut EeWonUdpManager;
@@ -536,7 +529,11 @@ pub unsafe extern "C" fn game_init_host(
             0
         }
         O::BroadcastNoPromotion => {
-            broadcast_event(lobbyids::LobbyEvent_SetCrossPromotion, EK::SetCrossPromotion, &[0, b"".as_ptr() as isize, 0]);
+            broadcast_event(
+                lobbyids::LobbyEvent_SetCrossPromotion,
+                EK::SetCrossPromotion,
+                &[0, b"".as_ptr() as isize, 0],
+            );
             0
         }
         O::FirewallSocketNew => {
@@ -660,7 +657,11 @@ pub unsafe extern "C" fn game_account_host(
             // SAFETY: valid locals, `a` is a live `EeWonPersistUser*`
             unsafe {
                 ee_won_lobbyprv_tou_times(&mut sys, &mut game);
-                ee_won_persist_user_set_tou(a as *mut crate::persistobj::EeWonPersistUser, i64::from(sys), i64::from(game));
+                ee_won_persist_user_set_tou(
+                    a as *mut crate::persistobj::EeWonPersistUser,
+                    i64::from(sys),
+                    i64::from(game),
+                );
             }
             0
         }
@@ -692,7 +693,8 @@ pub unsafe extern "C" fn game_account_host(
         O::UserTOUNewer => {
             let u = a as *const crate::persistobj::EeWonPersistUser;
             // SAFETY: `u` is a live `EeWonPersistUser*`
-            let (sys, game) = unsafe { (ee_won_persist_user_number(u, 1) as c_long, ee_won_persist_user_number(u, 2) as c_long) };
+            let (sys, game) =
+                unsafe { (ee_won_persist_user_number(u, 1) as c_long, ee_won_persist_user_number(u, 2) as c_long) };
             isize::from(ee_won_lobbyprv_tou_newer(sys, game))
         }
         O::AuthSetUserNameOf => {
@@ -937,8 +939,16 @@ pub unsafe extern "C" fn game_routing_host(
             0
         }
         O::EvAnnounceClient => {
-            let s = if b != 0 { model_text_data(b, EeWonModelField::GroupName) } else { guistrobj::ee_won_gstr_empty() as isize };
-            let r = if c != 0 { model_text_data(c, EeWonModelField::GroupName) } else { guistrobj::ee_won_gstr_empty() as isize };
+            let s = if b != 0 {
+                model_text_data(b, EeWonModelField::GroupName)
+            } else {
+                guistrobj::ee_won_gstr_empty() as isize
+            };
+            let r = if c != 0 {
+                model_text_data(c, EeWonModelField::GroupName)
+            } else {
+                guistrobj::ee_won_gstr_empty() as isize
+            };
             broadcast_event(lobbyids::LobbyEvent_AnnounceClientLocation, EK::AnnounceClientLocation, &[a, s, r, d, 0]);
             0
         }
@@ -978,11 +988,7 @@ pub unsafe extern "C" fn game_routing_host(
         }
         O::EvRecvChat => {
             let text = rt_text_gstr(d, EE_WON_RTT_TEXT);
-            broadcast_event(
-                lobbyids::LobbyEvent_RecvChat,
-                EK::RecvChat,
-                &[c, e, a, (b as u16) as isize, text],
-            );
+            broadcast_event(lobbyids::LobbyEvent_RecvChat, EK::RecvChat, &[c, e, a, (b as u16) as isize, text]);
             rc(false, text);
             0
         }
@@ -1042,11 +1048,7 @@ pub unsafe extern "C" fn game_routing_host(
             // SAFETY: `a` is `LobbyServer`, `b` is `LobbyGroup`
             let cid = unsafe { modelobj::shell_get(a, EeWonModelField::ServerMyClientId) } as u16 as isize;
             let clients = unsafe { modelobj::shell_get(b, EeWonModelField::GroupClients) };
-            broadcast_event(
-                lobbyids::LobbyEvent_JoinedRoom,
-                EK::JoinedRoom,
-                &[clients, sname, gname, cid, c],
-            );
+            broadcast_event(lobbyids::LobbyEvent_JoinedRoom, EK::JoinedRoom, &[clients, sname, gname, cid, c]);
             0
         }
         O::EvServerChanged => {
@@ -1081,7 +1083,8 @@ pub unsafe extern "C" fn game_routing_host(
                 )
             } as *const EeWonIpAddr;
             // SAFETY: `addr` is borrowed, `b` is `UDPManager*`
-            let op_ptr = unsafe { ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), addr, b as *mut c_void) } as isize;
+            let op_ptr =
+                unsafe { ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), addr, b as *mut c_void) } as isize;
             rc(true, op_ptr);
             op_ptr
         }
@@ -1124,7 +1127,9 @@ pub unsafe extern "C" fn game_lobbycpp_host(
                 .map_or((0, 0), |s| (s.as_ptr() as isize, s.len() as isize));
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             // SAFETY: `st` is a live `EeWonStaging*`
-            unsafe { ee_won_staging_call(st, EeWonStagingCall::SendToCaptain, jb as *mut c_void, null_mut(), ptr, len) };
+            unsafe {
+                ee_won_staging_call(st, EeWonStagingCall::SendToCaptain, jb as *mut c_void, null_mut(), ptr, len)
+            };
             rc(false, jb);
             0
         }
@@ -1156,8 +1161,8 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         }
         O::GameJoinReplyHeld => modelbuf::game_call(a, EeWonModelBufCall::JoinReply, b, in_d, 0),
         O::StSendToClientBuf => {
-            let (ptr, len) = ee_won_net::cppnet::buffer_bytes(in_a)
-                .map_or((0, 0), |s| (s.as_ptr() as isize, s.len() as isize));
+            let (ptr, len) =
+                ee_won_net::cppnet::buffer_bytes(in_a).map_or((0, 0), |s| (s.as_ptr() as isize, s.len() as isize));
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             // SAFETY: `st` is a live `EeWonStaging*`
             unsafe { ee_won_staging_call(st, EeWonStagingCall::SendToClient, in_a, in_b, ptr, len) };
@@ -1208,8 +1213,8 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         }
         O::StBroadcastWbuf => {
             let bb = modelbuf::game_writer_take(a);
-            let (ptr, len) = ee_won_net::cppnet::buffer_bytes(bb)
-                .map_or((0, 0), |s| (s.as_ptr() as isize, s.len() as isize));
+            let (ptr, len) =
+                ee_won_net::cppnet::buffer_bytes(bb).map_or((0, 0), |s| (s.as_ptr() as isize, s.len() as isize));
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             // SAFETY: `st` is a live `EeWonStaging*`
             unsafe { ee_won_staging_call(st, EeWonStagingCall::BroadcastToGame, bb, null_mut(), ptr, len) };
@@ -1500,7 +1505,9 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         }
         O::CdKeyValid => isize::from(ee_won_lobby_is_cdkey_valid()),
         O::PlayWhisperSound => {
-            ee_won_lobby_play_sound(resource::sound(EeWonLobbyRes::LobbyGlobal_WhisperRecv_Sound as usize) as *mut c_void);
+            ee_won_lobby_play_sound(
+                resource::sound(EeWonLobbyRes::LobbyGlobal_WhisperRecv_Sound as usize) as *mut c_void
+            );
             0
         }
         O::LanSetBroadcastPortTo => {
@@ -1537,7 +1544,13 @@ pub unsafe extern "C" fn game_lobbycpp_host(
             let op_ptr = unsafe {
                 let six = ee_won_ipaddr_six(addr) as *const u8;
                 let host = ee_won_hostop_peerauth(six, true);
-                ee_won_netmade_host_op_init(host, EeWonHostInit::PeerAuth, in_c as *mut c_void, in_b, AUTH_TYPE_PERSISTENT)
+                ee_won_netmade_host_op_init(
+                    host,
+                    EeWonHostInit::PeerAuth,
+                    in_c as *mut c_void,
+                    in_b,
+                    AUTH_TYPE_PERSISTENT,
+                )
             } as isize;
             rc(true, op_ptr);
             op_ptr
@@ -1546,7 +1559,8 @@ pub unsafe extern "C" fn game_lobbycpp_host(
             // SAFETY: `a` is a live `LobbyGame`
             let addr = unsafe { modelobj::shell_get(a, EeWonModelField::GameAddress) } as *const EeWonIpAddr;
             // SAFETY: `in_b` is socket, `addr` is live
-            let op_ptr = unsafe { ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, in_b, null_mut(), addr, 0) } as isize;
+            let op_ptr =
+                unsafe { ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, in_b, null_mut(), addr, 0) } as isize;
             rc(true, op_ptr);
             op_ptr
         }

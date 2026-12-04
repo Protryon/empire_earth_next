@@ -732,8 +732,8 @@ pub fn made_new_game(game_type: isize) -> *mut c_void {
         |shell| {
             // SAFETY: `shell` is the new `RcBoxedExtra`
             let m = unsafe { ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty) };
-            let ee = crate::eegame::ee_won_eegame_new_model(shell, Some(crate::gamelogic::game_ee_game_host))
-                as *mut c_void;
+            let ee =
+                crate::eegame::ee_won_eegame_new_model(shell, Some(crate::gamelogic::game_ee_game_host)) as *mut c_void;
             (m as *mut c_void, ee)
         },
         free_made_game,

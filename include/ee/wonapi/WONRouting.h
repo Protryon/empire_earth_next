@@ -1,130 +1,32 @@
-// WONAPI's op, socket and routing names as the game's WON front end and lobby use them. The classes (AsyncOp,
-// SocketOp, AsyncSocket, QueueSocket, BlockingSocket, UDPManager and its ops, RoutingOp, RustServerOp,
-// ServerConnection, RoutingConnection, the lobby's LobbyLanSocket) are Rust-made RefCounts since R6 WON round 53
-// (rust/crates/ee_won_net/src/netmade.rs: one RefCount without a vtable owning each class's Rust object, freed by its
-// kind); the game reaches their Rust objects through WonPart. The drivers (EE_WON_DRIVER) keep the C++ classes as
-// they were (tests/won/drv/won_routing_frozen.h). Requires ee/EEWonNet.h.
+// WONAPI network hooks and DirList text readers for the game build (drivers use tests/won/drv/won_routing_frozen.h).
 #ifdef EE_WON_DRIVER
 #include "won_routing_frozen.h"
 #elif !defined(EE_WONAPI_WONROUTING_H)
 #define EE_WONAPI_WONROUTING_H
-
-#include "rust/won_net/status_codes.h"
-#include "ee/wonapi/WONDriver.h"
-#include <vector>
-#include <list> // (the lobby's headers' lists: a POSIX unit may not have them otherwise)
 #include "ee/wonapi/WONBuffer.h"
-#include "platform/PlatTime.h"
-#include "rust/won_net/certhost.h"
-#include "rust/won_net/ffi_net.h"
-#include "rust/won_net/httpdoc.h"
-#include "rust/won_net/qsock.h"
-#include "rust/won_net/reqop.h"
-#include "rust/won_net/rustref.h"
-#include "rust/won_net/sockop.h"
-#include "rust/won_net/sockops.h"
-#include "rust/won_net/sockthread.h"
-#include "rust/won_net/hostnative.h" // (WONAPICore.h's file directory)
-#include "rust/won_net/peerop.h"
-#include "rust/won_net/udpmgr.h"
-#include "rust/won_net/udpops.h"
-#include "rust/won_net/userstatus.h"
-#include "rust/won_net/servctx.h"
 #include "rust/won_net/hostop.h"
-#include "rust/won_net/virt.h"
 #include "rust/won_net/netmade.h"
-
+#include "rust/won_net/rustref.h"
+#include "rust/won_net/virt.h"
 namespace WONAPI {
-
-typedef long WONStatus;
-enum AuthType { AUTH_TYPE_NONE=0, AUTH_TYPE_SESSION=1, AUTH_TYPE_PERSISTENT=2, AUTH_TYPE_PERSISTENT_NOCRYPT=3 };
-
 inline std::wstring DirList::Name(size_t inIndex) const
 { std::wstring s; ee_won_dirlist_text(this->mList, inIndex, EeWonDirText::Name, WonWideSink, &s); return s; }
 inline std::wstring DirList::DisplayName(size_t inIndex) const
 { std::wstring s; ee_won_dirlist_text(this->mList, inIndex, EeWonDirText::DisplayName, WonWideSink, &s); return s; }
-
-
-
-class AsyncOp;      // (names only: WONAPICore's static calls take them)
-class SocketOp;
-inline const EeWonCoreHooks* WonCore();
-inline const EeWonAsyncOpHooks* AsyncOpHooks() { return ee_won_netmade_ops(); }
-
-// a Rust-made object's Rust object of a class (netmade.rs; null for another class)
-inline RefCount* WonRc(void* inObj) { return static_cast<RefCount*>(inObj); } // a made object as its RefCount
-template <class T> inline T* WonPart(const void* inObj, EeWonCoreObject inKind)
-{ return static_cast<T*>(ee_won_netmade_part(const_cast<void*>(inObj), inKind)); }
-inline EeWonQueueSocket* WonQueueOf(const void* inSocket) { return WonPart<EeWonQueueSocket>(inSocket, EeWonCoreObject::Queue); }
-inline EeWonHostOp* WonHostOf(const void* inOp) { return WonPart<EeWonHostOp>(inOp, EeWonCoreObject::HostOp); }
-
-inline void WonStringSink(void* inContext, const uint8_t* inBytes, size_t inLength) // bytes into the std::string
-{ static_cast<std::string*>(inContext)->assign(reinterpret_cast<const char*>(inBytes), inLength); }
-// a server op's bytes by number and element (RustServerOp::GetBytes)
-inline std::string WonHostBytes(const void* inOp, int inWhich, long long inIndex = 0)
-{ std::string aBytes; ee_won_hostop_bytes(WonHostOf(inOp), inWhich, inIndex, WonStringSink, &aBytes); return aBytes; }
-
-// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): ee_won's (servctx.rs: the
-// addresses, their order, the one-time shuffle and the lock) behind a Rust-made RefCount since R6 WON lobby and
-// network round 46 (the C++ class is gone); its calls are ee_won_ctx_* on CtxList(context)
-inline ServerContext* ServerContextNew() { return static_cast<RefCount*>(ee_won_ctx_make()); }
-inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of(inContext); }
-
-// an op tracker (a logic's): the Rust object opobj.rs EeWonOpTracker (the ops tracked by id, a reference each, in id
-// order; an op tracked once; its lock) owned by its holder; its calls are ee_won_op_tracker_*
-struct WonOpTracker {
-    WonOpTracker() : p(ee_won_op_tracker_new(AsyncOpHooks())) {}
-    ~WonOpTracker() { ee_won_op_tracker_free(this->p); }
-    WonOpTracker(const WonOpTracker&) = delete;
-    WonOpTracker& operator=(const WonOpTracker&) = delete;
-    EeWonOpTracker* p; // owned
-};
-
-}
-// CDKey and AuthContext (their forwarders need the names above)
-#include "ee/wonapi/WONAuthContext.h"
-#include "rust/won_net/httpget.h"
-#include "rust/won_net/reqhost.h"
-#include "rust/won_net/reqmake.h"
-#include "rust/won_net/authcpp.h"
-namespace WONAPI {
-#ifdef EE_WON_DRIVER
-inline RefCount* WonNewGetCert(AuthContext* inContext)
-{
-    return static_cast<RefCount*>(ee_won_netmade_host_op_init(ee_won_hostop_getcert(), EeWonHostInit::GetCert,
-                                                              inContext->GetServerContext().get(), static_cast<RefCount*>(inContext), 0));
-}
-inline void* AuthContext::NewCertOp(void* inContext) // the certificate op the auth flow makes (authcpp.rs)
-{ return WonNewGetCert(static_cast<AuthContext*>(static_cast<RefCount*>(inContext))); }
-inline void AuthContext::Init()
-{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(ServerContextNew())); }
-#endif
-// a ServerRequestOp on the context with a Rust op derived from it (ee_won_reqop_* constructors), taken
-inline RefCount* WonNewRequest(EeWonReqOp* inOp, ServerContext* inContext)
-{ return static_cast<RefCount*>(ee_won_hostop_new_request(inOp, true, inContext, NULL, -1, NULL)); }
-// HTTPConnection and HTTPSession are wholly ee_won's (httpengine.rs) behind a Rust-made RefCount (rustref.rs)
-inline RefCount* HttpSessionNew()
-{ return static_cast<RefCount*>(ee_won_rustref_make(EeWonCoreObject::HttpSession, WonCore())); }
-
-// The C++ the Rust objects still call: a ByteBuffer's bytes and a new one; the classes' virtuals are a Rust match
-// (virt.rs), their news netmade.rs's
 namespace WonHooks {
-inline const EeWonByteBuffer* CoreBytesOf(void* inBuffer)
-{ return static_cast<const ByteBuffer*>(static_cast<RefCount*>(inBuffer))->mBytes; }
-inline void* CoreBytesAdopt(EeWonByteBuffer* inBytes) { return static_cast<RefCount*>(new ByteBuffer(inBytes)); } // (its first reference is Rust's)
 inline const EeWonCoreHooks* Core()
 {
-    static const EeWonCoreHooks k={ee_won_rc_add,ee_won_rc_release,NULL,NULL,ee_won_virt_socketop_duplicate,ee_won_netmade_op,
-                                   ee_won_completion_new_rc,ee_won_netmade_socketop,ee_won_netmade_queue_socket,
-                                   ee_won_netmade_udp_recvop,NULL,NULL,ee_won_netmade_bind_local,CoreBytesOf,
-                                   ee_won_virt_socketop_continue,ee_won_virt_socketop_start,ee_won_cpp_socket_thread_add,
-                                   CoreBytesAdopt,NULL,ee_won_netmade_duplicate,ee_won_virt_socket_hook,
-                                   ee_won_netmade_route_op,ee_won_virt_route,ee_won_rustref_new_conn};
+    static const EeWonCoreHooks k = {
+        ee_won_rc_add, ee_won_rc_release, NULL, NULL, ee_won_virt_socketop_duplicate, ee_won_netmade_op,
+        ee_won_completion_new_rc, ee_won_netmade_socketop, ee_won_netmade_queue_socket, ee_won_netmade_udp_recvop,
+        NULL, NULL, ee_won_netmade_bind_local, ee_won_bytes_made_of, ee_won_virt_socketop_continue,
+        ee_won_virt_socketop_start, ee_won_cpp_socket_thread_add, ee_won_bytes_made_adopt, NULL,
+        ee_won_netmade_duplicate, ee_won_virt_socket_hook, ee_won_netmade_route_op, ee_won_virt_route,
+        ee_won_rustref_new_conn};
     return &k;
 }
 inline const bool sBound = (ee_won_netmade_bind(Core()), true);
 }
-inline const EeWonCoreHooks* WonCore() { return WonHooks::Core(); }
 }
-
+#include "ee/wonapi/WONAuthContext.h"
 #endif
