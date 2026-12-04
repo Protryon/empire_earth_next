@@ -538,6 +538,7 @@ pub(crate) unsafe fn bgt_make_rust(
                 (*bg).mKind = EeUiBgKind::Bitmap;
             }
             1 => {
+                ee_ui_bg_call(bg, EeUiBgCall::BitmapInit, 0, 0, core::ptr::null_mut());
                 let mut f = [across, down, 0.0, 0.0];
                 ee_ui_bg_call(bg, EeUiBgCall::TiledInit, tiling, 0, f.as_mut_ptr());
                 (*bg).mKind = EeUiBgKind::Tiled;
