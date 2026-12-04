@@ -13,6 +13,7 @@
 #include "rust/net/net.h"
 
 class NEConnection;                         // the plug-in's connection handle (ee_net_tcp's Connection), never defined
+class NEServer;                             // the plug-in's server handle (ee_net_tcp's Server), never defined
 
 // Registers the network protocol, TCP/IP (the original loaded every 'ntwk' plug-in in the directory; the one there
 // was is linked in, Rust: ee_net net_tcp) after the shutdown hook that frees the protocols; fails if its plug-in is
