@@ -62,19 +62,12 @@ public:
     // (0x264b1f / 0x264b35, BuildGate / BuildWall over the build action +0x514: EEUIBuildGate/EEUIBuildWall::Build
     // call mBuild's own, ee/EEARust.h)
 
-    // the rest in address order (provisional names)
-    // 0x2649a2 (controls 0x65..0x6b: EEUICChatLine): shows a chat message in the next free chat line (scrolling the
-    // lines up when full), wrapping the rest of a long message onto further lines (ee_screens main_form.rs)
-    void DisplayChatLine(const GEColor& inColor, const UWideString& inName, const UWideString& inText, unsigned long inFlags)
-    {
-        ee_screens_main_form_chat_line(EEUIFMGFormCall(this, inColor, inName, inText, inFlags).Ptr());
-    }
-    // Shows a chat message when the form has its chat lines
+    // Shows a chat message when the form has its chat lines (ee_screens main_form.rs)
     void DisplayChat(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
                      unsigned long inFlags, unsigned long inArg5)
     {
         if (this->GetControl(kMainGameChatLine7) != NULL)
-            this->DisplayChatLine(inColor, inName, inText, inFlags);
+            ee_screens_main_form_chat_line(EEUIFMGFormCall(this, inColor, inName, inText, inFlags).Ptr());
     }
     // Switches the bottom panel to another entity group and selects its panel group (ee_screens main_form.rs)
     void SetEntityGroup(long inGroup) { ee_screens_main_form_entity_group(EEUIFMGFormCall(this).Ptr(), inGroup); }

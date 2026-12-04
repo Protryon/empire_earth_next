@@ -9,8 +9,6 @@
 #include "rust/game/preload_media.h"
 #include "ee/EEMedia.h"
 
-class FSFile;
-
 // The record's members (the reverb, mInEpoch) are EeDataMusicFields (rust/crates/ee_data tables.rs: the record and
 // its copy), the third base; the score's use count (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs), the fourth.
 class EEMusicObject : public UReferenceCounter, public EEMedia, public EeDataMusicFields, public EeDataMediaUse {
@@ -18,16 +16,7 @@ public:
     EEMusicObject(const unsigned char* inRecord);   // a dbmusic record
     // ??_G 0xd9f1c (EEMedia's thunk 0xda3a6), dtor 0xd9f38
     ~EEMusicObject() {  }
-    // EEMedia +0x04 0xda3ae
-    long LoadMedia() { return ee_preload_music_load_score(this); }
-    // EEMedia +0x08 0xda3b6
-    long UnloadMedia() { return ee_preload_music_unload_score(this); }
-    static long LoadTable(FSFile* inFile) { return ee_preload_load_music(inFile); }
     static void ClearAll();
-    float GetReverbGain() const { return this->mReverbGain; }
-    float GetReverbHighFreqRTRatio() const { return this->mReverbHighFreqRTRatio; }
-    float GetReverbMix() const { return this->mReverbMix; }
-    float GetReverbTime() const { return this->mReverbTime; }
 
     UWideString mFileName;                  // +0x0c (passed to the conductor's LoadScore)
     long mScoreID;                          // +0x20 (-1 when unloaded)

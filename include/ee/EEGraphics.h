@@ -55,16 +55,10 @@ extern EEGraphics* gGraphics;
 class SEMixer;
 extern SEMixer* gConductor;             // 0x5319c0 (the mixer; its conductor at +0) (provisional name)
 
-// the graphics thread's settings the messages change (EERenderObject.cpp's range, 0x10ac30..; cdecl free functions
-// or statics: provisional names)
-extern bool gB529066;                       // 0x529066 (cleared before each frame's render objects; provisional name)
-extern bool gB529068;                       // 0x529068 (likewise)
-
-// Virtual24's globals (provisional names). Virtual24 saves and restores gOrthographicView/gB529065 and
+// Virtual24's globals (provisional names). Virtual24 saves and restores gOrthographicView and
 // tiles the capture at the window size (unsigned: fild qword).
 extern GEViewport gViewport;                // 0x5308f0 (Empire Earth.cpp)
 extern bool& gOrthographicView;              // 0x5308e2 (= true while the tiles render)
-extern bool gB529065;                       // 0x529065 (= true while Virtual24 runs)
 extern unsigned long& gGameWindowWidth;      // 0x53087c (1024 with the free camera)
 extern unsigned long& gGameWindowHeight;     // 0x530878 (768 with the free camera)
 // 0x5309e0: the camera transformation (also EECCEarthquake.h; the 3D effects map their position through it,

@@ -169,13 +169,6 @@ public:
 // shell_form_slot); a kind's base and own calls are EE_SCREENS_SH_FORM_BASE + v and EE_SCREENS_SH_FORM_SELF (Rust)
 class EEUIShellForm : public UIForm, public EEUIShell {
 public:
-    EEUIShellForm(uint32_t inKind, const std::vector<int64_t>& inArgs, UIManager* inManager, const UIDbDataForms& inData,
-                  bool inUseGDIForText)
-        : UIForm(inManager, inData, inUseGDIForText)
-    {
-        this->Make(inKind, kForm, static_cast<UIForm*>(this), inArgs);
-        ee_ui_form_set_kind(this->mRust, EeUiFormKind::Shell);
-    }
     EEUIShellForm(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inControlCount,
                   unsigned long inControlGroupCount, UIManager* inManager, unsigned long inFormID, bool inUseGDIForText)
         : UIForm(inControlCount, inControlGroupCount, inManager, inFormID, inUseGDIForText)

@@ -25,9 +25,7 @@ class EEUnit;
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
 // the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
 extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
-extern GEFont* gU531930;          // 0x531930 .. 0x531938 (Empire Earth.cpp's fonts)
-extern GEFont* gU531934;
-extern GEFont* gU531938;
+extern GEFont* gU531930;          // 0x531930 (Empire Earth.cpp's font)
 extern GEViewport gViewport;
 void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (EEGhostUnit.cpp: the ghost at the mouse)
 
@@ -79,11 +77,9 @@ public:
     size_t GetSlot(uint32_t inSlot) const { return ee_screens_sefm_get(this->mRust, inSlot); }
     // the tab groups (ee_screens editor_groups_ffi.rs; once EEUIFSEMainGroup and its seven subclasses) and their tabs'
     // Rust objects (kEditorTab*: an EeScreensSeMap* .. EeScreensSeInstructions*)
-    EeScreensSeGroup* GetTabGroup(long inGroup) const { return (EeScreensSeGroup*)this->GetSlot(EE_SCREENS_SEFM_GROUP + inGroup); }
-    void* GetTab(long inGroup) const { return ee_screens_segr_tab(this->GetTabGroup(inGroup)); }
+    void* GetTab(long inGroup) const { return ee_screens_segr_tab((EeScreensSeGroup*)this->GetSlot(EE_SCREENS_SEFM_GROUP + inGroup)); }
     EeScreensSeTriggerTab* GetTriggerTab() const { return (EeScreensSeTriggerTab*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS); }
     EeScreensSeUnit* GetUnitTab() const { return (EeScreensSeUnit*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_UNITS); }
-    EeScreensSePlayers* GetPlayerTab() const { return (EeScreensSePlayers*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS); }
     // the trigger tab's members (EE_SCREENS_SETS_*), its name or description box, its sub-screens' own calls with
     // their selections where their classes passed them (EE_SCREENS_SETR_*, _SESC_*, _SEOB_*, _SEAR_*) and slots
     void TriggerCall(uint32_t inWhat, uint32_t inA = 0) const { ee_screens_sets_call(this->GetTriggerTab(), inWhat, inA, 0.0f, 0.0f, NULL); }
@@ -97,7 +93,7 @@ public:
     void UnitCall(uint32_t inWhat, int32_t inA = 0, void* inP = NULL) const { ee_screens_seun_call(this->GetUnitTab(), inWhat, inA, 0.0f, 0.0f, inP); }
     long GetUnitUnderMouse() const { return ee_screens_seun_get(this->GetUnitTab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE); }
     // the player tab's members (EE_SCREENS_SEPL_*)
-    uint32_t PlayerCall(uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const { return ee_screens_sepl_call(this->GetPlayerTab(), inWhat, inA, inB); }
+    uint32_t PlayerCall(uint32_t inWhat, uint32_t inA = 0, uint32_t inB = 0) const { return ee_screens_sepl_call((EeScreensSePlayers*)this->GetTab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS), inWhat, inA, inB); }
     EEUIFSEBrushGroup* GetBrushGroup() const { return (EEUIFSEBrushGroup*)this->GetSlot(EE_SCREENS_SEFM_BRUSH_GROUP); }
     EESELoadThread* GetLoadThread() const { return (EESELoadThread*)this->GetSlot(EE_SCREENS_SEFM_LOAD_THREAD); }
     GETexture* GetButtonTexture() const { return (GETexture*)this->GetSlot(EE_SCREENS_SEFM_BUTTON_TEXTURE); }

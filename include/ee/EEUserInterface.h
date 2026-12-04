@@ -24,8 +24,6 @@
 class EEAction;
 class EECivilization;
 class FSFileSpec;
-class TSThread;
-struct PlatInputEvent;
 class GEColor;
 class UIForm;
 class UWideString;
@@ -34,7 +32,6 @@ class EEUserInterface : public EeScreensUserInterfaceFields {
 public:
     EEUserInterface() { ee_screens_ui_construct(this); }
     ~EEUserInterface() { ee_screens_ui_destroy(this); }
-    TSThread* GetThread() const { return (TSThread*)this->mThread; }   // (a TSThread* is its Rust object)
     long Post(unsigned long inMessage, const void* inParameter1 = NULL, const void* inParameter2 = NULL)
     {
         return ee_screens_ui_post(this, (uint32_t)inMessage, const_cast<void*>(inParameter1), const_cast<void*>(inParameter2));
@@ -53,7 +50,6 @@ public:
     void PostLoadGameFailed(bool inFlag) { this->Post(0x430, NULL, (void*)inFlag); }
     void PostHideMessages() { this->Post(0x432); }
     void PostRefreshSavedGroup(long inX) { this->Post(0x435, (void*)(intptr_t)inX); }
-    void PostLoginDone() { this->Post(0x441); }   // DEAD-IN-AOC (base exe 0x661aef; only EEWonNet's MOTD callback)
     // the load percentage (0x40a; in multiplayer also EEMLoadPercent at every 20 percent step)
     void SetLoadingText(long inX) { this->Post(0x40b, (void*)(intptr_t)inX); }
 
@@ -82,19 +78,6 @@ public:
     {
         return this->AddChatLogEntry(GEColor(1.0f, 1.0f, 1.0f), " > ", inText,
                                      ee_data_world_entry((uint32_t)kWorldChatLogDisplayTime).mLongValue * 3, 2);
-    }
-
-    // the handlers that call the game's C++ (EEUserInterface.cpp)
-    // Handles the game window's events (platform/PlatWindow.h; the original's window procedure, case by case):
-    // close, minimise and restore (muting while minimised), focus (the game minimises itself and suspends input
-    // while inactive), the Control/AltGr state, typed text and the input method's composition (shown by the edit
-    // box; the system draws its candidate list). The decisions and the original's statics are Rust's (ee_screens
-    // ui_thread.rs), over the host ee_screenscpp_ui_event. The window's cursor is hidden at creation
-    // (WM_SETCURSOR's SetCursor(NULL)), and the screen saver / Alt-Tab system commands need no handling.
-    static void HandleEvent(const PlatInputEvent& inEvent)
-    {
-        ee_screens_ui_event(inEvent.mType, inEvent.mKey.mVirtualKey, inEvent.mText.mText, inEvent.mText.mCursor,
-                            inEvent.mText.mLength);
     }
 };
 

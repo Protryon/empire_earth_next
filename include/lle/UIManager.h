@@ -62,12 +62,8 @@ public:
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }
     // Closes the top form, re-shows the forms it covered, redraws its area and activates the form below; returns OK
     long Pop() { return (long)this->Call(EeUiManagerCall::Pop); }
-    // Pops forms until the given one is on top, when it is on the stack; returns OK (each Pop does)
-    long PopTo(UIForm* inForm) { return (long)this->Call(EeUiManagerCall::PopTo, (intptr_t)inForm); }
     // Opens a form on top of the stack (unless already stacked), deactivating the old top; returns OK
     long Push(UIForm* inForm) { return (long)this->Call(EeUiManagerCall::Push, (intptr_t)inForm); }
-    // Marks every visible form and all its controls dirty
-    void RedrawAll() { this->Call(EeUiManagerCall::RedrawAll); }
     void RegisterControlEventCallback(UIEvent* (*inCallback)(UIForm*, unsigned long)) { this->Call(EeUiManagerCall::RegisterControlCallback, (intptr_t)inCallback); }
     void RegisterFormEventCallback(UIEvent* (*inCallback)(UIManager*, unsigned long)) { this->Call(EeUiManagerCall::RegisterFormCallback, (intptr_t)inCallback); }
     // Swaps the left and right mouse buttons when the left-handed setting changes
@@ -83,8 +79,6 @@ public:
     long UpdateKeyboard();
     long UpdateMouse(const GE2DPoint& inMouseLocation);
     // The game's message boxes and scenario editor (ee/EEUIManager.h)
-    void DisplayCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inCallback)(UIForm*),
-                       UIForm* inCancel);
     void DisplayYesNoCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inYes)(UIForm*),
                             void (*inNo)(UIForm*));
     void DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inCallback)(UIForm*),
