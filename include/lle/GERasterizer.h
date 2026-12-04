@@ -36,8 +36,6 @@ public:
     GEScreen* GetScreen(unsigned long s) const { return static_cast<GEScreen*>(ee_ge_rast_screen(this->mRust, s)->screen); }
     unsigned long GetScreenCount() const { return (unsigned long)ee_ge_rast_get(this->mRust, EeGeRastVal::ScreenCount); }
     GEWindow* GetWindow(unsigned long s) const { return static_cast<GEWindow*>(ee_ge_rast_screen(this->mRust, s)->window); }
-    GERasterizer(const UString& inName, bool inTnL);
-    explicit GERasterizer(const UString& inName);
     ~GERasterizer() { ee_dx7r_destroy_all(this, this->mRust, this->mDX7); }
     URust<EeGeRasterizer> mRust;
     EeDx7Rasterizer* mDX7 = NULL;
