@@ -1,151 +1,68 @@
-// C:\EEX\Empire Earth\User Interface Thread\EEFOFindNewTargetNearOldTarget.cpp (file name inferred: no __FILE__).
-// The game's unit utilities: 0x23dd54..0x2544e9 (EEDSUIEvents.cpp follows). The range opens with a `$E` chain
-// (481..483) and the out-of-line predicates its sorts expand; 0x241c2d builds an EEFOFindNewTargetNearOldTarget on
-// the stack and 0x241e21 is that class's Virtual04/Virtual08; the rest are cdecl unit utilities (the original file is
-// probably "EEUnitUtilities.cpp": EEUU* names, the assert "EEUUGetIsUnitClassTargetable"; the EEFO* classes are its
-// local screens). 0x24f0e9..0x24f8f9 are its last functions (the EEHitPointUpgrader functor, the placement tests) and
-// 0x24f932..0x2544e9 the template COMDATs its functions instantiate (rbegin/rend for 0x247bef, push_back<GE2DPoint>
-// for 0x2481eb, stable_sort for 0x248709, the sorts of 0x241e49/0x246254/0x2481eb; the user templates 0x24fcd1/
-// 0x2503d7 (EEUUSearchTiles), 0x250806, 0x250b99, 0x250d71 (an inline EEGetUnitsInArea), 0x25000c).
-// 0x24e68f's two function-local static UWideStrings put their atexit dtors at 0x24e7c4/0x24e7cf (not a `$E` chain).
+// C:\EEX\Empire Earth\User Interface Thread\EEFOFindNewTargetNearOldTarget.cpp: unit utility forwarders and hosts.
 #include <windows.h>
 #include <stdio.h>
-#include <string.h>
-#include <math.h>
-#include <typeinfo>
 #include <vector>
-#include <map>
-#include <deque>
 #include <algorithm>
-#include <functional>
-#include <mutex>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
-#include "lle/GEModel.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/NEMessage.h"
 #include "lle/NESynchronousCommunications.h"
-#include "lle/U2DSparseArray.h"
 #include "lle/UResourceFile.h"
-#include "lle/USingleton.h"
-#include "lle/GERhombus.h"
-#include "lle/UIControl.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEPlayer.h"
-#include "ee/EECombatGoals.h"
+#include "ee/EEUnit.h"
 #include "ee/EEMap.h"
 #include "ee/EEWorld.h"
 #include "ee/EEInfluenceTable.h"
-#include "ee/EEPhysics.h"
-#include "ee/EECPTrace.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEAIArea.h"
-#include "ee/EEAIPathArea.h"
-#include "ee/EEAIContinentManager.h"
-#include "ee/EEUGRust.h"
-#include "ee/EECalamityManager.h"
-#include "ee/EECalamityClass.h"
-#include "ee/EEUnitClassKinds.h"
 #include "ee/EEDebugTrace.h"
-#include "ee/EEGameVariant.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EECivilizationManager.h"
-#include "ee/EEUnitSetManager.h"
-#include "ee/EEDoppelgangerManager.h"
-#include "ee/EEGraphicEffect.h"
 #include "ee/EEMessage.h"
 #include "ee/EECommunications.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUnitUtilities.h"
 #include "ee/EEDatabaseTables.h"
-#include "ee/EEMapDimensions.h"
-#include "ee/EECivPowersManager.h"
+#include "ee/EEPhysics.h"
 #include "ee/EEAIRandom.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEStringIDs.h"
-#include "rust/game/civilization.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/physics.h"
-#include "rust/game/preload_media.h"
-#include "rust/game/rts.h"
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
-#include "rust/game/tech_tree.h"
 #include "rust/base/util.h"
 
-extern EEToHitTable gToHitTable;           // 0x5318e8 (as EECPAttackSubGroupUnit.cpp declares it)
-
-// (the unit's named float constants, .rdata 0x449b54..0x449bc0: the Rust bodies' (ee_units uu_world.rs, uu_body.rs))
-// (0x23dd54/0x23dd6e/0x23dd82, the dynamic initializers of the sound falloff factors gF564520/gF56451C/gF564518: ee_units
-// uu_world.rs sound_parameters computes them)
-
-// the unit utilities' handles (ee_units uu.rs): an object's address (a unit's as its EEUnit*)
 static uint64_t UUHandle(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 static EEUnit* UUUnit(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
 static EETile* UUTile(uint64_t inTile) { return (EETile*)(uintptr_t)inTile; }
-// a float's bits and back (uu_body.rs passes floats as their bits)
 template <class T> static T* UbObj(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-// a tile list from Rust: its long pairs are U2DPoint<long>s (uu_host.rs long_pairs)
 static const U2DPoint<long>* UUPoints(const long (*inTiles)[2]) { return reinterpret_cast<const U2DPoint<long>*>(inTiles); }
 
-
-
-// (the TU's own sort-and-unique keys, highest unit id first: ee_units uu.rs sort_unique_by_id_descending)
-
-// (0x63ddc1, EEUUTileNearerToUnit, the firing ring's sort order: ee_sim combat cg_world.rs)
-// (0x63de0f, EEUUPointNearerToUnit, EEFindOpenSpot's sort order: ee_units uu_spots.rs find_open_spot)
-
-// (0x63deae, EEUUTileNearerToPoint, EEGetSortedRingTiles' sort order: ee_units uu.rs sorted_ring_tiles)
-
-// Shows the wall ghosts for a wall line of a technology and player
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer)
 {
-    ee_units_ub_body(EE_UNITS_UB_DO_PREVIEW_WALL, UUHandle(&inTiles), 0, inTechnology, inPlayer, 0);   // uu_body.rs
+    ee_units_ub_body(EE_UNITS_UB_DO_PREVIEW_WALL, UUHandle(&inTiles), 0, inTechnology, inPlayer, 0);
 }
 
-// (0x63efa1, EEGetSeabedUnder: ee_units uu_world.rs seabed_under)
-
-// Returns the foundation model a player uses for a building class of its size
 EEModel* EEGetPlayerClassGraphic(EEPlayer* inPlayer, EEUnitClass* inClass)
 {
     return (EEModel*)(uintptr_t)ee_units_ub_body(EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC, UUHandle(inPlayer), UUHandle(inClass), 0, 0, 0);
 }
 
-// (EEFOFindNewTargetNearOldTarget's screen: inline in its header)
-
-// (0x642489, EEGetUnitAngle, and the escape point's sort by it, EEUUAngleLess: ee_units uu_world.rs unit_angle)
-
-// (The target search of 0x243d43, EEUUTargetSearch with its filter 0x24ffca and scoring 0x25000c, and the tile
-// searches 0x24fcd1 / 0x2503d7, EEUUSearchTiles: ee_combat's search_target, search.rs; its constructor 0x643e0a is
-// Search::new there. The world it asks is below.)
-
-// (out of line: its callers declare it themselves)
 bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, const GE3DPoint* inFrom, const GE3DPoint* inTo,
                 float* outAngle)
 {
-    return ee_units_lf_ballistic_pitch(UUHandle(inUnit), UUHandle(inStats), (const float(*)[3])inFrom, (const float(*)[3])inTo, outAngle) != 0;   // uu_fill.rs
+    return ee_units_lf_ballistic_pitch(UUHandle(inUnit), UUHandle(inStats), (const float(*)[3])inFrom, (const float(*)[3])inTo, outAngle) != 0;
 }
 
-// (out of line: its callers declare it themselves)
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer)
 {
     ee_units_ub_body(EE_UNITS_UB_DO_UPGRADE_HIT_POINTS, UUHandle(inUpgrade), UUHandle(inPlayer), inType, (int64_t)UFloatBits(inFactor), 0);
 }
 
-// (the target searches EESearchTarget, EESearchTargetAlongList, EEGetPursuerOf, EEFindNewTarget: ee_sim units uu_search.rs, host_fwd.rs)
-
-// (0x250806, EEUUGetUnitsInArea, the units of an area's unit regions that a screen passes: ee_combat's units_in_area,
-// called from EEFindNewTarget's body)
-
-// Computes a sound's volume, pan and pitch as heard from the camera (silent off tiles the player sees)
-// Volume, pan and pitch of a sound of inVolume at inLocation, as heard from the camera (outPitch 1; volume 0 off a
-// tile the current player sees)
-// (the camera's view and the arithmetic: ee_units uu_ffi.rs ee_units_uu_compute_sound, uu_world.rs sound_view and
-// sound_parameters; inFalloff is unused, as in the original)
 void EEComputeSoundParameters(float inVolume, const GE3DPoint& inLocation, float& outVolume, float& outPan,
                               float& outPitch, float)
 {
@@ -166,56 +83,19 @@ extern "C" float ee_units_uu_host_sound_view(int32_t inWhich, const float (*inLo
     return 0.0f;
 }
 
-// (0x6450f1, EEClearUnderBuilding: ee_units uu_world.rs clear_under_building)
+bool EECanHeal(EEUnit* inUnit, EEComplexUnit* inTarget) { return ee_units_lf_can_heal(UUHandle(inUnit), UUHandle(inTarget)) != 0; }
 
-// (the EETileCoordinate twin of 0x64697b is gone: one tile type)
-
-// Tells whether a unit can heal a target (wounded enough, not an enemy, in its heal set)
-// (new: the decision is ee_combat's can_heal over a record of pure reads; the unit set is looked up only for a set
-// in the manager's range, which the original indexed unchecked)
-bool EECanHeal(EEUnit* inUnit, EEComplexUnit* inTarget) { return ee_units_lf_can_heal(UUHandle(inUnit), UUHandle(inTarget)) != 0; }  // uu_fill.rs
-
-// (0x647125, EEGetEnemiesAround: ee_units uu_world.rs enemies_around)
-
-// (0x647316, EECanReach: ee_combat's can_reach, called by leaves.rs in_contact_range)
-
-// (the U2DPoint<long> twin of 0x648ecc is gone: one tile type)
-
-
-// (the U2DPoint<long> twin of 0x64b556 is gone: one tile type)
-
-// (ee_units_lf_host: all Rust in host_fwd.rs)
-
-// Converts a unit to another player: a converted priest may hand over a civ power or upgrade, the class
-// follows the new owner, the new unit keeps hit points, actions and groups
-// inUnit converted to player inPlayer (the priests, the scenario effect): a converted priest or prophet may hand over
-// a civilization power (or a random upgrade) the new owner lacks; the class follows the new owner's powers; the new
-// unit takes over its hit point share, actions and groups; inArg3 counts it in the statistics
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion)
 {
     return static_cast<EEComplexUnit*>(UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_CONVERT_UNIT, UUHandle(inUnit), 0, inPlayer, inIsConversion, 0)));
 }
 
-// ---- 0x24f0e9..0x24f932: the rest of this TU's own functions (the unit map's "EEHitPointUpgrader.cpp" slice; the
-// template COMDATs that follow, 0x24f932..0x2544e9, are instantiated by this file's functions, so the TU goes on) ----
-
-// (EEHitPointUpgrader, the functor that rescaled the hit points of every unit of a type by a ratio (vtable 0x449bd8):
-// Rust's walk, ee_sim units uu_body.rs upgrade_hit_points and hit_point_apply; units round 11)
-
-// Tells whether a unit type can be placed at a location (the editor's own test in free camera mode)
 bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX, long inY, bool inSkipPlayerChecks, long inIgnoreOwner)
 {
     return ee_units_uu_can_place_at(gFreeCamera, UUHandle(inPlayer), inType, (const float(*)[3])&inLocation->mX, inX, inY, inSkipPlayerChecks,
-                                    inIgnoreOwner);   // uu_adapt.rs
+                                    inIgnoreOwner);
 }
 
-// (0x64f6f7, EEIsEditorSpacingClear: ee_units uu_world.rs editor_spacing_clear)
-
-// ---- the unit utilities' world (ee_units uu.rs over uu_host.rs): units, classes, players, tiles, maps and continents
-// cross as their objects' addresses (a unit as its EEUnit*), the vectors as the C++ objects ----
-
-
-// (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
 extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
 extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }

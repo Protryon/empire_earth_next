@@ -1,123 +1,53 @@
-// C:\EEX\Empire Earth\Units\EEUnitClass.cpp (__FILE__ 0x2358b1's string). The unit class base: its `$E` globals, the
-// ctor 0x22f317 (copies a dbunits record), dtor 0x2305ee and members, the class factory 0x2358b1 (one inline ctor per
-// EEUC* subclass), the EEUC* inline dtors and slots emitted with their vtables (0x2362e3..0x23649e), more EEUnitClass
-// members and the EEFOFindNewTarget* functors to 0x23a5bf (EEUnitClassImprovement.cpp's range follows: EEUnitClassUpgrade.cpp).
-// Range 0x22f272..0x23a5bf. Unit flags: the exe's module set.
+// C:\EEX\Empire Earth\Units\EEUnitClass.cpp: unit class, upgrade, and improvement shims and hosts.
 #include <windows.h>
+#include <string.h>
+
 #include "lle/LowLevelEngine.h"
-#include "ee/EEUCUpgradeTable.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/GEModel.h"   // the tag points' model chain (EECombatTagPointChain)
-#include "lle/USingleton.h"
-#include "lle/SESoundManager.h"
-#include "lle/UResourceFile.h"
+#include "lle/GEModel.h"
+#include "lle/GEViewport.h"
+
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
+#include "ee/EEUnitClassKinds.h"
 #include "ee/EEGlobalStorage.h"
-#include "ee/EEEnvironmentManager.h"
-#include "ee/EEUGRust.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/EEMiniMap.h"
-#include "ee/EEUnitUtilities.h"
-#include "ee/EEWheel.h"
-#include "ee/EECalamityManager.h"
-#include "ee/EECalamityClass.h"
-#include "ee/EEUnitSetManager.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EESoundObject.h"
-#include "ee/EEButtonObject.h"
-#include "ee/EEAIContinentManager.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIContinent.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERules.h"
 #include "ee/EECombatFormulas.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EEGraphicEffect.h"
-#include "ee/EECivPowersManager.h"
-#include "ee/EEGameSound.h"
-#include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
-#include "ee/EEAnimal.h"
 #include "rust/data/ffi.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUnitBehavior.h"
+#include "ee/EEDbRecords.h"
 #include "ee/EEDbObject.h"
 #include "ee/EEDatabase.h"
-#include "ee/EEUnitClassKinds.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFMGMainGroup.h"
-#include "ee/EEMapDimensions.h"
-#include "ee/EEUnitGoal.h"
-#include "ee/EEMedia.h"
 #include "EEDatabase.h"
-#include "ee/EEStringIDs.h"
-#include <string>
 #include "rust/game/gamecpp.h"
-#include "rust/game/preload_media.h"
-#include "rust/game/screens.h"
-#include "rust/render/gfx.h"
-#include "rust/sim/combat.h"
-#include "rust/sim/tech.h"
 #include "rust/sim/units.h"
 #include "rust/sim/world.h"
-#include "rust/game/rts.h"
-#include "rust/sim/app.h"
 
-bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, const GE3DPoint* inFrom, const GE3DPoint* inTo, float* outAngle);
-
-
-// the unit classes by type (0x5636ac in the original: 0x367 entries up to sUnitTypes at 0x564448; ee/EEUnit.h)
-// (the original's fixed EEUnitClassCount() slots; now one per unit type, sized by CreateUnitClasses: EEUnitClassCount() empty slots until then)
-// (constructed here, its storage EEGlobals.cpp's: ee/EEGlobalStorage.h)
 EE_CONSTRUCT_GLOBAL_AS(std::vector<EEUnitClass*>, gUnitClassTable, gUnitClassTable, (EEUnitClassCount()));
-// (gSpaceTurretHeight, gSpaceStationHeight: EEGlobals.cpp's)
-
-// (the effects are contiguous, GetEffects' array: EeUnitsUnitClassLinks, its Rust test)
-
-// (0x630c55 ApplyAreaDamage, 0x630fd2 ApplyHit and the damage of one hit: ee_combat damage.rs since the tenth
-// round, over the world host in EECombatGoals.cpp)
-
-// (FireShot and its CBXA record: ee_sim units ucn_noted.rs, inline in ee/EEUnit.h)
-
-// (FindImpactUnit and its CBQR record: ee_sim units ucn_noted.rs, inline in ee/EEUnit.h)
-
-// (FacesPoint and its CBQR record: ucn_noted.rs, inline in ee/EEUnit.h)
-
-// (EEUnitClassMoveOp: all Rust in uc_host_fwd.rs)
-
-// (Attacked and its CBXA record: ucn_noted.rs, inline in ee/EEUnit.h)
-
 
 extern GEViewport gViewport;
 extern bool& gOrthographicView;
 
-
-// the goal points uc_produce.rs hands in place (three floats)
 static_assert(sizeof(GE3DPoint) == 3 * sizeof(float), "a GE3DPoint is three floats");
 
-// the launches' scratch (uc_create.rs): the launch chain (the other scratch values are Rust's: uc_scratch_view.rs)
 static std::vector<float> sUcChain;
-// the related classes by uc_media.rs's index (the dtor's order)
-// (the related classes' and effects' members and the record's ids in the constructor's order: Rust's,
-// ee_sim world unit_class_fields.rs effect_slot, related_slot, record_effect, record_related)
 #define UC_LINKS(inClass) static_cast<EeUnitsUnitClassLinks*>(inClass)
 
 template <class T> static T* EEUcObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
-// the constructor's effects: the record's ids and the class's members, in the original's order (uc_class.rs)
-
-// ReleaseUnit's yaw is the orientation's first float
 static_assert(offsetof(GEOrientation, mYaw) == 0, "a GEOrientation starts with its yaw");
 
-// The C++ of EEUnitClass's Rust bodies (ee_units uc_body.rs; EE_UNITS_UC_*): one statement of the original bodies
-// each, in their order; inClass the class the body runs on, inUnit its unit, inA an object, inB and inC values, ioF
-// floats in and out
 extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, uint64_t inA, int64_t inB, int64_t inC,
                                     float (*ioF)[4])
 {
@@ -223,48 +153,11 @@ long EEGetConversionCost(EEComplexUnit* inUnit)
                                                            (int32_t)inUnit->mStats->mPower});
 }
 
-// (ee_units_cls_host: all Rust in uc_host_fwd.rs)
-
-// ---- EEUnitClassShots.cpp (folded in, units round 16; new in R5b.4 round 32): the shots' bodies of EEUnitClass, one
-// class keyed by its kind (ee/EEUnitKind.h). Each EEUC* class was a subclass with these bodies as its overrides; they
-// now run behind the kinds' dispatchers. Each section keeps its old file's notes and addresses.
-// ---- EEUCProjectile.cpp (until R5b.4 round 32; its class is now a kind of EEUnitClass). The projectile's unit
-// class (EEUCBomb derives from it and shares these slots by ICF): 0x219143..0x219c49 (after EEUCPlanetSpaceship.cpp;
-// EEUCResource.cpp's +0x7c 0x219c49 follows). Unit flags: the exe's module set. Its ctor is inline (EEUnitClass.cpp's
-// factory); slots +0xe0, +0xe4, +0x74, +0x78, +0xac, +0xa0, +0xbc, +0xb8 in source order.
-
-// 0x447338 (3.0, the launch height below which a projectile may hit the ground at once) is ee_combat's (impact.rs)
-// 0x447050: the slow-down per unit of depth below the ground
-
-// (0x241a6a, EEGetBallisticPitch: declared above)
-
-// New (port): the host of ee_combat shots.rs's plans (EEUCProjectile/EEUCMissile::ActionChanged and Update,
-// EEUCTorpedo::Update): each read the original's expression, each operation its statement, on the unit and its
-// class (the original's `this`, cast as the original's member function saw it: virtual calls dispatch as they did).
-// The unit's plain fields (command, location, goal kind, type, hit points, tile x, rotting, flight and cloak times) are
-// the unit store's (shots.rs StoredShot), never asked here.
-// (EEUCProjectile/EEUCMissile/EEUCTorpedo shot hosts: all Rust in ee_sim combat shots.rs, uc_host_fwd.rs)
-
-// ---- EEUCMissile.cpp (until R5b.4 round 32; its class is now a kind of EEUnitClass). The missile's unit
-// class: 0x217337..0x217c6d (after EEUCMiningBuilding.cpp; EEUCNaval.cpp follows). Unit flags: the exe's module set.
-// Its ctor is inline (vtable 0x448cf8); +0x74/+0x78/+0xac are also EEUCTorpedo's (ICF).
-
-// The pooled words 0x447230/0x447234 (0.3, the height over a target the missile is not on; 2.25, its squared
-// proximity to an attack target) are ee_combat's (impact.rs)
-
-
-
-// ---- EEUnitClassUpgrade.cpp (folded in, units round 16). A player's copy of a unit class's stats
-// (EEPlayer::mUnitClassUpgrades): 0x23b61a..0x23c332 (after EEUnitClassImprovement.cpp's range, at its end here;
-// EEUnitGoal.cpp follows). Two independent lock chains open it (EEDatabase.h's 0x56445c, then this unit's 0x564458:
-// unguarded EEDatabaseLock instances), then the ctor, ??_G, dtor, Virtual04 (with GetImprovement's COMDAT), the dump
-// line, the media selectors, the improvement forwarders, Init, Load, LoadButtons/LoadMedia (media load), Save, the
-// media setters, SetMaxVelocity (speed), SetRange (range), UnloadButtons/UnloadMedia (media unload).
+// ---- EEUnitClassUpgrade & EEUnitClassImprovement
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
 
-// Second unguarded lock chain at 0x23b664; independent technology-media readers use 0x564458.
 static EEDatabaseLock sUnitClassUpgradeLock;
 
 // (the sounds' round robins 0x564460, 0x564464 are Rust's: upgrade_media.rs)

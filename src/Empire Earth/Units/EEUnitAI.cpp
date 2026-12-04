@@ -1,63 +1,36 @@
-// C:\EEX\Empire Earth\Units\EEUnitAI.cpp (file name inferred: no __FILE__; it sorts between EEUnitAction.cpp and
-// EEUnitClass.cpp). The unit classes' default action handling (EEUnitClass +0x74, run when a unit starts an action of
-// its AI script) and default trigger tests (EEUnitClass +0xa0, EEUnitTrigger::Evaluate asks it). 0x22d95f..0x22f272.
+// C:\EEX\Empire Earth\Units\EEUnitAI.cpp: unit AI script file I/O, goal host, group/doppelganger host.
 #include <windows.h>
 #include <stdio.h>
-#include <algorithm>
 #include <string>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/U2DRectangle.h"
-
-#include "ee/EEPlayer.h"
-#include "ee/EEUGRust.h"
-#include "ee/EEPhysics.h"
-#include "ee/EmpireEarth.h"
-#include "ee/EEMap.h"
-#include "ee/EEWorld.h"
-#include "ee/EEGraphicObject.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EEUnitClassKinds.h"
-#include "ee/EECombatGoals.h"
-#include "lle/GEModel.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
+#include "lle/UResourceFile.h"
 
-#include "lle/SESoundManager.h"
-#include "ee/EEPhysicsModel.h"
-#include "ee/EEGameVariant.h"
-#include "ee/EECalamityManager.h"
-#include "ee/EESoundObject.h"
-#include "ee/EEGameSound.h"
-#include "rust/sim/units.h"
-#include "rust/game/gamecpp.h"
-#include "ee/EECalamityClass.h"
-#include "ee/EEUnitUtilities.h"
+#include "ee/EEPlayer.h"
+#include "ee/EEUnit.h"
+#include "ee/EmpireEarth.h"
+#include "ee/EEUnitClassKinds.h"
+#include "ee/EECombatGoals.h"
+#include "ee/EEUGRust.h"
+#include "ee/EEPhysics.h"
+#include "ee/EEMap.h"
 #include "ee/EEAIContinent.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEEvent.h"
-#include "ee/EEGraphicEffect.h"
-#include "ee/EERules.h"
-#include "ee/EEAIForest.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEDataPreLoading.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEStringIDs.h"
-#include "lle/UResourceFile.h"
-#include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEDoppelganger.h"
-#include "rust/game/screens.h"
+#include "rust/sim/units.h"
+#include "rust/sim/scenario.h"
 
 extern FSPath* gDataPath;
 
-// New (R5b.4, the thirty-fourth round): the trigger answers are Rust (ee_units cls_condition.rs: every kind's body and
-// the common one, golden USST kind 2); this switch is their host, each case the original's expression or statement.
-// The units' lane, round 8: the compound cases and EEUnitClass::AttackNearby (0x22d95f) are Rust (uai_cond.rs), each
-// statement an EE_UNITS_UAI_* case
-// the script file read's name (ee_units script.rs; its file spec, length and count are the Rust body's)
 static UString sScriptName;
 
 extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, EeUnitsCondIo* ioIo)
@@ -75,27 +48,10 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     return 0;
 }
 
-// (EEUnitUpdate.cpp: all reads and acts are Rust in upd_entry.rs, upd_calls.rs, uai_fwd_view.rs)
-
-// ---- was EEUGRust.cpp (folded, units round 17): the goals whose class moved whole to Rust: EEUGPatrol's range
-// 0x227de8..0x2283bc, EEUGCastCalamity's 0x220986..0x2213dd, EEUGExplore's 0x2213dd..0x221d98,
-// EEUGUnloadTransport's 0x2283bc..0x228c4c, the load goals' 0x22585a..0x227621 (ee/EEUGRust.h; ee_units
-// rust_goal.rs).
-// New (port; docs/RUST_PLAN.md R5b.4, rounds 16 and 17): the goals whose class moved whole into Rust
-// (ee/EEUGRust.h). Each virtual is one call of the Rust body (ee_units rust_goal.rs, by mKind) over the host below:
-// one operation callback whose cases are the reads and world calls the bodies make (the units, the patrol group's
-// walk, the calamity classes and manager, the explore goal's map, path and continent queries, the transport
-// classes, the garrisons, the typed file calls, the texts). The base goal's own fields, save and checksum stay
-// EEUnitGoal's.
-// the location goal's host hands the unit's transformation to ee_ge's GeTransformation (the same 4x4 floats)
 static_assert(sizeof(GETransformation) == 64, "GETransformation is ee_ge's GeTransformation");
-
-// ---- the gather goal's world work (EEUGGather.cpp's helpers; the goal itself is gather.rs)
 
 namespace {
 
-// where a body's file calls and text go: rust_goal.rs EeUnitsGoalContext (the file calls are Rust's, goal_obj.rs
-// file_call; the text is a UWideString*, the dump a FILE*)
 static_assert(sizeof(EeUnitsGoalContext) == 3 * sizeof(void*), "EeUnitsGoalContext: file, text, dump");
 
 UWideString& TextOf(void* inContext) { return *static_cast<UWideString*>(static_cast<EeUnitsGoalContext*>(inContext)->text); }

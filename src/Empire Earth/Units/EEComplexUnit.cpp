@@ -1,58 +1,43 @@
-// C:\EEX\Empire Earth\Units\EEComplexUnit.cpp (file name inferred: no __FILE__; the keys "EEComplexUnit-*").
-// The complex (mobile, goal-driven) unit: 0x1f57d3..0x2010fd. Unit flags: the exe's module set. Data: a GEColor
-// 0x963228, the keys 0x963218..0x9631d0 and the pool 0x963198 (one guard byte 0x963210). Contains the helper
-// classes EEUnitAreaEffectList, EEOrbital, EEMReplantFarms; the unit's template COMDATs close it.
-
+// C:\EEX\Empire Earth\Units\EEComplexUnit.cpp: complex unit, unit, ghost, and doppelganger shims and hosts.
 #include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/SESoundManager.h"
-#include "lle/GEModel.h"
+#include "lle/GEViewport.h"
 #include "lle/NEMessage.h"
 #include "lle/NESynchronousCommunications.h"
 
 #include "ee/EEPlayer.h"
-#include "ee/EECombatFormulas.h"
-#include "ee/EECombatGoals.h"
+#include "ee/EEUnit.h"
+#include "ee/EmpireEarth.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/EEMiniMap.h"
 #include "ee/EEDoppelgangerManager.h"
-#include "ee/EEDataPreLoading.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUnitUtilities.h"
-#include "ee/EEUnitClassKinds.h"
-#include "ee/EEUGRust.h"
 #include "ee/EEAEManager.h"
-#include "ee/EEAIContinentManager.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIContinent.h"
-#include "ee/EEMapDimensions.h"
-#include "ee/EECivPowersManager.h"
-#include "ee/EEUnitSetManager.h"
-#include "ee/EmpireEarth.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEAIRandom.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EERules.h"
 #include "ee/EEWheel.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEGraphicEffect.h"
 #include "ee/EEPathManager.h"
-#include "ee/EEGameSound.h"
 #include "ee/EEMessage.h"
 #include "ee/EECommunications.h"
-#include "ee/EEUnitBehavior.h"
+#include "ee/EEGhostUnit.h"
+#include "ee/EEUnitPicker.h"
+#include "ee/EEUnitGoal.h"
+#include "ee/EEComplexDoppelganger.h"
+#include "rust/game/screens.h"
+#include "rust/sim/combat.h"
+#include "rust/sim/units.h"
+#include "rust/sim/world.h"
+#include "rust/game/rts.h"
+#include "rust/base/util.h"
 
-// chain at 0x5f5954 (wrapper)
-//   object 0x963198  ctor ??0?$UMemoryPool@VEEComplexUnit@@@@QAE@XZ  dtor ?Release@?$UMemoryPool@VEEComplexUnit@@@@QAE_NXZ
-//   guarded dtor (byte ptr [0x963210], 0x20): a class static data member (statics of one class share the guard byte, one bit each) unless the ctor is guarded too (template static)
-//   object bound as ?sMemoryPool@EEComplexUnit@@2V?$UMemoryPool@VEEComplexUnit@@@@A
 UMemoryPool<EEComplexUnit> EEComplexUnit::sMemoryPool;
 
-// EEUnitStoreModel's location was written (ee/EEUnitStore.h; was EEUnitStore.cpp): the unit from the member's offset
-// (the unit classes derive singly), its record's x, y, z
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
@@ -66,57 +51,16 @@ void EEUnitStoreMoved(const void* inModel)
     }
 }
 
-#include "ee/EEStringIDs.h"
-#include "ee/EESoundObject.h"
-#include "lle/UResourceFile.h"
-#include "rust/game/gamecpp.h"
-#include "rust/game/physics.h"
-#include "rust/game/screens.h"
-#include "rust/sim/combat.h"
-#include "rust/sim/tech.h"
-#include "rust/sim/units.h"
-#include "rust/sim/world.h"   // ee_units_cu_arrays_free (world unit_arrays.rs)
-#include "rust/game/tech_tree.h"
-#include "ee/EEMedia.h"
-#include "ee/EEInfluenceTable.h"
-#include "ee/EEAIForest.h"
-#include "ee/EEGhostUnit.h"
-#include "lle/GEViewport.h"
-#include "ee/EEUnitPicker.h"
-#include "rust/sim/app.h"
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include "ee/EEUnitGoal.h"
-#include "ee/EEAreaUtilities.h"
-#include "ee/EERulesWorld.h"
-#include "rust/sim/cp.h"
-#include "rust/game/rts.h"
-#include "rust/base/util.h"
-#include "ee/EESaveGameFiles.h"
-#include "ee/EEComplexDoppelganger.h"
-#include "ee/EEAIArea.h"
-// Original cdecl sight-map family, retained as link calls (no helper implementations).
-extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecpp globals.rs)
-
 extern char gEmptyString[];
 
-// the Rust dump's text into the out-of-sync file
 static void EEDumpWrite(void* inFile, const char* inText, size_t inLength) { fwrite(inText, 1, inLength, static_cast<FILE*>(inFile)); }
 
-// (SightOn, SightOff, tile sight and cloaking utilities: all Rust in sight_host.rs, tile_sight_host.rs, uu_cloak.rs)
-
-// FleeAfterCalamity's point ahead is the body's first two floats
 static_assert(sizeof(GE2DPoint) == 2 * sizeof(float), "a GE2DPoint is two floats");
 
-// EEDumpLeakedUnits' list (its theUnits)
 static std::vector<EEComplexUnit*> sCuLeaked;
 
 template <class T> static T* EECuObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
-// The C++ of EEComplexUnit's Rust bodies (ee_units cu_body.rs; EE_UNITS_CU_*): one statement of the original bodies
-// each, in their order; inA an object, inB and inC values, ioF floats in and out
 extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC, float (*ioF)[4])
 {
     EEComplexUnit* theUnit = static_cast<EEComplexUnit*>(inUnit);

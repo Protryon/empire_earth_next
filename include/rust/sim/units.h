@@ -15765,20 +15765,6 @@ using EeUnitsAtcFn = int64_t(*)(void*, int32_t, void*, void*, EeUnitsAtcIo*);
 /// A unit's id (`GetUnitID()`).
 using EeUnitsAtcUnitIdFn = unsigned long(*)(void*);
 
-/// One host operation's values.
-struct EeUnitsClsIo {
-  /// a tile or two values in and out
-  int64_t a;
-  int64_t b;
-  float f;
-  /// a point's x, y, z
-  float p[3];
-  /// a second point
-  float q[3];
-  /// the list the operation pushes onto (`ee_units_cls_push`)
-  void *list;
-};
-
 /// One host operation's values in and out.
 struct EeUnitsCondIo {
   float f;
@@ -15991,25 +15977,6 @@ using EeUnitsEventsFn = int32_t(*)(EeUnitsPlayerEventList*,
 struct EeUnitsGoalHost {
   void *context;
   int64_t (*op)(void*, int32_t, uint64_t, uint64_t, EeUnitsGoalIo*);
-};
-
-/// A unit as the body reads it.
-struct EeUnitsSightUnit {
-  /// `GetLineOfSight()`
-  float line_of_sight;
-  /// `mPlayer`
-  uint64_t player;
-  /// the player's `mSaveVisMap`
-  uint8_t save_vis_map;
-  int32_t hit_points;
-  uint8_t is_built;
-  /// the class's `IsLandBuilding()`; the unit's `IsFoundation()` (asked only of a land building)
-  uint8_t land_building;
-  int32_t tile_size;
-  /// the class's `mWonderBonus`
-  int32_t wonder_bonus;
-  /// `GetTechTreeNode()->mData->mKind` (-1: no node)
-  int32_t node_kind;
 };
 
 /// What `RegeneratePower` reads besides the unit's record: the unit's stats (`mStats->mPowerRegeneration`,
@@ -16732,13 +16699,6 @@ void ee_units_cr_circle_side(uint64_t unit);
 
 /// `EEAirplaneHoldingPattern(class, unit)`.
 void ee_units_cr_holding_pattern(uint64_t class_, uint64_t unit);
-
-extern int64_t ee_units_cls_host(int32_t op,
-                                 uint64_t a,
-                                 uint64_t b,
-                                 int64_t c,
-                                 int64_t d,
-                                 EeUnitsClsIo *io);
 
 /// Pushes a pair onto a host operation's list.
 ///
@@ -19075,15 +19035,6 @@ const char *ee_units_script_action_name(uint32_t id);
 /// `name` points to `len` bytes.
 uint64_t ee_units_script_get(const uint8_t *name, size_t len);
 
-extern int64_t ee_units_sight_host(int32_t op,
-                                   uint8_t on,
-                                   uint64_t a,
-                                   uint64_t b,
-                                   int64_t c,
-                                   int64_t d,
-                                   float (*f)[3],
-                                   EeUnitsSightUnit *unit);
-
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
 void ee_units_sight(uint64_t unit, uint32_t x, uint32_t y, uint8_t on);
 
@@ -20552,13 +20503,6 @@ uint8_t ee_units_lf_can_heal(uint64_t unit, uint64_t target);
 /// `point` holds three floats.
 uint8_t ee_units_lf_attach_point(uint64_t unit, float (*point)[3]);
 
-extern int64_t ee_units_gt_host(int32_t op,
-                                uint64_t a,
-                                uint64_t b,
-                                int64_t c,
-                                int64_t d,
-                                float (*f)[4]);
-
 /// `EEGatherNextTree(unit, resource)`.
 ///
 /// # Safety
@@ -20585,17 +20529,6 @@ extern void ee_units_uu_host_units_get(const void *v, uint64_t *out);
 
 extern void ee_units_uu_host_units_set(void *v, const uint64_t *units, uint32_t count);
 
-extern uint8_t ee_units_uu_host_tiles_test(int32_t which,
-                                           const long (*tiles)[2],
-                                           uint32_t count,
-                                           int32_t kind);
-
-extern int32_t ee_units_uu_host_spot(int32_t which,
-                                     uint64_t unit,
-                                     int32_t x,
-                                     int32_t y,
-                                     float *out);
-
 extern uint64_t ee_units_uu_host_world(int32_t which,
                                        uint64_t a,
                                        uint64_t b,
@@ -20603,13 +20536,6 @@ extern uint64_t ee_units_uu_host_world(int32_t which,
                                        int32_t x,
                                        int32_t y,
                                        float f);
-
-extern int64_t ee_units_lf_host(int32_t op,
-                                uint64_t a,
-                                uint64_t b,
-                                int64_t c,
-                                int64_t d,
-                                float (*f)[4]);
 
 /// `EEIsLineToUnitBlocked`: `blocker` written only when a tile was asked; `x`, `y` the last tile reached.
 ///
