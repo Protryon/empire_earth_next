@@ -2,30 +2,8 @@
 shims! {
     r ee_uicpp_bgt_make_user;
     v ee_uicpp_form_delete_part;
-    r ee_uicpp_form_hot_key_copy;
-    v ee_uicpp_form_hot_key_delete;
-    r ee_uicpp_form_hot_key_new;
     v ee_uicpp_mgr_form_delete;
     r ee_uicpp_mgr_virt_update_keyboard;
     r ee_uicpp_mgr_virt_update_mouse;
-    v ee_uicpp_obj_delete_part;
-    v ee_uicpp_tbl_strings_delete;
     r ee_uicpp_tbl_user_defined;
-    r ee_uicpp_tbl_make_bitmap;
-    r ee_uicpp_tbl_make_button;
-    r ee_uicpp_tbl_make_blinking_button;
-    r ee_uicpp_tbl_make_scalable_button;
-    r ee_uicpp_tbl_make_check_box;
-    r ee_uicpp_tbl_make_combo_box;
-    r ee_uicpp_tbl_make_file_combo_box;
-    r ee_uicpp_tbl_make_edit_box;
-    r ee_uicpp_tbl_make_file_list_box;
-    r ee_uicpp_tbl_make_line_graph;
-    r ee_uicpp_tbl_make_list_box;
-    r ee_uicpp_tbl_make_radio_button;
-    r ee_uicpp_tbl_make_scroll_bar;
-    r ee_uicpp_tbl_make_scrolling_label;
-    r ee_uicpp_tbl_make_slider;
-    r ee_uicpp_tbl_make_status_bar;
-    r ee_uicpp_tbl_make_text_label;
 }

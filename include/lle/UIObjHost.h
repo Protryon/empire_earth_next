@@ -39,13 +39,8 @@ struct UIF4 {
     float f[4];
 };
 
-inline EeUiRect UIRect(const GERectangle& inRectangle) { return *reinterpret_cast<const EeUiRect*>(&inRectangle); }
-inline GERectangle UIGeRect(const EeUiRect& inRectangle) { return GERectangle(inRectangle.left, inRectangle.top, inRectangle.right, inRectangle.bottom); }
-
 struct UIObjHost {
-    // the buffer's rectangle (bottom, left, right, top: GERectangle's own order) and the buffer set from one
     static GERectangle Rect(const float* f) { return GERectangle(f[1], f[3], f[2], f[0]); }
-    static void PutRect(float* f, const GERectangle& r) { *reinterpret_cast<GERectangle*>(f) = r; }
 };
 
 #endif

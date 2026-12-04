@@ -17397,6 +17397,9 @@ void ee_screens_sci_set_blinking(bool blinking);
 /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
 void ee_screens_sba_construct(size_t bar, size_t rect, size_t form, bool editor, bool large_icon);
 
+/// `EEUIFMGStatusBox::LoadIcons`.
+void ee_screens_sb_load_icons();
+
 /// `EEUIFMGStatusBox::UnloadIcons`.
 void ee_screens_sb_unload_icons();
 
@@ -17439,6 +17442,12 @@ void ee_screens_ui_member(void *ui,
                           int64_t a,
                           int64_t b,
                           int64_t c);
+
+/// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
+///
+/// # Safety
+/// `ctl` is NULL or a live `UIControl*`.
+void *ee_screens_shell_of_control(void *ctl);
 
 /// `EECreateGameEvent(form, id)`: the event (a `UIEvent*`) or 0.
 size_t ee_screens_um_game_event(size_t form, uint32_t id);

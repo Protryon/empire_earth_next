@@ -1,11 +1,4 @@
-// C:\EEX\Low-Level Engine\User Interface\UIBackgroundTable.h (RECONSTRUCTION). One background record of the UI
-// database, loaded by Create into the static array. Vtable 0x10098ba8 (the dtor only); the original's sizeof was 0x80
-// (??_E stride). Requires lle/UILayoutUtility.h, lle/GEColor.h.
-//
-// Whole in Rust (rust/crates/ee_ui/src/bgtableobj.rs, R6 ui round 20): the members are EeUiBgTableFields, the class's
-// private base (the inline getters read it in place; the texture file stays a UString); the array, Create, DeleteAll
-// and CreateBackgrounds (UIManager's) are Rust's. The database record is ee_ui background_table.rs DbBackground
-// (UIDbDataBackgrounds, 308 bytes).
+// C:\EEX\Low-Level Engine\User Interface\UIBackgroundTable.h (RECONSTRUCTION). Whole in Rust (ee_ui bgtableobj.rs).
 #ifndef LLE_UIBACKGROUNDTABLE_H
 #define LLE_UIBACKGROUNDTABLE_H
 
@@ -13,27 +6,10 @@
 #include "rust/ui/bgtableobj.h"
 #include "rust/ui/ids.h"
 #include "lle/UILayoutUtility.h"
-#include "rust/ui/lle_hosts.h"
-#include "lle/UIObjHost.h"
-
 
 class LLE_API UIBackgroundTable : public EeUiBgTableFields {
 public:
-    // an entry read from the database (the Rust record's fields, the texture file's name)
-    UIBackgroundTable(const EeUiBgTableFields& inFields, const char* inTextureFile) : EeUiBgTableFields(inFields), mTextureFile(inTextureFile) {}
-    unsigned long GetBackgroundID() const { return this->mBackgroundID; }
-    const GEColor& GetColor() const { return *reinterpret_cast<const GEColor*>(&this->mColor); }
-    unsigned long GetDrawPriority() const { return this->mDrawPriority; }
-    bool GetHasAlpha() const { return this->mHasAlpha; }
-    const UILayoutUtility& GetLayout() const { return *reinterpret_cast<const UILayoutUtility*>(&this->mLayout); }
-    long GetNumCols() const { return this->mNumCols; }
-    long GetNumRows() const { return this->mNumRows; }
-    float GetOpacity() const { return this->mOpacity; }
-    const UString& GetTextureFile() const { return this->mTextureFile; }
-    const GERectangle& GetTextureRect() const { return *reinterpret_cast<const GERectangle*>(&this->mTextureRect); }
-    bool GetVisible() const { return this->mVisible; }
     UString mTextureFile;
 };
 
-// the enum (UI round 13): rust/ui/ids.h (ee_ui ids.rs)
 #endif

@@ -41,11 +41,7 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     bool GetHelpString(UWideString& outString) const { return this->Slot(EeUiControlSlot::GetHelpString, (intptr_t)&outString) != 0; }
     // Returns the UI manager's rasterizer
     GERasterizer* GetRasterizer() const { return this->GetForm()->GetManager()->GetRasterizer(); }
-    const GERectangle& GetRectangle() const { return UIControl::AsRect(this->mRectangle); }
-    // Returns the UI manager's screen index
-    unsigned long GetScreenIndex() const { return this->GetForm()->GetManager()->GetScreen(); }
-    // Returns the UI manager's sound manager
-    SESoundManager* GetSoundManager() const { return this->GetForm()->GetManager()->GetSoundManager(); }
+    const GERectangle& GetRectangle() const { return *reinterpret_cast<const GERectangle*>(&this->mRectangle); }
     bool GetTabable() const { return this->Slot(EeUiControlSlot::GetTabable) != 0; }
     UIEvent* GetTriggerEvent(unsigned long inEvent) { return (UIEvent*)this->Call(EeUiControlCall::TriggerEvent, inEvent); }
     // the control's type (by its kind: the check boxes and the radio button answer their own, ee_ui controlobj.rs)
@@ -70,7 +66,7 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // has a destructor of its own (LLE/UI round 11: the family has no vtable), so a delete through any pointer type is
     // the whole object's; the deallocation is unsized (the object may be a subclass)
     ~UIControl() { ee_ui_control_destruct(this); }
-    static void operator delete(void* inObject) { ::operator delete(inObject); }
+    static void operator delete(void* inObject) { if (!ee_ui_control_free_mem(inObject)) ::operator delete(inObject); }
     // Creates a shown, dirty control with a transparent black background and its two rhombi; the first one looks up
     // the shared UI keys (ee_ui lle_control.rs, controlobj.rs)
     UIControl(unsigned long inType, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm,
@@ -80,16 +76,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
         ee_ui_control_construct(this, this, inType, inId, reinterpret_cast<const float*>(&inRectangle), inForm, inIndex,
                                 inBorderThickness, inBorderType);
     }
-    // The base's logic (ee_ui controlobj.rs)
-    void CaptureMouse() { this->Call(EeUiControlCall::CaptureMouse); }
-    // Returns the form's mouse location
-    const GE2DPoint& GetMouseLocation() const { return this->GetForm()->GetMouseLocation(); }
-    void SetBgRectangle(const GERectangle& inRectangle) { this->Call(EeUiControlCall::SetBgRectangle, 0, 0, UIF4(inRectangle)); }
-    // port: the display mode stored without SetDisplayMode's dirtying (two game controls' hides)
-    void StoreDisplayMode(unsigned long inMode) { this->mDisplayMode = inMode; }
-    // the original's members (+0x08 mDisplayMode .. +0x9e mAlwaysDirty, sizeof 0xa0) are EeUiControlFields'; the
-    // rectangles are GERectangle's layout (bottom, left, right, top), the rhombi GERhombus* the constructor makes
-    static const GERectangle& AsRect(const EeUiRect& inRect) { return *reinterpret_cast<const GERectangle*>(&inRect); }
     intptr_t Call(EeUiControlCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_call(const_cast<UIControl*>(this), inCall, a, b, f); }
     // the control's class (EeUiControlKind, set by each constructor; LLE/UI round 10): IsA answers dynamic_cast's
     // question, KindVirt runs the kind's override of a once-virtual member (false: the caller runs the class's body)

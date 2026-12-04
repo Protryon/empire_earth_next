@@ -1,10 +1,4 @@
-// C:\EEX\Low-Level Engine\User Interface\UIControlsTable.h (RECONSTRUCTION). One control record of the UI database,
-// loaded by Create into the static sUIControlsArray (0x1012e3c0); UIForm::Open creates the controls from them.
-// UIControlsTable.cpp (0x10065f69..0x10069cc7). Vtable 0x10099430 (the dtor only). sizeof 0x158 (??_E stride
-// 0x100666cb). Layout proven by the implicit copy ctor 0x10066153 (every member copied on its own: no arrays) and
-// the UIDbControl ctor 0x1006796f. The inline members are all exported; the ones emitted at 0x10065f69..0x10066153
-// are in declaration order, the others are ICF-folded with earlier getters (their position here is a guess).
-// Requires lle/UILayoutUtility.h, lle/GEColor.h, <vector>.
+// C:\EEX\Low-Level Engine\User Interface\UIControlsTable.h (RECONSTRUCTION). Whole in Rust (ee_ui tableobj.rs).
 #ifndef LLE_UICONTROLSTABLE_H
 #define LLE_UICONTROLSTABLE_H
 
@@ -15,57 +9,30 @@
 #include "rust/ui/tableobj.h"
 #include "rust/ui/lle_hosts.h"
 
-
-// The class is whole in Rust (rust/crates/ee_ui/src/tableobj.rs, R6 ui round 18): its record, layout, colours, names,
-// events and font, the static array of tables, Create, AddControlLike, MoveControlsHorizontally, DeleteAll,
-// CreateControl and its factories, CreateControlEvent, RelayoutControl and SetupFont are the Rust object mRust; the
-// getters read its data in place. UIControlsTable.cpp holds the Rust table's calls out, one statement each (ee_ui
-// lle_hosts_tables.rs table, UI round 16; the original's CreateMovie left with the movies).
 class LLE_API UIControlsTable {
 public:
-    // Destroys the control description, releasing its font
-    ~UIControlsTable() { ee_ui_controls_table_free(this->mRust); }
-    // port: adds a control the database does not have (after Create), described as a copy of the database control
-    // inTemplateID (its type, font, colours, sounds and offset types; not its events) with its own id, form index,
-    // group, rectangle (fractions of the window: offset type 4), string range and help string; registered with the
-    // template's form as Create registers a record. -> kErrorOK; kErrorNotFound without the template or when the
-    // id or the form index is taken
-    // port: see the header
     static long AddControlLike(UIManager* inManager, long inTemplateID, long inID, long inFormIndex,
                                unsigned long inGroup, float inLeft, float inRight, float inTop, float inBottom,
-                               long inStringTableBegin, long inStringTableEnd, unsigned long inHelpStringID) { return (long)ee_ui_controls_tables(EeUiTablesCall::AddControlLike, (intptr_t)inManager, (intptr_t)&(const EeUiTableLike&)EeUiTableLike{inTemplateID, inID, inFormIndex, inGroup, inLeft, inRight, inTop, inBottom, inStringTableBegin, inStringTableEnd, inHelpStringID}, NULL, NULL); }
-    // port: moves the form inFormID's controls with form index inFirstIndex .. inLastIndex horizontally (after
-    // Create, before the form makes its controls): inLeftDelta and inRightDelta are added to their left and right
-    // offsets, which must be fractions of the window (offset type 4; others are left alone). -> the number moved
-    static long MoveControlsHorizontally(long inFormID, long inFirstIndex, long inLastIndex, float inLeftDelta, float inRightDelta) { return (long)ee_ui_controls_tables(EeUiTablesCall::MoveControlsHorizontally, inFormID, (intptr_t)((uint64_t)(uint32_t)inFirstIndex | (uint64_t)(uint32_t)inLastIndex << 32), NULL, UIF4(inLeftDelta, inRightDelta)); }
-    // Loads a UI texture (clamped, point mip, given alpha) and returns a bitmap stretched over the rectangle, or NULL
-    GEBitmap* CreateBitmap(UIManager* inManager, const GERectangle& inRectangle, const UString& inFileName,
-                           bool inHasAlpha, const GERectangle& inTextureRectangle) const { return (GEBitmap*)ee_ui_table_create_bitmap(inManager, &inRectangle, &inFileName, inHasAlpha, &inTextureRectangle); }
-    GEBitmap* CreateFocusedBitmap(UIManager* inManager, const GERectangle& inRectangle) const
-        { return this->CreateBitmap(inManager, inRectangle, UString(this->D().names[2]), this->F().focused_has_alpha, reinterpret_cast<const GERectangle&>(this->D().focused_rect)); }
-    GEBitmap* CreateNormalBitmap(UIManager* inManager, const GERectangle& inRectangle) const
-        { return this->CreateBitmap(inManager, inRectangle, UString(this->D().names[0]), this->F().normal_has_alpha, reinterpret_cast<const GERectangle&>(this->D().normal_rect)); }
-    GEBitmap* CreatePressedBitmap(UIManager* inManager, const GERectangle& inRectangle) const
-        { return this->CreateBitmap(inManager, inRectangle, UString(this->D().names[1]), this->F().pressed_has_alpha, reinterpret_cast<const GERectangle&>(this->D().pressed_rect)); }
-    GEColor GetTextForeground() const { return reinterpret_cast<const GEColor&>(this->D().text_foreground); }
+                               long inStringTableBegin, long inStringTableEnd, unsigned long inHelpStringID)
+    {
+        return (long)ee_ui_controls_tables(EeUiTablesCall::AddControlLike, (intptr_t)inManager, (intptr_t)&(const EeUiTableLike&)EeUiTableLike{inTemplateID, inID, inFormIndex, inGroup, inLeft, inRight, inTop, inBottom, inStringTableBegin, inStringTableEnd, inHelpStringID}, NULL, NULL);
+    }
+    static long MoveControlsHorizontally(long inFormID, long inFirstIndex, long inLastIndex, float inLeftDelta, float inRightDelta)
+    {
+        return (long)ee_ui_controls_tables(EeUiTablesCall::MoveControlsHorizontally, inFormID, (intptr_t)((uint64_t)(uint32_t)inFirstIndex | (uint64_t)(uint32_t)inLastIndex << 32), NULL, UIF4(inLeftDelta, inRightDelta));
+    }
     GEFont* GetFont() const { return static_cast<GEFont*>(this->D().font); }
     long GetID() const { return this->F().id; }
     long GetFormID() const { return this->F().form_id; }
     long GetFormIndex() const { return this->F().form_index; }
     long GetBorderThickness() const { return this->F().border_thickness; }
-    const UILayoutUtility& GetLayout() const { return reinterpret_cast<const UILayoutUtility&>(this->D().layout); }
     bool GetStartChecked() const { return this->F().start_checked; }
-    bool GetLoopMovie() const { return this->F().loop_movie; }
-    // Picks the description's font: scaled to the control or window height when the record asks, else the table font
     void SetupFont(UIManager* inManager, const GERectangle& inRectangle, bool inScaleToWindow) { ee_ui_controls_table_call(this->mRust, EeUiTableCall::SetupFont, (intptr_t)inManager, inScaleToWindow, const_cast<float*>(&inRectangle.mBottom)); }
-    // Sets text to transparent in the description's text colour (ee_ui lle_hosts.rs)
     void SetupGEText(GEText* inText) const { ee_ui_table_setup_text(const_cast<UIControlsTable*>(this), inText); }
-    UIControlsTable(EeUiControlsTable* inRust) : mRust(inRust) {}
     const EeUiControlsTableData& D() const { return *ee_ui_controls_table_data(this->mRust); }
     const EeUiControlsTableFields& F() const { return this->D().fields; }
 
     URust<EeUiControlsTable> mRust;
 };
 
-// the enum (UI round 13): rust/ui/ids.h (ee_ui ids.rs)
 #endif

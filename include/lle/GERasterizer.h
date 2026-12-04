@@ -31,11 +31,6 @@ public:
     long ActivateScreen(unsigned long inScreen, GETextureManager* inManager, GEWindow* inWindow,
                         unsigned long inBackBuffers, bool inZBuffer, unsigned long inZBufferFormat)
         { return ee_dx7r_activate_screen(this->mDX7, inScreen, inManager, inWindow, ee_ge_win_size(inWindow->mRust, false), ee_ge_win_size(inWindow->mRust, true), inBackBuffers, inZBuffer, inZBufferFormat); }
-    // A polygon array of the given size (16-bit indices: the renderer's DX7PolygonArray, now GEPolygonArray's); a
-    // vertex array of type 0 (standard: DX7StandardVertexArray) or 1 (coloured: DX7StdColorVertexArray), else null
-    GEPolygonArray* CreatePolygonArray(unsigned long inCount) { return new GEPolygonArray(inCount); }
-    GEVertexArray* CreateVertexArray(unsigned long inType, unsigned long inCount)   // slot 0x2c
-        { return inType <= 1 ? new GEVertexArray(inType, inCount) : NULL; }
     // a text with the platform fonts on the target, aligned; shadow fonts get a black or white shadow 1 pixel down-right
     long Draw(GEText* inText, GESurface* inTarget) { return ee_dx7r_draw_text(inText, NULL, *inTarget); }
     // a text clipped to a rectangle: with the font's bitmap font when it has one, else as the one above
@@ -48,7 +43,6 @@ public:
     // sets the viewport rectangle and depth range on the device and marks the 2D/3D transforms for refresh
     void SetViewport(const GEViewport& inViewport, unsigned long inScreen) { ee_dx7r_set_viewport(this->mDX7, &inViewport, inScreen); }
     long Activate() { return (long)ee_ge_rast_activate(this->mRust); }
-    float GetFramesPerSecond(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->frames_per_second; }
     const UString& GetName() const { return *reinterpret_cast<const UString*>(ee_ge_rast_get(this->mRust, EeGeRastVal::Name)); }
     GESurface* GetPrimarySurface(unsigned long inScreen) const { return static_cast<GESurface*>(ee_ge_rast_screen(this->mRust, inScreen)->primary_surface); }
     static GERasterizer* GetRasterizer(unsigned long inIndex) { return static_cast<GERasterizer*>(ee_ge_rast_list(3, NULL, inIndex)); }

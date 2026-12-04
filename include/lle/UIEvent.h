@@ -31,18 +31,10 @@ public:
         this->mEventArgs[2] = inC;
     }
     ~UIEvent() { ee_ui_event_drop(this); }
-    long Initialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Initialize); }
     long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return ee_ui_event_process(this, inForm, inEntity); }
-    long Uninitialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Uninitialize); }
 };
 
 // the record follows UReferenceCounter's kind and count (ee_ui eventobj.rs fields_of)
 static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, "ee_ui eventobj.rs fields_of");
-
-// A slider change (once UIESliderChange): the label shows the slider's value times the modifier plus the offset
-inline UIEvent* UISliderChangeNew(void* inLabel, float inModifier, long inOffset)
-{
-    return new UIEvent(EeUiEventKind::SliderChange, (uintptr_t)ee_ui_slider_change_new(inLabel, inModifier, inOffset));
-}
 
 #endif

@@ -52,11 +52,6 @@ public:
     // the posts that build C++ objects
     // 0x40e and 0x40c post a reference (ee_screens ui_objects_ffi.rs)
     long PostEvent(UIEvent* inEvent, UIForm* inForm) { return (long)ee_screens_ui_post_event(this, inEvent, inForm); }
-    // 0x41b: a new EEScreenCapture of a width (no surface or completion event yet)
-    void PostScreenShot(long inX, bool inFlag1, bool inFlag2)
-    {
-        this->Post(0x41b, new EEScreenCapture{inX, NULL, NULL, inFlag2}, (void*)inFlag1);
-    }
     // 0x422 (a copy)
     void PostDialogMessage(const EESMDialogMessage& inMessage) { this->Post(0x422, ee_scenario_message_clone(&inMessage), NULL); }
     // 0x418: a new chat line (the original's EEChatLogEntry: the Rust EeScreensChatEntry, ee_screens chat_log_ffi.rs)

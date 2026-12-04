@@ -71,6 +71,8 @@ mod sys {
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
         pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
+        /// `UIControlsTable::SetupStringArray` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
+        pub fn ee_ui_table_setup_strings(table: *const c_void, manager: *mut c_void, strings: *mut c_void);
         /// `UIControlsTable::CreateBitmap` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
         pub fn ee_ui_table_create_bitmap(
             manager: *mut c_void,
@@ -1087,7 +1089,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
         EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_SCROLL_EDGES, EE_SCREENS_SH_TERRAIN_RUST,
     };
-    use crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_POST;
+    use crate::screens::shells_seditor::{EE_SCREENS_SH_SE_ACTION_POST, EE_SCREENS_SH_SE_DIPLOMACY};
     use crate::screens::shells_unit::{
         EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_EDITOR_TEXTURE, EE_SCREENS_SH_ENTER_KEY,
         EE_SCREENS_SH_UNIT_SELECT_TYPE,
@@ -1152,6 +1154,10 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         }
         EE_SCREENS_SH_CAPTURE_MOUSE => {
             direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CaptureMouse, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_SE_DIPLOMACY => {
+            crate::screens::editor_seplx::ee_screens_sepl_diplomacy_show(ctl, a as c_ulong, b != 0);
             0
         }
         EE_SCREENS_SH_ACTION_POST | EE_SCREENS_SH_SE_ACTION_POST => {
@@ -2715,6 +2721,50 @@ pub(crate) fn mg_box_fill(group: usize, unit: usize) {
     });
 }
 
+/// `EEUIFMGStatusBox::LoadIcons()`.
+pub(crate) fn sb_load_icons() {
+    with_box_call(core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut(), |c| {
+        crate::screens::status_box_ffi::ee_screens_status_box_load_icons(c);
+    });
+}
+
+/// `form->mMainGroup = new EEUIFMGMainGroup(form)`.
+pub(crate) fn mfb_group_main(form: usize) {
+    use crate::screens::main_form_fields::{
+        ee_screens_main_group_fields, ee_screens_status_box_init, EeScreensMainGroupFields, EeScreensStatusBoxFields,
+    };
+    // SAFETY: `Box::into_raw` allocates status box and main group; freed in `mfb_group_delete`
+    unsafe {
+        let box_ = Box::into_raw(Box::new(core::mem::zeroed::<EeScreensStatusBoxFields>()));
+        ee_screens_status_box_init(box_, form as *mut c_void);
+        let group = Box::into_raw(Box::new(MainGroupHead {
+            fields: core::mem::zeroed::<EeScreensMainGroupFields>(),
+            m_owner: form as *mut c_void,
+            m_status_box: box_ as *mut c_void,
+        }));
+        ee_screens_main_group_fields(group as *mut c_void, core::ptr::addr_of_mut!((*group).fields));
+        (*crate::screens::uit_direct::rec::<MfO>(form, Rec::MainFormObjects)).mMainGroup = group.cast();
+    }
+}
+
+/// `delete form->mMainGroup`.
+pub(crate) fn mfb_group_delete(form: usize) {
+    use crate::screens::main_form_fields::EeScreensStatusBoxFields;
+    // SAFETY: `mMainGroup` was allocated by `mfb_group_main`
+    unsafe {
+        let slot = &mut (*crate::screens::uit_direct::rec::<MfO>(form, Rec::MainFormObjects)).mMainGroup;
+        if !slot.is_null() {
+            let group = *slot as *mut MainGroupHead;
+            *slot = core::ptr::null_mut();
+            let box_ = (*group).m_status_box as *mut EeScreensStatusBoxFields;
+            if !box_.is_null() {
+                drop(Box::from_raw(box_));
+            }
+            drop(Box::from_raw(group));
+        }
+    }
+}
+
 pub(crate) fn mg_box_refresh(group: usize, unit: usize) {
     let box_ = mg_head(group).m_status_box;
     with_box_call(box_, unit as *mut c_void, core::ptr::null_mut(), |c| {
@@ -3823,4 +3873,69 @@ pub(crate) fn uh_intro_media_copy() {
             ee_base::ustring::ee_uwstring_assign((*sci).mMediaStrings[i].rec, *from.add(i));
         }
     }
+}
+
+/// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
+pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
+    // SAFETY: live EEUIFMGMainGroup and UIHotKey
+    unsafe { ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, key as *const c_void) as usize }
+}
+
+/// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.
+pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
+    // SAFETY: live UIControlsTable and kScratchUMRect
+    unsafe {
+        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
+        let d = &*ee_ui::tableobj::ee_ui_controls_table_data(rust);
+        let rect = *plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
+        ee_ui::lle_make::make_graph(
+            d.fields.id as core::ffi::c_ulong,
+            rect,
+            form as *mut c_void,
+            d.fields.form_index as core::ffi::c_ulong,
+            d.fields.border_thickness as core::ffi::c_ulong,
+            ee_ui::graphobj::EeUiGraphKind::PostGame,
+            Some(crate::screens::post_game_ffi::ee_screens_pgs_format),
+        ) as usize
+    }
+}
+
+fn um_strings_slot() -> usize {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static SLOT: AtomicUsize = AtomicUsize::new(0);
+    let p = SLOT.load(Ordering::Acquire);
+    if p != 0 {
+        return p;
+    }
+    let fresh = ee_ui::lle_make::strings_new();
+    match SLOT.compare_exchange(0, fresh, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => fresh,
+        Err(existing) => existing,
+    }
+}
+
+/// `ee_ui_table_setup_strings(&table, manager, &um_strings)`.
+pub(crate) fn ct_strings(manager: usize, table: usize) {
+    // SAFETY: live UIControlsTable, UIManager, and RustWideVec
+    unsafe {
+        sys::ee_ui_table_setup_strings(
+            table as *const c_void,
+            manager as *mut c_void,
+            um_strings_slot() as *mut c_void,
+        );
+    }
+}
+
+/// Clears `um_strings`.
+pub(crate) fn um_strings_clear() {
+    ee_ui::lle_make::strings_clear(um_strings_slot());
+}
+
+/// `new EECBUIListBox(..., um_strings, ...)`.
+pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
+    extern "C" {
+        fn ee_screenscpp_ct_new_cb_list_box(table: usize, form: usize, strings: usize) -> usize;
+    }
+    // SAFETY: live table, form, and RustWideVec (binary-compatible with `const std::vector<UWideString>&`)
+    unsafe { ee_screenscpp_ct_new_cb_list_box(table, form, um_strings_slot()) }
 }

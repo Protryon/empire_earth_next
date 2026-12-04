@@ -51,8 +51,6 @@ public:
     ~UIForm() { this->Virtual(EeUiFormSlot::Destroy); ee_ui_form_free(this->mRust); }
     // Passes a typed character to the control holding the keyboard
     long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->Virtual(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inKey, inRepeat); }
-    // Copies a hot key into the given group and the form's list, keeping both sorted by key count, always-fire keys last
-    void AddHotKey(const UIHotKey& inHotKey, unsigned long inGroup) { this->Call(EeUiFormCall::AddHotKey, (intptr_t)&inHotKey, (intptr_t)inGroup); }
     void AddHotKey(unsigned long inKey, unsigned long inModifier1, unsigned long inModifier2,
                    unsigned long inModifier3, UIEvent* inJustPressedEvent, UIEvent* inPressedEvent,
                    UIEvent* inJustUnpressedEvent, UIEvent* inDoublePressedEvent, unsigned long inGroup,
@@ -61,16 +59,7 @@ public:
         ee_ui_form_add_hot_key(this->mRust, inKey, inModifier1, inModifier2, inModifier3, inJustPressedEvent,
                                inPressedEvent, inJustUnpressedEvent, inDoublePressedEvent, inGroup, inAlwaysFire);
     }
-    // Draws a bitmap tiled over a tile area, clipped to the rectangle, one piece per tile
-    long DrawBackground(GEBitmap* inBitmap, const GERectangle& inRectangle, const GERectangle& inDrawRectangle,
-                        const GERectangle& inTileRectangle)
-    {
-        return ee_ui_form_draw_tiles(this->mRust, inBitmap, UIRect(inRectangle), UIRect(inDrawRectangle), UIRect(inTileRectangle));
-    }
-    // Draws text clipped around the form's clip rectangles, the copied popup or the IME candidate window
     long DrawClippedText(const GERectangle& inRectangle, GEText* inText, UIControl* inControl) { return (long)this->Call(EeUiFormCall::DrawClippedText, (intptr_t)inText, (intptr_t)inControl, UIF4(inRectangle)); }
-    // Returns the background with the given ID, or NULL
-    UIBackground* GetBackgroundByID(unsigned long inID) const { return reinterpret_cast<UIBackground*>(this->Call(EeUiFormCall::BackgroundById, (intptr_t)inID)); }
     UIControl* GetControl(unsigned long inIndex) const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::Control, (intptr_t)inIndex)); }
     // Returns the control with the given ID (NULL: none)
     UIControl* GetControlById(unsigned long inId) { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::ControlById, (intptr_t)inId)); }
@@ -79,10 +68,7 @@ public:
     UIFormManager* GetFormManager() const { return reinterpret_cast<UIFormManager*>(this->Call(EeUiFormCall::FormManager)); }
     UIEvent* GetFormUpdateEvent() const { return reinterpret_cast<UIEvent*>(this->Call(EeUiFormCall::Event, 13)); }
     bool GetIsMouseCaptured() const { return this->Call(EeUiFormCall::MouseCaptured) != 0; }
-    bool GetUseExclusiveCoords() const { return this->Call(EeUiFormCall::UseExclusiveCoords) != 0; }
     UIManager* GetManager() const { return reinterpret_cast<UIManager*>(this->Call(EeUiFormCall::Manager)); }
-    const GE2DPoint& GetMouseLocation() const { return *reinterpret_cast<const GE2DPoint*>(this->Call(EeUiFormCall::MouseLocation)); }
-    UIControl* GetMouseOverControl() const { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::MouseOverControl)); }
     // Deletes every hot key of one group
     void RemoveAllHotKeysForAGroup(unsigned long inGroup) { this->Call(EeUiFormCall::RemoveAllHotKeysForAGroup, (intptr_t)inGroup); }
     // Deletes the first hot key of a group that matches the key and the three modifiers

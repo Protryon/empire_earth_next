@@ -459,7 +459,6 @@ mod ext {
         pub(super) fn ee_sound_node_reference(node: *mut c_void);
         pub(super) fn ee_sound_node_dereference(node: *mut c_void);
         pub(super) fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long;
-        pub(super) fn ee_uicpp_form_bg_delete(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32);
     }
 }
 
@@ -931,18 +930,18 @@ ops! {
         }
         0
     };
-    /// `delete (UIBackground*)a`: Rust-owned standard backgrounds freed here, C++ subclasses via C++ delete.
+    /// `delete (UIBackground*)a`: every background is Rust-allocated (`mRustFree` for subclasses, else `Box<EeUiBackgroundFields>`).
     form_bg_delete => |o, a, b, c, d, f| {
-        use crate::bgobj::{ee_ui_bg_free, ee_ui_bg_virtual, EeUiBackgroundFields, EeUiBgKind, EeUiBgSlot};
+        use crate::bgobj::{ee_ui_bg_free, ee_ui_bg_virtual, EeUiBackgroundFields, EeUiBgSlot};
         if a != 0 {
             let bg = a as *mut EeUiBackgroundFields;
-            match (*bg).mKind {
-                EeUiBgKind::Bitmap | EeUiBgKind::Tiled | EeUiBgKind::BFull => {
-                    ee_ui_bg_virtual(bg, EeUiBgSlot::Release, core::ptr::null_mut());
-                    ee_ui_bg_free(bg);
-                    drop(Box::from_raw(bg));
-                }
-                _ => ext::ee_uicpp_form_bg_delete(o, a, b, c, d, f),
+            let free_fn = (*bg).mRustFree;
+            ee_ui_bg_virtual(bg, EeUiBgSlot::Release, core::ptr::null_mut());
+            ee_ui_bg_free(bg);
+            if let Some(free) = free_fn {
+                free(bg.cast());
+            } else {
+                drop(Box::from_raw(bg));
             }
         }
         0

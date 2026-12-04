@@ -19,8 +19,6 @@ public:
         { ee_ge_viewport_denormalize_perspective(this, GERust(inPoint), inW, GERust(outPoint)); }
     const GETransformation& GetCameraInverse() const { return GECpp(this->mCameraInverse); }
     const GERectangle& GetViewRectangle() const { return GECpp(this->mViewRectangle); }
-    float GetXCenter() const { return this->mXCenter; }
-    float GetYCenter() const { return this->mYCenter; }
     float GetYClippingPlane() const { return this->mYClippingPlane; }
     // the camera-space point to the screen (x, z) and the depth range (y); w 1, or the point's y in perspective
     void NormalizeOrthographicCameraPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint, float& outW)

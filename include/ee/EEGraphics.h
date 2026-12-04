@@ -20,15 +20,6 @@ class EEMouse;
 class TSEvent;
 class UIManager;
 
-// A screen capture request (EEUserInterface.cpp 0x27828f creates it: its assert names mCaptureComplete; the graphics
-// thread fills mSurface and sets the event). Struct name and the other member names are provisional.
-struct EEScreenCapture {
-    long mWidth;                            // +0x00 (-1: capture the render target, else a size for Virtual24)
-    GESurface* mSurface;                    // +0x04 (dereferenced by the requester)
-    TSEvent* mCaptureComplete;              // +0x08 (named by EEUserInterface.cpp's assert)
-    bool mIsPostGame;                       // +0x0c (a post-game capture: "EEPostGame-" and jpg)
-};
-
 class EEGraphics : public EeRtsGraphicsFields {   // RTTI EEGraphics > RTSGraphics
 public:
     // 0x10977e (and RTSGraphics' 0x11a1cc): the events, the thread (Main) at inThreadPriority, waited for; the frame

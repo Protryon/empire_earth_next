@@ -42,12 +42,6 @@ public:                                                // column 3; rust/base/ma
     // this x other into outTransformation (the bottom row copied from the other)
     void Apply(const GETransformation& inTransformation, GETransformation& outTransformation) const
         { ee_ge_t_compose(GERust(*this), GERust(inTransformation), GERust(outTransformation)); }
-    // yaw, pitch and roll from the rotation part
-    void ConvertToOrientation(GEOrientation& outOrientation) const { ee_ge_t_orientation(GERust(*this), GERust(outOrientation)); }
-    // the distance to a point with the full-precision square root
-    float DistanceTo(const GE3DPoint& inPoint) const { return ee_ge_t_distance_to_point(GERust(*this), GERust(inPoint)); }
-    // inline: the exported COMDAT sits in GE3DPoint.cpp's GETransformation block (0x1000d783); GEQuaternion
-    // (0x10023219) reads every element through it (fld + faddp/fsubp, no memory operands)
     float GetElement(unsigned long inRow, unsigned long inColumn) const { return this->mMatrix[inRow][inColumn]; }
     void GetPosition(GE3DPoint& outPosition) const { outPosition = GE3DPoint(this->GetX(), this->GetY(), this->GetZ()); }
     float GetX() const { return this->mMatrix[0][3]; }  // exported, ICF-folded (0x10058d38)
@@ -61,7 +55,6 @@ public:                                                // column 3; rust/base/ma
     void SetPosition(float inX, float inY, float inZ) { mMatrix[0][3] = inX; mMatrix[1][3] = inY; mMatrix[2][3] = inZ; }
     void SetX(float inX) { this->mMatrix[0][3] = inX; }  // exported, ICF-folded
     void SetY(float inY) { this->mMatrix[1][3] = inY; }
-    void SetZ(float inZ) { this->mMatrix[2][3] = inZ; }
 };
 
 inline GE3DPoint::GE3DPoint(const GETransformation& inTransformation)

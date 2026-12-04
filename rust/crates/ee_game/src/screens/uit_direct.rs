@@ -204,8 +204,14 @@ extern "C" {
 
 /// The record `T` of kind `kind` in the C++ object `o` (a pointer to the class `ee_screenscpp_rec_offset` names).
 pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
+    #[cfg(not(test))]
+    let off = crate::screens::ui_make::rec_offset(kind)
+        // SAFETY: a plain C++ function of a constant answer
+        .unwrap_or_else(|| unsafe { ee_screenscpp_rec_offset(kind as u32) });
+    #[cfg(test)]
     // SAFETY: a plain C++ function of a constant answer
-    (o as isize + unsafe { ee_screenscpp_rec_offset(kind as u32) }) as *mut T
+    let off = unsafe { ee_screenscpp_rec_offset(kind as u32) };
+    (o as isize + off) as *mut T
 }
 
 /// `o`'s record of kind `$kind` read or written: `$e` over `r`.

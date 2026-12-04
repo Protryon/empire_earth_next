@@ -41,24 +41,10 @@ public:
     UIBackground* CreateUserDefinedBackground(const UIBackgroundTable& inTable);
     UIControl* CreateUserDefinedControl(UIControlsTable& inTable);
     UIForm* CreateForm(const UIDbDataForms& inData);
-    GEBitmap* GetCheckDownOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 12)); }
-    GEBitmap* GetCheckOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 11)); }
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
-    // Returns the form with the given ID (NULL: none)
-    UIForm* GetFormByID(unsigned long inID) const
-    {
-        // an unknown ID gives NULL (the original returned the word one past the end of the form list)
-        return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)inID));
-    }
-    GEBitmap* GetRadioDownOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 18)); }
-    GEBitmap* GetRadioOff() const { return reinterpret_cast<GEBitmap*>(this->Call(EeUiManagerCall::Bitmap, 17)); }
+    UIForm* GetFormByID(unsigned long inID) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)inID)); }
     GERasterizer* GetRasterizer() const { return reinterpret_cast<GERasterizer*>(this->Call(EeUiManagerCall::Rasterizer)); }
     unsigned long GetScreen() const { return (unsigned long)this->Call(EeUiManagerCall::Screen); }
-    SESoundManager* GetSoundManager() const { return reinterpret_cast<SESoundManager*>(this->Call(EeUiManagerCall::SoundManager)); }
-    UResourceFile* GetStringTable() const { return reinterpret_cast<UResourceFile*>(this->Call(EeUiManagerCall::StringTable)); }
-    unsigned long GetUITextureBitDepth() const { return (unsigned long)this->Call(EeUiManagerCall::TextureBitDepth); }
-    // Loads the UI database (fonts, forms, backgrounds, controls, control and form events, hot keys) from a directory
-    void LoadDatabase(FSPath* inPath, const UString& inDirectory) { ee_ui_manager_load_database(this, inPath, &inDirectory); }
     void LockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 0); }
     // Closes the top form, re-shows the forms it covered, redraws its area and activates the form below; returns OK
     long Pop() { return (long)this->Call(EeUiManagerCall::Pop); }
@@ -79,15 +65,12 @@ public:
     long UpdateKeyboard();
     long UpdateMouse(const GE2DPoint& inMouseLocation);
     // The game's message boxes and scenario editor (ee/EEUIManager.h)
-    void DisplayYesNoCancel(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inYes)(UIForm*),
-                            void (*inNo)(UIForm*));
     void DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inCallback)(UIForm*),
                         bool inFlag);
     void DisplayPasswordPrompt(const UWideString& inMessage, unsigned long inAlignment,
                                void (*inCallback)(const char*), bool inFlag);
     void DisplayQuestion(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inYes)(UIForm*),
                          void (*inNo)(UIForm*));
-    void StartScenarioEditor();
     // the record's forms as their classes (+0x12c GetFormByID(0xb) in the ctor; +0x130 CreateScenarioEditor's)
     class EEUIFScenarioEditor* GetScenarioEditorForm() const { return (class EEUIFScenarioEditor*)this->mScenarioEditorForm; }
     class EEUIFMainGame* GetMainGameForm() const { return (class EEUIFMainGame*)this->mMainGameForm; }

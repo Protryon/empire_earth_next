@@ -98,6 +98,9 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
+            EE_SCREENS_SEUNX_COMMAND_UNITS => {
+                slot(crate::screens::ui_make::make_command_units(p[1], 0x3f7, i[0] as u32, p[2], true));
+            }
             // ---- the host ops (p0 the tab or the control)
             EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
                 let g = crate::screens::editor_more_direct::unit_gate(p[0]);
@@ -250,6 +253,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as c_ulong as i32);
             }
+            EE_SCREENS_SEUNX_SELECT_UNITS => {
+                let pair = *(p[2] as *const [usize; 2]);
+                slot(crate::screens::ui_make::make_select_units(p[1], 0x3f6, i[0] as u32, pair[0], pair[1], false));
+            }
             _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
         }
     }
@@ -268,6 +275,18 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEOB_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
         EE_SCREENS_SEOBX_NEW_CLICK => out(ga_new(EE_SCREENS_GA_TRIGGER_CLICK)),
         EE_SCREENS_SEOBX_NEW_LASSO => out(ga_new(EE_SCREENS_GA_TRIGGER_LASSO)),
+        EE_SCREENS_SEOBX_NEW_SELECT => {
+            // SAFETY: p[2] holds the lasso handle and receives the new select control
+            let lasso = unsafe { *(p[2] as *const usize) };
+            out(crate::screens::ui_make::make_select_units(
+                p[0],
+                crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as u32,
+                i[0] as u32,
+                p[1],
+                lasso,
+                true,
+            ));
+        }
         EE_SCREENS_SEOBX_CLICK_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
             let unit = selected_unit(i[0]);

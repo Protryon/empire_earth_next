@@ -332,6 +332,69 @@ pub unsafe extern "C" fn ee_ui_control_destruct(rec: *mut crate::controlobj::EeU
     }
 }
 
+/// C++ `UIControl` head layout: `UIEntity` (`unsigned long mType`) followed by `EeUiControlFields`.
+#[repr(C)]
+pub struct RustControlHead {
+    pub entity_type: core::ffi::c_ulong,
+    pub fields: crate::controlobj::EeUiControlFields,
+}
+
+/// Generic `Box::from_raw` deallocator stored in `EeUiControlFields::mRustFree` for Rust-allocated controls.
+///
+/// # Safety
+/// `p` must have been allocated with `Box::into_raw(Box::new(val: T))` and not yet freed.
+pub unsafe extern "C" fn free_box<T>(p: *mut c_void) {
+    // SAFETY: the contract
+    drop(unsafe { Box::from_raw(p as *mut T) });
+}
+
+/// Frees a Rust-allocated `UIControl` from `UIControl::operator delete` (after `~UIControl()` has run).
+/// Returns `true` if freed (or NULL), `false` if C++-allocated (caller runs `::operator delete`).
+///
+/// # Safety
+/// `obj` is NULL or a `UIControl*` whose destructor just ran.
+#[cfg(not(any(test, feature = "no_cpp")))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_free_mem(obj: *mut c_void) -> bool {
+    if obj.is_null() {
+        return true;
+    }
+    // SAFETY: `UIControl` begins with `RustControlHead`; `~UIControl` leaves `mRustFree` intact.
+    let free_fn = unsafe { (*(obj as *const RustControlHead)).fields.mRustFree };
+    if let Some(f) = free_fn {
+        // SAFETY: `obj` was allocated with the matching `Box::into_raw`
+        unsafe { f(obj) };
+        true
+    } else {
+        false
+    }
+}
+
+/// Destroys and frees a Rust-allocated `UIControl` directly from Rust (`form_delete_part` / `obj_delete_part`).
+/// Returns `true` if destroyed & freed (or NULL), `false` if C++-allocated (caller uses C++ `delete`).
+///
+/// # Safety
+/// `obj` is NULL or a live `UIControl*` not used again.
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn delete_control_rust(obj: *mut c_void) -> bool {
+    if obj.is_null() {
+        return true;
+    }
+    let head = obj as *mut RustControlHead;
+    // SAFETY: `obj` is a live `UIControl*`
+    let free_fn = unsafe { (*head).fields.mRustFree };
+    if let Some(f) = free_fn {
+        // SAFETY: `head` is live; destruct runs before freeing its allocation
+        unsafe {
+            ee_ui_control_destruct(core::ptr::addr_of_mut!((*head).fields));
+            f(obj);
+        }
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

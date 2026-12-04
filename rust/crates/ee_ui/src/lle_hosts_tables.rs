@@ -173,7 +173,7 @@ tables! {
         PartDrawPolygons => x chains::part_draw_polygons,
         PartDrawText => x chains::part_draw_text,
         PartSetLocation => x chains::part_set_location,
-        DeletePart => v ee_uicpp_form_delete_part,
+        DeletePart => x crate::lle_make::delete_part,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
         FormCtlSetDisplayMode => x chains::form_ctl_set_display_mode,
         FormCtlHide => x chains::part_hide,
@@ -212,8 +212,8 @@ tables! {
         FormHotKeyMod0 => x chains::form_hot_key_mod0,
         FormHotKeyMod1 => x chains::form_hot_key_mod1,
         FormHotKeyMod2 => x chains::form_hot_key_mod2,
-        FormHotKeyCopy => r ee_uicpp_form_hot_key_copy,
-        FormHotKeyDelete => v ee_uicpp_form_hot_key_delete,
+        FormHotKeyCopy => x crate::lle_make::form_hot_key_copy,
+        FormHotKeyDelete => x crate::lle_make::form_hot_key_delete,
         FormHotKeySetEnabled => x chains::form_hot_key_set_enabled,
         FormHotKeyFire => x chains::form_hot_key_fire,
         FormHotKeyTemp => x form_hot_key_temp,
@@ -413,7 +413,7 @@ tables! {
     }
     /// a part's ops (another control's virtuals, a the part)
     part {
-        DeletePart => v ee_uicpp_obj_delete_part,
+        DeletePart => x crate::lle_make::delete_part,
         PartCopyData => x chains::part_copy_data,
         PartDrawPolygons => x chains::part_draw_polygons,
         PartDrawText => x chains::part_draw_text,
@@ -531,7 +531,7 @@ tables! {
         TblDelete => x crate::lle_cpp::gecalls::tbl_delete,
         TblReserveIndex => x chains::tbl_reserve_index,
         TblStringDelete => x own::tbl_string_delete,
-        TblStringsDelete => v ee_uicpp_tbl_strings_delete,
+        TblStringsDelete => x crate::lle_make::tbl_strings_delete,
         TblFontGet => x chains::tbl_font_get,
         TblFontClosest => x chains::tbl_font_closest,
         TblFontRelease => x chains::ref_release_a,

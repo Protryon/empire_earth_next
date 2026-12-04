@@ -1170,6 +1170,8 @@ struct EeUiBackgroundFields {
   /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
   /// members are [`Bg::virt`]'s match).
   EeUiBgKind mKind;
+  /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
+  void (*mRustFree)(void*);
 };
 
 /// `GEColor`: red, green, blue.
@@ -1245,6 +1247,8 @@ struct EeUiControlFields {
   /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
   /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
   void *mKindRecord;
+  /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
+  void (*mRustFree)(void*);
 };
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.

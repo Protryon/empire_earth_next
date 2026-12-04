@@ -11,7 +11,6 @@
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
 #include "ee/EmpireEarth.h"
-#include "ee/EEUIBGenericBackground.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "ee/EEGamePreferences.h"
@@ -25,35 +24,23 @@
 #include "ee/EEGameSound.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUserInterface.h"
-#include "ee/EEUIBUpgrade.h"
-#include "ee/EEUIFMGStatusBar.h"
 #include "lle/GEViewport.h"
-#include "ee/EEUICCommandUnits.h"
 #include "ee/EEButtonObject.h"
-#include "ee/EEUICPortrait.h"
 #include "ee/EEStringIDs.h"
-#include "ee/EEUICSelectUnits.h"
 #include "ee/EEUIShell.h"
 #include "lle/NESynchronousCommunications.h"
 #include "ee/EEMessage.h"
 #include "ee/EECommunications.h"
-#include "ee/EEUIFMGMainGroup.h"
 #include "ee/EEGhostUnit.h"
 #include "lle/NESynchronousServer.h"
 #include "ee/EEServer.h"
-#include "ee/EEUIFMGAttribute.h"
-#include "lle/UIHotKey.h"
-#include "ee/EEUIFMGStatusBox.h"
-#include "ee/EEUIFMGStatusButton.h"
 #include "lle/UIControlsTable.h"
 #include "ee/EECBUIListBox.h"
 #include "lle/UIBackgroundTable.h"
 #include "ee/EEUIMiniMap.h"
-#include "ee/EEUICPing.h"
 #include "ee/EEUICWonNetRoomsBox.h"
 #include "ee/EEUICWonNetGamesBox.h"
 #include "ee/EEUICWonNetStatBox.h"
-#include "lle/UIGraph.h"
 #include "ee/EEClient.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESEARust.h"
@@ -94,49 +81,6 @@ extern "C" void ee_screenscpp_pl_wall_load_media(int32_t inPlayer, int32_t inTec
 extern "C" void ee_screenscpp_pl_wall_unload_media(int32_t inPlayer, int32_t inTechnology)
 { gWorld.GetPlayer(inPlayer)->UnloadUnitClassMedia(gWorld.GetPlayer(inPlayer)->GetTechTree()->Get(inTechnology)->mData->mUnitClass); }
 
-// ==== EEUICCommandUnits.cpp =========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUICCommandUnits.cpp (file name inferred: no __FILE__; RTTI class
-// EEUICCommandUnits). The main game form's right-drag command control: 0x257881..0x258464 (ctor, ??_G, dtor, then
-// the members in alphabetical order; EEUICPing's ctor at 0x258464). Unit flags: the exe module set.
-
-// Creates the main game view's right-drag command control, hidden, with its facing arrow: a textured quad model
-// (CreateModel) and the "Unit Facing Arrow" texture, clamped and alpha-blended (LoadTexture; command_units_calls.rs)
-EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex,
-                                     EEAMouseClick* inListener, bool inEditor)
-    : EEUIRustControl(inId, GERectangle(gViewport.GetViewRectangle().GetTopLeft(), 2.0f, 2.0f), inForm, inIndex, 0,
-                      EE_SCREENS_RC_COMMAND_UNITS),
-      EeScreensCommandUnitsFields(), EeScreensCommandUnitsObjects()
-{
-    this->mKindRecord = static_cast<EeScreensCommandUnitsFields*>(this);
-    this->Rust(EE_SCREENS_CU_DO_INIT);
-    this->StoreDisplayMode(kDisplayModeHidden);
-    ee_screens_cu_construct((uintptr_t)this, (uintptr_t)inListener);   // (command_units_calls.rs)
-    if (inEditor) {   // the editor's (EESEUICCommandUnits.cpp 0x197261): its rotation action
-        this->mEditor = true;
-        this->mRotateAction = new EESEARust(EE_SCREENS_SEW_ROTATE);
-    }
-}
-
-// ==== EEUICSelectUnits.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUICSelectUnits.cpp (file name inferred: no __FILE__; RTTI class
-// EEUICSelectUnits). The main game form's left-drag selection control: 0x25952f..0x259f7f (the two GEColor `$E`
-// chains, ctor, ??_G, dtor, then the members in alphabetical order; EEUICUnitIconBar's ctor at 0x259f7f). Unit flags:
-// the exe module set.
-// Creates the main game view's drag-selection box (its eight lines: ee_screens hud_draw.rs), hidden
-EEUICSelectUnits::EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inClick,
-                                   EEALasso* inLasso, bool inTrigger)
-    : EEUIRustControl(inId, GERectangle(GE2DPoint(gViewport.GetViewRectangle().GetTopLeft()), 2.0f, 2.0f), inForm, inIndex, 0,
-                      inTrigger ? EE_SCREENS_RC_TRIGGER_SELECT_UNITS : EE_SCREENS_RC_SELECT_UNITS),
-      EeScreensSelectUnitsFields(), EeScreensSelectUnitsObjects{inClick, inLasso}
-{
-    this->mKindRecord = static_cast<EeScreensSelectUnitsFields*>(this);
-    ee_screens_su_construct(this);   // (hud_ctl_ffi.rs: hidden, the handlers referenced, always dirty)
-    if (inTrigger) {
-        this->mTrigger = true;
-        this->mRightButton = false;
-    }
-}
-
 // ==== EEUIFError.cpp ================================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIFError.cpp (__FILE__ 0x4cd490). The game's message box:
 // 0x260c27..0x2624a6 (EEUIFEBOK, EEUIFEBCancel, EEUIFError; EEUIFileComboBox's ctor at 0x2624a6). The form and its
@@ -155,14 +99,6 @@ static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWi
                            reinterpret_cast<const void*>(inSecond), inCloseForm, inFlag);
 }
 static const bool sErrorDisplayRegistered = (gEEGameUI.mErrorDisplay = EEUIFErrorShow, true);
-
-// the moved cases' one-statement shims (ee_screens dialog_calls.rs asks them first)
-#define DLG_BOX(x) reinterpret_cast<UIForm*>(x)
-extern "C" uintptr_t ee_screenscpp_dlg_new_button(uintptr_t inDialog, uint32_t inKind, uint32_t inIndex)
-{ return (uintptr_t) new EEUIShellButton(inKind, {}, inIndex, NULL, NULL, NULL, GERectangle(GE2DPoint(0.0f, 0.0f), 50.0f, 20.0f), DLG_BOX(inDialog), inIndex, 1); }
-extern "C" uintptr_t ee_screenscpp_dlg_new_background(uintptr_t inDialog)
-{ return (uintptr_t) new EEUIBGenericBackground(0, "textures\\EEGenericBack_Gold", GETextureDescription{1, 0, DLG_BOX(inDialog)->GetManager()->GetUITextureBitDepth(), 0, false, false, true, true}, EEScratch<UILayoutUtility>(kScratchDialogLayout), DLG_BOX(inDialog), 0, GEColor(EEScratch<float[9]>(kScratchDialogFloats)[4], EEScratch<float[9]>(kScratchDialogFloats)[5], EEScratch<float[9]>(kScratchDialogFloats)[6]), true, 1.0f, 1.0f, 1.0f, 3); }
-#undef DLG_BOX
 
 // ==== EEUIFMainGame.cpp =============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIFMainGame.cpp (__FILE__ 0x262e73). The in-game form: 0x26272b..0x26783d
@@ -189,7 +125,6 @@ void EEUIBuildGateUpdate(EEUIBuildGate* inGate, const GE2DPoint& inLocation)
 }
 
 static EEUIFMGFormCall* R(uintptr_t inRec) { return reinterpret_cast<EEUIFMGFormCall*>(inRec); }
-extern "C" void ee_screenscpp_post_cinematic_screen_shot() { gUserInterface->PostScreenShot(-1, true, false); }
 
 #define MF(inRec) static_cast<EEUIFMainGame*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm))
 extern "C" void ee_screenscpp_mf_tiles_clear() { EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles).clear(); }
@@ -198,76 +133,23 @@ extern "C" void ee_screenscpp_mf_preview_wall_call(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mTechnology, static_cast<EEUIBuildWall*>(R(inRec)->mWall)->mPlayer); }
 extern "C" void ee_screenscpp_mf_preview_wall_form(uintptr_t inRec)
 { EEPreviewWall(EEScratch<std::vector<EETileCoordinate>>(kScratchMFTiles), MF(inRec)->mBuildWall.mTechnology, MF(inRec)->mBuildWall.mPlayer); }
-
-#define MFB(f) ((EEUIFMainGame*)(f))
-extern "C" void ee_screenscpp_mfb_group_main(uintptr_t inForm)
-{ MFB(inForm)->mMainGroup = new EEUIFMGMainGroup(MFB(inForm)); }
-extern "C" void ee_screenscpp_mfb_group_delete(uintptr_t inForm) { delete MFB(inForm)->mMainGroup; }
 #undef MF
-#undef MFB
-
-// ==== EEUIFMGAttribute.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGAttribute.cpp (file name inferred: no __FILE__; RTTI class
-// EEUIFMGAttribute). The main game form's attribute button: 0x26783d..0x267ad9 (ctor, ??_G, dtor, CopyData,
-// DrawTextA, GetIconRectangle; EEUIFMGErrorLog's ctor at 0x267ad9). Unit flags: the exe module set.
-// Destroys the attribute button and its level text
-
-// Returns the icon's rectangle: the whole button, or a 17-pixel strip at its left in free camera mode
-GERectangle EEUIFMGAttribute::GetIconRectangle() const
-{
-    return !gFreeCamera ? this->GetRectangle()
-                        : GERectangle(GE2DPoint(this->GetRectangle().GetLeft(), this->GetRectangle().GetTop()), 17.0f,
-                                      this->GetRectangle().GetHeight());
-}
 
 // ==== EEUIFMGMainGroup.cpp ==========================================================================================
-// C:\EEX\Empire Earth\User Interface Thread\EEUIFMGMainGroup.cpp (__FILE__ 0x4cdc20, ESVERIFY lines 415/462). The
-// main game form's main group (RTTI EEUIFMGMainGroup > EEUIFMGGroup; vtable 0x44ac84): 0x267ec8..0x2691b2 (ctor,
-// Virtual10 (inline), ??_G, dtor, Virtual04, the selection members, EEUIEMGHotKeyStatusButton's ??_G after its first
-// user, Virtual14, then the inline COMDATs EETechTreeNode::GetHotKey, EEComplexUnit::GetCitizenBuildTarget and
-// EEButtonObject::GetHotKey; the two GetHotKeys are their classes' units' now: the command buttons named this unit
-// for them). Unit flags: the exe module set.
-// Creates the main game form's main panel group with its status box, no unit shown
-EEUIFMGMainGroup::EEUIFMGMainGroup(EEUIFMainGame* inOwner)
-    : EeScreensMainGroupFields(), mOwner(inOwner), mStatusBox(new EEUIFMGStatusBox(inOwner))
-{
-    ee_screens_main_group_fields(this, static_cast<EeScreensMainGroupFields*>(this));   // (the record zeroed)
-}
-
 extern "C" int64_t ee_screenscpp_mg_research_count(uintptr_t inUnit)
 { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->GetNumResearchTechnologies(); }
 extern "C" int64_t ee_screenscpp_mg_research_tech(uintptr_t inUnit, int64_t inIndex)
 { return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->mResearchTechnologies[inIndex]; }
-extern "C" uintptr_t ee_screenscpp_mg_hot_key_copy(uintptr_t inGroup, uintptr_t inKey)
-{ return (uintptr_t)new UIHotKey(reinterpret_cast<EEUIFMGMainGroup*>(inGroup)->mOwner, *reinterpret_cast<UIHotKey*>(inKey)); }
-extern "C" uintptr_t ee_screenscpp_mg_hot_key_event_new(uintptr_t inButton, bool inPressed)
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_HOT_KEY, inButton, inPressed)); }
 
 // the command buttons as the rest of the game shows them (the saved group's selection: ee/EEGameUI.h)
 static const bool sShowCommandsRegistered =
     (gEEGameUI.mShowCommands = [](EEUIFMGMainGroup* inGroup, EEUnit* inUnit) { ee_screens_mg_show_commands((uintptr_t)inGroup, (uintptr_t)inUnit); }, true);
 
-// ==== EEUIFMGStatusBar.cpp ==========================================================================================
-extern "C" void ee_screenscpp_sba_font_bitmap_new(uintptr_t inFont, uintptr_t inForm)
-{ (new GEFontBitmap(reinterpret_cast<UIForm*>(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), reinterpret_cast<UIForm*>(inForm)->GetManager()->GetScreen()))->Dereference(); }
-
 // ==== EEUIFMGStatusBox.cpp ==========================================================================================
 // the icons' load, unload and reload as the game's media calls them (Empire Earth.cpp: ee/EEGameUI.h)
-static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = EEUIFMGStatusBox::LoadIcons,
-                                      gEEGameUI.mUnloadIcons = EEUIFMGStatusBox::UnloadIcons,
-                                      gEEGameUI.mReloadIcons = EEUIFMGStatusBox::ReloadIcons, true);
-
-// ==== EEUIFMGStatusButton.cpp =======================================================================================
-// Creates a main game command button with its icon, dither and queue count text
-EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle& inRectangle, UIControlsTable& inTable)
-    : UIButton(inTable.GetID(), NULL, NULL, NULL, inRectangle, inManager->GetFormByID(inTable.GetFormID()),
-               inTable.GetFormIndex(), 0),
-      EeScreensStatusButtonFields(), EeScreensStatusButtonObjects()
-{
-    this->mControlKind = EeUiControlKind::StatusButton;
-    ee_screens_status_button_fields(this, static_cast<EeScreensStatusButtonFields*>(this));
-    ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
-}
+static const bool sIconsRegistered = (gEEGameUI.mLoadIcons = ee_screens_sb_load_icons,
+                                      gEEGameUI.mUnloadIcons = ee_screens_sb_unload_icons,
+                                      gEEGameUI.mReloadIcons = []() { return (long)ee_screens_sb_reload_icons(); }, true);
 
 // ==== EEUIManager.cpp ===============================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIManager.cpp (file name inferred: no __FILE__; RTTI class
@@ -345,10 +227,6 @@ extern "C" void ee_screenscpp_um_register_form_event(uintptr_t inManager)
 { UMG(inManager)->RegisterFormEventCallback(EECreateFormEvent); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
-extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_CANCEL, inForm)); }
-extern "C" uintptr_t ee_screenscpp_um_new_wns_open() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsOpen)); }
-extern "C" uintptr_t ee_screenscpp_um_new_wns_cancel() { return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::StatsCancel)); }
 extern "C" void ee_screenscpp_um_new_editor(uintptr_t inManager)
 { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 extern "C" void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
@@ -356,41 +234,14 @@ extern "C" uintptr_t ee_screenscpp_um_base_create_form(uintptr_t inManager, uint
 { return (uintptr_t)new UIForm(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData), true); }
 extern "C" uintptr_t ee_screenscpp_um_new_main_game(uintptr_t inManager, uintptr_t inData)
 { return (uintptr_t)static_cast<UIForm*>(new EEUIFMainGame(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData))); }
-extern "C" uintptr_t ee_screenscpp_um_new_generic_background(uintptr_t inManager, uintptr_t inTable, uintptr_t inForm, uint32_t inFlags)
-{ return (uintptr_t)static_cast<UIBackground*>(new EEUIBGenericBackground(UMBT(inTable).GetBackgroundID(), UMBT(inTable).GetTextureFile(), GETextureDescription{1, 0, UMG(inManager)->GetUITextureBitDepth(), 0, false, false, UMBT(inTable).GetHasAlpha(), true}, UMBT(inTable).GetLayout(), UMF(inForm), UMBT(inTable).GetDrawPriority(), UMBT(inTable).GetColor(), UMBT(inTable).GetVisible(), UMBT(inTable).GetOpacity(), 1.0f, 1.0f, inFlags)); }
-extern "C" void ee_screenscpp_ct_strings(uintptr_t inManager, uintptr_t inTable)
-{ ee_ui_table_setup_strings(&UMCT(inTable), static_cast<UIManager*>(UMG(inManager)), &(EEScratch<std::vector<UWideString>>(kScratchUMStrings))); }
-extern "C" void ee_screenscpp_um_strings_clear() { EEScratch<std::vector<UWideString>>(kScratchUMStrings).clear(); }
-extern "C" uintptr_t ee_screenscpp_ct_new_mini_map(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIMiniMap(EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetID(), 0)); }
-extern "C" uintptr_t ee_screenscpp_ct_new_status_button(uintptr_t inManager, uintptr_t inTable)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIFMGStatusButton(UMG(inManager), EEScratch<GERectangle>(kScratchUMRect), UMCT(inTable))); }
-extern "C" uintptr_t ee_screenscpp_ct_new_error_log(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, UMCT(inTable).GetID(), std::vector<UWideString>(), UMCT(inTable).GetFont(), false, EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), 0)); }
-extern "C" uintptr_t ee_screenscpp_ct_new_attribute(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIFMGAttribute(UMCT(inTable).GetFont(), UMF(inForm), EEScratch<GERectangle>(kScratchUMRect), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetID(), UMCT(inTable).GetTextForeground(), false, UMCT(inTable).GetBorderThickness())); }
-extern "C" uintptr_t ee_screenscpp_ct_new_status_bar(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIFMGStatusBar(UMCT(inTable).GetFormID(), UMCT(inTable).GetFormIndex(), (UILayoutUtility*)&UMCT(inTable).GetLayout(), 800, 600, EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), false, true, UMCT(inTable).GetLoopMovie())); }
-extern "C" uintptr_t ee_screenscpp_ct_new_select_units(uintptr_t inManager, uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUICSelectUnits(UMF(inForm), UMCT(inTable).GetID(), UMCT(inTable).GetFormIndex(), static_cast<EEAMouseClick*>(UMG(inManager)->GetMainGameForm()->mMouseClick), static_cast<EEALasso*>(UMG(inManager)->GetMainGameForm()->mLasso))); }
-extern "C" uintptr_t ee_screenscpp_ct_new_command_units(uintptr_t inManager, uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUICCommandUnits(UMF(inForm), UMCT(inTable).GetID(), UMCT(inTable).GetFormIndex(), static_cast<EEAMouseClick*>(UMG(inManager)->GetMainGameForm()->mMouseClick))); }
-extern "C" uintptr_t ee_screenscpp_ct_new_portrait(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUICPortrait(UMF(inForm), EEScratch<GERectangle>(kScratchUMRect), UMCT(inTable).GetID(), UMCT(inTable).GetFormIndex(), false)); }
-extern "C" uintptr_t ee_screenscpp_ct_new_cb_list_box(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EECBUIListBox(UMCT(inTable), UMCT(inTable).GetID(), EEScratch<std::vector<UWideString>>(kScratchUMStrings), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), UMCT(inTable).GetStartChecked())); }
+extern "C" uintptr_t ee_screenscpp_ct_new_cb_list_box(uintptr_t inTable, uintptr_t inForm, uintptr_t inStrings)
+{ return (uintptr_t)static_cast<UIControl*>(new EECBUIListBox(UMCT(inTable), UMCT(inTable).GetID(), *reinterpret_cast<std::vector<UWideString>*>(inStrings), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), UMCT(inTable).GetStartChecked())); }
 extern "C" uintptr_t ee_screenscpp_ct_new_rooms_box(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetRoomsBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 extern "C" uintptr_t ee_screenscpp_ct_new_games_box(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetGamesBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 extern "C" uintptr_t ee_screenscpp_ct_new_stat_box(uintptr_t inTable, uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(new EEUICWonNetStatBox(UMCT(inTable).GetID(), UMCT(inTable).GetFont(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetWidth(), (unsigned long)EEScratch<GERectangle>(kScratchUMRect).GetHeight(), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
-extern "C" uintptr_t ee_screenscpp_ct_new_saved_group(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIButton*>(new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, UMCT(inTable).GetID(), NULL, NULL, NULL, EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), 0)); }
-extern "C" uintptr_t ee_screenscpp_ct_new_pgs_graph(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new UIGraph(UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness(), EeUiGraphKind::PostGame, ee_screens_pgs_format)); }
-extern "C" uintptr_t ee_screenscpp_ct_new_ping(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUICPing(UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect).GetTopLeft(), UMF(inForm), UMCT(inTable).GetFormIndex())); }
 
 // the manager's construction as the game's start makes it (Empire Earth.cpp: ee/EEGameUI.h)
 static const bool sManagerRegistered =
@@ -398,11 +249,6 @@ static const bool sManagerRegistered =
                                 const UString& inUnused) { return new EEUIManager(inRasterizer, inNumberOfSurfaces,
                                                                                   inScreen, inUnused); },
      true);
-// the icon bar's and chat line's shells over the factory's rectangle (shell_factories.rs, UI lane round 12)
-extern "C" uintptr_t ee_screenscpp_sf_icon_bar_new(uintptr_t inTable, uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, std::vector<int64_t>(), UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), 0)); }
-extern "C" uintptr_t ee_screenscpp_sf_chat_line_new(uintptr_t inTable, uintptr_t inForm, int64_t inOpacityBits)
-{ return (uintptr_t)static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, std::vector<int64_t>(1, inOpacityBits), UMCT(inTable).GetID(), EEScratch<GERectangle>(kScratchUMRect), UMF(inForm), UMCT(inTable).GetFormIndex(), UMCT(inTable).GetBorderThickness())); }
 #undef UMG
 #undef UMF
 #undef UMCT
@@ -427,11 +273,7 @@ static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostField
               "screens ui15a_direct.rs ghost_transform");
 
 // The remaining C++ delete/factory shims of ee_game/src/screens/game_cpp.rs
-extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete reinterpret_cast<EEScreenCapture*>(inCapture); }
 extern "C" void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
-extern "C" void ee_screenscpp_uim_delete_wstring(uintptr_t inText) { delete reinterpret_cast<UWideString*>(inText); }
-extern "C" uintptr_t ee_screenscpp_select_server_event_new()
-{ return (uintptr_t)static_cast<UIEvent*>(new UIEvent(EeUiEventKind::WonFront, (uintptr_t)EeWonFrontCall::SsOpenScreen)); }
 extern "C" void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }
@@ -439,26 +281,10 @@ extern "C" uintptr_t ee_screenscpp_boot_client_host_gone_new()
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame(IDS_HOST_OF_THIS_GAME_HAS_GONE)); }
 
 // ==== EEUIShell.cpp =================================================================================================
-// New (port; UI cluster round 3): the generic C++ shells' base calls and their host (ee/EEUIShell.h; ee_game screens
-// shells.rs): the remaining C++ ops (paint action new, scenario editor diplomacy callback) and file combo maker.
-
-// A new file combo box (EEUIFileComboBox: the editor's map, sound and elevation lists): the path referenced, the
-// list filled by the kind (shells_files.rs)
-UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsigned long inId, GEFont* inFont,
-                                  const GE2DPoint& inLocation, unsigned long inWidth, UIForm* inForm, unsigned long inIndex)
+// Remaining C++ shell op (paint action new); all control shells are Rust-allocated (ee_game screens ui_make.rs).
+extern "C" int64_t ee_screenscpp_shell(void*, uint32_t inOp, int64_t a, int64_t b, float*)
 {
-    inPath->Reference();
-    return new EEUIShellCombo(EE_SCREENS_SK_FILE_COMBO, {(int64_t)inPath, (int64_t)(const char*)inPattern}, inId, 1, {},
-                              inFont, GERectangle(inLocation, (float)inWidth, 20.0f), 400, inForm, inIndex, 0, 2);
-}
-
-extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a, int64_t b, float* f)
-{
-    UIControl* c = static_cast<UIControl*>(inControl);
-    switch (inOp) {
-    case EE_SCREENS_SH_PAINT_NEW: return (int64_t) static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b));
-    case EE_SCREENS_SH_SE_DIPLOMACY: gEEUIShellDiplomacyShow(static_cast<UIButton*>(c), (unsigned long)a, b != 0); break;
-    }
+    if (inOp == EE_SCREENS_SH_PAINT_NEW) return (int64_t)static_cast<EESEAPaint*>(new EESEAPaintRust((uint32_t)a, (char)b));
     return 0;
 }
 
@@ -472,19 +298,18 @@ static_assert(sizeof(EEGroup) == sizeof(EeUnitsGroup), "screens uit_world.rs gro
 extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {
     static const intptr_t kOffsets[] = {
-        EE_REC(EEUIBGenericBackground, EeScreensBackgroundFields), EE_REC(EEUICPortrait, EeScreensPortraitFields),
-        EE_REC(EEUIMiniMap, EeScreensMiniMapFields), EE_REC(EEUIBUpgrade, EeScreensUpgradeFields),
-        EE_REC(EEUIFMGAttribute, EeScreensAttributeFields), EE_REC(EEUIFMGStatusBar, EeScreensStatusBarFields),
-        EE_REC(EEUIFMGStatusButton, EeScreensStatusButtonFields), EE_REC(EEUIFMGStatusButton, EeScreensStatusButtonObjects),
+        0 /* EEUIBGenericBackground: Rust-made */, 0 /* EEUICPortrait: Rust-made */,
+        0 /* EEUIMiniMap: Rust-made */, 0 /* EEUIBUpgrade: Rust-made */,
+        0 /* EEUIFMGAttribute: Rust-made */, 0 /* EEUIFMGStatusBar: Rust-made */,
+        0 /* EEUIFMGStatusButton: Rust-made */, 0 /* EEUIFMGStatusButton objects: Rust-made */,
         EE_REC(EEUIManager, EeScreensUiManagerFields), EE_REC(EEUIFMainGame, EeScreensMainFormFields),
         EE_REC(EEUIFMainGame, EeScreensMainFormObjects), EE_REC(EEARust, EeScreensGaFields),
-        EE_REC(EEUICCommandUnits, EeScreensCommandUnitsObjects), EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
+        0 /* EEUICCommandUnits: Rust-made */, EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
         EE_REC(EEButtonObject, EeDataButtonFields), 0 /* EESMDialogMessage: its record is its first member */,
         EE_REC(EESelectedGroup, EeUnitsGroup), EE_REC(EEGhostUnit, EeUnitsGhostFields),
         0 /* the scenario intro's manager: Rust-made (form_managers.rs) */,
-        // (from the UIControl* the shell controls' calls hand over)
-        (intptr_t)static_cast<EeScreensShellSlots*>(static_cast<EEUIShellControl*>(reinterpret_cast<UIControl*>(0x1000))) - 0x1000,
-        EE_REC(EEUICSelectUnits, EeScreensSelectUnitsObjects), EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName),
+        0 /* EEUIShellControl: Rust-made */,
+        0 /* EEUICSelectUnits: Rust-made */, EE_MEM(EEUnitClass, mName), EE_MEM(EEUnitClassUpgrade, mName),
         EE_MEM(EEUIFMainGame, mStrings)};
     return kOffsets[inKind];
 }

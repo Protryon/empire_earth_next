@@ -109,7 +109,6 @@ long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicE
 long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
 
 // ==== Layout checks ===============================================================================================
-static_assert(offsetof(EEScreenCapture, mIsPostGame) == 3 * sizeof(void*), "render_to.rs ScreenCapture");
 static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "render_object.rs reads it there");
 static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long)
