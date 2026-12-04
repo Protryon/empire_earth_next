@@ -2302,6 +2302,11 @@ impl EeWonNet {
         self.op0(Op::LockLeave);
     }
 
+    /// `mRoomName` as UTF-8 bytes (for the Rust front host's `RoomName` op).
+    pub fn room_name_utf8(&self) -> Vec<u8> {
+        wide_to_bytes(&self.room_name.borrow())
+    }
+
     /// A text dump of the data (the golden compares it with the deleted C++'s members).
     pub fn dump(&self) -> String {
         let w = |v: &Vec<u32>| String::from_utf8_lossy(&wide_to_bytes(v)).into_owned();
