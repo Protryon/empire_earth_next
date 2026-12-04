@@ -27,8 +27,6 @@
 #include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
-#include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_lobby/imgtext.h"
 #include "rust/won_lobby/lobbyalloc.h"
 #include "rust/won_lobby/lobbyprv.h"
@@ -76,7 +74,6 @@ namespace WONAPI {
 static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
 static const EeWonLobbyAllocHosts kAllocHosts = {NULL, NULL, ImgTextBrowse};
 [[maybe_unused]] static const bool sAllocHosts = (ee_won_lobby_alloc_hosts(&kAllocHosts), true);
-std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 }
 
 // (WONLobbyPrv, PrvHost, gLobbyData, ErrorScreenHost, RunHost, NetHost, LobbyPersistentData, and all Lobby* free
