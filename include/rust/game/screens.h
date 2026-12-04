@@ -17120,9 +17120,6 @@ int64_t ee_screens_sb_reload_icons();
 /// `UIControlsTable*`).
 void ee_screens_sbt_construct(size_t button, size_t manager, size_t rectangle, size_t table);
 
-/// `new EEARust(kind)` as its `EEAction*` (EESEARust.cpp).
-extern void *ee_screenscpp_ga_new(uint32_t kind);
-
 /// `EEUserInterface::ChangeRasterizer`.
 void ee_screens_ui_change_rasterizer(long rasterizer, long screen);
 

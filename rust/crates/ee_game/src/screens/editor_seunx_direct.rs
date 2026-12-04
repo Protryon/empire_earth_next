@@ -20,7 +20,6 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        pub fn ee_screenscpp_ga_new(kind: u32) -> *mut c_void;
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -38,7 +37,7 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
 /// `static_cast<EEAction*>(new EEARust(kind))` (the editor's click and lasso classes are its constructors).
 pub(crate) fn ga_new(kind: u32) -> usize {
     // SAFETY: a new action
-    unsafe { sys::ee_screenscpp_ga_new(kind) as usize }
+    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize }
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).

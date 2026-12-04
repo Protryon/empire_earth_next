@@ -6,8 +6,6 @@
 #include "lle/LowLevelEngine.h"
 
 #include "ee/EEPlayer.h"
-#include "ee/EEWorld.h"
-#include "ee/EEPhysics.h"
 
 // Kept out of line for tools/build.py HARNESS_HOOKS (tools/harness/no_human_defeat.py).
 void EEPlayer::SetGameResult(long inState)
