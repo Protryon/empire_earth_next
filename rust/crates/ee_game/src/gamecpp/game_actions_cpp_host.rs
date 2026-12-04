@@ -389,8 +389,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_HOST_NAME => {
-            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME)
-                as *const EeUWideStringObj;
+            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as *const EeUWideStringObj;
             ee_uwstring_assign((*dst).rec, (*ga_obj(r)).game_name.rec);
             0
         }
@@ -401,8 +400,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_SIERRA_ID => {
-            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_SIERRA_USER_ID)
-                as *const EeUWideStringObj;
+            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_SIERRA_USER_ID) as *const EeUWideStringObj;
             ee_uwstring_assign((*dst).rec, (*ga_obj(r)).player_name.rec);
             0
         }
