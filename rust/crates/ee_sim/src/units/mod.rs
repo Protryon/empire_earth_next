@@ -119,7 +119,7 @@ mod header_consts;
 pub mod hidden;
 pub mod host;
 #[cfg(not(test))]
-pub(crate) mod host_fwd;
+pub mod host_fwd;
 pub mod improve;
 pub mod improvement;
 pub mod kinds;

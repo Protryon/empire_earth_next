@@ -19,7 +19,6 @@ public:
     // 0xd4121 (??_G 0xd4105; port: not virtual, no class derives from it: mThread at 0)
     ~EEDataPreLoading() { ee_preload_destruct(this); }
 
-    static void LoadGameErrorDone(UIForm* inForm);          // 0xd4613 (LoadGame's error box callback)
     // 0xd4723 (0x409)
     void PostUnloadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x409, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
     // (+0x14 mQueue, +0x24 mQuit, +0x25 mQueueing: the Rust pre-loader's, ee_game preload.rs)

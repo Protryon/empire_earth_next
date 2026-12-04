@@ -894,6 +894,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 crate::gamecpp::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64
             }
 
+            O::MusicObjectsClear => {
+                crate::preload_media::clear_songs();
+                0
+            }
             // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
             O::SoundSetPath => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_path(

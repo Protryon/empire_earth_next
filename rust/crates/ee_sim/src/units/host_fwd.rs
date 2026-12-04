@@ -494,7 +494,7 @@ pub(crate) fn epoch_sound(epoch: c_long, thunder: bool) -> u64 {
 ///
 /// # Safety
 /// `player` is a live `EEPlayer*`.
-pub(crate) unsafe fn player_class_media(player: u64, unit_type: c_long, media_op: i32) {
+pub unsafe fn player_class_media(player: u64, unit_type: c_long, media_op: i32) {
     let idx = unit_type as c_ulong as usize;
     // SAFETY: player live, mUnitClassUpgrades is a std::vector<EEUnitClassUpgrade*>
     unsafe {

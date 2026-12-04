@@ -1129,8 +1129,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
-    case O::MusicObjectsClear: EEMusicObject::ClearAll();
-        break;
     case O::TerrainTypesUnload: EETerrainTypeTable::Unload();
         break;
     case O::WorldTableClear: gWorldTable.Clear();

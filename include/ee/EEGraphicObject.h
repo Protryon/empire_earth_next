@@ -103,10 +103,10 @@ public:
     ~EEGraphicObject() { ee_preload_graphic_free(static_cast<EEMedia*>(this)); }
     // 0xd85ed (vtable 0x43f788 +0x04; +0x08 is UnloadMedia): loads the models, textures and sounds on the first use
     // (ee_gfx gobj_media.rs, with the part scan 0xd76a1 and the texture loads 0xd8b09)
-    long LoadMedia();
+    long LoadMedia() { return ee_media_load(static_cast<EEMedia*>(this), true); }
     // 0xd907e (vtable 0x43f788 +0x08: the EEMedia override): releases the loaded models, textures and sounds when the
     // load count is 1 (provisional name)
-    long UnloadMedia();
+    long UnloadMedia() { return ee_media_load(static_cast<EEMedia*>(this), false); }
     // +0x004 not decoded (the ctor 0xd7354: vectors at +0x04/+0x14/+0x24, 14 more at +0x34, a map at +0x14c, ...)
     std::vector<EETurretPart*> mTurretParts; // actual original third-party-free record/vector at+4
     std::vector<EEOrbital*> mOrbitals;      // +0x014 (EEE3DDisease copies each) (provisional name)

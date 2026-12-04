@@ -7,18 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// The pre-loader's calls (p: the `EEDataPreLoading`, or the object a call names).
-enum class EePreloadCpp : uint32_t {
-  /// `player->SetUnitClassMedia(a0, 0x7f)`
-  SetUnitClassMedia = 1,
-  LoadUnitClassButtons,
-  UnloadUnitClassMedia,
-  UnloadUnitClassButtons,
-  NewOptions,
-  DeleteOptions,
-  DisplayError,
-};
-
 /// `EEDataPreLoading`'s members (the class's record base since game core round 26): the thread and its three events.
 struct EePreloadFields {
   class TSThread *mThread;
