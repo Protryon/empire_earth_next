@@ -1563,3 +1563,19 @@ long EEOpenSaveGameFile(const UString& inName, const UString& inDirectory, FSFil
     return gDataPath->FindFile(inDirectory + inName, outFile);
 }
 
+EECampaign::EECampaign()
+{
+    this->mDirectory = (const char*)(gStartupDirectory + "data\\");
+    this->mRequiredCiv = "";
+    this->mBackgroundImage = "";
+}
+
+extern "C" int64_t ee_campaign_vec_op(uint32_t inOp, uintptr_t p, const char* inText)
+{
+    if (inOp == 0) return (int64_t)(intptr_t)new std::vector<UWideString>;
+    if (inOp == 1) { delete (std::vector<UWideString>*)p; return 0; }
+    if (inOp == 2) { ((std::vector<UWideString>*)p)->clear(); return 0; }
+    ((std::vector<UWideString>*)p)->push_back(UWideString(inText));
+    return 0;
+}
+
