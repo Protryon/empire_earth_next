@@ -41,7 +41,6 @@ mod sys {
     extern "C" {
         pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
         pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
-        pub fn ee_screens_mff_set_error(form: usize, index: u32, text: usize);
         pub fn ee_screens_ui_construct(rec: *mut c_void);
         pub fn ee_screens_ui_destroy(rec: *mut c_void);
         pub fn ee_rts_minimap_destruct(map: *mut c_void);
@@ -1828,7 +1827,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuErrorAt => (&*(p as *const Vec<std::ffi::CString>))[a[0] as usize].as_ptr() as usize as i64,
             O::DuSetErrorString => {
                 let ws = EeUWideStringObj::from_bytes(CStr::from_ptr(a[0] as usize as *const c_char).to_bytes());
-                sys::ee_screens_mff_set_error(
+                crate::screens::hud_more_ffi::ee_screens_mff_set_error(
                     crate::screens::ui_objects::main_game_form() as usize,
                     0x1c,
                     core::ptr::addr_of!(ws) as usize,
