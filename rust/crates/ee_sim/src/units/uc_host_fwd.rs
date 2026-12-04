@@ -1396,6 +1396,206 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 }
                 0
             }
+            EE_UNITS_UC_SET_BUTTON => {
+                let rec = &*(unit as usize as *const ee_data::tables::DbUnitClass);
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mButton = crate::units::host_fwd::sys::btn_get(rec.mButton).cast();
+                0
+            }
+            EE_UNITS_UC_SET_MODEL => {
+                let rec = &*(unit as usize as *const ee_data::tables::DbUnitClass);
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    class,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                (*links).mModel = crate::units::host_fwd::sys::media_get(rec.mGraphic as c_ulong).cast();
+                0
+            }
+            EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
+                crate::units::host_fwd::sys::media_load(p(a), op == EE_UNITS_UC_MODEL_LOAD);
+                0
+            }
+            EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => {
+                crate::units::host_fwd::sys::btn_acquire(b as c_long, op == EE_UNITS_UC_COMMAND_ACQUIRE);
+                0
+            }
+            EE_UNITS_UC_SET_CLASS_MEDIA => {
+                crate::units::host_fwd::player_class_media(
+                    a,
+                    b as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+                0
+            }
+            EE_UNITS_UC_UNLOAD_CLASS_MEDIA => {
+                crate::units::host_fwd::player_class_media(
+                    a,
+                    b as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+                0
+            }
+            EE_UNITS_UC_R_UPGRADE_MODEL => {
+                let cls = (*crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    a,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mUnitClass as u64;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    cls,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                crate::units::host_fwd::upgrade_set_media(
+                    a,
+                    crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL,
+                    (*links).mModel as u64,
+                );
+                0
+            }
+            EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
+                let cls = (*crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    a,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mUnitClass as u64;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    cls,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                crate::units::host_fwd::upgrade_set_media(
+                    a,
+                    crate::units::upgrade_media::EE_UNITS_MEDIA_ACKNOWLEDGE + b as usize,
+                    (*links).mAcknowledgeSounds[b as usize] as u64,
+                );
+                0
+            }
+            EE_UNITS_UC_R_UPGRADE_CREATION => {
+                let cls = (*crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    a,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mUnitClass as u64;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    cls,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                crate::units::host_fwd::upgrade_set_media(
+                    a,
+                    crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION,
+                    (*links).mCreationSound as u64,
+                );
+                0
+            }
+            EE_UNITS_UC_R_UPGRADE_DEATH => {
+                let cls = (*crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    a,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mUnitClass as u64;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    cls,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                crate::units::host_fwd::upgrade_set_media(
+                    a,
+                    crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH,
+                    (*links).mDeathSound as u64,
+                );
+                0
+            }
+            EE_UNITS_UC_R_UPGRADE_SELECTION => {
+                let cls = (*crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    a,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mUnitClass as u64;
+                let links = crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    cls,
+                    crate::world::layout::layout().class_links as usize,
+                );
+                crate::units::host_fwd::upgrade_set_media(
+                    a,
+                    crate::units::upgrade_media::EE_UNITS_MEDIA_SELECTION + b as usize,
+                    (*links).mSelectionSounds[b as usize] as u64,
+                );
+                0
+            }
+            EE_UNITS_UC_R_ORBITAL_UPDATE => {
+                #[repr(C)]
+                struct EeOrbital {
+                    _model: *mut c_void,
+                    speed: f32,
+                    angle: f32,
+                }
+                let orb = *(*cx(unit)).mOrbitals.cast::<*mut EeOrbital>().add(b as usize);
+                crate::units::host_fwd::sys::gfx_orbital_update(
+                    std::ptr::addr_of_mut!((*orb).angle),
+                    (*orb).speed,
+                    crate::units::host_fwd::tick_seconds(),
+                );
+                0
+            }
+            crate::units::ucg_sea::EE_UNITS_UCG_WHEEL_UPDATE => {
+                #[repr(C)]
+                struct EeWheel {
+                    _model: *mut c_void,
+                    radius: f32,
+                    angle: f32,
+                }
+                let wheel = *(*cx(unit)).mWheels.cast::<*mut EeWheel>().add(b as usize);
+                let cxf = &*cx(unit);
+                let stats = &*crate::units::rec::stats(unit);
+                (*wheel).angle = crate::units::cu_wheel::ee_units_cu_wheel_angle(crate::units::cu_wheel::EeUnitsWheelIn {
+                    angle: (*wheel).angle,
+                    scale: crate::units::host_fwd::unit_scale(unit),
+                    radius: (*wheel).radius,
+                    mode: cxf.mCurrentPhysicsAction as u32,
+                    speed: cxf.mVelocity,
+                    yaw: cxf.mAngularVelocity.yaw,
+                    inverse_max_velocity: stats.mInverseMaxVelocity,
+                    inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
+                    max_velocity: stats.mMaxVelocity,
+                    tick_seconds: crate::units::host_fwd::tick_seconds(),
+                });
+                0
+            }
+            crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND => {
+                let out = c as usize as *const *mut f32;
+                let (v, pan, pitch) = (*out, *out.add(1), *out.add(2));
+                crate::units::uc_rest::game::ee_units_uc_rest_sound(
+                    crate::units::uc_rest::EE_UNITS_UC_SOUND_BASE,
+                    p(class),
+                    p(a),
+                    p(b as u64),
+                    v,
+                    pan,
+                    pitch,
+                );
+                let mut cam_out = [0.0f32; 4];
+                crate::units::host_fwd::sys::uu_host_sound_view(
+                    crate::units::uu_world::EE_UNITS_UU_SOUND_CAMERA,
+                    &[0.0; 3],
+                    &mut cam_out,
+                );
+                let cam = [cam_out[0], cam_out[1], cam_out[2]];
+                let cxu = (*uf(a)).mComplexUnit as u64;
+                let loc = crate::units::host_fwd::unit_transform(cxu);
+                crate::units::uu_ffi::ee_units_uu_doppler_pitch_unnoted(
+                    *v,
+                    (*cx(cxu)).mVelocity,
+                    &loc,
+                    &cam,
+                    pitch,
+                );
+                0
+            }
+            EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
+                let epoch = crate::units::host_fwd::player_epoch((*rts(unit)).mPlayer as u64);
+                crate::units::host_fwd::epoch_sound(epoch, op == EE_UNITS_UCP_THUNDER_SOUND) as i64
+            }
             _ => return None,
         })
     }

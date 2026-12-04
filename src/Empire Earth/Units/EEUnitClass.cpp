@@ -148,8 +148,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // the constructor's (uc_class.rs; the unit is the class record)
     case EE_UNITS_UC_RESEARCH_RESIZE: theClass->mResearchTechnologies.resize((size_t)inB); return 0;
     case EE_UNITS_UC_RESEARCH_SET: theClass->mResearchTechnologies[(size_t)inB] = static_cast<EEUnitClassRecord*>(inUnit)->mAttributes[inB]; return 0;
-    case EE_UNITS_UC_SET_BUTTON: theClass->mButton = EEButtonObject::Get(static_cast<EEUnitClassRecord*>(inUnit)->mButton); return 0;
-    case EE_UNITS_UC_SET_MODEL: theClass->mModel = (EEModel*)EEMedia::Get(static_cast<EEUnitClassRecord*>(inUnit)->mGraphic); return 0;
     case EE_UNITS_UC_LOS_WARNING:
         ESDebugOut("EEUnitClass::EEUnitClass: unit %s has an LOS of %f.\n", static_cast<EEUnitClassRecord*>(inUnit)->mName, static_cast<EEUnitClassRecord*>(inUnit)->mLineOfSight);
         return 0;
@@ -181,13 +179,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // ProduceUnit's (uc_produce.rs; inA a class, a goal or a unit)
     case EE_UNITS_UC_POPULATION_LIMIT: return theUnit->GetPlayer()->GetPopulationLimit(0);
     // round 9's bodies (uc_rest.rs: EE_UNITS_UC_R_*)
-    case EE_UNITS_UC_R_ORBITAL_UPDATE: ee_gfx_orbital_update(&theUnit->mOrbitals[inB]->mAngle, theUnit->mOrbitals[inB]->mSpeed, gPhysics->GetTickSeconds()); return 0;
     case EE_UNITS_UC_R_RTS_TILE_ADD: EEUcObject<EETile>(inA)->mUnits = EEUcObject<EETile>(inA)->AddUnit(EEUcObject<EEUnit>((uint64_t)inB), EEUcObject<EETile>(inA)->mUnits); return 0;
-    case EE_UNITS_UC_R_UPGRADE_MODEL: EEUcObject<EEUnitClassUpgrade>(inA)->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mModel); return 0;
-    case EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mAcknowledgeSounds[inB])); return 0;
-    case EE_UNITS_UC_R_UPGRADE_CREATION: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_CREATION, NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mCreationSound)); return 0;
-    case EE_UNITS_UC_R_UPGRADE_DEATH: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_DEATH, NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mDeathSound)); return 0;
-    case EE_UNITS_UC_R_UPGRADE_SELECTION: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_SELECTION + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mSelectionSounds[inB])); return 0;
     case EE_UNITS_UC_R_UPGRADE_REAPPLY: ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_REAPPLY, EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement.mLevels, &EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement.mTotalCost, EEImprovementContext{&EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass, EEUcObject<EEUnitClassUpgrade>(inA), NULL}, &EEImprovementHost, 0, 0); return 0;
     case EE_UNITS_UC_EFFECT_OWNER: return (uint64_t)(uintptr_t)EEUcObject<EEAreaEffect>(inA)->mUnit;
     case EE_UNITS_UC_EFFECT_COVERS: return EEUcObject<EEAreaEffect>(inA)->Covers((unsigned long)inC, EEUcObject<EEComplexUnit>((uint64_t)inB), GE2DPoint(f[0], f[1]));   // (the owner's player id and x, y: Rust's)
@@ -223,39 +215,19 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         return 0;
     case EE_UNITS_UC_RESET_GROUP_PANEL: gUIManager->GetMainGameForm()->mMainGroup->Reset(); return 0;
     // the media and lifetime bodies' (uc_media.rs)
-    case EE_UNITS_UC_MODEL_LOAD: EEUcObject<EEModel>(inA)->LoadMedia(); return 0;
-    case EE_UNITS_UC_MODEL_UNLOAD: EEUcObject<EEModel>(inA)->UnloadMedia(); return 0;
     case EE_UNITS_UC_RESEARCH_COUNT: return theClass->mResearchTechnologies.size();
     case EE_UNITS_UC_RESEARCH_NODE: return EEObj(EEUcObject<EETechTree>(inA)->Get(theClass->mResearchTechnologies[(size_t)inB]));
-    case EE_UNITS_UC_COMMAND_ACQUIRE: ee_gamecpp_db_button_acquire(EEButtonObject::Get((long)inB)); return 0;
-    case EE_UNITS_UC_COMMAND_RELEASE: ee_gamecpp_db_button_release(EEButtonObject::Get((long)inB)); return 0;
-    case EE_UNITS_UC_SET_CLASS_MEDIA: EEUcObject<EEPlayer>(inA)->SetUnitClassMedia((long)inB, 0x7f); return 0;
-    case EE_UNITS_UC_UNLOAD_CLASS_MEDIA: EEUcObject<EEPlayer>(inA)->UnloadUnitClassMedia((long)inB); return 0;
     case EE_UNITS_UC_SET_MEDIA_LOADED: theClass->mIsMediaLoaded = inB != 0; return 0;
     // the ground kinds' bodies' (ee_units ucg_ground.rs, ucg_sea.rs; EE_UNITS_UCG_*: EEUnitClassGround.cpp's until units round 14)
     case EE_UNITS_UCG_TILE_ADD: EEUcObject<EEMapTile>(inA)->mUnits = EEUcObject<EEMapTile>(inA)->AddUnit(EEUcObject<EEUnit>((uint64_t)inB), EEUcObject<EEMapTile>(inA)->mUnits); return 0;
     case EE_UNITS_UCG_WORLD_LINE: memcpy(EEUcObject<GE3DLine>(inA), &::gWorld.mLine, sizeof(GE3DLine)); return 0;
-    case EE_UNITS_UCG_WHEEL_UPDATE: theUnit->mWheels[inB]->Update(theUnit); return 0;
-    // the kind dispatchers' bodies (ee_units uck_kinds.rs, uck_dispatch.rs; EE_UNITS_UCK_*: EEUnitClassKinds.cpp's until units round 14)
-    // the air animal's and the landable's sound parameters: the spaceship's Doppler pitch, but (as their own inline
-    // bodies were) without the unit utilities' UUTL note of EEGetDopplerPitch
-    case EE_UNITS_UCK_D_AIR_SOUND: {
-        EEUnit* theSounding = EEUcObject<EEUnit>(inA);
-        float** theOut = EEUcObject<float*>((uint64_t)inC);
-        ee_units_uc_rest_sound(EE_UNITS_UC_SOUND_BASE, theClass, theSounding, (EEUcObject<EESoundObject>((uint64_t)inB)), (theOut[0]), (theOut[1]), (theOut[2]));
-        float theCamera[3] = {::gWorld.mTransformation.GetX(), ::gWorld.mTransformation.GetY(), ::gWorld.mTransformation.GetZ()};
-        ee_units_uu_doppler_pitch_unnoted(*theOut[0], theSounding->mComplexUnit->mVelocity, (const float(*)[4][4])&theSounding->mComplexUnit->mPhysicalModel.GetLocation().mMatrix[0][0], &theCamera, theOut[2]);   // uu_world.rs doppler_pitch
-        return 0;
-    }
     // the shots' bodies' (ee_units ucs_shots.rs, ucs_impact.rs; EE_UNITS_UCS_*: EEUnitClassShots.cpp's host until units round 14; BombUpdate's blink colour)
     case EE_UNITS_UCS_CAPTURE_IMPACT:
         EECombatCapture(inB != 0 ? EE_COMBAT_TAG('C', 'B', 'W', 'I') : EE_COMBAT_TAG('C', 'B', 'G', 'I'), *EEUcObject<EeCombatImpactIn>(inA), *EEUcObject<EeCombatImpactOut>((uint64_t)inC));
         return 0;
     // the people's bodies' (ee_units ucp_people.rs, ucp_view.rs; EE_UNITS_UCP_*: EEUnitClassPeople.cpp's host until units round 14; the
     // effect handle is Rust's cell, its address in inC; the sound factors 0x446fd8 and 0x446fe4 are 4.0f)
-    case EE_UNITS_UCP_REMOVAL_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalSound));
     case EE_UNITS_UCP_REMOVAL_EFFECT: gWorld.GetEffectManager()->CreatePlacedEffect(GE3DPoint(f[0], f[1], f[2]), EEGraphicEffect::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalEffects[(size_t)inB]), EEUcObject<EEEffectHandle>((uint64_t)inC)); return 0;
-    case EE_UNITS_UCP_THUNDER_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunder));
     case EE_UNITS_UCP_CAN_CONVERT_CAPTURE: EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), *EEUcObject<EeCombatCanConvertIn>(inA), *EEUcObject<EeCombatCanConvertOut>((uint64_t)inB)); return 0;
     // the transports' bodies' (ee_units ucx_transports.rs, ucx_view.rs; EE_UNITS_UCX_*: EEUnitClassTransports.cpp's host until units round 14)
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
@@ -396,10 +368,6 @@ extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObj
 {
     EEUnitClassUpgrade* theUpgrade = static_cast<EEUnitClassUpgrade*>(inUpgrade);
     switch (inOp) {
-    case EE_UNITS_UPGRADE_OP_MODEL_LOAD: static_cast<EEModel*>(inObject)->LoadMedia();
-        return 0;
-    case EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: static_cast<EEModel*>(inObject)->UnloadMedia();
-        return 0;
     case EE_UNITS_UPGRADE_OP_DATABASE_ENTER: sDatabaseLock.mLock->Enter();
         return 0;
     case EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: sDatabaseLock.mLock->Leave();
@@ -445,6 +413,7 @@ extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long in
         return 0;
     case 7: theUpgrade->ChangeLevel(inArg, (long)(intptr_t)inValue);
         return 0;
+    case 8: return theUpgrade->Media((int32_t)inArg, inArg == EE_UNITS_UPGRADE_MEDIA_LOAD ? 0x7f : 0, static_cast<EEPlayer*>(inValue), NULL);
     }
     return 0;
 }

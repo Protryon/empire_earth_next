@@ -334,6 +334,14 @@ mod game {
                         crate::units::host_fwd::sys::snd_media(object as usize as *mut c_void, false);
                         0
                     }
+                    EE_UNITS_UPGRADE_OP_MODEL_LOAD => {
+                        crate::units::host_fwd::sys::media_load(object as usize as *mut c_void, true);
+                        0
+                    }
+                    EE_UNITS_UPGRADE_OP_MODEL_UNLOAD => {
+                        crate::units::host_fwd::sys::media_load(object as usize as *mut c_void, false);
+                        0
+                    }
                     _ => ee_units_upgrade_host(op, self.0.upgrade, object as usize as *mut c_void, self.0.player),
                 }
             }

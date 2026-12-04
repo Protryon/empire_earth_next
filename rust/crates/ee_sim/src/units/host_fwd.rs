@@ -329,6 +329,20 @@ pub(crate) mod sys {
         pub(crate) fn snd_node_op(node: *mut c_void, op: i32, f0: f32, f1: f32, f2: f32) -> i64;
         #[link_name = "ee_units_fx_media"]
         pub(crate) fn fx_media(effect: *mut c_void, load: bool);
+        #[link_name = "ee_units_media_get"]
+        pub(crate) fn media_get(index: std::os::raw::c_ulong) -> *mut c_void;
+        #[link_name = "ee_units_media_load"]
+        pub(crate) fn media_load(media: *mut c_void, load: bool) -> c_long;
+        #[link_name = "ee_units_btn_get"]
+        pub(crate) fn btn_get(index: c_long) -> *mut c_void;
+        #[link_name = "ee_units_btn_acquire"]
+        pub(crate) fn btn_acquire(index: c_long, acquire: bool);
+        #[link_name = "ee_units_upgrade_call"]
+        pub(crate) fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
+        #[link_name = "ee_gfx_orbital_update"]
+        pub(crate) fn gfx_orbital_update(angle: *mut f32, speed: f32, dt: f32);
+        #[link_name = "ee_units_uu_host_sound_view"]
+        pub(crate) fn uu_host_sound_view(which: i32, location: *const [f32; 3], out: *mut [f32; 4]) -> f32;
         #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
         #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
         pub(super) static mut REGION_SIZE: *const c_long;
@@ -342,6 +356,98 @@ pub(crate) const MAP_Q_SPACE_TILE: u32 = 2;
 pub(crate) const MAP_Q_REFERENCE_TILE: u32 = 3;
 pub(crate) const MAP_Q_DEREFERENCE_TILE: u32 = 4;
 pub(crate) const MAP_Q_Z_BITS: u32 = 5;
+
+/// `unit->mStats->mModel` (`EEModel*`).
+///
+/// # Safety
+/// `unit` is a live `EEUnit*` with non-null `mStats`.
+pub(crate) unsafe fn unit_stats_model(unit: u64) -> *mut c_void {
+    // SAFETY: live unit and its stats links
+    unsafe {
+        (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+            (*uf(unit)).mStats as u64,
+            crate::world::layout::layout().stats_links as usize,
+        ))
+        .mModel
+        .cast()
+    }
+}
+
+/// `gPhysics->GetTickSeconds()`.
+pub(crate) fn tick_seconds() -> f32 {
+    // SAFETY: simulation thread read of live world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t)
+        .and_then(|w| w.physics())
+        .map_or(0.0, |p| crate::world_field!(p, mTickSeconds))
+}
+
+/// `player->mTechnologies->mCurrentEpoch`.
+///
+/// # Safety
+/// `player` is a live `EEPlayer*`.
+pub(crate) unsafe fn player_epoch(player: u64) -> c_long {
+    // SAFETY: live player and its tech tree
+    let t = unsafe { crate::world::WorldRead::begin() };
+    unsafe { crate::world::view::PlayerView::of(&t, player) }
+        .and_then(|p| p.tech_tree())
+        .map_or(0, |tt| tt.current_epoch() as c_long)
+}
+
+/// `EEGetRules().Epoch(epoch).mHighTechTools`
+pub(crate) fn epoch_high_tech_tools(epoch: c_long) -> i64 {
+    // SAFETY: game rules singleton live
+    let rules = unsafe { (*ee_data::ffi::ee_data_rules_game()).rules() };
+    if rules.epochs.is_empty() {
+        return 0;
+    }
+    let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
+    i64::from(rules.epochs[idx].high_tech_tools)
+}
+
+/// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
+/// or `mRemovalThunder` (`thunder == true`).
+pub(crate) fn epoch_sound(epoch: c_long, thunder: bool) -> u64 {
+    // SAFETY: game rules singleton live
+    let rules = unsafe { (*ee_data::ffi::ee_data_rules_game()).rules() };
+    let id = if rules.epochs.is_empty() {
+        let none = ee_data::rules::epoch_none();
+        if thunder { none.mRemovalThunder } else { none.mRemovalSound }
+    } else {
+        let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
+        let e = &rules.epochs[idx];
+        (if thunder { e.removal_thunder } else { e.removal_sound }) as c_long
+    };
+    // SAFETY: snd_get bounds-checks id
+    unsafe { sys::snd_get(id as c_ulong) as u64 }
+}
+
+/// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
+/// looks up `player->mUnitClassUpgrades[unit_type]` (if in bounds) and calls `EEUnitClassUpgrade::Media`.
+///
+/// # Safety
+/// `player` is a live `EEPlayer*`.
+pub(crate) unsafe fn player_class_media(player: u64, unit_type: c_long, media_op: i32) {
+    let idx = unit_type as c_ulong as usize;
+    // SAFETY: player live, mUnitClassUpgrades is a std::vector<EEUnitClassUpgrade*>
+    unsafe {
+        let upg = crate::units::player_upgrades::at(player, idx);
+        if upg != 0 {
+            sys::upgrade_call(8, p(upg), media_op as c_long, p(player));
+        }
+    }
+}
+
+/// `EEUnitClassUpgrade::Media(EE_UNITS_UPGRADE_MEDIA_SET, slot, NULL, value)`.
+///
+/// # Safety
+/// `upgrade` is a live `EEUnitClassUpgrade*`.
+pub(crate) unsafe fn upgrade_set_media(upgrade: u64, slot: usize, value: u64) {
+    // SAFETY: the caller's contract
+    unsafe {
+        sys::upgrade_call(0, p(upgrade), slot as c_long, p(value));
+    }
+}
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
 pub(crate) fn is_space_map() -> i64 {
@@ -1660,6 +1766,30 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 b as c_long as c_ulong as u64,
                 unit as usize,
             ) as i64,
+            EE_UNITS_CU_UNLOAD_BUTTONS => {
+                player_class_media(
+                    (*rts(unit)).mPlayer as u64,
+                    (*crate::units::rec::class(unit)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+                );
+                0
+            }
+            EE_UNITS_CU_LOAD_BUTTONS => {
+                player_class_media(
+                    (*rts(unit)).mPlayer as u64,
+                    (*crate::units::rec::class(unit)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                );
+                0
+            }
+            EE_UNITS_CU_PART_LOAD_BUTTONS => {
+                player_class_media(
+                    (*rts(a)).mPlayer as u64,
+                    (*crate::units::rec::class(a)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                );
+                0
+            }
             _ => return None,
         })
     }
@@ -1888,6 +2018,22 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let id = sys::app_camera_unit(b as u32);
                 i64::from(crate::units::ffi::ee_units_resolve(id) as u64 == unit)
             }
+            EE_UNITS_EUM_UNLOAD_MEDIA => {
+                player_class_media(
+                    (*rts(unit)).mPlayer as u64,
+                    (*crate::units::rec::class(unit)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+                0
+            }
+            EE_UNITS_EUM_SET_CLASS_MEDIA => {
+                player_class_media(
+                    (*rts(unit)).mPlayer as u64,
+                    (*crate::units::rec::class(unit)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+                0
+            }
             _ => return None,
         })
     }
@@ -2031,6 +2177,54 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
                 preload_post(0x404, (*rts(unit)).mPlayer as u64, (*crate::units::rec::class(unit)).mUnitType as c_long);
                 0
             }
+            crate::units::dop_repair::EE_UNITS_DOP_PAST_LAST_FRAME => {
+                let model = unit_stats_model(unit) as u64;
+                let anim = (*cx(unit)).mAnimation as usize;
+                let last = (*crate::units::rec::graphic(model)).mLastFrames[anim];
+                i64::from(last <= unit_frame(unit))
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_RESTART_ANIMATION => {
+                let model = unit_stats_model(unit) as u64;
+                let anim = (*cx(unit)).mAnimation as usize;
+                let start = (*crate::units::rec::graphic(model)).mStartFrames[anim];
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
+                    p(unit),
+                    null_mut(),
+                    start as i64,
+                );
+                0
+            }
+            crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
+                let dop = &*crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
+                let media_id = (*crate::units::rec::graphic(dop.mModel as u64)).mMediaIndex as c_long;
+                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
+                i64::from(crate::units::save_prim::game::ee_units_save_primitive(
+                    p(a),
+                    crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
+                    &mut io,
+                ))
+            }
+            crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA => {
+                let dop = &*crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
+                sys::media_load(dop.mModel.cast(), true);
+                0
+            }
+            crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL => {
+                let dop = &*crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
+                sys::media_load(dop.mModel.cast(), false);
+                0
+            }
+            crate::units::dop_more::EE_UNITS_DOPX_MEDIA => sys::media_get(b as c_ulong) as u64 as i64,
+            crate::units::dop_more::EE_UNITS_DOPX_LOAD_MEDIA => i64::from(sys::media_load(p(a), true)),
+            crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA => {
+                player_class_media(
+                    (*rts(unit)).mPlayer as u64,
+                    (*crate::units::rec::class(unit)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+                0
+            }
             _ => return None,
         })
     }
@@ -2088,6 +2282,12 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
             // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)
             EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
             EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
+            crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
+                let dop = &*crate::units::obj_fields::EeUnitsDopFields::of(a);
+                let model = unit_stats_model(dop.mUnit as u64);
+                sys::media_load(model, op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA);
+                0
+            }
             _ => return None,
         })
     }
@@ -2310,6 +2510,35 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 )
             };
             Some(i64::from(r))
+        }
+        crate::units::ghost_more::EE_UNITS_GHOST_M_SET_CLASS_MEDIA => {
+            // SAFETY: live ghost (record at offset 0)
+            unsafe {
+                let g = &*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields);
+                player_class_media(
+                    g.mPlayer as u64,
+                    b as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+            }
+            Some(0)
+        }
+        crate::units::ghost_more::EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA => {
+            // SAFETY: live ghost (record at offset 0)
+            unsafe {
+                let g = &*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields);
+                let unit_type = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    g.mUnitClass as u64,
+                    crate::world::layout::layout().unit_class_fields as usize,
+                ))
+                .mUnitType as c_long;
+                player_class_media(
+                    g.mPlayer as u64,
+                    unit_type,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+            }
+            Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
             // SAFETY: live ghost and FSFile
@@ -2818,6 +3047,22 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 .mDamageEffect
                 .is_null(),
             ),
+            EE_UNITS_UB_SET_CLASS_MEDIA => {
+                player_class_media(
+                    a,
+                    (*crate::units::rec::class(b)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+                0
+            }
+            EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
+                player_class_media(
+                    a,
+                    (*crate::units::rec::class(b)).mUnitType as c_long,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
+                0
+            }
             _ => return None,
         })
     }
@@ -3258,6 +3503,10 @@ pub(crate) unsafe fn lf(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64
                 c as c_ulong as usize,
                 (*crate::units::rec::class(a)).mUnitType as u32,
             )),
+            EE_UNITS_LF_SOUND_FRAME0 => {
+                let model = unit_model(a);
+                (*crate::units::rec::graphic(model)).mSound1Frames[0] as i64
+            }
             _ => return None,
         })
     }

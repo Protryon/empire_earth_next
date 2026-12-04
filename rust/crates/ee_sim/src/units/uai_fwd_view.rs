@@ -339,6 +339,11 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 (*((a as usize + COMPLEX_UNIT_FIELDS) as *const EeUnitsComplexUnitFields)).mCitizenBuildQueue.mCount
                     as i64
             }
+            crate::units::cls_condition::EE_UNITS_COND_FRAME_COUNT => {
+                let model = crate::units::host_fwd::unit_model(a);
+                let anim = (*cx(a)).mAnimation as usize;
+                (*crate::units::rec::graphic(model)).mFrameCounts[anim] as i64
+            }
             _ => return None,
         })
     }
@@ -420,6 +425,14 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             EE_UNITS_UPD_X_PLAY_SOUND => {
                 let fp = b as usize as *const f32;
                 crate::units::host_fwd::sys::snd_play(p(a as u64), *fp, *fp.add(1), *fp.add(2));
+                0
+            }
+            crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
+                let model = crate::units::host_fwd::unit_stats_model(unit) as u64;
+                let anim = (*cx(unit)).mAnimation as usize;
+                let hold = (*crate::units::rec::graphic(model)).mHoldTimes[anim] as std::os::raw::c_long;
+                (*cx(unit)).mAnimationTime =
+                    crate::units::uc_view::physics_random_range(0, hold) as std::os::raw::c_ulong;
                 0
             }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`

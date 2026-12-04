@@ -14,8 +14,8 @@ use ee_audio::sound::managerobj::{
 use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference, EeSoundNode};
 
 use crate::preload_media::{
-    ee_preload_effect_load, ee_preload_effect_unload, ee_preload_play_sound, ee_preload_sound_load_media,
-    ee_preload_sound_unload_media, EeGameSound,
+    ee_media_load, ee_preload_effect_load, ee_preload_effect_unload, ee_preload_play_sound,
+    ee_preload_sound_load_media, ee_preload_sound_unload_media, EeGameSound,
 };
 
 fn sound_manager() -> *mut EeSoundManager {
@@ -171,5 +171,59 @@ pub unsafe extern "C" fn ee_units_fx_media(effect: *mut c_void, load: bool) {
         } else {
             ee_preload_effect_unload(effect);
         }
+    }
+}
+
+/// `EEMedia::Get(index)` (`ee_db_media`).
+#[no_mangle]
+pub extern "C" fn ee_units_media_get(index: c_ulong) -> *mut c_void {
+    // SAFETY: ee_db_media table filled by preload_media
+    unsafe {
+        let tbl = std::ptr::addr_of!(ee_data::db_tables::ee_db_media);
+        let idx = index as usize;
+        if idx < (*tbl).mSize {
+            *(*tbl).mData.add(idx)
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
+///
+/// # Safety
+/// `media` is a live `EEModel*` / `EEMedia*`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_media_load(media: *mut c_void, load: bool) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { ee_media_load(media, load) }
+}
+
+/// `EEButtonObject::Get(index)` (`ee_db_buttons`).
+#[no_mangle]
+pub extern "C" fn ee_units_btn_get(index: c_long) -> *mut c_void {
+    if index < 0 {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: ee_db_buttons table filled by preload_media
+    unsafe {
+        let tbl = std::ptr::addr_of!(ee_data::db_tables::ee_db_buttons);
+        let idx = index as usize;
+        if idx < (*tbl).mSize {
+            *(*tbl).mData.add(idx)
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// `ee_gamecpp_db_button_acquire(EEButtonObject::Get(index))` (`acquire`) / `release` (`!acquire`).
+#[no_mangle]
+pub extern "C" fn ee_units_btn_acquire(index: c_long, acquire: bool) {
+    let btn = ee_units_btn_get(index);
+    if acquire {
+        super::db_media::ee_gamecpp_db_button_acquire(btn);
+    } else {
+        super::db_media::ee_gamecpp_db_button_release(btn);
     }
 }

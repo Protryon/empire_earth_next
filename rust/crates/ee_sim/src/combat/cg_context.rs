@@ -123,6 +123,10 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         }
         EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
+        EE_COMBAT_Q_HIGH_TECH_TOOLS => Some(unsafe {
+            let epoch = crate::units::host_fwd::player_epoch((*crate::units::rec::rts(object)).mPlayer as u64);
+            crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
+        }),
         _ => None,
     };
     // SAFETY: the C++ statements on the live handles

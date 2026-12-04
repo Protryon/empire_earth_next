@@ -172,6 +172,10 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
                 0
             }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS => {
+                let epoch = crate::units::host_fwd::player_epoch((*rec::rts(a)).mPlayer as u64);
+                crate::units::host_fwd::epoch_high_tech_tools(epoch)
+            }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
                 crate::units::host_fwd::sys::snd_get(io.i[0] as c_long as c_ulong) as usize as i64
             }

@@ -74,7 +74,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     switch (inOp) {
     // (the goals and their queues, the last attacker, the line of sight, the cargo count, the position, the distance
     // to a unit, the initial contact, the tile, the crusader test and the mine's depletion: ee_units cls_host.rs)
-    case EE_UNITS_COND_FRAME_COUNT: return theUnit->GetModel()->mFrameCounts[theUnit->GetAnimation()];
     // the waypoints' cases: Rust (cls_host.rs over waypoints.rs)
     // the sunk test's statements (cls_condition.rs sunk; sCondSunk*: its locals)
     case EE_UNITS_COND_SUNK_POSITION: theUnit->GetPosition(sCondSunkPosition = GE3DPoint(0.0f, 0.0f, 0.0f)); return 0;
@@ -99,43 +98,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     return 0;
 }
 
-// ---- EEUnitUpdate.cpp (folded in, units round 16; new in R5b.4 leaf 6, rounds 12 and 13): the host of the unit
-// classes' Update sequences and ActionChanged decisions (ee/EEUnitUpdate.h; ee_sim units update.rs, actions.rs).
-// Rust decides which of a unit's leaves run and in which order; each read and operation here is one expression or
-// call of the original bodies, through the class (its virtuals dispatch as before) and the unit. TEST ONLY: every
-// call is noted (USST kinds 12 and 13) while the capture runs.
-namespace {
-
-// the host's context, EEUpdateContext: the class, the unit, an ActionChanged's healee found
-// (EE_UNITS_ACT_FIND_HEALEE), the nearest airport found (EE_UNITS_ACT_FIND_NEAREST_AIRPORT); the Rust record
-// EeUnitsUpdateContext (upd_entry.rs, a cbindgen rename)
-
-// (the initial contact location and heading, EEUpdateContact: ee_sim units upd_split.rs update_contact)
-
-template <class T> T* EEObjectOf(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-EEUpdateContext* EEUpdateContextOf(void* inContext) { return static_cast<EEUpdateContext*>(inContext); }
-EEComplexUnit* EEUpdateUnit(void* inContext) { return EEUpdateContextOf(inContext)->mUnit; }
-EEUnitClass* EEUpdateClass(void* inContext) { return EEUpdateContextOf(inContext)->mClass; }
-
-}  // namespace
-
-// the host table's acts (ee_sim units upd_entry.rs makes the table over an EEUpdateContext; reads are all Rust)
-extern "C" int64_t ee_units_upd_act(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
-{
-    // (the one-member stores and the death effect are Rust's: ee_units update_views.rs view_act; the notes (USST
-    // kinds 12, 13) and the compound cases' choices too: update_views.rs, upd_split.rs; each statement a case here)
-    switch (inCode) {
-    // ActionChanged's
-    case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:
-        EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
-        break;
-    default: break;
-    }
-    return 0;
-}
-
-// (EEUnitClassUpdate and EEUnitClassActionChanged: inline in ee/EEUnitUpdate.h)
+// (EEUnitUpdate.cpp: all reads and acts are Rust in upd_entry.rs, upd_calls.rs, uai_fwd_view.rs)
 
 // ---- was EEUGRust.cpp (folded, units round 17): the goals whose class moved whole to Rust: EEUGPatrol's range
 // 0x227de8..0x2283bc, EEUGCastCalamity's 0x220986..0x2213dd, EEUGExplore's 0x2213dd..0x221d98,
@@ -211,8 +174,6 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS:
         gDataPreLoading->PostUnloadUnitClass(ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetUnitType());
         return 0;
-    // the gathering's (world.rs: BeginGathering, Work, SearchNavalResource)
-    case EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: return EEGetRules().Epoch(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;
     // the location goal's
     // the world searches' queries (world.rs): unit lists into the sink, tiles as ee_units_goal_push_tile
     // the combat goals' operations (ee_combat EE_COMBAT_G_*, from 1000; TELL_GROUP, PATH_ATTEMPTS and the plain reads:

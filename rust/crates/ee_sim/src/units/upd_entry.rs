@@ -89,11 +89,6 @@ pub fn class_action_changed<E: UpdEntry + ?Sized>(
 mod game {
     use super::*;
 
-    extern "C" {
-        /// EEUnitUpdate.cpp: the host's acts over an `EEUpdateContext`
-        fn ee_units_upd_act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64;
-    }
-
     extern "C" fn read(ctx: *mut core::ffi::c_void, code: i32) -> i64 {
         // SAFETY: the context of the sequence's call (the one-call reads: uai_fwd_view.rs)
         unsafe { crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0) }
@@ -103,7 +98,7 @@ mod game {
         unsafe {
             crate::units::upd_calls::upd_call(ctx, code, a, b)
                 .or_else(|| crate::units::uai_fwd_view::upd_act_fwd(ctx, code, a, b))
-                .unwrap_or_else(|| ee_units_upd_act(ctx, code, a, b))
+                .unwrap_or(0)
         }
     }
 
