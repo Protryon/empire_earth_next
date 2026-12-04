@@ -39,22 +39,7 @@ inline void EEUIFErrorDisplay(UIManager* inManager, unsigned long inKind, const 
 }
 
 
-// the own members (the main game and scenario editor forms, the editor flags) are the Rust record
-// EeScreensUiManagerFields (ee_screens ui_objects.rs), under their names
-// The host's record of one call of ee_screens ui_manager.rs (the manager, StartScenarioEditor's two names,
-// UpdateMouse's location)
-struct EEUIManagerCall : public EeScreensManagerCallObjects {   // the pointers: the Rust record (hud_fields.rs)
-    explicit EEUIManagerCall(UIManager* inManager, const GE2DPoint* inMouse = NULL)
-        : EeScreensManagerCallObjects{inManager, inMouse} {}
-    UWideString mNames[2];
-    // the record of a call (a temporary's, for the full expression)
-    EEUIManagerCall* Ptr() { return this; }
-};
-
-// The game's UI manager is UIManager itself (LLE/UI round 10: the two folded, no vtable; lle/UIManager.h); its message
-// boxes (0x274d79 DisplayCancel, 0x274e2d DisplayYesNoCancel, 0x274db5 DisplayMessage, 0x274d40 DisplayPasswordPrompt,
-// 0x274df1 DisplayQuestion: inAlignment EEUIFError::Display*'s) and 0x274e69 StartScenarioEditor (a local server
-// with a human in slot 0 and computers in slots 1..15, then loading)
+// The game's UI manager is UIManager itself (LLE/UI round 10: the two folded, no vtable; lle/UIManager.h).
 typedef UIManager EEUIManager;
 inline void UIManager::DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm,
                                       EEUIFErrorCallback inCallback, bool inFlag)

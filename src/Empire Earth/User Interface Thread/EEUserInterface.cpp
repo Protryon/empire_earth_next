@@ -174,7 +174,7 @@ UIManager::UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurface
     // settings again, WON server select, debug sound: one Rust table in that order but WON's, whose ids are its own;
     // the port's controls, the forms, the music and the save form's event: ee_screens ui_manager.rs)
     ee_ui_manager_start(this->mRust);
-    ee_screens_ui_manager_new(this, EEUIManagerCall(this).Ptr());
+    ee_screens_ui_manager_new(this);
 }
 
 // Destroys the UI manager: its scenario editor form, its game members, then the Rust manager
@@ -184,19 +184,6 @@ UIManager::~UIManager()
     ee_screens_ui_manager_fields_drop(this);
     ee_ui_manager_destroy(this->mRust);
 }
-
-// The game's members (once EEUIManager's overrides: CreateUserDefinedBackground 0x274564, CreateUserDefinedControl
-// 0x274647, CreateForm 0x274c94, UpdateKeyboard 0x2750a9, UpdateMouse 0x2751ab; ee_screens ui_manager_calls.rs and
-// ui_manager.rs; the original's keyboard and mouse first stopped a playing movie)
-UIBackground* UIManager::CreateUserDefinedBackground(const UIBackgroundTable& inTable)
-{ return reinterpret_cast<UIBackground*>(ee_screens_um_create_background((uintptr_t)this, (uintptr_t)&inTable)); }
-UIControl* UIManager::CreateUserDefinedControl(UIControlsTable& inTable)
-{ return reinterpret_cast<UIControl*>(ee_screens_um_create_control((uintptr_t)this, (uintptr_t)&inTable)); }
-UIForm* UIManager::CreateForm(const UIDbDataForms& inData)
-{ return reinterpret_cast<UIForm*>(ee_screens_um_create_form((uintptr_t)this, (uintptr_t)&inData)); }
-long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_keyboard(EEUIManagerCall(this).Ptr()); }
-long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
-{ return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
 
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
 // (EECreateGameSettingsEvent, EECreateSaveLoadEvent, EECreateDebugSoundEvent, EECreateCampaignEditorEvent,

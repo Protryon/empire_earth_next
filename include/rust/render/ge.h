@@ -1518,6 +1518,23 @@ EeGeWin *ee_ge_game_win_new(void *owner,
                             unsigned long depth,
                             bool is_full_screen);
 
+/// `GEModelManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+EeGeModelManager *ee_ge_game_modman_new(void *owner, void *path);
+
+/// `GETextureManager(path)` over the game's Rust host.
+///
+/// # Safety
+/// `owner` and `path` are live.
+EeGeTextureManager *ee_ge_game_texman_new(void *owner, void *path);
+
+/// `GETextureSet(width, height, coverage)` over the game's Rust texture dereference.
+EeGeTextureSet *ee_ge_game_tset_new(unsigned long width,
+                                    unsigned long height,
+                                    unsigned long coverage);
+
 /// `GERasterizer(name)` over the game's Rust hosts and 2D draw callback.
 ///
 /// # Safety

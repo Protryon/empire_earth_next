@@ -13,7 +13,6 @@ struct GESurfaceDescription : EeGeSurfaceDescription {
 
 class LLE_API GESurface : public UReferenceCounter {
 public:
-    GESurface(GXSurface* inSurface, const GESurfaceDescription& inDescription, GEScreen* inParentScreen);
     operator GXSurface*() { return static_cast<GXSurface*>(ee_dx7sf_gx(this->mDX7)); }
     long Clear(GEColor& inColor, float inAlpha) { return ee_dx7sf_clear(this->mDX7, NULL, reinterpret_cast<const float*>(&inColor), inAlpha); }
     long Clear(GERectangle& inRectangle, GEColor& inColor, float inAlpha)

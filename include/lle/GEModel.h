@@ -23,9 +23,7 @@ public:
     const UString& GetName() const { return *(const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Name); }
     GEModel* GetParentModel() const { return (GEModel*)ee_ge_mod_get(this->mRust, EeGeModVal::Parent); }
     const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return ((GE3DPoint* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::FrameTagPoints))[inFrame][inIndex]; }
-    GEModel(GEModelManager* inManager) : UReferenceCounter(URefKind<GEModel>(EeRefKind::GeModel)) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }
     ~GEModel() { ee_ge_mod_destroy(this->mRust); }
-    static intptr_t Host(void* inOwner, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 
     URust<EeGeModel> mRust;
 };

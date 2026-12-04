@@ -36,11 +36,6 @@ public:
     ~UIManager();
     // Marks a rectangle dirty: on the top form directly, else on that form and every visible form above that overlaps it
     void AddDirtyRectangle(const GERectangle& inRectangle, UIForm* inForm) { this->CallRect(EeUiManagerCall::AddDirtyRectangle, (intptr_t)inForm, inRectangle); }
-    // The game's (EEUserInterface.cpp, ee_screens ui_manager_calls.rs): its framed generic background for a background
-    // table entry; its own controls from the UI database; the main game form as its class, other forms plain
-    UIBackground* CreateUserDefinedBackground(const UIBackgroundTable& inTable);
-    UIControl* CreateUserDefinedControl(UIControlsTable& inTable);
-    UIForm* CreateForm(const UIDbDataForms& inData);
     UIForm* GetCurrentForm() const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::CurrentForm)); }
     UIForm* GetFormByID(unsigned long inID) const { return reinterpret_cast<UIForm*>(this->Call(EeUiManagerCall::FormById, (intptr_t)inID)); }
     GERasterizer* GetRasterizer() const { return reinterpret_cast<GERasterizer*>(this->Call(EeUiManagerCall::Rasterizer)); }
@@ -56,11 +51,6 @@ public:
     // Loads and starts a music track unless it is the current one (names compared lower-cased)
     void StartMusic(const UWideString& inFileName) { this->Call(EeUiManagerCall::StartMusic, (intptr_t)(const char*)inFileName); }
     void UnlockUIForCopyData() { this->Call(EeUiManagerCall::LockForCopy, 1); }
-    // The game's (EEUserInterface.cpp, ee_screens ui_manager.rs): F9 screenshots outside text entry, then the keys
-    // passed to the top form when the keyboard changed, a control holds it, or an update is forced; the mouse location
-    // and buttons to the top form when the mouse changed, it is captured, or an update is forced
-    long UpdateKeyboard();
-    long UpdateMouse(const GE2DPoint& inMouseLocation);
     // The game's message boxes and scenario editor (ee/EEUIManager.h)
     void DisplayMessage(const UWideString& inMessage, unsigned long inAlignment, UIForm* inForm, void (*inCallback)(UIForm*),
                         bool inFlag);

@@ -14,9 +14,6 @@ public:
     GESurface* GetSurface() const { return (GESurface*)ee_ge_tex_get(this->mRust, EeGeTexVal::Surface); }
     void Dereference() { ee_ge_tex_dereference(this->mRust); }
     ~GETexture() { ee_ge_tex_destroy(this->mRust); }
-    GETexture(GETextureManager* inManager) : UReferenceCounter(URefKind<GETexture>(EeRefKind::GeTexture)) { this->mRust = ee_ge_tex_new(&GETexture::Host, this, inManager); }
-    GETexture(GESurface* inSurface, GETextureManager* inManager) : UReferenceCounter(URefKind<GETexture>(EeRefKind::GeTexture)) { this->mRust = ee_ge_tex_new_on_surface(&GETexture::Host, this, inManager, inSurface); }
-    static intptr_t Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 
     URust<EeGeTexture> mRust;
 };

@@ -11,8 +11,60 @@
 #![cfg_attr(any(test, feature = "no_cpp"), allow(dead_code, unused_macros, unused_imports))]
 
 use core::ffi::c_void;
+use std::sync::OnceLock;
 
 use crate::obj::EeUiOp;
+
+/// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
+#[derive(Copy, Clone)]
+pub struct ManagerHooks {
+    pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
+    pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
+    pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
+    pub update_keyboard: unsafe fn(manager: usize) -> isize,
+    pub update_mouse: unsafe fn(manager: usize, x: f32, y: f32) -> isize,
+}
+
+static MANAGER_HOOKS: OnceLock<ManagerHooks> = OnceLock::new();
+
+/// Registers the game's `UIManager` callbacks (called once on `UIManager` construction).
+pub fn register_manager_hooks(hooks: ManagerHooks) {
+    let _ = MANAGER_HOOKS.set(hooks);
+}
+
+fn hooks() -> &'static ManagerHooks {
+    MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+unsafe fn hook_create_background(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+    // SAFETY: registered hook and live manager/table pointers
+    unsafe { (hooks().create_background)(o as usize, a as usize) as isize }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: *mut f32) -> isize {
+    // SAFETY: registered hook and live manager/table pointers
+    unsafe { (hooks().create_control)(d as usize, o as usize) as isize }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) -> usize {
+    // SAFETY: registered hook and live manager/form-data pointers
+    unsafe { (hooks().create_form)(m, data.ptr as usize) }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_update_keyboard(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+    // SAFETY: registered hook and live manager pointer
+    unsafe { (hooks().update_keyboard)(o as usize) }
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) unsafe fn hook_update_mouse(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    // SAFETY: registered hook, live manager pointer, and 2-float mouse point
+    unsafe { (hooks().update_mouse)(o as usize, *f, *f.add(1)) }
+}
 
 /// A table: the op's answer, `None` when the op is not the table's.
 pub(crate) type Table = unsafe fn(*mut c_void, EeUiOp, isize, isize, isize, isize, *mut f32) -> Option<isize>;
@@ -134,7 +186,7 @@ unsafe fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: 
             3 => tiled(T::kTilingLeftRight, 0.0, 0.0),
             4 => tiled(T::kTilingTopBottom, 0.0, 0.0),
             5 => tiled(T::kTilingStretched, e.mTileWidthPercent, e.mTileHeightPercent),
-            _ => ee_uicpp_bgt_make_user(o, a, b, c, 0, f.as_mut_ptr()),
+            _ => hook_create_background(o, a, b, c, 0, f.as_mut_ptr()),
         }
     }
 }

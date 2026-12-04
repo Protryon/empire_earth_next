@@ -51,28 +51,14 @@ static_assert(sizeof(UIBackgroundTable) ==
                       ((sizeof(EeUiBgTableFields) + alignof(UString) - 1) & ~(alignof(UString) - 1)),
               "lle_ge.rs RustBgTable");
 
-EE_UI_CASE(bgt_make_user) { return (intptr_t)static_cast<UIManager*>(inObj)->CreateUserDefinedBackground(*static_cast<UIBackgroundTable*>(reinterpret_cast<EeUiBgTableFields*>(a))); }
-
 // C:\EEX\Low-Level Engine\User Interface\UIComboBox.cpp & UIControl.cpp
 static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
 static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle's layout");
 static_assert(sizeof(std::vector<UWideString>) == 3 * sizeof(void*), "lle_make.rs CppWideVec");
 
-// C:\EEX\Low-Level Engine\User Interface\UIControlsTable.cpp (tableobj.rs, lle_table.rs)
-#define MGR(x) reinterpret_cast<UIManager*>(x)
-#define TM reinterpret_cast<UIManager*>(d)
-EE_UI_CASE(tbl_user_defined) { return (intptr_t)TM->CreateUserDefinedControl(*static_cast<UIControlsTable*>(inObj)); }
-#undef TM
-
 // C:\EEX\Low-Level Engine\User Interface\UIForm.cpp, UIManager.cpp
-extern "C" uintptr_t ee_uicpp_mgr_create_form(uintptr_t inM, EeUiShimText inData)
-{ return (uintptr_t)MGR(inM)->CreateForm(*reinterpret_cast<const UIDbDataForms*>(inData.ptr)); }
-
 EE_UI_VOID(form_delete_part) { delete reinterpret_cast<UIControl*>(a); }
-
 EE_UI_VOID(mgr_form_delete) { delete reinterpret_cast<UIForm*>(a); }
-EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
-EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
 
 // TEST ONLY: the harness's presentation bridge's EETestUI* (ee_ui direct.rs), kept by the linker for it
 #if defined(_MSC_VER)
@@ -122,16 +108,10 @@ static_assert(sizeof(std::pair<GE3DPoint, float>) == 16 && sizeof(std::pair<U2DP
               "dx7 draw_model.rs draw_3d_line, draw_terrain grid lines");
 
 // The GE hosts' ops are answered in Rust (ee_render direct_op, game_hosts.rs, openformats find.rs); these keep the
-// header-declared signatures and the two C++-allocated types (GETextureSet, GEWindow).
+// two C++-allocated types (GETextureSet, GEWindow) and the DX7 rasterizer static.
 GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long inHeight, unsigned long inDepth,
                    bool inIsFullScreen)
     : mRust(ee_ge_game_win_new(this, inWindow, inWidth, inHeight, inDepth, inIsFullScreen)) {}
-intptr_t GEFontBitmap::Host(void*, EeGeFbOp, void*, intptr_t, intptr_t) { return 0; }
-intptr_t GEModel::Host(void*, EeGeModOp, void*, intptr_t, intptr_t, intptr_t) { return 0; }
-intptr_t GEModelManager::Host(void*, EeGeManOp, void*, intptr_t, intptr_t, intptr_t) { return 0; }
-intptr_t GETexture::Host(void*, EeGeTexOp, void*, intptr_t, intptr_t, intptr_t) { return 0; }
-intptr_t GETextureManager::Host(void*, EeGeManOp, void*, intptr_t, intptr_t, intptr_t) { return 0; }
-void GETextureSet::Dereference(void* inTexture) { static_cast<GETexture*>(inTexture)->Dereference(); }
 
 static intptr_t TerrainMeshHost(void*, EeGeTmOp inOp, void* inObj, intptr_t, intptr_t)
 {
@@ -159,12 +139,6 @@ GERasterizer::GERasterizer(const UString& inName, bool inTnL) : GERasterizer(inN
 static GERasterizer gTnLRasterizer(UString("Direct3D Hardware TnL"), true);
 extern "C" void* ee_gecpp_tnl_rasterizer() { return &gTnLRasterizer; }
 
-GEScreen::GEScreen(void* inMonitor, GXDirectDraw* inDirectDraw, const UString& inName, bool inAttachedToDesktop,
-                   bool inSharesPrimary)
-{
-    this->mDX7 = ee_dx7sc_new(DX7ObjectHost, this, inMonitor, inDirectDraw, &inName, inAttachedToDesktop, inSharesPrimary);
-    ee_dx7sc_start(this->mDX7);
-}
 static void* DX7NewWindow(void* inWindow, unsigned long inWidth, unsigned long inHeight, unsigned long inStyle)
 { return new GEWindow(static_cast<PlatWindow*>(inWindow), inWidth, inHeight, inStyle, true); }
 static void DX7WindowError(const char* inError) { ESDebugOut("CreateAWindow: %s\n", inError); }
@@ -174,10 +148,4 @@ long GEScreen::CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, u
 {
     return ee_dx7sc_create_window(gPlatSimMode != 0, inOrigin.GetX(), inOrigin.GetY(), inWidth, inHeight, inTitle, inStyle,
                                   reinterpret_cast<void**>(&outWindow), DX7NewWindow, DX7WindowError);
-}
-GESurface::GESurface(GXSurface* inSurface, const GESurfaceDescription& inDescription, GEScreen* inParentScreen)
-    : UReferenceCounter(URefKind<GESurface>(EeRefKind::GeSurface))
-{
-    this->mDX7 = ee_dx7sf_new(DX7ObjectHost, static_cast<GESurface*>(this), inSurface,
-                              reinterpret_cast<const EeDx7SurfaceDescription*>(&inDescription), inParentScreen);
 }

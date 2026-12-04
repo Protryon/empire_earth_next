@@ -17477,13 +17477,12 @@ size_t ee_screens_um_create_control(size_t manager, size_t table);
 /// `EEUIManager`'s constructor's work after its base, on the host's call record `call`.
 void ee_screens_ui_manager_construct(void *call);
 
-/// `EEUIManager`'s constructor body (UI round 16): its own members' record `rec` made (the default state, the
-/// manager registered), then [`ee_screens_ui_manager_construct`] on `call`.
+/// `EEUIManager`'s constructor body (UI round 16): registers the game's `ee_ui` manager hooks, makes its own members'
+/// record `rec` (the default state, the manager registered), then runs [`ee_screens_ui_manager_construct`].
 ///
 /// # Safety
-/// `rec` is the live manager's record base; `call` its call record.
-void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec,
-                               void *call);
+/// `rec` is the live manager's record base.
+void ee_screens_ui_manager_new(EeScreensUiManagerFields *rec);
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.
 void ee_screens_ui_manager_start_editor(void *call);

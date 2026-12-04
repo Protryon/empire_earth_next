@@ -18,7 +18,7 @@ struct GETextureDescription : EeGeTextureDescription {
 
 class LLE_API GETextureManager {
 public:
-    GETextureManager(FSPath* inTexturePath) { this->mRust = ee_ge_texman_new(&GETextureManager::Host, this, inTexturePath); }
+    GETextureManager(FSPath* inTexturePath) { this->mRust = ee_ge_game_texman_new(this, inTexturePath); }
     ~GETextureManager() { ee_ge_texman_free(this->mRust); }
     unsigned long GetMemoryFootprint() { return ee_ge_texman_footprint(this->mRust); }
     GETexture* LoadTexture(const UString& inName, const GETextureDescription& inDescription)
@@ -28,7 +28,6 @@ public:
     long RefreshAllTextures() { return ee_ge_texman_refresh_all(this->mRust); }
     long RemoveAllTextures() { return ee_ge_texman_remove_all(this->mRust); }
     static long GetTexturePackLogicalShift() { return ee_ge_texpack_logical_shift(); }
-    static intptr_t Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 
     URust<EeGeTextureManager> mRust;
 };

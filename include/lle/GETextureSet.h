@@ -9,13 +9,12 @@
 
 #include "lle/LLEForward.h"
 
-class LLE_API GETextureSet {                // whole in Rust (ee_render ge texset.rs)
+class LLE_API GETextureSet {
 public:
     GETextureSet(unsigned long inNumTexturesInWidth, unsigned long inNumTexturesInHeight, unsigned long inTextureTileCoverage)
-        { this->mRust = ee_ge_tset_new(inNumTexturesInWidth, inNumTexturesInHeight, inTextureTileCoverage, Dereference); }
+        { this->mRust = ee_ge_game_tset_new(inNumTexturesInWidth, inNumTexturesInHeight, inTextureTileCoverage); }
     ~GETextureSet() { ee_ge_tset_free(this->mRust); }
 
-    static void Dereference(void* inTexture);   // GETexture.cpp: the texture's Dereference
     URust<EeGeTextureSet> mRust;
 };
 
