@@ -346,6 +346,18 @@ using EeWonModelHost = ptrdiff_t(*)(EeWonModelOp op, ptrdiff_t a, ptrdiff_t b, p
 
 extern "C" {
 
+/// Registers `EELobbyGameHost` for Rust-made `LobbyGame` shells.
+void ee_won_model_set_ee_game_host(EeWonEeGameHostFn host);
+
+/// C++ entry: a new Rust-made model shell (`LobbyClient`, `LobbyClientList`, `LobbyServerList`, etc.; 0 refs).
+void *ee_won_model_made_new(EeWonModelKind kind);
+
+/// C++ entry: a new Rust-made `LobbyGame` of `game_type` (0 refs).
+void *ee_won_model_made_game(int32_t game_type);
+
+/// C++ entry: a new Rust-made `LobbyGameList` of `list_type` (0 refs).
+void *ee_won_model_made_game_list(int32_t list_type);
+
 /// A new model object for the shell (its constructor's members); `empty` is the empty string's `GUIStringData`.
 ///
 /// # Safety

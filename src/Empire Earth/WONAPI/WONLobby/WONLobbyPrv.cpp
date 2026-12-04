@@ -260,9 +260,9 @@ void LobbySetNetworkAdapter(long address)
 void LobbySetClientIgnored(LobbyClient* client,bool inIgnored,unsigned int roomSpec)
 {
     if(gLobbyData.get()==NULL) return;
-    if(client->IsIgnored()==inIgnored) return;
-    client->SetIgnored(inIgnored);
-    LobbySetNameIgnored(client->GetName(),inIgnored);
+    if((client->MGet(LobbyMF::ClientIgnored) != 0)==inIgnored) return;
+    client->MSet(LobbyMF::ClientIgnored, inIgnored);
+    LobbySetNameIgnored(client->MText(LobbyMF::ClientName),inIgnored);
     LobbyBroadcastEvent(ClientChangedEvent(client,roomSpec,2),true);
 }
 
@@ -613,41 +613,13 @@ void* InitLogicMake(RustLogic* inSelf)
 }
 }
 
-// ---- LobbyPersistentData.cpp (merged here in R6 WON lobby and network round 41): the saved settings' handle (the
-// class and every Lobby* function over it are persistobj.rs's object since R6 WONLobby round 15) and the object's
-// host: the friends (LobbyFriend shells), the resource strings and the click sound (the config's LAN-number switch
-// and the clock are answered in Rust in the game)
+// ---- LobbyPersistentData.cpp (merged here in R6 WON lobby and network round 41; PersistHost gone in R6 WON round 56:
+// friends are Rust-made LobbyModelObject records in modelobj.rs / persistobj.rs)
 namespace WONAPI {
-static intptr_t PersistHost(void*, EeWonPersistOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    switch (inOp) {
-    case EeWonPersistOp::FriendNew: {
-        LobbyFriend* aFriend = new LobbyFriend(LobbyPersistString(reinterpret_cast<const uint32_t*>(a), (size_t)b),
-                                               (unsigned long)c);
-        aFriend->AddRef();
-        return (intptr_t)aFriend;
-    }
-    case EeWonPersistOp::FriendRef:
-        if (b) reinterpret_cast<LobbyFriend*>(a)->AddRef();
-        else reinterpret_cast<LobbyFriend*>(a)->Release();
-        return 0;
-    case EeWonPersistOp::FriendName: {
-        // the friend's own text (GetName returns a copy sharing it)
-        GUIStringData* aName = (GUIStringData*)reinterpret_cast<LobbyFriend*>(a)->MGet(LobbyMF::FriendName);
-        *reinterpret_cast<size_t*>(b) = aName->mLength;
-        return (intptr_t)aName->mText;
-    }
-    // the click sound is used without a null check, as the original did
-    default: return 0;
-    }
-}
-
-// Creates the lobby's saved settings with default options and a password key bound to this machine (the lobby's
-// function given first: the object answers the game's ops from the start)
 LobbyPersistentData::LobbyPersistentData()
 {
     int32_t aKey[2] = {0x22fa655f, (int32_t)ee_won_cdkey_machine_id(NULL)}; // two little-endian longs (AppendLong)
-    EeWonPersistHost aHost = {NULL, PersistHost};
+    EeWonPersistHost aHost = {NULL, NULL};
     ee_won_persist_set_lobby(LobbyPersist);
     this->mRust = ee_won_persist_new(aHost, sizeof(wchar_t), reinterpret_cast<const uint8_t*>(aKey), sizeof(aKey));
 }
@@ -818,12 +790,12 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return 0;
     case O::HandleStaging: { ByteBufferPtr aData; ee_won_routeop_data(RtOp(a), WonByteBufferSink, &aData); if (gLobbyData.get() != NULL && aData.get() != NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(aData->data(), aData->length()), C(b)); return 0; }
     case O::SetBlocked: // blocks or unblocks a player and refreshes the player lists; nothing unless the config's mCDKeyCheck is set
-        if (gLobbyData.get() == NULL || !ee_won_lobbyconf_num(ee_won_lobbyconf_current(), EeWonLobbyConfNum::CdKeyCheck) || C(a)->IsBlocked() == (b != 0)) return 0;
-        C(a)->SetBlocked(b != 0);
+        if (gLobbyData.get() == NULL || !ee_won_lobbyconf_num(ee_won_lobbyconf_current(), EeWonLobbyConfNum::CdKeyCheck) || (C(a)->MGet(LobbyMF::ClientBlocked) != 0) == (b != 0)) return 0;
+        C(a)->MSet(LobbyMF::ClientBlocked, b != 0);
         LobbyBroadcastEvent(ClientChangedEvent(C(a), 4, 2), true);
         return 0;
     case O::SetIgnored: LobbySetClientIgnored(C(a), b != 0, 4); return 0;
-    case O::SetLastRoom: LobbySetLastRoom(S(a)->GetName(), G(b)->GetName()); return 0;
+    case O::SetLastRoom: LobbySetLastRoom(S(a)->MText(LobbyMF::ServerName), G(b)->MText(LobbyMF::GroupName)); return 0;
     case O::ClientOptions: {
         LobbyOpenRustPopup(EeWonLobbyPopupKind::Client, (intptr_t)C(a), (intptr_t)C(b), (int)c);
         return 0;
@@ -834,18 +806,17 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     }
     // ---- the model
     // (the model's other values, and the routing records read into it, are its Rust objects': modelobj.rs route_op)
-    case O::ServerNum: return S(a)->GetName() == LobbyGetLastServerName(); // 4 (modelobj.rs answers the others)
-    case O::GroupNum: return b == 7 ? G(a)->GetName().length() : G(a)->GetName() == LobbyGetLastRoomName();
-    case O::AddFriendOfClient: return (intptr_t)LobbyAddFriend(C(a)->GetName(), C(a)->GetWONUserId());
+    case O::ServerNum: return S(a)->MText(LobbyMF::ServerName) == LobbyGetLastServerName(); // 4 (modelobj.rs answers the others)
+    case O::GroupNum: return b == 7 ? G(a)->MText(LobbyMF::GroupName).length() : G(a)->MText(LobbyMF::GroupName) == LobbyGetLastRoomName();
+    case O::AddFriendOfClient: return (intptr_t)LobbyAddFriend(C(a)->MText(LobbyMF::ClientName), (unsigned long)C(a)->MGet(LobbyMF::ClientWonUserId));
     case O::AddFriendNamed: return (intptr_t)LobbyAddFriend(*T(a), (unsigned long)b);
-    case O::GameCreate: return Held(SmartPtr<LobbyGame>(LobbyGame::CreateGame(LobbyGameType_Internet)));
     // ---- the routing ops and connection (the ops' and connections' one-call cases are Rust's: netops.rs route_op)
     case O::RSetText: { std::wstring aText = TX(c); ee_won_routeop_set_text_wide(RtOp(a), (int)b, aText.data(), sizeof(wchar_t), aText.length()); return 0; }
     // (ConnAdvertise, the summary's CreateDataObject, is logicshell.rs's: R6 WON lobby and network round 42)
     // ---- the parser, the events, the dialogs
-    case O::EventFindServer: return (intptr_t)L->Slot<LobbyServerList>(kRoutingServerList)->FindServer(LobbyEvtAddr(E(a), LobbyEvtField::Address));
-    case O::EventAddressIs: return S(b)->GetAddress() == LobbyEvtAddr(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Address);
-    case O::GameNameIsEvent: return GM(a)->GetName() == LobbyEvtText(reinterpret_cast<ComponentEvent*>(b), LobbyEvtField::RoomName);
+    case O::EventFindServer: return L->Slot<LobbyServerList>(kRoutingServerList)->M(LobbyMC::ServerListFind, (intptr_t)LobbyEvtAddr(E(a), LobbyEvtField::Address).GetValue());
+    case O::EventAddressIs: return S(b)->MAddr(LobbyMF::ServerAddress) == LobbyEvtAddr(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Address);
+    case O::GameNameIsEvent: return GM(a)->MText(LobbyMF::GameName) == LobbyEvtText(reinterpret_cast<ComponentEvent*>(b), LobbyEvtField::RoomName);
     case O::DialogNum: return a == 3 && L->mDialog[kRoutingRoom]->GetParent() != NULL; // 1, 2: logicshell.rs's
     case O::RoomDialogEnd: GetLobbyWindow()->EndDialog(-1, NULL, L->mDialog[kRoutingRoom].get()); return 0;
     case O::BadUserIds: {
@@ -861,16 +832,16 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::EvFriendChanged: Broadcast(FriendChangedEvent(F(a), (int)b)); return 0;
     case O::EvAnnounceFriend: Broadcast(AnnounceFriendEvent(F(a), (int)b, (int)c)); return 0;
     case O::EvAnnounceClient:
-        Broadcast(AnnounceClientLocationEvent(C(a), b != 0 ? G(b)->GetName() : gEmptyGUIString,
-                                                  c != 0 ? G(c)->GetName() : gEmptyGUIString, (int)d));
+        Broadcast(AnnounceClientLocationEvent(C(a), b != 0 ? G(b)->MText(LobbyMF::GroupName) : gEmptyGUIString,
+                                                  c != 0 ? G(c)->MText(LobbyMF::GroupName) : gEmptyGUIString, (int)d));
         return 0;
     case O::EvGameChanged: Broadcast(GameChangedEvent(GM(a), (int)b)); return 0;
     case O::EvInvitationRecv:
-        Broadcast(GroupInvitationEvent(4, GM(a)->GetName(), GM(a)->GetGroupId(), C(b), c != 0,
+        Broadcast(GroupInvitationEvent(4, GM(a)->MText(LobbyMF::GameName), (unsigned short)GM(a)->MGet(LobbyMF::GameGroupId), C(b), c != 0,
                                            GUIString(RtText(d, EE_WON_RTT_COMMENT)), false));
         return 0;
     case O::EvInvitationSent:
-        Broadcast(GroupInvitationEvent(4, G(a)->GetName(), G(a)->GetId(), C(b), c != 0, TX(d), true));
+        Broadcast(GroupInvitationEvent(4, G(a)->MText(LobbyMF::GroupName), (unsigned short)G(a)->MGet(LobbyMF::GroupId), C(b), c != 0, TX(d), true));
         return 0;
     case O::EvJoinAttempt:
         Broadcast(GroupJoinAttemptEvent(6, C(a), GUIString(RtText(b, EE_WON_RTT_COMMENT))));
@@ -880,23 +851,23 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return 0;
     case O::EvAlertTimed: Broadcast(AlertEvent(4, (int)a, (unsigned long)RtNum(b, EE_WON_RTF_TIME), GUIString(RtText(b, EE_WON_RTT_TEXT)))); return 0;
     case O::EvAlertPlain: Broadcast(AlertEvent(4, (int)a, 0, GUIString(RtText(b, EE_WON_RTT_TEXT)))); return 0;
-    case O::EvModeratedGroup: Broadcast(ClientModeratedEvent(C(a), (int)b, G(c)->GetName(), (int)d, (unsigned long)RtNum(e, EE_WON_RTF_TIME), true, GUIString(RtText(e, EE_WON_RTT_COMMENT)))); return 0;
-    case O::EvModeratedServer: Broadcast(ClientModeratedEvent(C(a), (int)b, S(c)->GetName(), (int)d, (unsigned long)RtNum(e, EE_WON_RTF_TIME), true, GUIString(RtText(e, EE_WON_RTT_COMMENT)))); return 0;
+    case O::EvModeratedGroup: Broadcast(ClientModeratedEvent(C(a), (int)b, G(c)->MText(LobbyMF::GroupName), (int)d, (unsigned long)RtNum(e, EE_WON_RTF_TIME), true, GUIString(RtText(e, EE_WON_RTT_COMMENT)))); return 0;
+    case O::EvModeratedServer: Broadcast(ClientModeratedEvent(C(a), (int)b, S(c)->MText(LobbyMF::ServerName), (int)d, (unsigned long)RtNum(e, EE_WON_RTF_TIME), true, GUIString(RtText(e, EE_WON_RTT_COMMENT)))); return 0;
     case O::EvLeftRoom: Broadcast(LeftRoomEvent((int)a, b != 0, c != 0)); return 0;
     case O::EvSyncGameList: Broadcast(SyncGameListEvent(L->Slot<LobbyGameList>(kRoutingGameList))); return 0;
     case O::EvJoinedRoom:
-        Broadcast(JoinedRoomEvent(S(a)->GetName(), G(b)->GetName(), (unsigned int)c, S(a)->GetMyClientId(),
-                                      G(b)->GetClients().get()));
+        Broadcast(JoinedRoomEvent(S(a)->MText(LobbyMF::ServerName), G(b)->MText(LobbyMF::GroupName), (unsigned int)c, (unsigned short)S(a)->MGet(LobbyMF::ServerMyClientId),
+                                      (LobbyClientList*)G(b)->MGet(LobbyMF::GroupClients)));
         return 0;
     case O::EvServerChanged: Broadcast(ServerChangedEvent(S(a), (int)b)); return 0;
-    case O::EvSetChatInput: Broadcast(SetChatInputEvent(2, C(a)->GetName(), (int)b, false)); return 0;
+    case O::EvSetChatInput: Broadcast(SetChatInputEvent(2, C(a)->MText(LobbyMF::ClientName), (int)b, false)); return 0;
     case O::EvNotCaptain:
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_NotCaptain_String)), reinterpret_cast<Component*>(a));
         return 0;
     // ---- the friends' searches, the server and room lists
-    case O::StatusOpNew: return HeldOp(ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a).GetValue(), reinterpret_cast<void*>(b)));
+    case O::StatusOpNew: return HeldOp(ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), (const EeWonIpAddr*)L->Slot<LobbyServerList>(kRoutingServerList)->M(LobbyMC::ServerListAddressAt, a), reinterpret_cast<void*>(b)));
     // (the listing is logicshell.rs's Rust list: R6 WON lobby and network round 42)
-    case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(reinterpret_cast<EeWonDirList*>(a)); return 0;
+    case O::DirUpdate: ee_won_lobby_dir_update(L->Slot<LobbyServerList>(kRoutingServerList), reinterpret_cast<EeWonDirList*>(a), NULL); return 0;
     }
     return 0;
 }
@@ -905,7 +876,8 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
 // server list and game list (the shell's virtuals, completions and its six dialogs' lookup: logicshell.rs)
 void* RoutingLogicMake(RustLogic* inSelf)
 {
-    return (inSelf->mSlot[kRoutingServerList] = new LobbyServerList, inSelf->mSlot[kRoutingGameList] = new LobbyGameList(2),
+    return (inSelf->mSlot[kRoutingServerList] = (LobbyServerList*)ee_won_model_made_new(EeWonModelKind::ServerList),
+            inSelf->mSlot[kRoutingGameList] = (LobbyGameList*)ee_won_model_made_game_list(2),
             ee_won_routelogic_new_model(inSelf, RoutingHost, inSelf->Slot<LobbyServerList>(kRoutingServerList),
                                         inSelf->Slot<LobbyGameList>(kRoutingGameList)));
 }
@@ -985,8 +957,8 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
     switch (inOp) {
     case O::ReplyNew: return (intptr_t)new WriteBuffer(3, true);
     case O::BufAppend: reinterpret_cast<WriteBuffer*>(a)->AppendBytes(reinterpret_cast<const void*>(b), (unsigned long)c); return 0;
-    case O::WriteSummary: GM(a)->WriteSummary(*reinterpret_cast<WriteBuffer*>(b)); return 0;
-    case O::WriteDetails: GM(a)->WriteDetails(*reinterpret_cast<WriteBuffer*>(b)); return 0;
+    case O::WriteSummary: GM(a)->MBuf(EeWonModelBufCall::WriteSummary, b); return 0;
+    case O::WriteDetails: if (GM(a)->mExtra) ee_won_eegame_call((EeWonEeGame*)GM(a)->mExtra, EeWonEeGameCall::WriteDetailsHook, b, 0, 0, 0); return 0;
     case O::ReplySend: {
         ByteBufferPtr aBytes = reinterpret_cast<WriteBuffer*>(b)->ToByteBuffer(true);
         IPAddr aFrom = IPAddr::FromValue(ee_won_udprecvop_address(WonPart<EeWonUdpRecvOp>(reinterpret_cast<void*>(c), EeWonCoreObject::UdpRecv)));
@@ -995,10 +967,10 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
     }
     case O::BufFree: delete reinterpret_cast<WriteBuffer*>(a); return 0;
     // (the ping op's request bytes and time are its Rust body's: logics.rs EeWonPingOp, R6 WON round 40)
-    case O::ReadSummary: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { return GM(a)->ReadSummary(r) ? 1 : 0; });
-    case O::ReadDetails: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { GM(a)->ReadDetails(r); return 0; });
+    case O::ReadSummary: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { return GM(a)->MBuf(EeWonModelBufCall::ReadSummary, (intptr_t)&r) != 0 ? 1 : 0; });
+    case O::ReadDetails: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { GM(a)->MBuf(EeWonModelBufCall::ReadDetails, (intptr_t)&r); return 0; });
     case O::BroadcastGameChanged: LobbyBroadcastEvent(GameChangedEvent(GM(a), 2), true); return 0;
-    case O::NewPingOp: return HeldOp(ee_won_netmade_udp_sendrecvop(ee_won_pingop_body(a, PingLogicHost, (unsigned short)b, (unsigned char)c), GM(a)->GetAddress().GetValue(), reinterpret_cast<void*>(d)));
+    case O::NewPingOp: return HeldOp(ee_won_netmade_udp_sendrecvop(ee_won_pingop_body(a, PingLogicHost, (unsigned short)b, (unsigned char)c), (const EeWonIpAddr*)GM(a)->MGet(LobbyMF::GameAddress), reinterpret_cast<void*>(d)));
     default: return 0;
     }
 }
@@ -1139,23 +1111,14 @@ static void Take(void* inSink, const std::string& inBytes)
     ee_won_lobby_sink(inSink, reinterpret_cast<const uint8_t*>(inBytes.data()), inBytes.length());
 }
 
-// ---- LobbyLanSocket: its client and time are a Rust object (qsock.rs EeWonLanSocket); its calls back
-
-static void LanClientAddRef(void* inClient) { static_cast<LobbyLanClient*>(inClient)->AddRef(); }
-static void LanClientRelease(void* inClient) { static_cast<LobbyLanClient*>(inClient)->Release(); }
-static void LanClientSetSocket(void* inClient, void* inSocket)
-{
-    static_cast<LobbyLanClient*>(inClient)->mSocket = static_cast<RefCount*>(inSocket);
-}
-static const EeWonLanSocketHooks kLanSocketHooks = {LanClientAddRef, LanClientRelease, LanClientSetSocket};
-
 // ---- LanLogic: the RustLogic of kind Lan (its virtuals, completions and its four dialogs' lookup: logicshell.rs)
 
 namespace WONAPI {
 // The LAN logic's Rust object with an empty client list and empty LAN and direct-connect game lists (its own)
 void* LanLogicMake(RustLogic* inSelf)
 {
-    return ee_won_lan_new_model(inSelf, ee_won_lobbycpp_call, new LobbyClientList, new LobbyGameList(1), new LobbyGameList(3));
+    return ee_won_lan_new_model(inSelf, ee_won_lobbycpp_call, ee_won_model_made_new(EeWonModelKind::ClientList),
+                                ee_won_model_made_game_list(1), ee_won_model_made_game_list(3));
 }
 }
 
@@ -1178,19 +1141,20 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     switch (inOp) {
     // StagingLogic's members
     case EeWonLobbyOp::StSetMyClientFromNet: st->mSlot[kStagingMyClient] = (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); return (intptr_t)st->Slot<LobbyClient>(kStagingMyClient);
-    case EeWonLobbyOp::StSendJoinRequest: st->CallMessage(EeWonStagingCall::SendToCaptain, st->Slot<LobbyGame>(kStagingGame)->GetJoinRequest().get(), NULL); return 0;
+    case EeWonLobbyOp::StSendJoinRequest: { ByteBuffer* jb = (ByteBuffer*)st->Slot<LobbyGame>(kStagingGame)->MBuf(EeWonModelBufCall::JoinRequest); st->CallMessage(EeWonStagingCall::SendToCaptain, jb, NULL); jb->Release(); return 0; }
     // StCreateDialogRun, StTakeDialogGame and GameNewCopy are lobbyops.rs's over these (R6 WON round 32)
     case EeWonLobbyOp::StDialogGameHeld: return LobbyDlgCall(st->mDialog[kStagingCreateGame].get(), EeWonLobbyDlgCall::GetGame); // (held)
-    case EeWonLobbyOp::GameSetMyAddress: g->SetAddress(IPAddr::FromValue(ee_won_lobbyprv_my_address((int)inC))); return 0; // public unless room spec 1 or UseLocalIP
-    case EeWonLobbyOp::StClientModerated: LobbyBroadcastEvent(ClientModeratedEvent(cl, (int)inC, st->Slot<LobbyGame>(kStagingGame)->GetName(), (int)(inD >> 1), 0, (inD & 1) != 0, gEmptyGUIString), true); return 0;
+    case EeWonLobbyOp::GameSetMyAddress: g->MSetAddr(LobbyMF::GameAddress, IPAddr::FromValue(ee_won_lobbyprv_my_address((int)inC))); return 0; // public unless room spec 1 or UseLocalIP
+    case EeWonLobbyOp::StClientModerated: LobbyBroadcastEvent(ClientModeratedEvent(cl, (int)inC, st->Slot<LobbyGame>(kStagingGame)->MText(LobbyMF::GameName), (int)(inD >> 1), 0, (inD & 1) != 0, gEmptyGUIString), true); return 0;
     // a game
     // GameResetReadyFlags and GameJoinReplySend are lobbyops.rs's over these (R6 WON round 36)
-    case EeWonLobbyOp::GameJoinReplyHeld: return LobbyReadGuard([&] { return Held(const_cast<ByteBuffer*>(g->GetJoinReply(*buf, reinterpret_cast<LobbyClient*>(inD)).get())); });
+    case EeWonLobbyOp::GameJoinReplyHeld: return LobbyReadGuard([&] { return g->MBuf(EeWonModelBufCall::JoinReply, (intptr_t)buf, inD); });
     case EeWonLobbyOp::StSendToClientBuf: st->CallMessage(EeWonStagingCall::SendToClient, static_cast<const ByteBuffer*>(inA), clB); return 0;
-    case EeWonLobbyOp::GameHandleJoinReply: return LobbyReadGuard([&] { return g->HandleJoinReply(*buf); });
-    case EeWonLobbyOp::GameHandleGameMessage: return LobbyReadGuard([&] { g->HandleGameMessage((unsigned char)inC, *buf, reinterpret_cast<LobbyClient*>(inD)); return 0; });
+    case EeWonLobbyOp::GameHandleJoinReply: return LobbyReadGuard([&] { return (short)g->MBuf(EeWonModelBufCall::HandleJoinReply, (intptr_t)buf); });
+    case EeWonLobbyOp::GameHandleGameMessage: return LobbyReadGuard([&] { if (g->mExtra) WonRethrow(ee_won_eegame_call((EeWonEeGame*)g->mExtra, EeWonEeGameCall::HandleGameMessageHook, (unsigned char)inC, (intptr_t)buf, inD, 0)); return 0; });
     case EeWonLobbyOp::GameShowStatus: { // (SDK LobbyDialog::DoErrorDialog: an error dialog with the title and text)
-        GUIString aText = g->GetStatusString((short)inC);
+        GUIStringData* sd = (GUIStringData*)g->MBuf(EeWonModelBufCall::StatusString, (short)inC);
+        GUIString aText(sd); sd->Release();
         if (gLobbyData.get() != NULL) gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowError, (intptr_t)&LOBBY_STRING(GameStagingLogic_JoinGameErrorTitle_String), (intptr_t)&aText);
         return 0;
     }
@@ -1201,11 +1165,10 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     }
     // a client
     // ClientReadPlayer and ClientBroadcastJoined are lobbyops.rs's over these (R6 WON round 36)
-    case EeWonLobbyOp::PlayerCreateHeld: return Held(LobbyPlayer::CreatePlayer());
-    case EeWonLobbyOp::PlayerReadFrom: return LobbyReadGuard([&] { return static_cast<LobbyPlayer*>(inA)->ReadFromBuffer(*buf); });
+    case EeWonLobbyOp::PlayerReadFrom: return LobbyReadGuard([&] { return static_cast<LobbyPlayer*>(inA)->MBuf(EeWonModelBufCall::PlayerReadFrom, (intptr_t)buf) != 0; });
     case EeWonLobbyOp::WbufNew: return (intptr_t) new WriteBuffer(0, true);
     case EeWonLobbyOp::WbufAppend: static_cast<WriteBuffer*>(inA)->AppendBytes(reinterpret_cast<const void*>(inC), (unsigned long)inD); return 0;
-    case EeWonLobbyOp::ClientWritePlayer: cl->GetPlayer()->WriteToBuffer(*static_cast<WriteBuffer*>(inB)); return 0;
+    case EeWonLobbyOp::ClientWritePlayer: ((LobbyPlayer*)cl->MGet(LobbyMF::ClientPlayer))->MBuf(EeWonModelBufCall::PlayerWriteTo, (intptr_t)inB); return 0;
     case EeWonLobbyOp::StBroadcastWbuf: st->CallMessage(EeWonStagingCall::BroadcastToGame, static_cast<WriteBuffer*>(inA)->ToByteBuffer(true).get(), NULL); return 0;
     case EeWonLobbyOp::WbufFree: delete static_cast<WriteBuffer*>(inA); return 0;
     case EeWonLobbyOp::ClientChanged: LobbyBroadcastEvent(PlayerChangedEvent(cl, (int)inC), true); return 0;
@@ -1229,21 +1192,19 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::Now: return (intptr_t)time(NULL);
     // LanLogic's ops (LanLogicHost.cpp's until WON lobby/net 43; lobbyhost.rs documents each; the sockets', timers'
     // and subnets' are netops.rs's and logicshell.rs's since R6 WON round 53)
-    case EeWonLobbyOp::LanGamePasswordIs: return LanWide(inC, inD) == std::wstring(g->GetPassword());
+    case EeWonLobbyOp::LanGamePasswordIs: return LanWide(inC, inD) == std::wstring(g->MText(LobbyMF::GamePassword));
     // LanNewClient, LanPortDialogRun and LanNewTimer are lobbyops.rs's over these (R6 WON round 32)
-    case EeWonLobbyOp::LanClientAlloc: return Held(new LobbyLanClient);
-    case EeWonLobbyOp::LanClientSetName: lc->SetName(GUIString(LanWide(inC, inD))); return 0;
+    case EeWonLobbyOp::LanClientSetName: lc->MSetText(LobbyMF::ClientName, GUIString(LanWide(inC, inD))); return 0;
     case EeWonLobbyOp::LanClientChanged:
         LobbyBroadcastEvent(ClientChangedEvent(cl, 8, (int)inC), true);
         return 0;
-    case EeWonLobbyOp::LanClientSocket: return (intptr_t)lc->mSocket;
-    case EeWonLobbyOp::LanClientSocketSend: ee_won_queuesocket_queue_op(WonQueueOf(static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB))->mSocket), ee_won_netmade_socketop(EeWonCoreSocketOp::SendMsg, NULL, const_cast<ByteBuffer*>(LobbyHostMessage(inA, inC, inD, aHold)), NULL, 0), -1); return 0;
+    case EeWonLobbyOp::LanClientSocketSend: ee_won_queuesocket_queue_op(WonQueueOf(static_cast<RefCount*>(static_cast<LobbyLanClient*>(inB)->mExtra)), ee_won_netmade_socketop(EeWonCoreSocketOp::SendMsg, NULL, const_cast<ByteBuffer*>(LobbyHostMessage(inA, inC, inD, aHold)), NULL, 0), -1); return 0;
     case EeWonLobbyOp::LanRecvChat: LobbyBroadcastEvent(RecvChatEvent(8, (unsigned long)(inD >> 32), cl, LanWide(inC, inD & 0xffffffff), static_cast<LobbyClient*>(inB)), true); return 0;
     // LanStagingRead is lobbyops.rs's over this (R6 WON round 36)
     case EeWonLobbyOp::LanStagingBytes: if (gLobbyData.get() != NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD), clB); return 0;
     case EeWonLobbyOp::SetClientIgnored: LobbySetClientIgnored(cl, inC != 0, (int)inD); return 0;
     case EeWonLobbyOp::LanSetChatInput:
-        LobbyBroadcastEvent(SetChatInputEvent(2, cl->GetName(), (int)inC, false), true);
+        LobbyBroadcastEvent(SetChatInputEvent(2, cl->MText(LobbyMF::ClientName), (int)inC, false), true);
         return 0;
     case EeWonLobbyOp::LanChatCommandError:
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_InvalidCommand_String)), static_cast<Component*>(inA));
@@ -1253,18 +1214,17 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     // the C++ calls of the cases over the members (lanown.rs)
     case EeWonLobbyOp::LanSyncGameList: LobbyBroadcastEvent(SyncGameListEvent(static_cast<LobbyGameList*>(inA)), true); return 0;
     case EeWonLobbyOp::LanGameChanged: LobbyBroadcastEvent(GameChangedEvent(g, (int)inC), true); return 0;
-    case EeWonLobbyOp::LanNewSocket: return Held(WonRc(ee_won_netmade_lan_socket(&kLanSocketHooks)));
     case EeWonLobbyOp::LanJoinedRoom:
-        LobbyBroadcastEvent(JoinedRoomEvent("", g->GetName(), 10, (unsigned short)inC, g->GetClients().get()), true);
+        LobbyBroadcastEvent(JoinedRoomEvent("", g->MText(LobbyMF::GameName), 10, (unsigned short)inC, (LobbyClientList*)g->MGet(LobbyMF::GameClients)), true);
         return 0;
     // (LanSummaryTake is lobbyops.rs's over the model's host: R6 WON lobby and network round 42)
     case EeWonLobbyOp::LanDirectAddressAt:
         ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), LobbyGetDirectConnectAddressAt((size_t)inC).GetValue());
         return 0;
-    case EeWonLobbyOp::LanDirectNameAt: g->SetName(LobbyGetDirectConnectNameAt((size_t)inC)); return 0;
-    case EeWonLobbyOp::LanRemoveSavedDirect: LobbyRemoveDirectConnect(g->GetAddress()); return 0;
+    case EeWonLobbyOp::LanDirectNameAt: g->MSetText(LobbyMF::GameName, LobbyGetDirectConnectNameAt((size_t)inC)); return 0;
+    case EeWonLobbyOp::LanRemoveSavedDirect: LobbyRemoveDirectConnect(g->MAddr(LobbyMF::GameAddress)); return 0;
     // LanDirectAsk and LanReadSummary are lobbyops.rs's over these (R6 WON round 36)
-    case EeWonLobbyOp::LanGameReadSummary: return LobbyReadGuard([&] { ReadBuffer aBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD); return static_cast<LobbyGame*>(inB)->ReadSummary(aBuffer); });
+    case EeWonLobbyOp::LanGameReadSummary: return LobbyReadGuard([&] { ReadBuffer aBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD); return static_cast<LobbyGame*>(inB)->MBuf(EeWonModelBufCall::ReadSummary, (intptr_t)&aBuffer) != 0; });
     case EeWonLobbyOp::LanClientOptions: {
         LobbyOpenRustPopup(EeWonLobbyPopupKind::Client, (intptr_t)cl, (intptr_t)inB, (int)inC);
         return 0;
@@ -1291,43 +1251,13 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::LanBroadcastAddrAssign: ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), IPAddr::GetBroadcastAddr(LobbyGetLanBroadcastPort()).GetValue());
         return 0;
     case EeWonLobbyOp::LanBindBroadcast: return ee_won_netmade_bind_local(inA, LobbyGetLanBroadcastPort(), 1);
-    case EeWonLobbyOp::LanNewPeerAuthConnect: return Held(WonRc(ee_won_netmade_host_op_init(ee_won_hostop_peerauth(reinterpret_cast<const uint8_t*>(g->GetAddress().GetSixByte()), true), EeWonHostInit::PeerAuth, static_cast<RefCount*>(reinterpret_cast<AuthContext*>(inC)), inB, AUTH_TYPE_PERSISTENT)));
-    case EeWonLobbyOp::LanNewConnect: return Held(WonRc(ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, inB, NULL, g->GetAddress().GetValue(), 0)));
+    case EeWonLobbyOp::LanNewPeerAuthConnect: return Held(WonRc(ee_won_netmade_host_op_init(ee_won_hostop_peerauth(reinterpret_cast<const uint8_t*>(g->MAddr(LobbyMF::GameAddress).GetSixByte()), true), EeWonHostInit::PeerAuth, static_cast<RefCount*>(reinterpret_cast<AuthContext*>(inC)), inB, AUTH_TYPE_PERSISTENT)));
+    case EeWonLobbyOp::LanNewConnect: return Held(WonRc(ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, inB, NULL, (const EeWonIpAddr*)g->MGet(LobbyMF::GameAddress), 0)));
     default: return 0;
     }
 }
 
-// ---- the lobby model's shells (LobbyModelHost.cpp's until WON lobby/net 43: the objects' bodies and buffer methods
-// are modelobj.rs's and modelbuf.rs's, and in the game the model's other ops are Rust's, modelobj.rs game_op): the
-// shells' base and the model's factories
-
-namespace WONAPI {
-// the model's calls on the C++ classes: a new shell, held; an object's references
-static intptr_t ModelHost(EeWonModelOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonModelOp O;
-    RefCount* anObj;
-    switch (inOp) {
-    case O::NewClient: anObj = new LobbyClient; break;
-    case O::NewClientList: anObj = new LobbyClientList; break;
-    case O::NewGroup: anObj = new LobbyGroup; break;
-    case O::NewServer: anObj = new LobbyServer; break;
-    case O::NewGame: anObj = LobbyGame::CreateGame(static_cast<LobbyGameType>(a)); break;
-    case O::NewPlayer: anObj = LobbyPlayer::CreatePlayer(); break;
-    default: return 0;
-    }
-    anObj->AddRef();
-    return (intptr_t)anObj;
-}
-
-LobbyModelObject::LobbyModelObject(EeWonModelKind inKind)
-    : mModel(ee_won_model_new(this, inKind, ModelHost, GetEmptyGUIStringData())) {}
-LobbyModelObject::~LobbyModelObject() { ee_won_model_free(this->mModel); }
-
-// A game of the type: the EE game (the SDK's game and player factories, LobbyGame::mGameFactory 0x8dec84 and
-// LobbyPlayer::mPlayerFactory 0x8dec88, were set once by the EE glue before any game existed: R6 WON round 55)
-LobbyGame* LobbyGame::CreateGame(LobbyGameType inType) { LobbyGame* game = EELobbyNewGame(); game->SetGameType(inType); return game; }
-}
+// (the lobby model's shells are Rust-made RcBoxedExtra records since R6 WON round 56: modelobj.rs; ModelHost gone)
 
 // ---- LobbyNetCtrlHost.cpp (merged into this unit, R6 WON lobby and network round 45: most of its cases are
 // ee_won_lobby ctlgame.rs's; what is left needs the C++ classes: the dynamic casts, the shells and their virtuals,
@@ -1403,7 +1333,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, below)
     case Op::BroadcastWhisper:
-        LobbyBroadcastEvent(SetChatInputEvent(2, aClient->GetName(), (int)b, false), true);
+        LobbyBroadcastEvent(SetChatInputEvent(2, aClient->MText(LobbyMF::ClientName), (int)b, false), true);
         return 0;
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, b != 0); return 0;
     case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
@@ -1413,7 +1343,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
     case Op::IconSetRes: ee_won_image_comp_set(reinterpret_cast<Component*>(a), gLobbyResources[b].mImage.get()); return 0;
     // EELobbyPlayerOptionsCtrl
-    case Op::MyPlayerReady: return GetMyLobbyPlayer()->GetReady() ? 1 : 0;
+    case Op::MyPlayerReady: return GetMyLobbyPlayer()->MGet(LobbyMF::PlayerReady) != 0 ? 1 : 0;
     // the model's ops are answered by its Rust objects (modelobj.rs) before the host
     // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
@@ -1476,7 +1406,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     switch (inOp) {
     // a held control (the end of the original's SmartPtr)
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
-    case Op::GameCreate: return HeldOrNull(LobbyGame::CreateGame(static_cast<LobbyGameType>(b)));
     // round 2: the status and OK/Cancel boxes' sizing (the Component base's reads and calls: lobbydlg.rs comp_op; the
     // label's font and title text: widgets.rs dlg_op)
     case Op::RootWidth: return GetLobbyRoot()->Width();
@@ -1548,7 +1477,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, i
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false); return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
-    case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str(); return 0;
+    case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->MAddr(LobbyMF::GameAddress).GetHostString(true).c_str(); return 0;
     case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
     case Op::ResInit: sEELobbyResources = WONNewResourceTable(); return (intptr_t)sEELobbyResources->mTable; // (eeresource.rs game_init)
     // EELobbyAddResources: the LobbyGlobal section with the lobby music
@@ -1596,6 +1525,6 @@ static intptr_t EELobbyGameHost(void*, EeWonEeGameOp inOp, intptr_t a, intptr_t 
     }
     return 0;
 }
-// the EE factory's game (the Rust game's options and slots)
-LobbyGame* EELobbyNewGame() { return new LobbyGame(EELobbyGameHost); }
+// registers EELobbyGameHost for Rust-made LobbyGames (modelobj.rs)
+[[maybe_unused]] static const bool sEeGameHost = (ee_won_model_set_ee_game_host(EELobbyGameHost), true);
 }

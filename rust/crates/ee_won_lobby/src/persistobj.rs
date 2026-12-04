@@ -258,6 +258,19 @@ impl EeWonPersist {
                     return crate::lobbyconf::current().is_none_or(|c| c.append_number_to_default_lan_name) as isize
                 }
                 EeWonPersistOp::Now => return time_now() as isize,
+                EeWonPersistOp::FriendNew => {
+                    // SAFETY: `a` is `b` u32 code units from `persistobj.rs`
+                    let slice = if b > 0 {
+                        unsafe { std::slice::from_raw_parts(a as *const u32, b as usize) }
+                    } else {
+                        &[]
+                    };
+                    return crate::modelobj::made_new_friend_held(slice, c as usize);
+                }
+                EeWonPersistOp::FriendRef => {
+                    crate::hostops::rc(b != 0, a);
+                    return 0;
+                }
                 _ => {}
             }
         }
@@ -269,6 +282,12 @@ impl EeWonPersist {
     }
     /// Units a host op gave (its count through `b`).
     fn op_units(&self, op: EeWonPersistOp, a: isize) -> Vec<u32> {
+        if in_game() && op == EeWonPersistOp::FriendName {
+            // SAFETY: `a` is a live `LobbyFriend` shell; `FriendName` is a `GUIStringData*`
+            let data = unsafe { crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::FriendName) };
+            // SAFETY: `data` is a live `EeWonGstr*`
+            return unsafe { ee_won_gui::guistrobj::data_units(data as *const c_void) };
+        }
         let mut n = 0usize;
         let p = self.op(op, a, &mut n as *mut usize as isize, 0);
         // SAFETY: the host gives `n` units of the object's wchar_t size at `p` (or NULL)

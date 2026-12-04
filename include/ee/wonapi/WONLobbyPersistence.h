@@ -40,7 +40,7 @@ public:
 EeWonPersist* LobbyPersist(); // the lobby's object (0x75c900's), NULL without lobby data
 // a saved login user (0x18 bytes in the original): the Rust record, alive while the user is saved
 typedef EeWonPersistUser LobbyUserInfo;
-class LobbyFriend;
+WON_MODEL_FWD(LobbyFriend);
 
 typedef EeWonPersistCall LobbyPC_;
 inline EeWonPersistText LobbyPersistIn(const GUIString& inText)

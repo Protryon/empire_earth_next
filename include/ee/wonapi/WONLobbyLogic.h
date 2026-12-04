@@ -15,8 +15,8 @@
 namespace WONAPI {
 class ComponentConfig;
 class ComponentEvent;
-class LobbyGame;
-class LobbyClient;
+WON_MODEL_FWD(LobbyGame);
+WON_MODEL_FWD(LobbyClient);
 class RustLogic;
 typedef RustLogic LobbyLogic; // the original's base class (vtable 0x855a04: the five empty virtuals), RustLogic's
 // LobbyLogicMgr (0x0c bytes, no vtable): owns the logic modules and dispatches events to them. Its list and every

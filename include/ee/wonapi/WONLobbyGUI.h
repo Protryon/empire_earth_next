@@ -111,13 +111,13 @@ class ChildLayoutInstructionBase;
 class Container;
 class ComponentConfig;
 class ComponentEvent;
-class LobbyClient;
-class LobbyPlayer;
-class LobbyClientList;
+WON_MODEL_FWD(LobbyClient);
+WON_MODEL_FWD(LobbyPlayer);
+WON_MODEL_FWD(LobbyClientList);
 class ConfigParser;
 class StringParser;
 class ByteBuffer;
-class LobbyGroup;
+WON_MODEL_FWD(LobbyGroup);
 
 // what a component is initialised from (slot +0x1c); type 2: from its resource configuration
 struct ComponentInit {
@@ -745,7 +745,7 @@ public:
 };
 
 // RTTI shows that GetClient's (0x3aa370) receiver is LobbyServer (declared in WONLobbyModel.h).
-class LobbyServer;
+WON_MODEL_FWD(LobbyServer);
 
 
 // 0x359120 (cdecl): fires a component event of inType

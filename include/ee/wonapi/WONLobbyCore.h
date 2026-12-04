@@ -12,8 +12,8 @@ void LobbyShowLostPassword();
 void LobbyShowLostUsername();
 class Container;
 class ChatCommandParser;
-class LobbyGame;
-class LobbyClient;
+WON_MODEL_FWD(LobbyGame);
+WON_MODEL_FWD(LobbyClient);
 Container* GetLobbyRoot();
 void LobbyOpenPopup(Component* inPopup, int inFlags, int inX, int inY);
 void LobbyPlaySound(Sound* inSound);
@@ -49,6 +49,6 @@ void LobbyBindUDPPort(); // sets up the UDP port from the config
 void LobbyShowInternetScreen();
 void LobbyRemoveEventHooks(); // 0x759040 (removes the lobby's event and timer hooks)
 
-class LobbyServerList;
+WON_MODEL_FWD(LobbyServerList);
 }
 #endif

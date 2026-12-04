@@ -7,8 +7,8 @@
 #include "rust/won_net/routeop.h"
 #include "rust/won_gui/cfgkind.h"
 namespace WONAPI {
-class LobbyGame;
-class LobbyClient;
+WON_MODEL_FWD(LobbyGame);
+WON_MODEL_FWD(LobbyClient);
 // The lobby's dialogs (R6 WONLobby rounds 1-3): LanName, Password, AddFriend, DirectConnect, LanPort, CreateRoom,
 // CreateGame, AdminAction, Status, OkCancel, Room, Tou, BadUser, ChooseAdapter and Credits are one Rust object each
 // (ee_won lobbydlg.rs: the controls held, the scalars, every method). Since R6 WON round 52 a lobby dialog is a
@@ -28,7 +28,7 @@ inline void SafeGetDialog(ComponentConfig* inConfig, SmartPtr<Component>& outPtr
     outPtr = d;
 }
 // (the credits' ScrollingTextComponent is Rust-made, scrolltext.rs make: R6 WON round 55)
-class LobbyFriend;
+WON_MODEL_FWD(LobbyFriend);
 // The options popups (R6 WONLobby round 3): ClientOptionsPopup, GameOptionsPopup and FriendOptionsPopup are one Rust
 // object each (ee_won lobbypopup.rs: the menu, the subject and the room flags held, Init's rules, the click's action),
 // on a Rust-made Container since R6 WON round 52 (lobbypopup.rs ee_won_lobbypopup_make: the C++ LobbyRustPopup shell

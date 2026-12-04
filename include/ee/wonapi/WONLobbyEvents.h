@@ -13,9 +13,9 @@
 #include "rust/won_lobby/lobbyevt.h"
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 namespace WONAPI {
-class LobbyFriend;
-class LobbyGroup;
-class LobbyGameList;
+WON_MODEL_FWD(LobbyFriend);
+WON_MODEL_FWD(LobbyGroup);
+WON_MODEL_FWD(LobbyGameList);
 typedef EeWonLobbyEvtKind LobbyEvtKind;
 typedef EeWonLobbyEvtField LobbyEvtField;
 
