@@ -90,14 +90,13 @@ mod game {
     use super::*;
 
     extern "C" {
-        /// EEUnitUpdate.cpp: the host's reads and acts over an `EEUpdateContext`
-        fn ee_units_upd_read(ctx: *mut core::ffi::c_void, code: i32) -> i64;
+        /// EEUnitUpdate.cpp: the host's acts over an `EEUpdateContext`
         fn ee_units_upd_act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64;
     }
 
     extern "C" fn read(ctx: *mut core::ffi::c_void, code: i32) -> i64 {
-        // SAFETY: the context of the sequence's call (the one-call reads first: uai_fwd_view.rs)
-        unsafe { crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or_else(|| ee_units_upd_read(ctx, code)) }
+        // SAFETY: the context of the sequence's call (the one-call reads: uai_fwd_view.rs)
+        unsafe { crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0) }
     }
     extern "C" fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
         // SAFETY: as above (the one-call operations first: upd_calls.rs)

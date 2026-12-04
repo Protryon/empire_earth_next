@@ -60,13 +60,10 @@ extern FSPath* gDataPath;
 static EEComplexUnit* CondUnit(uint64_t inUnit) { return static_cast<EEComplexUnit*>((EEUnit*)(uintptr_t)inUnit); }
 static EEUnit* CondSimple(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
 
-// the statements' shared locals: the drop location's and the ground point
-static GE3DPoint sCondPoint;
+// the statements' shared locals: the sunk test's
 static GE3DPoint sCondSunkPosition;
 static GETransformation sCondSunkTransformation(false);
 static GEBoundingBox sCondSunkBox;
-
-static void CondPoint(EeUnitsCondIo* ioIo, const GE3DPoint& inPoint) { memcpy(ioIo->p, &inPoint.mX, sizeof(ioIo->p)); }  // (a GE3DPoint is its three floats)
 
 // the script file read's name (ee_units script.rs; its file spec, length and count are the Rust body's)
 static UString sScriptName;
@@ -90,13 +87,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_COND_SUNK_SET_Z: sCondSunkTransformation.SetZ(sCondSunkPosition.GetZ()); return 0;
     case EE_UNITS_COND_SUNK_BOX: theUnit->mPhysicalModel.GetModel()->GetBoundingBox(theUnit->mPhysicalModel.GetFrame()).Transform(sCondSunkTransformation, sCondSunkBox); return 0;
     case EE_UNITS_COND_SUNK_TOP_Z: ioIo->f = sCondSunkBox.GetTopRightBack().GetZ(); return 0;
-    // ---- uai_cond.rs's statements (the compound answers and AttackNearby)
-    case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
-    case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
-    case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
-    case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
-    case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
     case EE_UNITS_SCRIPT_H_NAME: sScriptName.Copy((const char*)std::string((const char*)(uintptr_t)inA, (size_t)inB).c_str(), 0, (unsigned long)inB, 0, true); return 0;
     case EE_UNITS_SCRIPT_H_FIND: return gDataPath->FindFile("Unit AI Scripts\\" + sScriptName + ".tai", *(FSFileSpec**)(uintptr_t)inA);
@@ -130,29 +120,17 @@ EEUnitClass* EEUpdateClass(void* inContext) { return EEUpdateContextOf(inContext
 
 }  // namespace
 
-// the host table's reads and acts (ee_sim units upd_entry.rs makes the table over an EEUpdateContext)
-extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
-{
-    switch (inCode) {
-    // (the plain member reads are Rust's: ee_units update_views.rs)
-    case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
-    // ActionChanged's
-    default: return 0;
-    }
-}
-
+// the host table's acts (ee_sim units upd_entry.rs makes the table over an EEUpdateContext; reads are all Rust)
 extern "C" int64_t ee_units_upd_act(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
 {
     // (the one-member stores and the death effect are Rust's: ee_units update_views.rs view_act; the notes (USST
     // kinds 12, 13) and the compound cases' choices too: update_views.rs, upd_split.rs; each statement a case here)
     switch (inCode) {
-    case EE_UNITS_UPD_SAVED_GROUPS_RESET: EEUpdateUnit(inContext)->mPlayer->mSavedGroups.Reset(7, 1); break;
     // ActionChanged's
     case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:
         EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
         break;
     case EE_UNITS_UPD_X_PLAY_SAMPLE: gSoundManager->Play(EEObjectOf<EESoundObject>(inA)->mSampleID, EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2], EEObjectOf<EESoundObject>(inA)->mLooping, NULL); break;
-    case EE_UNITS_UPD_X_QUEUE_TAKEOFF: ee_units_atc_queue_request(EEObjectOf<EEComplexUnit>(inA)->mPlayer->mAirTraffic[EEObjectOf<EEComplexUnit>(inA)->mUnitClass->mAirTrafficType - 1], EEUpdateUnit(inContext), EEObjectOf<EEComplexUnit>(inA), 0); break;
     case EE_UNITS_UPD_X_GATE_SOUND: return EEObj(EESoundObject::Get(kSoundGate));
     case EE_UNITS_UPD_X_PLAY_SOUND: EEObjectOf<EESoundObject>(inA)->Play(EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2]); break;
     default: break;
@@ -224,13 +202,6 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
 
     // the patrol's (the groups' own calls are Rust's: rust_goal.rs)
 
-    // the cast calamity's
-    case EE_UNITS_GOAL_HOST_CALAMITY_PLACE: ee_gamecpp_calamity_class_place(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1]); return 0;
-    case EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 2, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (unsigned long)ioArgs->i[2], 0, 0, (unsigned long)ioArgs->i[3]);
-    case EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 1, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], 0, (long)ioArgs->i[2], (long)ioArgs->i[3], (unsigned long)ioArgs->i[4]);
-    case EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 0, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], 0, 0, 0, (unsigned long)ioArgs->i[3]);
-    case EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP: ObjectOf<EEComplexUnit>(inA)->mPlayer->mSavedGroups.Reset(6, 1); return 0;
-    case EE_UNITS_GOAL_HOST_CAN_CAST_AT: return ee_gamecpp_calamity_class_can_cast(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (const float(*)[3])&(*ObjectOf<GE3DPoint>((uint64_t)ioArgs->i[7])).mX, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], true, NULL) == 0;
     // the explore goal's
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
     // the unload transport's
@@ -239,24 +210,17 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN: ObjectOf<EESoundObject>(inA)->Play(); return 0;
 
     // the load goals' (the unit and class reads give zeros for no unit; the class's are Rust's views)
-    // goal_more.rs's MINING_BEAM (the shared lists and the members handed them: goal_fwd_view.rs)
-    case EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT: ::gWorld.GetEffectManager()->CreateEffect(ObjectOf<EEComplexUnit>(inA), thePoint, EEGraphicEffect::Get(kGraphicEffectSpaceCitizenMiningBeam), ObjectOf<EEEffectHandle>((uint64_t)ioArgs->i[7]), 0); return 0;
     case EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS: return ((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(EEEvent::Get(ObjectOf<EETechTreeNode>(inA)->mData->mResearchedEvent)->GetEffect(0))))->mNewUnitClass;
     // the build/repair goal's
     // (EE_UNITS_GOAL_HOST_BUILD_UNIT's reads are Rust's views: rust_goal.rs build_unit_fields)
-    case EE_UNITS_GOAL_HOST_X_SPACE_WALL: EECreateSpaceWallEnergyWall(ObjectOf<EEComplexUnit>(inA)); return 0;
     case EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE: gSoundManager->Play(ObjectOf<EESoundObject>(inA)->mSampleID, ObjectOf<EESoundObject>(inA)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: return Handle(gUIManager->GetMainGameForm());
     case EE_UNITS_GOAL_HOST_X_REFRESH_GROUP: gUIManager->GetMainGameForm()->mRefreshGroup = true; return 0;
-    case EE_UNITS_GOAL_HOST_X_SCALED_COST: return (long)ObjectOf<EEComplexUnit>(inA)->GetPlayer()->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f), 0);
     case EE_UNITS_GOAL_HOST_X_WONDER_CHAT: WonderStartedChat(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS:
         gDataPreLoading->PostUnloadUnitClass(ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetUnitType());
         return 0;
-    // the gather goal's
-    case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEPlayer>(inA)->mActiveGroup);
     // the gathering's (world.rs: BeginGathering, Work, SearchNavalResource)
-    case EE_UNITS_GOAL_HOST_X_WORK_TIME_FACTOR: ioArgs->f[0] = EEGameVariant::GetGameVariant(::gWorld.mGameOptions.mVariant)->mWorkTimeFactor; return 0;
     case EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: return EEGetRules().Epoch(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;
     // the location goal's
     // the world searches' queries (world.rs): unit lists into the sink, tiles as ee_units_goal_push_tile
@@ -330,17 +294,8 @@ static_assert(offsetof(U2DRectangle<long>, mBottom) == 0 && offsetof(U2DRectangl
 // units and upgrades and the map's outlines, each one C++ statement of the original bodies
 extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, EeUnitsGroupIo* io)
 {
-    EEPlayer* thePlayer = reinterpret_cast<EEPlayer*>(static_cast<uintptr_t>(inA));
-    EEUnit* theTarget = reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inB));
     switch (inOp) {
     case EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup((long)inC);
-        return 0;
-    case EE_UNITS_GROUP_OP_POST_SELECTION: ee_screens_ui_post_icon_bar_once(gUserInterface);
-        return 0;
-    case EE_UNITS_GROUP_OP_PLAYER_UNIT: return (int64_t)(uintptr_t)thePlayer->GetUnit((long)inC);
-    case EE_UNITS_GROUP_OP_PLAY_SOUND: ee_gamecpp_play_for_local(thePlayer, inC == 0 ? reinterpret_cast<EESoundObject*>(theTarget->mStats->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1, NULL, NULL)) : reinterpret_cast<EESoundObject*>(theTarget->mStats->Media(EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND, -1, NULL, NULL)));
-        return 0;
-    case EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: ee_gamecpp_civ_add_upgrades(&thePlayer->mCivilization, thePlayer->mCivilization.mPurchasedUpgrades.mItems, thePlayer->mCivilization.mPurchasedUpgrades.mCount, thePlayer->GetPlayerID(), false);
         return 0;
     case EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: io->f = gAEManager.mTemplates.mItems[inC]->mRadius;
         return 0;
@@ -348,35 +303,15 @@ extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB,
     return 0;
 }
 
-// ---- the unit bodies' statements (the units' lane, round 8: ee_units uh_body.rs; was EEUnitHost.cpp, then
-// EEGroup.cpp): units by id (TEST ONLY: the dry host, ee_sim units/dry.rs, answers the same calls without acting); the
-// shared locals below stand for the bodies' locals, each set or cleared where it was declared
-static EEUnit* UnitOf(uint32_t inID) { return EEUnitHandleResolved<EEUnit>(inID); }
-static EEComplexUnit* ComplexOf(uint32_t inID) { return EEUnitHandleResolved<EEComplexUnit>(inID); }
-static GE3DPoint sUhGround;
-static GETransformation sUhTransformation;
-
+// ---- the unit bodies' statements (ee_units uh_body.rs)
 template <class T> static T* UhObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-static uint32_t UhID(uint64_t inUnit) { return (uint32_t)inUnit; }
-
-static RTSTileUnitNode* UhNode(uint64_t inNode) { return UhObject<RTSTileUnitNode>(inNode); }
 
 extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, float* f)
 {
     switch (inOp) {
-    case EE_UNITS_UH_NODE_CALAMITY_CLASS: return EEObj(((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (EECalamityEnum)UhObject<EETechTreeNode>(inB)->mData->mCalamity)));
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);
-    case EE_UNITS_UH_CLEAR_AIR_TRAFFIC: ee_units_atc_clear_airport_queue(ComplexOf(UhID(inA))->GetPlayer()->mAirTraffic[ComplexOf(UhID(inA))->GetUnitClass()->mAirTrafficType - 1], ComplexOf(UhID(inA)), 0); return 0;
-    case EE_UNITS_UH_GROUND_POINT: gWorld.GetMap()->GetGroundPoint(GE3DPoint(f[0], f[1], 0.0f), sUhGround = GE3DPoint()); return 0;
-    case EE_UNITS_UH_RESET_TRANSFORMATION: sUhTransformation = GETransformation(); return 0;
-    case EE_UNITS_UH_FACE_PI: sUhTransformation.SetOrientationYPR(3.1415927f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UH_POSITION_AT_GROUND: sUhTransformation.SetPosition(sUhGround.GetX(), sUhGround.GetY(), sUhGround.GetZ()); return 0;
-    case EE_UNITS_UH_CREATE_AT: return EEObj((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, (gUnitClassTable[inC]), NULL, EEUnitClass::H(NULL), (int64_t)EEUnitClass::H(&sUhTransformation), (int64_t)((long)inD) * 2 + false, NULL));
-    case EE_UNITS_UH_UPGRADE_CREATION_SOUND: return EEObj(gWorld.mPlayers[inD]->mUnitClassUpgrades[gUnitClassTable[inC]->mUnitType]->mCreationSound);
     case EE_UNITS_UH_PLAY_SOUND: gSoundManager->Play(UhObject<EESoundObject>(inB)->mSampleID, UhObject<EESoundObject>(inB)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
-    // EEGroup.cpp's former `ee_units_host_*` exports (units round 20)
     default: return 0;
     }
 }

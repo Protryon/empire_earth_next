@@ -3044,6 +3044,15 @@ void ee_units_g_calamity_media(void *player,
                                unsigned long class_enum,
                                bool load);
 
+/// `EECalamityManager::GetInstance()->CreateCalamity(...)`.
+bool ee_units_g_calamity_create(int32_t kind,
+                                unsigned long class_enum,
+                                unsigned long caster_id,
+                                unsigned long target_id,
+                                long x,
+                                long y,
+                                unsigned long player);
+
 /// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
 bool ee_units_g_in_storm(long x, long y);
 

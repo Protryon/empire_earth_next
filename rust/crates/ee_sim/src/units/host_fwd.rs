@@ -45,6 +45,42 @@ pub(crate) mod sys {
         pub(crate) fn g_calamity_class(class_enum: std::os::raw::c_ulong) -> *mut c_void;
         #[link_name = "ee_units_g_calamity_media"]
         pub(crate) fn g_calamity_media(player: *mut c_void, class_enum: std::os::raw::c_ulong, load: bool);
+        #[link_name = "ee_units_g_calamity_create"]
+        pub(crate) fn g_calamity_create(
+            kind: i32,
+            class_enum: std::os::raw::c_ulong,
+            caster_id: std::os::raw::c_ulong,
+            target_id: std::os::raw::c_ulong,
+            x: c_long,
+            y: c_long,
+            player: std::os::raw::c_ulong,
+        ) -> bool;
+        #[link_name = "ee_gamecpp_calamity_class_place"]
+        pub(crate) fn gamecpp_calamity_class_place(
+            class: *mut c_void,
+            unit: *mut c_void,
+            x: std::os::raw::c_ulong,
+            y: std::os::raw::c_ulong,
+        );
+        #[link_name = "ee_gamecpp_play_for_local"]
+        pub(crate) fn gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> std::os::raw::c_ulong;
+        #[link_name = "ee_gamecpp_civ_add_upgrades"]
+        pub(crate) fn gamecpp_civ_add_upgrades(
+            civ: *mut c_void,
+            items: *const u32,
+            count: usize,
+            player: c_long,
+            flag: bool,
+        );
+        #[link_name = "ee_gamecpp_tech_obj_cost"]
+        pub(crate) fn gamecpp_tech_obj_cost(
+            node: *mut c_void,
+            resource: c_long,
+            unit_class: c_long,
+            scale: f32,
+        ) -> c_long;
+        #[link_name = "ee_rts_player_unit"]
+        pub(crate) fn rts_player_unit(player: *mut c_void, id: std::os::raw::c_ulong) -> *mut c_void;
         #[link_name = "ee_units_g_in_storm"]
         pub(crate) fn g_in_storm(x: c_long, y: c_long) -> bool;
         /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
@@ -221,7 +257,7 @@ pub(crate) mod sys {
         pub(super) static mut USER_INTERFACE: *mut c_void;
         /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
         #[link_name = "ee_screens_ui_post_icon_bar_once"]
-        pub(super) fn screens_ui_post_icon_bar_once(rec: *mut c_void);
+        pub(crate) fn screens_ui_post_icon_bar_once(rec: *mut c_void);
         /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
         /// swap queue (physics.rs)
         #[link_name = "ee_screens_ael_mark_dirty"]
@@ -316,6 +352,10 @@ fn sight_updates() -> i64 {
 pub(crate) fn minimap() -> *mut c_void {
     // SAFETY: as above
     unsafe { std::ptr::addr_of!(sys::MINIMAP).read() }
+}
+pub(crate) fn user_interface() -> *mut c_void {
+    // SAFETY: a plain global the game thread writes only at startup/shutdown
+    unsafe { std::ptr::addr_of!(sys::USER_INTERFACE).read() }
 }
 
 /// A goal's `Call(op, a, b)` (goal_obj.rs)
@@ -534,6 +574,24 @@ pub(crate) fn create_unit_effect(unit: u64, effect: u64, out: u64, keeps_unit: b
     i64::from(c.result)
 }
 
+/// `gWorld.mEffectManager->CreateEffect(unit, point, effect, out, goal_index)`.
+pub(crate) fn create_unit_to_point_effect(unit: u64, at: [f32; 3], effect: u64, out: u64, goal_index: u32) -> i64 {
+    use crate::world::effects::{effects, EffectPlace, EffectRequest};
+    let c = effects().create(&EffectRequest {
+        graphic_effect: effect,
+        place: EffectPlace::UnitToPoint {
+            unit,
+            at: ee_base::math::types::Ge3DPoint { x: at[0], y: at[1], z: at[2] },
+            goal_index,
+        },
+    });
+    if out != 0 && !c.handle.is_none() {
+        // SAFETY: the caller's handle cell
+        unsafe { *(out as usize as *mut u32) = c.handle.0 };
+    }
+    i64::from(c.result)
+}
+
 /// `EEGraphicEffect::Get(index)`.
 pub(crate) fn graphic_effect(index: u32) -> u64 {
     crate::world::effects::effects().graphic_effect(index)
@@ -573,6 +631,13 @@ thread_local! {
         const { std::cell::Cell::new(ee_base::math::types::GeVector::new(0.0, 0.0, 0.0)) };
     /// `ee_units_ub_host`'s `sUbPoint` (EEUpdateUnitTile).
     static UB_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+    /// `ee_units_uh_host`'s `sUhGround` and `sUhTransformation`.
+    static UH_GROUND: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+    static UH_TRANSFORMATION: std::cell::Cell<ee_base::math::types::GeTransformation> = const {
+        std::cell::Cell::new(ee_base::math::types::GeTransformation {
+            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        })
+    };
 }
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
@@ -1714,6 +1779,75 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
                 UH_XY.set(xy);
                 0
             }
+            EE_UNITS_UH_NODE_CALAMITY_CLASS => {
+                sys::g_calamity_class((*crate::units::rec::node_data(b)).mCalamity as c_ulong) as usize as i64
+            }
+            EE_UNITS_UH_CLEAR_AIR_TRAFFIC => {
+                let u = resolve(a as u32);
+                let player = (*rts(u)).mPlayer as u64;
+                let idx = (*crate::units::rec::class(u)).mAirTrafficType as usize - 1;
+                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
+                crate::units::atc::ee_units_atc_clear_airport_queue(atc, p(u), 0);
+                0
+            }
+            EE_UNITS_UH_GROUND_POINT => {
+                let input = [f[0], f[1], 0.0];
+                let mut pt = [0.0f32; 3];
+                sys::map_ground_point(0, input.as_ptr(), pt.as_mut_ptr());
+                UH_GROUND.set(pt);
+                0
+            }
+            EE_UNITS_UH_RESET_TRANSFORMATION => {
+                UH_TRANSFORMATION.set(ee_base::math::types::GeTransformation::default());
+                0
+            }
+            EE_UNITS_UH_FACE_PI => {
+                UH_TRANSFORMATION.with(|t| {
+                    let mut m = t.get();
+                    m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 3.1415927, 0.0, 0.0);
+                    t.set(m);
+                });
+                0
+            }
+            EE_UNITS_UH_POSITION_AT_GROUND => {
+                let pt = UH_GROUND.get();
+                UH_TRANSFORMATION.with(|t| {
+                    let mut m = t.get();
+                    m.m[0][3] = pt[0];
+                    m.m[1][3] = pt[1];
+                    m.m[2][3] = pt[2];
+                    t.set(m);
+                });
+                0
+            }
+            EE_UNITS_UH_CREATE_AT => {
+                let m = UH_TRANSFORMATION.get();
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT_AT,
+                    p(class_at(c as usize)),
+                    null_mut(),
+                    0,
+                    std::ptr::addr_of!(m) as usize as i64,
+                    (d as c_long as i64) * 2,
+                    null_mut(),
+                )
+            }
+            EE_UNITS_UH_UPGRADE_CREATION_SOUND => {
+                let t = crate::world::WorldRead::begin();
+                let w = crate::world::WorldView::global(&t).expect("live world");
+                let pl = w.player(d as usize).expect("live player");
+                let unit_type = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    class_at(c as usize),
+                    crate::world::layout::layout().unit_class_fields as usize,
+                ))
+                .mUnitType as usize;
+                let upg = crate::units::player_upgrades::at(pl.handle(), unit_type);
+                (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    upg,
+                    crate::world::layout::layout().stats_links as usize,
+                ))
+                .mCreationSound as usize as i64
+            }
             EE_UNITS_UH_RESET_POINT => {
                 UH_POINT.set([0.0; 3]);
                 0
@@ -2067,6 +2201,9 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                     crate::world::layout::layout().class_links as usize,
                 ))
                 .mModel as usize as i64
+            }
+            EE_UNITS_UB_FIND_DROP_LOCATION => {
+                crate::combat::cg_query::ee_units_cgq_find_drop_location(a, b, c as usize as *mut [f32; 3]) as i64
             }
             // gCivPowersManager.HasPower(player a or unit a's player, c)
             EE_UNITS_UB_HAS_POWER => i64::from(sys::screens_civm_has_power(a as usize, c as c_ulong as c_long)),

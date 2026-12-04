@@ -119,6 +119,11 @@ unsafe fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
     unsafe { crate::units::uc_rest::game::ee_units_uc_rest_f(w, null_mut(), p(unit), 0, x, y, z) }
 }
 
+thread_local! {
+    /// `ee_units_cls_cond_host`'s `sCondPoint` (drop location and ground point).
+    static COND_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
+}
+
 /// EECanConvert's out flag between the trigger host's CAN_CONVERT and CONVERT_FLAG (EEUnitAI.cpp's `sCondFlag`)
 static CONVERT_FLAG: AtomicBool = AtomicBool::new(false);
 
@@ -176,6 +181,46 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             // `gWorld.mMap->mTerrainMesh->GetIsValidTile(c, d)` (sim round 1)
             crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => {
                 crate::units::host_fwd::world_mesh_q(crate::units::host_fwd::MAP_Q_VALID_TILE, c, d)
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_FIND_DROP => {
+                let mut pt = COND_POINT.get();
+                let res = crate::combat::cg_query::ee_units_cgq_find_drop_location(a, 0, &mut pt);
+                COND_POINT.set(pt);
+                res as i64
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_POINT => {
+                io.as_mut()?.p = COND_POINT.get();
+                0
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_CLEAR_POINT => {
+                COND_POINT.set([0.0; 3]);
+                0
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_GROUND_POINT => {
+                let input = io.as_ref()?.p;
+                let mut pt = [0.0f32; 3];
+                crate::units::host_fwd::sys::map_ground_point(0, input.as_ptr(), pt.as_mut_ptr());
+                COND_POINT.set(pt);
+                0
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_POINT_Z => {
+                io.as_mut()?.f = COND_POINT.get()[2];
+                0
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_STRAY => {
+                let m = crate::units::host_fwd::unit_transform(a);
+                let r = &*crate::units::host_fwd::rts(a);
+                let pt = ee_base::math::types::Ge3DPoint {
+                    x: r.mTileX as f32 + 0.5,
+                    y: r.mTileY as f32 + 0.5,
+                    z: (*cx(a)).mHeight,
+                };
+                let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
+                let max = f32::from_bits(crate::units::host_fwd::world_float(
+                    ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
+                    false,
+                ) as u32);
+                i64::from(dist > max)
             }
             EE_UNITS_COND_DISTANCE_3D => {
                 let io = io.as_mut()?;
@@ -330,6 +375,9 @@ pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
         },
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
+        crate::units::update::EE_UNITS_UPD_R_WORK_TIME_FACTOR => {
+            i64::from(crate::units::host_fwd::game_variant_fields().mWorkTimeFactor.to_bits())
+        }
         _ => return None,
     })
 }
@@ -347,6 +395,18 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
         Some(match code {
             crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
                 crate::units::host_fwd::sys::gamecpp_fx_place_track_decal(p(unit));
+                0
+            }
+            crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
+                crate::units::player_stats::player_record((*crate::units::rec::rts(unit)).mPlayer as u64, 1, 7, 1);
+                0
+            }
+            EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
+                let airport = a as u64;
+                let player = (*crate::units::rec::rts(airport)).mPlayer as u64;
+                let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
+                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
+                crate::units::atc::ee_units_atc_queue_request(atc, p(unit), p(airport), 0);
                 0
             }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
