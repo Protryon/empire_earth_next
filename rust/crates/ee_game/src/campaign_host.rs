@@ -1,6 +1,5 @@
 //! The campaign host (sim round 2; was `Campaign/EECampaignProgress.cpp`, now deleted): answers every
-//! [`EeCampaignCpp`] operation in Rust (except `std::vector<UWideString>` allocation/clear/push via the 6-line
-//! `ee_campaign_vec_op` helper in `Empire Earth.cpp`).
+//! [`EeCampaignCpp`] operation in pure Rust, plus `EECampaign` creation/deletion and `ee_campaign_vec_op`.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
@@ -27,10 +26,8 @@ use crate::screens::fs_direct;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_char, c_long, c_void};
+    use core::ffi::{c_long, c_void};
     extern "C" {
-        /// `std::vector<UWideString>` ops (Empire Earth.cpp): 0 new, 1 delete, 2 clear, 3 push_back(UWideString(text)).
-        pub fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64;
         pub fn ee_ustring_load_file(s: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_ustring_save_file(s: *const c_void, file: *mut c_void) -> c_long;
     }
@@ -38,6 +35,165 @@ mod sys {
 
 /// `EECampaign`'s member offsets (`mScenarios` a `std::vector<UWideString>`, then the 8 `UWideString` handles).
 const CAMPAIGN_SCENARIOS: usize = 0;
+
+/// 3-pointer `std::vector<UWideString>` layout (`begin`, `end`, `cap`), compatible with `CppWideVec` and
+/// zero-initialized scratch slots.
+#[repr(C)]
+struct WideVec {
+    first: *mut EeUWideStringObj,
+    last: *mut EeUWideStringObj,
+    end: *mut EeUWideStringObj,
+}
+
+/// `EECampaign` layout (`sizeof == 88`, `author_email` at 24, `required_civ` at 80).
+#[repr(C)]
+struct EeCampaignObj {
+    scenarios: WideVec,
+    author_email: EeUWideStringObj,
+    author_name: EeUWideStringObj,
+    background_image: EeUWideStringObj,
+    description: EeUWideStringObj,
+    campaign_name: EeUWideStringObj,
+    directory: EeUWideStringObj,
+    password: EeUWideStringObj,
+    required_civ: EeUWideStringObj,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<EeCampaignObj>() == 88);
+    assert!(core::mem::offset_of!(EeCampaignObj, author_email) == 24);
+    assert!(core::mem::offset_of!(EeCampaignObj, required_civ) == 80);
+};
+
+unsafe fn wide_vec_clear(v: *mut WideVec) {
+    let v = &mut *v;
+    if !v.first.is_null() && v.last > v.first {
+        let len = v.last.offset_from(v.first) as usize;
+        for i in 0..len {
+            ee_base::ustring::ee_uwstring_delete((*v.first.add(i)).rec);
+        }
+        v.last = v.first;
+    }
+}
+
+unsafe fn wide_vec_free(v: *mut WideVec) {
+    wide_vec_clear(v);
+    let v = &mut *v;
+    if !v.first.is_null() {
+        let cap = v.end.offset_from(v.first) as usize;
+        if cap > 0 {
+            let layout = std::alloc::Layout::array::<EeUWideStringObj>(cap).unwrap();
+            std::alloc::dealloc(v.first.cast(), layout);
+        }
+        v.first = core::ptr::null_mut();
+        v.last = core::ptr::null_mut();
+        v.end = core::ptr::null_mut();
+    }
+}
+
+unsafe fn wide_vec_push(v: *mut WideVec, text: *const c_char) {
+    let v = &mut *v;
+    let len = if v.first.is_null() { 0 } else { v.last.offset_from(v.first) as usize };
+    let cap = if v.first.is_null() { 0 } else { v.end.offset_from(v.first) as usize };
+    if len == cap {
+        let new_cap = if cap == 0 { 4 } else { cap * 2 };
+        let new_layout = std::alloc::Layout::array::<EeUWideStringObj>(new_cap).unwrap();
+        let new_ptr = if cap == 0 {
+            std::alloc::alloc(new_layout) as *mut EeUWideStringObj
+        } else {
+            let old_layout = std::alloc::Layout::array::<EeUWideStringObj>(cap).unwrap();
+            std::alloc::realloc(v.first.cast(), old_layout, new_layout.size()) as *mut EeUWideStringObj
+        };
+        assert!(!new_ptr.is_null(), "wide_vec_push allocation failed");
+        v.first = new_ptr;
+        v.last = new_ptr.add(len);
+        v.end = new_ptr.add(new_cap);
+    }
+    let rec = ee_base::ustring::ee_uwstring_new();
+    if !text.is_null() {
+        ee_uwstring_assign_text(rec, text);
+    }
+    v.last.write(EeUWideStringObj { rec });
+    v.last = v.last.add(1);
+}
+
+/// `std::vector<UWideString>` ops (pure Rust; was `Empire Earth.cpp`):
+/// 0 = new, 1 = delete, 2 = clear, 3 = push_back(UWideString(text)).
+///
+/// # Safety
+/// `p` is a live `WideVec*` for ops 1..=3; `text` is a C string (or null) for op 3.
+#[no_mangle]
+pub unsafe extern "C" fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
+    match op {
+        0 => Box::into_raw(Box::new(WideVec {
+            first: core::ptr::null_mut(),
+            last: core::ptr::null_mut(),
+            end: core::ptr::null_mut(),
+        })) as usize as i64,
+        1 => {
+            if p != 0 {
+                wide_vec_free(p as *mut WideVec);
+                drop(Box::from_raw(p as *mut WideVec));
+            }
+            0
+        }
+        2 => {
+            wide_vec_clear(p as *mut WideVec);
+            0
+        }
+        _ => {
+            wide_vec_push(p as *mut WideVec, text);
+            0
+        }
+    }
+}
+
+/// `new EECampaign` in pure Rust (`mDirectory = gStartupDirectory + "data\\"`, `mRequiredCiv = ""`,
+/// `mBackgroundImage = ""`).
+pub(crate) unsafe fn campaign_new() -> usize {
+    let dir = ee_base::ustring::ee_uwstring_new();
+    let startup_dir = ee_ustring_text((*ee_ustring_startup_path(true)).rec);
+    let mut bytes = if startup_dir.is_null() { Vec::new() } else { CStr::from_ptr(startup_dir).to_bytes().to_vec() };
+    bytes.extend_from_slice(b"data\\\0");
+    ee_uwstring_assign_text(dir, bytes.as_ptr().cast());
+    let bg = ee_base::ustring::ee_uwstring_new();
+    ee_uwstring_assign_text(bg, c"".as_ptr());
+    let civ = ee_base::ustring::ee_uwstring_new();
+    ee_uwstring_assign_text(civ, c"".as_ptr());
+    let obj = EeCampaignObj {
+        scenarios: WideVec { first: core::ptr::null_mut(), last: core::ptr::null_mut(), end: core::ptr::null_mut() },
+        author_email: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        author_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        background_image: EeUWideStringObj { rec: bg },
+        description: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        campaign_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        directory: EeUWideStringObj { rec: dir },
+        password: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        required_civ: EeUWideStringObj { rec: civ },
+    };
+    Box::into_raw(Box::new(obj)) as usize
+}
+
+/// `delete (EECampaign*)p` in pure Rust.
+pub(crate) unsafe fn campaign_delete(p: usize) {
+    if p == 0 {
+        return;
+    }
+    let mut obj = Box::from_raw(p as *mut EeCampaignObj);
+    wide_vec_free(&mut obj.scenarios);
+    for s in [
+        obj.author_email,
+        obj.author_name,
+        obj.background_image,
+        obj.description,
+        obj.campaign_name,
+        obj.directory,
+        obj.password,
+        obj.required_civ,
+    ] {
+        ee_base::ustring::ee_uwstring_delete(s.rec);
+    }
+}
 const CAMPAIGN_AUTHOR_EMAIL: usize = 24;
 const CAMPAIGN_AUTHOR_NAME: usize = 32;
 const CAMPAIGN_BACKGROUND: usize = 40;
@@ -254,8 +410,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 drop(Box::from_raw(p as *mut Vec<TempUStr>));
                 0
             }
-            O::WidePush => sys::ee_campaign_vec_op(3, p, a[0] as usize as *const c_char),
-            O::WideClear => sys::ee_campaign_vec_op(2, p, core::ptr::null()),
+            O::WidePush => ee_campaign_vec_op(3, p, a[0] as usize as *const c_char),
+            O::WideClear => ee_campaign_vec_op(2, p, core::ptr::null()),
             O::AvailablePoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 (*ee_sim::units::player_objects::civilization_of(pl as u64)).mAvailablePoints as i64
@@ -341,7 +497,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 fs_direct::spec_delete(p);
                 0
             }
-            O::ScenariosClear => sys::ee_campaign_vec_op(2, p + CAMPAIGN_SCENARIOS, core::ptr::null()),
+            O::ScenariosClear => ee_campaign_vec_op(2, p + CAMPAIGN_SCENARIOS, core::ptr::null()),
             O::ScenariosPushStripped => {
                 let w = wstr::WStr::from_text(cbytes(a[0]));
                 let rec = wstr::state(w.0);
@@ -349,7 +505,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 if len > 4 {
                     ee_uwstring_insert(rec, c"".as_ptr(), len - 4, true);
                 }
-                sys::ee_campaign_vec_op(3, p + CAMPAIGN_SCENARIOS, ee_uwstring_text(rec))
+                ee_campaign_vec_op(3, p + CAMPAIGN_SCENARIOS, ee_uwstring_text(rec))
             }
             O::ErrorReadingTag => {
                 wstr::resource(p, IDS_THERE_WAS_ERROR_READING_TAG);
@@ -375,8 +531,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 ee_base::ustring::ee_uwstring_delete(obj.rec);
                 0
             }
-            O::WideListNew => sys::ee_campaign_vec_op(0, 0, core::ptr::null()),
-            O::WideListDelete => sys::ee_campaign_vec_op(1, p, core::ptr::null()),
+            O::WideListNew => ee_campaign_vec_op(0, 0, core::ptr::null()),
+            O::WideListDelete => ee_campaign_vec_op(1, p, core::ptr::null()),
             O::WideListLen => wide_vec_slice(p).len() as i64,
             O::WideListAt => {
                 let slice = wide_vec_slice(p);

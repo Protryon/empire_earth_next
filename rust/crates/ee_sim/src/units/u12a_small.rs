@@ -53,6 +53,8 @@ pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
 pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
 /// `ee_combat_host_read_enter(0)`: whether this is the outermost host read
 pub const EE_UNITS_CU_T_READ_ENTER: i32 = 12016;
+/// `UList<EEComplexUnit*>::sNodePool.DumpStats(false)`; no unit
+pub const EE_UNITS_CU_T_NODE_POOL_DUMP_STATS: i32 = 12017;
 /// `ee_combat_host_read_leave(0)`
 pub const EE_UNITS_CU_T_READ_LEAVE: i32 = 12017;
 /// `mOwner = (EEComplexUnit*)a`

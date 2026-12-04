@@ -255,7 +255,7 @@ pub unsafe fn has_unit<C: TileCpp>(c: &mut C, tile: usize, unit: usize) -> bool 
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use super::*;
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;

@@ -178,6 +178,8 @@ pub(crate) mod sys {
         pub(super) fn gamecpp_world_clear_ghosts(w: *mut c_void);
         #[link_name = "ee_gamecpp_state_doppelganger_push"]
         pub(super) fn gamecpp_state_doppelganger_push(doppelganger: *mut c_void);
+        #[link_name = "ee_gamecpp_tile_add_doppelganger"]
+        pub(super) fn gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void);
         #[link_name = "ee_gamecpp_tile_remove_image"]
         pub(super) fn gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_void);
         #[link_name = "ee_gamecpp_find_loaded_ghost_unit"]
@@ -2541,6 +2543,10 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         Some(match op {
             EE_UNITS_DM_RESTORABLE => {
                 sys::gamecpp_state_doppelganger_push(p(a));
+                0
+            }
+            EE_UNITS_DM_TILE_ADD => {
+                sys::gamecpp_tile_add_doppelganger(p(a), p(b as u64));
                 0
             }
             EE_UNITS_DM_TILE_REMOVE => {

@@ -10,14 +10,20 @@
 use std::ffi::{c_char, c_long, c_ulong, c_void};
 
 use crate::fs::archive_obj::{
-    ee_fs_arch_assign, ee_fs_arch_close, ee_fs_arch_name_member, ee_fs_arch_open, EeFsArchiveObj,
+    ee_fs_arch_assign, ee_fs_arch_close, ee_fs_arch_finish, ee_fs_arch_init, ee_fs_arch_name_member, ee_fs_arch_open,
+    EeFsArchiveObj,
 };
-use crate::fs::ffi::ee_fs_archive_list;
+use crate::fs::ffi::{ee_fs_archive_list, ee_fs_mem_finish};
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories, EeFsPathNameSink};
-use crate::fs::spec::{ee_fs_spec_assign, ee_fs_spec_init, EeFsSpec, EeFsString, TempSpec};
+use crate::fs::spec::{
+    ee_fs_spec_assign, ee_fs_spec_init, EeFsMemFileObj, EeFsSpec, EeFsString, TempSpec, EE_FS_KIND_MEMORY,
+};
 use crate::fs::status;
-use crate::ustring::{ee_ustring_change_case, ee_ustring_compare, ee_ustring_init_copy, ee_ustring_init_text};
+use crate::ustring::{
+    ee_ustring_change_case, ee_ustring_compare, ee_ustring_init_copy, ee_ustring_init_text, ee_ustring_new,
+    ee_ustring_startup_path,
+};
 
 /// The C++ objects an `FSPath` holds, made and deleted on the C++ side (`FSPath::kCalls`, lle/FSPath.h), and the startup volume and
 /// directory its searches start from.
@@ -44,8 +50,116 @@ pub struct EeFsPathCalls {
     pub startup_directory: *const EeFsString,
 }
 
-/// The C++ calls of the last path made (every path has FSPath.h's table): [`delete_found_file`]'s.
+/// The calls table of the last path made, or a pure-Rust default table (so `path_object_new`, `spec_object_new`,
+/// `new_memory_file`, and `delete_found_file` work without any C++ `FSPath` ever being constructed).
 static CALLS: std::sync::atomic::AtomicPtr<EeFsPathCalls> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+fn default_calls() -> *const EeFsPathCalls {
+    struct SyncCalls(EeFsPathCalls);
+    // SAFETY: function pointers and static OnceLock startup path pointers live for 'static
+    unsafe impl Send for SyncCalls {}
+    unsafe impl Sync for SyncCalls {}
+
+    unsafe extern "C" fn rust_archive_new(archive: *const EeFsArchiveObj) -> *mut EeFsArchiveObj {
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: startup path pointers are live 'static strings
+        unsafe {
+            ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true));
+        }
+        let obj = Box::into_raw(Box::new(EeFsArchiveObj {
+            archive_file: spec,
+            table: std::ptr::null_mut(),
+            mapping: std::ptr::null_mut(),
+            view: std::ptr::null(),
+            view_length: 0,
+        }));
+        // SAFETY: freshly allocated archive and live source archive
+        unsafe {
+            ee_fs_arch_init(obj);
+            ee_fs_arch_assign(obj, archive);
+        }
+        obj
+    }
+    unsafe extern "C" fn rust_archive_delete(archive: *mut EeFsArchiveObj) {
+        if archive.is_null() {
+            return;
+        }
+        // SAFETY: allocated by rust_archive_new
+        unsafe {
+            ee_fs_arch_finish(archive);
+            let obj = *Box::from_raw(archive);
+            drop(TempSpec(obj.archive_file));
+        }
+    }
+    unsafe extern "C" fn rust_spec_new(spec: *const EeFsSpec) -> *mut EeFsSpec {
+        // SAFETY: live source spec
+        Box::into_raw(Box::new(unsafe { TempSpec::copy_of(spec) }.into_inner()))
+    }
+    unsafe extern "C" fn rust_spec_delete(spec: *mut EeFsSpec) {
+        if spec.is_null() {
+            return;
+        }
+        // SAFETY: allocated by rust_spec_new or rust_memory_file_new
+        unsafe {
+            if (*spec).kind == EE_FS_KIND_MEMORY {
+                let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
+                    *Box::from_raw(spec as *mut EeFsMemFileObj);
+                ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
+                temporary_file_name.free();
+                drop(TempSpec(spec));
+            } else {
+                drop(TempSpec(*Box::from_raw(spec)));
+            }
+        }
+    }
+    unsafe extern "C" fn rust_memory_file_new(member: *mut EeFsMemFile) -> *mut EeFsSpec {
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: startup path pointers are live 'static strings
+        unsafe {
+            ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true));
+        }
+        spec.kind = EE_FS_KIND_MEMORY;
+        let temporary_file_name = EeFsString { rec: ee_ustring_new() };
+        Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: member, owns_state: true }))
+            as *mut EeFsSpec
+    }
+    unsafe extern "C" fn rust_set_clear(_: *mut c_void) {}
+    unsafe extern "C" fn rust_set_insert(_: *mut c_void, _: *const c_char) {}
+    unsafe extern "C" fn rust_path_delete(_: *mut c_void) {}
+
+    static TABLE: std::sync::OnceLock<SyncCalls> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| {
+        SyncCalls(EeFsPathCalls {
+            archive_new: rust_archive_new,
+            archive_delete: rust_archive_delete,
+            spec_new: rust_spec_new,
+            spec_delete: rust_spec_delete,
+            memory_file_new: rust_memory_file_new,
+            set_clear: rust_set_clear,
+            set_insert: rust_set_insert,
+            path_delete: rust_path_delete,
+            startup_volume: ee_ustring_startup_path(false),
+            startup_directory: ee_ustring_startup_path(true),
+        })
+    });
+    &t.0 as *const EeFsPathCalls
+}
+
+fn calls_table() -> *const EeFsPathCalls {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    if !calls.is_null() {
+        calls
+    } else {
+        let d = default_calls();
+        let _ = CALLS.compare_exchange(
+            std::ptr::null_mut(),
+            d as *mut EeFsPathCalls,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        );
+        CALLS.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
 
 /// An `FSPath` object (lle/FSPath.h): `UReferenceCounter`'s vtable pointer and count, then its Rust path.
 #[repr(C)]
@@ -88,21 +202,19 @@ pub fn path_object_new() -> *mut c_void {
             ee_fs_path_free(o.rust);
         }
     }
-    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!calls.is_null(), "no FSPath made yet");
-    // SAFETY: the deletion frees exactly this kind's objects; the table is static (FSPath.h's)
+    let calls = calls_table();
+    // SAFETY: the deletion frees exactly this kind's objects; the table is static
     let kind = unsafe { crate::util::refcount::ee_ref_kind(crate::util::refcount::EeRefKind::FsPathRust, delete) };
     // SAFETY: the table is static
     let rust = unsafe { ee_fs_path_new(calls) };
     Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })) as *mut c_void
 }
 
-/// `new FSFileSpec` through the C++ calls table (a copy of a fresh spec: the startup volume and directory, no file,
-/// closed). A path was made in C++ before.
+/// `new FSFileSpec` through the calls table (a copy of a fresh spec: the startup volume and directory, no file,
+/// closed).
 pub fn spec_object_new() -> *mut EeFsSpec {
-    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!calls.is_null(), "no FSPath made yet");
-    // SAFETY: the table is static; a temporary record initialised as FSFileSpec() does, copied by the C++
+    let calls = calls_table();
+    // SAFETY: the table is static; a temporary record initialised as FSFileSpec() does, copied via the table
     unsafe {
         let mut fresh = TempSpec::new();
         crate::fs::spec::ee_fs_basic_init(&mut fresh.0);
@@ -153,9 +265,8 @@ pub unsafe fn path_find_file_status(path: *mut c_void, name: *const c_char, out:
 /// # Safety
 /// `member` is a live memory file nothing else owns.
 pub unsafe fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
-    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!calls.is_null(), "no FSPath made yet");
-    // SAFETY: the function's contract; the table is static (FSPath.h's)
+    let calls = calls_table();
+    // SAFETY: the function's contract; the table is static
     unsafe { ((*calls).memory_file_new)(member) as *mut c_void }
 }
 
@@ -173,9 +284,8 @@ pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: 
 /// # Safety
 /// `file` is a live `FSFileSpec` the caller owns; a path was made before.
 pub unsafe fn delete_found_file(file: *mut c_void) {
-    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!calls.is_null(), "no FSPath made yet");
-    // SAFETY: the function's contract; the table is static (FSPath.h's)
+    let calls = calls_table();
+    // SAFETY: the function's contract; the table is static
     unsafe { ((*calls).spec_delete)(file as *mut EeFsSpec) };
 }
 

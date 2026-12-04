@@ -210,3 +210,5 @@ void EEWorldLayoutRegister()
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }
+
+extern "C" void ee_world_layout_register(void) { EEWorldLayoutRegister(); }
