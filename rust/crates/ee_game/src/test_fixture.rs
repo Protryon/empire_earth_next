@@ -213,7 +213,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxCalamityClassTarget => {
             // SAFETY: c.h is a live EECalamityClass*
-            let kind = unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum as i32 };
+            let kind = unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum };
             ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind) as c_long as i64
         }
         // ---- WON lobby & GUI walk
@@ -481,20 +481,14 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
             // SAFETY: p and a[0] are live EEPlayer*
             unsafe {
-                ee_sim::units::player_diplomacy::ee_units_player_diplomacy(
-                    &refs,
-                    0,
-                    a[0] as *mut c_void,
-                    0,
-                    has_map,
-                );
+                ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, a[0] as *mut c_void, 0, has_map);
             }
             0
         }
         O::ClassStep => {
             let pm = rec::uc_links(p).mPhysicsModel as *const c_long;
             // SAFETY: pm is a live EEPhysicsModel* (mKind is its first field) and a[0] is a live EEComplexUnit*
-            unsafe { sys::ee_units_pm_step0(*pm as i32, a[0] as *mut c_void) };
+            unsafe { sys::ee_units_pm_step0(*pm, a[0] as *mut c_void) };
             0
         }
         O::GroupCommandSweep => {
@@ -541,10 +535,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             i64::from(unsafe {
                 sys::ee_screens_ga_paint_set_area(
                     p as *mut c_void,
-                    a[0] as c_long as i32,
-                    a[1] as c_long as i32,
-                    a[2] as c_long as i32,
-                    a[3] as c_long as i32,
+                    a[0] as c_long,
+                    a[1] as c_long,
+                    a[2] as c_long,
+                    a[3] as c_long,
                 )
             })
         }
