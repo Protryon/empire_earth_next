@@ -1298,3 +1298,33 @@ extern "C" int64_t ee_units_dm_cpp(int32_t inOp, uint64_t inA, int64_t inB, int6
     return 0;
 }
 
+#include "ee/EESEARust.h"
+#include "ee/EEUIFScenarioEditor.h"
+#include "ee/EEUIMiniMap.h"
+void EESEAChangeLoadText::Post(const UWideString& inText) { this->mText = inText; gUserInterface->PostAction(this); }
+extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
+extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs) { return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3])); }
+extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }
+static unsigned long sSeaxSel;
+extern "C" intptr_t ee_screenscpp_seax_cpp(uint32_t inOp, void* p, void* q, float*, int32_t* i, float*)
+{
+    switch (inOp) {
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE: static_cast<EEAMouseClick*>(static_cast<EEAction*>(p))->SetMessage(static_cast<EEMessage*>(q)); return 0;
+    case EE_SCREENS_SEAX_RADIO_CHECKED: return static_cast<UIRadioButton*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetIsChecked() == true;
+    case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
+    case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: delete std::exchange(gWorld.mScenarioManager, new EEScenarioManager); return 0;
+    case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: delete std::exchange(gWorld.mEnvironmentManager, new EEEnvironmentManager); return 0;
+    case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
+    case EE_SCREENS_SEAX_MAP_SET: gWorld.SetMap(static_cast<EEMap*>(p)); return 0;
+    case EE_SCREENS_SEAX_PAINT_NEW: return (intptr_t)static_cast<EEAction*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], EETerrainTable::Get(i[0])->mColorType));
+    case EE_SCREENS_SEAX_MINIMAP_UPDATE: EEUIMiniMap::Update(gMiniMap); return 0;
+    case EE_SCREENS_SEAX_OPTIONS_NEW: return (intptr_t)new EEGameOptions;
+    case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
+    case EE_SCREENS_SEAX_ELEVATION_SELECTION: static_cast<UIComboBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_MAP_ELEVATION_FILE))->GetCurrentSelection(sSeaxSel); return 0;
+    case EE_SCREENS_SEAX_SELECTION_GET: return (intptr_t)sSeaxSel;
+    case EE_SCREENS_SEAX_SPEC_FILE: static_cast<FSFileSpec*>(p)->SetFile(UString(static_cast<UIComboBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_MAP_ELEVATION_FILE))->GetListBox()->GetData(sSeaxSel) + (i[0] != 0 ? ".txt" : ".dat"))); return 0;
+    case EE_SCREENS_SEAX_EDIT_INT: return static_cast<UIEditBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetTextAsInt(0);
+    }
+    return 0;
+}
+
