@@ -1149,7 +1149,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     let out = a[0] as *const c_void;
                     ee_render::ge::prim::ee_ge_prim_vertices4(
                         prim,
-                        ee_render::ge::prim::EeGeBmpOp::VertexGetColor,
+                        ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
                         out,
                         out,
                         out,
