@@ -38,7 +38,6 @@ class EEWorld : public EeRtsWorldFields, public EeWorldFields {
 public:
     EEWorld();
     ~EEWorld();
-    void GetChecksum(ESChecksum& ioChecksum);
     void GameSpeedChanged();
     EEPlayer* GetPlayer(unsigned long inIndex) const { return this->mPlayers[inIndex]; }
     EEMap* GetMap() { return this->mMap; }
@@ -46,7 +45,6 @@ public:
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
     float GetTimeOfDay() const { return this->mTimeOfDay; }
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
-    void CreateInfluenceTable(EEMap* inMap);
     void SetMap(EEMap* inMap);
     void CreateMiniMap(EEGameState* inState);
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }

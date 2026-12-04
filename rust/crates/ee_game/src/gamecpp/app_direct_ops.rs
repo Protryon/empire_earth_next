@@ -41,6 +41,9 @@ mod sys {
     extern "C" {
         pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
         pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
+        pub fn ee_screens_mff_set_error(form: usize, index: u32, text: usize);
+        pub fn ee_screens_ui_construct(rec: *mut c_void);
+        pub fn ee_screens_ui_destroy(rec: *mut c_void);
         pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
         pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
         pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
@@ -1670,9 +1673,318 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
+            O::NewUserInterface => {
+                let ptr =
+                    Box::into_raw(Box::new(core::mem::zeroed::<crate::screens::ui_objects::EeScreensUserInterfaceFields>()))
+                        .cast();
+                sys::ee_screens_ui_construct(ptr);
+                *core::ptr::addr_of_mut!(g::gUserInterface) = ptr;
+                0
+            }
+            O::UserInterfaceDelete => {
+                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gUserInterface), core::ptr::null_mut());
+                if !ptr.is_null() {
+                    sys::ee_screens_ui_destroy(ptr);
+                    drop(Box::from_raw(ptr as *mut crate::screens::ui_objects::EeScreensUserInterfaceFields));
+                }
+                0
+            }
+            // ---- storm / path / continent ops (sim round 5, were Empire Earth.cpp EECore10OpD2)
+            O::DsLargestLand => largest_continent(1),
+            O::DsLargestAny => largest_continent(0),
+            O::DsLargestWater => largest_continent(2),
+            O::DsRandomCliff => {
+                let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
+                let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
+                let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
+                ee_sim::astar::cm_queries::ee_astar_cmq_random_area(cm, true, 3, rnd, 0) as i64
+            }
+            O::DsRandomHill => {
+                let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
+                let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
+                let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
+                ee_sim::astar::cm_queries::ee_astar_cmq_random_area(cm, false, 7, rnd, 0) as i64
+            }
+            O::DsPointsNew => Box::into_raw(Box::new(Vec::<[c_long; 2]>::new())) as usize as i64,
+            O::DsPointsDelete => {
+                if p != 0 {
+                    drop(Box::from_raw(p as *mut Vec<[c_long; 2]>));
+                }
+                0
+            }
+            O::DsFindPath => {
+                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
+                let map = rec::g_rts().mMap as usize as u64;
+                ee_sim::astar::pm_entry::ee_path_find_path_into(
+                    pm,
+                    0,
+                    map,
+                    p as *const ee_sim::astar::hull::EeHullPoint,
+                    a[4] as usize as *const ee_sim::astar::hull::EeHullPoint,
+                    a[0] as usize as *const ee_sim::astar::area_geom::EeHullRect,
+                    4,
+                    0x6e,
+                    a[2] as u64,
+                    a[1] as usize as *mut c_void,
+                    a[3] as usize as *mut c_void,
+                    ds_push_tile,
+                    ds_clear_tiles,
+                );
+                0
+            }
+            O::DsCreateWeather => {
+                let tiles = &*(p as *const Vec<[c_long; 2]>);
+                let eff_mgr =
+                    *(rec::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
+                let ptr = if tiles.is_empty() { core::ptr::null() } else { tiles.as_ptr() as *const c_long };
+                super::fx_world::ee_gamecpp_fw_weather(
+                    eff_mgr,
+                    ptr,
+                    tiles.len(),
+                    a[0] as usize as *mut c_void,
+                    a[1] as usize as *mut u32,
+                );
+                0
+            }
+            O::DsCancelRequest => {
+                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
+                ee_sim::astar::pm::ee_path_manager_call_values(
+                    pm,
+                    8,
+                    p as u64,
+                    0,
+                    core::ptr::null(),
+                    0,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            O::DsRequestPath => {
+                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
+                let from = *(p as *const [c_long; 2]);
+                let to = *(a[2] as usize as *const [c_long; 2]);
+                let vals: [i64; 8] = [0, from[0] as i64, from[1] as i64, to[0] as i64, to[1] as i64, 1, 500, 0];
+                ee_sim::astar::pm::ee_path_manager_call_values(
+                    pm,
+                    14,
+                    a[1] as u64,
+                    a[0] as u64,
+                    vals.as_ptr(),
+                    vals.len(),
+                    core::ptr::null_mut(),
+                )
+            }
+            // ---- utilities / checksum ops (sim round 5, were Empire Earth.cpp EECore10OpD)
+            O::DuNewChecksum => {
+                let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                let verbose = ee_base::error::checksum::ee_error_checksum_verbose(c);
+                Box::into_raw(Box::new(ee_base::error::checksum::ee_error_checksum_new(verbose))) as usize as i64
+            }
+            O::DuWorldChecksum => {
+                crate::rts::world::ffi::ee_rts_world_checksum(
+                    core::ptr::addr_of_mut!(gobj::gWorld).cast(),
+                    p as *mut c_void,
+                );
+                let seed = rec::user_interface().mRandomSeed;
+                let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                ee_base::error::checksum::ee_error_checksum_add(c, c"EEWorld".as_ptr(), seed);
+                0
+            }
+            O::DuChecksumTotal => {
+                let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                ee_base::error::checksum::ee_error_checksum_total(c) as i64
+            }
+            O::DuChecksumCompare => {
+                let c1 = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                let c2 = *(a[0] as usize as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                i64::from(ee_base::error::checksum::ee_error_checksum_compare(
+                    c1,
+                    c2,
+                    du_push_error,
+                    a[1] as usize as *mut c_void,
+                ))
+            }
+            O::DuChecksumVerbose => {
+                let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                i64::from(ee_base::error::checksum::ee_error_checksum_verbose(c))
+            }
+            O::DuChecksumDelete => {
+                if p != 0 {
+                    let b = Box::from_raw(p as *mut *mut ee_base::error::checksum::EeErrorChecksum);
+                    ee_base::error::checksum::ee_error_checksum_free(*b);
+                }
+                0
+            }
+            O::DuErrorsNew => Box::into_raw(Box::new(Vec::<std::ffi::CString>::new())) as usize as i64,
+            O::DuErrorsDelete => {
+                if p != 0 {
+                    drop(Box::from_raw(p as *mut Vec<std::ffi::CString>));
+                }
+                0
+            }
+            O::DuErrorCount => (*(p as *const Vec<std::ffi::CString>)).len() as i64,
+            O::DuErrorAt => (&*(p as *const Vec<std::ffi::CString>))[a[0] as usize].as_ptr() as usize as i64,
+            O::DuSetErrorString => {
+                let ws = EeUWideStringObj::from_bytes(CStr::from_ptr(a[0] as usize as *const c_char).to_bytes());
+                sys::ee_screens_mff_set_error(
+                    crate::screens::ui_objects::main_game_form() as usize,
+                    0x1c,
+                    core::ptr::addr_of!(ws) as usize,
+                );
+                0
+            }
+            O::DuNotifyDisconnect => {
+                let val: u32 = 1;
+                let msg = crate::lle::nemsg::make_fixed(36, &val, 1) as *mut c_void;
+                super::net::global().local_input(msg, 0xff);
+                0
+            }
+            // ---- world / state / options / campaign progress ops (sim round 5, were Empire Earth.cpp ee_gamecpp / EEGameStateOp)
+            O::WDeleteInfluence => {
+                let tbl = rec::world(p).mInfluenceTable as *mut InfluenceTableObj;
+                if !tbl.is_null() {
+                    let b = Box::from_raw(tbl);
+                    ee_sim::cp::ffi::ee_cp_influence_free(b.table);
+                }
+                0
+            }
+            O::WCreateInfluenceTable => {
+                let old = rec::world(p).mInfluenceTable as *mut InfluenceTableObj;
+                if !old.is_null() {
+                    let b = Box::from_raw(old);
+                    ee_sim::cp::ffi::ee_cp_influence_free(b.table);
+                }
+                let map_size = (*(a[0] as usize as *const ee_sim::world::map_fields::EeUnitsRtsMapFields)).mSize;
+                let num_players = rec::world_rts(p).mNumPlayers;
+                let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
+                    table: ee_sim::cp::ffi::ee_cp_influence_new(map_size as u32, 9, num_players as u32),
+                    region_size: 9,
+                    num_players,
+                }));
+                rec::world(p).mInfluenceTable = new_tbl.cast();
+                0
+            }
+            O::StNewEffectManager => {
+                Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as usize as i64
+            }
+            O::StDeleteEffects => {
+                if p != 0 {
+                    let b = Box::from_raw(p as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
+                    ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
+                }
+                0
+            }
+            O::WSetEffectManager => {
+                let old = rec::world(p).mEffectManager as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager;
+                if !old.is_null() {
+                    let b = Box::from_raw(old);
+                    ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
+                }
+                rec::world(p).mEffectManager = a[0] as usize as *mut _;
+                0
+            }
+            O::CampaignProgressNew => {
+                Box::into_raw(Box::new(crate::campaign::ee_campaign_progress_new())) as usize as i64
+            }
+            O::CampaignProgressDelete => {
+                if p != 0 {
+                    let b = Box::from_raw(p as *mut *mut crate::campaign::EeCampaignProgress);
+                    crate::campaign::ee_campaign_progress_free(*b);
+                }
+                0
+            }
+            O::CampaignRestoreCivilization => {
+                let prog = *(p as *const *mut crate::campaign::EeCampaignProgress);
+                let opts = rec::state_options_ptr(a[0] as P);
+                let camp = ee_uwstring_text(*(opts.wrapping_add(gobj::OPT_CAMPAIGN_NAME) as *const *mut EeUWideString));
+                let scen = ee_uwstring_text(*(opts.wrapping_add(gobj::OPT_SCENARIO_NAME) as *const *mut EeUWideString));
+                let csum = rec::state_options(a[0] as P).mCampaignChecksum;
+                crate::campaign::ee_campaign_progress_restore(prog, c"default".as_ptr(), camp, scen, csum);
+                0
+            }
+            O::WCopyGameOptions => {
+                super::options::ee_gamecpp_options_assign(
+                    rec::world_options_ptr(p) as *mut c_void,
+                    rec::state_options_ptr(core::ptr::addr_of!(gobj::gGameState) as P) as *const c_void,
+                );
+                0
+            }
+            O::OptPlayerAssign => {
+                opt_player_assign(p, a[0] as P);
+                0
+            }
+            O::WOptionsPlayerGet => {
+                let src = gobj::opt_slot(rec::world_options_ptr(p), a[0] as u32);
+                opt_player_assign(a[1] as P, src);
+                0
+            }
+            O::WOptionsPlayerSet => {
+                let dst = gobj::opt_slot(rec::world_options_ptr(p), a[0] as u32);
+                opt_player_assign(dst, a[1] as P);
+                0
+            }
+            O::OptionsPlayerNew => {
+                let mut slot = Box::new(OptPlayerObj {
+                    fields: core::mem::zeroed(),
+                    name: EeUWideStringObj::from_bytes(b""),
+                });
+                crate::app::ffi::ee_app_options_player_default(&mut slot.fields);
+                Box::into_raw(slot) as usize as i64
+            }
+            O::OptionsPlayerDelete => {
+                if p != 0 {
+                    drop(Box::from_raw(p as *mut OptPlayerObj));
+                }
+                0
+            }
             _ => return None,
         })
     }
+}
+
+#[repr(C)]
+struct InfluenceTableObj {
+    table: *mut ee_sim::cp::influence::EeCpInfluence,
+    region_size: c_long,
+    num_players: c_ulong,
+}
+
+#[repr(C)]
+struct OptPlayerObj {
+    fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
+    name: EeUWideStringObj,
+}
+
+unsafe fn opt_player_assign(dst: P, src: P) {
+    *rec::opt_player_fields(dst) = *rec::opt_player_fields(src);
+    let dst_name = *(gobj::opt_player_name(dst) as *const *mut EeUWideString);
+    let src_name = *(gobj::opt_player_name(src) as *const *mut EeUWideString);
+    ee_uwstring_assign(dst_name, src_name);
+}
+
+unsafe fn largest_continent(kind: c_long) -> i64 {
+    let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
+    let idx = ee_sim::astar::cm_queries::ee_astar_cmq_largest_continent(cm, kind) as u16 as usize;
+    let mut n: usize = 0;
+    let ptr = ee_sim::astar::cm::ee_astar_cm_table(cm, ee_sim::astar::cm::EeAStarCmTable::Continents, &mut n);
+    *ptr.add(idx) as i64
+}
+
+extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
+    // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
+    unsafe { (*(list as *mut Vec<[c_long; 2]>)).push([x as c_long, y as c_long]) };
+}
+
+extern "C" fn ds_clear_tiles(list: *mut c_void) {
+    // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
+    unsafe { (*(list as *mut Vec<[c_long; 2]>)).clear() };
+}
+
+extern "C" fn du_push_error(ctx: *mut c_void, text: *const c_char) {
+    // SAFETY: live Vec<CString> from DuErrorsNew + C string from ee_error_checksum_compare
+    let bytes = unsafe { CStr::from_ptr(text).to_bytes() };
+    let cstr = std::ffi::CString::new(bytes).unwrap_or_default();
+    unsafe { (*(ctx as *mut Vec<std::ffi::CString>)).push(cstr) };
 }
 
 /// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
