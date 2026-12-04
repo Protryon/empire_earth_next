@@ -8,23 +8,7 @@
 #include <stddef.h>
 #include "rust/won_lobby/records.h"
 
-/// The six logic hosts still in `WONLobbyPrv.cpp`, registered once at start-up.
-struct EeWonLogicHosts {
-  EeWonLogicHostFn init;
-  EeWonRouteLogicHostFn routing;
-  EeWonLogicHostFn account;
-  EeWonLogicHostFn ping;
-  EeWonDlgLogicHostFn dialog;
-  EeWonLobbyHostFn lobbycpp;
-};
-
 extern "C" {
-
-/// Registers `WONLobbyPrv.cpp`'s logic hosts so `gameprv.rs` creates all 7 logics directly.
-///
-/// # Safety
-/// `hosts` must be null or point to a valid `EeWonLogicHosts` table.
-void ee_won_lobbyprv_set_logic_hosts(const EeWonLogicHosts *hosts);
 
 /// `LobbyAddComponentLoader(table, initFunc)`: creates and initializes the lobby singleton in Rust.
 ///

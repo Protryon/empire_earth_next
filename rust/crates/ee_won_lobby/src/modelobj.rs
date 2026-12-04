@@ -687,15 +687,6 @@ pub(crate) fn shell_model(shell: isize) -> isize {
     unsafe { *((shell as usize + SHELL_MODEL) as *const isize) }
 }
 
-/// The EE game's host (`EELobbyGameHost`), registered once at start-up so Rust-made `LobbyGame`s carry it.
-static EE_GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Registers `EELobbyGameHost` for Rust-made `LobbyGame` shells.
-#[no_mangle]
-pub extern "C" fn ee_won_model_set_ee_game_host(host: crate::eegame::EeWonEeGameHostFn) {
-    EE_GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
-}
-
 unsafe extern "C" fn made_model_host(_op: EeWonModelOp, _a: isize, _b: isize, _c: isize) -> isize {
     0
 }
@@ -734,33 +725,15 @@ pub fn made_new_held(kind: EeWonModelKind) -> isize {
     p
 }
 
-/// A new Rust-made `LobbyGame` of `game_type` (0 references), with its `EeWonEeGame` when registered.
+/// A new Rust-made `LobbyGame` of `game_type` (0 references), with its `EeWonEeGame`.
 pub fn made_new_game(game_type: isize) -> *mut c_void {
     let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as *mut c_void;
-    let host_addr = EE_GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
     let shell = ee_won_net::rckind::boxed_new_extra(
         |shell| {
             // SAFETY: `shell` is the new `RcBoxedExtra`
             let m = unsafe { ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty) };
-            let ee = if host_addr != 0 {
-                // SAFETY: stored by `ee_won_model_set_ee_game_host`
-                let h: crate::eegame::EeWonEeGameHostFn = Some(unsafe {
-                    std::mem::transmute::<
-                        usize,
-                        unsafe extern "C" fn(
-                            *mut c_void,
-                            crate::eegame::EeWonEeGameOp,
-                            isize,
-                            isize,
-                            isize,
-                            isize,
-                        ) -> isize,
-                    >(host_addr)
-                });
-                crate::eegame::ee_won_eegame_new_model(shell, h) as *mut c_void
-            } else {
-                std::ptr::null_mut()
-            };
+            let ee = crate::eegame::ee_won_eegame_new_model(shell, Some(crate::gamelogic::game_ee_game_host))
+                as *mut c_void;
             (m as *mut c_void, ee)
         },
         free_made_game,

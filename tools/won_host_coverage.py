@@ -166,7 +166,9 @@ CHECKS = [
                # the texts' reads and the events' members (R6 WON GUI round 40)
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "route_op"),
                # the completions and runs (R6 WON lobby and network round 40)
-               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "route_op")],
+               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "route_op"),
+               # R6 WON round 57: RoutingHost in Rust
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_routing_host")],
          allowed={v: "R6 WON lobby and network round 42: the game answers ConnAdvertise whole (logicshell.rs route_op "
                      "over modelbuf.rs summary_bytes); netlogicops.rs's composition of it reaches the drivers' hosts only"
                   for v in ("BufNew", "GameWriteSummary", "ConnCreateGameObject")}),
@@ -213,7 +215,9 @@ CHECKS = [
                # the logics' ops on the model shells and the saves of the settings (R6 WON round 55)
                (RS / "ee_won_lobby" / "src" / "modelobj.rs", "game_lobby_op"),
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "game_lobby_op"),
-               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "lobby_op")],
+               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "lobby_op"),
+               # R6 WON round 57: ee_won_lobbycpp_call in Rust
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_lobbycpp_host")],
          allowed={v: "R6 WON lobby and network round 42: the game answers LanSummaryTake whole (lobbyops.rs game_lobby_op "
                      "over modelbuf.rs summary_bytes); lobbyops.rs's composition of it reaches the drivers' hosts only"
                   for v in ("GameWriteSummary", "WbufSink")}),
@@ -230,7 +234,11 @@ CHECKS = [
                # the dir servers' failure note (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "game_only_op"),
                # the ping logic's completions, runs, receive and tracker (R6 WON lobby and network round 40)
-               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "logic_op")],
+               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "logic_op"),
+               # R6 WON round 57: InitHost, AccountHost, PingLogicHost in Rust
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_init_host"),
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_account_host"),
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_ping_host")],
          # R6 WON round 40: a ping op's body answers these itself in the game (logics.rs run_hook, elapsed); the
          # drivers' hosts otherwise
          allowed={v: "the ping op's Rust body answers it on its real op (logics.rs)" for v in ("RequestSend", "Elapsed")}
@@ -251,7 +259,9 @@ CHECKS = [
                (RS / "ee_game" / "src" / "won_glue.rs", "eegame_layer"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
                (RS / "ee_won_lobby" / "src" / "eesplit.rs", "game_op"),
-               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "eegame_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "eegame_op"),
+               # R6 WON round 57: EELobbyGameHost in Rust
+               (RS / "ee_won_lobby" / "src" / "gamelogic.rs", "game_ee_game_host")], allowed={}),
     # the saved game transfer's calls out (R6 WONLobby round 28: its network ops netops.rs's in the game)
     dict(enum="EeWonEeXferOp", header="won_lobby/eexfer.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
