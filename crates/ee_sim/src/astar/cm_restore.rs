@@ -89,20 +89,15 @@ pub(crate) fn owner(h: u64, io: &mut EeAStarCmIo) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_astar_cm_restore_loaded(r: *mut EeAStarCmRecord) -> bool {
     let bytes = crate::astar::cm_file::take_loaded();
-    // SAFETY: the caller's contract; the block's bytes
-    !bytes.is_empty() && unsafe { ee_astar_cm_restore_regions(r, bytes.as_ptr(), bytes.len()) }
+    // SAFETY: the caller's contract
+    !bytes.is_empty() && restore_regions(unsafe { &mut *r }, &bytes)
 }
 
 /// `EERestoreContinentRegions` after its block was taken: false when the block could not be read (the regions are
 /// built again).
-///
-/// # Safety
-/// `r` is the manager's live record; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_restore_regions(r: *mut EeAStarCmRecord, data: *const u8, len: usize) -> bool {
-    // SAFETY: the caller's contract
-    let load = unsafe { cm_io::ee_astar_cm_read_regions(r, data, len) };
-    if load.is_null() {
+fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
+    // SAFETY: the manager's tables live; the layout and host registered (the load's caller)
+    let Some(info) = (unsafe { cm_io::read_regions(r, block) }) else {
         debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
         host(EE_ASTAR_CM_CLEAR_MAP, 0, [0; 4]);
         host(EE_ASTAR_CM_BUILD_MAP, 0, [0; 4]);
@@ -111,9 +106,7 @@ pub unsafe extern "C" fn ee_astar_cm_restore_regions(r: *mut EeAStarCmRecord, da
             host(EE_ASTAR_CM_REGISTER, 0, [p as i64, 1, 0, 0]);
         }
         return false;
-    }
-    // SAFETY: the load just made
-    let info = unsafe { cm_io::ee_astar_cm_load_info(load) };
+    };
     if info.unknown_owners != 0 {
         debug(&format!(
             "EEAIContinentSave: {} serials named areas of no known owner in the saved game\n",
@@ -125,18 +118,11 @@ pub unsafe extern "C" fn ee_astar_cm_restore_regions(r: *mut EeAStarCmRecord, da
     }
     // the herds and towns the load made again: their saved serials (by player and id), else the load's
     let mut saved: [BTreeMap<(i64, i64), c_ulong>; 2] = [BTreeMap::new(), BTreeMap::new()];
-    for (k, map) in saved.iter_mut().enumerate() {
-        let mut count = 0usize;
-        // SAFETY: as above
-        let o = unsafe { cm_io::ee_astar_cm_load_owned(load, k == 1, &mut count) };
-        for i in 0..count {
-            // SAFETY: the load's list
-            let e = unsafe { &*o.add(i) };
-            map.insert((e.player, e.index), e.serial as c_ulong);
+    for (map, list) in saved.iter_mut().zip([&info.towns, &info.herds]) {
+        for &[player, index, serial] in list {
+            map.insert((player, index), serial as c_ulong);
         }
     }
-    // SAFETY: as above, not used again
-    unsafe { cm_io::ee_astar_cm_load_free(load) };
     let mut unmatched: c_ulong = 0;
     let (towns, herds) = (owned(0), owned(1));
     for ((p, ts), (_, hs)) in towns.iter().zip(herds.iter()) {

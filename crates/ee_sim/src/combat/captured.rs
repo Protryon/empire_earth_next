@@ -117,65 +117,29 @@ pub unsafe extern "C" fn ee_combat_effect_weapon_point(
 }
 
 /// EEToHitTable::GetAttackFactor, with its CBAF record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_attack_factor_captured(input: *const EeCombatAttackFactorIn) -> f32 {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
-    let output = attack_factor(input);
-    record(b"CBAF", input, &output);
-    output
-}
-
 /// EEUnitClass::GetElevationFactor, with its CBEL record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_elevation_captured(input: *const EeCombatElevationIn) -> f32 {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_elevation_captured(input: &EeCombatElevationIn) -> f32 {
     let output = elevation(input);
     record(b"CBEL", input, &output);
     output
 }
 
 /// EEComplexUnit::ApplyMorale, with its CBMO record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_morale_captured(input: *const EeCombatMoraleIn) -> i32 {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_morale_captured(input: &EeCombatMoraleIn) -> i32 {
     let output = morale(input);
     record(b"CBMO", input, &output);
     output
 }
 
 /// EEUnit::TakeHit's hit points, with its CBTH record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_hit_points_captured(input: *const EeCombatHitPointsIn) -> EeCombatHitPointsOut {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_hit_points_captured(input: &EeCombatHitPointsIn) -> EeCombatHitPointsOut {
     let output = hit_points(input);
     record(b"CBTH", input, &output);
     output
 }
 
 /// EEUnit::TakeHit's damage effect test, with its CBDE record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_damage_effect_captured(input: *const EeCombatDamageEffectIn) -> i32 {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_damage_effect_captured(input: &EeCombatDamageEffectIn) -> i32 {
     let output = damage_effect(input);
     record(b"CBDE", input, &output);
     output
@@ -203,26 +167,14 @@ pub fn ee_combat_heal_captured(input: &EeCombatHealIn) -> EeCombatHealOut {
 }
 
 /// EEGetConversionCost, with its CBCC record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_conversion_cost_captured(input: *const EeCombatConversionCostIn) -> i32 {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_conversion_cost_captured(input: &EeCombatConversionCostIn) -> i32 {
     let output = conversion_cost(input);
     record(b"CBCC", input, &output);
     output
 }
 
 /// UpdateConversion's clock and chance, with its CBCV record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_conversion_captured(input: *const EeCombatConversionIn) -> EeCombatConversionOut {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatConversionOut {
     let output = conversion(input);
     record(b"CBCV", input, &output);
     output
@@ -273,7 +225,9 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(
     }
     drop(t);
     // SAFETY: a live record
-    unsafe { ee_combat_attack_factor_captured(&input) }
+    let output = attack_factor(&input);
+    record(b"CBAF", &input, &output);
+    output
 }
 
 #[cfg(test)]

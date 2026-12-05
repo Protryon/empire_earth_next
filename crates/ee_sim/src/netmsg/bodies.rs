@@ -1005,9 +1005,10 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     let hp = b.hp(u);
                     let max = if hp > 0 { b.fact(u, EE_NETMSG_UNIT_MAX_HIT_POINTS) } else { 1 };
                     let can = hp > 0 && b.fact(u, EE_NETMSG_UNIT_CAN_DISBAND) != 0;
-                    let mut fraction = 0.0f32;
-                    // SAFETY: a local
-                    let refund = unsafe { decide::ee_netmsg_disband_refund(hp, max, can as u8, &mut fraction) };
+                    let (refund, fraction) = match crate::netmsg::execute::disband_refund(hp, max, can) {
+                        Some(f) => (1u8, f),
+                        None => (0u8, 0.0f32),
+                    };
                     b.decision(KIND_DISBAND_REFUND, &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64]);
                     if refund != 0 {
                         b.op(EE_NETMSG_OP_DISBAND, p, u, &[], &[fraction]);
@@ -1686,15 +1687,14 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
 
 /// `EEMPayTribute`'s order of the resources (the decision), recorded.
 fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7], text: bool) -> Vec<u8> {
-    let mut order = [0u8; 5];
-    // SAFETY: 7 amounts, room for 5
-    let n = unsafe { decide::ee_netmsg_tribute_order(amounts.as_ptr(), text as u8, order.as_mut_ptr()) } as usize;
+    let order = crate::netmsg::execute::tribute_order(amounts, text);
+    let n = order.len();
     let mut v = vec![amounts[2] as i64, amounts[3] as i64, amounts[4] as i64, amounts[5] as i64, amounts[6] as i64];
     v.push(text as i64);
     v.push(n as i64);
     v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
     b.decision(KIND_TRIBUTE_ORDER, &v);
-    order[..n].to_vec()
+    order
 }
 
 /// The units lane's bodies for the orders: `ee_rust` registers them at start (`ee_rust_init`; ee_netmsg cannot depend

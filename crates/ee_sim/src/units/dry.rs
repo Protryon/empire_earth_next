@@ -440,12 +440,8 @@ impl<G: Host> Host for DryHost<G> {
         // EEActiveGroup::Fill: the units the store's test takes, in the selection's order (the dry host sorts neither
         // the selection nor the group: the sort is logged)
         let from = group_units(selection);
-        let mut taken = vec![0u32; from.len() + 1];
-        // SAFETY: `from` holds its ids and `taken` room for them
-        let n = unsafe {
-            crate::units::ffi::ee_units_fill_members(from.as_ptr(), from.len(), i64::from(slot), taken.as_mut_ptr())
-        };
-        set_group_units(group, taken[..n].iter().map(|&k| from[k as usize]).collect());
+        let taken = crate::units::ffi::fill_members(&from, i64::from(slot));
+        set_group_units(group, taken.iter().map(|&k| from[k as usize]).collect());
         log(&[FILL, tag(group) as u32, tag(selection) as u32, sort as u32, slot as u32]);
         log_ids(&group_units(group));
     }

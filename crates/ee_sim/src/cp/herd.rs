@@ -122,6 +122,41 @@ pub struct EeHerdFields {
     pub mLists: *mut EeHerdLists,
 }
 
+impl Default for EeHerdFields {
+    fn default() -> Self {
+        Self {
+            mBounds2: EeHerdRect::default(),
+            mP94: EeHerdPoint::default(),
+            mCenter: EeHerdPoint::default(),
+            mAnimal: 0,
+            mPathRequest: 0,
+            mPlayer: 0,
+            mLeader: 0,
+            mTarget: 0,
+            mFB8: 0.0,
+            mAnimalID: 0,
+            mGrazeAreaID: 0,
+            mState: 0,
+            mLC8: 0,
+            mBirthTimer: 0,
+            mFollowTime: 0,
+            mNextUpdateTime: 0,
+            mLD8: 0,
+            mChaseTime: 0,
+            mHuntTime: 0,
+            mLE4: 0,
+            mRadiusSquared: 0,
+            mNumYoung: 0,
+            mMaxUnits: 0,
+            mContinent: 0,
+            mID: 0,
+            mBreeds: false,
+            mIsActive: false,
+            mLists: std::ptr::null_mut(),
+        }
+    }
+}
+
 /// A herd (player/tech round 11: a Rust allocation; was the C++ class `EEHerd : EEAIArea, EeHerdFields`, ee/EEHerd.h):
 /// the area first (the handle is its `EEAIArea*`: the continent manager's areas read the same way, astar objects.rs),
 /// then the herd's record. Made by `ee_cp_herd_new`/`ee_cp_herd_new_default`, freed by `ee_cp_herd_delete`.
@@ -208,12 +243,8 @@ impl Default for EeHerdIo {
 }
 
 /// Pushes a row onto an operation's list (`EeHerdIo::list`, `list2`).
-///
-/// # Safety
-/// `list` is a list of a running operation (a `Vec<[i64; 4]>`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_push(list: *mut c_void, a: i64, b: i64, c: i64, d: i64) {
-    // SAFETY: the caller's contract
+pub fn ee_cp_herd_push(list: *mut c_void, a: i64, b: i64, c: i64, d: i64) {
+    // SAFETY: `list` is always a live `Vec<[i64; 4]>` from `Herd`/`Town`
     unsafe { (*(list as *mut Vec<[i64; 4]>)).push([a, b, c, d]) }
 }
 

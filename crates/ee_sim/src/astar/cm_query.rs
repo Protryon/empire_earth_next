@@ -313,41 +313,6 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, x: c_long, y: c_long, empty: 
 
 // ---- the C interface
 
-/// The tile lookups: `kind` 0 choke point, 1 forest, 2 hill, 3 path area, 4 continent (`GetContinentAt`).
-///
-/// # Safety
-/// `r` the manager's record; its objects live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_area_at(r: *const EeAStarCmRecord, kind: i32, x: c_long, y: c_long) -> u64 {
-    let r = &*r;
-    match kind {
-        0 => choke_point_at(r, x, y),
-        1 => forest_at(r, x, y),
-        2 => hill_at(r, x, y),
-        3 => path_area_at(r, x, y),
-        _ => continent_at(r, x, y),
-    }
-}
-
-/// `EEAIContinent::GetPathAreaAt` (`object` a continent) or `EEAIPathSector::GetPathAreaAt` (a sector).
-///
-/// # Safety
-/// As `ee_astar_cm_area_at`; `object` a live continent or sector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_object_path_area_at(
-    r: *const EeAStarCmRecord,
-    object: u64,
-    sector: bool,
-    x: c_long,
-    y: c_long,
-) -> u64 {
-    if sector {
-        sector_path_area_at(&*r, object, x, y)
-    } else {
-        continent_path_area_at(&*r, object, x, y)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

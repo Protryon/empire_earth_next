@@ -451,13 +451,6 @@ pub unsafe extern "C" fn ee_astar_cm_init(r: *mut EeAStarCmRecord) {
     (*r).init();
 }
 
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_free(r: *mut EeAStarCmRecord) {
-    (*r).free();
-}
-
 /// Table `table`'s entries (the objects' addresses by id, 0 none); `count` gets its size. Valid until it changes.
 ///
 /// # Safety
@@ -477,123 +470,27 @@ pub unsafe extern "C" fn ee_astar_cm_table(
     }
 }
 
-/// `table.resize(count, NULL)` (entries below `count` kept).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table_resize(r: *mut EeAStarCmRecord, table: EeAStarCmTable, count: usize) {
-    (*r).tables_mut().tables[table as usize].resize(count, 0);
-}
-
-/// `table[id] = object` (the table grows to hold `id` when `grow`: `push_back` past its end; else an id past the
-/// end is ignored).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table_set(r: *mut EeAStarCmRecord, table: EeAStarCmTable, id: usize, object: u64) {
-    let t = &mut (*r).tables_mut().tables[table as usize];
-    if id < t.len() {
-        t[id] = object;
+impl EeAStarCmRecord {
+    /// `Reset`'s part on the record and tables: the counters, the serial table, the pending tiles, the shore lists
+    /// and the free path area ids (the caller deletes the objects first and empties the object tables).
+    pub fn reset_tables(&mut self) {
+        self.reset_counters();
+        let t = self.tables_mut();
+        t.areas.clear();
+        t.sector_tiles.clear();
+        for s in t.shore.iter_mut() {
+            s.clear();
+        }
+        t.free[EeAStarCmFree::PathAreas as usize].clear();
     }
-}
 
-/// The pending sectors' count (`mSectorTiles.size()`).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_sector_tiles_count(r: *const EeAStarCmRecord) -> usize {
-    (*r).tables().sector_tiles.len()
-}
-
-/// Empties the pending sector tiles.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_clear_sector_tiles(r: *mut EeAStarCmRecord) {
-    (*r).tables_mut().sector_tiles.clear();
-}
-
-/// Replaces a shore list with `count` tiles.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`; `tiles` holds `count` points (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_set_shore(
-    r: *mut EeAStarCmRecord,
-    list: EeAStarCmShore,
-    tiles: *const EeHullPoint,
-    count: usize,
-) {
-    let s = &mut (*r).tables_mut().shore[list as usize];
-    s.clear();
-    if count > 0 {
-        s.extend_from_slice(std::slice::from_raw_parts(tiles, count));
+    /// `DeletePathSectors`' part after the sectors are deleted: the last sub sector id, its free ids, the sector grid.
+    pub fn sectors_deleted(&mut self) {
+        self.tables_mut().tables[EeAStarCmTable::PathSectors as usize].clear();
+        self.last_sub_sector_id = 0;
+        self.tables_mut().free[EeAStarCmFree::SubSectors as usize].clear();
+        self.reset_sectors();
     }
-}
-
-/// `IsShoreTile`: `std::binary_search` of (x, y) in the shore list.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_is_shore(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> bool {
-    (*r).tables().is_shore(EeHullPoint { x, y })
-}
-
-/// Appends `count` ids to a free id list (`insert(end, ...)` / `push_back`); `clear` empties it first.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`; `ids` holds `count` ids (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_add_free_ids(
-    r: *mut EeAStarCmRecord,
-    list: EeAStarCmFree,
-    ids: *const u16,
-    count: usize,
-    clear: bool,
-) {
-    let f = &mut (*r).tables_mut().free[list as usize];
-    if clear {
-        f.clear();
-    }
-    if count > 0 {
-        f.extend_from_slice(std::slice::from_raw_parts(ids, count));
-    }
-}
-
-/// `Reset`'s part on the record and tables: the counters, the serial table, the pending tiles, the shore lists
-/// and the free path area ids (the C++ deletes the objects first and empties the object tables).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_reset(r: *mut EeAStarCmRecord) {
-    let r = &mut *r;
-    r.reset_counters();
-    let t = r.tables_mut();
-    t.areas.clear();
-    t.sector_tiles.clear();
-    for s in t.shore.iter_mut() {
-        s.clear();
-    }
-    t.free[EeAStarCmFree::PathAreas as usize].clear();
-}
-
-/// `DeletePathSectors`' part after the sectors are deleted: the last sub sector id, its free ids, the sector grid.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_sectors_deleted(r: *mut EeAStarCmRecord) {
-    let r = &mut *r;
-    r.tables_mut().tables[EeAStarCmTable::PathSectors as usize].clear();
-    r.last_sub_sector_id = 0;
-    r.tables_mut().free[EeAStarCmFree::SubSectors as usize].clear();
-    r.reset_sectors();
 }
 
 #[cfg(test)]
@@ -649,8 +546,7 @@ mod tests {
         let mut r = record();
         assert_eq!(r.new_sub_sector_id(), 1);
         assert_eq!(r.new_sub_sector_id(), 2);
-        // SAFETY: the record is initialised
-        unsafe { ee_astar_cm_add_free_ids(&mut *r, EeAStarCmFree::SubSectors, [9u16, 4].as_ptr(), 2, false) };
+        r.tables_mut().free[EeAStarCmFree::SubSectors as usize].extend_from_slice(&[9u16, 4]);
         assert_eq!(r.new_sub_sector_id(), 4);
         assert_eq!(r.new_sub_sector_id(), 9);
         assert_eq!(r.new_sub_sector_id(), 3);
@@ -693,8 +589,7 @@ mod tests {
             EeHullPoint { x: 1, y: 3 },
             EeHullPoint { x: 1, y: 5 },
         ];
-        // SAFETY: three tiles
-        unsafe { ee_astar_cm_set_shore(&mut *r, EeAStarCmShore::Shore, tiles.as_ptr(), 4) };
+        r.tables_mut().shore[EeAStarCmShore::Shore as usize].extend_from_slice(&tiles);
         assert!(r.tables().is_shore(EeHullPoint { x: 2, y: 3 }));
         assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 3 }));
         assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 5 }));

@@ -18,7 +18,7 @@ use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
 use crate::units::uu_tiles::{self, Tile};
-use crate::units::uu_world::{self, EeUnitsUuSoundView, UuWorld};
+use crate::units::uu_world::{self, UuWorld};
 use crate::world::{UnitView, WorldRead};
 
 /// A unit's view for a note's reads (the unit is the caller's live unit).
@@ -53,24 +53,6 @@ pub(crate) fn square_ring(x: i32, y: i32, width: i32, height: i32, square: bool)
     tiles
 }
 
-/// [`square_ring`] into `out` (replaced).
-///
-/// # Safety
-/// `out` is a live `std::vector<U2DPoint<long> >`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_square_ring(
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: u8,
-    out: *mut c_void,
-) {
-    let tiles = square_ring(x, y, width, height, square != 0);
-    // SAFETY: the caller's contract
-    unsafe { set_tiles(out, &tiles) };
-}
-
 /// `EEGetSquareRingTiles` (33).
 pub(crate) fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
     let n = Note::begin(33);
@@ -88,24 +70,10 @@ pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut
     n.t(tiles);
 }
 
-/// [`tiles_in_radius`] on a C++ tile vector.
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: u8, io: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(io);
-        tiles_in_radius(x, y, radius, inclusive != 0, &mut tiles);
-        set_tiles(io, &tiles);
-    }
-}
-
 /// `EEGetTilesNearPoint` (34) (appended to `io`).
 ///
 /// # Safety
-/// As [`ee_units_uu_square_ring`]; `point` holds three floats.
+/// `io` is a live `std::vector<U2DPoint<long> >`; `point` holds three floats.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
     // SAFETY: the caller's contract
@@ -146,43 +114,21 @@ pub unsafe extern "C" fn ee_units_uu_drop_tiles(which: i32, io: *mut c_void) {
 }
 
 /// `EEGetNextTile` (30).
-///
-/// # Safety
-/// `out` holds two `int32_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_tile_in_direction(
-    x: i32,
-    y: i32,
-    direction: i32,
-    distance: i32,
-    out: *mut [i32; 2],
-) {
+pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
     let n = Note::begin(30);
     n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
     let t = uu_tiles::tile_in_direction(x, y, direction, distance);
-    // SAFETY: the caller's contract
-    unsafe { *out = t };
     n.i(t[0].into()).i(t[1].into());
+    t
 }
 
 /// `EEMoveInDirection` (31).
-///
-/// # Safety
-/// `out` holds two floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_move_in_direction(
-    x: f32,
-    y: f32,
-    direction: i32,
-    distance: i32,
-    out: *mut [f32; 2],
-) {
+pub fn move_in_direction(x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
     let n = Note::begin(31);
     n.f(x).f(y).i(direction.into()).i(distance.into());
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
-    // SAFETY: the caller's contract
-    unsafe { *out = p };
     n.f(p[0]).f(p[1]);
+    p
 }
 
 /// `EEGetTileDirection` (14).
@@ -196,30 +142,20 @@ pub extern "C" fn ee_units_uu_tile_direction(x1: i32, y1: i32, x2: i32, y2: i32)
 }
 
 /// `EEGetSlotTile` (45).
-///
-/// # Safety
-/// `out` holds two `int32_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_slot_tile(x: i32, y: i32, direction: i32, out: *mut [i32; 2]) {
+pub fn slot_tile(x: i32, y: i32, direction: i32) -> [i32; 2] {
     let n = Note::begin(45);
     n.i(x.into()).i(y.into()).i(direction.into());
     let t = uu_tiles::slot_tile([x, y], direction);
-    // SAFETY: the caller's contract
-    unsafe { *out = t };
     n.i(t[0].into()).i(t[1].into());
+    t
 }
 
 /// `EEOrientWallPiece(transformation, corner, raised)`: the piece's frame set; a turning piece faces its yaw
 /// (`SetOrientationYPR(yaw, 0, 0)`; the raised corners are unused, as in the original).
-///
-/// # Safety
-/// `t` is a live transformation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_orient_wall_piece(t: *mut GeTransformation, corner: i32) -> std::ffi::c_long {
+pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> std::ffi::c_long {
     let piece = uu_tiles::wall_piece(corner);
     if piece.turns != 0 {
-        // SAFETY: the caller's contract
-        unsafe { (*t).set_orientation(ee_base::math::transform::RotationOrder::Ypr, piece.yaw, 0.0, 0.0) };
+        t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
     }
     piece.frame_set as std::ffi::c_long
 }
@@ -295,25 +231,6 @@ pub(crate) fn ring_corners(corners: i32, x: i32, y: i32, width: i32, height: i32
     tiles
 }
 
-/// [`ring_corners`] into `out` (replaced).
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_ring_corners(
-    corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: u8,
-    out: *mut c_void,
-) {
-    let tiles = ring_corners(corners, x, y, width, height, square != 0);
-    // SAFETY: the caller's contract
-    unsafe { set_tiles(out, &tiles) };
-}
-
 /// `EEGetSortedRingTiles` (6), noted: the tiles.
 pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range: i32, corners: i32) -> Vec<Tile> {
     let n = Note::begin(6);
@@ -336,35 +253,6 @@ pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
     count
 }
 
-/// `EEGetUnitsOn` (`which` 0: appended to `io`), `EEGetUnitsOnTiles` (1, not noted); the number found (all of `io`
-/// for 1).
-///
-/// # Safety
-/// `tiles` a live tile vector, `io` a live `std::vector<EEUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_on(which: i32, tiles: *const c_void, io: *mut c_void) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let at = tiles_of(tiles);
-        let mut units = units_of(io);
-        let count = if which == 0 { units_on(&at, &mut units) } else { uu::units_on_tiles(&mut Game, &at, &mut units) };
-        set_units(io, &units);
-        count
-    }
-}
-
-/// `EEGetUnitsOnTile` (41): `io` replaced by the units of tile (x, y); their number.
-///
-/// # Safety
-/// `io` a live `std::vector<EEUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_on_tile(x: i32, y: i32, io: *mut c_void) -> i32 {
-    let (count, units) = units_on_tile(x, y);
-    // SAFETY: the caller's contract
-    unsafe { set_units(io, &units) };
-    count
-}
-
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
 pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
     let n = Note::begin(41);
@@ -375,29 +263,7 @@ pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
     (count, units)
 }
 
-/// `EEGetUnitsInRectangle` (38) over a screen rectangle: the units of its tiles (`UMFloor` of each side, every
-/// column from the left, each from the top) appended to `io` as `EEGetUnitsOnTiles` does; their number.
-///
-/// # Safety
-/// `io` a live `std::vector<EEUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_in_rectangle(
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-    io: *mut c_void,
-) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut units = units_of(io);
-        let count = units_in_rectangle(left, top, right, bottom, &mut units);
-        set_units(io, &units);
-        count
-    }
-}
-
-/// [`ee_units_uu_units_in_rectangle`] into a Rust list (appended).
+/// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
 pub fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(38);
     n.f(left).f(top).f(right).f(bottom).us(units);
@@ -445,21 +311,6 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
     count
 }
 
-/// [`player_units_of_type`] on a C++ unit vector.
-///
-/// # Safety
-/// `io` a live `std::vector<EEUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_player_units_of_type(unit_type: i32, index: i32, io: *mut c_void) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut units = units_of(io);
-        let count = player_units_of_type(unit_type, index, &mut units);
-        set_units(io, &units);
-        count
-    }
-}
-
 /// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44): into `io` as the C++ did.
 ///
 /// # Safety
@@ -473,20 +324,6 @@ pub fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
         uu::resource_spots(&mut Game, unit, tiles);
     }
     n.t(tiles);
-}
-
-/// [`unit_tiles`] on a C++ tile vector.
-///
-/// # Safety
-/// `unit` a live unit, `io` a live tile vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_unit_tiles(which: i32, unit: u64, io: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(io);
-        unit_tiles(which, unit, &mut tiles);
-        set_tiles(io, &tiles);
-    }
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
@@ -518,20 +355,13 @@ pub unsafe extern "C" fn ee_units_uu_farm_drop_sites(unit: u64, io: *mut c_void)
 }
 
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
-///
-/// # Safety
-/// `unit` a live unit, `ring` a live `int32_t`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_find_free_farm(unit: u64, free_only: u8, ring: *mut i32) -> u64 {
+pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let n = Note::begin(17);
-    // SAFETY: the caller's contract
-    unsafe {
-        n.u(unit).i(free_only.into()).i((*ring).into());
-        let farm = uu::find_free_farm(&mut Game, unit, free_only != 0, &mut *ring);
-        let complex = with_unit(farm, |f| f.complex_unit_handle());
-        n.u(complex).i((*ring).into());
-        complex
-    }
+    n.u(unit).i(i64::from(free_only)).i((*ring).into());
+    let farm = uu::find_free_farm(&mut Game, unit, free_only, ring);
+    let complex = with_unit(farm, |f| f.complex_unit_handle());
+    n.u(complex).i((*ring).into());
+    complex
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
@@ -546,25 +376,6 @@ pub unsafe extern "C" fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_
         for (k, p) in pieces.iter().enumerate() {
             *out.add(k) = *p as std::ffi::c_long;
         }
-    }
-}
-
-/// `EEMakeWallJunctions`.
-///
-/// # Safety
-/// `units` holds `count` live complex units; `placed` a live tile vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_make_wall_junctions(
-    units: *const u64,
-    count: u32,
-    placed: *const c_void,
-    player: u64,
-    map: u64,
-) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let list = if count == 0 { &[][..] } else { std::slice::from_raw_parts(units, count as usize) };
-        uu::make_wall_junctions(&mut Game, list, &tiles_of(placed), player, map);
     }
 }
 
@@ -598,25 +409,6 @@ pub(crate) fn tile_units_standing(
     (any, units)
 }
 
-/// [`tile_units_standing`] into `out` (replaced).
-///
-/// # Safety
-/// `out` a live `std::vector<EEUnit*>`; `tile` a live tile or 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_tile_units_standing(
-    player: u64,
-    unit_type: i32,
-    tile: u64,
-    ignore_owner: u8,
-    standing: i32,
-    out: *mut c_void,
-) -> u8 {
-    let (any, units) = tile_units_standing(player, unit_type, tile, ignore_owner != 0, standing);
-    // SAFETY: the caller's contract
-    unsafe { set_units(out, &units) };
-    u8::from(any)
-}
-
 /// `EEIsTileUnblocked` (50).
 #[no_mangle]
 pub extern "C" fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) -> u8 {
@@ -638,12 +430,8 @@ pub extern "C" fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
-///
-/// # Safety
-/// `io` holds three floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_find_place_on_tile(
+pub fn find_place_on_tile(
     unit: u64,
     unit_class: u64,
     x: i32,
@@ -652,19 +440,16 @@ pub unsafe extern "C" fn ee_units_uu_find_place_on_tile(
     to_x: i32,
     to_y: i32,
     square: i32,
-    io: *mut [f32; 3],
-) -> u8 {
+    io: &mut [f32; 3],
+) -> bool {
     let n = Note::begin(4);
     n.u(unit).c(unit_class).i(x.into()).i(y.into()).i(size.into()).i(to_x.into()).i(to_y.into()).i(square.into());
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut p = *io;
-        let found = uu::find_place_on_tile(&mut Game, unit, unit_class, x, y, size, to_x, to_y, square, &mut p);
-        (*io)[0] = p[0];
-        (*io)[1] = p[1];
-        n.b(found).p(*io);
-        u8::from(found)
-    }
+    let mut p = *io;
+    let found = uu::find_place_on_tile(&mut Game, unit, unit_class, x, y, size, to_x, to_y, square, &mut p);
+    io[0] = p[0];
+    io[1] = p[1];
+    n.b(found).p(*io);
+    found
 }
 
 /// `EEGetTilesAroundUnit` (5): the tiles around `target` (its tile and size) for `unit` (`out` replaced).
@@ -679,24 +464,6 @@ pub(crate) fn tiles_around(unit: u64, target: u64, range: i32, corners: i32, vir
         uu::tiles_around(&mut Game, unit, target, x as i32, y as i32, size as i32, range, corners, virtual_call);
     n.t(&tiles);
     tiles
-}
-
-/// [`tiles_around`] into `out` (replaced).
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`]; `target` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_tiles_around(
-    unit: u64,
-    target: u64,
-    range: i32,
-    corners: i32,
-    virtual_call: u8,
-    out: *mut c_void,
-) {
-    let tiles = tiles_around(unit, target, range, corners, virtual_call != 0);
-    // SAFETY: the caller's contract
-    unsafe { set_tiles(out, &tiles) }
 }
 
 /// `EEPickTileNear` (7): `io` as [`ee_units_uu_find_place_on_tile`]'s.
@@ -718,22 +485,6 @@ pub(crate) fn pick_tile_near(
     io[1] = p[1];
     n.b(found).p(*io);
     found
-}
-
-/// [`pick_tile_near`] over a C++ tile vector.
-///
-/// # Safety
-/// `tiles` a live tile vector; `io` holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_pick_tile_near(
-    tiles: *const c_void,
-    unit: u64,
-    container: u64,
-    ignore_blocked_line: u8,
-    io: *mut [f32; 3],
-) -> u8 {
-    // SAFETY: the caller's contract
-    unsafe { u8::from(pick_tile_near(&tiles_of(tiles), unit, container, ignore_blocked_line != 0, &mut *io)) }
 }
 
 /// `EEFindPlacement` (10): `m` (a `GETransformation`'s matrix) is turned and moved to the place found.
@@ -785,22 +536,9 @@ pub unsafe extern "C" fn ee_units_uu_find_placement(
     }
 }
 
-/// `EEGetNearestFootprintTile`: the squared distance; the tile into `out`.
-///
-/// # Safety
-/// `point` holds three floats, `out` two `int32_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_nearest_footprint_tile(
-    unit: u64,
-    point: *const [f32; 3],
-    out: *mut [i32; 2],
-) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let (d, at) = uu::nearest_footprint_tile(&mut Game, unit, *point);
-        *out = at;
-        d
-    }
+/// `EEGetNearestFootprintTile`: the squared distance and the tile.
+pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
+    uu::nearest_footprint_tile(&mut Game, unit, point)
 }
 
 /// `EETurnAway` (32).
@@ -901,98 +639,60 @@ pub extern "C" fn ee_units_uu_unit_block_takes(
     u8::from(r)
 }
 
-/// `EEAdjustNavalPath` (1): with `smooth`, the kept points' indices into `kept` (room for `count`); their number
-/// (every point without `smooth`).
-///
-/// # Safety
-/// `points` holds `count` points, `kept` `count` indices.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_naval_path(
-    unit: u64,
-    points: *const [f32; 3],
-    count: u32,
-    smooth: u8,
-    kept: *mut u32,
-) -> u32 {
+/// `EEAdjustNavalPath` (1): with `smooth`, the kept points' indices (every point without `smooth`).
+pub fn naval_path(unit: u64, path: &[[f32; 3]], smooth: bool) -> Vec<u32> {
     let n = Note::begin(1);
-    // SAFETY: the caller's contract
-    unsafe {
-        let path = if count == 0 { &[][..] } else { std::slice::from_raw_parts(points, count as usize) };
-        n.u(unit).ps(path).i(smooth.into());
-        let out: Vec<u32> = if smooth != 0 {
-            let xy: Vec<[f32; 2]> = path.iter().map(|p| [p[0], p[1]]).collect();
-            uu_place::naval_path(&mut Game, unit, &xy)
-        } else {
-            (0..count).collect()
-        };
-        std::ptr::copy_nonoverlapping(out.as_ptr(), kept, out.len().min(count as usize));
-        if n.on() {
-            let new_path: Vec<[f32; 3]> = out.iter().map(|&i| path[i as usize]).collect();
-            n.ps(&new_path);
-        }
-        out.len() as u32
+    n.u(unit).ps(path).i(i64::from(smooth));
+    let out: Vec<u32> = if smooth {
+        let xy: Vec<[f32; 2]> = path.iter().map(|p| [p[0], p[1]]).collect();
+        uu_place::naval_path(&mut Game, unit, &xy)
+    } else {
+        (0..path.len() as u32).collect()
+    };
+    if n.on() {
+        let new_path: Vec<[f32; 3]> = out.iter().map(|&i| path[i as usize]).collect();
+        n.ps(&new_path);
     }
+    out
 }
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.
-///
-/// # Safety
-/// `point` holds three floats, `m` sixteen; `unit` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_dock_ship_placement(
-    point: *const [f32; 3],
+pub fn dock_ship_placement(
+    point: [f32; 3],
     unit_class: u64,
     unit: u64,
-    face_point: u8,
-    facing_only: u8,
-    m: *mut [[f32; 4]; 4],
-) -> u8 {
+    face_point: bool,
+    facing_only: bool,
+    m: &mut [[f32; 4]; 4],
+) -> bool {
     let n = Note::begin(9);
-    // SAFETY: the caller's contract
-    let (found, m) = unsafe {
-        n.p(*point).c(unit_class).u(unit).i(face_point.into()).i(facing_only.into());
-        let mut t = GeTransformation { m: *m };
-        let found = uu_place::dock_ship_placement(
-            &mut Game,
-            *point,
-            unit_class,
-            unit,
-            face_point != 0,
-            facing_only != 0,
-            &mut t,
-        );
-        *m = t.m;
-        (found, t.m)
-    };
+    n.p(point).c(unit_class).u(unit).i(i64::from(face_point)).i(i64::from(facing_only));
+    let mut t = GeTransformation { m: *m };
+    let found = uu_place::dock_ship_placement(&mut Game, point, unit_class, unit, face_point, facing_only, &mut t);
+    *m = t.m;
     if n.on() {
         let yaw: f32 =
             with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| crate::world_field!(c.complex(), mLaunchYaw)));
-        n.b(found).m(&m).f(yaw);
+        n.b(found).m(&t.m).f(yaw);
     }
-    u8::from(found)
+    found
 }
 
 /// `EEFindOpenSpot` (0), `EEFindResourceSpot` (1, 27), `EEFindNextFreeTile` (2, 28), `EEGetWallSpot` (3, 29): `io`
 /// (the location) gets the spot.
-///
-/// # Safety
-/// `unit` and `target` live units; `io` holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_spot(which: i32, unit: u64, target: u64, io: *mut [f32; 3]) -> u8 {
-    // SAFETY: the caller's contract
-    let out = unsafe { &mut *io };
+pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
     if which == 0 {
-        return u8::from(uu_spots::find_open_spot(&mut Game, unit, target, out));
+        return uu_spots::find_open_spot(&mut Game, unit, target, io);
     }
     let n = Note::begin(26 + which as u32);
     n.u(unit).u(target);
     let found = match which {
-        1 => uu_spots::find_resource_spot(&mut Game, unit, target, out),
-        2 => uu_spots::find_next_free_tile(&mut Game, unit, target, out),
-        _ => uu_spots::wall_spot(&mut Game, unit, target, out),
+        1 => uu_spots::find_resource_spot(&mut Game, unit, target, io),
+        2 => uu_spots::find_next_free_tile(&mut Game, unit, target, io),
+        _ => uu_spots::wall_spot(&mut Game, unit, target, io),
     };
-    n.b(found).p(*out);
-    u8::from(found)
+    n.b(found).p(*io);
+    found
 }
 
 /// `EEGetAttackPart`.
@@ -1004,14 +704,8 @@ pub extern "C" fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
 // ---- round 2 (uu_world.rs) ----
 
 /// `EEGetSeabedDepth` (`which` 0, 51) and `EEAdjustDiveDepth` (1, 52): the point's new height.
-///
-/// # Safety
-/// `unit` is a live unit; `at` holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_seabed(which: i32, unit: u64, at: *const [f32; 3]) -> f32 {
+pub fn seabed(which: i32, unit: u64, at: [f32; 3]) -> f32 {
     let n = Note::begin(if which == 0 { 51 } else { 52 });
-    // SAFETY: the caller's contract
-    let at = unsafe { *at };
     n.u(unit).p(at);
     let z = if which == 0 {
         uu_world::seabed_depth(&mut Game, unit, at)
@@ -1050,28 +744,16 @@ pub unsafe extern "C" fn ee_units_uu_angle(
 }
 
 /// `EEGetHeadingBetween` (57): the ground heading from `from` to `to` (`UMArcTan2(-dx, dy)`).
-///
-/// # Safety
-/// The points hold three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_heading_between(from: *const [f32; 3], to: *const [f32; 3]) -> f32 {
+pub fn heading_between(from: [f32; 3], to: [f32; 3]) -> f32 {
     let n = Note::begin(57);
-    // SAFETY: the caller's contract
-    let (from, to) = unsafe { (*from, *to) };
     n.p(from).p(to);
     let r = uu_world::heading_between(from, to);
     n.f(r);
     r
 }
 
-/// `EEIsWithinReach` (`at` null, 60) and `EEIsWithinReachOf` (61).
-///
-/// # Safety
-/// The units are live; `at` is null or holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_within_reach(unit: u64, target: u64, at: *const [f32; 3]) -> u8 {
-    // SAFETY: the caller's contract
-    let at = unsafe { at.as_ref().copied() };
+/// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
+pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
     let n = Note::begin(if at.is_none() { 60 } else { 61 });
     if let Some(p) = at {
         n.p(p);
@@ -1079,7 +761,7 @@ pub unsafe extern "C" fn ee_units_uu_within_reach(unit: u64, target: u64, at: *c
     n.u(unit).u(target);
     let r = uu_world::within_reach(&mut Game, unit, target, at);
     n.b(r);
-    u8::from(r)
+    r
 }
 
 /// `EEIsFootprintVisibleTo` (62).
@@ -1093,18 +775,12 @@ pub extern "C" fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
 }
 
 /// `EEGetEscapePoint` (18) (`io` left alone without attackers).
-///
-/// # Safety
-/// `unit` is a live complex unit; `io` holds two floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_escape_point(unit: u64, io: *mut [f32; 2]) -> u8 {
+pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
     let n = Note::begin(18);
     n.u(unit);
-    // SAFETY: the caller's contract
-    let io = unsafe { &mut *io };
     let r = uu_world::escape_point(&mut Game, unit, io);
     n.b(r).f(io[0]).f(io[1]);
-    u8::from(r)
+    r
 }
 
 /// `EEAddToFootprintTiles` (`which` 0, 66), `EERemoveFromFootprintTiles` (1, 67), `EEAddBuildingRegion` (2, 69),
@@ -1216,77 +892,30 @@ pub extern "C" fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corne
 }
 
 /// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).
-///
-/// # Safety
-/// `wall` points to a u64.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_tile_top_above(x: i32, y: i32, height: f32, bare: u8, wall: *mut u64) -> u8 {
+pub fn tile_top_above(x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
     let n = Note::begin(77);
-    n.i(x.into()).i(y.into()).f(height).i(bare.into());
-    let (above, found) = uu_world::tile_top_above(&mut Game, x, y, height, bare != 0);
-    // SAFETY: the caller's contract
-    unsafe { *wall = found };
+    n.i(x.into()).i(y.into()).f(height).i(i64::from(bare));
+    let (above, found) = uu_world::tile_top_above(&mut Game, x, y, height, bare);
     n.u(found).b(above);
-    u8::from(above)
+    (above, found)
 }
 
-/// `EEIsLineBlocked` (78) (`wall` written only when a tile was asked, `last`: the last free tile).
-///
-/// # Safety
-/// `wall` points to a u64, `written` to a byte, `last` to two ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_line_blocked(
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    wall: *mut u64,
-    written: *mut u8,
-    last: *mut [i32; 2],
-) -> u8 {
+/// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
+pub fn line_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> (bool, Option<u64>, [i32; 2]) {
     let n = Note::begin(78);
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let (blocked, found, last_x, last_y) = uu_world::line_blocked(&mut Game, x1, y1, x2, y2);
-    // SAFETY: the caller's contract
-    unsafe {
-        *written = u8::from(found.is_some());
-        *wall = found.unwrap_or(0);
-        *last = [last_x, last_y];
-    }
     n.b(blocked).i(last_x.into()).i(last_y.into());
-    u8::from(blocked)
+    (blocked, found, [last_x, last_y])
 }
 
 /// `EEGetPathLengthTo` (80) (`tile` in and out).
-///
-/// # Safety
-/// `unit` is a live complex unit; `tile` holds two ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_path_length_to(unit: u64, tile: *mut [i32; 2], limit: u32, walls: u8) -> f32 {
+pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
     let n = Note::begin(80);
-    // SAFETY: the caller's contract
-    let tile = unsafe { &mut *tile };
-    n.u(unit).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(walls.into());
-    let r = uu_world::path_length_to(&mut Game, unit, tile, limit, walls != 0);
+    n.u(unit).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
+    let r = uu_world::path_length_to(&mut Game, unit, tile, limit, walls);
     n.f(r).i(tile[0].into()).i(tile[1].into());
     r
-}
-
-/// `EEComputeSoundParameters` (`out`: volume, pan, pitch) over the camera's view the caller gathered (kind 82:
-/// counted in the depth, never recorded).
-///
-/// # Safety
-/// `view` points to a view; `location` holds three floats, `out` three.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_sound_parameters(
-    view: *const EeUnitsUuSoundView,
-    volume: f32,
-    location: *const [f32; 3],
-    out: *mut [f32; 3],
-) {
-    let _n = Note::begin(82);
-    // SAFETY: the caller's contract
-    unsafe { *out = uu_world::sound_parameters(&*view, volume, *location) }
 }
 
 extern "C" {
@@ -1310,9 +939,8 @@ pub unsafe extern "C" fn ee_units_uu_compute_sound(
     let at = unsafe { *location };
     // SAFETY: the C++ host reads the world (the caller's thread holds it)
     let view = uu_world::sound_view(|w, l, o| unsafe { ee_units_uu_host_sound_view(w, l, o) }, at);
-    let mut out = [0.0f32; 3];
-    // SAFETY: the view and the buffers are this frame's
-    unsafe { ee_units_uu_sound_parameters(&view, volume, &at, &mut out) };
+    let _n = Note::begin(82);
+    let out = uu_world::sound_parameters(&view, volume, at);
     // SAFETY: the caller's contract
     unsafe {
         *volume_out = out[0];
@@ -1322,69 +950,43 @@ pub unsafe extern "C" fn ee_units_uu_compute_sound(
 }
 
 /// `EEGetDopplerPitch` (83)'s factor (`pitch` written unless silent or still).
-///
-/// # Safety
-/// `location` holds a matrix, `camera` three floats, `pitch` one.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_doppler_pitch(
+pub fn doppler_pitch(
     unit: u64,
     volume: f32,
     velocity: f32,
-    location: *const [[f32; 4]; 4],
-    camera: *const [f32; 3],
-    pitch: *mut f32,
+    location: &[[f32; 4]; 4],
+    camera: [f32; 3],
+    pitch: &mut f32,
 ) {
     let n = Note::begin(83);
-    // SAFETY: the caller's contract
-    unsafe {
-        n.u(unit).f(volume).f(*pitch);
-        if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, *camera) {
-            *pitch = p;
-        }
-        n.f(*pitch);
+    n.u(unit).f(volume).f(*pitch);
+    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, camera) {
+        *pitch = p;
     }
+    n.f(*pitch);
 }
 
 /// `EEGetDopplerPitch`'s factor without its note: the air animal's and the landable's sound parameters (their own
 /// bodies in the original, never noted; round 8 made them call the shared Doppler pitch).
-///
-/// # Safety
-/// `location` holds a matrix, `camera` three floats, `pitch` one.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_doppler_pitch_unnoted(
+pub fn doppler_pitch_unnoted(
     volume: f32,
     velocity: f32,
-    location: *const [[f32; 4]; 4],
-    camera: *const [f32; 3],
-    pitch: *mut f32,
+    location: &[[f32; 4]; 4],
+    camera: [f32; 3],
+    pitch: &mut f32,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, *camera) {
-            *pitch = p;
-        }
+    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, camera) {
+        *pitch = p;
     }
 }
 
 /// `EEEditorCanPlace` (72).
-///
-/// # Safety
-/// `at` holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_editor_can_place(
-    player: u64,
-    unit_type: i32,
-    at: *const [f32; 3],
-    x: i32,
-    y: i32,
-) -> u8 {
+pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
     let n = Note::begin(72);
-    // SAFETY: the caller's contract
-    let at = unsafe { *at };
     n.pl(player).i(unit_type.into()).p(at).i(x.into()).i(y.into());
     let r = uu_world::editor_can_place(&mut Game, player, unit_type, at, x, y);
     n.b(r);
-    u8::from(r)
+    r
 }
 
 /// `EEDepositLoad` (84).
@@ -1461,21 +1063,14 @@ pub extern "C" fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
     uu_reads::lead_unit_id(first, (viewed != 0).then(|| with_unit(viewed, |u| u.id()))).map_or(-1, i64::from)
 }
 
-/// `EEGetAimPoint` (63): into `out`.
-///
-/// # Safety
-/// `target` and `out` hold three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_aim_point(unit: u64, target: *const [f32; 3], out: *mut [f32; 3]) {
+/// `EEGetAimPoint` (63).
+pub fn aim_point(unit: u64, target: [f32; 3]) -> [f32; 3] {
     let n = Note::begin(63);
-    // SAFETY: the caller's contract
-    let target = unsafe { *target };
     n.u(unit).p(target);
     let (position, range) = with_unit(unit, |u| (u.location(), u.stats().map_or(0.0, |s| s.range())));
     let p = uu_reads::aim_point(position, target, range);
-    // SAFETY: the caller's contract
-    unsafe { *out = p };
     n.p(p);
+    p
 }
 
 /// A unit's tile, id and class tile size (the collector's reads).
@@ -1494,50 +1089,6 @@ pub fn collect_units(rect: uu_reads::TileRect, keep: impl FnMut(u64) -> bool, ou
     uu_reads::units_in_rectangle(regions, rect, collector_unit, keep, out)
 }
 
-/// `EEGetUnitsInRectangle(rect, units, predicate, unique)` (ee/EEUnitCollector.h's template): the units of the map's
-/// unit regions under the tile rectangle whose tile is in it and that `keep(context, unit)` holds for, appended to
-/// `io`; sorted by id and made unique when `unique` and one was bigger than a tile. Their number.
-///
-/// # Safety
-/// `io` a live `std::vector` of unit pointers; `keep` callable with `context` and a unit's handle, changing no unit
-/// region.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_collect_units(
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    keep: unsafe extern "C" fn(*const c_void, u64) -> u8,
-    context: *const c_void,
-    io: *mut c_void,
-    unique: bool,
-) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut units = units_of(io);
-        let count = {
-            let t = WorldRead::begin();
-            match crate::world::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.unit_regions().as_ref()) {
-                // (not unique: no unit counts as bigger than a tile, so nothing is sorted)
-                Some(regions) => uu_reads::units_in_rectangle(
-                    regions,
-                    (left, top, right, bottom),
-                    |u| {
-                        let (tile, id, size) = collector_unit(u);
-                        (tile, id, if unique { size } else { 1 })
-                    },
-                    |u| keep(context, u) != 0,
-                    &mut units,
-                ),
-                None => units.len() as i32,
-            }
-        };
-        set_units(io, &units);
-        count
-    }
-}
-
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
 pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
     let mut out = Vec::new();
@@ -1549,22 +1100,6 @@ pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
     out
 }
 
-/// `EEGetUnitsNear`: `io` replaced; their number.
-///
-/// # Safety
-/// `center` holds three floats; `io` a live unit vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_near(center: *const [f32; 3], radius: f32, io: *mut c_void) -> i32 {
-    // SAFETY: the caller's contract
-    let units = units_near(unsafe { *center }, radius);
-    // SAFETY: the caller's contract
-    unsafe { set_units(io, &units) };
-    units.len() as i32
-}
-
-/// `EEGetUnitsInRadius`: `io` replaced; their number.
-///
-/// # Safety
 /// `EEGetUnitsInRadius`: the units around (x, y).
 pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
     let mut units = Vec::new();
@@ -1572,18 +1107,6 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
         collect_units(rect, |_| true, &mut units);
     }
     units
-}
-
-/// [`units_in_radius`]: `io` replaced; their number.
-///
-/// # Safety
-/// `io` a live unit vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_units_in_radius(x: f32, y: f32, radius: f32, io: *mut c_void) -> i32 {
-    let units = units_in_radius(x, y, radius);
-    // SAFETY: the caller's contract
-    unsafe { set_units(io, &units) };
-    units.len() as i32
 }
 
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is

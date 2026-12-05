@@ -258,7 +258,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0,
             )),
             EE_UNITS_SWEEP_OP_GOAL_PATROL => {
-                let last = crate::units::patrol_group::ee_units_pg_last(b as usize as *mut _) as usize as u64;
+                let last = crate::units::patrol_group::game_last(b);
                 goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, null_mut()))
             }
             _ => 0,

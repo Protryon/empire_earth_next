@@ -897,10 +897,7 @@ pub(crate) mod game {
             );
         }
         fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-            let mut out = [0.0f32; 3];
-            // SAFETY: the unit is live; the points are locals
-            unsafe { crate::units::uu_ffi::ee_units_uu_aim_point(unit, &target, &mut out) };
-            out
+            crate::units::uu_ffi::aim_point(unit, target)
         }
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near(center, radius)

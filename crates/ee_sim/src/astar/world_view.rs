@@ -532,7 +532,7 @@ extern "C" fn path_area(ctx: *mut c_void, id: u16, out: *mut EeAStarPathAreaInfo
 extern "C" fn stored_path_area_id(ctx: *mut c_void, storage: *const c_void, x: i32, y: i32) -> u16 {
     let v = view(ctx);
     // SAFETY: the sector fill's path area fill
-    let a = unsafe { crate::astar::flood::ee_astar_flood_id(storage as *const _, x, y) };
+    let a = unsafe { &*(storage as *const crate::astar::flood::EeAStarFlood) }.id_at(x, y);
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16
 }
 
@@ -805,8 +805,8 @@ extern "C" fn unit_region_state(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let regions = m.unit_regions();
     // SAFETY: the map's live region table
     unsafe {
-        let size = crate::combat::regions::ee_combat_regions_size(regions);
-        let n = crate::combat::regions::ee_combat_regions_len(regions, (x / size) as u32, (y / size) as u32);
+        let size = (*regions).size();
+        let n = (*regions).region((x / size) as u32, (y / size) as u32).map_or(-1, |r| r.len() as i32);
         if n < 0 {
             -1
         } else if n == 0 {

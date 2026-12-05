@@ -723,17 +723,10 @@ pub(crate) mod game {
 
     impl UcpRust for GameP {
         fn countdown(&mut self, id: u32, object: u64, which: u32, member: i64, tick_ms: i64) -> Option<i64> {
-            let mut out = 0i64;
-            // SAFETY: the output is live for the call
-            let written =
-                unsafe { crate::units::step::ee_units_step_countdown(id, object, which, member, tick_ms, &mut out) };
-            written.then_some(out)
+            crate::units::step::store_step_countdown(id, object, which, member, tick_ms)
         }
         fn heal_step(&mut self, id: u32, object: u64, member: f32, tick_time: f32) -> Option<f32> {
-            let mut out = 0.0f32;
-            // SAFETY: the output is live for the call
-            let written = unsafe { crate::units::step::ee_units_step_heal(id, object, member, tick_time, &mut out) };
-            written.then_some(out)
+            crate::units::step::store_step_heal(id, object, member, tick_time)
         }
         fn rotting(&mut self, id: u32, object: u64, member: i64, tick_ms: i64) -> i64 {
             crate::units::step::ee_units_step_rotting(id, object, member, tick_ms)
@@ -746,12 +739,7 @@ pub(crate) mod game {
             amount: i64,
             tick_ms: i64,
         ) -> (i64, Option<i64>) {
-            let (mut t, mut a) = (0i64, 0i64);
-            // SAFETY: the outputs are live for the call
-            let lost = unsafe {
-                crate::units::step::ee_units_step_resources_rotting(id, object, time, amount, tick_ms, &mut t, &mut a)
-            };
-            (t, lost.then_some(a))
+            crate::units::step::store_step_resources_rotting(id, object, time, amount, tick_ms)
         }
         fn note_step(&mut self, kind: u32, id: u32, words: &[u32]) {
             // SAFETY: the words are live for the call

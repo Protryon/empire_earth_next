@@ -61,7 +61,7 @@ pub unsafe fn area_create(h: u64, points: &[EePoint]) {
 /// # Safety
 /// `h` a live area.
 pub unsafe fn update_hull(h: u64) {
-    crate::astar::area_ops::ee_astar_area_update_hull_captured(cm_io::area(h), cm_io::area_tiles(h), region_size());
+    crate::astar::area_ops::update_hull_captured(cm_io::area(h), cm_io::area_tiles(h), region_size());
 }
 
 /// `EEAIArea::AreaCreate(tiles)` for the C++ (`EEAIArea::Create` of every kind but a herd).
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn ee_astar_area_create_of(h: u64, points: *const EeHullPo
 /// # Safety
 /// `h` a live area.
 pub unsafe fn remove_tile(h: u64, x: c_long, y: c_long) -> bool {
-    let removed = crate::astar::area_ops::ee_astar_area_remove_tile_captured(
+    let removed = crate::astar::area_ops::remove_tile_captured(
         cm_io::area(h),
         cm_io::area_tiles(h),
         EeHullPoint::new(x, y),
@@ -93,7 +93,7 @@ pub unsafe fn remove_tile(h: u64, x: c_long, y: c_long) -> bool {
         let kind = crate::astar::world_view::ee_astar_tile_resource_kind(
             tile(&t, x as i64, y as i64).map_or(0, |tl| tl.handle()),
         );
-        crate::astar::area_kinds::ee_astar_forest_remove_resource(cm_io::forest(h), kind as c_long);
+        cm_io::forest(h).remove_resource(kind as c_long);
     }
     removed
 }
@@ -185,7 +185,7 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
                     #[cfg(not(test))]
                     {
                         let (area, tiles) = (io.h[0] as usize as *mut std::ffi::c_void, io.h[1] as usize as *const _);
-                        crate::cp::town_game::ee_cp_area_create(area, tiles, io.i[0] as usize);
+                        crate::cp::town_game::area_create(area, tiles, io.i[0] as usize);
                         return Some(0);
                     }
                     #[cfg(test)]

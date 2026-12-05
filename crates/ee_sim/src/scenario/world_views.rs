@@ -112,13 +112,7 @@ fn class_is(class: u64, which: i32) -> bool {
 /// `EEComplexUnit::GetMaxAngularVelocity()` of the complex unit `unit`.
 #[cfg(not(test))]
 fn max_angular_velocity(unit: u64) -> f32 {
-    // SAFETY: a live complex unit of the running game, on the simulation thread
-    unsafe {
-        crate::units::pm_flight::ee_units_pm_unit_rate(
-            unit as usize as *const c_void,
-            crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
-        )
-    }
+    crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
 }
 #[cfg(test)]
 fn max_angular_velocity(unit: u64) -> f32 {
@@ -466,8 +460,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         #[cfg(not(test))]
         crate::scenario::ai_store::EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW => {
             let (p, now) = (player(a[0])?.handle(), w.game_time() as c_ulong);
-            // SAFETY: a live computer player
-            unsafe { crate::cp::player_game::ee_cp_pl_set_next_attack_time(p, now) };
+            crate::cp::player_game::ee_cp_pl_set_next_attack_time(p, now);
             Some(0)
         }
         f if (EE_SCENARIO_WX_AI_TOGGLE..=EE_SCENARIO_WX_AI_FAVORITE_SEA).contains(&f) => {
@@ -601,10 +594,10 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         }
         EE_SCENARIO_WX_AREA_EXISTS => b(area(a[0]).is_some()),
         // SAFETY (the three): an area's live record
-        EE_SCENARIO_WX_AREA_UNSET => b(unsafe { crate::scenario::entry::ee_scenario_area_is_unset(area(a[0])?) }),
-        EE_SCENARIO_WX_AREA_OFF_MAP => b(unsafe { crate::scenario::entry::ee_scenario_area_is_off_map(area(a[0])?) }),
+        EE_SCENARIO_WX_AREA_UNSET => b(crate::scenario::entry::ee_scenario_area_is_unset(area(a[0])?)),
+        EE_SCENARIO_WX_AREA_OFF_MAP => b(crate::scenario::entry::ee_scenario_area_is_off_map(area(a[0])?)),
         EE_SCENARIO_WX_TASK_AREA_OFF_MAP => {
-            b(unsafe { crate::scenario::entry::ee_scenario_area_is_off_map(area(effect()?.mTaskArea as i64)?) })
+            b(crate::scenario::entry::ee_scenario_area_is_off_map(area(effect()?.mTaskArea as i64)?))
         }
         EE_SCENARIO_WX_CLASS_COUNT => Some(ClassView::count(&t) as i64),
         EE_SCENARIO_WX_CLASS_EXISTS => b(class_at(a[0]).is_some()),

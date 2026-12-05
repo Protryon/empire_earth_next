@@ -73,7 +73,7 @@ pub(crate) mod game {
     /// "USFL"
     const FILL_TAG: u32 = 0x4c46_5355;
     use crate::app::capture::{commit, ee_app_capture_active};
-    use crate::units::ffi::{ee_units_fill_members, ee_units_select_pick};
+    use crate::units::ffi::{fill_members, select_pick};
     use crate::world::view::{WorldRead, WorldView};
 
     /// The player's index in the world (`EEWorld::GetPlayerIndex`'s loop: the last match; -1 for none).
@@ -164,10 +164,8 @@ pub(crate) mod game {
             let player = w.player(p).map_or(0, |v| v.handle());
             let next = list_ids(&w, (p + 1) % n, false).unwrap_or_default();
             for (case, ids) in pick_cases(&own, &next) {
-                let mut picked = vec![0u32; ids.len() + 1];
-                // SAFETY: the ids and room for as many picks
-                let count = unsafe { ee_units_select_pick(player, ids.as_ptr(), ids.len(), picked.as_mut_ptr()) };
-                commit(PICK_TAG, &pick_record(case, player_index(&t, player), &ids, &picked[..count]));
+                let picked = select_pick(player, &ids);
+                commit(PICK_TAG, &pick_record(case, player_index(&t, player), &ids, &picked));
             }
         }
     }
@@ -185,10 +183,8 @@ pub(crate) mod game {
             let Some(own) = list_ids(&w, p, true) else { continue };
             let player = w.player(p).map_or(0, |v| v.handle());
             for (case, slot, ids) in fill_cases(&own) {
-                let mut taken = vec![0u32; ids.len() + 1];
-                // SAFETY: as above
-                let count = unsafe { ee_units_fill_members(ids.as_ptr(), ids.len(), slot, taken.as_mut_ptr()) };
-                commit(FILL_TAG, &fill_record(case, player_index(&t, player), slot, &ids, &taken[..count]));
+                let taken = fill_members(&ids, slot);
+                commit(FILL_TAG, &fill_record(case, player_index(&t, player), slot, &ids, &taken));
             }
         }
     }

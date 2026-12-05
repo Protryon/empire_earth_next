@@ -179,8 +179,7 @@ pub extern "C" fn ee_path_resolve_graph_searches() {
     let p = crate::astar::pm::global();
     if !p.is_null() {
         let mut io = EePathIo::default();
-        // SAFETY: the game's live manager
-        unsafe { crate::astar::pm::ee_path_manager_call(p, 19, &mut io) };
+        crate::astar::pm::path_manager_call(p, 19, &mut io);
     }
 }
 
@@ -261,16 +260,14 @@ pub fn request_path(
     io.h[1] = modifier;
     let v = [player, from.0, from.1, to.0, to.1, kind, revs, i64::from(unlimited)];
     io.i[..8].copy_from_slice(&v);
-    // SAFETY: the game's live manager; the flags live for the call
-    unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 14, &mut io) as u64 }
+    crate::astar::pm::path_manager_call(crate::astar::pm::global(), 14, &mut io) as u64
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)`.
 pub fn cancel(h: u64) {
     let mut io = EePathIo::default();
     io.h[0] = h;
-    // SAFETY: the game's live manager; `h` a live request
-    unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 8, &mut io) };
+    crate::astar::pm::path_manager_call(crate::astar::pm::global(), 8, &mut io);
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.

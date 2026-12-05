@@ -246,43 +246,9 @@ pub mod ffi {
         exchange_step(is_sell != 0, price, have)
     }
 
-    /// The resources in `out_resources`; the count.
-    ///
-    /// # Safety
-    /// `amounts` points to 7 values, `out_resources` to room for 5.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_netmsg_tribute_order(amounts: *const u32, text: u8, out_resources: *mut u8) -> u32 {
-        let amounts = &*(amounts as *const [u32; 7]);
-        let order = tribute_order(amounts, text != 0);
-        for (i, &r) in order.iter().enumerate() {
-            *out_resources.add(i) = r;
-        }
-        order.len() as u32
-    }
-
     #[no_mangle]
     pub extern "C" fn ee_netmsg_tribute_viewer(local_is_from: u8, local_is_to: u8) -> u8 {
         tribute_viewer(local_is_from != 0, local_is_to != 0)
-    }
-
-    /// 1 and the fraction in `out_fraction` when disbanded; 0 (`out_fraction` untouched) else.
-    ///
-    /// # Safety
-    /// `out_fraction` is writable.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_netmsg_disband_refund(
-        hit_points: i64,
-        max_hit_points: i64,
-        can_disband: u8,
-        out_fraction: *mut f32,
-    ) -> u8 {
-        match disband_refund(hit_points, max_hit_points, can_disband != 0) {
-            Some(f) => {
-                *out_fraction = f;
-                1
-            }
-            None => 0,
-        }
     }
 }
 
@@ -391,15 +357,10 @@ mod tests {
     }
 
     #[test]
-    fn the_ffi_tribute_and_refund() {
+    fn the_tribute_and_refund() {
         let amounts = [0u32, 0, 1, 0, 3, 0, 5];
-        let mut out = [0u8; 5];
-        let n = unsafe { ffi::ee_netmsg_tribute_order(amounts.as_ptr(), 0, out.as_mut_ptr()) };
-        assert_eq!((n, &out[..n as usize]), (3, &[2u8, 6, 4][..]));
-        let mut f = -1.0f32;
-        assert_eq!(unsafe { ffi::ee_netmsg_disband_refund(0, 10, 1, &mut f) }, 0);
-        assert_eq!(f, -1.0);
-        assert_eq!(unsafe { ffi::ee_netmsg_disband_refund(10, 10, 1, &mut f) }, 1);
-        assert_eq!(f, 0.75);
+        assert_eq!(tribute_order(&amounts, false), vec![2u8, 6, 4]);
+        assert_eq!(disband_refund(0, 10, true), None);
+        assert_eq!(disband_refund(10, 10, true), Some(0.75));
     }
 }

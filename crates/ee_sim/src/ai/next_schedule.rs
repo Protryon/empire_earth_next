@@ -80,13 +80,11 @@ pub unsafe extern "C" fn ee_ai_update() {
         if trace_on() {
             // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
             let start = std::time::Instant::now();
-            // SAFETY: as `active`
-            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
+            crate::cp::player_game::ee_cp_pl_update(player, time);
             let microseconds = start.elapsed().as_micros() as i64;
             trace::ee_ai_trace_profile(player_id(me), time, microseconds);
         } else {
-            // SAFETY: as `active`
-            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
+            crate::cp::player_game::ee_cp_pl_update(player, time);
         }
     }
     let mut s = schedule();

@@ -500,8 +500,7 @@ pub(crate) mod game {
 
     impl UcgSeaRust for GameSea {
         fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-            // SAFETY: a live unit and its point
-            unsafe { crate::units::uu_ffi::ee_units_uu_seabed(0, unit, &at) }
+            crate::units::uu_ffi::seabed(0, unit, at)
         }
     }
 

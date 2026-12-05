@@ -139,25 +139,9 @@ impl EeAStarForestRecord {
     }
 }
 
-fn view<T>(list: &[T], count: *mut usize) -> *const T {
-    // SAFETY: the callers' contract (count writable)
-    unsafe { *count = list.len() };
-    if list.is_empty() {
-        std::ptr::null()
-    } else {
-        list.as_ptr()
-    }
-}
-
-// ---- the C interface
-
-/// # Safety
-/// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_area_init(r: *mut EeAStarPathAreaRecord) {
-    std::ptr::write(
-        r,
-        EeAStarPathAreaRecord {
+impl EeAStarPathAreaRecord {
+    pub fn new() -> Self {
+        Self {
             sector_ids: Box::into_raw(Box::default()),
             continent_id: 0,
             id: 0,
@@ -167,125 +151,63 @@ pub unsafe extern "C" fn ee_astar_path_area_init(r: *mut EeAStarPathAreaRecord) 
             water_body: 0,
             land_mass: 0,
             space_region: 0,
-        },
-    );
-}
-
-/// # Safety
-/// `r` from `ee_astar_path_area_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_area_free(r: *mut EeAStarPathAreaRecord) {
-    let r = &mut *r;
-    if !r.sector_ids.is_null() {
-        drop(Box::from_raw(r.sector_ids));
-        r.sector_ids = std::ptr::null_mut();
+        }
     }
-}
 
-/// A path area's sector ids; `count` gets their number. Valid until they change.
-///
-/// # Safety
-/// `r` from `ee_astar_path_area_init`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_area_sector_ids(
-    r: *const EeAStarPathAreaRecord,
-    count: *mut usize,
-) -> *const u16 {
-    view((*r).sector_ids(), count)
-}
-
-/// `AddSectorID`.
-///
-/// # Safety
-/// `r` from `ee_astar_path_area_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_area_add_sector_id(r: *mut EeAStarPathAreaRecord, id: u16) {
-    (*r).add_sector_id(id);
-}
-
-/// The sector ids as they were saved.
-///
-/// # Safety
-/// `r` from `ee_astar_path_area_init`; `ids` holds `count` ids (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_area_set_sector_ids(
-    r: *mut EeAStarPathAreaRecord,
-    ids: *const u16,
-    count: usize,
-) {
-    let list = &mut (*(*r).sector_ids).0;
-    list.clear();
-    if count > 0 {
-        list.extend_from_slice(std::slice::from_raw_parts(ids, count));
+    pub fn free(&mut self) {
+        if !self.sector_ids.is_null() {
+            // SAFETY: allocated by `new`
+            drop(unsafe { Box::from_raw(self.sector_ids) });
+            self.sector_ids = std::ptr::null_mut();
+        }
     }
-}
 
-/// # Safety
-/// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_init(r: *mut EeAStarChokeRecord) {
-    std::ptr::write(r, EeAStarChokeRecord { area_serials: Box::into_raw(Box::default()), index: 0, continent_id: 0 });
-}
-
-/// # Safety
-/// `r` from `ee_astar_choke_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_free(r: *mut EeAStarChokeRecord) {
-    let r = &mut *r;
-    if !r.area_serials.is_null() {
-        drop(Box::from_raw(r.area_serials));
-        r.area_serials = std::ptr::null_mut();
-    }
-}
-
-/// A choke point's area serials; `count` gets their number. Valid until they change.
-///
-/// # Safety
-/// `r` from `ee_astar_choke_init`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_area_serials(
-    r: *const EeAStarChokeRecord,
-    count: *mut usize,
-) -> *const c_ulong {
-    view(&(*(*r).area_serials).0, count)
-}
-
-/// `AddAreaSerials` (appended); `clear` empties the list first (a saved game's).
-///
-/// # Safety
-/// `r` from `ee_astar_choke_init`; `serials` holds `count` serials (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_add_area_serials(
-    r: *mut EeAStarChokeRecord,
-    serials: *const c_ulong,
-    count: usize,
-    clear: bool,
-) {
-    let list = &mut (*(*r).area_serials).0;
-    if clear {
+    pub fn set_sector_ids(&mut self, ids: &[u16]) {
+        // SAFETY: allocated by `new`
+        let list = &mut unsafe { &mut *self.sector_ids }.0;
         list.clear();
-    }
-    if count > 0 {
-        list.extend_from_slice(std::slice::from_raw_parts(serials, count));
+        list.extend_from_slice(ids);
     }
 }
 
-/// `UpdateResourceKind`.
-///
-/// # Safety
-/// `r` a forest's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_forest_update_resource_kind(r: *mut EeAStarForestRecord) {
-    (*r).update_resource_kind();
+impl Default for EeAStarPathAreaRecord {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-/// `RemoveTile`'s count upkeep for a tile of tree kind `kind`.
-///
-/// # Safety
-/// `r` a forest's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_forest_remove_resource(r: *mut EeAStarForestRecord, kind: c_long) {
-    (*r).remove_resource(kind);
+impl EeAStarChokeRecord {
+    pub fn new() -> Self {
+        Self { area_serials: Box::into_raw(Box::default()), index: 0, continent_id: 0 }
+    }
+
+    pub fn free(&mut self) {
+        if !self.area_serials.is_null() {
+            // SAFETY: allocated by `new`
+            drop(unsafe { Box::from_raw(self.area_serials) });
+            self.area_serials = std::ptr::null_mut();
+        }
+    }
+
+    pub fn area_serials(&self) -> &[c_ulong] {
+        // SAFETY: allocated by `new`
+        &unsafe { &*self.area_serials }.0
+    }
+
+    pub fn add_area_serials(&mut self, serials: &[c_ulong], clear: bool) {
+        // SAFETY: allocated by `new`
+        let list = &mut unsafe { &mut *self.area_serials }.0;
+        if clear {
+            list.clear();
+        }
+        list.extend_from_slice(serials);
+    }
+}
+
+impl Default for EeAStarChokeRecord {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]
@@ -294,44 +216,26 @@ mod tests {
 
     #[test]
     fn path_area_sector_ids_sorted_unique() {
-        let mut r = std::mem::MaybeUninit::<EeAStarPathAreaRecord>::uninit();
-        // SAFETY: init writes it whole
-        let r = unsafe {
-            ee_astar_path_area_init(r.as_mut_ptr());
-            &mut *r.as_mut_ptr()
-        };
+        let mut r = EeAStarPathAreaRecord::new();
         assert_eq!(r.unit_id, -1);
         for id in [5, 2, 5, 9, 2] {
             r.add_sector_id(id);
         }
         assert_eq!(r.sector_ids(), &[2, 5, 9]);
-        // SAFETY: an initialised record
-        unsafe {
-            ee_astar_path_area_set_sector_ids(r, [7u16, 1].as_ptr(), 2);
-            let mut n = 0;
-            let p = ee_astar_path_area_sector_ids(r, &mut n);
-            assert_eq!(std::slice::from_raw_parts(p, n), &[7, 1]);
-            ee_astar_path_area_free(r);
-        }
+        r.set_sector_ids(&[7, 1]);
+        assert_eq!(r.sector_ids(), &[7, 1]);
+        r.free();
     }
 
     #[test]
     fn choke_serials_append() {
-        let mut r = std::mem::MaybeUninit::<EeAStarChokeRecord>::uninit();
-        // SAFETY: init writes it whole
-        unsafe {
-            ee_astar_choke_init(r.as_mut_ptr());
-            let r = &mut *r.as_mut_ptr();
-            ee_astar_choke_add_area_serials(r, [4 as c_ulong, 3].as_ptr(), 2, false);
-            ee_astar_choke_add_area_serials(r, [4 as c_ulong].as_ptr(), 1, false);
-            let mut n = 0;
-            let p = ee_astar_choke_area_serials(r, &mut n);
-            assert_eq!(std::slice::from_raw_parts(p, n), &[4, 3, 4]);
-            ee_astar_choke_add_area_serials(r, std::ptr::null(), 0, true);
-            ee_astar_choke_area_serials(r, &mut n);
-            assert_eq!(n, 0);
-            ee_astar_choke_free(r);
-        }
+        let mut r = EeAStarChokeRecord::new();
+        r.add_area_serials(&[4 as c_ulong, 3], false);
+        r.add_area_serials(&[4 as c_ulong], false);
+        assert_eq!(r.area_serials(), &[4, 3, 4]);
+        r.add_area_serials(&[], true);
+        assert!(r.area_serials().is_empty());
+        r.free();
     }
 
     #[test]

@@ -246,7 +246,7 @@ impl UuHost for Game {
     }
     fn passable_flags(&mut self, class_obj: u64, unit: u64) -> i32 {
         // SAFETY: as passable_by
-        unsafe { crate::units::cls_answers::ee_units_cls_passable_flags(class_fields(class_obj), stats_of(unit)) }
+        crate::units::cls_answers::ee_units_cls_passable_flags(class_fields(class_obj), stats_of(unit))
     }
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
         // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
@@ -308,8 +308,7 @@ impl UuHost for Game {
         unsafe { crate::astar::cm_io::continent(continent).id }
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        // SAFETY: continents the manager gave (its own CNTQ scope)
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_are_connected(a, b, flags as c_long) }
+        crate::astar::cm_queries::are_connected(a, b, flags as c_long)
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
@@ -339,7 +338,7 @@ impl UuHost for Game {
     }
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         // SAFETY: a live group; three floats
-        unsafe { crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0 }
+        crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         let mut out = [0.0; 3];
@@ -468,8 +467,7 @@ impl UuHost for Game {
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
-        // SAFETY: as are_connected
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_are_connected(first, second, flags as c_long) }
+        crate::astar::cm_queries::are_connected(first, second, flags as c_long)
     }
     fn regions_size(&mut self) -> i32 {
         with_regions(|r| r.size()).unwrap_or(0)
@@ -510,9 +508,8 @@ impl UuHost for Game {
         unsafe { fwd::map_mesh_q(0, fwd_q(which), x as c_ulong, y as c_ulong) != 0 }
     }
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
-        // SAFETY: the registered record
         crate::astar::world_view::cm()
-            .is_some_and(|r| unsafe { crate::astar::cm::ee_astar_cm_is_shore(r, x as c_long, y as c_long) })
+            .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x: x as c_long, y: y as c_long }))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
         // SAFETY: the registered record (its own CNTQ scope)
@@ -527,15 +524,13 @@ impl UuHost for Game {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
-        // SAFETY: live cm record and local point slice
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_in_same_area(r, pts.as_ptr(), pts.len(), kind as c_long) }
+        crate::astar::cm_queries::in_same_area(r, &pts, kind as c_long)
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
-        // SAFETY: live cm record and local point slice
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_has_shore_tile(r, pts.as_ptr(), pts.len()) }
+        crate::astar::cm_queries::has_shore_tile(r, &pts)
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut Ops, target)

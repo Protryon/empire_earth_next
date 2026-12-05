@@ -673,22 +673,16 @@ impl OpHost<'_> {
 impl GoalHost for OpHost<'_> {
     fn reference(&mut self, object: u64, group: bool) {
         if group {
-            // SAFETY: a live patrol group the goal holds
             #[cfg(not(test))]
-            unsafe {
-                pg::ee_units_pg_reference(object as usize as *mut pg::EeUnitsPatrolGroup)
-            };
+            pg::reference(object);
         } else {
             self.op(EE_UNITS_GOAL_HOST_REFERENCE, object, 0);
         }
     }
     fn dereference(&mut self, object: u64, group: bool) {
         if group {
-            // SAFETY: as above
             #[cfg(not(test))]
-            unsafe {
-                pg::ee_units_pg_dereference(object as usize as *mut pg::EeUnitsPatrolGroup)
-            };
+            pg::game_dereference(object);
         } else {
             self.op(EE_UNITS_GOAL_HOST_DEREFERENCE, object, 0);
         }
@@ -788,10 +782,10 @@ impl PatrolHost for OpHost<'_> {
         pg::ee_units_pg_new() as usize as u64
     }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
-        unsafe { pg::ee_units_pg_next(pg_of(group), unit as usize as *mut std::ffi::c_void) as usize as u64 }
+        pg::game_next(group, unit)
     }
     fn group_previous(&mut self, group: u64, unit: u64) -> u64 {
-        unsafe { pg::ee_units_pg_previous(pg_of(group), unit as usize as *mut std::ffi::c_void) as usize as u64 }
+        pg::game_previous(group, unit)
     }
     fn group_count(&mut self, group: u64) -> u32 {
         unsafe { pg::ee_units_pg_point_count(pg_of(group)) as u32 }
@@ -991,7 +985,7 @@ impl ExploreHost for OpHost<'_> {
             let group = read_unit(unit, |u| u.active_group_handle());
             let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
             // SAFETY: a live point
-            group != 0 && unsafe { crate::units::ag_host::ee_units_ag_reserved(group, &cell, 1) != 0 }
+            group != 0 && crate::units::ag_host::ee_units_ag_reserved(group, &cell, 1) != 0
         }
         #[cfg(test)]
         {
@@ -1052,17 +1046,6 @@ pub unsafe extern "C" fn ee_units_goal_push_tile(sink: *mut c_void, x: i32, y: i
     // SAFETY: the caller's contract: the sink is the Vec the operation made
     let tiles = unsafe { &mut *sink.cast::<Vec<(i32, i32)>>() };
     tiles.push((x, y));
-}
-
-/// The host pushes one unit onto a list sink (`io.sink` of the world searches' unit lists).
-///
-/// # Safety
-/// `sink` is the `io.sink` of the operation in progress.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_push_unit(sink: *mut c_void, unit: u64) {
-    // SAFETY: the caller's contract: the sink is the Vec the operation made
-    let units = unsafe { &mut *sink.cast::<Vec<u64>>() };
-    units.push(unit);
 }
 
 impl crate::units::world::WorldHost for OpHost<'_> {

@@ -142,8 +142,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(c_long, c_long)>) ->
 /// `EE_AI_UNITS_HOST_FACTS`: the goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
-    // SAFETY: the caller's record
-    unsafe { ee_ai_units_facts_reset(f) };
+    f.reset();
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the caller's live complex unit
     let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
@@ -155,7 +154,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         f.tx = ee_base::math::um::floor(place[0]) as c_long;
         f.ty = ee_base::math::um::floor(place[1]) as c_long;
         let call = |op: i32| {
-            let mut io: crate::units::rust_goal::EeUnitsGoalIo = unsafe { std::mem::zeroed() };
+            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
             // SAFETY: the unit's live goal (the C++ inline Call)
             let r = unsafe {
                 crate::units::goal_obj::ee_units_goal_call(
@@ -190,12 +189,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
                     && call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
                 target
             }
-            Some(k::GOAL_ATTACK_UNIT) => {
-                let mut a: crate::combat::goal_attack::EeCombatAttackGoal = unsafe { std::mem::zeroed() };
-                // SAFETY: the live attack goal
-                unsafe { crate::combat::goal_attack::ee_combat_attack_get(g, &mut a) };
-                a.target
-            }
+            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
             _ => 0,
         };
         // SAFETY: as above
@@ -372,16 +366,8 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
         } else {
             (EeAStarContinentList::Hills, table(r, EeAStarCmTable::Hills))
         };
-        let mut count = 0usize;
         // SAFETY: the live continent's id list
-        let ids = unsafe {
-            crate::astar::continent::ee_astar_continent_ids(
-                crate::astar::cm_io::continent(land) as *const _,
-                list,
-                &mut count,
-            )
-        };
-        let ids: &[u16] = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
+        let ids: &[u16] = unsafe { crate::astar::cm_io::continent(land) }.lists().map_or(&[], |l| l.ids(list));
         let mut found = Vec::new();
         for &id in ids {
             let area = objects.get(id as usize).copied().unwrap_or(0);
@@ -393,7 +379,7 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
             let inside = unsafe { crate::astar::area_ops::ee_astar_area_hull_contains(a, hull_point(x, y)) };
             if inside
                 || distance2(
-                    unsafe { crate::astar::area_ops::ee_astar_area_closest_hull_point(a, hull_point(x, y)) },
+                    crate::astar::area_ops::closest_hull_point(unsafe { &*a }, hull_point(x, y)),
                     x,
                     y,
                 ) <= radius.wrapping_mul(radius)
@@ -407,24 +393,9 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
         return;
     }
     // the choke points of the land; of the `r` nearest (by their closest point) when r is above 0
-    extern "C" fn push(list: *mut c_void, choke: u64) {
-        // SAFETY: the vector below
-        unsafe { (*(list as *mut Vec<u64>)).push(choke) }
-    }
     let mut chokes: Vec<u64> = Vec::new();
     let id = crate::astar::cm_io::continent(land).id as u16;
-    // SAFETY: the manager's record (its CNTQ record, as the C++ inline)
-    unsafe {
-        crate::astar::cm_queries::ee_astar_cmq_choke_points(
-            r,
-            id,
-            false,
-            std::ptr::null(),
-            0,
-            (&mut chokes as *mut Vec<u64>).cast(),
-            push,
-        )
-    };
+    crate::astar::cm_queries::choke_points(r, id, false, &mut chokes);
     p.total = chokes.len() as c_long;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)

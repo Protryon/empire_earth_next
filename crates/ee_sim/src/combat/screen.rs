@@ -72,27 +72,6 @@ pub fn hit_distance(i: &EeCombatHitDistanceIn) -> f32 {
 pub type EeCombatScreenDistance = Option<unsafe extern "C" fn(context: *mut std::ffi::c_void) -> f32>;
 
 /// A screen's test: `input.kind`, `hit_points` and `range` in; `read` and `distance` written for the capture.
-///
-/// # Safety
-/// `input` must point to a valid record; `distance` is called with `context` (it must not touch the record).
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_screen(
-    input: *mut EeCombatScreenIn,
-    context: *mut std::ffi::c_void,
-    distance: EeCombatScreenDistance,
-) -> i32 {
-    let (hit_points, range) = unsafe { ((*input).hit_points, (*input).range) };
-    let (accepted, read) = screen_accepts(hit_points, range, || match distance {
-        Some(f) => unsafe { f(context) },
-        None => 0.0,
-    });
-    unsafe {
-        (*input).read = read.is_some() as i32;
-        (*input).distance = read.unwrap_or(0.0);
-    }
-    accepted as i32
-}
-
 /// The melee screen's test record (`EEFOFindNewTargetInMeleeRange::Virtual04`/`Virtual08`, one body): a living
 /// candidate's distance asked of `distance`, the CBFS record filled as the screen read it; the answer.
 pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32) -> (EeCombatScreenIn, bool) {
@@ -117,8 +96,8 @@ pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32)
 #[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_melee_screen(unit: u64, candidate: u64, hit_points: i32, range: f32) -> bool {
-    let (record, accepted) = melee_screen(hit_points, range, || unsafe {
-        crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, candidate, -10000.0, -10000.0)
+    let (record, accepted) = melee_screen(hit_points, range, || {
+        crate::combat::cg_query::cgq_hit_distance_squared(unit, candidate, -10000.0, -10000.0)
     });
     if crate::app::capture_record::active() {
         let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBFS"));
@@ -174,19 +153,6 @@ mod tests {
         assert_eq!(hit_distance(&i), 25.0);
         let i = EeCombatHitDistanceIn { x: 4.0, y: 3.0, ..i };
         assert_eq!(hit_distance(&i), 9.0);
-    }
-
-    #[test]
-    fn the_c_screen_writes_what_it_read() {
-        unsafe extern "C" fn three(_: *mut std::ffi::c_void) -> f32 {
-            3.0
-        }
-        let mut i = EeCombatScreenIn { kind: 0, hit_points: 2, range: 4.0, read: 0, distance: 0.0 };
-        assert_eq!(unsafe { ee_combat_screen(&mut i, std::ptr::null_mut(), Some(three)) }, 1);
-        assert_eq!((i.read, i.distance), (1, 3.0));
-        i.hit_points = 0;
-        assert_eq!(unsafe { ee_combat_screen(&mut i, std::ptr::null_mut(), Some(three)) }, 0);
-        assert_eq!((i.read, i.distance), (0, 0.0));
     }
 
     #[test]

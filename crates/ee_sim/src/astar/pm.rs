@@ -1902,16 +1902,6 @@ pub fn global() -> *mut EePathManager {
     GLOBAL.load(Ordering::Acquire)
 }
 
-/// # Safety
-/// `p` from `ee_path_manager_new` (or NULL), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_free(p: *mut EePathManager) {
-    if !p.is_null() {
-        let _ = GLOBAL.compare_exchange(p, std::ptr::null_mut(), Ordering::AcqRel, Ordering::Acquire);
-        drop(Box::from_raw(p));
-    }
-}
-
 /// Runs `body` over the manager. The manager is reentered only by the host's calls that the C++ never makes
 /// during one of these (the original's call graph: a unit asking its path again while its search finishes goes
 /// through the queues, which `body` reads again after each host call).
@@ -1935,18 +1925,19 @@ unsafe fn with<R>(p: *mut EePathManager, body: impl FnOnce(&mut PathManager, &mu
 ///
 /// # Safety
 /// `p` a live manager, `io` live; the handles live objects of their kinds.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_call(p: *mut EePathManager, what: i32, io: *mut EePathIo) -> i64 {
-    let io = &mut *io;
-    with(p, |m, host| {
-        let io_in = *io;
-        let scope = crate::astar::pm_capture::open_call(m, host, what, &io_in);
-        let r = call(m, host, what, io);
-        if scope {
-            crate::astar::pm_capture::close_call(m, host, what, io, r);
-        }
-        r
-    })
+pub fn path_manager_call(p: *mut EePathManager, what: i32, io: &mut EePathIo) -> i64 {
+    // SAFETY: live path manager handle
+    unsafe {
+        with(p, |m, host| {
+            let io_in = *io;
+            let scope = crate::astar::pm_capture::open_call(m, host, what, &io_in);
+            let r = call(m, host, what, io);
+            if scope {
+                crate::astar::pm_capture::close_call(m, host, what, io, r);
+            }
+            r
+        })
+    }
 }
 
 /// `ee_path_manager_call`'s body.
@@ -2109,8 +2100,7 @@ fn call_global(what: i32) {
     let p = GLOBAL.load(Ordering::Acquire);
     if !p.is_null() {
         let mut io = EePathIo::default();
-        // SAFETY: the game's live manager
-        unsafe { ee_path_manager_call(p, what, &mut io) };
+        path_manager_call(p, what, &mut io);
     }
 }
 
@@ -2120,20 +2110,6 @@ extern "C" fn after_load_running() {
 
 extern "C" fn after_load_searches() {
     call_global(26);
-}
-
-/// A dump's text into `out` (up to `cap` bytes, no terminator); its length. `what` 0: `DumpSim`'s (TEST ONLY, EE-SIM's
-/// state dumps: the searches in progress, the pending requests, the timers, then the bounded machine's storage as
-/// a digest of its bytes); 1: `DumpOutOfSynch`'s (the sub sectors and the queued searches).
-///
-/// # Safety
-/// `p` a live manager, `out` writable for `cap` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_dump(p: *mut EePathManager, what: i32, out: *mut u8, cap: u32) -> u32 {
-    let s = dump_text(p, what);
-    let n = s.len().min(cap as usize);
-    std::ptr::copy_nonoverlapping(s.as_ptr(), out, n);
-    s.len() as u32
 }
 
 /// `DumpSim` (`what` 0) / `DumpOutOfSynch` (1): the dump's text written to the C++ stream `file`.
@@ -2170,7 +2146,7 @@ pub unsafe extern "C" fn ee_path_manager_call_values(
     if n != 0 {
         io.i[..n].copy_from_slice(std::slice::from_raw_parts(values, n));
     }
-    let r = ee_path_manager_call(p, what, &mut io);
+    let r = path_manager_call(p, what, &mut io);
     if !out.is_null() {
         *out = io.i[0];
         *out.add(1) = io.i[1];
@@ -2191,44 +2167,34 @@ pub unsafe extern "C" fn ee_path_manager_path_goal(
 ) -> bool {
     let mut io = EePathIo::default();
     io.h[0] = unit;
-    let r = ee_path_manager_call(p, 13, &mut io) != 0;
+    let r = path_manager_call(p, 13, &mut io) != 0;
     *out = io.i[0] as std::ffi::c_long;
     *out.add(1) = io.i[1] as std::ffi::c_long;
     r
-}
-
-/// The destructor: `Clear` (call 3), then the manager freed; null (the handle's new value).
-///
-/// # Safety
-/// `p` from `ee_path_manager_new`, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_destroy(p: *mut EePathManager) -> *mut EePathManager {
-    let mut io = EePathIo::default();
-    ee_path_manager_call(p, 3, &mut io);
-    ee_path_manager_free(p);
-    std::ptr::null_mut()
 }
 
 #[cfg(test)]
 #[path = "pm_tests.rs"]
 mod tests;
 
-/// A dump's text (`ee_path_manager_dump`'s `what`).
+/// A dump's text (`ee_path_manager_dump_file`'s `what`).
 ///
 /// # Safety
 /// `p` a live manager.
+#[cfg(not(test))]
 unsafe fn dump_text(p: *mut EePathManager, what: i32) -> String {
     let bounded = (*p).bounded as *const c_void;
     with(p, |m, host| if what == 0 { m.dump(host) + &dump_bounded(bounded) } else { m.dump_out_of_synch(host) })
 }
 
 /// `DumpSim`'s last line: the bounded machine (null for none) and its storage's digest.
+#[cfg(not(test))]
 fn dump_bounded(bounded: *const c_void) -> String {
-    let mut i = crate::astar::path_search::EeAStarPathSearchInfo { storage_hash: 2_166_136_261, ..Default::default() };
-    if !bounded.is_null() {
-        // SAFETY: the manager's live bounded machine
-        unsafe { crate::astar::path_search::ee_astar_path_search_info(bounded, true, &mut i) };
-    }
+    let i = if bounded.is_null() {
+        crate::astar::path_search::EeAStarPathSearchInfo { storage_hash: 2_166_136_261, ..Default::default() }
+    } else {
+        crate::astar::path_search::path_search_info(bounded, true)
+    };
     let mut s =
         format!("BOUNDED {} bytes={} hash={:08x}", i32::from(!bounded.is_null()), i.storage_len, i.storage_hash);
     if !bounded.is_null() {
@@ -2288,11 +2254,7 @@ impl PathManager {
                     continue;
                 }
                 if q == 0 {
-                    let mut i = crate::astar::path_search::EeAStarPathSearchInfo::default();
-                    // SAFETY: a queued search's machine
-                    unsafe {
-                        crate::astar::path_search::ee_astar_path_search_info(e.machine as *const c_void, false, &mut i)
-                    };
+                    let i = crate::astar::path_search::path_search_info(e.machine as *const c_void, false);
                     let _ = writeln!(
                         s,
                         "{P} Revs completed: {}. Tile Cap is: {} Pathfinder Type is: {}",

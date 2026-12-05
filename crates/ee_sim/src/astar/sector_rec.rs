@@ -149,92 +149,54 @@ impl EeAStarSubSectorLists {
     }
 }
 
-fn view<T>(list: &[T], count: *mut usize) -> *const T {
-    // SAFETY: the callers' contract (count writable)
-    unsafe { *count = list.len() };
-    if list.is_empty() {
-        std::ptr::null()
-    } else {
-        list.as_ptr()
-    }
-}
-
-unsafe fn sector_lists<'a>(r: *const EeAStarSectorRecord) -> &'a mut EeAStarSectorLists {
-    &mut *(*r).lists
-}
-
-unsafe fn sub_lists<'a>(r: *const EeAStarSubSectorRecord) -> &'a mut EeAStarSubSectorLists {
-    &mut *(*r).lists
-}
-
-// ---- the C interface: sectors
-
-/// # Safety
-/// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sector_init(r: *mut EeAStarSectorRecord) {
-    std::ptr::write(
-        r,
-        EeAStarSectorRecord {
+impl EeAStarSectorRecord {
+    pub fn new() -> Self {
+        Self {
             lists: Box::into_raw(Box::default()),
             bounds: EeHullRect::default(),
             center: EeHullPoint::default(),
             id: 0,
-        },
-    );
-}
+        }
+    }
 
-/// # Safety
-/// `r` from `ee_astar_sector_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sector_free(r: *mut EeAStarSectorRecord) {
-    let r = &mut *r;
-    if !r.lists.is_null() {
-        drop(Box::from_raw(r.lists));
-        r.lists = std::ptr::null_mut();
+    pub fn free(&mut self) {
+        if !self.lists.is_null() {
+            // SAFETY: allocated by `new`
+            drop(unsafe { Box::from_raw(self.lists) });
+            self.lists = std::ptr::null_mut();
+        }
+    }
+
+    pub fn insert_sub(&mut self, id: u16, sub: u64) {
+        // SAFETY: allocated by `new`
+        unsafe { &mut *self.lists }.insert_sub(id, sub);
+    }
+
+    pub fn add_neighbor(&mut self, continent: u64, unique: bool) {
+        // SAFETY: allocated by `new`
+        let lists = unsafe { &mut *self.lists };
+        if unique {
+            lists.add_neighbor(continent);
+        } else {
+            lists.neighbors.push(continent);
+        }
+    }
+
+    pub fn add_path_area_id(&mut self, id: u16) {
+        // SAFETY: allocated by `new`
+        unsafe { &mut *self.lists }.add_path_area_id(id);
     }
 }
 
-/// `mSubSectors.insert((id, sub))`.
-///
-/// # Safety
-/// `r` from `ee_astar_sector_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sector_insert_sub(r: *mut EeAStarSectorRecord, id: u16, sub: u64) {
-    sector_lists(r).insert_sub(id, sub);
-}
-
-/// `AddNeighbor` (`unique`), or a plain `push_back` (a saved game's list).
-///
-/// # Safety
-/// `r` from `ee_astar_sector_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sector_add_neighbor(r: *mut EeAStarSectorRecord, continent: u64, unique: bool) {
-    if unique {
-        sector_lists(r).add_neighbor(continent);
-    } else {
-        sector_lists(r).neighbors.push(continent);
+impl Default for EeAStarSectorRecord {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-/// `AddPathAreaID`.
-///
-/// # Safety
-/// `r` from `ee_astar_sector_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sector_add_path_area_id(r: *mut EeAStarSectorRecord, id: u16) {
-    sector_lists(r).add_path_area_id(id);
-}
-
-// ---- sub sectors
-
-/// # Safety
-/// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_init(r: *mut EeAStarSubSectorRecord) {
-    std::ptr::write(
-        r,
-        EeAStarSubSectorRecord {
+impl EeAStarSubSectorRecord {
+    pub fn new() -> Self {
+        Self {
             lists: Box::into_raw(Box::default()),
             location: EeHullPoint::default(),
             sector: 0,
@@ -245,31 +207,27 @@ pub unsafe extern "C" fn ee_astar_sub_sector_init(r: *mut EeAStarSubSectorRecord
             kind: 0,
             player_id: 0,
             is_stale: false,
-        },
-    );
-}
+        }
+    }
 
-/// # Safety
-/// `r` from `ee_astar_sub_sector_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_free(r: *mut EeAStarSubSectorRecord) {
-    let r = &mut *r;
-    if !r.lists.is_null() {
-        drop(Box::from_raw(r.lists));
-        r.lists = std::ptr::null_mut();
+    pub fn free(&mut self) {
+        if !self.lists.is_null() {
+            // SAFETY: allocated by `new`
+            drop(unsafe { Box::from_raw(self.lists) });
+            self.lists = std::ptr::null_mut();
+        }
+    }
+
+    pub fn neighbors(&self) -> &[u64] {
+        // SAFETY: allocated by `new`
+        &unsafe { &*self.lists }.neighbors
     }
 }
 
-/// The neighbours; `count` gets their number.
-///
-/// # Safety
-/// `r` from `ee_astar_sub_sector_init`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_neighbors(
-    r: *const EeAStarSubSectorRecord,
-    count: *mut usize,
-) -> *const u64 {
-    view(&sub_lists(r).neighbors, count)
+impl Default for EeAStarSubSectorRecord {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]

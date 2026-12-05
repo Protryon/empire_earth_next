@@ -7,8 +7,7 @@
 use crate::units::cls_host::{ClsGame, EeUnitsClsIo};
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{
-    ee_units_step_camouflage, ee_units_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut,
-    EE_UNITS_CAMO_MAX_EVENTS,
+    store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut,
 };
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Game;
@@ -152,12 +151,7 @@ impl StatusHost for ClsGame {
         no_vital: bool,
         tick_ms: i64,
     ) -> Vec<EeUnitsCamoEvent> {
-        let mut events = [EeUnitsCamoEvent::default(); EE_UNITS_CAMO_MAX_EVENTS];
-        // SAFETY: room for EE_UNITS_CAMO_MAX_EVENTS events
-        let n = unsafe {
-            ee_units_step_camouflage(id, unit, timer, second, u8::from(no_vital), tick_ms, events.as_mut_ptr())
-        };
-        events[..n as usize].to_vec()
+        store_step_camouflage(id, unit, timer, second, no_vital, tick_ms)
     }
     fn step_power(
         &mut self,
@@ -169,10 +163,7 @@ impl StatusHost for ClsGame {
         land: bool,
         inp: &EeUnitsPowerIn,
     ) -> EeUnitsPowerOut {
-        let mut out = EeUnitsPowerOut::default();
-        // SAFETY: a valid input and a writable output
-        unsafe { ee_units_step_power(id, unit, power, timer, u8::from(built), u8::from(land), inp, &mut out) };
-        out
+        store_step_power(id, unit, power, timer, built, land, inp)
     }
 }
 

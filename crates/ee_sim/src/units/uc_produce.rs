@@ -536,17 +536,7 @@ pub(crate) mod game {
             facing_only: bool,
             m: &mut [[f32; 4]; 4],
         ) -> bool {
-            // SAFETY: as find_placement
-            unsafe {
-                crate::units::uu_ffi::ee_units_uu_dock_ship_placement(
-                    &point,
-                    class,
-                    unit,
-                    u8::from(face),
-                    u8::from(facing_only),
-                    m,
-                ) != 0
-            }
+            crate::units::uu_ffi::dock_ship_placement(point, class, unit, face, facing_only, m)
         }
         fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0

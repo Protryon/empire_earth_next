@@ -17,25 +17,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_long, c_ulong, c_void};
 
-use crate::astar::area_kinds::{
-    ee_astar_choke_add_area_serials, ee_astar_forest_update_resource_kind, ee_astar_path_area_add_sector_id,
-};
 use crate::astar::area_ops;
 use crate::astar::cm::{EeAStarCmGrid, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::cm_queries;
-use crate::astar::continent::{ee_astar_continent_add_choke_point, ee_astar_continent_add_id, EeAStarContinentList};
+use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, EePoint};
-use crate::astar::ffi;
 use crate::astar::ffi::EeAStarViewCallbacks;
 use crate::astar::flood::{self, EeAStarChainCallbacks, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
 use crate::astar::objects::new_object;
 use crate::astar::path_area_kind::{EeMapEdges, EePathAreaIDs};
-use crate::astar::sector_rec::{
-    ee_astar_sector_add_neighbor, ee_astar_sector_add_path_area_id, ee_astar_sector_insert_sub,
-};
 use crate::astar::storage::AStarRect;
 use crate::astar::tile_kind::EeTileUnit;
 use crate::astar::world_view::{ee_astar_world_view_callbacks, EeAStarWorldView};
@@ -103,68 +96,44 @@ impl<'t> Pass<'t> {
 
 /// A fill and its view (`EEAIAStarView` of the pass's map).
 struct Fill {
-    f: *mut EeAStarFlood,
+    f: Box<EeAStarFlood>,
     view: Box<EeAStarWorldView>,
     cb: EeAStarViewCallbacks,
 }
 
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
-        let f = flood::ee_astar_flood_new(kind, machine, p.size);
+        let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
         let mut view = Box::new(EeAStarWorldView { map: p.handle as usize as *mut c_void, quiet: false });
         // SAFETY: the boxed view outlives the callbacks (both are the fill's)
         let cb = unsafe { ee_astar_world_view_callbacks(&mut *view) };
         Fill { f, view, cb }
     }
-    #[allow(clippy::mut_from_ref)] // the fill's own state, never borrowed across a run
-    fn state(&self) -> &mut EeAStarFloodState {
-        // SAFETY: the fill's own state, used between runs only
-        unsafe { &mut *flood::ee_astar_flood_state(self.f) }
+    fn state_ref(&self) -> &EeAStarFloodState {
+        self.f.state()
     }
-    fn init(&self, w: i32, h: i32) {
-        // SAFETY: the fill
-        unsafe { flood::ee_astar_flood_init(self.f, w, h) }
+    fn state(&mut self) -> &mut EeAStarFloodState {
+        self.f.state_mut()
+    }
+    fn init(&mut self, w: i32, h: i32) {
+        self.f.init(w, h)
     }
     fn id(&self, x: i32, y: i32) -> u32 {
-        // SAFETY: an initialised fill
-        unsafe { flood::ee_astar_flood_id(self.f, x, y) }
+        self.f.id_at(x, y)
     }
-    fn corners(&self, on: bool) {
-        // SAFETY: the fill
-        unsafe { flood::ee_astar_flood_set_check_corners(self.f, on) }
+    fn corners(&mut self, on: bool) {
+        self.f.set_check_corners(on)
     }
-    fn run(&self, x: i32, y: i32, gx: i32, gy: i32) {
+    fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
         let _ = &self.view;
-        // SAFETY: the fill and its callbacks (the view is alive)
-        unsafe { flood::ee_astar_flood_run(self.f, x, y, gx, gy, &self.cb) }
+        self.f.run((x, y), (gx, gy), &self.cb)
     }
-    fn collect(&self, id: u32) -> Vec<EePoint> {
-        let mut n = 0;
-        // SAFETY: the fill; the tiles copied before the next call
-        unsafe {
-            let p = flood::ee_astar_flood_collect(self.f, id, &mut n);
-            if n == 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(p, n).to_vec()
-            }
-        }
+    fn collect(&mut self, id: u32) -> Vec<EePoint> {
+        self.f.collect(id);
+        self.f.tiles().to_vec()
     }
-    fn finish(&self, bounds: Option<AStarRect>) {
-        // SAFETY: the fill
-        unsafe {
-            match bounds {
-                Some(b) => flood::ee_astar_flood_finish(self.f, &b),
-                None => flood::ee_astar_flood_finish(self.f, std::ptr::null()),
-            }
-        }
-    }
-}
-
-impl Drop for Fill {
-    fn drop(&mut self) {
-        // SAFETY: the fill, freed once
-        unsafe { flood::ee_astar_flood_free(self.f) };
+    fn finish(&mut self, bounds: Option<AStarRect>) {
+        self.f.finish(bounds)
     }
 }
 
@@ -175,11 +144,14 @@ unsafe fn rm<'a>(r: *mut EeAStarCmRecord) -> &'a mut EeAStarCmRecord {
 }
 
 unsafe fn resize(r: *mut EeAStarCmRecord, t: EeAStarCmTable, n: usize) {
-    crate::astar::cm::ee_astar_cm_table_resize(r, t, n);
+    (*r).tables_mut().tables[t as usize].resize(n, 0);
 }
 
 unsafe fn set(r: *mut EeAStarCmRecord, t: EeAStarCmTable, id: usize, h: u64) {
-    crate::astar::cm::ee_astar_cm_table_set(r, t, id, h);
+    let tab = &mut (*r).tables_mut().tables[t as usize];
+    if id < tab.len() {
+        tab[id] = h;
+    }
 }
 
 fn at(r: &EeAStarCmRecord, t: EeAStarCmTable, id: usize) -> u64 {
@@ -198,9 +170,9 @@ unsafe fn add_area(r: *mut EeAStarCmRecord, h: u64) {
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
 unsafe fn create_area(h: u64, tiles: &[EePoint], region: c_long) {
-    let set = cm_io::area_tiles(h) as *mut _;
+    let set = cm_io::area_tiles(h);
     ee_base::sparse::ee_sparse_insert_list(set, tiles.as_ptr(), tiles.len(), true);
-    area_ops::ee_astar_area_update_hull_captured(cm_io::area(h), set, region);
+    area_ops::update_hull_captured(cm_io::area(h), set, region);
     crate::astar::area::ee_astar_area_update_bounds(cm_io::area(h), region);
 }
 
@@ -239,7 +211,7 @@ fn tile_unit(u: &UnitView<'_>) -> EeTileUnit {
 
 /// `CreateContinents(map)`.
 unsafe fn create_continents(r: *mut EeAStarCmRecord, p: &Pass) {
-    let fill = Fill::new(EeAStarFloodKind::Continent, 6, p);
+    let mut fill = Fill::new(EeAStarFloodKind::Continent, 6, p);
     let mut continents: BTreeMap<u16, u64> = BTreeMap::new();
     fill.init(p.size, p.size);
     let edges = p.edges();
@@ -249,7 +221,13 @@ unsafe fn create_continents(r: *mut EeAStarCmRecord, p: &Pass) {
                 continue;
             }
             let Some(tl) = p.tile(x, y) else { continue };
-            fill.corners(ffi::ee_astar_check_corners(tl.terrain_type() as i32, TERRAIN_CLIFF, x, y, edges));
+            fill.corners(crate::astar::path_area_kind::check_corners(
+                tl.terrain_type() as i32,
+                TERRAIN_CLIFF,
+                x,
+                y,
+                &edges,
+            ));
             fill.run(x, y, p.size, p.size);
             let id = fill.state().next_id as u16;
             let tiles = fill.collect(id as u32);
@@ -289,7 +267,7 @@ unsafe fn create_continent_grid(r: *mut EeAStarCmRecord, fill: &Fill, p: &Pass) 
         rec.width = p.size as c_ulong;
         rec.height = p.size as c_ulong;
         rec.set_grid(EeAStarCmGrid::ContinentIds, Some(size * size));
-        rec.flags_width = fill.state().next_id as c_long;
+        rec.flags_width = fill.state_ref().next_id as c_long;
         let w = rec.flags_width as usize;
         rec.set_grid(EeAStarCmGrid::TileFlags, Some(w * w));
     }
@@ -300,7 +278,7 @@ unsafe fn create_continent_grid(r: *mut EeAStarCmRecord, fill: &Fill, p: &Pass) 
         for y in 0..p.size {
             let i = x as usize * size + y as usize;
             ids[i] = fill.id(x, y) as u16;
-            kinds[i] = flood::ee_astar_flood_extra(fill.f, x, y) as u8;
+            kinds[i] = fill.f.extra_at(x, y) as u8;
             terrain[i] = p.tile(x, y).map_or(-1, |t| t.terrain_type() as i32);
         }
     }
@@ -310,20 +288,18 @@ unsafe fn create_continent_grid(r: *mut EeAStarCmRecord, fill: &Fill, p: &Pass) 
         let h = at(rm(r), EeAStarCmTable::Continents, i);
         *c = if h != 0 { cm_io::continent(h).category } else { 0 };
     }
-    let grid = ffi::ee_astar_continent_grid_build(
-        p.size,
-        ids.as_ptr(),
-        kinds.as_ptr(),
-        terrain.as_ptr(),
-        categories.as_ptr(),
-        w as i32,
-    );
-    crate::astar::cm_build::ee_astar_cm_apply_continent_grid(r, grid);
+    let fill_tiles: Vec<crate::astar::continent_grid::FillTile> = ids
+        .iter()
+        .zip(&kinds)
+        .map(|(&id, &kind)| crate::astar::continent_grid::FillTile { id, kind })
+        .collect();
+    let grid = crate::astar::continent_grid::create_continent_grid(p.size, &fill_tiles, &terrain, &categories, w as i32);
+    crate::astar::cm_build::apply_continent_grid(rm(r), grid);
 }
 
 /// `CreateHills(map)`.
 unsafe fn create_hills(r: *mut EeAStarCmRecord, p: &Pass) {
-    let fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
+    let mut fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
     let mut hills: BTreeMap<u16, u64> = BTreeMap::new();
     fill.init(p.size, p.size);
     fill.corners(false);
@@ -364,7 +340,7 @@ unsafe fn create_hills(r: *mut EeAStarCmRecord, p: &Pass) {
         set(r, EeAStarCmTable::Hills, id as usize, h);
         let c = at(rm(r), EeAStarCmTable::Continents, continent as usize);
         if c != 0 {
-            ee_astar_continent_add_id(cm_io::continent(c), EeAStarContinentList::Hills, id);
+            cm_io::continent(c).lists_mut().add_id(EeAStarContinentList::Hills, id);
         }
         add_area(r, h);
     }
@@ -384,8 +360,8 @@ struct PathAreaFill {
 
 /// `EEAIAssignKindIDs`: the next kind id to every path area under the tiles and to their continents' lists.
 unsafe fn assign_kind_ids(r: *mut EeAStarCmRecord, pf: &PathAreaFill, tiles: &[EePoint]) {
-    let mode = pf.fill.state().path_area.mode;
-    let kind_id = pf.fill.state().next_kind_id;
+    let mode = pf.fill.state_ref().path_area.mode;
+    let kind_id = pf.fill.state_ref().next_kind_id;
     let mut areas: BTreeSet<u64> = BTreeSet::new(); // the VC6 set of addresses
     for t in tiles.iter().rev() {
         let (x, y) = (t.x as u32 as usize, t.y as u32 as usize);
@@ -410,15 +386,15 @@ unsafe fn assign_kind_ids(r: *mut EeAStarCmRecord, pf: &PathAreaFill, tiles: &[E
             PATH_LAND_MASS => EeAStarContinentList::IdsCc,
             _ => EeAStarContinentList::IdsEc,
         };
-        ee_astar_continent_add_id(cm_io::continent(c), list, kind_id);
+        cm_io::continent(c).lists_mut().add_id(list, kind_id);
     }
 }
 
 /// `CreateAreas`: a new path area (and a forest for forest tiles) of the filled tiles, or in a kind pass the next
 /// kind id; then the fill finished.
 unsafe fn path_area_create(r: *mut EeAStarCmRecord, pf: &mut PathAreaFill, region: c_long) {
-    let st = pf.fill.state();
-    let tiles = pf.fill.collect(st.next_id as u32);
+    let next_id = pf.fill.state_ref().next_id as u32;
+    let tiles = pf.fill.collect(next_id);
     let st = pf.fill.state();
     if st.path_area.mode == PATH_NONE {
         let id = st.next_id as u16;
@@ -442,7 +418,7 @@ unsafe fn path_area_create(r: *mut EeAStarCmRecord, pf: &mut PathAreaFill, regio
             fr.num_resources1 = st.path_area.resources[0] as c_long;
             fr.num_resources3 = st.path_area.resources[2] as c_long;
             fr.num_resources2 = st.path_area.resources[1] as c_long;
-            ee_astar_forest_update_resource_kind(fr);
+            fr.update_resource_kind();
             pf.forests.insert(st.path_area.next_forest_id, f);
             st.path_area.next_forest_id = st.path_area.next_forest_id.wrapping_add(1);
         } else if st.path_area.kind == TILE_UNIT_OBSTACLE {
@@ -506,22 +482,12 @@ unsafe fn create_path_area_kind(r: *mut EeAStarCmRecord, p: &Pass, kind: i32) {
             };
             let units = tile_units(&tl);
             let terrain = tl.terrain_type() as i32;
-            if !ffi::ee_astar_path_area_kind_starts(
-                kind,
-                terrain,
-                x,
-                y,
-                edges,
-                &ids,
-                units.as_ptr(),
-                units.len(),
-                &mut flag,
-            ) {
+            if !crate::astar::path_area_kind::starts_fill(kind, terrain, x, y, &edges, &ids, &units, &mut flag) {
                 continue;
             }
             pf.fill.state().path_area.mode = kind;
             // terrain 3 here, as the original
-            pf.fill.corners(ffi::ee_astar_check_corners(terrain, 3, x, y, edges));
+            pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, 3, x, y, &edges));
             pf.fill.run(x, y, p.size, p.size);
             path_area_create(r, &mut pf, p.region);
         }
@@ -566,7 +532,7 @@ unsafe fn create_path_areas(r: *mut EeAStarCmRecord, p: &Pass) {
         set(r, EeAStarCmTable::PathAreas, id as usize, h);
         let c = at(rm(r), EeAStarCmTable::Continents, continent as usize);
         if c != 0 {
-            ee_astar_continent_add_id(cm_io::continent(c), EeAStarContinentList::PathAreas, id);
+            cm_io::continent(c).lists_mut().add_id(EeAStarContinentList::PathAreas, id);
         }
         add_area(r, h);
     }
@@ -577,17 +543,17 @@ unsafe fn create_path_areas(r: *mut EeAStarCmRecord, p: &Pass) {
         set(r, EeAStarCmTable::Forests, id as usize, f);
         let c = at(rm(r), EeAStarCmTable::Continents, continent as usize);
         if c != 0 {
-            ee_astar_continent_add_id(cm_io::continent(c), EeAStarContinentList::Forests, id);
+            cm_io::continent(c).lists_mut().add_id(EeAStarContinentList::Forests, id);
         }
         add_area(r, f);
     }
-    create_path_sectors(r, p, pf.fill.f);
+    create_path_sectors(r, p, &*pf.fill.f as *const EeAStarFlood);
     drop(pf);
     let subs = rm(r).tables().tables[EeAStarCmTable::PathSubSectors as usize].clone();
     for &s in subs.iter().rev() {
         let c = if s != 0 { at(rm(r), EeAStarCmTable::Continents, cm_io::sub(s).continent_id as usize) } else { 0 };
         if c != 0 {
-            ee_astar_sector_add_neighbor(cm_io::sector(cm_io::sub(s).sector), c, true);
+            cm_io::sector(cm_io::sub(s).sector).add_neighbor(c, true);
         }
     }
 }
@@ -630,7 +596,7 @@ unsafe fn center_point(s: u64) -> EeHullPoint {
 }
 
 /// `EEAIPathSectorCreate`: a sub sector of the sorted filled tiles under a new id, in its sector and `out`.
-unsafe fn sub_sector_create(r: *mut EeAStarCmRecord, fill: &Fill, sector: u64, out: &mut BTreeMap<u16, u64>) {
+unsafe fn sub_sector_create(r: *mut EeAStarCmRecord, fill: &mut Fill, sector: u64, out: &mut BTreeMap<u16, u64>) {
     let id = rm(r).new_sub_sector_id();
     let mut tiles = fill.collect(id as u32);
     let st = fill.state().sector;
@@ -644,7 +610,7 @@ unsafe fn sub_sector_create(r: *mut EeAStarCmRecord, fill: &Fill, sector: u64, o
     sr.num_tiles = st.tile_count as c_long;
     ee_base::sparse::ee_sparse_insert_list(cm_io::sub_tiles(s), tiles.as_ptr(), tiles.len(), true);
     cm_io::sub(s).kind = (if !st.classify_tiles { st.path_area_kind } else { st.kind }) as c_long;
-    ee_astar_sector_insert_sub(cm_io::sector(sector), id, s);
+    cm_io::sector(sector).insert_sub(id, s);
     out.insert(id, s);
     fill.finish(None);
 }
@@ -666,12 +632,12 @@ fn set_region_size(v: c_long) {
 }
 
 /// `CreatePathSectors(map, areas)`: `areas` the path area fill (its id grid).
-unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *mut EeAStarFlood) {
-    let fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
+unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *const EeAStarFlood) {
+    let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
     let mut subs: BTreeMap<u16, u64> = BTreeMap::new();
     let mut id: u16 = 1;
     delete_path_sectors(r);
-    let sizes = ffi::ee_astar_sector_sizes(p.size_class());
+    let sizes = crate::astar::sectors::sector_sizes(p.size_class());
     set_region_size(sizes.region_size as c_long);
     fill.init(p.size, p.size);
     rm(r).init_sectors(p.size as c_long, sizes.sector_size as c_long);
@@ -683,7 +649,7 @@ unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *mut EeA
             let sr = cm_io::sector(s);
             sr.id = id;
             id = id.wrapping_add(1);
-            let rect = ffi::ee_astar_sector_rect(x as i32, y as i32, rm(r).sector_size as i32, p.size);
+            let rect = crate::astar::sectors::sector_rect(x as i32, y as i32, rm(r).sector_size as i32, p.size);
             sr.center = EeHullPoint::new(rect.center_x as c_long, rect.center_y as c_long);
             sr.bounds.top = rect.top as c_long;
             sr.bounds.left = rect.left as c_long;
@@ -702,7 +668,7 @@ unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *mut EeA
             let s = sector_at(rm(r), i as c_long, j as c_long);
             fill.state().sector.sector_bounds = sector_rect(s);
             fill.run(i, j, p.size, p.size);
-            sub_sector_create(r, &fill, s, &mut subs);
+            sub_sector_create(r, &mut fill, s, &mut subs);
         }
     }
     let last = rm(r).last_sub_sector_id as usize;
@@ -715,8 +681,8 @@ unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *mut EeA
             let loc = cm_io::sub(s).location;
             let sector = sector_at(rm(r), loc.x, loc.y);
             if sector != 0 {
-                ee_astar_path_area_add_sector_id(cm_io::path_area(a), cm_io::sector(sector).id);
-                ee_astar_sector_add_path_area_id(cm_io::sector(sector), cm_io::path_area(a).id);
+                cm_io::path_area(a).add_sector_id(cm_io::sector(sector).id);
+                cm_io::sector(sector).add_path_area_id(cm_io::path_area(a).id);
             }
         }
     }
@@ -724,56 +690,48 @@ unsafe fn create_path_sectors(r: *mut EeAStarCmRecord, p: &Pass, areas: *mut EeA
 }
 
 /// The link walks' view of the sub sectors: the id at a tile from the fill's grid (null: the manager's lookup).
-struct GridView {
+struct GridView<'a> {
     r: *mut EeAStarCmRecord,
-    fill: *mut EeAStarFlood,
+    fill: Option<&'a EeAStarFlood>,
 }
 
-extern "C" fn grid_id_at(ctx: *mut c_void, x: i32, y: i32) -> u16 {
-    // SAFETY: the walk's view
-    let v = unsafe { &*(ctx as *const GridView) };
-    if !v.fill.is_null() {
-        // SAFETY: the pass's fill
-        return unsafe { flood::ee_astar_flood_id(v.fill, x, y) } as u16;
+impl crate::astar::sub_sector_links::Grid for GridView<'_> {
+    fn id_at(&mut self, x: i32, y: i32) -> u16 {
+        if let Some(fill) = self.fill {
+            return fill.id_at(x, y) as u16;
+        }
+        // SAFETY: the live record (read only during the walk)
+        let r = unsafe { &*self.r };
+        if (x as c_long as c_ulong) >= r.width || (y as c_long as c_ulong) >= r.height {
+            return 0;
+        }
+        cm_io::sub_sector_id_at(r, x as c_long, y as c_long)
     }
-    // SAFETY: the live record (read only during the walk)
-    let r = unsafe { &*v.r };
-    if (x as c_long as c_ulong) >= r.width || (y as c_long as c_ulong) >= r.height {
-        return 0;
+    fn present(&mut self, id: u16) -> bool {
+        // SAFETY: the live record (read only during the walk)
+        at(unsafe { &*self.r }, EeAStarCmTable::PathSubSectors, id as usize) != 0
     }
-    cm_io::sub_sector_id_at(r, x as c_long, y as c_long)
 }
 
-extern "C" fn grid_present(ctx: *mut c_void, id: u16) -> bool {
-    // SAFETY: as above
-    let v = unsafe { &*(ctx as *const GridView) };
-    at(unsafe { &*v.r }, EeAStarCmTable::PathSubSectors, id as usize) != 0
-}
-
-unsafe fn walk(r: *mut EeAStarCmRecord, fill: *mut EeAStarFlood, x0: i32, x1: i32, y0: i32, y1: i32) {
-    let view = GridView { r, fill };
-    let cb = ffi::EeSubSectorGridCallbacks {
-        ctx: &view as *const GridView as *mut c_void,
-        id_at: grid_id_at,
-        present: grid_present,
-    };
-    let links = ffi::ee_astar_sub_sector_links(x0, x1, y0, y1, &cb);
-    crate::astar::cm_links::ee_astar_cm_apply_links(r, links);
+unsafe fn walk(r: *mut EeAStarCmRecord, fill: Option<&EeAStarFlood>, x0: i32, x1: i32, y0: i32, y1: i32) {
+    let mut view = GridView { r, fill };
+    let mut links = Vec::new();
+    crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+    crate::astar::cm_links::apply_links(&*r, &links);
 }
 
 /// `LinkSubSectorGrid(fill)`: the fill's ids into the grid, then every neighbouring pair linked.
 unsafe fn link_sub_sector_grid(r: *mut EeAStarCmRecord, fill: &Fill) {
     let (w, h) = (rm(r).width, rm(r).height);
     rm(r).set_grid(EeAStarCmGrid::SubSectorIds, Some((h * w) as usize));
-    let mut size = [0i32; 2];
-    flood::ee_astar_flood_size(fill.f, size.as_mut_ptr());
+    let (sx, sy) = fill.f.size();
     let ids = rm(r).sub_sector_ids;
-    for x in 0..size[0] {
-        for y in 0..size[1] {
+    for x in 0..sx {
+        for y in 0..sy {
             *ids.add((w as usize) * x as usize + y as usize) = fill.id(x, y) as u16;
         }
     }
-    walk(r, fill.f, 0, size[0], 0, size[1]);
+    walk(r, Some(&fill.f), 0, sx, 0, sy);
 }
 
 // ---- the scenario areas
@@ -808,12 +766,12 @@ unsafe fn create_scenario_areas(r: *mut EeAStarCmRecord, inputs: &[EeScenarioAre
             }
         }
         // `Create`: the tiles and the hull (no bounds: the C++ did not update them here)
-        let tile_set = cm_io::area_tiles(h) as *mut _;
+        let tile_set = cm_io::area_tiles(h);
         ee_base::sparse::ee_sparse_insert_list(tile_set, tiles.as_ptr(), tiles.len(), true);
-        area_ops::ee_astar_area_update_hull_captured(cm_io::area(h), tile_set, region);
+        area_ops::update_hull_captured(cm_io::area(h), tile_set, region);
         // `AddRectangleArea`
         set(r, EeAStarCmTable::RectangleAreas, e.id as usize, h);
-        crate::astar::cm_build::ee_astar_cm_rect_update_continents(r, h);
+        crate::astar::cm_build::rect_update_continents(&*r, h);
         add_area(r, h);
     }
 }
@@ -942,7 +900,7 @@ unsafe fn build_choke_points(r: *mut EeAStarCmRecord, p: &Pass, passes: i32) {
 /// `EEAIChokeCreate`: every flagged tile not yet in a choke point flood-filled into one.
 unsafe fn choke_create(r: *mut EeAStarCmRecord, p: &Pass) {
     let size = p.size;
-    let fill = Fill::new(EeAStarFloodKind::Choke, 9, p);
+    let mut fill = Fill::new(EeAStarFloodKind::Choke, 9, p);
     let mut chokes: BTreeMap<i32, u64> = BTreeMap::new();
     fill.init(size, size);
     fill.corners(false);
@@ -959,14 +917,8 @@ unsafe fn choke_create(r: *mut EeAStarCmRecord, p: &Pass) {
             cm_io::choke(h).index = number as c_long;
             cm_io::area(h).area_type = AREA_CHOKE_POINT;
             create_area(h, &tiles, p.region);
-            let mut n = 0;
-            let s = flood::ee_astar_flood_serials(fill.f, &mut n);
-            let serials: Vec<c_ulong> = if n == 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(s, n).iter().map(|&v| v as c_ulong).collect()
-            };
-            ee_astar_choke_add_area_serials(cm_io::choke(h), serials.as_ptr(), serials.len(), false);
+            let serials: Vec<c_ulong> = fill.f.unique_serials().iter().map(|&v| v as c_ulong).collect();
+            cm_io::choke(h).add_area_serials(&serials, false);
             if let Some(t) = tiles.first() {
                 cm_io::choke(h).continent_id = cm_io::continent_id_at(rm(r), t.x as c_long, t.y as c_long);
             }
@@ -983,7 +935,7 @@ unsafe fn choke_create(r: *mut EeAStarCmRecord, p: &Pass) {
         set(r, EeAStarCmTable::ChokePoints, index as usize, h);
         let c = at(rm(r), EeAStarCmTable::Continents, continent as usize);
         if c != 0 {
-            ee_astar_continent_add_choke_point(cm_io::continent(c), index);
+            cm_io::continent(c).lists_mut().add_choke_point(index);
         }
         add_area(r, h);
     }
@@ -1066,12 +1018,12 @@ unsafe fn delete_continents(r: *mut EeAStarCmRecord) {
 
 unsafe fn delete_path_sectors(r: *mut EeAStarCmRecord) {
     cm_io::delete_table(rm(r), EeAStarCmTable::PathSectors);
-    crate::astar::cm::ee_astar_cm_sectors_deleted(r);
+    (*r).sectors_deleted();
 }
 
 /// `Reset()`: every object deleted, the tables, lists and counters emptied (not the grids).
 unsafe fn reset(r: *mut EeAStarCmRecord) {
-    crate::astar::cm::ee_astar_cm_clear_sector_tiles(r);
+    (*r).tables_mut().sector_tiles.clear();
     for t in [EeAStarCmTable::ChokePoints, EeAStarCmTable::Forests, EeAStarCmTable::Hills] {
         cm_io::delete_table(rm(r), t);
     }
@@ -1080,7 +1032,7 @@ unsafe fn reset(r: *mut EeAStarCmRecord) {
     cm_io::delete_table(rm(r), EeAStarCmTable::PathAreas);
     delete_path_sectors(r);
     resize(r, EeAStarCmTable::PathSubSectors, 0);
-    crate::astar::cm::ee_astar_cm_reset(r);
+    (*r).reset_tables();
 }
 
 unsafe fn free_grids(r: *mut EeAStarCmRecord) {
@@ -1106,16 +1058,6 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: c_long) -> Option<Pass<'t>> {
 pub unsafe extern "C" fn ee_astar_cm_shutdown(r: *mut EeAStarCmRecord) {
     reset(r);
     free_grids(r);
-}
-
-/// `~EEAIContinentManager`: `Shutdown` of the game's manager `global`, then this one's tables freed.
-///
-/// # Safety
-/// `global` the game's live record; `r` this manager's record, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_destroy(global: *mut EeAStarCmRecord, r: *mut EeAStarCmRecord) {
-    ee_astar_cm_shutdown(global);
-    crate::astar::cm::ee_astar_cm_free(r);
 }
 
 /// `Clear(map)`: clearing, reset, the grids freed, the continents and hills of the map made.
@@ -1156,12 +1098,12 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions(
         let n = (rec.height * rec.width) as usize;
         rec.set_grid(EeAStarCmGrid::TileValues, Some(n));
     }
-    crate::astar::cm_build::ee_astar_cm_update_tile_values(r, true);
+    crate::astar::cm_build::update_tile_values(rm(r), true);
     create_path_areas(r, &p);
     // `Build(map)`: the choke points, then the pruning
-    build_choke_points(r, &p, ffi::ee_astar_choke_passes(p.size_class()));
+    build_choke_points(r, &p, crate::astar::sectors::choke_passes(p.size_class()));
     prune_choke_points(r);
-    crate::astar::cm_build::ee_astar_cm_update_tile_values(r, false);
+    crate::astar::cm_build::update_tile_values(rm(r), false);
     for kind in [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE] {
         create_path_area_kind(r, &p, kind);
     }
@@ -1176,7 +1118,7 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions(
     for kind in 1..=6 {
         number_chains(r, kind);
     }
-    cm_io::ee_astar_cm_capture(r, CNTB);
+    cm_io::capture(&*r, CNTB);
     let rec = rm(r);
     rec.set_grid(EeAStarCmGrid::TileValues, None);
     if !keep_continent_ids {
@@ -1195,8 +1137,8 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions(
 #[no_mangle]
 pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, region: c_long) -> bool {
     let t = token();
-    let Some(p) = pass(&t, map, region) else { return crate::astar::cm::ee_astar_cm_sector_tiles_count(r) == 0 };
-    let fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
+    let Some(p) = pass(&t, map, region) else { return (*r).tables().sector_tiles.is_empty() };
+    let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
     let mut new_subs: BTreeMap<u16, u64> = BTreeMap::new();
     let mut tiles: BTreeMap<u16, Vec<EeHullPoint>> = BTreeMap::new();
     let mut subs: Vec<u64> = Vec::new();
@@ -1213,8 +1155,8 @@ pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, 
     } else {
         for &id in tiles.keys() {
             let s = at(rm(r), EeAStarCmTable::PathSectors, id as usize);
-            crate::astar::cm_links::ee_astar_cm_remove_sub_sectors(r, s);
-            cm_queries::ee_astar_cm_remove_sector_tiles_of(r, s);
+            crate::astar::cm_links::remove_sub_sectors(rm(r), s);
+            cm_queries::remove_sector_tiles_of(&mut *r, s);
             let b = cm_io::sector(s).bounds;
             for (px, py) in [(b.left, b.top), (b.right, b.bottom)] {
                 left = left.min(px);
@@ -1239,7 +1181,7 @@ pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, 
                     s = sector_at(rm(r), x, y);
                     fill.state().sector.sector_bounds = sector_rect(s);
                     fill.run(x as i32, y as i32, p.size, p.size);
-                    sub_sector_create(r, &fill, s, &mut new_subs);
+                    sub_sector_create(r, &mut fill, s, &mut new_subs);
                 }
                 y -= 1;
             }
@@ -1258,11 +1200,9 @@ pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, 
     }
     relink_sub_sectors(r, &p, &tiles, &subs);
     rm(r).state = 2;
-    let mut n = 0;
-    let stale = flood::ee_astar_flood_stale(fill.f, &mut n);
-    let stale: Vec<EePoint> = if n == 0 { Vec::new() } else { std::slice::from_raw_parts(stale, n).to_vec() };
+    let stale = fill.f.stale().to_vec();
     for t in stale.iter().rev() {
-        cm_queries::ee_astar_cmq_repair_path_area(r, t.x as c_long, t.y as c_long);
+        cm_queries::repair_path_area(&mut *r, t.x as c_long, t.y as c_long);
     }
     drop(fill);
     for &s in subs.iter().rev() {
@@ -1272,8 +1212,8 @@ pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, 
         if a != 0 {
             let sector = sector_at(rm(r), loc.x, loc.y);
             if sector != 0 {
-                ee_astar_sector_add_path_area_id(cm_io::sector(sector), cm_io::path_area(a).id);
-                ee_astar_path_area_add_sector_id(cm_io::path_area(a), cm_io::sector(sector).id);
+                cm_io::sector(sector).add_path_area_id(cm_io::path_area(a).id);
+                cm_io::path_area(a).add_sector_id(cm_io::sector(sector).id);
             }
             cm_io::sub(s).path_area_id = cm_io::path_area(a).id;
         }
@@ -1282,8 +1222,8 @@ pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, 
     let rec = rm(r);
     rec.state = 0;
     rec.checksum = 0;
-    cm_io::ee_astar_cm_capture(r, CNTR);
-    crate::astar::cm::ee_astar_cm_sector_tiles_count(r) == 0
+    cm_io::capture(&*r, CNTR);
+    (*r).tables().sector_tiles.is_empty()
 }
 
 /// `RelinkSubSectors(sectors, subs)`: the new sub sectors into the id grid, then every pending sector's tiles (grown
@@ -1314,7 +1254,7 @@ unsafe fn relink_sub_sectors(
         let end_y = (b.bottom + 2).min(size);
         let x = if b.left - 1 < 1 { 0 } else { b.left - 1 };
         let y = if b.top - 1 < 1 { 0 } else { b.top - 1 };
-        walk(r, std::ptr::null_mut(), x as i32, end_x as i32, y as i32, end_y as i32);
+        walk(r, None, x as i32, end_x as i32, y as i32, end_y as i32);
     }
 }
 

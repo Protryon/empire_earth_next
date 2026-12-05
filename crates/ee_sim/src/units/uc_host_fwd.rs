@@ -311,7 +311,7 @@ pub(crate) unsafe fn conversion_cost(unit: u64) -> i64 {
         power: power as i32,
     };
     // SAFETY: a local record
-    i64::from(unsafe { crate::combat::captured::ee_combat_conversion_cost_captured(&input) })
+    i64::from(crate::combat::captured::ee_combat_conversion_cost_captured(&input))
 }
 
 /// The answer of the class host's statement `op` (None: the C++ host answers it).
@@ -505,12 +505,9 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 );
                 0
             }
-            EE_UNITS_UC_COMPLEX_CREATE => crate::units::u12a_small::game::ee_units_cu_create_init(
-                p(class),
-                p(a),
-                p(b as u64),
-                c as c_ulong as u32,
-            ) as usize as i64,
+            EE_UNITS_UC_COMPLEX_CREATE => {
+                crate::units::u12a_small::game::cu_create_init(class, a, b as u64, c as c_ulong) as i64
+            }
             EE_UNITS_UC_SET_PHYSICAL_LOCATION => {
                 crate::units::host_fwd::set_unit_transform(other, *(b as usize as *const [[f32; 4]; 4]));
                 0
@@ -1160,7 +1157,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_ELEVATION => {
-                f[0] = crate::combat::captured::ee_combat_elevation_captured(a as usize as *const _);
+                f[0] = crate::combat::captured::ee_combat_elevation_captured(&*(a as usize as *const _));
                 0
             }
             EE_UNITS_UC_R_CONTINENT_OF => {
@@ -1278,21 +1275,21 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 target as i64
             }
             EE_UNITS_UCA_HIT_DISTANCE => {
-                f[0] = crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, a, -10000.0, -10000.0);
+                f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, -10000.0, -10000.0);
                 0
             }
             EE_UNITS_UCA_CLASS_AT => class_at(b as usize) as i64,
             EE_UNITS_UCP_CONVERSION => {
                 *(b as usize as *mut crate::combat::EeCombatConversionOut) =
-                    crate::combat::captured::ee_combat_conversion_captured(a as usize as *const _);
+                    crate::combat::captured::ee_combat_conversion_captured(&*(a as usize as *const _));
                 0
             }
             EE_UNITS_UCB_FACING_QUARTER_AT => {
                 crate::units::ucn_noted::ee_units_ucn_facing(2, b as c_long as i32, c as c_long as i32) as c_long as i64
             }
             EE_UNITS_UCB_SET_LOCATION_OF => {
-                let of = (*uf(a)).mComplexUnit as usize as *mut c_void;
-                crate::units::u12a_small::game::ee_units_cu_set_location(of, f[0], f[1], f[2], true);
+                let of = (*uf(a)).mComplexUnit as u64;
+                crate::units::u12a_small::game::cu_set_location(of, f[0], f[1], f[2], true);
                 0
             }
             // the upgrade's button and range from its class (Init's)
@@ -1585,7 +1582,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let cam = [cam_out[0], cam_out[1], cam_out[2]];
                 let cxu = (*uf(a)).mComplexUnit as u64;
                 let loc = crate::units::host_fwd::unit_transform(cxu);
-                crate::units::uu_ffi::ee_units_uu_doppler_pitch_unnoted(*v, (*cx(cxu)).mVelocity, &loc, &cam, pitch);
+                crate::units::uu_ffi::doppler_pitch_unnoted(*v, (*cx(cxu)).mVelocity, &loc, cam, &mut *pitch);
                 0
             }
             EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
@@ -1817,7 +1814,7 @@ pub(crate) unsafe fn cls(
             // `GetAttackTarget()->GetComplexUnit()`
             EE_UNITS_CLS_MV_ATTACK_TARGET => (*uf(attack_of(b).target)).mComplexUnit as i64,
             EE_UNITS_CLS_MV_AVOIDS_ENEMIES => {
-                i64::from(crate::units::player_kind::ee_units_player_avoids_enemies((*rts(a)).mPlayer.cast(), p(a)))
+                i64::from(crate::units::player_kind::avoids_enemies((*rts(a)).mPlayer as u64, a))
             }
             EE_UNITS_CLS_MV_FLEE_GOAL => {
                 let goal = ee_units_goal_new_location(true, io.p[0], io.p[1], 0.0, true, false, 0.0, false, 0);
@@ -1874,7 +1871,7 @@ pub(crate) unsafe fn cls(
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
-                crate::units::u12a_small::game::ee_units_cu_set_location(p(a), io.p[0], io.p[1], io.p[2], false);
+                crate::units::u12a_small::game::cu_set_location(a, io.p[0], io.p[1], io.p[2], false);
                 0
             }
             crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_LIST => {
@@ -1931,10 +1928,7 @@ pub(crate) unsafe fn cls(
             }
             crate::units::cls_host::EE_UNITS_CLS_ADJACENT_IDS => {
                 if let Some(r) = crate::astar::world_view::cm() {
-                    let cap = r.flags_width.max(0) as usize;
-                    let mut ids = vec![0u16; cap];
-                    let n = crate::astar::cm_queries::ee_astar_cmq_adjacent_ids(r, b as u16, false, ids.as_mut_ptr());
-                    for &id in &ids[..n] {
+                    for id in crate::astar::cm_queries::adjacent_ids(r, b as u16, false) {
                         crate::units::cls_host::ee_units_cls_push(
                             io.list as *mut crate::units::cls_host::EeUnitsClsListHandle,
                             i32::from(id),

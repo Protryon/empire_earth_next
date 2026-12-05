@@ -197,23 +197,16 @@ pub extern "C" fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost
 }
 
 /// `EEScenarioManager::ObjectChanged`: the object's parent set (`parent`) or its conditions renamed.
-///
-/// # Safety
-/// As `ee_scenario_list_set_parent` and `ee_scenario_list_rename_object_conditions`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_object_changed(
-    host: *const crate::scenario::lists::EeScenarioListHost,
+pub fn object_changed(
+    host: &crate::scenario::lists::EeScenarioListHost,
     object: *mut c_void,
     parent: bool,
     value: c_long,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if parent {
-            crate::scenario::lists::ee_scenario_list_set_parent(host, object, value);
-        } else {
-            crate::scenario::lists::ee_scenario_list_rename_object_conditions(host, object);
-        }
+    if parent {
+        crate::scenario::lists::host_set_parent(host, object, value);
+    } else {
+        crate::scenario::lists::host_rename_object_conditions(host, object);
     }
 }
 

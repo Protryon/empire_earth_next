@@ -832,8 +832,8 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{
-        ee_units_pg_dereference, ee_units_pg_is_town_patrol, ee_units_pg_point, ee_units_pg_point_count,
-        ee_units_pg_reference, EeUnitsPatrolGroup,
+        ee_units_pg_is_town_patrol, ee_units_pg_point, ee_units_pg_point_count, game_dereference, reference,
+        EeUnitsPatrolGroup,
     };
     use crate::world::layout::layout;
     use crate::world::{PlayerView, UnitView, WorldRead};
@@ -882,12 +882,11 @@ pub mod game {
         fn influence(&mut self, u: u64) -> c_long {
             unit(u, |v| v.class().map_or(0, |c| crate::world_field!(c.fields(), mInfluence)), 0)
         }
-        // SAFETY (the patrol groups'): the player's live patrol group
         fn pg_reference(&mut self, group: u64) {
-            unsafe { ee_units_pg_reference(g(group)) }
+            reference(group)
         }
         fn pg_dereference(&mut self, group: u64) {
-            unsafe { ee_units_pg_dereference(g(group)) }
+            game_dereference(group)
         }
         fn pg_is_town_patrol(&mut self, group: u64) -> bool {
             unsafe { ee_units_pg_is_town_patrol(g(group)) }

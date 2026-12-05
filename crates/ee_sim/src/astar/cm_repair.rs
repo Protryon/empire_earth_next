@@ -320,15 +320,6 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
     }
 }
 
-/// `RepairPathArea`.
-///
-/// # Safety
-/// `r` the manager's record; its objects live; the layout and host registered.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_repair_path_area(r: *mut EeAStarCmRecord, x: c_long, y: c_long) {
-    repair_path_area(&mut *r, x, y);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

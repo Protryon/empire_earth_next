@@ -8,7 +8,7 @@ use std::ffi::{c_long, c_void};
 
 use crate::app::capture_record::{
     ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit, ee_sim_capture_geom_enter,
-    ee_sim_capture_geom_leave, ee_sim_capture_geom_points, ee_sim_capture_geom_value as value,
+    capture_geom_points, ee_sim_capture_geom_leave, ee_sim_capture_geom_value as value,
 };
 use crate::astar::area_geom::{self, ShoreHost};
 use crate::astar::cm::EeAStarCmRecord;
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
     push: extern "C" fn(*mut c_void, c_long, c_long),
 ) {
     for t in shore(h).iter().rev() {
-        if id == 0 || cm_queries::ee_astar_cmq_is_next_to_area(record(), t.x, t.y, id) {
+        if id == 0 || cm_queries::is_next_to_area(&*record(), t.x, t.y, id) {
             push(ctx, t.x, t.y);
         }
     }
@@ -108,13 +108,13 @@ pub unsafe extern "C" fn ee_astar_continent_shore_in_regions(
     }
     if outer {
         begin(AREA, 6);
-        ee_sim_capture_geom_points(own.as_ptr() as *const c_long, own.len(), false);
+        capture_geom_points(own.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
         value(ids.len() as i32);
         for &i in ids {
             value(i as i32);
         }
         value(kind as i32);
-        ee_sim_capture_geom_points(tiles.as_ptr() as *const c_long, tiles.len(), false);
+        capture_geom_points(tiles.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
         commit();
     }
     ee_sim_capture_geom_leave();

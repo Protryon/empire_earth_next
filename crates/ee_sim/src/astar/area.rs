@@ -154,27 +154,7 @@ impl EeAStarAreaRecord {
     }
 }
 
-// ---- the C interface (EEAIArea's ctor, dtor and slots) ----
-
-/// The record of a new area: everything zero, no hull.
-///
-/// # Safety
-/// `r` points to writable memory for a record (its old contents are not read).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_init(r: *mut EeAStarAreaRecord) {
-    // SAFETY: the caller's contract
-    unsafe { r.write(EeAStarAreaRecord::default()) };
-}
-
-/// The record's hull freed (the area's dtor).
-///
-/// # Safety
-/// `r` a record from `ee_astar_area_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_free(r: *mut EeAStarAreaRecord) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).free() };
-}
+// ---- the C interface (EEAIArea's hull points, called by ee_game) ----
 
 /// The hull's points and their count (NULL and 0 without points); valid until the hull next changes.
 ///
@@ -194,25 +174,6 @@ pub unsafe extern "C" fn ee_astar_area_hull_points(
     } else {
         points.as_ptr()
     }
-}
-
-/// The hull as a saved game has it (points, bounds, center, area).
-///
-/// # Safety
-/// `r` a live record, `points` holds `count` points (NULL when 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_set_hull_raw(
-    r: *mut EeAStarAreaRecord,
-    points: *const EeHullPoint,
-    count: usize,
-    bounds: EeHullRect,
-    center: EeHullPoint,
-    area: f32,
-) {
-    // SAFETY: the caller's contract
-    let points = unsafe { slice(points, count) };
-    // SAFETY: the caller's contract
-    unsafe { (*r).set_hull_raw(points, bounds, center, area) };
 }
 
 /// `U2DConvexHull<long>::Clear` on the hull.
@@ -235,17 +196,6 @@ pub unsafe extern "C" fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, 
     unsafe { (*r).update_bounds(region_size) };
 }
 
-/// # Safety
-/// `points` holds `count` elements, or `count` is 0.
-unsafe fn slice<'a, T>(points: *const T, count: usize) -> &'a [T] {
-    if count == 0 || points.is_null() {
-        &[]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(points, count) }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,17 +213,9 @@ mod tests {
 
     #[test]
     fn a_new_record_is_empty() {
-        let mut r = std::mem::MaybeUninit::<EeAStarAreaRecord>::uninit();
-        // SAFETY: init writes the whole record
-        let mut r = unsafe {
-            ee_astar_area_init(r.as_mut_ptr());
-            r.assume_init()
-        };
+        let mut r = EeAStarAreaRecord::default();
         assert!(r.hull.is_null() && r.serial == 0 && r.area_type == 0 && r.bounds == EeHullRect::default());
-        let mut count = 7;
-        // SAFETY: a live record
-        assert!(unsafe { ee_astar_area_hull_points(&r, &mut count) }.is_null());
-        assert_eq!(count, 0);
+        assert!(r.hull_points().is_empty());
         r.free();
         r.free();
         assert!(r.hull.is_null());
@@ -357,7 +299,7 @@ mod tests {
         let mut r = EeAStarAreaRecord::default();
         let bounds = EeHullRect { bottom: 9, left: 1, right: 8, top: 2 };
         // SAFETY: a live record and three points
-        unsafe { ee_astar_area_set_hull_raw(&mut r, [p(1, 2), p(8, 2), p(5, 9)].as_ptr(), 3, bounds, p(4, 4), 24.5) };
+        r.set_hull_raw(&[p(1, 2), p(8, 2), p(5, 9)], bounds, p(4, 4), 24.5);
         assert_eq!(r.hull_points(), &[p(1, 2), p(8, 2), p(5, 9)]);
         assert_eq!((r.hull_bounds, r.hull_center, r.hull_area), (bounds, p(4, 4), 24.5));
         r.free();

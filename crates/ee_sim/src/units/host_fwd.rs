@@ -592,7 +592,7 @@ unsafe fn goal_call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
 /// `goal` a live goal or 0.
 unsafe fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     // SAFETY: the caller's contract
-    if goal != 0 && unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) } == kind as u8 {
+    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
         goal
     } else {
         0
@@ -1163,13 +1163,10 @@ fn ghost_lock(enter: bool) -> i64 {
 /// # Safety
 /// `unit` a live unit.
 unsafe fn influence(add: bool, unit: u64, x: c_long, y: c_long) -> i64 {
-    let mut region = 0;
-    // SAFETY: the world's table, the caller's unit
-    unsafe {
-        let table = crate::astar::modifier_obj::ee_astar_mod_host_influence(&mut region);
-        if !table.is_null() {
-            crate::cp::ffi::ee_cp_influence_unit(table as *mut _, add, unit, x as i32, y as i32);
-        }
+    let (table, _) = crate::astar::modifier_obj::mod_host_influence();
+    if !table.is_null() {
+        // SAFETY: the world's table, the caller's unit
+        unsafe { crate::cp::ffi::ee_cp_influence_unit(table as *mut _, add, unit, x as i32, y as i32) };
     }
     0
 }
@@ -1244,7 +1241,7 @@ unsafe fn item(list: *const crate::tech::area_effect::EeAreaEffectList, i: i64) 
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
 pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{
-        ee_units_cgq_capture_ignored, ee_units_cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
+        cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
     };
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
@@ -1252,7 +1249,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
     unsafe {
         let affecting = std::ptr::addr_of_mut!((*cx(unit)).mAffectingAreaEffects);
         let area = std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects);
-        let world = |f: i32| ee_units_cgq_world(f, unit, a, 0, null_mut(), null_mut());
+        let world = |f: i32| cgq_world(f, unit, a, 0, None, None);
         Some(match op {
             // the area-effect lists (ee_game screens area_effect_ffi.rs)
             EE_UNITS_CU_AFFECTING_KEEP_STRONGEST => {
@@ -1536,7 +1533,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_S_CAPTURE_IGNORE => {
-                ee_units_cgq_capture_ignored(EE_COMBAT_XR_IGNORE, unit, a, 0, 0);
+                cgq_capture_ignored(EE_COMBAT_XR_IGNORE, unit, a, 0, 0);
                 0
             }
             EE_UNITS_CU_S_WORLD_IS_IGNORED => i64::from(
@@ -1544,7 +1541,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                     != 0,
             ),
             EE_UNITS_CU_S_CAPTURE_IS_IGNORED => {
-                ee_units_cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, a, b as i32, u32::from(c != 0));
+                cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, a, b as i32, u32::from(c != 0));
                 0
             }
             EE_UNITS_CU_S_WORLD_CAN_REACH => i64::from(world(cw::EE_COMBAT_WORLD_CAN_REACH_UNIT) != 0),
@@ -1865,7 +1862,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             EE_UNITS_CU_TOWN_DISTANCE => {
                 let pt = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
                 let closest =
-                    crate::astar::area_ops::ee_astar_area_hull_closest_outline_point(crate::astar::cm_io::area(a), pt);
+                    crate::astar::area_ops::hull_closest_outline_point(crate::astar::cm_io::area(a), pt);
                 let dx = pt.x.wrapping_sub(closest.x);
                 let dy = pt.y.wrapping_sub(closest.y);
                 i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
@@ -2647,7 +2644,7 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
                 let player = (*rts(u)).mPlayer as u64;
                 let idx = (*crate::units::rec::class(u)).mAirTrafficType as usize - 1;
                 let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
-                crate::units::atc::ee_units_atc_clear_airport_queue(atc, p(u), 0);
+                crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
                 0
             }
             EE_UNITS_UH_GROUND_POINT => {
@@ -3060,7 +3057,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_DISTANCE_SQUARED_TO => {
                 let ma = unit_transform(a);
                 let mb = unit_transform(b);
-                i64::from(crate::units::u12a_small::game::ee_units_cu_distance_squared(&ma, &mb).to_bits())
+                i64::from(crate::units::u12a_small::game::cu_distance_squared(&ma, &mb).to_bits())
             }
             EE_UNITS_UB_GOAL_LOCATION => {
                 let mut pt = [f[0], f[1], f[2]];
@@ -3372,13 +3369,13 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
                     .map_or(0, |m| m.unit_regions() as usize as i64)
             }
             EE_UNITS_SR_ATTACKED_BY => i64::from(
-                crate::combat::cg_query::ee_units_cgq_world(
+                crate::combat::cg_query::cgq_world(
                     crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
                     unit,
                     a,
                     0,
-                    null_mut(),
-                    null_mut(),
+                    None,
+                    None,
                 ) != 0,
             ),
             EE_UNITS_SR_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
@@ -3437,7 +3434,7 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
             }
             // the floats: EECombatHitDistanceSquared(this, a, f0, f1), mStats' attack, top speed, range
             EE_UNITS_SR_HIT_DISTANCE => {
-                f[0] = crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, a, f[0], f[1]);
+                f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, f[0], f[1]);
                 0
             }
             EE_UNITS_SR_ATTACK => {
@@ -3501,7 +3498,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                 if let Some(regions) =
                     crate::world::WorldView::global(&t).and_then(|w| w.map()).map(|m| m.unit_regions())
                 {
-                    crate::combat::regions::ee_combat_regions_footprint(regions.cast_mut(), x, y, c as i32, a, b != 0);
+                    (*regions.cast_mut()).footprint(x, y, c as i32, a, b != 0);
                 }
                 0
             }

@@ -3,11 +3,6 @@
 
 use super::active::Lists;
 
-/// A unit's reference count changed by `delta` (the C++'s `Reference` / `Dereference`, applied at once).
-pub type EeAppActiveRefsFn = unsafe extern "C" fn(u32, i32);
-/// The C++'s own step between the queues' and the lists' references (`Clear`'s unborn deactivations).
-pub type EeAppActiveBetweenFn = unsafe extern "C" fn();
-
 /// `ActivateUnit` after its checks -> true when queued (take a reference).
 #[no_mangle]
 pub extern "C" fn ee_app_active_activate(id: u32) -> bool {
@@ -18,16 +13,6 @@ pub extern "C" fn ee_app_active_activate(id: u32) -> bool {
 #[no_mangle]
 pub extern "C" fn ee_app_active_deactivate(id: u32) -> bool {
     Lists::world().deactivate(id)
-}
-
-/// `UpdateActiveUnits`' moves, the references changed through `refs`.
-///
-/// # Safety
-/// `refs` is callable with any queued unit's id.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_active_update(refs: EeAppActiveRefsFn) {
-    // SAFETY: the caller's contract
-    Lists::world().update(&mut |id, delta| unsafe { refs(id, delta) });
 }
 
 /// A unit stepped from now (two references taken by the caller).

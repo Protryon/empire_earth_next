@@ -223,14 +223,6 @@ pub(crate) mod game {
     /// the game's host (us_fill.rs's too)
     pub(crate) struct Game;
 
-    fn ptr<T>(v: &[T]) -> *const T {
-        if v.is_empty() {
-            std::ptr::null()
-        } else {
-            v.as_ptr()
-        }
-    }
-
     impl UsHost for Game {
         fn us(&mut self, op: i32, a: u64, b: i64, c: u64, out: *mut c_void) -> i64 {
             // SAFETY: the C++ statement over the world's live objects (the check runs on the simulation thread; the
@@ -238,28 +230,16 @@ pub(crate) mod game {
             unsafe { crate::units::cu_view::us_view(op, a, b, c, out).unwrap_or(0) }
         }
         fn store_check(&mut self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
-            let mut check = EeUnitStoreCheck::default();
-            // SAFETY: the slice and the out
-            unsafe { ee_units_store_check(ptr(objects), objects.len(), &mut check) };
-            check
+            store_check(objects)
         }
         fn store_unlisted(&mut self) -> Vec<u64> {
-            // SAFETY: a count query, then the copy into a buffer of that size
-            let count = unsafe { ee_units_store_unlisted(std::ptr::null_mut(), 0) };
-            let mut v = vec![0u64; count];
-            if count != 0 {
-                // SAFETY: as above
-                unsafe { ee_units_store_unlisted(v.as_mut_ptr(), count) };
-            }
-            v
+            store_unlisted()
         }
         fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32 {
-            // SAFETY: the slice and the out
-            unsafe { ee_units_store_check_unlisted(ptr(objects), objects.len(), check) }
+            store_check_unlisted(objects, check)
         }
         fn store_check_on_map(&mut self, ids: &[u32], objects: &[u64]) -> u32 {
-            // SAFETY: the slices (the same length)
-            unsafe { ee_units_store_check_on_map(ptr(ids), ptr(objects), ids.len()) }
+            store_check_on_map(ids, objects)
         }
         fn store_checksum_flags(&mut self) -> (u64, u64) {
             (ee_units_store_checksum_flag1(), ee_units_store_checksum_flag2())
@@ -269,10 +249,7 @@ pub(crate) mod game {
             unsafe { ee_units_player_check(objects.as_ptr(), ids.as_ptr(), enemies.as_ptr(), objects.len()) }
         }
         fn order_check(&mut self, ids: &[u32]) -> (u32, u32) {
-            let mut unrecorded = 0;
-            // SAFETY: the slice and the out
-            let at = unsafe { ee_units_order_check(ptr(ids), ids.len(), &mut unrecorded) };
-            (at, unrecorded)
+            order_check(ids)
         }
         fn order_count(&mut self) -> u32 {
             ee_units_order_count()

@@ -300,18 +300,6 @@ pub struct EeRmapGameHost {
     pub push_water_point: unsafe extern "C" fn(context: *mut c_void, x: f32, y: f32),
 }
 
-/// Adds a tile to the line `EeRmapGameHost::wall_tiles` is filling.
-///
-/// # Safety
-/// `sink` is the sink the callback was handed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_game_tiles_push(sink: *mut EeRmapGameTiles, x: i32, y: i32) {
-    // SAFETY: the caller's guarantee
-    if let Some(sink) = unsafe { sink.as_mut() } {
-        sink.0.push((x, y));
-    }
-}
-
 impl GameHost for EeRmapGameHost {
     fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
         let mut out = EeRmapGameTile::default();
@@ -1245,51 +1233,6 @@ pub fn rings(flat_area: Rect, map_size: i32, radii: EeRmapGameRadii) -> EeRmapGa
         min_radius: (half - ring.max_radius) * 0.5 + ring.max_radius,
     };
     EeRmapGameRings { half_map_size: half, ring, neutral_ring, moon_ring }
-}
-
-/// One pass over the state and the host; the advanced seeds go back into the state.
-///
-/// # Safety
-/// `state` and `host` are valid; the state's pointers as `Game::new` asks.
-unsafe fn run<R>(
-    state: *mut EeRmapGameState,
-    host: *mut EeRmapGameHost,
-    pass: impl FnOnce(&mut Game, &mut EeRmapGameHost) -> R,
-) -> R {
-    // SAFETY: the caller's guarantee
-    let host = unsafe { &mut *host };
-    let (result, seeds) = {
-        // SAFETY: the caller's guarantee; the record is only read while the game lives
-        let mut game = unsafe { Game::new(&*state) };
-        let result = pass(&mut game, host);
-        (result, (game.random.seed, game.random_integers.seed))
-    };
-    // SAFETY: the caller's guarantee (the game, which read the record, is gone)
-    unsafe {
-        (*state).random_seed = seeds.0;
-        (*state).random_integers_seed = seeds.1;
-    }
-    result
-}
-
-/// `EERandomMap::Fn284149` (the space fill and the water points).
-///
-/// # Safety
-/// `state` and `host` are valid (`EeRmapGameState`'s pointers for their lengths).
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_game_water_points(state: *mut EeRmapGameState, host: *mut EeRmapGameHost) {
-    // SAFETY: the caller's guarantee
-    unsafe { run(state, host, |g, h| g.water_points(h)) }
-}
-
-/// `EERandomMap::MarkFeatures`.
-///
-/// # Safety
-/// As `ee_rmap_game_water_points`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_game_mark_features(state: *mut EeRmapGameState, host: *mut EeRmapGameHost) {
-    // SAFETY: the caller's guarantee
-    unsafe { run(state, host, |g, h| g.mark_features(h)) }
 }
 
 /// `CreateGrids`' grid size (see [`grid_size`]).

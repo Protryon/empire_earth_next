@@ -153,7 +153,7 @@ fn damage_factor(row: i32, column: i32) -> f32 {
 /// `goal` is 0 or a live goal.
 pub(crate) unsafe fn goal_of_kind(goal: usize, kind: u8) -> usize {
     // SAFETY: the caller's contract
-    if goal != 0 && unsafe { crate::units::goal_obj::goal_kind_at(goal) } == kind {
+    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
         goal
     } else {
         0
@@ -293,10 +293,10 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 0
             }
             EE_UNITS_COND_HIT_DISTANCE => {
-                io.as_mut()?.f = crate::combat::cg_query::ee_units_cgq_hit_distance_squared(a, b, -10000.0, -10000.0);
+                io.as_mut()?.f = crate::combat::cg_query::cgq_hit_distance_squared(a, b, -10000.0, -10000.0);
                 0
             }
-            EE_UNITS_COND_ENEMY_IN_RANGE => i64::from(crate::combat::cg_query::ee_units_cgq_is_enemy_within_range(a)),
+            EE_UNITS_COND_ENEMY_IN_RANGE => i64::from(crate::combat::cg_query::cgq_is_enemy_within_range(a)),
             EE_UNITS_COND_MAX_VELOCITY => {
                 io.as_mut()?.f =
                     crate::units::pm_flight::unit_rate(a, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY);
@@ -479,7 +479,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 let player = (*crate::units::rec::rts(airport)).mPlayer as u64;
                 let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
                 let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
-                crate::units::atc::ee_units_atc_queue_request(atc, p(unit), p(airport), 0);
+                crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
                 0
             }
             EE_UNITS_UPD_X_PLAY_SAMPLE => {

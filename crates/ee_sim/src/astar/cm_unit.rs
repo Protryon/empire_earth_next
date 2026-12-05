@@ -90,7 +90,7 @@ pub fn first_region(regions: impl IntoIterator<Item = u16>) -> u16 {
 mod game {
     use super::*;
     use crate::astar::cm_capture::Query;
-    use crate::astar::cm_queries::{ee_astar_cmq_are_connected, ee_astar_cmq_region_id};
+    use crate::astar::cm_queries::{are_connected, ee_astar_cmq_region_id};
     use crate::astar::world_view::cm;
     use crate::world::{UnitView, WorldRead};
 
@@ -237,7 +237,7 @@ mod game {
         unsafe { update_wall(unit, now) };
         if q.on() {
             // SAFETY: the registered live record
-            unsafe { crate::astar::cm_queries::ee_astar_cntq_state(crate::astar::world_view::cm_ptr()) };
+            crate::astar::cm_queries::cntq_state(unsafe { &*crate::astar::world_view::cm_ptr() });
         }
     }
 
@@ -274,8 +274,7 @@ mod game {
         let mut io = crate::astar::pm::EePathIo::default();
         io.i[0] = 1;
         io.i[1] = i64::from(now);
-        // SAFETY: the game's live manager
-        unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 6, &mut io) };
+        crate::astar::pm::path_manager_call(crate::astar::pm::global(), 6, &mut io);
     }
 
     /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).
@@ -297,8 +296,7 @@ mod game {
             },
             None => 0,
         };
-        // SAFETY: as above
-        let result = unsafe { ee_astar_cmq_are_connected(first, second, flags as c_long) };
+        let result = are_connected(first, second, flags as c_long);
         q.i(result as i64);
         result
     }

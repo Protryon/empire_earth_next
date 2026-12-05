@@ -56,10 +56,6 @@ fn the_collector_s_walk_goes_column_by_column_each_region_backwards() {
     assert_eq!(t.walk(0, 0, 5, 5), [3, 5, 9, 4]);
     // no clamping: region -1 is off the grid and skipped, as an unsigned coordinate
     assert_eq!(t.walk(-4, -4, 8, 8), [3, 5, 9, 4, 1]);
-    let mut out = [0u64; 2];
-    // SAFETY: a live table, a buffer of two
-    assert_eq!(unsafe { ee_combat_regions_walk(&t, 0, 0, 5, 5, out.as_mut_ptr(), 2) }, 4);
-    assert_eq!(out, [3, 5]);
 }
 
 #[test]
@@ -113,20 +109,14 @@ fn a_restore_puts_the_saved_order_back_only_for_the_same_units() {
 fn the_c_interface_answers_off_the_grid_and_without_a_table() {
     let t = ee_combat_regions_new(2, 3);
     unsafe {
-        ee_combat_regions_add(t, 1, 0, 11);
-        ee_combat_regions_footprint(t, 0, 0, 1, 12, true);
-        assert_eq!(ee_combat_regions_size(t), 3);
-        let mut n = 0;
-        let units = ee_combat_regions_units(t, 1, 0, &mut n);
-        assert_eq!(std::slice::from_raw_parts(units, n as usize), &[11]);
-        assert!(ee_combat_regions_units(t, 2, 0, &mut n).is_null());
-        assert_eq!(n, -1);
-        assert_eq!((ee_combat_regions_len(t, 0, 0), ee_combat_regions_len(t, 0, 5)), (1, -1));
-        // the collection: its length first, then the values
-        assert_eq!(ee_combat_regions_collect(t, 0, 0, 5, 5, std::ptr::null_mut(), 0), 2);
-        let mut out = [0u64; 2];
-        ee_combat_regions_collect(t, 0, 0, 5, 5, out.as_mut_ptr(), 2);
-        assert_eq!(out, [11, 12]);
+        let r = &mut *t;
+        r.add(1, 0, 11);
+        r.footprint(0, 0, 1, 12, true);
+        assert_eq!(r.size(), 3);
+        assert_eq!(r.region(1, 0).map(Vec::as_slice), Some(&[11][..]));
+        assert_eq!(r.region(2, 0), None);
+        assert_eq!((r.region(0, 0).map_or(-1, |v| v.len() as i32), r.region(0, 5).map_or(-1, |v| v.len() as i32)), (1, -1));
+        assert_eq!(r.collect(0, 0, 5, 5), [11, 12]);
         // no region of two units: the order is its count 0
         let mut order = [9u32; 1];
         assert_eq!(ee_combat_regions_order(t, order.as_mut_ptr(), 1), 1);
@@ -135,8 +125,8 @@ fn the_c_interface_answers_off_the_grid_and_without_a_table() {
         // no table, a region off the table: -1 (the load stops)
         assert_eq!(ee_combat_regions_restore(std::ptr::null_mut(), 0, std::ptr::null(), 0), -1);
         assert_eq!(ee_combat_regions_restore(t, 4, std::ptr::null(), 0), -1);
-        ee_combat_regions_remove(t, 1, 0, 11);
-        assert_eq!(ee_combat_regions_len(t, 1, 0), 0);
+        (*t).remove(1, 0, 11);
+        assert_eq!((*t).region(1, 0).map_or(-1, |v| v.len() as i32), 0);
         ee_combat_regions_free(t);
         ee_combat_regions_free(std::ptr::null_mut());
     }

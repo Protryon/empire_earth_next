@@ -58,7 +58,7 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
                 return None;
             }
             // SAFETY: the registered manager's record; the group's live unit
-            i64::from(unsafe { crate::astar::cm_inline::ee_astar_cm_unit_continent_id(r, a) })
+            i64::from(crate::astar::cm_inline::ee_astar_cm_unit_continent_id(r, a))
         }
         // `ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, a, 0, 0, NULL)` (units round 21)
         EE_UNITS_GROUP_OP_UPGRADE_INIT => {

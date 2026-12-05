@@ -429,8 +429,7 @@ impl TableHost<'_> {
             #[cfg(not(test))]
             crate::combat::goal_attack::EE_COMBAT_G_POSITION => {
                 let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
-                // SAFETY: the goal's live unit and target; a local point
-                unsafe { crate::combat::cg_query::ee_units_cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p) };
+                crate::combat::cg_query::cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p);
                 for (k, v) in p.iter().enumerate() {
                     a[k] = i64::from(v.to_bits());
                 }

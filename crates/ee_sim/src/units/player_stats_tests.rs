@@ -175,15 +175,12 @@ fn the_ffi_copies_points_and_numbers() {
         assert_eq!(ee_units_stats_value(s, 14, 2), 2);
         assert_eq!(ee_units_stats_value(s, 14, 3), 4);
         assert_eq!(ee_units_stats_value(s, 14, 4), 1);
-        let mut out = [EeUnitsStatPoint::default(); 3];
-        assert_eq!(ee_units_stats_points(s, 14, out.as_mut_ptr(), 3), 3);
-        assert_eq!(out, [p(0, 0), p(3, 100), p(5, 200)]);
-        let t = ee_units_stats_new();
-        ee_units_stats_copy(t, s);
-        assert_eq!(*t, *s);
-        ee_units_stats_clear(t);
-        assert_eq!(ee_units_stats_value(t, 14, 3), 1);
-        ee_units_stats_free(t);
+        let sr = &*s;
+        assert_eq!(&sr.series[14].points[..3], &[p(0, 0), p(3, 100), p(5, 200)]);
+        let mut t = sr.clone();
+        assert_eq!(t, *sr);
+        t.clear();
+        assert_eq!(t.series[14].points.len(), 1);
         ee_units_stats_free(s);
     }
 }

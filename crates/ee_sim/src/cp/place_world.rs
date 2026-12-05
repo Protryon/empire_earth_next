@@ -238,9 +238,12 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_SHORE_TILES => {
-                let mut n = 0;
-                let tiles = crate::astar::continent::ee_astar_continent_shore(cm_io::continent(a), &mut n);
-                let tiles: Vec<(i64, i64)> = (0..n).map(|k| *tiles.add(k)).map(|p| (p.x as i64, p.y as i64)).collect();
+                let tiles: Vec<(i64, i64)> = cm_io::continent(a)
+                    .lists()
+                    .map_or(&[][..], |l| l.shore())
+                    .iter()
+                    .map(|p| (p.x as i64, p.y as i64))
+                    .collect();
                 for (x, y) in tiles {
                     push(io, x, y);
                 }
@@ -253,21 +256,9 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_CHOKE_POINTS => {
-                extern "C" fn add(list: *mut std::ffi::c_void, choke: u64) {
-                    // SAFETY: the vector below
-                    unsafe { (*(list as *mut Vec<u64>)).push(choke) }
-                }
                 let Some(r) = crate::astar::world_view::cm() else { return Some(0) };
                 let mut chokes: Vec<u64> = Vec::new();
-                crate::astar::cm_queries::ee_astar_cmq_choke_points(
-                    r,
-                    v0 as u16,
-                    true,
-                    std::ptr::null(),
-                    0,
-                    &mut chokes as *mut Vec<u64> as *mut std::ffi::c_void,
-                    add,
-                );
+                crate::astar::cm_queries::choke_points(r, v0 as u16, true, &mut chokes);
                 for c in chokes {
                     push(io, c as i64, 0);
                 }

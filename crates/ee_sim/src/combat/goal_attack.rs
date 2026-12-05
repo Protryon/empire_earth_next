@@ -458,15 +458,6 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
 
 // ---- the C ABI (the record's fields for the accessors; the bodies are goal_dispatch.rs's)
 
-/// The record of the goal into `out` (zeroes for none).
-///
-/// # Safety
-/// `out` must point to a writable record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_attack_get(goal: u64, out: *mut EeCombatAttackGoal) {
-    unsafe { *out = attack_of(goal) };
-}
-
 /// The record of the goal replaced by `*value` (the C++'s writes of single fields: the attacker, the location, the
 /// sidestep count).
 ///

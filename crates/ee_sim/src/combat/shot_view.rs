@@ -46,7 +46,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i32::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
+            i32::from(crate::units::goal_obj::goal_kind_at(goal as usize))
         }
         EE_COMBAT_SHOT_R_REMAINS => null(world_field!(links(&k()?), mRemainsClass).cast()),
         EE_COMBAT_SHOT_R_IS_PROJECTILE => i32::from(world_field!(k()?.fields(), mIsProjectile)),

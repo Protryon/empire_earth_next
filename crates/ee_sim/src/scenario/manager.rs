@@ -8,7 +8,6 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::stream::{
@@ -124,46 +123,6 @@ pub unsafe extern "C" fn ee_scenario_lists_free(lists: *mut EeScenarioLists) {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(lists) });
     }
-}
-
-/// `mList.size()`.
-///
-/// # Safety
-/// `lists` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_lists_len(lists: *const EeScenarioLists, list: u32) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { &*lists }.list(list).len()
-}
-
-/// Element `index` of list `list`, NULL past the end (the getters' `EESMAt`).
-///
-/// # Safety
-/// `lists` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_lists_at(lists: *const EeScenarioLists, list: u32, index: usize) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { &*lists }.list(list).get(index).map_or(std::ptr::null_mut(), |&e| e as *mut c_void)
-}
-
-/// `mList.push_back(element)`.
-///
-/// # Safety
-/// `lists` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_lists_push(lists: *mut EeScenarioLists, list: u32, element: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { &mut *lists }.list_mut(list).push(element as usize);
-}
-
-/// `mList.clear()` (after the C++ deleted its elements).
-///
-/// # Safety
-/// `lists` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_lists_clear(lists: *mut EeScenarioLists, list: u32) {
-    // SAFETY: the caller's contract
-    unsafe { &mut *lists }.list_mut(list).clear();
 }
 
 /// One timed effect (`EESMTimedEffect`): an `mEffects` index, the scenario time it is due, the cinematic flag, and

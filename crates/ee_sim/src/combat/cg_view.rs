@@ -78,24 +78,17 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             0
         }
         EE_UNITS_CG_IN_RANGE_TO_HIT => {
-            let none = std::ptr::null_mut();
-            // SAFETY: the live unit and target
-            i64::from(unsafe { ee_units_cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, a, 0, none, none) } != 0)
+            i64::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, a, 0, None, None) != 0)
         }
-        // SAFETY: (the four below) the live units and goal
+        // SAFETY: the live units
         EE_UNITS_CG_SEEN => i64::from(unsafe { ee_units_cgq_is_seen_by(a, player_of(unit), b != 0) }),
-        // SAFETY: as above
-        EE_UNITS_CG_GATE_CLOSED => i64::from(unsafe { ee_units_cgq_gate_closed(unit, a) }),
-        // SAFETY: as above
-        EE_UNITS_CG_STILL_REACHABLE => i64::from(unsafe { ee_units_cgq_still_reachable(unit, a) }),
-        // SAFETY: as above
-        EE_UNITS_CG_HEAL_IN_RANGE => i64::from(unsafe { ee_units_cgq_heal_in_range(unit, a) }),
-        // SAFETY: the live unit
-        EE_UNITS_CG_ENEMY_IN_RANGE => i64::from(unsafe { ee_units_cgq_is_enemy_within_range(unit) }),
+        EE_UNITS_CG_GATE_CLOSED => i64::from(cgq_gate_closed(unit, a)),
+        EE_UNITS_CG_STILL_REACHABLE => i64::from(cgq_still_reachable(unit, a)),
+        EE_UNITS_CG_HEAL_IN_RANGE => i64::from(cgq_heal_in_range(unit, a)),
+        EE_UNITS_CG_ENEMY_IN_RANGE => i64::from(cgq_is_enemy_within_range(unit)),
         EE_UNITS_CG_MISSILE_CONDITION => {
             use crate::combat::goals::EE_COMBAT_GOAL_MISSILE;
-            // SAFETY: the live shot
-            let target = unsafe { ee_units_cgq_shot_target(unit) };
+            let target = cgq_shot_target(unit);
             i64::from(ee_units_cg_condition(EE_COMBAT_GOAL_MISSILE, unit, b as u32, target, 0, a) as u32)
         }
         EE_UNITS_CG_REPAIRABLE => {
@@ -365,20 +358,19 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
                     0,
                 ) != 0,
             ),
-            EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(ee_units_cgq_attack_reachable_from_zero(unit, object)),
+            EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
             EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
             EE_COMBAT_Q_HIT_DISTANCE_SQUARED => {
-                ee_units_cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits()
+                cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits()
             }
             EE_COMBAT_Q_IN_RANGE_TO_HIT => {
-                let none = std::ptr::null_mut();
-                u32::from(ee_units_cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, none, none) != 0)
+                u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
             }
             EE_COMBAT_Q_BALLISTIC_HIT => {
                 let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
                 u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
             }
-            EE_COMBAT_Q_CONTACT_RANGE => u32::from(ee_units_cgq_in_contact_range_bits(unit, object, arg)),
+            EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
             // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
             EE_COMBAT_Q_SHOT_CLASS => shot_class(c.mClass as usize as u64)?,
             _ => return None,
@@ -537,7 +529,7 @@ pub(crate) unsafe fn world_context(
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {
                 let [x, y] = &mut (*c).mTile;
-                u64::from(ee_units_cgq_is_attack_reachable(object, other, x, y))
+                u64::from(cgq_is_attack_reachable(object, other, x, y))
             }
             crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
                 let what = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD;
@@ -583,8 +575,7 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
         EE_COMBAT_H_COMPLEX => o().map_or(0, |u| u.complex_unit_handle()),
         EE_COMBAT_H_PREVIOUS_PART => o()?.previous_part_handle(),
         EE_COMBAT_H_OWNER => o()?.owner_handle(),
-        // SAFETY: the shot's live unit
-        EE_COMBAT_H_GOAL_TARGET => unsafe { crate::combat::cg_query::ee_units_cgq_shot_target(object) },
+        EE_COMBAT_H_GOAL_TARGET => crate::combat::cg_query::cgq_shot_target(object),
         // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
         // target (units round 14)
         EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {

@@ -162,7 +162,7 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
         }
         _ => {
-            out[0] = unsafe { crate::units::goal_calls::ee_units_goal_location_yaw_any(g) };
+            out[0] = crate::units::goal_calls::ee_units_goal_location_yaw_any(g);
             0
         }
     }
@@ -229,24 +229,6 @@ pub fn is_swimming(obj: u64) -> bool {
     });
     // SAFETY: ee_game's mesh read
     deep && cruise > unsafe { ee_units_pm_host_mesh(MESH_Z, at[0], at[1]) }
-}
-
-/// `IsSwimming()` for the hosts that still ask the C++ (EE_UNITS_CU_IS_SWIMMING, the action's swimming read).
-///
-/// # Safety
-/// `unit` is a live complex unit, on the simulation thread.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_is_swimming(unit: *mut std::ffi::c_void) -> bool {
-    is_swimming(unit as usize as u64)
-}
-
-/// `HasSwimAnimation()` for the hosts that still ask the C++.
-///
-/// # Safety
-/// As [`ee_units_pm_is_swimming`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_has_swim_animation(unit: *mut std::ffi::c_void) -> bool {
-    has_swim_animation(unit as usize as u64)
 }
 
 /// The unit's `mGoalState` (0: none).
@@ -497,22 +479,22 @@ impl PmHost for Game {
         write_orientation(obj, cx_at!(mOrientation), o)
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
     }
     fn acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ACCELERATION)
     }
     fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ACCELERATION)
     }
     fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ANGULAR_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ANGULAR_ACCELERATION)
     }
     fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
     }
     fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION)
     }
     // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
     fn waypoint_count(&mut self, obj: u64) -> i32 {
@@ -692,20 +674,17 @@ impl PmHost for Game {
             (u.class().map_or(0, |c| c.handle()), attack, ammo, weapon)
         });
         let form = crate::combat::DAMAGE_TRAMPLE;
-        // SAFETY: the live units and class; this side's amount
-        let hit = unsafe {
-            crate::combat::cg_query::ee_units_cgq_compute_damage(
-                form,
-                obj,
-                other,
-                class,
-                attack,
-                ammo,
-                weapon,
-                0.0,
-                &mut amount,
-            )
-        };
+        let hit = crate::combat::cg_query::cgq_compute_damage(
+            form,
+            obj,
+            other,
+            class,
+            attack,
+            ammo,
+            weapon,
+            0.0,
+            &mut amount,
+        );
         if hit {
             let player = with_unit(obj, |u| u.player().map_or(0, |p| p.id()));
             // SAFETY: the live units
@@ -832,8 +811,7 @@ impl PmHost for Game {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        // SAFETY: the live unit (uu_world.rs's adjust_dive_depth)
-        io.z = unsafe { crate::units::uu_ffi::ee_units_uu_seabed(1, obj, &p) };
+        io.z = crate::units::uu_ffi::seabed(1, obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
         effect(EFFECT_SPLASH, obj, p)
@@ -939,7 +917,7 @@ impl FlightHost for Game {
         with_unit(obj, |u| u.class().is_some_and(|c| c.unit_type() == UNIT_TYPE_METEOR))
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
         // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`

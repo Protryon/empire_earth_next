@@ -1429,32 +1429,6 @@ pub struct EeRmapScriptOutput {
     pub rule_count: u32,
 }
 
-/// A finished read's lists (opaque to the C++).
-pub struct EeRmapScript(ScriptLists);
-
-struct FfiHost<'a>(&'a EeRmapScriptHost);
-
-impl ScriptHost for FfiHost<'_> {
-    fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let mut text = name.to_vec();
-        text.push(0);
-        let mut sink = EeRmapScriptBytes(Vec::new());
-        // SAFETY: the host's callback with its own context, a C string and a live sink
-        let found = unsafe { (self.0.read)(self.0.context, text.as_ptr().cast(), &mut sink) };
-        found.then_some(sink.0)
-    }
-
-    fn draw_long(&mut self, minimum: i32, maximum: i32) -> i32 {
-        // SAFETY: the host's callback with its own context
-        unsafe { (self.0.draw_long)(self.0.context, minimum as c_long, maximum as c_long) as i32 }
-    }
-
-    fn draw_float(&mut self, minimum: f32, maximum: f32) -> f32 {
-        // SAFETY: the host's callback with its own context
-        unsafe { (self.0.draw_float)(self.0.context, minimum, maximum) }
-    }
-}
-
 /// Appends `length` bytes to a read's file text.
 ///
 /// # Safety
@@ -1463,89 +1437,6 @@ impl ScriptHost for FfiHost<'_> {
 pub unsafe extern "C" fn ee_rmap_script_bytes_push(sink: *mut EeRmapScriptBytes, bytes: *const u8, length: usize) {
     if length != 0 {
         (*sink).0.extend_from_slice(std::slice::from_raw_parts(bytes, length));
-    }
-}
-
-unsafe fn names(p: *const EeRmapScriptName, n: u32) -> Vec<(Vec<u8>, i32)> {
-    (0..n as usize)
-        .map(|i| {
-            let e = &*p.add(i);
-            let text =
-                if e.length == 0 { &[][..] } else { std::slice::from_raw_parts(e.text.cast(), e.length as usize) };
-            (text.to_vec(), e.value)
-        })
-        .collect()
-}
-
-/// SetRandomMapValues: reads script `name` (a C string) into `scalars` (the map's block from `mMapSize`) and
-/// `kind_spacing` (`mKindSpacing`, 7 x 2), and its lists into `out` -> the handle that owns them.
-///
-/// # Safety
-/// Every pointer is live for its count; `host`'s callbacks are callable with its context.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_rmap_script_read(
-    host: *const EeRmapScriptHost,
-    scalars: *mut EeRmapScriptScalars,
-    kind_spacing: *mut c_ulong,
-    units: *const EeRmapScriptName,
-    unit_count: u32,
-    terrains: *const EeRmapScriptName,
-    terrain_count: u32,
-    cliffs: *const EeRmapScriptName,
-    cliff_count: u32,
-    name: *const c_char,
-    out: *mut EeRmapScriptOutput,
-) -> *mut EeRmapScript {
-    let tables = ScriptTables {
-        units: names(units, unit_count).into_iter().map(|(n, v)| (n, v as u32)).collect(),
-        terrains: names(terrains, terrain_count),
-        cliffs: names(cliffs, cliff_count),
-    };
-    let spacing = &mut *kind_spacing.cast::<[[c_ulong; 2]; OBJECT_KINDS]>();
-    let name = std::ffi::CStr::from_ptr(name).to_bytes();
-    let script = Box::new(EeRmapScript(read_script(&mut FfiHost(&*host), &tables, &mut *scalars, spacing, name)));
-    let l = &script.0;
-    *out = EeRmapScriptOutput {
-        flat_area_top: l.flat_area[0],
-        flat_area_left: l.flat_area[1],
-        flat_area_bottom: l.flat_area[2],
-        flat_area_right: l.flat_area[3],
-        features: l.features.as_ptr(),
-        feature_count: l.features.len() as u32,
-        walls: l.walls.as_ptr(),
-        wall_count: l.walls.len() as u32,
-        terrains: l.terrains.as_ptr(),
-        terrain_count: l.terrains.len() as u32,
-        regions: l.regions.as_ptr(),
-        region_count: l.regions.len() as u32,
-        animals: l.animals.as_ptr(),
-        animal_count: l.animals.len() as u32,
-        forests: l.forests.as_ptr(),
-        forest_count: l.forests.len() as u32,
-        forest_trees: l.forest_trees.as_ptr(),
-        tree_types: l.tree_types.as_ptr(),
-        tree_type_count: l.tree_types.len() as u32,
-        kinds: l.kinds.as_ptr(),
-        kind_count: l.kinds.len() as u32,
-        kind_ids: l.kind_ids.as_ptr(),
-        kind_id_count: l.kind_ids.len() as u32,
-        slots: l.slots.as_ptr(),
-        slot_count: l.slots.len() as u32,
-        rules: l.rules.as_ptr(),
-        rule_count: l.rules.len() as u32,
-    };
-    Box::into_raw(script)
-}
-
-/// Frees a read's lists.
-///
-/// # Safety
-/// `script` came from `ee_rmap_script_read` (or is null) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_script_free(script: *mut EeRmapScript) {
-    if !script.is_null() {
-        drop(Box::from_raw(script));
     }
 }
 
@@ -1604,25 +1495,6 @@ pub fn script_name(name: &[u8]) -> Option<Vec<u8>> {
     (!words.is_empty()).then(|| words.concat())
 }
 
-/// [`script_name`] of `name` (`length` bytes) into `out` (room for `length` bytes); returns the joined length, or
-/// -1 for a name of spaces only.
-///
-/// # Safety
-/// `name` holds `length` bytes; `out` has room for `length`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_script_name(name: *const c_char, length: usize, out: *mut c_char) -> isize {
-    // SAFETY: the caller's guarantee
-    let text = if length == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(name as *const u8, length) } };
-    match script_name(text) {
-        Some(n) => {
-            // SAFETY: the joined name is no longer than the name
-            unsafe { std::ptr::copy_nonoverlapping(n.as_ptr(), out as *mut u8, n.len()) };
-            n.len() as isize
-        }
-        None => -1,
-    }
-}
-
 #[cfg(test)]
 mod generator_list_tests {
     use super::*;
@@ -1662,9 +1534,6 @@ mod generator_list_tests {
         assert_eq!(script_name(b" Space "), Some(b"Space".to_vec()));
         assert_eq!(script_name(b"   "), None);
         assert_eq!(script_name(b""), None);
-        let mut out = [0 as c_char; 8];
-        // SAFETY: 6 readable bytes, room for 6
-        assert_eq!(unsafe { ee_rmap_script_name(c"a b c ".as_ptr(), 6, out.as_mut_ptr()) }, 3);
     }
 }
 

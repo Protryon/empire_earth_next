@@ -694,12 +694,10 @@ pub(crate) mod game {
             crate::units::patrol_group::ee_units_pg_new() as usize as u64
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
-            // SAFETY: a live patrol group
-            unsafe { crate::units::patrol_group::ee_units_pg_add_point(group as usize as *mut _, x, y, player) }
+            crate::units::patrol_group::game_add_point(group, x, y, player)
         }
         fn pg_dereference(&mut self, group: u64) {
-            // SAFETY: as above
-            unsafe { crate::units::patrol_group::ee_units_pg_dereference(group as usize as *mut _) }
+            crate::units::patrol_group::game_dereference(group)
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64) {
             // SAFETY: a live class and player, the host's new list

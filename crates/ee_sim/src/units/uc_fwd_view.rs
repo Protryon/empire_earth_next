@@ -470,11 +470,10 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 done(ee_units_uc_rest(EE_UNITS_UC_DO_R_REGISTER_CLASS, n, n, a, 0, 0, null_mut()))
             }
             (_, EE_UNITS_UC_ATC_CARGO) => {
-                crate::units::atc::ee_units_atc_cargo(player_atc(x.u()?.player()?.handle(), b) as *const _, c as i32)
-                    as i64
+                (*player_atc(x.u()?.player()?.handle(), b)).cargo(c as i32) as i64
             }
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
-                crate::units::atc::ee_units_atc_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
+                crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
             }
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(o, -1),
             (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(o, i64::from(x.u()?.player()?.id())),
@@ -500,7 +499,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 a,
             )),
             (_, EE_UNITS_UCB_TURN_GATE_PART) => {
-                crate::units::ucn_noted::ee_units_ucn_turn_gate_part(a as usize as *mut _, b as i32, c as i32) as i64
+                crate::units::ucn_noted::turn_gate_part(&mut *(a as usize as *mut _), b as i32, c as i32) as i64
             }
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
@@ -508,7 +507,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
                 let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::ee_units_atc_remove_from_takeoff_queues(p(atc) as *mut _, o);
+                crate::units::atc::host_remove_from_takeoff_queues(p(atc) as *mut _, o);
                 0
             }
             (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
@@ -527,29 +526,31 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::ee_units_atc_remove_plane(o as *mut _, home, u);
+                crate::units::atc::host_remove_plane(o as *mut _, home, u);
                 0
             }
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
-                crate::units::atc::ee_units_atc_find_nearest_airport(o as *mut _, u) as usize as i64
+                crate::units::atc::host_find_nearest_airport(o as *mut _, u) as usize as i64
             }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::ee_units_atc_slot_count(o as *const _) as i64,
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => {
+                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_count() as i64
+            }
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                crate::units::atc::ee_units_atc_slot_airport(o as *const _, b as c_ulong) as usize as i64
+                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_airport(b as c_ulong) as usize as i64
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::ee_units_atc_queue_request(o as *mut _, home, u, 1) as i64
+                crate::units::atc::host_queue_request(o as *mut _, home, u, 1) as i64
             }
             (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
                 let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
-                crate::units::atc::ee_units_atc_add_cargo_weight(p(atc) as *mut _, u);
+                crate::units::atc::host_add_cargo_weight(p(atc) as *mut _, u);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
             (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
-                i64::from(crate::combat::cg_query::ee_units_cgq_heal_in_range(unit, target))
+                i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
             }
             (_, EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND) => {
                 let category = category(x)?;
@@ -593,11 +594,10 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
                 let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
-                crate::units::goal_calls::ee_units_goal_explore_center(
-                    w,
-                    a as usize as *const _,
-                    f.as_mut_ptr().cast(),
-                );
+                let mut pt = [0.0f32; 3];
+                crate::units::goal_calls::ee_units_goal_explore_center(w, a as usize as *const _, &mut pt);
+                f[0] = pt[0];
+                f[1] = pt[1];
                 0
             }
             (_, EE_UNITS_UCA_GROUND_TARGET) => {

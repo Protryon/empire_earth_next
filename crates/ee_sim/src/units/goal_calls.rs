@@ -137,11 +137,7 @@ pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> 
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
-///
-/// # Safety
-/// `goal` a live goal; the handles live (or 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_call3(
+pub fn ee_units_goal_call3(
     op: i32,
     goal: *const EeUnitsGoalBase,
     a: u64,
@@ -151,7 +147,7 @@ pub unsafe extern "C" fn ee_units_goal_call3(
     i2: i64,
 ) -> i64 {
     let mut io = io3(i0, i1, i2);
-    // SAFETY: the caller's contract
+    // SAFETY: live goal
     unsafe { ee_units_goal_call(op, goal, a, b, &mut io) }
 }
 
@@ -168,12 +164,8 @@ pub unsafe extern "C" fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBa
 }
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
-///
-/// # Safety
-/// `goal` a live, writable goal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
-    // SAFETY: the caller's contract
+pub fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
+    // SAFETY: live writable goal
     unsafe {
         (*goal).path_attempts = value;
         ee_units_goal_call(op, goal, value as i64 as u64, 0, core::ptr::null_mut());
@@ -182,11 +174,7 @@ pub unsafe extern "C" fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeU
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
 /// tile in the block), each out pointer written when set.
-///
-/// # Safety
-/// `goal` a live cast-calamity goal; the out pointers writable or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_calamity_type(
+pub fn ee_units_goal_calamity_type(
     op: i32,
     goal: *const EeUnitsGoalBase,
     out_x: *mut c_long,
@@ -194,7 +182,7 @@ pub unsafe extern "C" fn ee_units_goal_calamity_type(
     out_target: *mut u64,
 ) -> c_long {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract
+    // SAFETY: live goal and out pointers
     let target = unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) } as u64;
     // SAFETY: as above
     unsafe {
@@ -325,37 +313,27 @@ pub unsafe extern "C" fn ee_units_goal_point(
 
 /// `GetExploreTileCenter(outLocation)`: the explored tile's centre into x and y (z kept).
 ///
-/// # Safety
-/// `goal` a live explore goal, `point` three writable floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: *mut [f32; 3]) {
+pub fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract
-    unsafe {
-        ee_units_goal_call(op, goal, 0, 0, &mut io);
-        (*point)[0] = io.i[0] as c_long as f32 + 0.5;
-        (*point)[1] = io.i[1] as c_long as f32 + 0.5;
-    }
+    // SAFETY: live explore goal
+    unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
+    point[0] = io.i[0] as c_long as f32 + 0.5;
+    point[1] = io.i[1] as c_long as f32 + 0.5;
 }
 
 /// The kind of a goal (0 for none).
-///
-/// # Safety
-/// `goal` a live goal or null.
-unsafe fn kind_of(goal: *const EeUnitsGoalBase) -> u8 {
-    // SAFETY: the caller's contract
-    unsafe { goal.as_ref() }.map_or(0, |g| g.kind)
+fn kind_of(goal: *const EeUnitsGoalBase) -> u8 {
+    if goal.is_null() {
+        0
+    } else {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
+    }
 }
 
 /// `EELocationGoalPoint(goal)`: a location goal's point, a heal goal's location, else 0, 0, 0.
-///
-/// # Safety
-/// `goal` a live goal or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_location_point_any(goal: *const EeUnitsGoalBase) -> Ge3DPoint {
+pub fn ee_units_goal_location_point_any(goal: *const EeUnitsGoalBase) -> Ge3DPoint {
     let h = goal as usize as u64;
-    // SAFETY: the caller's contract
-    match unsafe { kind_of(goal) } {
+    match kind_of(goal) {
         crate::units::location::GOAL_LOCATION => ee_units_location_goal_point(h),
         crate::combat::goal_heal::GOAL_HEAL_UNIT => crate::combat::goal_heal::ee_combat_heal_location(h),
         _ => Ge3DPoint::default(),
@@ -363,14 +341,9 @@ pub unsafe extern "C" fn ee_units_goal_location_point_any(goal: *const EeUnitsGo
 }
 
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
-///
-/// # Safety
-/// `goal` a live goal or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_set_location_point_any(goal: *const EeUnitsGoalBase, x: f32, y: f32, z: f32) {
+pub fn ee_units_goal_set_location_point_any(goal: *const EeUnitsGoalBase, x: f32, y: f32, z: f32) {
     let h = goal as usize as u64;
-    // SAFETY: the caller's contract
-    match unsafe { kind_of(goal) } {
+    match kind_of(goal) {
         crate::units::location::GOAL_LOCATION => ee_units_location_goal_set_point(h, x, y, z),
         crate::combat::goal_heal::GOAL_HEAL_UNIT => {
             crate::combat::goal_heal::ee_combat_heal_set_location(h, x.to_bits(), y.to_bits(), z.to_bits())
@@ -380,13 +353,8 @@ pub unsafe extern "C" fn ee_units_goal_set_location_point_any(goal: *const EeUni
 }
 
 /// `EELocationGoalYaw(goal)`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).
-///
-/// # Safety
-/// `goal` a live goal or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_location_yaw_any(goal: *const EeUnitsGoalBase) -> f32 {
-    // SAFETY: the caller's contract
-    if unsafe { kind_of(goal) } == crate::units::location::GOAL_LOCATION {
+pub fn ee_units_goal_location_yaw_any(goal: *const EeUnitsGoalBase) -> f32 {
+    if kind_of(goal) == crate::units::location::GOAL_LOCATION {
         return crate::units::location::get(goal as usize as u64).yaw;
     }
     0.0
@@ -457,34 +425,9 @@ pub fn is_active(goal: &EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
 }
 
 /// `EEUnitGoal::IsActive(out)`.
-///
-/// # Safety
-/// `goal` a live goal, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: *mut core::ffi::c_ulong) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { is_active(&*goal, &mut *out) }
-}
-
-/// `EEUnitGoal::AddLoadUnits(units)` (units round 12, was ee/EEUnitGoal.h's loop): `AddLoadUnit` of each unit of the
-/// `std::vector<EEComplexUnit*>` in order.
-///
-/// # Safety
-/// `goal` a live load goal, `units` a live vector of live units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_add_load_units(goal: *const EeUnitsGoalBase, units: *const core::ffi::c_void) {
-    // SAFETY: the caller's contract
-    for unit in unsafe { vector_pointers(units) } {
-        unsafe {
-            ee_units_goal_call(
-                crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
-                goal,
-                unit,
-                0,
-                core::ptr::null_mut(),
-            )
-        };
-    }
+pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
+    // SAFETY: live goal
+    is_active(unsafe { &*goal }, out)
 }
 
 #[cfg(test)]

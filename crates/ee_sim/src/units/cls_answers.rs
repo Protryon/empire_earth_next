@@ -147,34 +147,25 @@ pub unsafe extern "C" fn ee_units_cls_can_enter(
     u8::from(unsafe { can_enter(&*c, &*other) })
 }
 
-/// # Safety
-/// A live class's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { num_goal_queues(&*c) }
+pub fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> i32 {
+    // SAFETY: live class record
+    num_goal_queues(unsafe { &*c })
 }
 
-/// # Safety
-/// A live class's record; `stats` a live stats record or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_passable_flags(
+pub fn ee_units_cls_passable_flags(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,
 ) -> i32 {
-    // SAFETY: the caller's contract
+    // SAFETY: live class record; stats live or null
     unsafe { passable_flags(&*c, stats.as_ref()) }
 }
 
-/// # Safety
-/// As [`ee_units_cls_passable_flags`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_can_move_on_terrain(
+pub fn ee_units_cls_can_move_on_terrain(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,
     terrain: i32,
 ) -> u8 {
-    // SAFETY: the caller's contract
+    // SAFETY: live class record; stats live or null
     u8::from(unsafe { can_move_on_terrain(&*c, stats.as_ref(), terrain) })
 }
 

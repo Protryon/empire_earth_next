@@ -123,9 +123,8 @@ struct Ahead;
 #[cfg(not(test))]
 impl AheadWorld for Ahead {
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        use crate::units::uu_ffi::{ee_units_uu_heading_between, ee_units_uu_jitter_heading};
-        // SAFETY: two live points
-        ee_units_uu_jitter_heading(unsafe { ee_units_uu_heading_between(&from, &to) }, -20.0, 20.0)
+        use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
+        ee_units_uu_jitter_heading(heading_between(from, to), -20.0, 20.0)
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
         let r = crate::astar::world_view::cm().expect("the continent manager's record");

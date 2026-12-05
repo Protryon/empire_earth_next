@@ -11,7 +11,7 @@ use std::os::raw::c_long;
 
 use super::more;
 use super::*;
-use crate::astar::modifier_obj::ee_astar_mod_host_influence;
+use crate::astar::modifier_obj::mod_host_influence;
 use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
@@ -66,24 +66,28 @@ const PLCE_WALL_CLASS: u32 = 45;
 const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
 
 /// A PLCE scope (TEST ONLY), closed when dropped.
-struct Plce(*mut crate::cp::place_capture::EeCpPlaceScope);
+struct Plce(std::cell::RefCell<Option<crate::cp::place_capture::EeCpPlaceScope>>);
 
 impl Plce {
     fn open(me: *mut c_void, method: u32) -> Plce {
-        // SAFETY: the live computer player
-        Plce(unsafe { crate::cp::place_capture::ee_cp_scope_begin(me as u64, method, false) })
+        Plce(std::cell::RefCell::new(crate::cp::place_capture::scope_begin(me as u64, method, false)))
     }
     fn i(&self, w: i64) -> &Self {
-        // SAFETY: this open scope
-        unsafe { crate::cp::place_capture::ee_cp_scope_word(self.0, w as u32) };
+        if let Some(s) = self.0.borrow_mut().as_mut() {
+            s.word(w as u32);
+        }
         self
+    }
+    fn centers(&self, player: u64) {
+        if let Some(s) = self.0.borrow_mut().as_mut() {
+            s.record_centers(player);
+        }
     }
 }
 
 impl Drop for Plce {
     fn drop(&mut self) {
-        // SAFETY: the scope this opened
-        unsafe { crate::cp::place_capture::ee_cp_scope_end(self.0, false) }
+        crate::cp::place_capture::scope_end(self.0.get_mut().take(), false)
     }
 }
 
@@ -120,29 +124,24 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
     scope.i(p.site as i64);
     // SAFETY: the live computer player
     let ctx = unsafe { crate::cp::player_game::ctx_of(me as u64) };
-    let units_at = if units.is_empty() { std::ptr::null() } else { units.as_ptr() };
-    // SAFETY: the context and the ids above
-    let found = unsafe {
-        crate::cp::place_game::ee_cp_next_place_search(
-            &ctx,
-            p.unit_type as i32,
-            p.mode as i32,
-            p.x as i32,
-            p.y as i32,
-            p.first as i32,
-            p.last as i32,
-            units_at,
-            units.len(),
-            p.site as i32,
-        )
-    };
+    let found = crate::cp::place_game::next_place_search(
+        &ctx,
+        p.unit_type as i32,
+        p.mode as i32,
+        p.x as i32,
+        p.y as i32,
+        p.first as i32,
+        p.last as i32,
+        &units,
+        p.site as i32,
+    );
     p.out_x = found.x as c_long;
     p.out_y = found.y as c_long;
     p.out_gap = found.gap as c_long;
     let result = found.found != 0;
     scope.i(i64::from(result)).i(p.out_x as i64).i(p.out_y as i64).i(p.out_gap as i64);
     // SAFETY: the open scope; the live computer player
-    unsafe { crate::cp::place_capture::ee_cp_scope_centers(scope.0, me as u64) };
+    scope.centers(me as u64);
     result
 }
 
@@ -150,9 +149,8 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
 fn enemy_near_all(me: *mut c_void, x: c_long, y: c_long) -> c_long {
-    let mut size = 0i32;
-    // SAFETY: the world's influence table
-    let table = unsafe { ee_astar_mod_host_influence(&mut size) } as *const crate::cp::influence::EeCpInfluence;
+    let (table, size) = mod_host_influence();
+    let table = table as *const crate::cp::influence::EeCpInfluence;
     if table.is_null() {
         return 0;
     }
@@ -174,7 +172,7 @@ fn enemy_near_all(me: *mut c_void, x: c_long, y: c_long) -> c_long {
     // SAFETY: the player's live record
     let Some(p) = (unsafe { PlayerView::of(&t, me as u64) }) else { return 0 };
     // SAFETY: the live table and world
-    let count = unsafe { crate::cp::ffi::ee_cp_influence_enemies(table, w.handle(), p.id(), regions, true, true) };
+    let count = unsafe { crate::cp::ffi::influence_enemies(&*table, w.handle(), p.id(), regions, true, true) };
     if count <= 0 {
         return count;
     }

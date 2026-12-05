@@ -81,8 +81,7 @@ pub unsafe fn restart_towns(p: u64) {
         let t = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::At(i));
         if t != 0 {
             let (town, area, f) = town_parts(t);
-            // SAFETY: the player's live town
-            unsafe { crate::cp::town_game::ee_cp_town_update_near_water(town, area, f) };
+            crate::cp::town_game::update_near_water(town, area, f);
         }
     }
 }
@@ -177,11 +176,11 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_SET_VIEWED => (*o).mViewedUnit = ptr(a),
             EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit as i64),
             EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = ptr(a),
-            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::ee_units_atc_delete(*atc(b)),
+            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete(*atc(b)),
             EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
-                return Some(crate::units::atc::ee_units_atc_repair_pointers(*atc(b)) as i64)
+                return Some(crate::units::atc::host_repair_pointers(*atc(b)) as i64)
             }
-            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::ee_units_atc_update(*atc(b)),
+            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update(*atc(b)),
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
             EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = ptr(0),
             EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = ptr(0),
@@ -381,9 +380,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             // unit `a` out of the world's influence table at tile (b, c) (ee_cp's table)
             #[cfg(not(test))]
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE => {
-                let mut region = 0;
-                let table = crate::astar::modifier_obj::ee_astar_mod_host_influence(&mut region)
-                    as *mut crate::cp::influence::EeCpInfluence;
+                let (table, _) = crate::astar::modifier_obj::mod_host_influence();
+                let table = table as *mut crate::cp::influence::EeCpInfluence;
                 if !table.is_null() {
                     crate::cp::ffi::ee_cp_influence_unit(table, false, a, b as i32, c as i32);
                 }
@@ -409,12 +407,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             #[cfg(not(test))]
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_DELETE => crate::cp::herd_game::delete_herd(a),
             EE_UNITS_PLAYER_BODY_HERD_REPAIR => {
-                crate::cp::herd_game::ee_cp_herd_repair_pointers(
-                    a as usize as *mut c_void,
-                    herd(a),
-                    b as u32,
-                    c as u32,
-                );
+                crate::cp::herd_game::repair_pointers(a, b as u32, c as u32);
             }
             // the map's waterless flag, its tile (b, c) (`GetTile`: none off the map)
             EE_UNITS_PLAYER_BODY_WATERLESS | EE_UNITS_PLAYER_BODY_TILE_PRESENT => {
@@ -579,7 +572,7 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let st = crate::units::player_objects::statistics_of(p);
                 ee_base::ustring::ee_uwstring_assign_text((*st).mName.rec, c"".as_ptr());
                 (*st).mEndTime = 0;
-                crate::units::player_stats::ee_units_stats_clear((*st).mStats);
+                (*(*st).mStats).clear();
             }
             EE_UNITS_PLAYER_BODY_STATS_NAME => {
                 let st = crate::units::player_objects::statistics_of(p);
@@ -759,7 +752,8 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             crate::units::town_split::EE_UNITS_PLAYER_BODY_TOWN_READ_AREA => {
                 let area = a;
                 let data = if c == 0 { std::ptr::null() } else { b as usize as *const u8 };
-                return Some(i64::from(crate::astar::cm_io::ee_astar_cm_read_area(area, data, c as usize)));
+                let block = if c == 0 { &[][..] } else { std::slice::from_raw_parts(data, c as usize) };
+            return Some(i64::from(crate::astar::cm_io::read_area_bytes(area, block)));
             }
             _ => return None,
         }
@@ -816,7 +810,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             }
             pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => g_rts_player_add_unit(pv, uv, a1 != 0),
             pu::EE_UNITS_PLAYER_ACTIVATE => g_gamecpp_world_activate(uv),
-            pu::EE_UNITS_PLAYER_UNIT_PLACED => crate::units::player_kind::ee_units_player_unit_placed(pv, uv),
+            pu::EE_UNITS_PLAYER_UNIT_PLACED => crate::units::player_kind::unit_placed(p, a0),
             pu::EE_UNITS_PLAYER_LOG_LOST => g_game_log_unit_lost(p, a0),
             pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {
                 let refs = crate::units::player::refs_of(owner_of(a0))?;
@@ -871,7 +865,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as c_long as i64, 0, 0);
             }
             EE_UNITS_PLAYER_X_FOREST_REMOVE => {
-                crate::astar::cm_queries::ee_astar_cmq_remove_forest_tile(crate::astar::world_view::cm_ptr(), a0)
+                crate::astar::cm_queries::remove_forest_tile(&mut *crate::astar::world_view::cm_ptr(), a0)
             }
             crate::units::player_areas::EE_UNITS_PLAYER_TOWN_UNIT => {
                 return Some(i64::from(g_cp_town_is_town_unit(a0)))
@@ -882,7 +876,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 return Some((*class).mWeight as i64);
             }
             EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => {
-                crate::units::player_kind::ee_units_player_pay_improvement(pv, uv, a1 as c_long)
+                crate::units::player_kind::pay_improvement(p, a0, a1 as c_long)
             }
             EE_UNITS_PLAYER_X_PULSE_SIGHT => {
                 let id = (*crate::units::rec::rts(a0)).mUnitID as c_long as i64 as u64;
@@ -1182,27 +1176,21 @@ pub unsafe fn player(
             | crate::units::player_areas::EE_UNITS_PLAYER_AREA_ADD => {
                 let (area, unit) = (io.i[1] as u64, io.i[2] as u64);
                 let add = op == crate::units::player_areas::EE_UNITS_PLAYER_AREA_ADD;
-                let h = area as usize as *mut c_void;
                 return Some(i64::from(match (a0 == 0, add) {
                     (true, false) => {
                         let (t, ar, f) = town_parts(area);
-                        crate::cp::town_game::ee_cp_town_can_take(t, ar, f, unit)
+                        crate::cp::town_game::can_take(t, ar, f, unit)
                     }
                     (true, true) => {
                         let (t, ar, f) = town_parts(area);
-                        crate::cp::town_game::ee_cp_town_add_unit(t, ar, f, unit)
+                        crate::cp::town_game::add_unit(t, ar, f, unit)
                     }
-                    (false, false) => crate::cp::herd_game::ee_cp_herd_can_take(h, herd(area), unit, true),
-                    (false, true) => crate::cp::herd_game::ee_cp_herd_add_unit(h, herd(area), unit),
+                    (false, false) => crate::cp::herd_game::can_take(area, unit, true),
+                    (false, true) => crate::cp::herd_game::add_unit(area, unit),
                 }));
             }
             crate::units::player_areas::EE_UNITS_PLAYER_HERD_HAS => {
-                let h = a0 as u64;
-                return Some(i64::from(crate::cp::herd_game::ee_cp_herd_has_unit(
-                    h as usize as *mut c_void,
-                    herd(h),
-                    io.i[1] as u64,
-                )));
+                return Some(i64::from(crate::cp::herd_game::has_unit(a0 as u64, io.i[1] as u64)));
             }
             EE_UNITS_PLAYER_X_TOWN_SERIAL
             | EE_UNITS_PLAYER_X_TOWN_ADD_AREA
@@ -1220,7 +1208,7 @@ pub unsafe fn player(
             }
             EE_UNITS_PLAYER_X_TOWN_REMOVE_UNIT => {
                 let (t, ar, f) = town_parts(a0 as u64);
-                crate::cp::town_game::ee_cp_town_remove_unit(t, ar, f, io.i[1] as u64);
+                crate::cp::town_game::remove_unit(t, ar, f, io.i[1] as u64);
                 return Some(0);
             }
             // a new herd of the unit's animal (the world's next herd id), a herd deleted, an area's tile count (a[0] 0 a
@@ -1288,8 +1276,7 @@ pub unsafe fn player(
                 return Some(i64::from(crate::cp::herd_world::ee_cp_is_animal_on_map(a0 as u64)));
             }
             EE_UNITS_PLAYER_X_HERD_REMOVE_UNIT => {
-                let h = a0 as u64;
-                crate::cp::herd_game::ee_cp_herd_remove_unit(h as usize as *mut c_void, herd(h), io.i[1] as u64);
+                crate::cp::herd_game::remove_unit(a0 as u64, io.i[1] as u64);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_TOWN_MERGE => {
@@ -1532,7 +1519,7 @@ pub unsafe fn tick(
                         io.b = u8::from((*f).mIsActive);
                     }
                     EE_UNITS_PLAYER_TICK_HERD_UPDATE => {
-                        crate::cp::herd_game::ee_cp_herd_update(h as usize as *mut c_void, f, io.i as c_ulong)
+                        crate::cp::herd_game::update(h, io.i as c_ulong)
                     }
                     _ => return Some((*f).mState as i32),
                 }
@@ -1657,7 +1644,7 @@ pub unsafe fn save(
             EE_UNITS_PLAYER_SAVE_TECH_PRESENT => return Some(i32::from(!(*objects(p)).mTechnologies.is_null())),
             EE_UNITS_PLAYER_SAVE_X_PATROL_NEW => io.i = crate::units::patrol_group::ee_units_pg_new() as i64,
             EE_UNITS_PLAYER_SAVE_X_PATROL_RELEASE => {
-                crate::units::patrol_group::ee_units_pg_dereference(io.i as usize as *mut _)
+                crate::units::patrol_group::game_dereference(io.i as u64)
             }
             EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT | EE_UNITS_PLAYER_SAVE_X_CLASS_PRESENT => {
                 let t = WorldRead::begin();

@@ -1186,8 +1186,7 @@ pub mod game {
             unsafe { crate::units::player_lists::ee_units_off_map(lists, what, 0, 0, 0, 0) };
         }
         fn patrol_repair(&mut self, group: u64) {
-            // SAFETY: as above
-            unsafe { crate::units::patrol_group::ee_units_pg_repair(group as *mut _) };
+            crate::units::patrol_group::game_repair(group);
         }
         fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
             use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL};

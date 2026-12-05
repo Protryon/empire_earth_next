@@ -44,8 +44,7 @@ mod game {
     use super::super::town::{self, EeTownFields, TownIo};
     use super::*;
     use crate::units::patrol_group::{
-        ee_units_pg_dereference, ee_units_pg_new, ee_units_pg_reference, ee_units_pg_set_town_patrol,
-        EeUnitsPatrolGroup,
+        ee_units_pg_new, game_dereference, game_set_points, reference, set_town_patrol, EeUnitsPatrolGroup,
     };
     use crate::units::player_lists::{ee_units_lists_add, EE_UNITS_LISTS_PATROLS};
     use crate::world::{UnitView, WorldRead, WorldView};
@@ -157,7 +156,7 @@ mod game {
             town::EE_CP_TOWN_NEW_PATROL => {
                 let g = ee_units_pg_new();
                 set_patrol(town, g);
-                ee_units_pg_set_town_patrol(g, true);
+                set_town_patrol(g as usize as u64, true);
                 // mPlayer->AddPatrolGroup(mPatrolGroup)
                 // SAFETY: the town's live owner
                 let lists = unsafe {
@@ -176,9 +175,14 @@ mod game {
                     unsafe { crate::world::PlayerView::of(&t, player) }.map_or(0, |p| p.id())
                 };
                 let n = io.v[1] as usize;
-                let points = if n == 0 { std::ptr::null() } else { io.v[0] as usize as *const c_long };
-                // SAFETY: the town's live patrol group and the caller's n points
-                unsafe { crate::units::patrol_group::ee_units_pg_set_points(patrol(town), points, n as u32, id) };
+                let pairs: Vec<(i64, i64)> = if n == 0 {
+                    Vec::new()
+                } else {
+                    // SAFETY: the caller's n (x, y) pairs of c_long
+                    let raw = unsafe { std::slice::from_raw_parts(io.v[0] as usize as *const c_long, n * 2) };
+                    raw.chunks(2).map(|c| (c[0] as i64, c[1] as i64)).collect()
+                };
+                game_set_points(patrol(town) as usize as u64, &pairs, id);
                 0
             }
             town::EE_CP_TOWN_FLAGS => {
@@ -188,7 +192,7 @@ mod game {
             town::EE_CP_TOWN_DROP_PATROL => {
                 let g = patrol(town);
                 if !g.is_null() {
-                    ee_units_pg_dereference(g);
+                    game_dereference(g as usize as u64);
                     set_patrol(town, std::ptr::null_mut());
                 }
                 0
@@ -277,7 +281,7 @@ mod game {
                 if g != 0 {
                     let g = g as usize as *mut EeUnitsPatrolGroup;
                     set_patrol(town, g);
-                    ee_units_pg_reference(g);
+                    reference(g as usize as u64);
                 }
             }
         }
@@ -298,7 +302,7 @@ mod game {
         unsafe {
             (*f).mTownID = id;
             crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
-            super::super::town_game::ee_cp_town_reset(town, area, f);
+            super::super::town_game::reset(town, area, f);
         }
     }
 

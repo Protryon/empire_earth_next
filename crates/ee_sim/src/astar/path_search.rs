@@ -936,16 +936,9 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-///
-/// # Safety
-/// `search` a live search; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_path_search_info(
-    search: *const c_void,
-    storage: bool,
-    out: *mut EeAStarPathSearchInfo,
-) {
-    unsafe { *out = (*(search as *const PathSearch)).info(storage) };
+pub fn path_search_info(search: *const c_void, storage: bool) -> EeAStarPathSearchInfo {
+    // SAFETY: live path search handle
+    unsafe { (*(search as *const PathSearch)).info(storage) }
 }
 
 #[cfg(test)]

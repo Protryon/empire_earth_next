@@ -851,23 +851,6 @@ pub extern "C" fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRe
     refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
 }
 
-/// `EEPlayer::NoticeForeignUnit(unit)`: the player has met another player when it first sees a unit of a non-gaia
-/// player (player/tech round 13: was EEPlayer.cpp's).
-///
-/// # Safety
-/// `player` is a live player; `unit` a live unit with its player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_notice_foreign(player: *mut c_void, unit: *mut c_void) {
-    let s = crate::world::player_fields::saved_of(player as usize as u64);
-    // SAFETY: the caller's contract
-    unsafe {
-        let owner = (*crate::units::rec::rts(unit as usize as u64)).mPlayer as usize as u64;
-        if (*s).mCombatState == 0 && (*crate::world::player_fields::rts_of(owner)).mPlayerID != 0 {
-            (*s).mCombatState = 1;
-        }
-    }
-}
-
 /// What a call needs: the player (the host's context), the host, the records and the statistics.
 #[repr(C)]
 #[derive(Clone, Copy)]

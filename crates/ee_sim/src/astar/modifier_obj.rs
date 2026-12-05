@@ -36,31 +36,25 @@ struct InfluenceTableObject {
     region_size: c_long,
 }
 
-/// The world's influence table (`gWorld.mInfluenceTable`: its Rust table) and region size, NULL without one.
-///
-/// # Safety
-/// `region_size` is writable.
+/// The world's influence table (`gWorld.mInfluenceTable`: its Rust table) and region size, (NULL, 0) without one.
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_astar_mod_host_influence(region_size: *mut i32) -> *const c_void {
+pub(crate) fn mod_host_influence() -> (*const c_void, i32) {
     // SAFETY: a read of the one world's record
     let t = unsafe { WorldRead::begin() };
     let object = WorldView::global(&t)
         .map_or(ptr::null(), |w| crate::world_field!(w.fields(), mInfluenceTable) as *const InfluenceTableObject);
-    // SAFETY: the world's live table (ee/EEInfluenceTable.h's layout), the caller's out pointer
-    unsafe {
-        *region_size = if object.is_null() { 0 } else { (*object).region_size as i32 };
-        if object.is_null() {
-            ptr::null()
-        } else {
-            (*object).table
-        }
+    if object.is_null() {
+        (ptr::null(), 0)
+    } else {
+        // SAFETY: the world's live table (ee/EEInfluenceTable.h's layout)
+        unsafe { ((*object).table, (*object).region_size as i32) }
     }
 }
 
 /// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex
 /// unit: the groups' host's; was EEAIAStarBoundedPathGoalModifiers.cpp's own).
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_astar_mod_host_unit_reference(unit: u64, add: bool) {
+pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
     use crate::units::group_obj::GroupHost;
     if add {
         crate::units::group_host::GameGroups.reference_unit(unit);
@@ -72,10 +66,7 @@ use crate::astar::world_view::ee_astar_view_cm_hill_at;
 
 /// The world's influence table's region size (0 without one).
 pub(crate) fn influence_region_size() -> i32 {
-    let mut size = 0;
-    // SAFETY: the C++'s read of the world's table
-    unsafe { ee_astar_mod_host_influence(&mut size) };
-    size
+    mod_host_influence().1
 }
 
 #[cfg(test)]
@@ -85,11 +76,11 @@ mod cpp {
         /// the unit references the tests' modifiers took (+1) and dropped (-1)
         pub(crate) static UNIT_REFS: RefCell<Vec<(u64, i32)>> = const { RefCell::new(Vec::new()) };
     }
-    pub(crate) unsafe fn ee_astar_mod_host_unit_reference(unit: u64, add: bool) {
+    pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
         UNIT_REFS.with(|r| r.borrow_mut().push((unit, if add { 1 } else { -1 })));
     }
-    pub(crate) unsafe fn ee_astar_mod_host_influence(_region_size: *mut i32) -> *const std::ffi::c_void {
-        std::ptr::null()
+    pub(crate) fn mod_host_influence() -> (*const std::ffi::c_void, i32) {
+        (std::ptr::null(), 0)
     }
 }
 #[cfg(test)]
@@ -220,11 +211,8 @@ pub(crate) unsafe fn release(m: *mut EeAStarModifier) {
     // SAFETY: made by `new`, its last reference
     let b = unsafe { Box::from_raw(m) };
     if let Kind::Attackable { unit, target, .. } = b.kind {
-        // SAFETY: the units the modifier referenced
-        unsafe {
-            ee_astar_mod_host_unit_reference(unit, false);
-            ee_astar_mod_host_unit_reference(target, false);
-        }
+        mod_host_unit_reference(unit, false);
+        mod_host_unit_reference(target, false);
     }
 }
 
@@ -599,9 +587,8 @@ pub(crate) unsafe fn graph_can_enter(m: *mut EeAStarModifier, sector: u64, from:
 
 /// The enemy influence of the 3x3 regions around tile (x, y) for `player` (`SumEnemyValue`).
 fn enemy_near(player: u32, x: c_long, y: c_long) -> c_long {
-    let mut size = 0i32;
-    // SAFETY: the world's live influence table
-    let t = unsafe { ee_astar_mod_host_influence(&mut size) } as *const crate::cp::influence::EeCpInfluence;
+    let (t, size) = mod_host_influence();
+    let t = t as *const crate::cp::influence::EeCpInfluence;
     if t.is_null() || size == 0 {
         return 0;
     }
@@ -618,7 +605,7 @@ fn enemy_near(player: u32, x: c_long, y: c_long) -> c_long {
         WorldView::global(&tk).map_or(0, |w| w.handle())
     };
     // SAFETY: the live table and world
-    unsafe { crate::cp::ffi::ee_cp_influence_enemies(t, world, player, rect, true, true) }
+    unsafe { crate::cp::ffi::influence_enemies(&*t, world, player, rect, true, true) }
 }
 
 /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
@@ -648,7 +635,12 @@ pub(crate) unsafe fn graph_cost(m: *mut EeAStarModifier, from: u64, to: u64) -> 
             let hill = snow
                 && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
                 && unsafe { ee_astar_view_cm_hill_at(loc.x as i32, loc.y as i32) } != 0;
-            crate::app::storm_ffi::ee_app_storm_route_cost(snow, other, straight, kind, hill) as i32
+            let cost = if snow {
+                crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
+            } else {
+                crate::app::storm::rain_cost(other, straight, kind)
+            };
+            cost as i32
         }
         _ => 1,
     }
@@ -721,12 +713,11 @@ pub unsafe extern "C" fn ee_astar_sub_sector_links_blocked(this: u64, other: u64
 ///
 /// # Safety
 /// `unit` and `target` live complex units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_modifier_new_attackable(unit: u64, target: u64) -> *mut EeAStarModifier {
-    unsafe { ee_astar_mod_host_unit_reference(unit, true) };
-    unsafe { ee_astar_mod_host_unit_reference(target, true) };
+pub fn modifier_new_attackable(unit: u64, target: u64) -> *mut EeAStarModifier {
+    mod_host_unit_reference(unit, true);
+    mod_host_unit_reference(target, true);
     let range = {
-        // SAFETY: the caller's contract
+        // SAFETY: live complex unit handle
         let t = unsafe { WorldRead::begin() };
         unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0.0, |s| s.range())
     };
