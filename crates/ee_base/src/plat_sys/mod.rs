@@ -12,7 +12,7 @@
 pub mod constants;
 
 mod cstr;
-mod file;
+pub mod file;
 // public for the Rust callers of the platform layer (ee_won's sockets); each function's contract is its C header's
 #[allow(clippy::missing_safety_doc)]
 pub mod socket;

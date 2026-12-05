@@ -541,9 +541,7 @@ mod ffi {
         pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreateAt;
         pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
         pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
-        extern "C" {
-            pub fn PlatGetLastError() -> u32;
-        }
+        pub(crate) use ee_base::plat_sys::thread::imp::PlatGetLastError;
     }
 
     struct PlatWindowCalls {

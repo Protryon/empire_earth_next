@@ -51,11 +51,12 @@ struct ImpCtx {
 mod sys {
     pub(crate) use crate::rts::tile::ffi::ee_rts_tile_add_unit;
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
-    use core::ffi::{c_long, c_void};
+
     pub(crate) use ee_base::error::ee_error_verify;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
+    pub(crate) use ee_sim::units::improve::ee_units_improve_change_level_records;
     pub(crate) use ee_sim::units::improvement::ee_units_improvement;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
@@ -64,19 +65,6 @@ mod sys {
     pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
     pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
     pub(crate) use ee_sim::world::unit_class_fields::ee_units_uc_related_slot;
-    extern "C" {
-        pub fn ee_units_improve_change_level_records(
-            cls: *mut c_void,
-            improvements: *const c_void,
-            upgrade: *mut c_void,
-            upgrade_cls: *mut c_void,
-            proj_cls: *mut c_void,
-            levels: *mut i32,
-            total_cost: *mut c_long,
-            improvement: i32,
-            delta: i32,
-        );
-    }
 }
 
 /// Tail members of `EEUnitClass` after `EeUnitsUnitClassLinks` (`mAIScriptName`, `mName`, `mResearchTechnologies`,
@@ -122,11 +110,11 @@ unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_lo
     #[cfg(not(test))]
     {
         let cls = (*upg).links.mUnitClass as usize;
-        let cls_fields = rec::uc(cls) as *const _ as *mut c_void;
+        let cls_fields = rec::uc(cls) as *const _;
         let cls_links =
             &*((cls + layout().class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
         let proj = cls_links.mProjectileClass as usize;
-        let proj_fields = if proj == 0 { null_mut() } else { rec::uc(proj) as *const _ as *mut c_void };
+        let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
         sys::ee_units_improve_change_level_records(
             cls_fields,
             cls_links.mImprovements.cast(),

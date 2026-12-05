@@ -603,6 +603,7 @@ mod imp {
     use ee_base::error::ee_error_verify;
     use ee_base::fs::cppfile::ee_fs_file_close;
     use ee_base::fs::cppfile::ee_fs_file_open;
+    use ee_base::fs::cppfile::ee_fs_read_ulong;
     use ee_render::ge::tmobj::ee_ge_tm_is_valid;
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
@@ -636,9 +637,6 @@ mod imp {
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
-    extern "C" {
-        fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong) -> c_long;
-    }
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
     use ee_sim::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND};

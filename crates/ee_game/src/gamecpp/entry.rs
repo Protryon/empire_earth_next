@@ -145,13 +145,13 @@ pub unsafe fn ee_gamecpp_entry_file_checksum(
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod file_sys {
-    use std::ffi::c_char;
+
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFileClose;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFileGetSize;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFileGetWriteTime;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFileOpen;
     extern "C" {
         // platform/PlatFile.h (ee_base plat_sys)
-        pub fn PlatFileOpen(path: *const c_char, access: u32) -> *mut std::ffi::c_void;
-        pub fn PlatFileGetWriteTime(file: *mut std::ffi::c_void, time: *mut u64) -> i32;
-        pub fn PlatFileGetSize(file: *mut std::ffi::c_void) -> u32;
-        pub fn PlatFileClose(file: *mut std::ffi::c_void) -> i32;
     }
 }
 #[cfg(not(test))]

@@ -183,18 +183,11 @@ pub(crate) mod hosts {
         pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
         pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
         pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
-        use std::ffi::{c_long, c_ulong, c_void};
+
+        pub(crate) use ee_sim::units::unit_file::ee_units_unit_file;
         extern "C" {
             // EEUnitClass.cpp: the upgrade's C++ (3 Load, 4 Save, 5 new, 6 delete, 7 ChangeLevel), the complex units'
             // the Rust exports of ee_sim's private modules
-            pub fn ee_units_unit_file(
-                load: bool,
-                unit: *mut c_void,
-                depth: i32,
-                major: c_ulong,
-                minor: c_ulong,
-                file: *mut c_void,
-            ) -> c_long;
         }
     }
     use sys::*;

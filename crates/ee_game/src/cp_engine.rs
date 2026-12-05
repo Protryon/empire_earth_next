@@ -76,19 +76,15 @@ struct Ais {
 mod sys {
     use std::ffi::{c_char, c_void};
 
-    #[repr(C)]
-    pub(super) struct PlatFindData {
-        pub(super) name: [c_char; 260],
-        pub(super) attributes: u32,
-    }
+    pub(super) use ee_base::plat_sys::constants::{PlatFileResult, PlatFindData};
 
     pub(super) const PLAT_ATTR_DIRECTORY: u32 = 0x10;
 
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindClose;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindFirst;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindNext;
     extern "C" {
-        pub(super) fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub(super) fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut c_void;
-        pub(super) fn PlatFindNext(find: *mut c_void, out: *mut PlatFindData) -> i32;
-        pub(super) fn PlatFindClose(find: *mut c_void);
         pub(super) fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         pub(super) fn ferror(stream: *mut c_void) -> i32;
         pub(super) fn fclose(stream: *mut c_void) -> i32;
@@ -412,7 +408,7 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
         return;
     }
     let pattern = native(&cat(&[folder, relative, b"*"]));
-    let mut data = PlatFindData { name: [0; 260], attributes: 0 };
+    let mut data = PlatFindData { mName: [0; 260], mAttributes: 0 };
     // SAFETY: a NUL-ended pattern, a writable entry
     let find = unsafe { PlatFindFirst(pattern.as_ptr().cast(), &mut data) };
     if find.is_null() {
@@ -420,9 +416,9 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
     }
     loop {
         // SAFETY: the platform's NUL-ended name
-        let name = unsafe { CStr::from_ptr(data.name.as_ptr()) }.to_bytes().to_vec();
+        let name = unsafe { CStr::from_ptr(data.mName.as_ptr().cast()) }.to_bytes().to_vec();
         if name != b"." && name != b".." {
-            if data.attributes & PLAT_ATTR_DIRECTORY != 0 {
+            if data.mAttributes & PLAT_ATTR_DIRECTORY != 0 {
                 list_files(folder, &cat(&[relative, &name, b"\\"]), depth + 1, out);
             } else {
                 let lower = name.to_ascii_lowercase();
@@ -433,7 +429,7 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
             }
         }
         // SAFETY: the open search
-        if unsafe { PlatFindNext(find, &mut data) } != 0 {
+        if unsafe { PlatFindNext(find, &mut data) } != sys::PlatFileResult::Ok {
             break;
         }
     }

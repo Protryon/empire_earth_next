@@ -210,6 +210,7 @@ mod sys {
     pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
@@ -219,7 +220,6 @@ mod sys {
     extern "C" {
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
-        pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     }
 }
 

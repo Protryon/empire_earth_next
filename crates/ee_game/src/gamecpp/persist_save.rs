@@ -1131,11 +1131,9 @@ pub fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long, out: *mut
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod plat {
-    use std::ffi::{c_char, c_int};
-    extern "C" {
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatGetLastError() -> u32;
-    }
+
+    pub(crate) use ee_base::plat_sys::file::imp::PlatDeleteFile;
+    pub(crate) use ee_base::plat_sys::thread::imp::PlatGetLastError;
 }
 
 /// `PLAT_MAX_PATH`.

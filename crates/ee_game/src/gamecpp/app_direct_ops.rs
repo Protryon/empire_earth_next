@@ -52,13 +52,14 @@ mod sys {
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
     pub(crate) use crate::tech_tree::host::ee_gamecpp_tech_load_file;
-    use core::ffi::{c_char, c_void};
+
     pub(crate) use ee_base::plat_core::message::PlatMessageShow;
     pub(crate) use ee_base::plat_sdl::exports::PlatTextInputStart;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowRaise;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFixedSize;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowShow;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
     pub(crate) use ee_render::gx::ffi::gx_game_size;
     pub(crate) use ee_sim::netmsg::ne_records::ee_netmsg_register_builder;
@@ -67,18 +68,7 @@ mod sys {
     pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
-    extern "C" {
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-    }
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
 }
 
 fn startup(directory: bool) -> *const EeFsString {

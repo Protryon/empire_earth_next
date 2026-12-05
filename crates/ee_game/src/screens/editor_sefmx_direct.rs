@@ -746,16 +746,11 @@ fn texture_setup(texture: usize, k: u32) {
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
-
-    use core::ffi::c_char;
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
     pub(crate) use ee_ui::lle_cpp::gecalls::ee_uicpp_texture_load_ui;
-    extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-    }
 }
 
 /// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.

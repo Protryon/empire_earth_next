@@ -147,6 +147,8 @@ pub(crate) struct EeUnitClassObj {
 mod runtime {
     use super::*;
 
+    use crate::gamecpp::unit_ai_host::rtsucpp_link_delete as ee_rtsucpp_link_delete;
+    use crate::gamecpp::unit_complex_host::cu_leaked_push as ee_units_cu_leaked_push;
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::area_effect_ffi::ee_screens_ael_clear;
     use ee_base::error::ee_error_verify;
@@ -161,10 +163,6 @@ mod runtime {
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
     use ee_sim::world::heads::ee_world_record_bases_check;
     use ee_sim::world::unit_arrays::ee_units_cu_arrays_free;
-    extern "C" {
-        fn ee_rtsucpp_link_delete(link: usize);
-        fn ee_units_cu_leaked_push(unit: usize);
-    }
 
     use ee_sim::units::eu_more::{
         EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY, EE_UNITS_EUM_DO_INIT_AT,
@@ -191,7 +189,7 @@ mod runtime {
         ee_units_store_remove_object(u as usize as u64);
         let node = (*u).rts.mTileNode as usize;
         if node != 0 {
-            ee_rtsucpp_link_delete(node);
+            ee_rtsucpp_link_delete(node as *mut c_void);
             (*u).rts.mTileNode = null_mut();
         }
     }

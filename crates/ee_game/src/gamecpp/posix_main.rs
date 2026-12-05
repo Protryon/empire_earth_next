@@ -25,15 +25,10 @@ fn data_present() -> (bool, String) {
 #[cfg(not(test))]
 mod sys {
 
-    use std::ffi::c_char;
-
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
     pub(crate) use ee_base::plat_core::message::PlatMessageShow;
     pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
     pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
-    extern "C" {
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-    }
     pub(crate) use ee_base::plat_core::time::PlatSleep;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreate;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
@@ -42,6 +37,7 @@ mod sys {
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetAppName;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStart;
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;

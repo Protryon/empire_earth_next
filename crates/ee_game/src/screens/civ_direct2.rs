@@ -656,21 +656,11 @@ pub(crate) fn cbh_campaign_name() -> bool {
 
 /// cbindgen:ignore
 mod cb_sys {
-    use core::ffi::c_void;
+
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::player_lists::ee_units_lists_add;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
-    extern "C" {
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-    }
 }
 
 static CB_PLAYERS: Mutex<Vec<c_ulong>> = Mutex::new(Vec::new());
