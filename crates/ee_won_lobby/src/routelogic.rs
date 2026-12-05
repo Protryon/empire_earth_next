@@ -3183,10 +3183,7 @@ pub(crate) fn utf16le(units: &[u32]) -> Vec<u8> {
 
 // ---- the C ABI
 
-thread_local! {
-    static ROUTE_LOGICS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonRouteLogic>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static ROUTE_LOGICS: ee_won_net::shared::SharedTable<EeWonRouteLogic> = ee_won_net::shared::SharedTable::new();
 
 fn routelogic_insert(l: EeWonRouteLogic) -> *mut EeWonRouteLogic {
     let x = std::rc::Rc::new(l);

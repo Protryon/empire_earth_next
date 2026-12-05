@@ -117,6 +117,8 @@ pub mod rustref;
 pub mod servconn;
 pub mod servctx;
 pub mod server;
+/// The lobby objects' process-wide table (was thread-local: invisible to the game thread).
+pub mod shared;
 pub mod smartroute;
 pub mod socket;
 pub mod sockobj;

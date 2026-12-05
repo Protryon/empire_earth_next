@@ -553,10 +553,7 @@ impl EeWonLobbyPopup {
     }
 }
 
-thread_local! {
-    static POPUPS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLobbyPopup>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static POPUPS: ee_won_net::shared::SharedTable<EeWonLobbyPopup> = ee_won_net::shared::SharedTable::new();
 
 fn popup_insert(p: EeWonLobbyPopup) -> *mut EeWonLobbyPopup {
     let x = std::rc::Rc::new(p);

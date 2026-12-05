@@ -1476,9 +1476,7 @@ impl EeWonPingOp {
 
 // ---- the C ABI
 
-thread_local! {
-    static LOGICS: RefCell<Vec<Option<std::rc::Rc<EeWonLogic>>>> = const { RefCell::new(Vec::new()) };
-}
+static LOGICS: ee_won_net::shared::SharedTable<EeWonLogic> = ee_won_net::shared::SharedTable::new();
 
 /// A new logic of `kind` for `obj`.
 pub fn ee_won_logic_new(kind: EeWonLogicKind, obj: *mut c_void, host: EeWonLogicHostFn) -> *mut EeWonLogic {

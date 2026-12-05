@@ -647,9 +647,7 @@ pub struct EeWonModel {
     body: Body,
 }
 
-thread_local! {
-    static MODELS: RefCell<Vec<Option<std::rc::Rc<EeWonModel>>>> = const { RefCell::new(Vec::new()) };
-}
+static MODELS: ee_won_net::shared::SharedTable<EeWonModel> = ee_won_net::shared::SharedTable::new();
 
 fn model_get(id: usize) -> Option<std::rc::Rc<EeWonModel>> {
     MODELS.with(|cell| {

@@ -738,10 +738,7 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
     Screen { host: &out }.call(call, a, b)
 }
 
-thread_local! {
-    static ROOTS: std::cell::RefCell<Vec<Option<std::rc::Rc<GameRoot>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static ROOTS: ee_won_net::shared::SharedTable<GameRoot> = ee_won_net::shared::SharedTable::new();
 
 fn root_get(id: usize) -> Option<std::rc::Rc<GameRoot>> {
     ROOTS.with(|cell| {

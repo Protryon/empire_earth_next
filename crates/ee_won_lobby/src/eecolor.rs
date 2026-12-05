@@ -435,10 +435,7 @@ impl EeWonEeColor {
     }
 }
 
-thread_local! {
-    static COLORS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonEeColor>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static COLORS: ee_won_net::shared::SharedTable<EeWonEeColor> = ee_won_net::shared::SharedTable::new();
 
 fn with_color<R>(p: *const EeWonEeColor, f: impl FnOnce(&EeWonEeColor) -> R) -> Option<R> {
     let id = p as usize;
