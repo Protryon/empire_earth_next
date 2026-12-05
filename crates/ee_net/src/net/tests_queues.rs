@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -45,6 +45,8 @@ struct Shared {
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     /// a thread found the Rust off the record: every waiter gives up
     failed: AtomicBool,
+    lag: Mutex<Option<Weak<LagLoss<Replay>>>>,
+    rec: Mutex<Option<Weak<RecPlay<Replay>>>>,
 }
 
 #[derive(Clone)]
@@ -134,7 +136,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
         self.num(format!("8 e{e} {timeout}")) as i32
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -144,9 +146,11 @@ impl QHost for Replay {
             ME.with(|m| m.set(k));
             host.wait_for(k);
             if kind == THREAD_LAG {
-                unsafe { &*(obj as *const LagLoss<Replay>) }.lag_thread();
+                let l = host.0.lag.lock().unwrap().as_ref().unwrap().upgrade().unwrap();
+                l.lag_thread();
             } else {
-                unsafe { &*(obj as *const RecPlay<Replay>) }.playback_thread();
+                let r = host.0.rec.lock().unwrap().as_ref().unwrap().upgrade().unwrap();
+                r.playback_thread();
             }
             let end = host.pop();
             if end != "end" {
@@ -239,10 +243,12 @@ fn replay(lines: Vec<String>) {
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
+        lag: Mutex::new(None),
+        rec: Mutex::new(None),
     }));
     ME.with(|m| m.set(0));
-    let mut lag: Option<Box<LagLoss<Replay>>> = None;
-    let mut rec: Option<Box<RecPlay<Replay>>> = None;
+    let mut lag: Option<Arc<LagLoss<Replay>>> = None;
+    let mut rec: Option<Arc<RecPlay<Replay>>> = None;
     loop {
         let Some(line) = host.0.lines.lock().unwrap().pop_front() else { break };
         if let Some(k) = line.strip_prefix("sw ") {
@@ -257,12 +263,14 @@ fn replay(lines: Vec<String>) {
         let msg = |t: &str| id(t);
         match w[..] {
             ["new"] => {
-                let l = Box::new(LagLoss::new(host.clone()));
+                let l = Arc::new(LagLoss::new(host.clone()));
                 l.disable_lag(false);
                 l.disable_receive_loss();
                 l.disable_send_loss();
-                let r = Box::new(RecPlay::new(host.clone()));
+                let r = Arc::new(RecPlay::new(host.clone()));
                 r.pass_mode();
+                *host.0.lag.lock().unwrap() = Some(Arc::downgrade(&l));
+                *host.0.rec.lock().unwrap() = Some(Arc::downgrade(&r));
                 lag = Some(l);
                 rec = Some(r);
                 expect_ret(&host, 0);
@@ -287,7 +295,7 @@ fn replay(lines: Vec<String>) {
             }
             ["ll", "enablelag", a, b] => {
                 let l = lag.as_ref().unwrap();
-                l.enable_lag(&**l as *const LagLoss<Replay> as usize, a.parse().unwrap(), b.parse().unwrap());
+                l.enable_lag(0, a.parse().unwrap(), b.parse().unwrap());
                 expect_ret(&host, 0);
             }
             ["ll", "disablelag", f] => {
@@ -518,6 +526,4 @@ fn a_null_recorders_calls_are_harmless_and_a_missing_event_is_not_set() {
     r.set_normal_playback();
     assert!(!r.playback_complete());
     assert_eq!(host.0.ops.lock().unwrap().clone(), vec!["verify 86"]);
-    assert_eq!(crate::net::ffi::ee_net_rp_mode(std::ptr::null()), crate::net::recplay::MODE_PASSING);
-    crate::net::ffi::ee_net_rp_process(std::ptr::null(), std::ptr::null_mut());
 }

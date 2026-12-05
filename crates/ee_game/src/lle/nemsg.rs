@@ -569,7 +569,7 @@ pub unsafe extern "C" fn ee_lle_ne_mm_host(
     op: EeNetMmOp,
     a: usize,
     b: usize,
-    _c: usize,
+    c: usize,
     _d: usize,
 ) -> isize {
     use EeNetMmOp as O;
@@ -592,8 +592,8 @@ pub unsafe extern "C" fn ee_lle_ne_mm_host(
                 let sent = value(b, 0) as u32;
                 let response = if a == NEMessageID::kNetMessageCommunicationsTick as usize {
                     // NESynchronousCommunications' fields (its mComms, its first member: no vtable)
-                    let comms = *(server as *const *const c_void);
-                    let get = |field| ee_net::net::ffi_comms::ee_net_comms_get(comms.cast(), field);
+                    let comms = *(server as *const usize);
+                    let get = |field| ee_net::net::ffi_comms::ee_net_comms_get(comms, field);
                     let values = [
                         get(EeNetCommsField::CtsProcessed),
                         sent,
@@ -629,10 +629,68 @@ pub unsafe extern "C" fn ee_lle_ne_mm_host(
                 }
                 read as u32 as isize
             }
-            O::FileName => f::file_name(a as *mut c_void) as *const c_char as isize,
+            O::FileName => {
+                let p = f::file_name(a as *mut c_void) as *const c_char;
+                if p.is_null() || b == 0 || c == 0 {
+                    return 0;
+                }
+                let bytes = core::ffi::CStr::from_ptr(p).to_bytes();
+                let n = bytes.len().min(c);
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), b as *mut u8, n);
+                n as isize
+            }
             _ => 0,
         }
     }
+}
+
+/// Safe helper: exports `msg` to a `Vec<u8>` and frees the C++ buffer.
+pub fn export_msg_bytes(msg: usize) -> Vec<u8> {
+    let mut ptr: *mut u8 = core::ptr::null_mut();
+    let mut size: c_ulong = 0;
+    // SAFETY: `msg` is a live `NEMessage`.
+    unsafe {
+        export(msg, &mut ptr, &mut size);
+        if ptr.is_null() || size == 0 {
+            if !ptr.is_null() {
+                bytes_delete(ptr);
+            }
+            return Vec::new();
+        }
+        let out = core::slice::from_raw_parts(ptr, size as usize).to_vec();
+        bytes_delete(ptr);
+        out
+    }
+}
+
+/// Safe helper: copies `data` into `NEMXferMessage`'s data buffer (member 2).
+pub fn copy_xfer_block(msg: usize, data: &[u8]) {
+    if data.is_empty() {
+        return;
+    }
+    // SAFETY: `msg` is a freshly allocated `NEMXferMessage` with space for `data.len()` bytes.
+    unsafe {
+        let dst = value(msg, 2) as *mut u8;
+        if !dst.is_null() {
+            core::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
+        }
+    }
+}
+
+/// Safe helper: reads `(xfer_id, file_size)` from the first 8 bytes of `NEMXferMessage`'s data buffer (member 2).
+pub fn read_xfer_head(msg: usize) -> (u32, u32) {
+    // SAFETY: `msg` is a received `NEMXferMessage` with at least 8 bytes of header data.
+    unsafe {
+        let data = value(msg, 2) as *const u8;
+        let head = core::slice::from_raw_parts(data, 8);
+        (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
+    }
+}
+
+/// Safe adapter for `ee_lle_ne_queue_host` matching `ee_net::net::ffi::EeNetQHostFn`.
+pub fn queue_host_safe(ctx: usize, op: EeNetQOp, a: usize, b: usize, c: usize, d: usize) -> isize {
+    // SAFETY: `ctx` is a live `EEServer`/`EEClient` pointer.
+    unsafe { ee_lle_ne_queue_host(ctx as *mut c_void, op, a, b, c, d) }
 }
 
 /// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the

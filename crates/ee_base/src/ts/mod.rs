@@ -1009,6 +1009,121 @@ pub extern "C" fn ee_ts_shutdown(_forced: bool) {
     SCHEDULER.shutdown(&PlatHost)
 }
 
+/// Safe Rust wrappers over the Thread System's event and thread handles for downstream crates.
+#[allow(clippy::unnecessary_cast)]
+pub mod safe {
+    use super::*;
+    use std::ffi::c_void;
+
+    /// Create a new event (manual reset when `manual` is true). Returns 0 on failure.
+    pub fn event_new(manual: bool) -> usize {
+        let mut out: *mut EeTsEvent = std::ptr::null_mut();
+        // SAFETY: `out` is a valid local pointer.
+        if unsafe { ee_ts_event_new(&mut out, manual) } != EE_TS_OK {
+            return 0;
+        }
+        out as usize
+    }
+
+    /// Destroy an event previously created by `event_new` / `ee_ts_event_new`.
+    pub fn event_free(event: usize) {
+        if event != 0 {
+            // SAFETY: caller owns this event handle.
+            unsafe { ee_ts_event_free(event as *mut EeTsEvent) };
+        }
+    }
+
+    /// Set (signal) an event.
+    pub fn event_set(event: usize) -> i32 {
+        if event == 0 {
+            return EE_TS_OK as i32;
+        }
+        // SAFETY: `event` is a live event handle.
+        unsafe { ee_ts_event_set(event as *const EeTsEvent) as i32 }
+    }
+
+    /// Clear (reset) an event.
+    pub fn event_clear(event: usize) -> i32 {
+        if event == 0 {
+            return EE_TS_OK as i32;
+        }
+        // SAFETY: `event` is a live event handle.
+        unsafe { ee_ts_event_clear(event as *const EeTsEvent) as i32 }
+    }
+
+    /// Wait on a single event up to `timeout` ms.
+    pub fn event_wait(event: usize, timeout: u32) -> i32 {
+        if event == 0 {
+            return EE_TS_WAIT_FAILED;
+        }
+        // SAFETY: `event` is a live event handle.
+        unsafe { ee_ts_event_wait(event as *const EeTsEvent, timeout) as i32 }
+    }
+
+    /// Wait on any of `events` up to `timeout` ms.
+    pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
+        let ptrs: Vec<*const EeTsEvent> = events.iter().map(|&e| e as *const EeTsEvent).collect();
+        // SAFETY: `ptrs` holds `ptrs.len()` event pointers.
+        unsafe { ee_ts_event_wait_any(ptrs.as_ptr(), ptrs.len() as u32, timeout) }
+    }
+
+    /// Underlying platform handle (`TSEvent::GetHandle`), or 0 if `event == 0`.
+    pub fn event_handle(event: usize) -> usize {
+        if event == 0 {
+            return 0;
+        }
+        // SAFETY: `event` is a live event handle.
+        unsafe { ee_ts_event_handle(event as *const EeTsEvent) as usize }
+    }
+
+    unsafe extern "C" fn closure_trampoline(param: *mut c_void) -> c_ulong {
+        let f: Box<Box<dyn FnOnce() + Send + 'static>> = Box::from_raw(param.cast());
+        f();
+        0
+    }
+
+    /// Spawn a scheduler-registered thread running `f`. Returns 0 on failure.
+    pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32, suspended: bool) -> usize {
+        let boxed: Box<Box<dyn FnOnce() + Send + 'static>> = Box::new(f);
+        let raw = Box::into_raw(boxed).cast::<c_void>();
+        let mut out: *mut EeTsThread = std::ptr::null_mut();
+        // SAFETY: `closure_trampoline` takes ownership of `raw` when the thread runs.
+        if unsafe { ee_ts_thread_new(&mut out, Some(closure_trampoline), raw, stack, suspended) } != EE_TS_OK {
+            // SAFETY: thread did not start, reclaim closure.
+            unsafe { drop(Box::from_raw(raw.cast::<Box<dyn FnOnce() + Send + 'static>>())) };
+            return 0;
+        }
+        out as usize
+    }
+
+    /// Destroy a thread created by `thread_spawn` / `ee_ts_thread_new`.
+    pub fn thread_free(thread: usize) -> i32 {
+        if thread == 0 {
+            return EE_TS_OK as i32;
+        }
+        // SAFETY: `thread` is a registered thread handle.
+        unsafe { ee_ts_thread_free(thread as *mut EeTsThread) as i32 }
+    }
+
+    /// Set a thread's priority.
+    pub fn thread_set_priority(thread: usize, priority: i32) -> i32 {
+        if thread == 0 {
+            return EE_TS_OK as i32;
+        }
+        // SAFETY: `thread` is a live thread handle.
+        unsafe { ee_ts_thread_set_priority(thread as *const EeTsThread, priority) as i32 }
+    }
+
+    /// Set a thread's name.
+    pub fn thread_set_name(thread: usize, name: &str) {
+        if thread == 0 {
+            return;
+        }
+        // SAFETY: `thread` is a live thread handle.
+        unsafe { (*(thread as *const EeTsThread)).set_name(name.as_bytes()) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

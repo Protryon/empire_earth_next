@@ -360,9 +360,7 @@ mod answers {
             // gCommunications->ProcessLocalUserInput(message, slot)
             O::ProcessLocalInput => i64::from(gc::net::global().local_input(p as *mut c_void, a[0] as u8)),
             // SERVER->LogResponse(message)
-            O::LogResponse => {
-                i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p as *mut c_void))
-            }
+            O::LogResponse => i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p)),
             // SERVER->PauseGame()
             O::PauseGame => {
                 ee_net::net::ffi_server::ee_net_sv_pause_game(gc::net::global().server, true);
@@ -797,7 +795,7 @@ fn send_auto_save(name: &[u8]) {
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
     gc::h(gc::O::StrFree, text, &[]);
-    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record as *mut c_void, 15000, 12);
+    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record, 15000, 12);
 }
 
 /// `gGamePreferences.mSettings`' plain members.
@@ -2066,7 +2064,7 @@ fn update_area_effects_clock(p: P) {
 fn update_civ_timer(p: P) {
     let r = rec(p);
     let current = || current_player();
-    if gc::net::present() && !gc::net::global().server.is_null() {
+    if gc::net::present() && gc::net::global().server != 0 {
         if can_buy_civilization() {
             if get!(r, mTickWorkCount) == 0 && !player_civ_chosen(current()) && !player_observer(current()) {
                 sys::ee_screens_cb_set_blinking(true);

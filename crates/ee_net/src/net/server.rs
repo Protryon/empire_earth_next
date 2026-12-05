@@ -122,7 +122,7 @@ pub trait ServerHost: QHost {
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
     fn search_for_game(&self, protocol: usize, start: bool) -> i32;
     /// `NEServer::SendTo(slot, data, size)`
-    fn server_send_to(&self, server: usize, slot: u8, data: usize, size: u32) -> i32;
+    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32;
     /// `NEServer::ReceiveFrom(size, buffer, size out, index out)`
     fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32;
     /// `NEServer::Close()`
@@ -144,10 +144,26 @@ pub trait ServerHost: QHost {
     fn msg_add_input(&self, tick: Msg, input: Msg) -> i32;
     /// `SetSendToAllAndWaitMessageID(id)`
     fn msg_set_s2aw_id(&self, m: Msg, id: u32);
-    /// `ExportMessage(&data, size)`: the export (C++ `new[]`) and its size
-    fn msg_export_new(&self, m: Msg, size: &mut u32) -> usize;
-    /// `delete[]` of an export
-    fn bytes_free(&self, data: usize);
+    /// `ExportMessage`: exported bytes of `m`
+    fn msg_export_bytes(&self, m: Msg) -> Vec<u8>;
+    /// Optional cleanup hook after broadcasting an exported message (used by golden replay tests).
+    fn bytes_free(&self) {}
+    /// `NEMessageManager` xfer send with raw block slice
+    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        self.mm(EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len()) != 0
+    }
+    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
+        let r = self.mm(EeNetMmOp::FileRead, f, buf.as_mut_ptr() as usize, 0, 0);
+        (r >= 0).then_some(r as u32)
+    }
+    fn mm_file_name(&self, f: usize) -> Vec<u8> {
+        let mut buf = [0u8; 512];
+        let n = self.mm(EeNetMmOp::FileName, f, buf.as_mut_ptr() as usize, buf.len(), 0);
+        if n <= 0 {
+            return Vec::new();
+        }
+        buf[..(n as usize).min(buf.len())].to_vec()
+    }
 
     // the C++ class's virtual members (the game's EEServer)
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
@@ -203,6 +219,15 @@ impl<H: ServerHost> MmCall for Back<H> {
             EeNetMmOp::AvgPhysics => s.comms.get(BaseField::AveragePhysicsUpdateTime) as isize,
             _ => s.host.mm(op, a, b, c, d),
         }
+    }
+    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        self.s().host.mm_xfer_send(slot, status, data)
+    }
+    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
+        self.s().host.mm_file_read(f, buf)
+    }
+    fn mm_file_name(&self, f: usize) -> Vec<u8> {
+        self.s().host.mm_file_name(f)
     }
 }
 
@@ -328,7 +353,9 @@ impl<H: ServerHost> QHost for Back<H> {
         self.s().host.event_wait(e, timeout)
     }
     fn thread_new(&self, _kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.s().host.thread_new(THREAD_SV_PLAYBACK, obj, out)
+        let s = self.s();
+        let h = s.self_handle.load(SeqCst);
+        s.host.thread_new(THREAD_SV_PLAYBACK, if h != 0 { h } else { obj }, out)
     }
     fn thread_name(&self, t: Thr, name: &str) {
         self.s().host.thread_name(t, name)
@@ -500,6 +527,7 @@ pub struct Server<H: ServerHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
+    self_handle: AtomicUsize,
     mm: OnceLock<MsgMgr<MmVia<Back<H>>>>,
     tune: OnceLock<Tune<Back<H>>>,
     rec: OnceLock<RecPlay<Back<H>>>,
@@ -559,6 +587,7 @@ impl<H: ServerHost> Server<H> {
         let s = Arc::new(Server {
             host,
             comms,
+            self_handle: AtomicUsize::new(0),
             mm: OnceLock::new(),
             tune: OnceLock::new(),
             rec: OnceLock::new(),
@@ -834,17 +863,24 @@ impl<H: ServerHost> Server<H> {
         self.tune().boot_all_laggers(number)
     }
 
+    pub fn set_handle(&self, h: usize) {
+        self.self_handle.store(h, SeqCst);
+    }
+
+    pub fn playback_thread(&self) -> u32 {
+        self.rec().map_or(0, |r| r.playback_thread())
+    }
+
     /// BroadcastMessage: the message to every present player's slot; the first send error stops it and is answered
     pub fn broadcast_message(&self, m: Msg) -> i32 {
-        let mut size = 0;
-        let data = self.host.msg_export_new(m, &mut size);
+        let mut data = self.host.msg_export_bytes(m);
         let mut result = ERROR_OK;
         let mut i: u8 = 0;
         while i < self.max_players.load(SeqCst) {
             if self.host.is_player_present(i) {
                 let slot = self.host.player_send_to_slot(i);
                 if slot != SLOT_NONE {
-                    result = self.host.server_send_to(self.server(), slot, data, size);
+                    result = self.host.server_send_to(self.server(), slot, &mut data);
                     if result != ERROR_OK {
                         break;
                     }
@@ -852,7 +888,7 @@ impl<H: ServerHost> Server<H> {
             }
             i = i.wrapping_add(1);
         }
-        self.host.bytes_free(data);
+        self.host.bytes_free();
         result
     }
 

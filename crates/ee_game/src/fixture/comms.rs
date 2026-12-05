@@ -61,9 +61,8 @@ pub extern "C" fn EETestCommsRefresh() {
         let fields = (!communications.is_null()).then(|| {
             // SAFETY: NESynchronousCommunications's first member (no vtable), mComms (the Rust fields), read under
             // the lock that guards the object's replacement
-            let comms = unsafe { *(communications as *const *const EeNetComms) };
-            // SAFETY: as above
-            let get = |f| unsafe { ee_net_comms_get(comms, f) };
+            let comms = unsafe { *(communications as *const EeNetComms) };
+            let get = |f| ee_net_comms_get(comms, f);
             [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
         });
         // SAFETY: the mirror, written by the render thread only

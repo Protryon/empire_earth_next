@@ -1,18 +1,15 @@
-//! The C ABI of NESynchronousServer whole in Rust (`server.rs`): the C++ server holds an `EeNetServer*` and forwards
-//! its members; the Rust's calls out go to three host functions: the server's (`EeNetSvOp`), the message manager's
-//! that reach the C++ (`EeNetMmOp`: NESynchronousServer::MessageManagerHost) and the queues' common ones (`EeNetQOp`).
+//! Safe handle-table API of `NESynchronousServer` whole in Rust (`server.rs`).
 
 use ee_base::lle_enums::ESError;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 
 use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, EeNetQHostFn, QFfiHost};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
 use crate::net::qhost::*;
-use crate::net::recplay::RecPlay;
-use crate::net::server::{Back, Server, ServerArgs, ServerHost};
+use crate::net::server::{Server, ServerArgs, ServerHost};
 
 /// The messages' flags the server reads
 #[repr(u32)]
@@ -151,14 +148,11 @@ pub enum EeNetSvEvent {
     ForceNextCt = 3,
 }
 
-pub type EeNetSvHostFn =
-    unsafe extern "C" fn(ctx: *mut c_void, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+pub type EeNetSvHostFn = fn(ctx: usize, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+pub type EeNetMsgExportFn = fn(msg: usize) -> Vec<u8>;
+pub type EeNetXferCopyFn = fn(msg: usize, data: &[u8]);
 
-/// The constructor's arguments (NESynchronousServer's; with `tcp` the server calls the protocol itself (ffi_protocol)
-/// and publishes under the name (bytes), the announcement and the network adapter; without it the host answers the
-/// protocol ops (the goldens' worlds) and the last four are not read)
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
+/// The constructor's arguments (NESynchronousServer's).
 pub struct EeNetSvArgs {
     pub max_players: u8,
     pub default_send_interval: u32,
@@ -173,85 +167,61 @@ pub struct EeNetSvArgs {
     pub current_physics_tick: u32,
     pub allow_new_connections: bool,
     pub tcp: bool,
-    pub name: *const u8,
-    pub name_length: usize,
+    pub name: Vec<u8>,
     pub announce: bool,
     pub network_adapter: u32,
 }
 
-/// The protocol the server calls itself: Publish's arguments and the protocol it got (protocol 0)
+/// The service the game publishes and searches for
+const SERVICE: &[u8] = b"EEService";
+/// `kMessageXferMessage` (NEMessage.h)
+const MSG_XFER_MESSAGE: u8 = 0x10;
+
+/// The server's own protocol state (with `tcp`): the constructor's publish arguments, the protocol and published
+/// server it got.
 struct SvTcp {
     name: Vec<u8>,
     announce: bool,
     adapter: u32,
     protocol: AtomicUsize,
-    /// the published server (the plug-in's handle; the message manager's sends go to it)
     server: AtomicUsize,
 }
 
 impl SvTcp {
-    fn p(&self) -> *const EeNetProtocol {
-        self.protocol.load(SeqCst) as *const EeNetProtocol
+    fn p(&self) -> usize {
+        self.protocol.load(SeqCst)
     }
 }
 
-/// The service the game publishes and searches for
-const SERVICE: &[u8] = b"EEService";
-/// The transfer message (`NEMXferMessage`) and its block's member
-const MSG_XFER_MESSAGE: u8 = 0x3b;
-const XFER_DATA: u32 = 2;
-
 pub struct SvFfiHost {
-    ctx: *mut c_void,
+    ctx: usize,
     f: EeNetSvHostFn,
     mm: EeNetMmHostFn,
+    export: EeNetMsgExportFn,
+    xfer_copy: EeNetXferCopyFn,
     q: QFfiHost,
     tcp: Option<SvTcp>,
 }
 
-// The context is the C++ server, used from its threads as the original's members were.
-unsafe impl Send for SvFfiHost {}
-unsafe impl Sync for SvFfiHost {}
-
 impl SvFfiHost {
-    /// The message manager's calls out that need no C++ with the protocol the server's own (MessageManagerHost's
-    /// statements): a message sent to a client, a transfer block sent, a client's connection reset, a tick's tick
-    fn mm_tcp(&self, t: &SvTcp, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> Option<isize> {
-        let server = t.server.load(SeqCst) as *mut c_void;
+    fn mm_tcp(&self, t: &SvTcp, op: EeNetMmOp, a: usize, b: usize, _c: usize, _d: usize) -> Option<isize> {
+        let server = t.server.load(SeqCst);
         match op {
             EeNetMmOp::MsgSendTo => {
-                // ExportMessage, SendTo(server, slot, data, size), delete[]
-                let mut size = 0;
-                let data = self.msg_export_new(b, &mut size);
-                let r = unsafe { ee_net_pr_send_to(t.p(), server, false, a as u32, data as *mut u8, size) };
-                self.bytes_free(data);
+                let mut data = self.msg_export_bytes(b);
+                let r = ee_net_pr_send_to(t.p(), server, false, a as u32, &mut data);
                 Some(r as u32 as isize)
             }
-            EeNetMmOp::XferSend => {
-                // an NEMXferMessage(id, size) with the block, exported, released, sent by XferSendTo -> 1 when it went
-                let x = self.msg_new(MSG_XFER_MESSAGE, &[b as u32, d as u32]);
-                if d > 0 {
-                    let block = self.call(EeNetSvOp::MsgGet, x, XFER_DATA as usize, 0, 0) as *mut u8;
-                    unsafe { std::ptr::copy_nonoverlapping(c as *const u8, block, d) };
-                }
-                let mut size = 0;
-                let data = self.msg_export_new(x, &mut size);
-                self.msg_dereference(x);
-                let r = unsafe { ee_net_pr_send_to(t.p(), server, true, a as u32, data as *mut u8, size) };
-                self.bytes_free(data);
-                Some((r == 0) as isize)
-            }
             EeNetMmOp::ResetClientConnection => {
-                unsafe { ee_net_pr_reset(t.p(), server, false, a as u32) };
+                ee_net_pr_reset(t.p(), server, false, a as u32);
                 Some(0)
             }
-            // the communications tick's tick
             EeNetMmOp::MsgTick => Some(self.msg_get(a, 0) as isize),
             _ => None,
         }
     }
     fn call(&self, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        unsafe { (self.f)(self.ctx, op, a, b, c, d) }
+        (self.f)(self.ctx, op, a, b, c, d)
     }
 }
 
@@ -338,24 +308,27 @@ impl QHost for SvFfiHost {
 
 impl ServerHost for SvFfiHost {
     fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.q.native {
+        if self.tcp.is_some() {
             return native::wait_any(events, timeout);
         }
         self.call(EeNetSvOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
     }
     fn thread_priority(&self, t: Thr) {
-        if self.q.native {
+        if self.tcp.is_some() {
             return native::thread_priority(t);
         }
         self.call(EeNetSvOp::ThreadPriority, t, 0, 0, 0);
     }
     fn sleep(&self, ms: u32) {
-        if self.q.native {
+        if self.tcp.is_some() {
             return native::sleep(ms);
         }
         self.call(EeNetSvOp::Sleep, ms as usize, 0, 0, 0);
     }
     fn sim_mode(&self) -> bool {
+        if self.tcp.is_some() {
+            return ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        }
         self.call(EeNetSvOp::SimMode, 0, 0, 0, 0) != 0
     }
     fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
@@ -364,7 +337,22 @@ impl ServerHost for SvFfiHost {
                 return r;
             }
         }
-        unsafe { (self.mm)(self.ctx, op, a, b, c, d) }
+        (self.mm)(self.ctx, op, a, b, c, d)
+    }
+    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        if let Some(t) = &self.tcp {
+            let server = t.server.load(SeqCst);
+            let x = self.msg_new(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
+            if !data.is_empty() {
+                (self.xfer_copy)(x, data);
+            }
+            let mut exported = self.msg_export_bytes(x);
+            self.msg_dereference(x);
+            let r = ee_net_pr_send_to(t.p(), server, true, slot as u32, &mut exported);
+            return r == 0;
+        }
+        (self.mm)(self.ctx, EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len())
+            != 0
     }
     fn protocol_count(&self) -> u32 {
         if self.tcp.is_some() {
@@ -374,7 +362,7 @@ impl ServerHost for SvFfiHost {
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
         if let Some(t) = &self.tcp {
-            let r = unsafe { ee_net_pr_get(0, out as *mut usize as *mut *mut EeNetProtocol) };
+            let r = ee_net_pr_get(0, out);
             t.protocol.store(*out, SeqCst);
             return r;
         }
@@ -382,81 +370,51 @@ impl ServerHost for SvFfiHost {
     }
     fn publish(&self, protocol: usize, events: &[Ev; 3], server: &mut usize, allow: bool) -> i32 {
         if let Some(t) = &self.tcp {
-            let (n, a) = (SERVICE, &t.name);
-            let e = [events[0] as *const c_void, events[1] as *const c_void, events[2] as *const c_void];
-            let out = server as *mut usize as *mut *mut c_void;
-            let p = protocol as *const EeNetProtocol;
-            let r = unsafe {
-                ee_net_pr_publish(
-                    p,
-                    n.as_ptr(),
-                    n.len(),
-                    a.as_ptr(),
-                    a.len(),
-                    2,
-                    e.as_ptr(),
-                    out,
-                    allow,
-                    t.announce,
-                    t.adapter,
-                )
-            };
+            let r = ee_net_pr_publish(protocol, SERVICE, &t.name, 2, *events, server, allow, t.announce, t.adapter);
             t.server.store(*server, SeqCst);
             return r;
         }
-        self.call(EeNetSvOp::Publish, protocol, events.as_ptr() as usize, server as *mut usize as usize, allow as usize)
-            as i32
+        let e = events.as_ptr() as usize;
+        self.call(EeNetSvOp::Publish, protocol, e, server as *mut usize as usize, allow as usize) as i32
     }
     fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool) {
         if self.tcp.is_some() {
-            return unsafe {
-                ee_net_pr_allow_new_connections(protocol as *const EeNetProtocol, server as *mut c_void, allow)
-            };
+            ee_net_pr_allow_new_connections(protocol, server, allow);
+            return;
         }
         self.call(EeNetSvOp::AllowNewConnections, protocol, server, allow as usize, 0);
     }
     fn accept_for_xfer(&self, protocol: usize, server: usize) {
         if self.tcp.is_some() {
-            // (the connection a local the original never read)
-            let mut connection = std::ptr::null_mut();
-            unsafe { ee_net_pr_accept(protocol as *const EeNetProtocol, server as *mut c_void, true, &mut connection) };
+            let mut connection = 0;
+            ee_net_pr_accept(protocol, server, true, &mut connection);
             return;
         }
         self.call(EeNetSvOp::AcceptForXfer, protocol, server, 0, 0);
     }
     fn search_for_game(&self, protocol: usize, start: bool) -> i32 {
         if self.tcp.is_some() {
-            let p = protocol as *const EeNetProtocol;
-            return unsafe { ee_net_pr_search_for_game(p, SERVICE.as_ptr(), SERVICE.len(), start) };
+            return ee_net_pr_search_for_game(protocol, SERVICE, start);
         }
         self.call(EeNetSvOp::SearchForGame, protocol, start as usize, 0, 0) as i32
     }
-    fn server_send_to(&self, server: usize, slot: u8, data: usize, size: u32) -> i32 {
+    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
         if let Some(t) = &self.tcp {
-            return unsafe {
-                ee_net_pr_send_to(t.p(), server as *mut c_void, false, slot as u32, data as *mut u8, size)
-            };
+            return ee_net_pr_send_to(t.p(), server, false, slot as u32, data);
         }
-        self.call(EeNetSvOp::ServerSendTo, server, slot as usize, data, size as usize) as i32
+        self.call(EeNetSvOp::ServerSendTo, server, slot as usize, data.as_mut_ptr() as usize, data.len()) as i32
     }
     fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
-        debug_assert_eq!(buf.len(), 0x200);
         if let Some(t) = &self.tcp {
-            (*size, *index) = (0, 0);
-            let b = buf.as_mut_ptr();
-            return unsafe { ee_net_pr_receive_from(t.p(), server as *mut c_void, 0x200, b, size, index) };
+            let n = 0x200.min(buf.len());
+            return ee_net_pr_receive_from(t.p(), server, &mut buf[..n], size, index);
         }
-        self.call(
-            EeNetSvOp::ServerReceiveFrom,
-            server,
-            buf.as_mut_ptr() as usize,
-            size as *mut u32 as usize,
-            index as *mut u32 as usize,
-        ) as i32
+        let (b, s, i) = (buf.as_mut_ptr() as usize, size as *mut u32 as usize, index as *mut u32 as usize);
+        self.call(EeNetSvOp::ServerReceiveFrom, server, b, s, i) as i32
     }
     fn server_close(&self, server: usize) {
         if let Some(t) = &self.tcp {
-            unsafe { ee_net_pr_close(t.p(), server as *mut c_void, true) };
+            ee_net_pr_close(t.p(), server, true);
             return;
         }
         self.call(EeNetSvOp::ServerClose, server, 0, 0, 0);
@@ -468,7 +426,7 @@ impl ServerHost for SvFfiHost {
         let op = if originating { EeNetSvOp::MsgSetOriginatingSlot } else { EeNetSvOp::MsgSetForSpecificSlot };
         self.call(op, m, slot as usize, 0, 0);
     }
-    fn msg_flag(&self, m: Msg, f: EeNetSvMsgFlag) -> bool {
+    fn msg_flag(&self, m: Msg, f: crate::net::server::MsgFlag) -> bool {
         let op = match f {
             EeNetSvMsgFlag::CanSendWhilePaused => EeNetSvOp::MsgCanSendWhilePaused,
             EeNetSvMsgFlag::IsAvailableToSend => EeNetSvOp::MsgIsAvailableToSend,
@@ -482,13 +440,11 @@ impl ServerHost for SvFfiHost {
         self.call(EeNetSvOp::MsgGet, m, i as usize, 0, 0) as u32
     }
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
-        self.call(EeNetSvOp::MsgNew, message_type as usize, values.as_ptr() as usize, values.len(), 0) as Msg
+        let p = if values.is_empty() { 0 } else { values.as_ptr() as usize };
+        self.call(EeNetSvOp::MsgNew, message_type as usize, p, values.len(), 0) as Msg
     }
     fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32 {
-        let mut input: Msg = 0;
-        let r = self.call(EeNetSvOp::MsgTickResponseInput, m, i as usize, &mut input as *mut Msg as usize, 0) as i32;
-        *out = input;
-        r
+        self.call(EeNetSvOp::MsgTickResponseInput, m, i as usize, out as *mut Msg as usize, 0) as i32
     }
     fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
         self.call(EeNetSvOp::MsgAddInput, tick, input, 0, 0) as i32
@@ -496,15 +452,8 @@ impl ServerHost for SvFfiHost {
     fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
         self.call(EeNetSvOp::MsgSetS2awId, m, id as usize, 0, 0);
     }
-    #[allow(clippy::unnecessary_cast)] // (c_ulong: 32 bits on Windows, 64 on LP64)
-    fn msg_export_new(&self, m: Msg, size: &mut u32) -> usize {
-        let (mut data, mut n): (usize, c_ulong) = (0, 0);
-        self.call(EeNetSvOp::MsgExportNew, m, &mut data as *mut usize as usize, &mut n as *mut c_ulong as usize, 0);
-        *size = n as u32;
-        data
-    }
-    fn bytes_free(&self, data: usize) {
-        self.call(EeNetSvOp::BytesFree, data, 0, 0, 0);
+    fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
+        (self.export)(m)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
         self.call(EeNetSvOp::BootPlayer, slot as usize, was_booted as usize, game_is_exiting as usize, 0);
@@ -541,120 +490,98 @@ impl ServerHost for SvFfiHost {
     }
 }
 
-/// NESynchronousServer whole in Rust.
-pub struct EeNetServer(std::sync::Arc<Server<SvFfiHost>>);
+/// Opaque handle to `NESynchronousServer` (1-based; 0 is null).
+pub type EeNetServer = usize;
 
-fn sv<'a>(s: *const EeNetServer) -> &'a Server<SvFfiHost> {
-    unsafe { &(*s).0 }
+static SERVER_TABLE: Mutex<Vec<Option<Arc<Server<SvFfiHost>>>>> = Mutex::new(Vec::new());
+
+fn alloc_server(s: Arc<Server<SvFfiHost>>) -> EeNetServer {
+    let mut t = SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let h = if let Some(i) = t.iter().position(Option::is_none) {
+        t[i] = Some(s.clone());
+        i + 1
+    } else {
+        t.push(Some(s.clone()));
+        t.len()
+    };
+    s.set_handle(h);
+    h
 }
 
-/// `NESynchronousServer`'s constructor as the game calls it: its arguments as the C++ takes them (the name a
-/// zero-terminated string), the protocol the server's own (TCP); [`ee_net_sv_args`] packs them.
-///
-/// # Safety
-/// As [`ee_net_sv_new`]; `name` is a zero-terminated string.
-#[no_mangle]
+fn sv(s: EeNetServer) -> Option<Arc<Server<SvFfiHost>>> {
+    let idx = s.checked_sub(1)?;
+    SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|slot| slot.clone())
+}
+
+/// `NESynchronousServer`'s constructor as the game calls it.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_net_sv_new_game(
-    ctx: *mut c_void,
+pub fn ee_net_sv_new_game(
+    ctx: usize,
     host: EeNetSvHostFn,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    comms: *const EeNetComms,
+    export: EeNetMsgExportFn,
+    xfer_copy: EeNetXferCopyFn,
+    comms: EeNetComms,
     max_players: u8,
-    default_send_interval: c_ulong,
+    default_send_interval: u32,
     pts_per_ct: u8,
-    max_pts_per_second: c_ulong,
-    min_pts_per_second: c_ulong,
+    max_pts_per_second: u32,
+    min_pts_per_second: u32,
     cost_factor: f32,
-    max_send_interval: c_ulong,
-    send_interval_increment: c_ulong,
-    send_interval_decrement: c_ulong,
-    current_communications_tick: c_ulong,
-    current_physics_tick: c_ulong,
-    name: *const c_char,
+    max_send_interval: u32,
+    send_interval_increment: u32,
+    send_interval_decrement: u32,
+    current_communications_tick: u32,
+    current_physics_tick: u32,
+    name: &[u8],
     allow_new_connections: bool,
     announce: bool,
-    network_adapter: c_ulong,
-) -> *mut EeNetServer {
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes();
-    let args = ee_net_sv_args(
-        [max_players, pts_per_ct],
-        [
-            default_send_interval,
-            max_pts_per_second,
-            min_pts_per_second,
-            max_send_interval,
-            send_interval_increment,
-            send_interval_decrement,
-            current_communications_tick,
-            current_physics_tick,
-            network_adapter,
-        ],
+    network_adapter: u32,
+) -> EeNetServer {
+    let args = EeNetSvArgs {
+        max_players,
+        default_send_interval,
+        pts_per_ct,
+        max_pts_per_second,
+        min_pts_per_second,
         cost_factor,
-        name,
-        [allow_new_connections, announce],
-    );
-    unsafe { ee_net_sv_new(ctx, host, mmhost, qhost, &args, comms) }
-}
-
-/// The game's arguments packed (`[max players, PTs per CT]`, `[default send interval, max PTs/s, min PTs/s, max
-/// send interval, its increment, its decrement, the current CT, the current PT, the network adapter]`, the cost
-/// factor, the name, `[allow new connections, announce]`), the protocol TCP; `name` outlives the server's creation.
-#[allow(clippy::unnecessary_cast)] // (c_ulong: 32 bits on Windows, 64 on LP64)
-pub fn ee_net_sv_args(
-    bytes: [u8; 2],
-    longs: [c_ulong; 9],
-    cost_factor: f32,
-    name: &[u8],
-    flags: [bool; 2],
-) -> EeNetSvArgs {
-    EeNetSvArgs {
-        max_players: bytes[0],
-        default_send_interval: longs[0] as u32,
-        pts_per_ct: bytes[1],
-        max_pts_per_second: longs[1] as u32,
-        min_pts_per_second: longs[2] as u32,
-        cost_factor,
-        max_send_interval: longs[3] as u32,
-        send_interval_increment: longs[4] as u32,
-        send_interval_decrement: longs[5] as u32,
-        current_communications_tick: longs[6] as u32,
-        current_physics_tick: longs[7] as u32,
-        allow_new_connections: flags[0],
+        max_send_interval,
+        send_interval_increment,
+        send_interval_decrement,
+        current_communications_tick,
+        current_physics_tick,
+        allow_new_connections,
         tcp: true,
-        name: name.as_ptr(),
-        name_length: name.len(),
-        announce: flags[1],
-        network_adapter: longs[8] as u32,
-    }
+        name: name.to_vec(),
+        announce,
+        network_adapter,
+    };
+    ee_net_sv_new(ctx, host, mmhost, qhost, export, xfer_copy, &args, comms)
 }
 
 /// The constructor (published or not: `ee_net_sv_get(s, GameWasPublished)`).
-///
-/// # Safety
-/// `host`, `mmhost` and `qhost` answer every op for `ctx` until `ee_net_sv_free`; `args` points at the arguments;
-/// `comms` from `ee_net_comms_new` (the C++ base class's).
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_sv_new(
-    ctx: *mut c_void,
+#[allow(clippy::too_many_arguments)]
+pub fn ee_net_sv_new(
+    ctx: usize,
     host: EeNetSvHostFn,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    args: *const EeNetSvArgs,
-    comms: *const EeNetComms,
-) -> *mut EeNetServer {
-    let a = &*args;
+    export: EeNetMsgExportFn,
+    xfer_copy: EeNetXferCopyFn,
+    a: &EeNetSvArgs,
+    comms: EeNetComms,
+) -> EeNetServer {
     let tcp = a.tcp.then(|| SvTcp {
-        name: if a.name_length == 0 { Vec::new() } else { std::slice::from_raw_parts(a.name, a.name_length).to_vec() },
+        name: a.name.clone(),
         announce: a.announce,
         adapter: a.network_adapter,
         protocol: AtomicUsize::new(0),
         server: AtomicUsize::new(0),
     });
     let q = QFfiHost { ctx, f: qhost, native: a.tcp };
-    let h = SvFfiHost { ctx, f: host, mm: mmhost, q, tcp };
-    let a = ServerArgs {
+    let h = SvFfiHost { ctx, f: host, mm: mmhost, export, xfer_copy, q, tcp };
+    let sa = ServerArgs {
         max_players: a.max_players,
         default_send_interval: a.default_send_interval,
         pts_per_ct: a.pts_per_ct,
@@ -668,263 +595,192 @@ pub unsafe extern "C" fn ee_net_sv_new(
         current_physics_tick: a.current_physics_tick,
         allow_new_connections: a.allow_new_connections,
     };
-    Box::into_raw(Box::new(EeNetServer(Server::new(h, comms_of(comms), a))))
+    alloc_server(Server::new(h, comms_of(comms), sa))
 }
 
 /// The destructor's work, then the object freed.
-///
-/// # Safety
-/// `s` from `ee_net_sv_new` (or NULL), its threads ended, used by nothing after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_sv_free(s: *mut EeNetServer) {
-    if !s.is_null() {
-        let b = Box::from_raw(s);
-        b.0.release();
+pub fn ee_net_sv_free(s: EeNetServer) {
+    let taken = s
+        .checked_sub(1)
+        .and_then(|idx| SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
+    if let Some(srv) = taken {
+        srv.release();
     }
 }
 
-/// The main thread's body (the host's `ThreadNew` of kind 7 runs it with the server).
-#[no_mangle]
-pub extern "C" fn ee_net_sv_main_thread(s: *const EeNetServer) -> u32 {
-    sv(s).main_thread()
+pub fn sv_main_thread(s: EeNetServer) -> u32 {
+    sv(s).map_or(0, |srv| srv.main_thread())
+}
+pub fn sv_send_thread(s: EeNetServer) -> u32 {
+    sv(s).map_or(0, |srv| srv.send_thread())
+}
+pub fn sv_xfer_thread(s: EeNetServer) -> u32 {
+    sv(s).map_or(0, |srv| srv.xfer_thread())
+}
+pub fn sv_playback_thread(s: EeNetServer) -> u32 {
+    sv(s).map_or(0, |srv| srv.playback_thread())
 }
 
-/// The send thread's body (kind 8).
-#[no_mangle]
-pub extern "C" fn ee_net_sv_send_thread(s: *const EeNetServer) -> u32 {
-    sv(s).send_thread()
+pub fn ee_net_sv_start_threads(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.start_threads(s);
+    }
 }
-
-/// The transfer thread's body (kind 9).
-#[no_mangle]
-pub extern "C" fn ee_net_sv_xfer_thread(s: *const EeNetServer) -> u32 {
-    sv(s).xfer_thread()
+pub fn ee_net_sv_stop_threads(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.stop_threads();
+    }
 }
-
-/// The server's playback thread's body (kind 6, with the object the recorder handed over).
-#[no_mangle]
-pub extern "C" fn ee_net_sv_playback_thread(obj: *const c_void) -> u32 {
-    unsafe { &*(obj as *const RecPlay<Back<SvFfiHost>>) }.playback_thread()
+pub fn ee_net_sv_get(s: EeNetServer, field: EeNetSvGet) -> u32 {
+    sv(s).map_or(0, |srv| srv.field(field))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_start_threads(s: *const EeNetServer) {
-    sv(s).start_threads(s as usize)
+pub fn ee_net_sv_set(s: EeNetServer, field: EeNetSvSet, value: u32) {
+    if let Some(srv) = sv(s) {
+        srv.set_field(field, value);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_stop_threads(s: *const EeNetServer) {
-    sv(s).stop_threads()
+pub fn ee_net_sv_protocol(s: EeNetServer) -> usize {
+    sv(s).map_or(0, |srv| srv.protocol())
 }
-
-/// A field (`SvGet`) for the accessors
-#[no_mangle]
-pub extern "C" fn ee_net_sv_get(s: *const EeNetServer, field: EeNetSvGet) -> u32 {
-    sv(s).field(field)
+pub fn ee_net_sv_server(s: EeNetServer) -> usize {
+    sv(s).map_or(0, |srv| srv.server())
 }
-
-/// A field (`SvSet`) for the setters
-#[no_mangle]
-pub extern "C" fn ee_net_sv_set(s: *const EeNetServer, field: EeNetSvSet, value: u32) {
-    sv(s).set_field(field, value)
+pub fn ee_net_sv_set_event(s: EeNetServer, which: EeNetSvEvent) {
+    if let Some(srv) = sv(s) {
+        srv.set_event(which);
+    }
 }
-
-/// The protocol (`NEProtocol*`)
-#[no_mangle]
-pub extern "C" fn ee_net_sv_protocol(s: *const EeNetServer) -> *mut c_void {
-    sv(s).protocol() as *mut c_void
+pub fn ee_net_sv_allow_new_players(s: EeNetServer, allow: bool) {
+    if let Some(srv) = sv(s) {
+        srv.allow_new_players(allow);
+    }
 }
-
-/// The published server (`NEServer*`)
-#[no_mangle]
-pub extern "C" fn ee_net_sv_server(s: *const EeNetServer) -> *mut c_void {
-    sv(s).server() as *mut c_void
+pub fn ee_net_sv_clear_send_to_slot_array(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.clear_send_to_slot_array();
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_set_event(s: *const EeNetServer, which: EeNetSvEvent) {
-    sv(s).set_event(which)
+pub fn ee_net_sv_set_send_to_slot_for_player(s: EeNetServer, player: u8, slot: u8) {
+    if let Some(srv) = sv(s) {
+        srv.set_send_to_slot_for_player(player, slot);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_allow_new_players(s: *const EeNetServer, allow: bool) {
-    sv(s).allow_new_players(allow)
+pub fn ee_net_sv_send_to_slot_for_player(s: EeNetServer, player: u8) -> u8 {
+    sv(s).map_or(0, |srv| srv.send_to_slot_for_player(player))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_clear_send_to_slot_array(s: *const EeNetServer) {
-    sv(s).clear_send_to_slot_array()
+pub fn ee_net_sv_set_send_interval(s: EeNetServer, interval: u32) {
+    if let Some(srv) = sv(s) {
+        srv.set_send_interval(interval);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_set_send_to_slot_for_player(s: *const EeNetServer, player: u8, slot: u8) {
-    sv(s).set_send_to_slot_for_player(player, slot)
+pub fn ee_net_sv_start_waiting_for_reconnects(s: EeNetServer, time: u32) {
+    if let Some(srv) = sv(s) {
+        srv.start_waiting_for_reconnects(time);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_send_to_slot_for_player(s: *const EeNetServer, player: u8) -> u8 {
-    sv(s).send_to_slot_for_player(player)
+pub fn ee_net_sv_lock_send_communications_tick(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.lock_send_communications_tick();
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_set_send_interval(s: *const EeNetServer, interval: u32) {
-    sv(s).set_send_interval(interval)
+pub fn ee_net_sv_unlock_send_communications_tick(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.unlock_send_communications_tick();
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_start_waiting_for_reconnects(s: *const EeNetServer, time: u32) {
-    sv(s).start_waiting_for_reconnects(time)
+pub fn ee_net_sv_sim_communications_tick(s: EeNetServer) {
+    if let Some(srv) = sv(s) {
+        srv.sim_communications_tick();
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_lock_send_communications_tick(s: *const EeNetServer) {
-    sv(s).lock_send_communications_tick()
+pub fn ee_net_sv_record_playback_mode(s: EeNetServer) -> u8 {
+    sv(s).map_or(1, |srv| srv.record_playback_mode())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_unlock_send_communications_tick(s: *const EeNetServer) {
-    sv(s).unlock_send_communications_tick()
+pub fn ee_net_sv_abort_xfer(s: EeNetServer, id: u32) {
+    if let Some(srv) = sv(s) {
+        srv.abort_xfer(id);
+    }
 }
-
-/// SimCommunicationsTick (TEST ONLY)
-#[no_mangle]
-pub extern "C" fn ee_net_sv_sim_communications_tick(s: *const EeNetServer) {
-    sv(s).sim_communications_tick()
+pub fn ee_net_sv_broadcast_message(s: EeNetServer, msg: usize) -> i32 {
+    sv(s).map_or(0, |srv| srv.broadcast_message(msg))
 }
-
-/// The recorder's mode (1 passing, 2 recording, 3 playing back; a server that was not published: passing)
-#[no_mangle]
-pub extern "C" fn ee_net_sv_record_playback_mode(s: *const EeNetServer) -> u8 {
-    sv(s).record_playback_mode()
+pub fn ee_net_sv_message_manager_current_number(s: EeNetServer) -> u32 {
+    sv(s).map_or(0, |srv| srv.mm().current_number())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_abort_xfer(s: *const EeNetServer, id: u32) {
-    sv(s).abort_xfer(id)
+pub fn ee_net_sv_set_message_manager_lowest_cts(s: EeNetServer, ct: u32) {
+    if let Some(srv) = sv(s) {
+        srv.mm().set_lowest_cts(ct);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_broadcast_message(s: *const EeNetServer, msg: *mut c_void) -> i32 {
-    sv(s).broadcast_message(msg as Msg)
+pub fn ee_net_sv_log_checksum_response(s: EeNetServer, tick: u32, checksum: u32, slot: u8) {
+    if let Some(srv) = sv(s) {
+        srv.log_checksum_response(tick, checksum, slot);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_message_manager_current_number(s: *const EeNetServer) -> u32 {
-    sv(s).mm().current_number()
+pub fn ee_net_sv_log_response(s: EeNetServer, msg: usize) -> i32 {
+    if let Some(srv) = sv(s) {
+        srv.log_response(msg);
+    }
+    0
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_set_message_manager_lowest_cts(s: *const EeNetServer, ct: u32) {
-    sv(s).mm().set_lowest_cts(ct)
+pub fn ee_net_sv_pause_game(s: EeNetServer, pause: bool) {
+    if let Some(srv) = sv(s) {
+        srv.pause_game(pause);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_log_checksum_response(s: *const EeNetServer, tick: u32, checksum: u32, slot: u8) {
-    sv(s).log_checksum_response(tick, checksum, slot)
+pub fn ee_net_sv_process_local_user_input(s: EeNetServer, msg: usize, player: u8) -> i32 {
+    sv(s).map_or(0, |srv| srv.process_local_user_input(msg, player))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_log_response(s: *const EeNetServer, msg: *mut c_void) -> i32 {
-    sv(s).log_response(msg as Msg);
-    0 // kErrorOK (LogResponse's answer)
+pub fn ee_net_sv_register_slot(s: EeNetServer, slot: u8) {
+    if let Some(srv) = sv(s) {
+        srv.register_slot(slot);
+    }
 }
-
-/// PauseGame (`pause`) and UnpauseGame
-#[no_mangle]
-pub extern "C" fn ee_net_sv_pause_game(s: *const EeNetServer, pause: bool) {
-    sv(s).pause_game(pause)
+pub fn ee_net_sv_unregister_slot(s: EeNetServer, slot: u8) {
+    if let Some(srv) = sv(s) {
+        srv.unregister_slot(slot);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_process_local_user_input(s: *const EeNetServer, msg: *mut c_void, player: u8) -> i32 {
-    sv(s).process_local_user_input(msg as Msg, player)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_register_slot(s: *const EeNetServer, slot: u8) {
-    sv(s).register_slot(slot)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_unregister_slot(s: *const EeNetServer, slot: u8) {
-    sv(s).unregister_slot(slot)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_remove_player_from_game_in_progress(
-    s: *const EeNetServer,
+pub fn ee_net_sv_remove_player_from_game_in_progress(
+    s: EeNetServer,
     slot: u8,
     was_booted: bool,
     is_oos: bool,
     game_is_exiting: bool,
 ) {
-    sv(s).remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_search_for_game(s: *const EeNetServer, start: bool) -> i32 {
-    sv(s).search_for_game(start)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_send_message_to(
-    s: *const EeNetServer,
-    slot: u8,
-    msg: *mut c_void,
-    guaranteed: bool,
-) -> u32 {
-    sv(s).send_message_to(slot, msg as Msg, guaranteed)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_send_message_to_all(s: *const EeNetServer, msg: *mut c_void, guaranteed: bool) -> u32 {
-    sv(s).send_message_to_all(msg as Msg, guaranteed)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_send_to_all_and_wait(
-    s: *const EeNetServer,
-    msg: *mut c_void,
-    timeout: u32,
-    retries: u32,
-) -> i32 {
-    sv(s).send_to_all_and_wait(msg as Msg, timeout, retries)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_sv_tune_server(s: *const EeNetServer) -> bool {
-    sv(s).tune_server()
-}
-
-/// XferFileToClient: `spec` an FSFileSpec*, copied by the message manager; kErrorOK with the transfer's id in `id`, or
-/// kErrorNotFound (no free transfer: `id` untouched); a long, so that rust/net/net.h needs no rust/base/lle_enums.h
-/// (the NE drivers' original-side headers define the codes themselves)
-///
-/// # Safety
-/// `id` points at an unsigned long.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_sv_xfer_file_to_client(
-    s: *const EeNetServer,
-    spec: *mut c_void,
-    user_data: u32,
-    slot: u8,
-    id: *mut c_ulong,
-) -> c_long {
-    let mut x = 0;
-    if !sv(s).xfer_file_to_client(spec as usize, user_data, slot, &mut x) {
-        return ESError::kErrorNotFound as c_long;
+    if let Some(srv) = sv(s) {
+        srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting);
     }
-    *id = x as c_ulong;
-    ESError::kErrorOK as c_long
 }
-
-/// The queues' lengths (the tests): the incoming inputs, the queued send-to-all-and-waits
-///
-/// # Safety
-/// `inputs` and `s2aw` point at uint32_t's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_sv_queue_lengths(s: *const EeNetServer, inputs: *mut u32, s2aw: *mut u32) {
-    let (i, w) = sv(s).queue_lengths();
-    *inputs = i as u32;
-    *s2aw = w as u32;
+pub fn ee_net_sv_search_for_game(s: EeNetServer, start: bool) -> i32 {
+    sv(s).map_or(0, |srv| srv.search_for_game(start))
+}
+pub fn ee_net_sv_send_message_to(s: EeNetServer, slot: u8, msg: usize, guaranteed: bool) -> u32 {
+    sv(s).map_or(0, |srv| srv.send_message_to(slot, msg, guaranteed))
+}
+pub fn ee_net_sv_send_message_to_all(s: EeNetServer, msg: usize, guaranteed: bool) -> u32 {
+    sv(s).map_or(0, |srv| srv.send_message_to_all(msg, guaranteed))
+}
+pub fn ee_net_sv_send_to_all_and_wait(s: EeNetServer, msg: usize, timeout: u32, retries: u32) -> i32 {
+    sv(s).map_or(0, |srv| srv.send_to_all_and_wait(msg, timeout, retries))
+}
+pub fn ee_net_sv_tune_server(s: EeNetServer) -> bool {
+    sv(s).is_some_and(|srv| srv.tune_server())
+}
+pub fn ee_net_sv_xfer_file_to_client(s: EeNetServer, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
+    let Some(srv) = sv(s) else {
+        return ESError::kErrorNotFound as i32;
+    };
+    let mut x = 0;
+    if !srv.xfer_file_to_client(spec, user_data, slot, &mut x) {
+        return ESError::kErrorNotFound as i32;
+    }
+    *id = x;
+    ESError::kErrorOK as i32
+}
+pub fn ee_net_sv_queue_lengths(s: EeNetServer) -> (u32, u32) {
+    sv(s).map_or((0, 0), |srv| {
+        let (i, w) = srv.queue_lengths();
+        (i as u32, w as u32)
+    })
 }

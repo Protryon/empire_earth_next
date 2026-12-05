@@ -162,26 +162,18 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
-unsafe extern "C" fn assign_bytes(context: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: the protocol's text for the call; the context a live UWideString
-    let text = unsafe { std::slice::from_raw_parts(bytes, length) };
-    wstr::assign(context as P, text);
-}
-
 /// `server->GetClientAddress(slot, out)`.
 pub(crate) fn client_address(server: P, slot: u8, out: P) {
     let engine = super::net::net(server as *const c_void).server;
     let protocol = ee_net::net::ffi_server::ee_net_sv_protocol(engine);
-    // SAFETY: the live server's protocol and published server; `out` a live string
-    unsafe {
-        ee_net::net::ffi_protocol::ee_net_pr_client_address(
-            protocol.cast(),
-            ee_net::net::ffi_server::ee_net_sv_server(engine),
-            slot as u32,
-            assign_bytes,
-            out as *mut c_void,
-        )
-    };
+    let (r, addr) = ee_net::net::ffi_protocol::ee_net_pr_client_address(
+        protocol,
+        ee_net::net::ffi_server::ee_net_sv_server(engine),
+        slot as u32,
+    );
+    if r == 0 {
+        wstr::assign(out, &addr);
+    }
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.

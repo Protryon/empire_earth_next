@@ -705,21 +705,9 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
         }
         Op::ProtocolLocalAddress => {
             static PROTO_ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-            unsafe extern "C" fn set_wide(ctx: *mut c_void, bytes: *const u8, len: usize) {
-                // SAFETY: valid slice from `ee_net_pr_local_address`
-                let s = unsafe { std::slice::from_raw_parts(bytes, len) };
-                crate::gamecpp::wstr::assign(ctx as usize, s);
-            }
             let addr = static_wide_string(&PROTO_ADDR);
-            // SAFETY: live `NEProtocol*` and our static `UWideString`
-            unsafe {
-                ee_net::net::ffi_protocol::ee_net_pr_local_address(
-                    a as *const ee_net::net::ffi_protocol::EeNetProtocol,
-                    b as u32,
-                    set_wide,
-                    addr as *mut c_void,
-                );
-            }
+            let local = ee_net::net::ffi_protocol::ee_net_pr_local_address(a as usize, b as u32);
+            crate::gamecpp::wstr::assign(addr, &local);
             addr as isize
         }
         Op::GameAddressSet | Op::GameAddressRef => {
@@ -760,7 +748,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             index as c_long as isize
         }
         // the communications (their Rust objects)
-        Op::CommIsServer => !net().server.is_null() as isize,
+        Op::CommIsServer => (net().server != 0) as isize,
         Op::ServerStartThreads => {
             ee_net::net::ffi_server::ee_net_sv_start_threads(net().server);
             0
@@ -785,15 +773,12 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
         }
         Op::ServerResetXfer => {
             let server = net().server;
-            // SAFETY: the live server's protocol 0 and its server socket
-            unsafe {
-                ee_net::net::ffi_protocol::ee_net_pr_reset(
-                    ee_net::net::ffi_server::ee_net_sv_protocol(server).cast(),
-                    ee_net::net::ffi_server::ee_net_sv_server(server),
-                    true,
-                    0,
-                )
-            };
+            ee_net::net::ffi_protocol::ee_net_pr_reset(
+                ee_net::net::ffi_server::ee_net_sv_protocol(server),
+                ee_net::net::ffi_server::ee_net_sv_server(server),
+                true,
+                0,
+            );
             0
         }
         // SAFETY (the two): gCommunications is the live EEServer
@@ -1159,18 +1144,8 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::JoinConnect => {
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
-            let z = |b: &[u8]| b.iter().copied().chain([0]).collect::<Vec<u8>>();
-            let (address, service, game) = (z(&j.address), z(&j.service), z(&j.game_name));
             let client = crate::gamecpp::net::global().client;
-            // SAFETY: the game's live client; three NUL-ended texts
-            let r = unsafe {
-                ee_net::net::ffi_client::ee_net_cl_connect_text(
-                    client,
-                    address.as_ptr().cast(),
-                    service.as_ptr().cast(),
-                    game.as_ptr().cast(),
-                )
-            };
+            let r = ee_net::net::ffi_client::ee_net_cl_connect_text(client, &j.address, &j.service, &j.game_name);
             (r == 0) as isize
         }
         Op::JoinRequestNew => {
@@ -1179,7 +1154,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::JoinSendStart => {
-            let m = JOIN_REQUEST.load(Ordering::Acquire) as *mut c_void;
+            let m = JOIN_REQUEST.load(Ordering::Acquire);
             ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(crate::gamecpp::net::global().client, m);
             0
         }

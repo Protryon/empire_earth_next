@@ -462,7 +462,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             0
         }
         EE_NETMSG_SESS_MSG_LOG_RESPONSE => {
-            ee_net::net::ffi_server::ee_net_sv_log_response(n(f).server, m as P as *mut c_void);
+            ee_net::net::ffi_server::ee_net_sv_log_response(n(f).server, m as usize);
             0
         }
         EE_NETMSG_SESS_MSG_LOCAL => {
@@ -471,12 +471,12 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_MSG_BROADCAST => {
             crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
-            ee_net::net::ffi_server::ee_net_sv_broadcast_message(n(f).server, m as P as *mut c_void);
+            ee_net::net::ffi_server::ee_net_sv_broadcast_message(n(f).server, m as usize);
             0
         }
         EE_NETMSG_SESS_MSG_SEND_ALL => {
             crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
-            ee_net::net::ffi_server::ee_net_sv_send_message_to_all(n(f).server, m as P as *mut c_void, false);
+            ee_net::net::ffi_server::ee_net_sv_send_message_to_all(n(f).server, m as usize, false);
             {
                 crate::lle::nemsg::release(m as P);
                 0
@@ -686,20 +686,11 @@ fn xfer_game_file(f: P, load_type: i64, slot: i64) {
         let loaded =
             super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
         if loaded && !lobby_options().mIsMultiplayer {
-            let mut xfer_id: c_ulong = 0;
+            let mut xfer_id: u32 = 0;
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = unsafe { (*super::persist_parts::hdr(header.0)).mChecksum } as u32;
-            // SAFETY: the live server, the open file, the output
-            unsafe {
-                ee_net::net::ffi_server::ee_net_sv_xfer_file_to_client(
-                    n(f).server,
-                    file as *mut c_void,
-                    checksum,
-                    send_to,
-                    &mut xfer_id,
-                )
-            };
+            ee_net::net::ffi_server::ee_net_sv_xfer_file_to_client(n(f).server, file, checksum, send_to, &mut xfer_id);
         }
     }
 }
@@ -735,8 +726,7 @@ fn comms(f: P, v: &[i64; 8]) {
             host.sv_set(EeNetSvSet::Ping, 0);
             // ResetXfer: protocol 0's reset of the published server's transfer
             let (protocol, published) = (sv::ee_net_sv_protocol(host.server), sv::ee_net_sv_server(host.server));
-            // SAFETY: the live server's protocol and published server
-            unsafe { ee_net::net::ffi_protocol::ee_net_pr_reset(protocol.cast(), published, true, 0) };
+            ee_net::net::ffi_protocol::ee_net_pr_reset(protocol, published, true, 0);
             sv::ee_net_sv_unregister_slot(n(f).server, SS_SLOT_SERVER as u8);
             sv::ee_net_sv_register_slot(n(f).server, SS_SLOT_SERVER as u8);
             if net::present() {
@@ -762,9 +752,8 @@ fn comms(f: P, v: &[i64; 8]) {
 
 /// `NEProtocol::GetProtocol(0, out)` (`out` kept past the end).
 fn protocol_0(out: &mut P) {
-    let mut p: *mut ee_net::net::ffi_protocol::EeNetProtocol = std::ptr::null_mut();
-    // SAFETY: the registry's read into a local
-    if unsafe { ee_net::net::ffi_protocol::ee_net_pr_get(0, &mut p) } == 0 {
+    let mut p: usize = 0;
+    if ee_net::net::ffi_protocol::ee_net_pr_get(0, &mut p) == 0 {
         *out = p as P;
     }
 }
@@ -784,8 +773,7 @@ fn start(v: &[i64; 8]) {
             unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, 0, 0x7fff_ffff) };
         }
         protocol_0(&mut protocol);
-        // SAFETY: protocol 0 (its status: the plug-in reads neither argument)
-        unsafe { ee_net::net::ffi_protocol::ee_net_pr_status(protocol as *const _) };
+        ee_net::net::ffi_protocol::ee_net_pr_status(protocol);
     } else if v[0] == EE_NETMSG_SESS_START_RESUME {
         super::globals::graphics_post_resume();
         while (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0 {

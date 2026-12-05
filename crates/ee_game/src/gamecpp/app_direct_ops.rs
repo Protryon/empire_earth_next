@@ -65,7 +65,6 @@ mod sys {
             d: isize,
             f: *mut f32,
         ) -> isize;
-        pub fn ee_net_initialize() -> i32;
         pub fn ee_netmsg_register_builder(
             first: u8,
             last: u8,
@@ -1511,7 +1510,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DuClientConnected => {
-                i64::from(!ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client).is_null())
+                i64::from(ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client) != 0)
             }
             // ---- startup database loads & managers (sim round 5, were Empire Earth.cpp EEStartupOp)
             O::DbLoadStartingResources => db_load_list(p, ee_data::tables::EeDataList::StartingResources),
@@ -2387,7 +2386,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 a[1] as isize,
                 Some(sys::ee_ui_font_table_host),
             ) as i64,
-            O::EntryNeInitialize => sys::ee_net_initialize() as i64,
+            O::EntryNeInitialize => ee_net::net::ffi_protocol::ee_net_initialize() as i64,
             O::EntryRegisterEeMessages => {
                 sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
                 0

@@ -921,7 +921,7 @@ pub(crate) fn civc_media_count(player: usize) -> u64 {
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    !n.comms.is_null() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms != 0 && n.get(EeNetCommsField::IsMultiplayerSession) != 0
 }
 
 /// `gCommunications->GetIsMultiplayerSession()` (the civilization files' host).

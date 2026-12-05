@@ -49,7 +49,7 @@ fn net_fact(which: i64) -> Option<i64> {
     use ee_net::net::{ffi_client as cl, ffi_server as sv};
     let comms = super::net::global();
     let object = super::globals::get!(gCommunications) as P;
-    let server = !comms.server.is_null();
+    let server = comms.server != 0;
     let playing = 3; // kRecordModePlaying
     Some(match which {
         EE_NETMSG_WORLD_EXECUTING_SELECTION => {

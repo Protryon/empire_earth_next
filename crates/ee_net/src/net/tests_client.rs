@@ -6,9 +6,8 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -39,10 +38,6 @@ fn id(tok: &str) -> usize {
     tok[1..].parse().unwrap()
 }
 
-fn bytes_at<'a>(p: usize, n: usize) -> &'a [u8] {
-    unsafe { std::slice::from_raw_parts(p as *const u8, n) }
-}
-
 struct Shared {
     lines: Mutex<VecDeque<String>>,
     baton: Mutex<usize>,
@@ -50,10 +45,10 @@ struct Shared {
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     /// a thread found the Rust off the record: every waiter gives up
     failed: AtomicBool,
-    /// the bytes the record handed the Rust (a message's data, an export), alive to the end
-    buffers: Mutex<Vec<Box<[u8]>>>,
+    /// the bytes the record handed the Rust (a message's data), keyed by handle `((idx + 1) << 16) + off`
+    buffers: Mutex<Vec<Vec<u8>>>,
     /// the client (the virtual ProcessLocalUserInput is its own)
-    client: Mutex<usize>,
+    client: Mutex<Option<Weak<Client<Replay>>>>,
 }
 
 #[derive(Clone)]
@@ -115,10 +110,17 @@ impl Replay {
         self.op(args).parse().unwrap()
     }
     fn keep(&self, bytes: Vec<u8>) -> usize {
-        let b = bytes.into_boxed_slice();
-        let p = b.as_ptr() as usize;
-        self.0.buffers.lock().unwrap().push(b);
-        p
+        let mut bufs = self.0.buffers.lock().unwrap();
+        bufs.push(bytes);
+        bufs.len() << 16
+    }
+    fn read_kept(&self, handle: usize) -> Vec<u8> {
+        let idx = (handle >> 16) - 1;
+        let off = handle & 0xffff;
+        self.0.buffers.lock().unwrap()[idx][off..].to_vec()
+    }
+    fn client(&self) -> Arc<Client<Replay>> {
+        self.0.client.lock().unwrap().as_ref().unwrap().upgrade().unwrap()
     }
 }
 
@@ -150,7 +152,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
         self.num(format!("8 e{e} {timeout}")) as i32
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -159,7 +161,7 @@ impl QHost for Replay {
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
             host.wait_for(k);
-            let c = unsafe { &*(obj as *const Client<Replay>) };
+            let c = host.client();
             match kind {
                 THREAD_CL_MAIN => c.main_thread(),
                 THREAD_CL_RECEIVE => c.receive_thread(),
@@ -254,7 +256,7 @@ impl ClientHost for Replay {
         *out = 1;
         a.split(' ').next().unwrap().parse().unwrap()
     }
-    fn connect(&self, _strings: usize, event: Ev, out: &mut usize, timeout: u32) -> i32 {
+    fn connect(&self, _name: &[u8], _host: &[u8], _address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
         let a = self.op(format!("c6 e{event} c{out} {timeout}"));
         conn_answer(&a, out)
     }
@@ -277,14 +279,14 @@ impl ClientHost for Replay {
         buf[..bytes.len()].copy_from_slice(&bytes);
         r
     }
-    fn conn_send(&self, connection: usize, data: usize, size: u32) -> i32 {
-        self.num(format!("c10 c{connection} {}", hex(bytes_at(data, size as usize)))) as i32
+    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
+        self.num(format!("c10 c{connection} {}", hex(data))) as i32
     }
     fn detected_game_count(&self) -> u32 {
         self.num("c11".into()) as u32
     }
-    fn detected_game(&self, index: u32, _strings: usize) -> i32 {
-        self.num(format!("c12 {index}")) as i32
+    fn detected_game(&self, index: u32) -> (i32, Option<(Vec<u8>, Vec<u8>, Vec<u8>)>) {
+        (self.num(format!("c12 {index}")) as i32, None)
     }
     fn search_for_game(&self, start: bool) -> i32 {
         self.num(format!("c13 {}", start as u32)) as i32
@@ -327,23 +329,27 @@ impl ClientHost for Replay {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
         id(&self.op(format!("c21 {message_type}{v}")))
     }
-    fn msg_import(&self, data: usize) -> Msg {
-        id(&self.op(format!("c42 {}", hex(bytes_at(data, 40)))))
+    fn msg_import(&self, data: &[u8]) -> Msg {
+        id(&self.op(format!("c42 {}", hex(&data[..40.min(data.len())]))))
     }
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
         self.num(format!("c22 m{response} m{input}")) as i32
     }
-    fn msg_export_new(&self, m: Msg, size: &mut u32) -> usize {
+    fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
         let a = self.op(format!("c23 m{m}"));
-        let (n, bytes) = a.split_once(' ').unwrap();
-        *size = n.parse().unwrap();
-        self.keep(unhex(bytes))
+        let (_n, bytes) = a.split_once(' ').unwrap();
+        unhex(bytes)
     }
-    fn bytes_free(&self, _data: usize) {
+    fn bytes_free(&self) {
         self.num("c24".into());
     }
+    fn msg_xfer_head(&self, _m: Msg, data: usize) -> (u32, u32) {
+        let bytes = self.read_kept(data);
+        (u32::from_le_bytes(bytes[0..4].try_into().unwrap()), u32::from_le_bytes(bytes[4..8].try_into().unwrap()))
+    }
     fn fsfile_write(&self, f: FileH, data: usize, size: u32, written: &mut u32) -> i32 {
-        let a = self.op(format!("c25 f{f} {} {written}", hex(bytes_at(data, size as usize))));
+        let bytes = self.read_kept(data);
+        let a = self.op(format!("c25 f{f} {} {written}", hex(&bytes[..size as usize])));
         let (r, w) = a.split_once(' ').unwrap();
         *written = w.parse().unwrap();
         r.parse().unwrap()
@@ -358,7 +364,9 @@ impl ClientHost for Replay {
         self.num(format!("c28 f{f}"));
     }
     fn create_xfer_file(&self, name: usize, size: u32) -> FileH {
-        let name = unsafe { CStr::from_ptr(name as *const std::ffi::c_char) }.to_string_lossy().into_owned();
+        let bytes = self.read_kept(name);
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        let name = String::from_utf8_lossy(&bytes[..end]).into_owned();
         id(&self.op(format!("c29 {name} {size}")))
     }
     fn is_playback_recording_session(&self) -> bool {
@@ -385,8 +393,7 @@ impl ClientHost for Replay {
         // the game disconnected from inside (its ops are the record's next ones)
         let next = self.0.lines.lock().unwrap().front().cloned().unwrap_or_default();
         if next.starts_with("op c8 ") {
-            let c = *self.0.client.lock().unwrap();
-            unsafe { &*(c as *const Client<Replay>) }.disconnect();
+            self.client().disconnect();
         }
         self.answer();
     }
@@ -412,8 +419,7 @@ impl ClientHost for Replay {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
         // the virtual is the client's own: its ops are the record's next ones, then the answer
-        let c = *self.0.client.lock().unwrap();
-        let r = unsafe { &*(c as *const Client<Replay>) }.process_user_input(m, player, false);
+        let r = self.client().process_user_input(m, player, false);
         let a = self.answer();
         if a != r.to_string() {
             self.fail(format!("ProcessLocalUserInput answered {r}, the record {a}"));
@@ -438,7 +444,7 @@ fn replay(lines: Vec<String>) {
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
         buffers: Mutex::new(Vec::new()),
-        client: Mutex::new(0),
+        client: Mutex::new(None),
     }));
     ME.with(|m| m.set(0));
     let mut client: Option<Arc<Client<Replay>>> = None;
@@ -474,13 +480,13 @@ fn replay(lines: Vec<String>) {
         match w[0] {
             "new" => {
                 let c = Client::new(host.clone(), comms.clone());
-                *host.0.client.lock().unwrap() = &*c as *const Client<Replay> as usize;
+                *host.0.client.lock().unwrap() = Some(Arc::downgrade(&c));
                 client = Some(c);
                 expect_ret(&host, 0);
             }
             "start" => {
                 let c = client.as_ref().unwrap();
-                c.start_threads(&**c as *const Client<Replay> as usize);
+                c.start_threads(0);
                 expect_ret(&host, 0);
             }
             "stop" => {
@@ -511,7 +517,7 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, r as i64);
             }
             "connect" => {
-                let r = client.as_ref().unwrap().connect(0);
+                let r = client.as_ref().unwrap().connect(b"", b"", b"");
                 expect_ret(&host, r as i64);
             }
             "disconnect" => {
@@ -529,7 +535,7 @@ fn replay(lines: Vec<String>) {
             "detected" => {
                 let c = client.as_ref().unwrap();
                 c.detected_game_count();
-                let r = c.detected_game(w[1].parse().unwrap(), 0);
+                let (r, _) = c.detected_game(w[1].parse().unwrap());
                 expect_ret(&host, r as i64);
             }
             "set" => {

@@ -234,7 +234,7 @@ pub(crate) mod rust {
         }
     }
     pub fn sim_communications_tick(server: usize) {
-        ee_net::net::ffi_server::ee_net_sv_sim_communications_tick(server as *const _)
+        ee_net::net::ffi_server::ee_net_sv_sim_communications_tick(server)
     }
     pub fn after_tick_hook() -> Option<unsafe extern "C" fn()> {
         let hook = crate::gamecpp::globals::get!(gPhysicsAfterTickHook);

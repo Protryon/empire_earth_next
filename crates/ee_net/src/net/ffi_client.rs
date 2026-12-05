@@ -1,112 +1,64 @@
-//! The C ABI of the lock-step client (`client.rs`, NESynchronousClient whole in Rust): the C++ class keeps an
-//! `EeNetClient*` and forwards each member; the client's calls out go to the class's host function by `EeNetClOp`,
-//! the queues' common ones (the clock, events, threads, messages) to its `EeNetQOp` host.
+//! Safe handle-table API of the lock-step client (`client.rs`, `NESynchronousClient` whole in Rust).
 
-use std::ffi::{c_ulong, c_void};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 
 use crate::net::client::*;
 use crate::net::ffi::{EeNetQHostFn, QFfiHost};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
-use crate::net::lagloss::LagLoss;
+use crate::net::ffi_server::EeNetMsgExportFn;
 use crate::net::native;
 use crate::net::qhost::{Ev, FileH, Msg, QHost, Thr};
-use crate::net::recplay::RecPlay;
 
 /// The client's calls out besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the answer as
 /// isize.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetClOp {
-    /// events (TSEvent* const*), their count, a timeout -> TSEvent::WaitAny (an index, kTSWaitTimeout, kTSWaitFailed)
     WaitAny = 0,
-    /// a thread: SetPriority(PLAT_PRIORITY_TIME_CRITICAL)
     ThreadPriority = 1,
-    /// -> NEProtocol::GetCount()
     ProtocolCount = 4,
-    /// an NEProtocol** -> NEProtocol::GetProtocol(0, *out)
     ProtocolGet = 5,
-    /// const void* strings[3] (name, host, address), an event, an NEConnection**, a timeout -> the client's protocol's
-    /// Connect(name, host, address, 2, event, *out, timeout)
     Connect = 6,
-    /// a connection, an event, an NEConnection** -> ConnectForXfer(connection, 1, event, *out)
     ConnectForXfer = 7,
-    /// a connection -> Close()
     ConnClose = 8,
-    /// a connection, a buffer, its size, an uint32_t* length (in and out) -> Receive(size, buffer, length)
     ConnReceive = 9,
-    /// a connection, data, its size -> Send(data, size)
     ConnSend = 10,
-    /// -> the client's protocol's GetDetectedGameCount()
     DetectedGameCount = 11,
-    /// an index, void* strings[3] (UString name, UString host, UWideString address) -> GetDetectedGame
     DetectedGame = 12,
-    /// start -> the client's protocol's SearchForGame(UString("Anything"), UString("EEService"), start)
     SearchForGame = 13,
-    /// a buffer, its size, an uint32_t* received (in and out) -> the client's protocol's XferReceive
     XferReceive = 14,
-    /// -> NEMXferMessage::StaticExportSize()
     XferExportSize = 15,
-    /// a message -> GetType()
     MsgType = 16,
-    /// a message -> GetCountsTowardsPlayerInputThrottle()
     MsgCountsTowardsThrottle = 17,
-    /// a message, a slot: SetOriginatingSlot
     MsgSetOriginatingSlot = 18,
-    /// a message, an unsigned long* (in and out) -> GetSendToAllAndWaitMessageID(*out)
     MsgS2awId = 19,
-    /// an engine message, a member (NEMRecord's numbering) -> its value (a block: its address)
     MsgGet = 20,
-    /// a type, its fixed members' values (const uint32_t*), their count -> new NEMRecord(type, values)
     MsgNew = 21,
-    /// a tick response, an input -> AddPlayerInput(input)
     MsgAddInput = 22,
-    /// a message, an unsigned char** data, an unsigned long* size: ExportMessage (the data C++ new[])
     MsgExportNew = 23,
-    /// an export: deleted
     BytesFree = 24,
-    /// an FSFile*, data, its size, an unsigned long* written (in and out) -> Write(data, size, *written)
     FsWrite = 25,
-    /// an FSFile*: Close()
     FsClose = 26,
-    /// an FSFile*: Delete()
     FsDelete = 27,
-    /// an FSFile*: deleted
     FsFree = 28,
-    /// a zero-terminated name, a size -> CreateXferFile(UWideString(name), size)
     CreateXferFile = 29,
-    /// -> IsPlaybackRecordingSession()
     IsPlaybackRecordingSession = 30,
-    /// -> GetConnectTimeout()
     ConnectTimeout = 31,
-    /// -> GetClientSlot()
     ClientSlot = 32,
-    /// -> IgnoreConnectionTimeout()
     IgnoreConnectionTimeout = 33,
-    /// a state: SetConnectionState(state)
     SetConnectionState = 34,
-    /// a message: HandleMessage
     HandleMessage = 35,
-    /// a message: HandleUserInput
     HandleUserInput = 36,
-    /// HandleConnectionLost()
     HandleConnectionLost = 37,
-    /// an offset -> HandleStartGame(offset)
     HandleStartGame = 38,
-    /// HandleStopGame()
     HandleStopGame = 39,
-    /// the time left: HandleConnectionTimeoutWarning
     HandleConnectionTimeoutWarning = 40,
-    /// a message, a player -> the virtual ProcessLocalUserInput
     ProcessLocalUserInput = 41,
-    /// received bytes -> new NEMRecord(bytes) (the transfer message)
     MsgImport = 42,
-    /// a message -> GetCanSendWhilePaused()
     MsgCanSendWhilePaused = 43,
-    /// a message -> GetIsAvailableToSend()
     MsgIsAvailableToSend = 44,
-    /// a message, a slot: SetForSpecificSlot
     MsgSetForSpecificSlot = 45,
 }
 
@@ -119,53 +71,27 @@ pub enum EeNetClMsgFlag {
     IsAvailableToSend = 2,
 }
 
-pub type EeNetClHostFn =
-    unsafe extern "C" fn(ctx: *mut c_void, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize;
-
-/// `Connect`'s strings as bytes (the client calling the protocol itself: `ee_net_cl_new`'s `tcp`)
-#[repr(C)]
-pub struct EeNetClStrings {
-    pub name: *const u8,
-    pub name_length: usize,
-    pub host: *const u8,
-    pub host_length: usize,
-    pub address: *const u8,
-    pub address_length: usize,
-}
-
-/// `GetDetectedGame`'s answers: the name, the host and the address to their sinks (with `tcp`)
-#[repr(C)]
-pub struct EeNetClSinks {
-    pub name: EeNetPrSink,
-    pub name_context: *mut c_void,
-    pub host: EeNetPrSink,
-    pub host_context: *mut c_void,
-    pub address: EeNetPrSink,
-    pub address_context: *mut c_void,
-}
+pub type EeNetClHostFn = fn(ctx: usize, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+pub type EeNetXferHeadFn = fn(msg: usize) -> (u32, u32);
 
 /// The service the game searches for
 const SERVICE: &[u8] = b"EEService";
 
-/// The client's host: its own ops and the queues' common ones; with `tcp` (the protocol it got) the client calls the
-/// protocol itself (ffi_protocol), else the host answers the protocol ops (the goldens' worlds).
 pub struct ClFfiHost {
-    ctx: *mut c_void,
+    ctx: usize,
     f: EeNetClHostFn,
+    export: EeNetMsgExportFn,
+    xfer_head: EeNetXferHeadFn,
     q: QFfiHost,
     tcp: Option<AtomicUsize>,
 }
 
-// The context is the C++ client, used from its threads as the original's members were.
-unsafe impl Send for ClFfiHost {}
-unsafe impl Sync for ClFfiHost {}
-
 impl ClFfiHost {
-    fn p(&self) -> Option<*const EeNetProtocol> {
-        self.tcp.as_ref().map(|t| t.load(SeqCst) as *const EeNetProtocol)
+    fn p(&self) -> Option<usize> {
+        self.tcp.as_ref().map(|p| p.load(SeqCst))
     }
     fn call(&self, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        unsafe { (self.f)(self.ctx, op, a, b, c, d) }
+        (self.f)(self.ctx, op, a, b, c, d)
     }
 }
 
@@ -252,13 +178,13 @@ impl QHost for ClFfiHost {
 
 impl ClientHost for ClFfiHost {
     fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.q.native {
+        if self.tcp.is_some() {
             return native::wait_any(events, timeout);
         }
         self.call(EeNetClOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
     }
     fn thread_priority(&self, t: Thr) {
-        if self.q.native {
+        if self.tcp.is_some() {
             return native::thread_priority(t);
         }
         self.call(EeNetClOp::ThreadPriority, t, 0, 0, 0);
@@ -270,72 +196,65 @@ impl ClientHost for ClFfiHost {
         self.call(EeNetClOp::ProtocolCount, 0, 0, 0, 0) as u32
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
-        if let Some(t) = &self.tcp {
-            let r = unsafe { ee_net_pr_get(0, out as *mut usize as *mut *mut EeNetProtocol) };
-            t.store(*out, SeqCst);
+        if let Some(slot) = &self.tcp {
+            let r = ee_net_pr_get(0, out);
+            slot.store(*out, SeqCst);
             return r;
         }
         self.call(EeNetClOp::ProtocolGet, out as *mut usize as usize, 0, 0, 0) as i32
     }
-    fn connect(&self, strings: usize, event: Ev, out: &mut usize, timeout: u32) -> i32 {
+    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
         if let Some(p) = self.p() {
-            let s = unsafe { &*(strings as *const EeNetClStrings) };
-            let (o, e) = (out as *mut usize as *mut *mut c_void, event as *const c_void);
-            let (n, h, a) = ((s.name, s.name_length), (s.host, s.host_length), (s.address, s.address_length));
-            return unsafe { ee_net_pr_connect(p, n.0, n.1, h.0, h.1, a.0, a.1, 2, e, o, timeout) };
+            return ee_net_pr_connect(p, name, host, address, 2, event, out, timeout);
         }
-        self.call(EeNetClOp::Connect, strings, event, out as *mut usize as usize, timeout as usize) as i32
+        self.call(EeNetClOp::Connect, 0, event, out as *mut usize as usize, timeout as usize) as i32
     }
     fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
         if let Some(p) = self.p() {
-            let (c, e, o) = (connection as *mut c_void, event as *const c_void, out as *mut usize as *mut *mut c_void);
-            return unsafe { ee_net_pr_connect_for_xfer(p, c, 1, e, o) };
+            return ee_net_pr_connect_for_xfer(p, connection, 1, event, out);
         }
         self.call(EeNetClOp::ConnectForXfer, connection, event, out as *mut usize as usize, 0) as i32
     }
     fn conn_close(&self, connection: usize) -> i32 {
         if let Some(p) = self.p() {
-            return unsafe { ee_net_pr_close(p, connection as *mut c_void, false) };
+            return ee_net_pr_close(p, connection, false);
         }
         self.call(EeNetClOp::ConnClose, connection, 0, 0, 0) as i32
     }
     fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
         if let Some(p) = self.p() {
-            let (b, n) = (buf.as_mut_ptr(), buf.len() as u32);
-            return unsafe { ee_net_pr_receive(p, connection as *mut c_void, n, b, length) };
+            return ee_net_pr_receive(p, connection, buf, length);
         }
         let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
         self.call(EeNetClOp::ConnReceive, connection, p, n, length as *mut u32 as usize) as i32
     }
-    fn conn_send(&self, connection: usize, data: usize, size: u32) -> i32 {
+    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
         if let Some(p) = self.p() {
-            return unsafe { ee_net_pr_send(p, connection as *mut c_void, data as *mut u8, size) };
+            return ee_net_pr_send(p, connection, data);
         }
-        self.call(EeNetClOp::ConnSend, connection, data, size as usize, 0) as i32
+        self.call(EeNetClOp::ConnSend, connection, data.as_mut_ptr() as usize, data.len(), 0) as i32
     }
     fn detected_game_count(&self) -> u32 {
         if let Some(p) = self.p() {
-            return unsafe { ee_net_pr_detected_game_count(p) };
+            return ee_net_pr_detected_game_count(p);
         }
         self.call(EeNetClOp::DetectedGameCount, 0, 0, 0, 0) as u32
     }
-    fn detected_game(&self, index: u32, strings: usize) -> i32 {
+    fn detected_game(&self, index: u32) -> (i32, Option<DetectedGameInfo>) {
         if let Some(p) = self.p() {
-            let s = unsafe { &*(strings as *const EeNetClSinks) };
-            let (n, h, a) = ((s.name, s.name_context), (s.host, s.host_context), (s.address, s.address_context));
-            return unsafe { ee_net_pr_detected_game(p, index, n.0, n.1, h.0, h.1, a.0, a.1) };
+            return ee_net_pr_detected_game(p, index);
         }
-        self.call(EeNetClOp::DetectedGame, index as usize, strings, 0, 0) as i32
+        (self.call(EeNetClOp::DetectedGame, index as usize, 0, 0, 0) as i32, None)
     }
     fn search_for_game(&self, start: bool) -> i32 {
         if let Some(p) = self.p() {
-            return unsafe { ee_net_pr_search_for_game(p, SERVICE.as_ptr(), SERVICE.len(), start) };
+            return ee_net_pr_search_for_game(p, SERVICE, start);
         }
         self.call(EeNetClOp::SearchForGame, start as usize, 0, 0, 0) as i32
     }
     fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
         if let Some(p) = self.p() {
-            return unsafe { ee_net_pr_xfer_receive(p, buf.len() as u32, buf.as_mut_ptr(), received) };
+            return ee_net_pr_xfer_receive(p, buf, received);
         }
         let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
         self.call(EeNetClOp::XferReceive, p, n, received as *mut u32 as usize, 0) as i32
@@ -348,9 +267,9 @@ impl ClientHost for ClFfiHost {
     }
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool {
         let op = match f {
-            MsgFlag::CountsTowardsPlayerInputThrottle => EeNetClOp::MsgCountsTowardsThrottle,
-            MsgFlag::CanSendWhilePaused => EeNetClOp::MsgCanSendWhilePaused,
-            MsgFlag::IsAvailableToSend => EeNetClOp::MsgIsAvailableToSend,
+            EeNetClMsgFlag::CountsTowardsPlayerInputThrottle => EeNetClOp::MsgCountsTowardsThrottle,
+            EeNetClMsgFlag::CanSendWhilePaused => EeNetClOp::MsgCanSendWhilePaused,
+            EeNetClMsgFlag::IsAvailableToSend => EeNetClOp::MsgIsAvailableToSend,
         };
         self.call(op, m, 0, 0, 0) != 0
     }
@@ -359,38 +278,29 @@ impl ClientHost for ClFfiHost {
         self.call(op, m, slot as usize, 0, 0);
     }
     fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool {
-        let mut id = *out as c_ulong;
-        let r = self.call(EeNetClOp::MsgS2awId, m, &mut id as *mut c_ulong as usize, 0, 0) != 0;
-        *out = id as u32;
-        r
+        self.call(EeNetClOp::MsgS2awId, m, out as *mut u32 as usize, 0, 0) != 0
     }
     fn msg_get(&self, m: Msg, i: u32) -> usize {
         self.call(EeNetClOp::MsgGet, m, i as usize, 0, 0) as usize
     }
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
-        self.call(EeNetClOp::MsgNew, message_type as usize, values.as_ptr() as usize, values.len(), 0) as Msg
+        let p = if values.is_empty() { 0 } else { values.as_ptr() as usize };
+        self.call(EeNetClOp::MsgNew, message_type as usize, p, values.len(), 0) as Msg
     }
-    fn msg_import(&self, data: usize) -> Msg {
-        self.call(EeNetClOp::MsgImport, data, 0, 0, 0) as Msg
+    fn msg_import(&self, data: &[u8]) -> Msg {
+        self.call(EeNetClOp::MsgImport, data.as_ptr() as usize, 0, 0, 0) as Msg
     }
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
         self.call(EeNetClOp::MsgAddInput, response, input, 0, 0) as i32
     }
-    #[allow(clippy::unnecessary_cast)] // (c_ulong: 32 bits on Windows, 64 on LP64)
-    fn msg_export_new(&self, m: Msg, size: &mut u32) -> usize {
-        let (mut data, mut n): (usize, c_ulong) = (0, 0);
-        self.call(EeNetClOp::MsgExportNew, m, &mut data as *mut usize as usize, &mut n as *mut c_ulong as usize, 0);
-        *size = n as u32;
-        data
+    fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
+        (self.export)(m)
     }
-    fn bytes_free(&self, data: usize) {
-        self.call(EeNetClOp::BytesFree, data, 0, 0, 0);
+    fn msg_xfer_head(&self, m: Msg, _data: usize) -> (u32, u32) {
+        (self.xfer_head)(m)
     }
     fn fsfile_write(&self, f: FileH, data: usize, size: u32, written: &mut u32) -> i32 {
-        let mut n = *written as c_ulong;
-        let r = self.call(EeNetClOp::FsWrite, f, data, size as usize, &mut n as *mut c_ulong as usize) as i32;
-        *written = n as u32;
-        r
+        self.call(EeNetClOp::FsWrite, f, data, size as usize, written as *mut u32 as usize) as i32
     }
     fn fsfile_close(&self, f: FileH) {
         self.call(EeNetClOp::FsClose, f, 0, 0, 0);
@@ -417,7 +327,7 @@ impl ClientHost for ClFfiHost {
         self.call(EeNetClOp::IgnoreConnectionTimeout, 0, 0, 0, 0) != 0
     }
     fn set_connection_state(&self, state: i32) {
-        self.call(EeNetClOp::SetConnectionState, state as isize as usize, 0, 0, 0);
+        self.call(EeNetClOp::SetConnectionState, state as usize, 0, 0, 0);
     }
     fn handle_message(&self, m: Msg) {
         self.call(EeNetClOp::HandleMessage, m, 0, 0, 0);
@@ -445,229 +355,146 @@ impl ClientHost for ClFfiHost {
     }
 }
 
-/// The lock-step client (`NESynchronousClient`).
-pub struct EeNetClient(std::sync::Arc<Client<ClFfiHost>>);
+/// Opaque handle to `NESynchronousClient` (1-based; 0 is null).
+pub type EeNetClient = usize;
 
-fn cl<'a>(c: *const EeNetClient) -> &'a Client<ClFfiHost> {
-    unsafe { &(*c).0 }
+static CLIENT_TABLE: Mutex<Vec<Option<Arc<Client<ClFfiHost>>>>> = Mutex::new(Vec::new());
+
+fn alloc_client(c: Arc<Client<ClFfiHost>>) -> EeNetClient {
+    let mut t = CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let h = if let Some(i) = t.iter().position(Option::is_none) {
+        t[i] = Some(c.clone());
+        i + 1
+    } else {
+        t.push(Some(c.clone()));
+        t.len()
+    };
+    c.set_handle(h);
+    h
+}
+
+fn cl(c: EeNetClient) -> Option<Arc<Client<ClFfiHost>>> {
+    let idx = c.checked_sub(1)?;
+    CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|slot| slot.clone())
 }
 
 /// The constructor (protocol 0, the events, the lag simulator, the recorder).
-///
-/// # Safety
-/// `host` and `qhost` answer every op for `ctx` until `ee_net_cl_free`; `comms` from `ee_net_comms_new` (the C++
-/// base class's). With `tcp` the client calls the protocol itself (`ee_net_cl_connect` then takes an
-/// `EeNetClStrings*`, `ee_net_cl_detected_game` an `EeNetClSinks*`); without it the host answers the protocol ops.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_cl_new(
-    ctx: *mut c_void,
+pub fn ee_net_cl_new(
+    ctx: usize,
     host: EeNetClHostFn,
     qhost: EeNetQHostFn,
-    comms: *const EeNetComms,
+    export: EeNetMsgExportFn,
+    xfer_head: EeNetXferHeadFn,
+    comms: EeNetComms,
     tcp: bool,
-) -> *mut EeNetClient {
+) -> EeNetClient {
     let q = QFfiHost { ctx, f: qhost, native: tcp };
     let tcp = tcp.then(|| AtomicUsize::new(0));
-    let h = ClFfiHost { ctx, f: host, q, tcp };
-    Box::into_raw(Box::new(EeNetClient(Client::new(h, comms_of(comms)))))
+    let h = ClFfiHost { ctx, f: host, export, xfer_head, q, tcp };
+    alloc_client(Client::new(h, comms_of(comms)))
 }
 
 /// The destructor's work, then the object freed.
-///
-/// # Safety
-/// `c` from `ee_net_cl_new` (or NULL), its threads ended, used by nothing after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_cl_free(c: *mut EeNetClient) {
-    if !c.is_null() {
-        let b = Box::from_raw(c);
-        b.0.release();
+pub fn ee_net_cl_free(c: EeNetClient) {
+    let taken = c
+        .checked_sub(1)
+        .and_then(|idx| CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
+    if let Some(client) = taken {
+        client.release();
     }
 }
 
-/// The main thread's body (the host's `ThreadNew` of kind 4 runs it with the client).
-#[no_mangle]
-pub extern "C" fn ee_net_cl_main_thread(c: *const EeNetClient) -> u32 {
-    cl(c).main_thread()
+pub fn cl_main_thread(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.main_thread())
+}
+pub fn cl_receive_thread(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.receive_thread())
+}
+pub fn cl_lag_thread(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.lag_thread())
+}
+pub fn cl_playback_thread(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.playback_thread())
 }
 
-/// The receive thread's body (kind 5).
-#[no_mangle]
-pub extern "C" fn ee_net_cl_receive_thread(c: *const EeNetClient) -> u32 {
-    cl(c).receive_thread()
-}
-
-/// The client's lag thread's body (kind 2, with the object the lag simulator handed over).
-#[no_mangle]
-pub extern "C" fn ee_net_cl_lag_thread(obj: *const c_void) -> u32 {
-    unsafe { &*(obj as *const LagLoss<ClientQ<ClFfiHost>>) }.lag_thread()
-}
-
-/// The client's playback thread's body (kind 3, with the object the recorder handed over).
-#[no_mangle]
-pub extern "C" fn ee_net_cl_playback_thread(obj: *const c_void) -> u32 {
-    unsafe { &*(obj as *const RecPlay<ClientQ<ClFfiHost>>) }.playback_thread()
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_start_threads(c: *const EeNetClient) {
-    cl(c).start_threads(c as usize)
-}
-
-/// `StopThreads` and `SendExitMessage`
-#[no_mangle]
-pub extern "C" fn ee_net_cl_stop_threads(c: *const EeNetClient) {
-    cl(c).stop_threads()
-}
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_send_start_connect_message(c: *const EeNetClient, msg: *mut c_void) {
-    cl(c).send_start_connect_message(msg as Msg)
-}
-
-/// `Connect(name, host, address)`: `strings` points at the three (an `EeNetClStrings` with `tcp`), handed to the
-/// host's Connect without.
-#[no_mangle]
-pub extern "C" fn ee_net_cl_connect(c: *const EeNetClient, strings: *const c_void) -> i32 {
-    cl(c).connect(strings as usize)
-}
-
-/// `Connect(name, host, address)` from the three NUL-terminated texts (the C++ strings): their bytes measured here.
-///
-/// # Safety
-/// The three are NUL-terminated strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_net_cl_connect_text(
-    c: *const EeNetClient,
-    name: *const std::ffi::c_char,
-    host: *const std::ffi::c_char,
-    address: *const std::ffi::c_char,
-) -> i32 {
-    let strings = cl_strings(name, host, address);
-    ee_net_cl_connect(c, (&raw const strings).cast())
-}
-
-/// The three texts as `Connect`'s strings.
-///
-/// # Safety
-/// The three are NUL-terminated strings.
-pub unsafe fn cl_strings(
-    name: *const std::ffi::c_char,
-    host: *const std::ffi::c_char,
-    address: *const std::ffi::c_char,
-) -> EeNetClStrings {
-    let length = |p| std::ffi::CStr::from_ptr(p).to_bytes().len();
-    EeNetClStrings {
-        name: name.cast(),
-        name_length: length(name),
-        host: host.cast(),
-        host_length: length(host),
-        address: address.cast(),
-        address_length: length(address),
+pub fn ee_net_cl_start_threads(c: EeNetClient) {
+    if let Some(client) = cl(c) {
+        client.start_threads(c);
     }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_disconnect(c: *const EeNetClient) -> i32 {
-    cl(c).disconnect()
+pub fn ee_net_cl_stop_threads(c: EeNetClient) {
+    if let Some(client) = cl(c) {
+        client.stop_threads();
+    }
 }
-
-/// `GetDetectedGame(index, name, host, address)`: `strings` points at the three (an `EeNetClSinks` with `tcp`),
-/// handed to the host without.
-#[no_mangle]
-pub extern "C" fn ee_net_cl_detected_game(c: *const EeNetClient, index: u32, strings: *const c_void) -> i32 {
-    cl(c).detected_game(index, strings as usize)
+pub fn ee_net_cl_send_start_connect_message(c: EeNetClient, msg: usize) {
+    if let Some(client) = cl(c) {
+        client.send_start_connect_message(msg);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_detected_game_count(c: *const EeNetClient) -> u32 {
-    cl(c).detected_game_count()
+pub fn ee_net_cl_connect_text(c: EeNetClient, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
+    cl(c).map_or(0, |client| client.connect(name, host, address))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_search_for_game(c: *const EeNetClient, start: bool) -> i32 {
-    cl(c).search_for_game(start)
+pub fn ee_net_cl_disconnect(c: EeNetClient) -> i32 {
+    cl(c).map_or(0, |client| client.disconnect())
 }
-
-/// `ProcessLocalUserInput` (`guaranteed` false) and `ProcessGuaranteedLocalUserInput`
-#[no_mangle]
-pub extern "C" fn ee_net_cl_process_user_input(
-    c: *const EeNetClient,
-    msg: *mut c_void,
-    player: u8,
-    guaranteed: bool,
-) -> i32 {
-    cl(c).process_user_input(msg as Msg, player, guaranteed)
+pub fn ee_net_cl_detected_game(c: EeNetClient, index: u32) -> (i32, Option<DetectedGameInfo>) {
+    cl(c).map_or((0, None), |client| client.detected_game(index))
 }
-
-/// The game connection (`NEConnection*`, NULL when not connected)
-#[no_mangle]
-pub extern "C" fn ee_net_cl_connection(c: *const EeNetClient) -> *mut c_void {
-    cl(c).connection() as *mut c_void
+pub fn ee_net_cl_detected_game_count(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.detected_game_count())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_current_communications_tick(c: *const EeNetClient) -> u32 {
-    cl(c).current_communications_tick()
+pub fn ee_net_cl_search_for_game(c: EeNetClient, start: bool) -> i32 {
+    cl(c).map_or(0, |client| client.search_for_game(start))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_current_communications_tick(c: *const EeNetClient, tick: u32) {
-    cl(c).set_current_communications_tick(tick)
+pub fn ee_net_cl_process_user_input(c: EeNetClient, msg: usize, player: u8, guaranteed: bool) -> i32 {
+    cl(c).map_or(0, |client| client.process_user_input(msg, player, guaranteed))
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_current_physics_tick(c: *const EeNetClient) -> u32 {
-    cl(c).current_physics_tick()
+pub fn ee_net_cl_connection(c: EeNetClient) -> usize {
+    cl(c).map_or(0, |client| client.connection())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_current_physics_tick(c: *const EeNetClient, tick: u32) {
-    cl(c).set_current_physics_tick(tick)
+pub fn ee_net_cl_current_communications_tick(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.current_communications_tick())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_my_send_to_slot(c: *const EeNetClient) -> u8 {
-    cl(c).my_send_to_slot()
+pub fn ee_net_cl_set_current_communications_tick(c: EeNetClient, tick: u32) {
+    if let Some(client) = cl(c) {
+        client.set_current_communications_tick(tick);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_my_send_to_slot(c: *const EeNetClient, slot: u8) {
-    cl(c).set_my_send_to_slot(slot)
+pub fn ee_net_cl_current_physics_tick(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.current_physics_tick())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_num_connection_trys(c: *const EeNetClient) -> u32 {
-    cl(c).num_connection_trys()
+pub fn ee_net_cl_set_current_physics_tick(c: EeNetClient, tick: u32) {
+    if let Some(client) = cl(c) {
+        client.set_current_physics_tick(tick);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_max_num_connection_trys(c: *const EeNetClient, max: u32) {
-    cl(c).set_max_num_connection_trys(max)
+pub fn ee_net_cl_my_send_to_slot(c: EeNetClient) -> u8 {
+    cl(c).map_or(0, |client| client.my_send_to_slot())
 }
-
-/// The recorder's mode (1 passing, 2 recording, 3 playing back)
-#[no_mangle]
-pub extern "C" fn ee_net_cl_record_playback_mode(c: *const EeNetClient) -> u8 {
-    cl(c).record_playback_mode()
+pub fn ee_net_cl_set_my_send_to_slot(c: EeNetClient, slot: u8) {
+    if let Some(client) = cl(c) {
+        client.set_my_send_to_slot(slot);
+    }
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_slow_playback(c: *const EeNetClient) {
-    cl(c).rec().set_slow_playback()
+pub fn ee_net_cl_num_connection_trys(c: EeNetClient) -> u32 {
+    cl(c).map_or(0, |client| client.num_connection_trys())
 }
-
-#[no_mangle]
-pub extern "C" fn ee_net_cl_set_normal_playback(c: *const EeNetClient) {
-    cl(c).rec().set_normal_playback()
+pub fn ee_net_cl_set_max_num_connection_trys(c: EeNetClient, max: u32) {
+    if let Some(client) = cl(c) {
+        client.set_max_num_connection_trys(max);
+    }
 }
-
-#[cfg(test)]
-mod connect_text_tests {
-    #[test]
-    fn the_texts_are_measured_to_their_nul() {
-        let s = unsafe { super::cl_strings(c"Ann".as_ptr(), c"".as_ptr(), c"10.0.0.7:33334".as_ptr()) };
-        assert_eq!((s.name_length, s.host_length, s.address_length), (3, 0, 14));
-        assert_eq!(unsafe { std::slice::from_raw_parts(s.address, s.address_length) }, b"10.0.0.7:33334");
-        assert_eq!(unsafe { *s.name }, b'A');
+pub fn ee_net_cl_record_playback_mode(c: EeNetClient) -> u8 {
+    cl(c).map_or(1, |client| client.record_playback_mode())
+}
+pub fn ee_net_cl_set_slow_playback(c: EeNetClient) {
+    if let Some(client) = cl(c) {
+        client.rec().set_slow_playback();
+    }
+}
+pub fn ee_net_cl_set_normal_playback(c: EeNetClient) {
+    if let Some(client) = cl(c) {
+        client.rec().set_normal_playback();
     }
 }

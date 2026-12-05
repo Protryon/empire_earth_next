@@ -180,9 +180,9 @@ mod sys {
 
 #[repr(C)]
 struct NeCommsObj {
-    comms: *mut ee_net::net::ffi_comms::EeNetComms,
-    server: *mut ee_net::net::ffi_server::EeNetServer,
-    client: *mut ee_net::net::ffi_client::EeNetClient,
+    comms: ee_net::net::ffi_comms::EeNetComms,
+    server: ee_net::net::ffi_server::EeNetServer,
+    client: ee_net::net::ffi_client::EeNetClient,
 }
 
 #[derive(Default)]
@@ -736,28 +736,28 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         EE_SCREENS_GAH_N_PAUSE | EE_SCREENS_GAH_E_PAUSE => {
             let c = ga_comms();
-            if !c.is_null() && !(*c).server.is_null() {
+            if !c.is_null() && (*c).server != 0 {
                 ee_net::net::ffi_server::ee_net_sv_pause_game((*c).server, true);
             }
             0
         }
         EE_SCREENS_GAH_N_UNPAUSE | EE_SCREENS_GAH_E_UNPAUSE => {
             let c = ga_comms();
-            if !c.is_null() && !(*c).server.is_null() {
+            if !c.is_null() && (*c).server != 0 {
                 ee_net::net::ffi_server::ee_net_sv_pause_game((*c).server, false);
             }
             0
         }
         EE_SCREENS_GAH_N_CLIENT_START => {
             let c = ga_comms();
-            if !c.is_null() && !(*c).client.is_null() {
+            if !c.is_null() && (*c).client != 0 {
                 ee_net::net::ffi_client::ee_net_cl_start_threads((*c).client);
             }
             0
         }
         EE_SCREENS_GAH_N_SERVER_START => {
             let c = ga_comms();
-            if !c.is_null() && !(*c).server.is_null() {
+            if !c.is_null() && (*c).server != 0 {
                 ee_net::net::ffi_server::ee_net_sv_start_threads((*c).server);
             }
             0
@@ -766,7 +766,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let c = ga_comms();
             i64::from(
                 !c.is_null()
-                    && !(*c).server.is_null()
+                    && (*c).server != 0
                     && ee_net::net::ffi_server::ee_net_sv_get(
                         (*c).server,
                         ee_net::net::ffi_server::EeNetSvGet::GameWasPublished,
@@ -830,9 +830,9 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_N_SEARCH_OFF => {
             let c = ga_comms();
             if !c.is_null() {
-                if !(*c).server.is_null() {
+                if (*c).server != 0 {
                     ee_net::net::ffi_server::ee_net_sv_search_for_game((*c).server, false);
-                } else if !(*c).client.is_null() {
+                } else if (*c).client != 0 {
                     ee_net::net::ffi_client::ee_net_cl_search_for_game((*c).client, false);
                 }
             }
@@ -842,9 +842,13 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let c = ga_comms();
             GA_SCRATCH.with(|sc| {
                 let b = sc.borrow();
-                let addr = if b.addr.is_empty() { c"".as_ptr() } else { b.addr.as_ptr().cast() };
-                ee_net::net::ffi_client::ee_net_cl_connect_text((*c).client, addr, c"EEService".as_ptr(), c"".as_ptr())
-                    as i64
+                let addr = if b.addr.is_empty() {
+                    &b""[..]
+                } else {
+                    let end = b.addr.iter().position(|&x| x == 0).unwrap_or(b.addr.len());
+                    &b.addr[..end]
+                };
+                ee_net::net::ffi_client::ee_net_cl_connect_text((*c).client, addr, b"EEService", b"") as i64
             })
         }
         EE_SCREENS_GAH_N_NEW_REQUEST => {
@@ -870,7 +874,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         EE_SCREENS_GAH_N_SEND_START => {
             let c = ga_comms();
-            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message((*c).client, p);
+            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message((*c).client, p as usize);
             0
         }
         EE_SCREENS_GAH_N_OPEN_EVENT => {
@@ -885,24 +889,22 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED) => {
             let c = ga_comms();
             let a = ga_obj(r);
-            let sinks = ee_net::net::ffi_client::EeNetClSinks {
-                name: ga_sink_ustring,
-                name_context: addr_of_mut!((*a).file_name).cast(),
-                host: ga_sink_ustring,
-                host_context: addr_of_mut!((*a).description).cast(),
-                address: ga_sink_uwstring,
-                address_context: addr_of_mut!((*a).detected_name).cast(),
-            };
-            ee_net::net::ffi_client::ee_net_cl_detected_game((*c).client, iv(1) as u32, addr_of!(sinks).cast()) as i64
+            let (res, game) = ee_net::net::ffi_client::ee_net_cl_detected_game((*c).client, iv(1) as u32);
+            if let Some((name, host, address)) = game {
+                ga_sink_ustring(addr_of_mut!((*a).file_name).cast(), name.as_ptr(), name.len());
+                ga_sink_ustring(addr_of_mut!((*a).description).cast(), host.as_ptr(), host.len());
+                ga_sink_uwstring(addr_of_mut!((*a).detected_name).cast(), address.as_ptr(), address.len());
+            }
+            res as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_CONNECT_DETECTED) => {
             let c = ga_comms();
             let a = ga_obj(r);
             ee_net::net::ffi_client::ee_net_cl_connect_text(
                 (*c).client,
-                ee_ustring_text((*a).file_name.rec),
-                ee_ustring_text((*a).description.rec),
-                ee_uwstring_text((*a).detected_name.rec),
+                cstr_bytes(ee_ustring_text((*a).file_name.rec)),
+                cstr_bytes(ee_ustring_text((*a).description.rec)),
+                cstr_bytes(ee_uwstring_text((*a).detected_name.rec)),
             ) as i64
         }
         EE_SCREENS_GAH_N_SEND_TO_SERVER => {

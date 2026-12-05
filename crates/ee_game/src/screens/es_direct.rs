@@ -392,7 +392,7 @@ const SLOT_SERVER: u8 = 254;
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
-    !net::global().server.is_null()
+    net::global().server != 0
 }
 
 /// `gCommunications->IsClient()`.
@@ -436,10 +436,10 @@ pub fn send_to_server(message: usize) {
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
 pub(crate) fn guaranteed_local(message: *mut c_void) {
     let n = net::global();
-    if n.server.is_null() {
-        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
+    if n.server == 0 {
+        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message as usize, SLOT_NONE, true);
     } else {
-        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message, SLOT_NONE);
+        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message as usize, SLOT_NONE);
     }
 }
 
@@ -468,13 +468,13 @@ pub fn send_full_options() {
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
-fn server() -> *const ee_net::net::ffi_server::EeNetServer {
+fn server() -> ee_net::net::ffi_server::EeNetServer {
     net::global().server
 }
 
 /// `dynamic_cast<EEServer*>(gCommunications)`: the object when it is a server, else NULL.
 pub fn server_dynamic() -> usize {
-    if server().is_null() {
+    if server() == 0 {
         0
     } else {
         get!(gCommunications) as usize
@@ -1807,7 +1807,7 @@ fn save_record(post: i64, name: EeScreensShimText) -> *mut c_void {
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
 pub fn save_send_wait(message: *mut c_void) {
-    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net::global().server, message, 15000, 12);
+    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net::global().server, message as usize, 15000, 12);
 }
 
 pub fn send_save_to_all(name: EeScreensShimText) {

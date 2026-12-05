@@ -251,12 +251,41 @@ pub unsafe extern "C" fn ee_gamecpp_comms_free(ptr: *mut c_void) {
     }
 }
 
-/// `NESynchronousCommunications` 3-pointer head (`mComms`, `mServer`, `mClient`).
+/// `NESynchronousCommunications` 3-handle head (`mComms`, `mServer`, `mClient`).
 #[repr(C)]
 struct CommsHeadPtrs {
-    comms: *mut ee_net::net::ffi_comms::EeNetComms,
-    server: *mut ee_net::net::ffi_server::EeNetServer,
-    client: *mut ee_net::net::ffi_client::EeNetClient,
+    comms: ee_net::net::ffi_comms::EeNetComms,
+    server: ee_net::net::ffi_server::EeNetServer,
+    client: ee_net::net::ffi_client::EeNetClient,
+}
+
+fn server_game_host_safe(
+    ctx: usize,
+    op: ee_net::net::ffi_server::EeNetSvOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
+    // SAFETY: `ctx` is a live `EEServer` pointer.
+    unsafe { ee_gamecpp_server_game_host(ctx as *mut c_void, op, a, b, c, d) }
+}
+
+fn server_mm_host_safe(ctx: usize, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
+    // SAFETY: `ctx` is a live `EEServer` pointer.
+    unsafe { ee_gamecpp_server_mm_host(ctx as *mut c_void, op, a, b, c, d) }
+}
+
+fn client_game_host_safe(
+    ctx: usize,
+    op: ee_net::net::ffi_client::EeNetClOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
+    // SAFETY: `ctx` is a live `EEClient` pointer.
+    unsafe { ee_gamecpp_client_game_host(ctx as *mut c_void, op, a, b, c, d) }
 }
 
 /// Allocates and constructs an `EEServer` (`new EEServer(...)`).
@@ -276,27 +305,30 @@ pub unsafe fn server_new(
     let net = &mut *(raw as *mut CommsHeadPtrs);
     net.comms = comms;
     let pref = super::global_objects::pref();
+    let name_bytes = if name.is_null() { &b""[..] } else { core::ffi::CStr::from_ptr(name).to_bytes() };
     net.server = ee_net::net::ffi_server::ee_net_sv_new_game(
-        raw,
-        ee_gamecpp_server_game_host,
-        ee_gamecpp_server_mm_host,
-        crate::lle::nemsg::ee_lle_ne_queue_host,
+        raw as usize,
+        server_game_host_safe,
+        server_mm_host_safe,
+        crate::lle::nemsg::queue_host_safe,
+        crate::lle::nemsg::export_msg_bytes,
+        crate::lle::nemsg::copy_xfer_block,
         comms,
         16,
         0x15e,
         0x3c,
-        pref.mMaxPTsPerSecond as c_ulong,
-        pref.mMinPTsPerSecond as c_ulong,
+        pref.mMaxPTsPerSecond as u32,
+        pref.mMinPTsPerSecond as u32,
         100.0f32 / pref.mPTRateTuningThreshold as f32,
-        pref.mMaxCTSendInterval as c_ulong,
-        pref.mCTSendIntervalStepUp as c_ulong,
-        pref.mCTSendIntervalStepDown as c_ulong,
-        ct,
-        pt,
-        name,
+        pref.mMaxCTSendInterval as u32,
+        pref.mCTSendIntervalStepUp as u32,
+        pref.mCTSendIntervalStepDown as u32,
+        ct as u32,
+        pt as u32,
+        name_bytes,
         allow_new,
         announce,
-        network_adapter,
+        network_adapter as u32,
     );
     ee_gamecpp_server_init(raw);
     raw
@@ -312,9 +344,11 @@ pub unsafe fn client_new() -> *mut c_void {
     let net = &mut *(raw as *mut CommsHeadPtrs);
     net.comms = comms;
     net.client = ee_net::net::ffi_client::ee_net_cl_new(
-        raw,
-        ee_gamecpp_client_game_host,
-        crate::lle::nemsg::ee_lle_ne_queue_host,
+        raw as usize,
+        client_game_host_safe,
+        crate::lle::nemsg::queue_host_safe,
+        crate::lle::nemsg::export_msg_bytes,
+        crate::lle::nemsg::read_xfer_head,
         comms,
         true,
     );
@@ -331,7 +365,7 @@ pub unsafe fn comms_delete(comms: *mut c_void) {
         return;
     }
     let net = &*(comms as *const CommsHeadPtrs);
-    if !net.server.is_null() {
+    if net.server != 0 {
         ee_gamecpp_server_drop(comms);
         ee_net::net::ffi_server::ee_net_sv_free(net.server);
     } else {
@@ -463,7 +497,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
     let response = sd::new_connection_response(server, error, send_to, ui_slot);
     crate::lle::nemsg::set_originating_slot(response as usize, SLOT_SERVER);
     let engine = super::net::net(server as *const c_void).server;
-    ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response as *mut c_void, true);
+    ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response, true);
     crate::lle::nemsg::release(response);
     if unregister {
         ee_net::net::ffi_server::ee_net_sv_unregister_slot(engine, slot as u8);
@@ -617,7 +651,7 @@ pub fn player_send_to_slot(player: u8) -> u8 {
 /// `ExecuteRemovePlayer` on `gCommunications` (the server's or the client's): a player left.
 pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool) {
     let comms = super::globals::get!(gCommunications) as *mut c_void;
-    let server = !super::net::net(comms).server.is_null();
+    let server = super::net::net(comms).server != 0;
     session(comms, server, EE_NETMSG_SESS_DO_REMOVE, player as i64, booted as i64, out_of_synch as i64, exiting as i64);
 }
 

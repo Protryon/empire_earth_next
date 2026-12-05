@@ -1,7 +1,6 @@
 //! Safe `ee_net_tcp::host::Host` implementation over `ee_base::plat_sys::socket::safe` and
 //! safe handle tables for `Connection` and `Server` (replaces the old `tcp_ffi.rs` C ABI).
 
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ee_base::plat_sys::constants::PlatSockAddrIn;
@@ -134,29 +133,25 @@ fn tcp() -> &'static Arc<Tcp<PlatHost>> {
     TCP.get_or_init(|| Arc::new(Tcp::new(PlatHost)))
 }
 
-fn alloc_handle<T>(table: &Mutex<Vec<Option<Box<T>>>>, item: Box<T>) -> *mut c_void {
+fn alloc_handle<T>(table: &Mutex<Vec<Option<Box<T>>>>, item: Box<T>) -> usize {
     let mut v = table.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(i) = v.iter().position(Option::is_none) {
         v[i] = Some(item);
-        (i + 1) as *mut c_void
+        i + 1
     } else {
         v.push(Some(item));
-        v.len() as *mut c_void
+        v.len()
     }
 }
 
-fn with_handle<T, R>(table: &Mutex<Vec<Option<Box<T>>>>, handle: *mut c_void, f: impl FnOnce(&T) -> R) -> Option<R> {
-    let idx = (handle as usize).checked_sub(1)?;
+fn with_handle<T, R>(table: &Mutex<Vec<Option<Box<T>>>>, handle: usize, f: impl FnOnce(&T) -> R) -> Option<R> {
+    let idx = handle.checked_sub(1)?;
     let v = table.lock().unwrap_or_else(|e| e.into_inner());
     v.get(idx).and_then(|s| s.as_deref()).map(f)
 }
 
-fn with_handle_mut<T, R>(
-    table: &Mutex<Vec<Option<Box<T>>>>,
-    handle: *mut c_void,
-    f: impl FnOnce(&mut T) -> R,
-) -> Option<R> {
-    let idx = (handle as usize).checked_sub(1)?;
+fn with_handle_mut<T, R>(table: &Mutex<Vec<Option<Box<T>>>>, handle: usize, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+    let idx = handle.checked_sub(1)?;
     let mut v = table.lock().unwrap_or_else(|e| e.into_inner());
     v.get_mut(idx).and_then(|s| s.as_deref_mut()).map(f)
 }
@@ -174,41 +169,41 @@ pub fn get_status() -> i32 {
     tcp().get_status()
 }
 
-pub fn accept(server: *mut c_void) -> (i32, *mut c_void) {
+pub fn accept(server: usize) -> (i32, usize) {
     let Some(res) = with_handle(&SERVERS, server, |s| {
         let mut out = None;
         let r = tcp().accept(s, &mut out);
         (r, out)
     }) else {
-        return (ee_net_tcp::plugin::UNAVAILABLE, std::ptr::null_mut());
+        return (ee_net_tcp::plugin::UNAVAILABLE, 0);
     };
-    let h = res.1.map_or(std::ptr::null_mut(), |c| alloc_handle(&CONNS, c));
+    let h = res.1.map_or(0, |c| alloc_handle(&CONNS, c));
     (res.0, h)
 }
 
-pub fn accept_for_xfer(server: *mut c_void) -> (i32, *mut c_void) {
+pub fn accept_for_xfer(server: usize) -> (i32, usize) {
     let Some(res) = with_handle_mut(&SERVERS, server, |s| {
         let mut out = None;
         let r = tcp().accept_for_xfer(s, &mut out);
         (r, out)
     }) else {
-        return (ee_net_tcp::plugin::UNAVAILABLE, std::ptr::null_mut());
+        return (ee_net_tcp::plugin::UNAVAILABLE, 0);
     };
-    let h = res.1.map_or(std::ptr::null_mut(), |c| alloc_handle(&CONNS, c));
+    let h = res.1.map_or(0, |c| alloc_handle(&CONNS, c));
     (res.0, h)
 }
 
-pub fn allow_new_connections(server: *mut c_void, allow: bool) {
+pub fn allow_new_connections(server: usize, allow: bool) {
     let _ = with_handle_mut(&SERVERS, server, |s| tcp().allow_new_connections(s, allow));
 }
 
-pub fn close_connection(handle: *mut c_void) -> i32 {
-    let mut slot = (handle as usize)
+pub fn close_connection(handle: usize) -> i32 {
+    let mut slot = handle
         .checked_sub(1)
         .and_then(|idx| CONNS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
     let r = tcp().close_connection(&mut slot);
     if let Some(remaining) = slot {
-        if let Some(idx) = (handle as usize).checked_sub(1) {
+        if let Some(idx) = handle.checked_sub(1) {
             if let Some(entry) = CONNS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx) {
                 *entry = Some(remaining);
             }
@@ -217,13 +212,13 @@ pub fn close_connection(handle: *mut c_void) -> i32 {
     r
 }
 
-pub fn close_server(handle: *mut c_void) -> i32 {
-    let mut slot = (handle as usize)
+pub fn close_server(handle: usize) -> i32 {
+    let mut slot = handle
         .checked_sub(1)
         .and_then(|idx| SERVERS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
     let r = tcp().close_server(&mut slot);
     if let Some(remaining) = slot {
-        if let Some(idx) = (handle as usize).checked_sub(1) {
+        if let Some(idx) = handle.checked_sub(1) {
             if let Some(entry) = SERVERS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx) {
                 *entry = Some(remaining);
             }
@@ -233,22 +228,22 @@ pub fn close_server(handle: *mut c_void) -> i32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: usize, adapter: u32) -> (i32, *mut c_void) {
+pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: usize, adapter: u32) -> (i32, usize) {
     let mut out = None;
     let r = tcp().connect(name, host, address, kind, event, adapter, &mut out);
-    let h = out.map_or(std::ptr::null_mut(), |c| alloc_handle(&CONNS, c));
+    let h = out.map_or(0, |c| alloc_handle(&CONNS, c));
     (r, h)
 }
 
-pub fn connect_for_xfer(host: *mut c_void, mode: i32, event: usize) -> (i32, *mut c_void) {
+pub fn connect_for_xfer(host: usize, mode: i32, event: usize) -> (i32, usize) {
     let host_copy = with_handle(&CONNS, host, |c| *c);
     let mut out = None;
     let r = tcp().connect_for_xfer(host_copy.as_ref(), mode, event, &mut out);
-    let h = out.map_or(std::ptr::null_mut(), |c| alloc_handle(&CONNS, c));
+    let h = out.map_or(0, |c| alloc_handle(&CONNS, c));
     (r, h)
 }
 
-pub fn get_client_address(server: *mut c_void, index: u32) -> (i32, Vec<u8>) {
+pub fn get_client_address(server: usize, index: u32) -> (i32, Vec<u8>) {
     with_handle(&SERVERS, server, |s| tcp().get_client_address(s, index))
         .unwrap_or((ee_net_tcp::plugin::UNAVAILABLE, Vec::new()))
 }
@@ -269,7 +264,7 @@ pub fn enumerate_adapters() -> Vec<Vec<u8>> {
     tcp().enumerate_network_adapters()
 }
 
-pub fn is_alive(connection: *mut c_void) -> bool {
+pub fn is_alive(connection: usize) -> bool {
     with_handle(&CONNS, connection, |c| tcp().is_alive(c)).unwrap_or(false)
 }
 
@@ -284,7 +279,7 @@ pub fn publish(
     flag55: bool,
     announce: bool,
     adapter: u32,
-) -> (i32, *mut c_void) {
+) -> (i32, usize) {
     let mut out = None;
     let r = tcp().publish(
         name,
@@ -299,23 +294,23 @@ pub fn publish(
         announce,
         adapter,
     );
-    let h = out.map_or(std::ptr::null_mut(), |s| alloc_handle(&SERVERS, s));
+    let h = out.map_or(0, |s| alloc_handle(&SERVERS, s));
     (r, h)
 }
 
-pub fn receive(connection: *mut c_void, buffer: &mut [u8], received: &mut u32) -> i32 {
+pub fn receive(connection: usize, buffer: &mut [u8], received: &mut u32) -> i32 {
     with_handle(&CONNS, connection, |c| tcp().receive(c, buffer, received)).unwrap_or(WOULD_BLOCK)
 }
 
-pub fn receive_from(server: *mut c_void, buffer: &mut [u8], received: &mut u32, index: &mut u32) -> i32 {
+pub fn receive_from(server: usize, buffer: &mut [u8], received: &mut u32, index: &mut u32) -> i32 {
     with_handle_mut(&SERVERS, server, |s| tcp().receive_from(s, buffer, received, index)).unwrap_or(WOULD_BLOCK)
 }
 
-pub fn reset_client_connection(server: *mut c_void, index: u32) {
+pub fn reset_client_connection(server: usize, index: u32) {
     let _ = with_handle_mut(&SERVERS, server, |s| tcp().reset_client_connection(s, index));
 }
 
-pub fn reset_xfer(server: *mut c_void) {
+pub fn reset_xfer(server: usize) {
     let _ = with_handle_mut(&SERVERS, server, |s| tcp().reset_xfer(s));
 }
 
@@ -323,7 +318,7 @@ pub fn search_for_game(name: &[u8], start: bool) -> i32 {
     tcp().search_for_game(name, start)
 }
 
-pub fn send(connection: *mut c_void, data: &mut [u8]) -> i32 {
+pub fn send(connection: usize, data: &mut [u8]) -> i32 {
     with_handle(&CONNS, connection, |c| tcp().send(c, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
 }
 
@@ -331,7 +326,7 @@ pub fn send_single(host: &[u8], port: u32, data: &[u8]) -> i32 {
     tcp().send_single(host, port as u16, data)
 }
 
-pub fn send_to(server: *mut c_void, index: u32, data: &mut [u8]) -> i32 {
+pub fn send_to(server: usize, index: u32, data: &mut [u8]) -> i32 {
     with_handle(&SERVERS, server, |s| tcp().send_to(s, index, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
 }
 
@@ -339,6 +334,6 @@ pub fn xfer_receive(buffer: &mut [u8], received: &mut u32) -> i32 {
     tcp().xfer_receive(buffer, received)
 }
 
-pub fn xfer_send_to(server: *mut c_void, index: u32, data: &[u8]) -> i32 {
+pub fn xfer_send_to(server: usize, index: u32, data: &[u8]) -> i32 {
     with_handle(&SERVERS, server, |s| tcp().xfer_send_to(s, index, data)).unwrap_or(ee_net_tcp::plugin::UNAVAILABLE)
 }

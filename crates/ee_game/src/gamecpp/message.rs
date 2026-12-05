@@ -706,7 +706,7 @@ fn load_or_save_game(m: P) {
             &[super::mrecord::EeGamecppMrValue::integer(get::<i32>(m, 3) as i64)],
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
-        ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response as *mut c_void);
+        ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response);
     } else {
         // SAFETY: the game's physics
         crate::physics::ee_physics_queue_message(

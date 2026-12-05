@@ -95,8 +95,8 @@ pub trait ClientHost: QHost {
     fn protocol_count(&self) -> u32;
     /// `NEProtocol::GetProtocol(0, out)`
     fn protocol_get(&self, out: &mut usize) -> i32;
-    /// `Connect(name, host, address, 2, event, out, timeout)`; `strings` is the caller's three, passed through
-    fn connect(&self, strings: usize, event: Ev, out: &mut usize, timeout: u32) -> i32;
+    /// `Connect(name, host, address, 2, event, out, timeout)`
+    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32;
     /// `ConnectForXfer(connection, 1, event, out)`
     fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32;
     /// `NEConnection::Close()`
@@ -104,10 +104,10 @@ pub trait ClientHost: QHost {
     /// `NEConnection::Receive(buffer's size, buffer, length)`
     fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32;
     /// `NEConnection::Send(data, size)`
-    fn conn_send(&self, connection: usize, data: usize, size: u32) -> i32;
+    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32;
     fn detected_game_count(&self) -> u32;
-    /// `GetDetectedGame(index, name, host, address)`; `strings` is the caller's three, passed through
-    fn detected_game(&self, index: u32, strings: usize) -> i32;
+    /// `GetDetectedGame(index)` -> `(result, Option<(name, host, address)>)`
+    fn detected_game(&self, index: u32) -> (i32, Option<crate::net::ffi_protocol::DetectedGameInfo>);
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
     fn search_for_game(&self, start: bool) -> i32;
     /// `XferReceive(size, buffer, received)` (`received` passed in, as the original's variable)
@@ -126,13 +126,15 @@ pub trait ClientHost: QHost {
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg;
     /// an engine message from received bytes (`new NEMRecord(data)`: the transfer message)
-    fn msg_import(&self, data: usize) -> Msg;
+    fn msg_import(&self, data: &[u8]) -> Msg;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
-    /// `ExportMessage(&data, size)`: the export (C++ `new[]`, 0 none) and its size
-    fn msg_export_new(&self, m: Msg, size: &mut u32) -> usize;
-    /// `delete` of an export
-    fn bytes_free(&self, data: usize);
+    /// `ExportMessage`: exported bytes of `m` (empty when failed)
+    fn msg_export_bytes(&self, m: Msg) -> Vec<u8>;
+    /// Optional cleanup hook after sending an exported message (used by golden replay tests).
+    fn bytes_free(&self) {}
+    /// Read the first 8 bytes (xfer_id, file_size) of an `NEMXferMessage`'s data buffer.
+    fn msg_xfer_head(&self, m: Msg, data: usize) -> (u32, u32);
 
     /// `FSFile::Write(data, size, written)` of the received file
     fn fsfile_write(&self, f: FileH, data: usize, size: u32, written: &mut u32) -> i32;
@@ -206,7 +208,9 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     }
     fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
         let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
-        self.c().host.thread_new(kind, obj, out)
+        let c = self.c();
+        let h = c.self_handle.load(SeqCst);
+        c.host.thread_new(kind, if h != 0 { h } else { obj }, out)
     }
     fn thread_name(&self, t: Thr, name: &str) {
         self.c().host.thread_name(t, name)
@@ -294,6 +298,7 @@ pub struct Client<H: ClientHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
+    self_handle: AtomicUsize,
     lag: OnceLock<LagLoss<ClientQ<H>>>,
     rec: OnceLock<RecPlay<ClientQ<H>>>,
     incoming_lock: RLock,
@@ -340,6 +345,7 @@ impl<H: ClientHost> Client<H> {
         let c = Arc::new(Client {
             host,
             comms,
+            self_handle: AtomicUsize::new(0),
             lag: OnceLock::new(),
             rec: OnceLock::new(),
             incoming_lock: RLock::new(),
@@ -499,12 +505,24 @@ impl<H: ClientHost> Client<H> {
         self.host.thread_name(self.receive_thread.load(SeqCst), "CommRecv");
     }
 
+    pub fn set_handle(&self, h: usize) {
+        self.self_handle.store(h, SeqCst);
+    }
+
+    pub fn lag_thread(&self) -> u32 {
+        self.lag().lag_thread()
+    }
+
+    pub fn playback_thread(&self) -> u32 {
+        self.rec().playback_thread()
+    }
+
     // ---- the connections
 
-    pub fn connect(&self, strings: usize) -> i32 {
+    pub fn connect(&self, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
         let timeout = self.host.connect_timeout();
         let mut out = self.connection.load(SeqCst);
-        let r = self.host.connect(strings, self.ev(EV_INCOMING_PACKET_AVAILABLE), &mut out, timeout);
+        let r = self.host.connect(name, host, address, self.ev(EV_INCOMING_PACKET_AVAILABLE), &mut out, timeout);
         self.connection.store(out, SeqCst);
         r
     }
@@ -541,8 +559,8 @@ impl<H: ClientHost> Client<H> {
         r
     }
 
-    pub fn detected_game(&self, index: u32, strings: usize) -> i32 {
-        self.host.detected_game(index, strings)
+    pub fn detected_game(&self, index: u32) -> (i32, Option<crate::net::ffi_protocol::DetectedGameInfo>) {
+        self.host.detected_game(index)
     }
 
     /// `SearchForGame`: "EEService" games searched for (or no longer).
@@ -563,15 +581,14 @@ impl<H: ClientHost> Client<H> {
         let result = if self.rec().mode() == MODE_PLAYING {
             ERROR_OK
         } else {
-            let mut size = 0u32;
-            let data = self.host.msg_export_new(m, &mut size);
-            self.verify(data != 0 && size > 0, 296);
+            let mut data = self.host.msg_export_bytes(m);
+            self.verify(!data.is_empty(), 296);
             let mut sent = ERROR_OK;
             let c = self.connection.load(SeqCst);
             if c != 0 {
-                sent = self.host.conn_send(c, data, size);
+                sent = self.host.conn_send(c, &mut data);
             }
-            self.host.bytes_free(data);
+            self.host.bytes_free();
             sent
         };
         self.host.msg_dereference(m);
@@ -747,16 +764,14 @@ impl<H: ClientHost> Client<H> {
                     if xfer_received > size {
                         self.host.verify(UNIT, 1038);
                     } else if xfer_received == size {
-                        let x = self.host.msg_import(xfer_buffer.as_ptr() as usize);
+                        let x = self.host.msg_import(&xfer_buffer);
                         xfer_buffer = Vec::new();
                         xfer_received = 0;
                         match self.host.msg_get(x, XFER_ID) as u8 {
                             0 => {
                                 let data = self.host.msg_get(x, XFER_DATA);
-                                // SAFETY: the message's data holds at least its id and size
-                                let head = unsafe { std::slice::from_raw_parts(data as *const u8, 8) };
-                                xfer_id = u32::from_le_bytes(head[0..4].try_into().unwrap());
-                                let file_size = u32::from_le_bytes(head[4..8].try_into().unwrap());
+                                let (id, file_size) = self.host.msg_xfer_head(x, data);
+                                xfer_id = id;
                                 file = self.host.create_xfer_file(data + 8, file_size);
                                 if file == 0 {
                                     let slot = self.host.client_slot();

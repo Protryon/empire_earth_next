@@ -341,7 +341,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN
         // game reaches these)
-        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_IS_SERVER) => !crate::gamecpp::net::global().server.is_null() as i64,
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_IS_SERVER) => (crate::gamecpp::net::global().server != 0) as i64,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_CTS_PROCESSED) => {
             (comms().get(EeNetCommsField::CtsProcessed) > 0) as i64
         }

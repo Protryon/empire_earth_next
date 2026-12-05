@@ -25,7 +25,7 @@ use ee_base::ustring::{
     ee_ustring_assign_text, ee_ustring_init_text, ee_ustring_text, ee_uwstring_assign, ee_uwstring_delete,
     ee_uwstring_new, ee_uwstring_text, EeUStringObj, EeUWideStringObj,
 };
-use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single, EeNetProtocol};
+use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single};
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
@@ -409,8 +409,7 @@ pub(crate) fn delete_communications() {
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
 pub(crate) fn server_reset_xfer() {
     let sv = net::global().server;
-    // SAFETY: live server communications object
-    unsafe { ee_net_pr_reset(ee_net_sv_protocol(sv) as *const EeNetProtocol, ee_net_sv_server(sv), true, 0) };
+    ee_net_pr_reset(ee_net_sv_protocol(sv), ee_net_sv_server(sv), true, 0);
 }
 
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
@@ -421,8 +420,11 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     // SAFETY: live server, file spec, save header, and caller's out id
     let checksum = unsafe { (*(header as *const persist_parts::EeGameSaveHeaderFields)).mChecksum } as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
-    // SAFETY: live server, file spec, and out id
-    unsafe { ee_net_sv_xfer_file_to_client(sv, file as *mut c_void, checksum, send_to, id.0) };
+    let mut out_id = 0u32;
+    if ee_net_sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 && !id.0.is_null() {
+        // SAFETY: caller's out id pointer is writable
+        unsafe { *id.0 = out_id as c_ulong };
+    }
 }
 
 /// `static_cast<EEAction*>(new EEAUserPauseGame)`.
@@ -628,15 +630,23 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
 
 /// `EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(host), port, payload.ptr, payload.len)`.
 pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) {
-    let proto = ptr_slot(S::kScratchPgsProtocol) as *const EeNetProtocol;
+    let proto = ptr_slot(S::kScratchPgsProtocol) as usize;
     let h = str_direct::shim_c_text(host);
-    // SAFETY: live protocol, host bytes (without trailing NUL), payload bytes
-    unsafe { ee_net_pr_send_single(proto, h.as_ptr(), h.len() - 1, port as u16, payload.ptr, payload.len as u32) };
+    // SAFETY: payload bytes valid for payload.len
+    let data = if payload.len == 0 || payload.ptr.is_null() {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(payload.ptr, payload.len) }
+    };
+    ee_net_pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
 }
 
 fn load_protocol(slot: S) {
-    // SAFETY: plain pointer scratch slot
-    unsafe { ee_net_pr_get(0, plain::<*mut EeNetProtocol>(slot)) };
+    let mut proto = 0usize;
+    if ee_net_pr_get(0, &mut proto) == 0 {
+        // SAFETY: plain pointer scratch slot
+        unsafe { *plain::<usize>(slot) = proto };
+    }
 }
 
 pub(crate) fn protocol_load() {
@@ -4320,21 +4330,16 @@ pub(crate) fn tt_spec_scan_server(spec: usize) {
     }
 }
 
-extern "C" fn tt_adapters_sink(ctx: *mut c_void, bytes: *const u8, len: usize) {
-    // SAFETY: ctx is a live std::vector<UWideString>* and bytes[..len] is valid
-    let slice = if len == 0 { &[] } else { unsafe { core::slice::from_raw_parts(bytes, len) } };
-    wide_vec_push_bytes(ctx as usize, slice);
-}
-
 pub(crate) fn tt_list_clear() {
     wide_vec_clear(wide_vec_scratch(S::kScratchTextList));
 }
 pub(crate) fn tt_adapters_enumerate() {
     let vec = wide_vec_scratch(S::kScratchTextList);
     wide_vec_clear(vec);
-    let proto = ptr_slot(S::kScratchAdaptersProtocol) as *const EeNetProtocol;
-    // SAFETY: live NEProtocol* and CppWideVec
-    unsafe { ee_net::net::ffi_protocol::ee_net_pr_enumerate_adapters(proto, tt_adapters_sink, vec as *mut c_void) };
+    let proto = ptr_slot(S::kScratchAdaptersProtocol) as usize;
+    for a in ee_net::net::ffi_protocol::ee_net_pr_enumerate_adapters(proto) {
+        wide_vec_push_bytes(vec, &a);
+    }
 }
 pub(crate) fn tt_list_count() -> u32 {
     wide_vec_len(wide_vec_scratch(S::kScratchTextList)) as u32

@@ -778,7 +778,7 @@ pub extern "C" fn ee_gamecpp_pmh_load(major: c_ulong, minor: c_ulong, file: *mut
     }
     if r == PF_OK && super::net::present() {
         let comms = super::net::global();
-        if !comms.server.is_null() {
+        if comms.server != 0 {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
         } else {
             ee_net::net::ffi_client::ee_net_cl_set_current_physics_tick(comms.client, v[2] as u32);
@@ -800,7 +800,7 @@ pub extern "C" fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut
     v[3] = comms.get(EeNetCommsField::CtsProcessed) as c_ulong;
     // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
     v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as c_long as c_ulong;
-    if !comms.server.is_null() {
+    if comms.server != 0 {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as c_ulong;
         v[6] = comms.current_ct() as c_ulong;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as c_ulong;

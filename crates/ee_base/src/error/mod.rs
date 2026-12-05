@@ -264,6 +264,14 @@ pub unsafe extern "C" fn ee_error_verify(file: *const c_char, line: c_ulong, exp
     std::process::abort();
 }
 
+/// Safe Rust wrapper around [`ee_error_verify`].
+pub fn verify(file: &str, line: u32, expression: &str) {
+    let f = std::ffi::CString::new(file).unwrap_or_default();
+    let e = std::ffi::CString::new(expression).unwrap_or_default();
+    // SAFETY: `f` and `e` are valid NUL-terminated CStrings.
+    unsafe { ee_error_verify(f.as_ptr(), line as c_ulong, e.as_ptr()) }
+}
+
 /// The original's `__debugbreak` (`int3`): a debugger stops here; without one the process ends.
 fn breakpoint() {
     #[cfg(target_arch = "x86_64")]
