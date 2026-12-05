@@ -513,14 +513,6 @@ pub unsafe extern "C" fn ee_won_udpmanager_free(m: *mut EeWonUdpManager) {
         drop(unsafe { Box::from_raw(m) });
     }
 }
-/// `Bind`.
-///
-/// # Safety
-/// `m` is a live manager object (so for every call below).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_bind(m: *const EeWonUdpManager, port: i32, broadcast: bool) -> c_long {
-    mgr!(m).bind(port, broadcast) as c_long
-}
 /// `LobbyBindUDPPort`'s binds (LobbyUDPManager.cpp until R6 WON lobby and network round 37): the manager bound to
 /// `port` with broadcast; when that fails, `srand(time(NULL))` and a bind without broadcast to
 /// `rand() % 10000 + 10000` (the CRT's); automatic receives on when a bind worked. Returns the port last tried
@@ -554,14 +546,6 @@ pub unsafe extern "C" fn ee_won_udpmanager_bind_lobby(m: *const EeWonUdpManager,
 pub unsafe extern "C" fn ee_won_udpmanager_close(m: *const EeWonUdpManager) {
     mgr!(m).close()
 }
-/// `SetAutoRecv`.
-///
-/// # Safety
-/// As `ee_won_udpmanager_bind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_set_auto_recv(m: *const EeWonUdpManager, on: bool) {
-    mgr!(m).set_auto_recv(on)
-}
 /// `QueueOp` (`op` a `UDPManagerRecvOp` as `RefCount*`).
 ///
 /// # Safety
@@ -582,30 +566,6 @@ pub unsafe extern "C" fn ee_won_udpmanager_send(
 ) {
     // SAFETY: the caller's value
     mgr!(m).send(bytes as usize, unsafe { &*addr })
-}
-/// `CleanOps`.
-///
-/// # Safety
-/// As `ee_won_udpmanager_bind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_clean_ops(m: *const EeWonUdpManager) {
-    mgr!(m).clean_ops()
-}
-/// `SetDefaultCompletion`.
-///
-/// # Safety
-/// As `ee_won_udpmanager_bind`; `completion` is null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_set_default_completion(m: *const EeWonUdpManager, completion: *mut c_void) {
-    mgr!(m).set_default_completion(completion as usize)
-}
-/// The socket (a borrowed `QueueSocket*` as `RefCount*`, null when unbound).
-///
-/// # Safety
-/// As `ee_won_udpmanager_bind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_socket(m: *const EeWonUdpManager) -> *mut c_void {
-    mgr!(m).socket() as *mut c_void
 }
 /// `RecvCallback`: the datagram (`bytes`, its `data`) and its sender.
 ///

@@ -376,41 +376,6 @@ macro_rules! r {
     };
 }
 
-/// `mCompletions[op_type] = completion` (`op_type` -1: `mDefaultCompletion`).
-///
-/// # Safety
-/// `r` is a live routing connection object (so for every `ee_won_routeconn_` call); the objects passed are live
-/// C++ objects of the kinds named, or null where the C++ allowed it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_set_completion(
-    r: *const EeWonRouteConn,
-    op_type: i32,
-    completion: *mut c_void,
-) {
-    r!(r).set_completion(op_type, completion)
-}
-/// `AddOp(op)`.
-///
-/// # Safety
-/// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_add_op(r: *const EeWonRouteConn, op: *mut c_void) {
-    r!(r).add_op(op)
-}
-/// `MsgCallback(message)`: the message's bytes.
-///
-/// # Safety
-/// As `ee_won_routeconn_set_completion`; `data` holds `length` bytes (or is null with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_msg_callback(r: *const EeWonRouteConn, data: *const u8, length: usize) {
-    let bytes = if data.is_null() || length == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(data, length) }
-    };
-    r!(r).msg_callback(bytes)
-}
 /// `CloseHook`.
 ///
 /// # Safety

@@ -15,7 +15,6 @@
 use std::ffi::c_void;
 
 use crate::dirops::EeWonDirBytes;
-use crate::ffi::EeWonByteSink;
 use crate::wire::{PastEnd, Reader, Writer};
 
 // ---- statuses
@@ -1223,110 +1222,6 @@ pub struct EeWonRouteResult {
 
 /// Receives a reply's assignments; valid only during the call.
 pub type EeWonRouteSink = unsafe extern "C" fn(context: *mut c_void, events: *const EeWonRouteEvent, count: usize);
-
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: the C++ hands `n` entries
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-unsafe fn bytes<'a>(b: &EeWonDirBytes) -> &'a [u8] {
-    unsafe { slice(b.data, b.len) }
-}
-
-/// A request's message into `sink`.
-///
-/// # Safety
-/// `r` and what it points to are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_route_request(r: *const EeWonRouteRequest, sink: EeWonByteSink, context: *mut c_void) {
-    let r = unsafe { &*r };
-    let q = unsafe {
-        Request {
-            kind: r.kind,
-            derived: r.derived,
-            group_id: r.group_id,
-            client_id: r.client_id,
-            link_id: r.link_id,
-            parent_id: r.parent_id,
-            max_players: r.max_players,
-            offset: r.offset,
-            port: r.port,
-            flags16: r.flags16,
-            byte1: r.byte1,
-            byte2: r.byte2,
-            on: r.on,
-            by_won_id: r.by_won_id,
-            is_cdkey: r.is_cdkey,
-            is_ex: r.is_ex,
-            longs: r.longs,
-            text1: crate::text::utf16_from_le_bytes(bytes(&r.text1)),
-            text2: crate::text::utf16_from_le_bytes(bytes(&r.text2)),
-            narrow: bytes(&r.narrow),
-            data: if r.data.present { Some(bytes(&r.data)) } else { None },
-            ids: slice(r.ids, r.id_count).to_vec(),
-            user_ids: slice(r.user_ids, r.user_id_count).to_vec(),
-        }
-    };
-    let m = request(&q);
-    unsafe { sink(context, m.as_ptr(), m.len()) }
-}
-
-/// A reply's read: its assignments into `sink` (once, all of them), how it ended into `out`.
-///
-/// # Safety
-/// `data` holds `length` bytes; `state` and `out` are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_route_reply(
-    kind: i32,
-    message: u8,
-    data: *const u8,
-    length: usize,
-    pos: usize,
-    state: *const EeWonRouteState,
-    sink: EeWonRouteSink,
-    context: *mut c_void,
-    out: *mut EeWonRouteResult,
-) {
-    let st = unsafe { *state };
-    let r = reply(kind, message, unsafe { slice(data, length) }, pos, &st);
-    let (status, cut) = match r.end {
-        End::Status(s) => (s, false),
-        End::Cut => (0, true),
-    };
-    unsafe {
-        *out = EeWonRouteResult { status, cut, pos: r.pos as u32 };
-        sink(context, r.events.as_ptr(), r.events.len());
-    }
-}
-
-/// `MsgCallback`'s header; false when the message is cut short.
-///
-/// # Safety
-/// `data` holds `length` bytes; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_route_header(
-    data: *const u8,
-    length: usize,
-    message: *mut u8,
-    derived: *mut bool,
-    pos: *mut u32,
-) -> bool {
-    match header(unsafe { slice(data, length) }) {
-        Some((t, d, p)) => {
-            unsafe {
-                *message = t;
-                *derived = d;
-                *pos = p as u32;
-            }
-            true
-        }
-        None => false,
-    }
-}
 
 /// `MsgCallback`'s rule for a `HandleReply` status (see [`dispatch`]).
 #[no_mangle]

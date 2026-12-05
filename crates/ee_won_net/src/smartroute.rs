@@ -24,7 +24,6 @@ use std::ops::Bound;
 use std::rc::Rc;
 
 use crate::chat::{self, ChatCtype, CrtChat};
-use crate::ffi::EeWonByteSink;
 use crate::{routeop, strcase, text};
 
 // ---- the records
@@ -1758,22 +1757,6 @@ impl Model {
     }
 }
 
-/// `RoutingOpCompleteHook` over a Rust routing op: the model updated from the op (`status`: its status); true when
-/// its completion is to be dropped.
-///
-/// # Safety
-/// `r` is a model; `op` a live routing op (`ee_won_routeop_new`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_routeop(
-    r: *mut EeWonSmartRoute,
-    op: *const routeop::EeWonRouteOp,
-    status: i32,
-) -> bool {
-    let m = unsafe { model(r) };
-    let o = unsafe { &(*op).0 };
-    m.route_op(o, status)
-}
-
 /// A copy (`which`, with the ids `a` and `b`): false when there is none (`out` untouched).
 ///
 /// # Safety
@@ -1894,52 +1877,6 @@ pub unsafe extern "C" fn ee_won_smart_set_path(r: *mut EeWonSmartRoute, path: *c
     m.ignore_path = unsafe { crate::ffi::bytes(path, len) }.to_vec();
 }
 
-/// `SmartRoutingConnection::CloseHook` (R6 WON lobby and network round 36): the model closed under the
-/// connection's lock, then `RoutingConnection::CloseHook` (`route`).
-///
-/// # Safety
-/// `r` is a model; `lock` the connection's `PlatMutex*`; `route` its live routing object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_close_hook(
-    r: *mut EeWonSmartRoute,
-    lock: *mut c_void,
-    route: *const crate::routeconn::EeWonRouteConn,
-) {
-    use ee_base::plat_sys::thread::imp as plat;
-    // SAFETY: the caller's contract
-    unsafe {
-        plat::PlatMutexLock(lock.cast());
-        model(r).close();
-        plat::PlatMutexUnlock(lock.cast());
-        crate::routeconn::ee_won_routeconn_close_hook(route);
-    }
-}
-
-/// `SmartRoutingConnection::RoutingOpCompleteHook(op)`: under the connection's lock the model takes the completed
-/// op (its status the C++ op `cpp`'s); a handled op loses its completion.
-///
-/// # Safety
-/// `r` is a model; `lock` the connection's `PlatMutex*`; `op` the live Rust op of the C++ op `cpp` (`RefCount*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_routeop_hook(
-    r: *mut EeWonSmartRoute,
-    lock: *mut c_void,
-    op: *const routeop::EeWonRouteOp,
-    cpp: *mut c_void,
-) {
-    use ee_base::plat_sys::thread::imp as plat;
-    // SAFETY: the caller's contract
-    unsafe {
-        plat::PlatMutexLock(lock.cast());
-        if let Some(x) = crate::cppcore::op(cpp) {
-            if ee_won_smart_routeop(r, op, x.status() as i32) {
-                x.set_completion(std::ptr::null_mut());
-            }
-        }
-        plat::PlatMutexUnlock(lock.cast());
-    }
-}
-
 /// A number (see [`EeWonSmartNumber`]).
 ///
 /// # Safety
@@ -2001,28 +1938,6 @@ pub unsafe extern "C" fn ee_won_smart_input(
     };
     unsafe { *action = out };
     ok
-}
-
-/// The golden's dump (won_smartroute_test): `what` 0 the model's lines (`flag`: with the async flags), 1 the
-/// commands, 2 the input state (`flag`: with the command); the lines joined with '\n' into the sink.
-///
-/// # Safety
-/// `r` is a model, `sink` a byte sink.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_dump(
-    r: *mut EeWonSmartRoute,
-    what: i32,
-    flag: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let m = unsafe { model(r) };
-    let text = match what {
-        0 => m.dump(flag).join("\n"),
-        1 => m.dump_commands(),
-        _ => m.dump_input(flag),
-    };
-    unsafe { sink(context, text.as_ptr(), text.len()) };
 }
 
 /// The smart connection's calls made under its socket's lock (R6 WON round 32: SmartRoutingConnection's inline

@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 
-use crate::routecpp::{request, Value};
+use crate::routecpp::Value;
 
 /// The values in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,33 +83,6 @@ pub unsafe extern "C" fn ee_won_routereq_wide(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_routereq_ids(r: *mut EeWonRouteReq, ids: *const u16, count: usize) {
     unsafe { (*r).ids(slice(ids, count)) }
-}
-/// The values to `sink` in order, each its number and bytes (the drivers' view).
-///
-/// # Safety
-/// `r` is a live builder; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_each(
-    r: *const EeWonRouteReq,
-    sink: unsafe extern "C" fn(context: *mut c_void, num: i64, data: *const u8, len: usize),
-    context: *mut c_void,
-) {
-    for v in unsafe { &(*r).values } {
-        unsafe { sink(context, v.num, v.bytes.as_ptr(), v.bytes.len()) }
-    }
-}
-/// `Run(conn, kind, completion)`: the request of the kind with the values on the connection.
-///
-/// # Safety
-/// `r` is a live builder; `conn` a live connection.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_run(
-    r: *const EeWonRouteReq,
-    conn: *mut c_void,
-    kind: i32,
-    completion: *mut c_void,
-) {
-    request(conn, kind, unsafe { &(*r).values }, completion)
 }
 
 #[cfg(test)]

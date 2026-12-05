@@ -129,46 +129,6 @@ pub unsafe extern "C" fn ee_won_case_units32(units: *mut u32, count: usize, uppe
     }
 }
 
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: `n` items (each function's contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-/// `compare_no_case`.
-///
-/// # Safety
-/// Each holds its length (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_compare_no_case(a: *const u8, a_length: usize, b: *const u8, b_length: usize) -> i32 {
-    compare_no_case(unsafe { slice(a, a_length) }, unsafe { slice(b, b_length) })
-}
-
-/// `wide_compare_no_case` over 16-bit units (unsigned).
-///
-/// # Safety
-/// Each holds its count (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_compare_no_case16(a: *const u16, a_count: usize, b: *const u16, b_count: usize) -> i32 {
-    let a: Vec<i64> = unsafe { slice(a, a_count) }.iter().map(|&u| i64::from(u)).collect();
-    let b: Vec<i64> = unsafe { slice(b, b_count) }.iter().map(|&u| i64::from(u)).collect();
-    wide_compare_no_case(&a, &b)
-}
-
-/// `wide_compare_no_case` over 32-bit units (signed, as POSIX's `wchar_t`).
-///
-/// # Safety
-/// Each holds its count (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_compare_no_case32(a: *const i32, a_count: usize, b: *const i32, b_count: usize) -> i32 {
-    let a: Vec<i64> = unsafe { slice(a, a_count) }.iter().map(|&u| i64::from(u)).collect();
-    let b: Vec<i64> = unsafe { slice(b, b_count) }.iter().map(|&u| i64::from(u)).collect();
-    wide_compare_no_case(&a, &b)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

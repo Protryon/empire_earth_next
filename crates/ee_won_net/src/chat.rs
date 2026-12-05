@@ -494,14 +494,6 @@ pub unsafe fn units(t: EeWonChatText, wchar_size: u32) -> Vec<u32> {
     }
 }
 
-unsafe fn names_of(clients: *const EeWonChatText, count: usize, wchar_size: u32) -> Vec<Vec<u32>> {
-    if clients.is_null() || count == 0 {
-        return Vec::new();
-    }
-    // SAFETY: `count` texts (the caller's contract)
-    unsafe { std::slice::from_raw_parts(clients, count) }.iter().map(|&c| unsafe { units(c, wchar_size) }).collect()
-}
-
 /// cbindgen:ignore
 #[cfg(not(any(test, feature = "c_locale")))]
 mod crt {
@@ -581,44 +573,4 @@ impl ChatCtype for CrtChat {
 #[no_mangle]
 pub extern "C" fn ee_won_chat_command_name(command: i32) -> *const c_char {
     command_name(command).as_ptr()
-}
-
-/// `FindClient` (`find_client`): the match into `*matched`, the client's index or -1.
-///
-/// # Safety
-/// The texts as `EeWonChatText`, `clients` `client_count` of them; `matched` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chat_find_client(
-    name: EeWonChatText,
-    clients: *const EeWonChatText,
-    client_count: usize,
-    wchar_size: u32,
-    matched: *mut i32,
-) -> i32 {
-    let n = unsafe { units(name, wchar_size) };
-    let names = unsafe { names_of(clients, client_count, wchar_size) };
-    let (m, found) = find_client(&n, &names, &CrtChat);
-    // SAFETY: the caller's int
-    unsafe { *matched = m };
-    found.map_or(-1, |i| i as i32)
-}
-
-/// `GetHelp`'s commands (`help_commands`) into `out` (room for 32); their count.
-///
-/// # Safety
-/// `out` has room for 32 ids.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chat_help(
-    room_flags: u32,
-    moderator: bool,
-    room_captain: bool,
-    game_captain: bool,
-    admin: bool,
-    out: *mut i32,
-) -> usize {
-    let ids = help_commands(room_flags, moderator, room_captain, game_captain, admin);
-    let n = ids.len().min(32);
-    // SAFETY: room for 32
-    unsafe { std::ptr::copy_nonoverlapping(ids.as_ptr(), out, n) };
-    n
 }

@@ -612,27 +612,6 @@ pub fn action_name(action: i64) -> &'static str {
 
 // ---- the C ABI
 
-/// An admin op of `kind` (`EE_WON_ADMINOP_*`) with its members, for a C++ `ServerRequestOp` to run.
-///
-/// # Safety
-/// `values` holds `count` values whose byte ranges are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_adminop_new(
-    kind: i32,
-    values: *const admin::EeWonAdminValue,
-    count: usize,
-) -> *mut EeWonReqOp {
-    let members = if values.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(values, count) }
-            .iter()
-            .map(|v| Member { num: v.num, bytes: unsafe { crate::ffi::bytes(v.data, v.len) }.to_vec() })
-            .collect()
-    };
-    EeWonReqOp::new(Box::new(AdminOp::new(kind, members)))
-}
-
 /// The lobby's lost password request (`RequestPasswordEmailOp` with its user name, UTF-16 LE).
 ///
 /// # Safety

@@ -6,10 +6,6 @@
 //! (`HandleInstruction`, `HandleValueInstruction`, `PreParse`, `PostParse`, overridden by WONGUI's resource and
 //! component configs), the lexer calls and the error and warning texts, and asks these at each step.
 
-use std::ffi::c_void;
-
-use crate::ffi::{bytes, give, EeWonByteSink};
-
 /// What an upper-cased token is in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -157,84 +153,6 @@ pub fn include_path(path: &[u8], ignore_path: bool, base: &[u8]) -> Vec<u8> {
         _ => path,
     };
     [base, file].concat()
-}
-
-// ---- the C ABI (ConfigObject.cpp)
-
-/// `token_kind`.
-///
-/// # Safety
-/// `token` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_token_kind(token: *const u8, length: usize) -> EeWonCfgToken {
-    token_kind(unsafe { bytes(token, length) })
-}
-
-/// `group_start_step`.
-///
-/// # Safety
-/// `token` holds `length` bytes; `state` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_group_start(state: &mut i32, token: *const u8, length: usize) -> EeWonCfgStart {
-    group_start_step(state, unsafe { bytes(token, length) })
-}
-
-/// `group_instruction` (`value` false) or `value_instruction`.
-///
-/// # Safety
-/// `token` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_instruction(token: *const u8, length: usize, value: bool) -> EeWonCfgInstruction {
-    let t = unsafe { bytes(token, length) };
-    if value {
-        value_instruction(t)
-    } else {
-        group_instruction(t)
-    }
-}
-
-/// `condition_parses_first`.
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_condition(
-    instruction: EeWonCfgInstruction,
-    found: bool,
-    expected_empty: bool,
-    matches: bool,
-) -> bool {
-    condition_parses_first(instruction, found, expected_empty, matches)
-}
-
-/// `is_else`.
-///
-/// # Safety
-/// `token` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_is_else(token: *const u8, length: usize) -> bool {
-    is_else(unsafe { bytes(token, length) })
-}
-
-/// `optional_suffix`.
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_optional(comma: bool, read: bool, word_is_optional: bool) -> EeWonCfgOptional {
-    optional_suffix(comma, read, word_is_optional)
-}
-
-/// `include_path`.
-///
-/// # Safety
-/// `path` and `base` hold their lengths' bytes; `sink` receives the path during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_include_path(
-    path: *const u8,
-    path_length: usize,
-    ignore_path: bool,
-    base: *const u8,
-    base_length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let p = include_path(unsafe { bytes(path, path_length) }, ignore_path, unsafe { bytes(base, base_length) });
-    unsafe { give(sink, context, &p) }
 }
 
 #[cfg(test)]

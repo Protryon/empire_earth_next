@@ -16,7 +16,7 @@
 // (c_ulong and c_long are 32 bits on Windows, 64 elsewhere: the casts are needed off Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_char, c_long, c_ulong, CStr};
+use std::ffi::{c_long, c_ulong, CStr};
 
 use crate::wire;
 
@@ -299,17 +299,6 @@ pub unsafe extern "C" fn ee_won_bytes_copy(data: *const u8, length: c_ulong) -> 
     Box::into_raw(Box::new(EeWonByteBuffer::copy(b)))
 }
 
-/// `ByteBuffer(const char*)`: the text and its terminator; null gives no bytes.
-///
-/// # Safety
-/// `text` is null or a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bytes_text(text: *const c_char) -> *mut EeWonByteBuffer {
-    // SAFETY: the caller's contract
-    let t = if text.is_null() { None } else { Some(unsafe { CStr::from_ptr(text) }) };
-    Box::into_raw(Box::new(EeWonByteBuffer::from_text(t)))
-}
-
 /// # Safety
 /// `b` came from an `ee_won_bytes_*` constructor or `ee_won_writer_to_bytes` and is not used again.
 #[no_mangle]
@@ -401,64 +390,6 @@ pub unsafe extern "C" fn ee_won_writer_length(w: *const EeWonWriteBuffer) -> c_u
     unsafe { (*w).length }
 }
 
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_capacity(w: *const EeWonWriteBuffer) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { (*w).capacity }
-}
-
-/// `Reset` (and `Release`, which forgot the allocation another owner had taken: no caller takes it any more).
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_reset(w: *mut EeWonWriteBuffer) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).reset() }
-}
-
-/// `Reserve`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_reserve(w: *mut EeWonWriteBuffer, capacity: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).reserve(capacity) }
-}
-
-/// `ReserveChunk`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_reserve_chunk(w: *mut EeWonWriteBuffer, total: c_ulong, max: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).reserve_chunk(total, max) }
-}
-
-/// `SetSize`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_set_size(w: *mut EeWonWriteBuffer, size: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).set_size(size) }
-}
-
-/// `SkipBytes`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_skip(w: *mut EeWonWriteBuffer, n: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).skip_bytes(n) }
-}
-
 /// `AppendBytes` (and the byte, bool, short and long appends of their little-endian bytes).
 ///
 /// # Safety
@@ -467,31 +398,6 @@ pub unsafe extern "C" fn ee_won_writer_skip(w: *mut EeWonWriteBuffer, n: c_ulong
 pub unsafe extern "C" fn ee_won_writer_append(w: *mut EeWonWriteBuffer, data: *const u8, length: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { (*w).append_bytes(crate::ffi::bytes(data, length as usize)) }
-}
-
-/// `AppendLength`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_append_length(w: *mut EeWonWriteBuffer, length: c_ulong, size: u8) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).append_length(length, size) }
-}
-
-/// `AppendString` / `AppendBuffer`: a `size`-byte length field, then the bytes.
-///
-/// # Safety
-/// As `ee_won_writer_append`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_append_field(
-    w: *mut EeWonWriteBuffer,
-    data: *const u8,
-    length: c_ulong,
-    size: u8,
-) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).append_field(crate::ffi::bytes(data, length as usize), size) }
 }
 
 /// `AppendWString` of `count` `wchar_t`s of `wchar_size` bytes (R6 WON round 33: the conversion to UTF-16, WONBuffer.h's
@@ -540,24 +446,6 @@ pub unsafe extern "C" fn ee_won_writer_to_bytes(w: *mut EeWonWriteBuffer, releas
 pub unsafe extern "C" fn ee_won_reader_set(r: *mut EeWonReadBuffer, data: *const u8, length: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { *r = EeWonReadBuffer::new(data, length) }
-}
-
-/// `ReadBytes`: the next `amount` bytes into `*out`, skipped; false past the end (nothing moves).
-///
-/// # Safety
-/// `r` and `out` are valid; the reader's bytes are alive.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reader_take(r: *mut EeWonReadBuffer, amount: u64, out: *mut *const u8) -> bool {
-    // SAFETY: the caller's contract
-    let r = unsafe { &mut *r };
-    match r.take(amount) {
-        Some(at) => {
-            // SAFETY: `out` is valid; the offset is within the bytes (or the end)
-            unsafe { *out = r.data.wrapping_add(at) };
-            true
-        }
-        None => false,
-    }
 }
 
 /// `ReadLength`: into `*out`; false past the end.

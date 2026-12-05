@@ -3,7 +3,7 @@
 //! in the parser's line and the process-wide line count), comments (`#`, `//`, `/* */`), tokens (narrow and wide,
 //! a key's value to the end of its line, skipped), `$name$` expansion, the define scopes and the group defines with
 //! their saved states, and the open's UTF-16 sniff are here. The C++ `ConfigParser` keeps the file reader (whose
-//! core is `file.rs`), the line number and the Unicode flag (handed in as an [`EeWonConfigIo`]), the parent link,
+//! core is `file.rs`), the line number and the Unicode flag, the parent link,
 //! the file names, the error and warning texts and their formatting.
 //!
 //! - The pushback is 16-bit units, as `std::wstring` on Windows: a pushed-back character is truncated to 16 bits
@@ -15,8 +15,6 @@
 use std::ffi::{c_char, c_long, c_void};
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use crate::ffi::EeWonByteSink;
-use crate::ffi_parse::{CrtCtype, EeWonWideUnitSink};
 use crate::file::{EeWonFileReader, WON_FILE_OK};
 use crate::parser::Ctype;
 use crate::text;
@@ -504,52 +502,7 @@ pub unsafe fn open_file(reader: &mut EeWonFileReader, unicode: &mut bool, path: 
     (reader.is_open(), status)
 }
 
-// ---- the C ABI (WONConfig/ConfigParser.cpp, ConfigToken.cpp)
-
-/// A parser's members the C++ keeps, for one call.
-#[repr(C)]
-pub struct EeWonConfigIo {
-    pub reader: *mut EeWonFileReader,
-    pub line: *mut i32,
-    pub unicode: bool,
-}
-
-/// The parser's Rust state (opaque): the pushback and the define scopes.
-pub struct EeWonConfigLexer(Lexer);
-
-unsafe fn io_of<'a>(io: *mut EeWonConfigIo) -> Io<'a, EeWonFileReader> {
-    // SAFETY: the C++ parser's members, valid for the call (each function's contract)
-    let io = unsafe { &mut *io };
-    Io { source: unsafe { &mut *io.reader }, line: unsafe { &mut *io.line }, unicode: io.unicode }
-}
-
-unsafe fn lexer<'a>(l: *mut EeWonConfigLexer) -> &'a mut Lexer {
-    // SAFETY: a lexer from ee_won_config_new
-    unsafe { &mut (*l).0 }
-}
-
-unsafe fn bytes<'a>(p: *const u8, n: usize) -> &'a [u8] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: `n` bytes (contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_config_new() -> *mut EeWonConfigLexer {
-    Box::into_raw(Box::new(EeWonConfigLexer(Lexer::new())))
-}
-
-/// # Safety
-/// `l` is from `ee_won_config_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_free(l: *mut EeWonConfigLexer) {
-    if !l.is_null() {
-        drop(unsafe { Box::from_raw(l) });
-    }
-}
+// ---- process-wide line counter & saved state C ABI types
 
 #[no_mangle]
 pub extern "C" fn ee_won_config_line_count() -> i32 {
@@ -558,187 +511,7 @@ pub extern "C" fn ee_won_config_line_count() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn ee_won_config_reset_line_count() {
-    LINE_COUNT.store(0, Ordering::Relaxed);
-}
-
-/// # Safety
-/// `l` is a lexer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_reset(l: *mut EeWonConfigLexer) {
-    unsafe { lexer(l) }.reset();
-}
-
-/// # Safety
-/// `l` is a lexer, `io` the parser's members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_end_of_file(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) -> bool {
-    let io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.end_of_file(&io)
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_get_char(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) -> i32 {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.get_char(&mut io)
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_peek_char(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) -> i32 {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.peek_char(&mut io)
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_unget_char(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo, ch: i32) {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.unget_char(&mut io, ch);
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`; `text` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_unget_narrow(
-    l: *mut EeWonConfigLexer,
-    io: *mut EeWonConfigIo,
-    text: *const u8,
-    length: usize,
-) {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.unget_narrow(&mut io, unsafe { bytes(text, length) });
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`; `units` holds `count` `wchar_t` values widened to 32 bits.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_unget_wide(
-    l: *mut EeWonConfigLexer,
-    io: *mut EeWonConfigIo,
-    units: *const u32,
-    count: usize,
-) {
-    let mut io = unsafe { io_of(io) };
-    let units =
-        if units.is_null() || count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units, count) } };
-    unsafe { lexer(l) }.unget_wide(&mut io, units);
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_skip_whitespace(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.skip_whitespace(&mut io, &CrtCtype);
-}
-
-/// `ReadToken` (narrow when `wchar_size` is 0, else wide with `wchar_t` of that size): 0 no token, 1 a token, 2
-/// "Expecting end quote", 3 "Expecting closing '$'", 4 "Define not found: " + the name (given to `name`). The
-/// token as read (the whole token, or the part before an error) goes to `narrow` or `wide` unless the data had
-/// ended before the read (then the C++ leaves its token alone). `root` is the root parser's lexer, or NULL when this
-/// parser is the root.
-///
-/// # Safety
-/// `l` and a non-NULL `root` are distinct lexers, `io` the parser's members; the sinks take the text.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_config_read_token(
-    l: *mut EeWonConfigLexer,
-    io: *mut EeWonConfigIo,
-    root: *const EeWonConfigLexer,
-    wchar_size: u32,
-    to_end_line: bool,
-    skip: bool,
-    narrow: EeWonByteSink,
-    wide: EeWonWideUnitSink,
-    name: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    let mut io = unsafe { io_of(io) };
-    let root = if root.is_null() || std::ptr::eq(root, l) { None } else { Some(unsafe { &(*root).0 }) };
-    let lexer = unsafe { lexer(l) };
-    if lexer.end_of_file(&io) {
-        return 0;
-    }
-    let mut n = Vec::new();
-    let mut w = Vec::new();
-    let mut token = if wchar_size == 0 { Token::Narrow(&mut n) } else { Token::Wide(&mut w, wchar_size) };
-    let result = read_token(lexer, &mut io, &CrtCtype, root, &mut token, to_end_line, skip);
-    if wchar_size == 0 {
-        unsafe { narrow(context, n.as_ptr(), n.len()) }
-    } else {
-        unsafe { wide(context, w.as_ptr(), w.len()) }
-    }
-    match result {
-        TokenResult::False => 0,
-        TokenResult::True => 1,
-        TokenResult::EndQuote => 2,
-        TokenResult::ClosingDollar => 3,
-        TokenResult::DefineNotFound(missing) => {
-            unsafe { name(context, missing.as_ptr(), missing.len()) };
-            4
-        }
-    }
-}
-
-/// # Safety
-/// `root` is a lexer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_push_scope(root: *mut EeWonConfigLexer) {
-    unsafe { lexer(root) }.push_scope();
-}
-
-/// # Safety
-/// `root` is a lexer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_pop_scope(root: *mut EeWonConfigLexer) {
-    unsafe { lexer(root) }.pop_scope();
-}
-
-/// `AddDefine` on the root's lexer: 0, or the warning (1 spaces, 2 redefinition).
-///
-/// # Safety
-/// `root` is a lexer; the texts hold their lengths.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_add_define(
-    root: *mut EeWonConfigLexer,
-    name: *const u8,
-    name_len: usize,
-    value: *const u8,
-    value_len: usize,
-    redefine: bool,
-) -> i32 {
-    unsafe { lexer(root) }.add_define(
-        unsafe { bytes(name, name_len) },
-        unsafe { bytes(value, value_len) },
-        redefine,
-        &CrtCtype,
-    ) as i32
-}
-
-/// `GetDefine` on the root's lexer: the value to the sink, or false.
-///
-/// # Safety
-/// `root` is a lexer; `name` holds `name_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_get_define(
-    root: *const EeWonConfigLexer,
-    name: *const u8,
-    name_len: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { &(*root).0 }.get_define(unsafe { bytes(name, name_len) }, &CrtCtype) {
-        Some(v) => {
-            unsafe { sink(context, v.as_ptr(), v.len()) };
-            true
-        }
-        None => false,
-    }
+    LINE_COUNT.store(0, Ordering::Relaxed)
 }
 
 /// A saved state across the C ABI: the file position, name and line, and the pushback's units.
@@ -754,101 +527,6 @@ pub struct EeWonConfigState {
 
 /// Receives a saved state; valid only during the call.
 pub type EeWonConfigStateSink = unsafe extern "C" fn(context: *mut c_void, state: *const EeWonConfigState);
-
-/// `AddGroupDefine`'s insertion on the root's lexer: 0, or the warning (1 spaces, 2 redefinition).
-///
-/// # Safety
-/// `root` is a lexer; `name` holds `name_len` bytes, `state` is a state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_add_group(
-    root: *mut EeWonConfigLexer,
-    name: *const u8,
-    name_len: usize,
-    state: *const EeWonConfigState,
-) -> i32 {
-    let s = unsafe { &*state };
-    let saved = SavedState {
-        pos: s.pos,
-        path: unsafe { bytes(s.path, s.path_len) }.to_vec(),
-        line: s.line,
-        back: if s.back.is_null() || s.back_len == 0 {
-            Vec::new()
-        } else {
-            unsafe { std::slice::from_raw_parts(s.back, s.back_len) }.to_vec()
-        },
-    };
-    unsafe { lexer(root) }.add_group(unsafe { bytes(name, name_len) }, &saved, &CrtCtype) as i32
-}
-
-/// `GetGroupDefine` on the root's lexer: the state to the sink, or false.
-///
-/// # Safety
-/// `root` is a lexer; `name` holds `name_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_get_group(
-    root: *const EeWonConfigLexer,
-    name: *const u8,
-    name_len: usize,
-    sink: EeWonConfigStateSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { &(*root).0 }.get_group(unsafe { bytes(name, name_len) }, &CrtCtype) {
-        Some(s) => {
-            let state = EeWonConfigState {
-                pos: s.pos,
-                path: s.path.as_ptr(),
-                path_len: s.path.len(),
-                line: s.line,
-                back: s.back.as_ptr(),
-                back_len: s.back.len(),
-            };
-            unsafe { sink(context, &state) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// The pushback's units, to the sink (zero-extended).
-///
-/// # Safety
-/// `l` is a lexer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_get_back(
-    l: *const EeWonConfigLexer,
-    sink: EeWonWideUnitSink,
-    context: *mut c_void,
-) {
-    let units: Vec<u32> = unsafe { &(*l).0 }.back().iter().map(|&u| u as u32).collect();
-    unsafe { sink(context, units.as_ptr(), units.len()) };
-}
-
-/// Replaces the pushback (each `wchar_t` truncated to 16 bits).
-///
-/// # Safety
-/// `l` is a lexer; `units` holds `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_set_back(l: *mut EeWonConfigLexer, units: *const u32, count: usize) {
-    let units: Vec<u16> = if units.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(units, count) }.iter().map(|&u| u as u16).collect()
-    };
-    unsafe { lexer(l) }.set_back(&units);
-}
-
-/// `OpenFile`'s open and UTF-16 sniff (the C++ has reset the line, the flag and the pushback and split the path):
-/// whether the reader is open; `status` is the reader's.
-///
-/// # Safety
-/// `io` is the parser's members; `path` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_open(io: *mut EeWonConfigIo, path: *const c_char, status: &mut i32) -> bool {
-    let io = unsafe { &mut *io };
-    let (open, s) = unsafe { open_file(&mut *io.reader, &mut io.unicode, path) };
-    *status = s;
-    open
-}
 
 #[cfg(test)]
 #[path = "config_golden.rs"]

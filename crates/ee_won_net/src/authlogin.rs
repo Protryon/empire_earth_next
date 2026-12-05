@@ -377,15 +377,6 @@ pub unsafe extern "C" fn ee_won_auth_login_new(secret_file: *const u8, len: usiz
     Box::into_raw(Box::new(EeWonAuthLogin(Mutex::new(l))))
 }
 
-/// # Safety
-/// `l` is from `ee_won_auth_login_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_free(l: *mut EeWonAuthLogin) {
-    if !l.is_null() {
-        drop(unsafe { Box::from_raw(l) });
-    }
-}
-
 /// A setter (`EE_WON_AUTH_LOGIN_*`): `key` a map's key and `value` a text (UTF-16 LE bytes) or bytes.
 ///
 /// # Safety
@@ -473,48 +464,6 @@ pub unsafe extern "C" fn ee_won_auth_login_set_wide(
     unsafe { login(l) }.set(which, &k, v, num);
 }
 
-/// `AppendBlock(which, buffer, challenge)` (R6 WON round 33): `ee_won_auth_login_block`'s bytes appended to the
-/// write buffer.
-///
-/// # Safety
-/// `l` is a login; `data` holds `len` bytes; `w` a live write buffer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_block_to(
-    l: *const EeWonAuthLogin,
-    which: i32,
-    data: *const u8,
-    len: usize,
-    w: *mut crate::buffer::EeWonWriteBuffer,
-) {
-    unsafe extern "C" fn append(context: *mut c_void, data: *const u8, length: usize) {
-        // SAFETY: the write buffer below, the sink's bytes
-        unsafe {
-            crate::buffer::ee_won_writer_append(context as *mut crate::buffer::EeWonWriteBuffer, data, length as _)
-        };
-    }
-    // SAFETY: the caller's login and buffer
-    unsafe { ee_won_auth_login_block(l, which, data, len, append, w as *mut c_void) };
-}
-
-/// `SetHashFileList(community, files)`: the files NUL-separated (`files_len` bytes, each path NUL-ended).
-///
-/// # Safety
-/// `l` is a login; the buffers hold their lengths.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_hash_files(
-    l: *const EeWonAuthLogin,
-    community: *const u8,
-    community_len: usize,
-    files: *const u8,
-    files_len: usize,
-) -> bool {
-    let c = text::utf16_from_le_bytes(unsafe { crate::ffi::bytes(community, community_len) });
-    let list: Vec<Vec<u8>> =
-        unsafe { crate::ffi::bytes(files, files_len) }.split(|&b| b == 0).map(<[u8]>::to_vec).collect();
-    let list = &list[..list.len().saturating_sub(1)];
-    unsafe { login(l) }.hash_files(&c, list, open_c)
-}
-
 /// `AuthContext::SetHashFile(community)` (2e06d0; AuthContext.cpp until R6 WON lobby and network round 37): the
 /// community's one hash file is the running executable in the data root; false without either name.
 ///
@@ -567,20 +516,6 @@ pub unsafe fn hash_files_or_exe(
     // SAFETY: the caller's text and login
     let c = unsafe { crate::ffi::wide_units(community, wchar_size, count) };
     unsafe { login(l) }.hash_files(&c, files, open_c)
-}
-
-/// The members, one line (`Login::describe`, the drivers' form).
-///
-/// # Safety
-/// `l` is a login; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_describe(
-    l: *const EeWonAuthLogin,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let d = unsafe { login(l) }.describe();
-    unsafe { give(sink, context, d.as_bytes()) };
 }
 
 /// The login request's blocks: 0 `AppendCommunityData`, 1 `AppendHashes(challenge)` (`data`), 2

@@ -13,7 +13,7 @@ use std::ffi::{c_long, c_void, CString};
 
 use crate::config::{open_file, read_token, DefineResult, Io, Lexer, SavedState, Token, TokenResult};
 use crate::ffi::EeWonByteSink;
-use crate::ffi_parse::{CrtCtype, EeWonWideUnitSink};
+use crate::ffi_parse::CrtCtype;
 use crate::file::{EeWonFileReader, WON_FILE_OK};
 
 type Parser = EeWonCfgParser;
@@ -427,13 +427,6 @@ pub unsafe extern "C" fn ee_won_cfgp_free(parser: *mut EeWonCfgParser) {
 }
 
 /// # Safety
-/// `parser` is a parser; `parent` NULL or a parser that outlives it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_set_parent(parser: *mut EeWonCfgParser, parent: *mut EeWonCfgParser) {
-    unsafe { p(parser).set_parent(parent) };
-}
-
-/// # Safety
 /// `parser` is a parser.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_cfgp_field(parser: *mut EeWonCfgParser, field: EeWonCfgpField) -> i32 {
@@ -466,27 +459,6 @@ pub unsafe extern "C" fn ee_won_cfgp_set_field(parser: *mut EeWonCfgParser, fiel
     }
 }
 
-/// A text member to the sink.
-///
-/// # Safety
-/// `parser` is a parser; the sink takes the text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_text(
-    parser: *mut EeWonCfgParser,
-    which: EeWonCfgpText,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let p = unsafe { p(parser) };
-    let text = match which {
-        EeWonCfgpText::Abort => &p.abort,
-        EeWonCfgpText::Warnings => &p.warnings,
-        EeWonCfgpText::FilePath => &p.file_path,
-        EeWonCfgpText::FileName => &p.file_name_and_path,
-    };
-    unsafe { give(sink, context, text) };
-}
-
 /// `GetAbortReason` to the sink.
 ///
 /// # Safety
@@ -499,61 +471,6 @@ pub unsafe extern "C" fn ee_won_cfgp_abort_reason(
 ) {
     let text = unsafe { p(parser) }.abort_reason();
     unsafe { give(sink, context, text) };
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_end_of_file(parser: *mut EeWonCfgParser) -> bool {
-    unsafe { p(parser) }.end_of_file()
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_get_char(parser: *mut EeWonCfgParser) -> i32 {
-    unsafe { p(parser) }.get_char()
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_peek_char(parser: *mut EeWonCfgParser) -> i32 {
-    unsafe { p(parser) }.peek_char()
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_unget_char(parser: *mut EeWonCfgParser, ch: i32) {
-    unsafe { p(parser) }.unget_char(ch);
-}
-
-/// `UngetStr` of a narrow string (each `char` sign-extended).
-///
-/// # Safety
-/// `parser` is a parser; `text` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_unget_narrow(parser: *mut EeWonCfgParser, text: *const u8, length: usize) {
-    unsafe { p(parser) }.unget_narrow(unsafe { bytes(text, length) });
-}
-
-/// `UngetStr` of a wide string (`wchar_t` values widened to 32 bits).
-///
-/// # Safety
-/// `parser` is a parser; `units` holds `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_unget_wide(parser: *mut EeWonCfgParser, units: *const u32, count: usize) {
-    let units =
-        if units.is_null() || count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units, count) } };
-    unsafe { p(parser) }.unget_wide(units);
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_skip_whitespace(parser: *mut EeWonCfgParser) {
-    unsafe { p(parser) }.skip_whitespace();
 }
 
 /// # Safety
@@ -606,27 +523,6 @@ pub unsafe extern "C" fn ee_won_cfgp_open_file(
     open
 }
 
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_reset(parser: *mut EeWonCfgParser) {
-    unsafe { p(parser) }.reset();
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_push_define_stack(parser: *mut EeWonCfgParser) {
-    unsafe { p(parser) }.push_define_stack();
-}
-
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_pop_define_stack(parser: *mut EeWonCfgParser) {
-    unsafe { p(parser) }.pop_define_stack();
-}
-
 /// `AddDefine` (always true).
 ///
 /// # Safety
@@ -641,147 +537,6 @@ pub unsafe extern "C" fn ee_won_cfgp_add_define(
     redefine: bool,
 ) -> bool {
     unsafe { p(parser) }.add_define(unsafe { bytes(name, name_len) }, unsafe { bytes(value, value_len) }, redefine)
-}
-
-/// `GetDefine`: the value to the sink, or false.
-///
-/// # Safety
-/// `parser` is a parser; `name` holds `name_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_get_define(
-    parser: *mut EeWonCfgParser,
-    name: *const u8,
-    name_len: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { p(parser) }.get_define(unsafe { bytes(name, name_len) }) {
-        Some(v) => {
-            unsafe { give(sink, context, &v) };
-            true
-        }
-        None => false,
-    }
-}
-
-fn saved(s: &crate::config::EeWonConfigState) -> SavedState {
-    SavedState {
-        pos: s.pos,
-        path: unsafe { bytes(s.path, s.path_len) }.to_vec(),
-        line: s.line,
-        back: if s.back.is_null() || s.back_len == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: `back_len` units (the state's contract)
-            unsafe { std::slice::from_raw_parts(s.back, s.back_len) }.to_vec()
-        },
-    }
-}
-
-unsafe fn give_state(sink: crate::config::EeWonConfigStateSink, context: *mut c_void, s: &SavedState) {
-    let state = crate::config::EeWonConfigState {
-        pos: s.pos,
-        path: s.path.as_ptr(),
-        path_len: s.path.len(),
-        line: s.line,
-        back: s.back.as_ptr(),
-        back_len: s.back.len(),
-    };
-    unsafe { sink(context, &state) };
-}
-
-/// `GetState` to the sink.
-///
-/// # Safety
-/// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_get_state(
-    parser: *mut EeWonCfgParser,
-    sink: crate::config::EeWonConfigStateSink,
-    context: *mut c_void,
-) {
-    let s = unsafe { p(parser) }.state();
-    unsafe { give_state(sink, context, &s) };
-}
-
-/// `SetState`: false when the reopen failed; `status` the open's or the seek's failure (the C++ throws it) or 0.
-///
-/// # Safety
-/// `parser` is a parser; `state` a state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_set_state(
-    parser: *mut EeWonCfgParser,
-    state: *const crate::config::EeWonConfigState,
-    status: &mut i32,
-) -> bool {
-    let (ok, s) = unsafe { p(parser) }.set_state(&saved(unsafe { &*state }));
-    *status = s;
-    ok
-}
-
-/// `AddGroupDefine` at the state, or at this parser's when `state` is NULL (always true).
-///
-/// # Safety
-/// `parser` is a parser; `name` holds `name_len` bytes; `state` NULL or a state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_add_group_define(
-    parser: *mut EeWonCfgParser,
-    name: *const u8,
-    name_len: usize,
-    state: *const crate::config::EeWonConfigState,
-) -> bool {
-    let state = if state.is_null() { None } else { Some(saved(unsafe { &*state })) };
-    unsafe { p(parser) }.add_group_define(unsafe { bytes(name, name_len) }, state.as_ref())
-}
-
-/// `GetGroupDefine`: the state to the sink, or false.
-///
-/// # Safety
-/// `parser` is a parser; `name` holds `name_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_get_group_define(
-    parser: *mut EeWonCfgParser,
-    name: *const u8,
-    name_len: usize,
-    sink: crate::config::EeWonConfigStateSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { p(parser) }.get_group_define(unsafe { bytes(name, name_len) }) {
-        Some(s) => {
-            unsafe { give_state(sink, context, &s) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// `ReadToken`: narrow when `wchar_size` is 0 (to `narrow`), else wide with `wchar_t` of that size (to `wide`);
-/// nothing is given at the end of the data. False at the end or on an error (which is set).
-///
-/// # Safety
-/// `parser` is a parser; the sinks take the token.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_read_token(
-    parser: *mut EeWonCfgParser,
-    wchar_size: u32,
-    to_end_line: bool,
-    skip: bool,
-    narrow: EeWonByteSink,
-    wide: EeWonWideUnitSink,
-    context: *mut c_void,
-) -> bool {
-    let mut n = Vec::new();
-    let mut w = Vec::new();
-    let mut token = if wchar_size == 0 { Token::Narrow(&mut n) } else { Token::Wide(&mut w, wchar_size) };
-    let (ok, read) = unsafe { p(parser) }.read_token(&mut token, to_end_line, skip);
-    if read {
-        if wchar_size == 0 {
-            unsafe { give(narrow, context, &n) };
-        } else {
-            unsafe { wide(context, w.as_ptr(), w.len()) };
-        }
-    }
-    ok
 }
 
 #[cfg(test)]

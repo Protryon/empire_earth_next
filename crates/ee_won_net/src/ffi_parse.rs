@@ -3,10 +3,12 @@
 //! wide), the position to move, and gets the result. The character classes are the C runtime's (`CrtCtype`), so
 //! the locale the game sets still decides them.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 
 use crate::ffi::EeWonByteSink;
-use crate::parser::{self, Ctype, Parser, Text};
+#[cfg(test)]
+use crate::parser;
+use crate::parser::{Ctype, Parser, Text};
 
 /// Receives wide units (`wchar_t` values); valid only during the call.
 pub type EeWonWideUnitSink = unsafe extern "C" fn(context: *mut c_void, units: *const u32, count: usize);
@@ -170,15 +172,6 @@ pub unsafe extern "C" fn ee_won_parser_skip_whitespace(text: *const c_void, unit
     unsafe { with(text, unit_size, pos, |p| p.skip_whitespace()) }
 }
 
-/// `StringParser::SkipNonWhitespace`.
-///
-/// # Safety
-/// As `ee_won_parser_skip_whitespace`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_skip_non_whitespace(text: *const c_void, unit_size: u32, pos: *mut i32) {
-    unsafe { with(text, unit_size, pos, |p| p.skip_non_whitespace()) }
-}
-
 /// `StringParser::CheckNextChar(ch)`.
 ///
 /// # Safety
@@ -191,45 +184,6 @@ pub unsafe extern "C" fn ee_won_parser_check_next_char(
     ch: i32,
 ) -> bool {
     unsafe { with(text, unit_size, pos, |p| p.check_next_char(ch)) }
-}
-
-unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
-    if s.is_null() {
-        &[]
-    } else {
-        // SAFETY: a NUL-terminated string (the callers' contract)
-        unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes()
-    }
-}
-
-/// `StringParser::StartsWith(prefix)`.
-///
-/// # Safety
-/// As `ee_won_parser_skip_whitespace`; `prefix` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_starts_with(
-    text: *const c_void,
-    unit_size: u32,
-    pos: *mut i32,
-    prefix: *const c_char,
-) -> bool {
-    let prefix = unsafe { c_bytes(prefix) };
-    unsafe { with(text, unit_size, pos, |p| p.starts_with(prefix)) }
-}
-
-/// `StringParser::Is(word)`.
-///
-/// # Safety
-/// As `ee_won_parser_starts_with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_is(
-    text: *const c_void,
-    unit_size: u32,
-    pos: *mut i32,
-    word: *const c_char,
-) -> bool {
-    let word = unsafe { c_bytes(word) };
-    unsafe { with(text, unit_size, pos, |p| p.is(word)) }
 }
 
 /// `StringParser::ReadString(std::string&, stopAtWhitespace)`: the token to `sink` (always true in the C++).
@@ -306,45 +260,9 @@ pub unsafe extern "C" fn ee_won_parser_read_bool(
     }
 }
 
-unsafe fn put_text(s: &[u8], sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { sink(context, s.as_ptr(), s.len()) }
-}
-
-/// `StringParser::ValueToString` of a signed integer (int, long, short, char, __int64): decimal to `sink`.
-///
-/// # Safety
-/// `sink` takes the bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_format_i64(value: i64, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { put_text(value.to_string().as_bytes(), sink, context) }
-}
-
-/// `StringParser::ValueToString` of an unsigned integer (unsigned long, unsigned char, unsigned __int64).
-///
-/// # Safety
-/// As `ee_won_parser_format_i64`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_format_u64(value: u64, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { put_text(value.to_string().as_bytes(), sink, context) }
-}
-
-/// `StringParser::ValueToString(const bool&)`: "True" or "False".
-///
-/// # Safety
-/// As `ee_won_parser_format_i64`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_format_bool(value: bool, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { put_text(parser::format_bool(value), sink, context) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    unsafe extern "C" fn collect(context: *mut c_void, bytes: *const u8, length: usize) {
-        let v = unsafe { &mut *(context as *mut Vec<u8>) };
-        v.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, length) });
-    }
 
     unsafe extern "C" fn collect_wide(context: *mut c_void, units: *const u32, count: usize) {
         let v = unsafe { &mut *(context as *mut Vec<u32>) };
@@ -382,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_and_formats() {
+    fn reads_int_and_bool() {
         let text = b"-0x10 yes\0";
         let mut pos = 0;
         let mut v = 7;
@@ -394,17 +312,5 @@ mod tests {
         let mut v = 7;
         assert!(!unsafe { ee_won_parser_read_int(text.as_ptr().cast(), 1, &mut pos, &mut v) });
         assert_eq!(v, 7, "untouched on failure");
-        let mut out = Vec::new();
-        let ctx = (&mut out as *mut Vec<u8>).cast();
-        unsafe {
-            ee_won_parser_format_i64(-5, collect, ctx);
-            ee_won_parser_format_u64(u64::MAX, collect, ctx);
-            ee_won_parser_format_bool(false, collect, ctx);
-        }
-        assert_eq!(out, b"-518446744073709551615False");
-        let mut pos = 0;
-        let word = c"ab";
-        assert!(!unsafe { ee_won_parser_is(c"abc".as_ptr().cast(), 1, &mut pos, word.as_ptr()) });
-        assert_eq!(pos, 2);
     }
 }

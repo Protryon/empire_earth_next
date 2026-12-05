@@ -3,19 +3,10 @@
 //! `PlatSockAddrIn`'s `mAddress` and `mPort`). Statuses are `long` (the C++ `WONStatus`).
 
 use crate::ipaddr;
-use crate::ops::{self, LengthStep};
+use crate::ops;
 use crate::socket;
 use crate::status;
 use std::ffi::{c_char, c_long, c_void};
-
-unsafe fn text<'a>(data: *const u8, length: usize) -> &'a [u8] {
-    if data.is_null() || length == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller passes `length` bytes
-        unsafe { std::slice::from_raw_parts(data, length) }
-    }
-}
 
 // ---- WONStatus
 
@@ -85,29 +76,6 @@ pub extern "C" fn ee_won_tick() -> u32 {
     ops::tick()
 }
 
-/// `AsyncOp::RealTimeLeft` / `AsyncSocket::TimeLeft` now.
-#[no_mangle]
-pub extern "C" fn ee_won_real_time_left(start: u32, timeout: u32) -> u32 {
-    ops::real_time_left(start, timeout, ops::tick())
-}
-
-/// `RecvMsgOp`'s length prefix: 0 and the body's length in `*body`, 1 for the 2-byte escape (a 4-byte prefix
-/// follows), 2 for an invalid length.
-///
-/// # Safety
-/// `prefix` holds `length` bytes; `body` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_length_step(prefix: *const u8, length: usize, body: *mut u32) -> i32 {
-    match ops::length_step(unsafe { text(prefix, length) }) {
-        LengthStep::Body(n) => {
-            unsafe { *body = n };
-            0
-        }
-        LengthStep::Widen => 1,
-        LengthStep::Invalid => 2,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,14 +103,5 @@ mod tests {
             seen += 1;
         }
         assert_eq!(seen, status::NAMES.len());
-    }
-
-    #[test]
-    fn length_steps_through_the_abi() {
-        let mut body = 0;
-        assert_eq!(unsafe { ee_won_op_length_step([9u8, 0, 0, 0].as_ptr(), 4, &mut body) }, 0);
-        assert_eq!(body, 5);
-        assert_eq!(unsafe { ee_won_op_length_step([0xffu8, 0xff].as_ptr(), 2, &mut body) }, 1);
-        assert_eq!(unsafe { ee_won_op_length_step([1u8, 2, 3].as_ptr(), 3, &mut body) }, 2);
     }
 }

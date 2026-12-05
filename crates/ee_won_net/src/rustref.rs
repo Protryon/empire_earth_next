@@ -102,21 +102,6 @@ pub unsafe extern "C" fn ee_won_rustref_new_conn() -> *mut c_void {
     unsafe { ee_won_rustref_make(EeWonCoreObject::HttpConn, core) }
 }
 
-/// The Rust object of the kind `which` a reference made by [`ee_won_rustref_make`] owns (null for another kind).
-///
-/// # Safety
-/// `r` is a live reference [`ee_won_rustref_make`] made.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_rustref_get(r: *mut c_void, which: EeWonCoreObject) -> *mut c_void {
-    // SAFETY: the contract
-    let r = unsafe { &*(r as *const RcRef) };
-    if r.which == which {
-        r.imp
-    } else {
-        null_mut()
-    }
-}
-
 /// A reference [`ee_won_rustref_make`] made, freed at its last reference: its object, then its lock.
 ///
 /// # Safety

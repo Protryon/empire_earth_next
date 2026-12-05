@@ -252,33 +252,30 @@ pub unsafe extern "C" fn ee_won_socket_thread_purge(t: *const EeWonSocketThread)
     unsafe { (*t).purge() }
 }
 
-/// The library's socket thread (R6 WON lobby and network round 35; SocketThread / SocketThreadSimple and the
-/// `ThreadBase` / `Thread` shims under them are deleted): the ops ([`EeWonSocketThread`]), the thread that pumps
-/// them, and the single-threaded flag the core sets (`mSingleThreaded`, never read). Its calls are the core's
-/// [`EeWonApiHooks`] table ([`ee_won_api_socket_hooks`]): what the C++ `SocketThread*` answered.
+/// The library's socket thread: the ops ([`EeWonSocketThread`]), the thread that pumps them, and the single-threaded
+/// flag. Field order drops `ops` before `thread`, matching `~SocketThreadSimple` then `~ThreadBase`.
 pub struct EeWonApiSocketThread {
-    ops: std::mem::ManuallyDrop<EeWonSocketThread>,
-    thread: *mut crate::thread::EeWonThread,
+    ops: EeWonSocketThread,
+    thread: Option<Box<crate::thread::EeWonThread>>,
     single: std::sync::atomic::AtomicBool,
 }
 
 impl EeWonApiSocketThread {
     /// `new SocketThreadSimple`: on its own thread (not single-threaded), no ops; its thread made, not started.
     pub fn new() -> *mut EeWonApiSocketThread {
-        let p = Box::into_raw(Box::new(EeWonApiSocketThread {
-            ops: std::mem::ManuallyDrop::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD)),
-            thread: std::ptr::null_mut(),
+        let mut boxed = Box::new(EeWonApiSocketThread {
+            ops: EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD),
+            thread: None,
             single: std::sync::atomic::AtomicBool::new(false),
-        }));
+        });
+        let p: *mut EeWonApiSocketThread = &mut *boxed;
         let body = crate::thread::EeWonThreadBody { run: Some(api_socket_run), destroy: None, context: p.cast() };
-        // SAFETY: just made; the thread is set before any call can reach it
-        unsafe { (*p).thread = crate::thread::ee_won_thread_new(body) };
-        p
+        boxed.thread = Some(Box::new(crate::thread::EeWonThread::new(body)));
+        Box::into_raw(boxed)
     }
 
     fn thread(&self) -> &crate::thread::EeWonThread {
-        // SAFETY: made in `new`, freed only with the object
-        unsafe { &*self.thread }
+        self.thread.as_deref().expect("thread set in new")
     }
 
     /// `SocketThreadSimple::Pump(wait)`: every op continued once, the finished dropped, then a wait on the thread's
@@ -292,16 +289,6 @@ impl EeWonApiSocketThread {
 
     pub fn single_threaded(&self) -> bool {
         self.single.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-impl Drop for EeWonApiSocketThread {
-    /// `~SocketThreadSimple` (every op still held killed: the ops' drop), then `~ThreadBase` (the thread freed).
-    fn drop(&mut self) {
-        // SAFETY: dropped once, here, before the thread, as the derived class's members went first
-        unsafe { std::mem::ManuallyDrop::drop(&mut self.ops) };
-        // SAFETY: the object's own thread object; nothing uses it after this
-        unsafe { crate::thread::ee_won_thread_free(self.thread) };
     }
 }
 
@@ -335,12 +322,11 @@ unsafe extern "C" fn api_socket_need_thread(_thread: *mut c_void) -> bool {
     true
 }
 unsafe extern "C" fn api_socket_start(thread: *mut c_void) {
-    // SAFETY: the object's thread, at its address while it runs
-    unsafe { crate::thread::ee_won_thread_start(api_sock(thread).thread) }
+    // SAFETY: the object's boxed thread stays at its address while it runs
+    unsafe { api_sock(thread).thread().start() }
 }
 unsafe extern "C" fn api_socket_stop(thread: *mut c_void, wait: bool) {
-    // SAFETY: as above
-    unsafe { crate::thread::ee_won_thread_stop(api_sock(thread).thread, wait) }
+    api_sock(thread).thread().stop(wait);
 }
 unsafe extern "C" fn api_socket_wait_for_stop(thread: *mut c_void) {
     api_sock(thread).thread().wait_for_stop();
@@ -505,14 +491,14 @@ mod tests {
             h.socket_set_single.unwrap()(t, true);
             assert!(api_sock(t).single_threaded());
             assert!(h.socket_need_thread.unwrap()(t));
-            assert!(!crate::thread::ee_won_thread_is_running(api_sock(t).thread));
+            assert!(!api_sock(t).thread().is_running());
             h.socket_start.unwrap()(t);
-            assert!(crate::thread::ee_won_thread_is_running(api_sock(t).thread));
+            assert!(api_sock(t).thread().is_running());
             h.socket_pump.unwrap()(t, 0);
             h.socket_purge.unwrap()(t);
             h.socket_stop.unwrap()(t, true);
-            assert!(!crate::thread::ee_won_thread_is_running(api_sock(t).thread));
-            assert!(crate::thread::ee_won_thread_is_stopped(api_sock(t).thread));
+            assert!(!api_sock(t).thread().is_running());
+            assert!(api_sock(t).thread().is_stopped());
             h.socket_wait_for_stop.unwrap()(t);
             assert_eq!(api_sock(t).ops.len(), 0);
             h.socket_delete.unwrap()(t);

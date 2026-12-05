@@ -184,19 +184,6 @@ pub type EeWonAddrSink = unsafe extern "C" fn(context: *mut c_void, addr: *const
 /// `srand(time(NULL))` (`seed` true, the result unused) or `rand()`.
 pub type EeWonRand = unsafe extern "C" fn(seed: bool) -> i32;
 
-unsafe fn give(list: &[Address], sink: EeWonAddrSink, context: *mut c_void) {
-    for a in list {
-        let c = EeWonAddr {
-            sockaddr: a.sockaddr,
-            valid: a.valid,
-            remember_host: a.remember_host,
-            host: a.host.as_ptr(),
-            host_len: a.host.len(),
-        };
-        unsafe { sink(context, &c) }
-    }
-}
-
 /// A new, empty list (shuffling on).
 #[no_mangle]
 pub extern "C" fn ee_won_ctx_new() -> *mut ServerList {
@@ -226,19 +213,6 @@ pub extern "C" fn ee_won_ctx_make() -> *mut c_void {
     }));
     crate::objreg::enter(r.cast(), crate::cppcore::EeWonCoreObject::Context, list.cast());
     r.cast()
-}
-
-/// The list of a `ServerContext` [`ee_won_ctx_make`] made (null for null).
-///
-/// # Safety
-/// `r` is null or a live context [`ee_won_ctx_make`] made.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_of(r: *mut c_void) -> *mut ServerList {
-    if r.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: the contract
-    unsafe { (*(r as *const RcContext)).list }
 }
 
 /// A context [`ee_won_ctx_make`] made, freed at its last reference with its list.
@@ -277,14 +251,6 @@ pub unsafe extern "C" fn ee_won_ctx_add(c: *const ServerList, a: *const EeWonAdd
 }
 
 /// # Safety
-/// `c` is a live list, `addrs` holds `count` addresses.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_replace(c: *const ServerList, addrs: *const EeWonAddr, count: usize) -> bool {
-    let list: Vec<Address> = (0..count).map(|i| unsafe { from_c(addrs.add(i)) }).collect();
-    unsafe { (*c).replace(&list) }
-}
-
-/// # Safety
 /// `c` is a live list, `a` valid.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ctx_notify_failed(c: *const ServerList, a: *const EeWonAddr) {
@@ -296,52 +262,6 @@ pub unsafe extern "C" fn ee_won_ctx_notify_failed(c: *const ServerList, a: *cons
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ctx_remove(c: *const ServerList, a: *const EeWonAddr) -> bool {
     unsafe { (*c).remove(&from_c(a)) }
-}
-
-/// # Safety
-/// `c` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_len(c: *const ServerList) -> usize {
-    unsafe { (*c).len() }
-}
-
-/// # Safety
-/// `c` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_set_shuffle(c: *const ServerList, shuffle: bool) {
-    unsafe { (*c).set_shuffle(shuffle) }
-}
-
-/// # Safety
-/// `c` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_shuffle(c: *const ServerList) -> bool {
-    unsafe { (*c).shuffle() }
-}
-
-/// `CopyAddresses(AddrList&)`: each address into `sink`, in order (outside the lock).
-///
-/// # Safety
-/// `c` is a live list; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_copy(
-    c: *const ServerList,
-    rand: EeWonRand,
-    sink: EeWonAddrSink,
-    context: *mut c_void,
-) {
-    let list = unsafe { (*c).copy(|seed| rand(seed)) };
-    unsafe { give(&list, sink, context) }
-}
-
-/// `CopyAddresses(AddrSet&)`: each address into `sink`, in the six bytes' order.
-///
-/// # Safety
-/// As [`ee_won_ctx_copy`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_copy_sorted(c: *const ServerList, sink: EeWonAddrSink, context: *mut c_void) {
-    let list = unsafe { (*c).copy_sorted() };
-    unsafe { give(&list, sink, context) }
 }
 
 #[cfg(test)]

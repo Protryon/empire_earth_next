@@ -7,9 +7,6 @@
 //! Reached by nothing in the game (the auth server's config files; the WON servers are gone).
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
-
-use crate::ffi::{give, EeWonByteSink};
 
 /// What `HandleInstruction` does with an instruction its `ConfigObject` base did not take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,124 +203,6 @@ pub fn community_text(header: &[u8], id: i32, title: &Title, name_login: &[u8], 
 }
 
 // ---- FFI
-
-unsafe fn sl<'a>(p: *const u8, n: usize) -> &'a [u8] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-unsafe fn title_of<'a>(t: &EeWonTitleText, flags: &EeWonTitleFlags, with_name: bool) -> Title<'a> {
-    unsafe {
-        Title {
-            name: if with_name { Some(sl(t.name, t.name_len)) } else { None },
-            network: sl(t.network, t.network_len),
-            net_port: t.net_port,
-            image_path: sl(t.image_path, t.image_path_len),
-            hash_string: sl(t.hash_string, t.hash_string_len),
-            key_prefix: sl(t.key_prefix, t.key_prefix_len),
-            flags: *flags,
-        }
-    }
-}
-
-/// [`instruction`] over an instruction type's bytes.
-///
-/// # Safety
-/// `ty` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titlecfg_instruction(
-    community: bool,
-    already: bool,
-    ty: *const u8,
-    len: usize,
-) -> EeWonTitleInstr {
-    instruction(community, already, unsafe { sl(ty, len) })
-}
-
-/// [`instr_error`] handed to `sink` (nothing for a verdict without one).
-///
-/// # Safety
-/// `sink` and `context` form a valid sink.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titlecfg_instr_error(i: EeWonTitleInstr, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { give(sink, context, instr_error(i).as_bytes()) };
-}
-
-/// [`name_login`].
-///
-/// # Safety
-/// `s` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titlecfg_name_login(s: *const u8, len: usize) -> i32 {
-    name_login(unsafe { sl(s, len) })
-}
-
-/// [`lifespans`]: the map's pairs (key, value) handed to `put` in key order.
-///
-/// # Safety
-/// `flat` holds `len` values; `put` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titlecfg_lifespans(
-    flat: *const i32,
-    len: usize,
-    put: unsafe extern "C" fn(context: *mut c_void, key: i32, value: i32),
-    context: *mut c_void,
-) {
-    let flat = if flat.is_null() || len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(flat, len) } };
-    for (k, v) in lifespans(flat) {
-        unsafe { put(context, k, v) };
-    }
-}
-
-/// [`title_text`] handed to `sink`.
-///
-/// # Safety
-/// The text's pointers hold their lengths; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titlecfg_title_text(
-    t: *const EeWonTitleText,
-    flags: *const EeWonTitleFlags,
-    with_name: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let out = unsafe { title_text(&title_of(&*t, &*flags, with_name)) };
-    unsafe { give(sink, context, &out) };
-}
-
-/// [`community_text`] handed to `sink`; the map comes flattened as key, value pairs.
-///
-/// # Safety
-/// The pointers hold their lengths; `sink` is valid with `context`.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_titlecfg_community_text(
-    header: *const u8,
-    header_len: usize,
-    id: i32,
-    t: *const EeWonTitleText,
-    flags: *const EeWonTitleFlags,
-    name_login: *const u8,
-    name_login_len: usize,
-    pairs: *const i32,
-    pair_count: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let flat = if pairs.is_null() || pair_count == 0 {
-        &[][..]
-    } else {
-        unsafe { std::slice::from_raw_parts(pairs, pair_count * 2) }
-    };
-    let map: Vec<(i32, i32)> = flat.chunks(2).map(|c| (c[0], c[1])).collect();
-    let out = unsafe {
-        community_text(sl(header, header_len), id, &title_of(&*t, &*flags, false), sl(name_login, name_login_len), &map)
-    };
-    unsafe { give(sink, context, &out) };
-}
 
 #[cfg(test)]
 mod tests {

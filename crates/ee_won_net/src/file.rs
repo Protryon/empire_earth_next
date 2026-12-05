@@ -453,20 +453,6 @@ pub extern "C" fn ee_won_file_reader_init(reader: &mut EeWonFileReader) {
     *reader = EeWonFileReader::new();
 }
 
-/// # Safety
-/// `path` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_reader_open(reader: &mut EeWonFileReader, path: *const c_char) -> bool {
-    unsafe { reader.open(path) }
-}
-
-/// # Safety
-/// `path` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_reader_open_text(reader: &mut EeWonFileReader, path: *const c_char) -> bool {
-    unsafe { reader.open_text(path) }
-}
-
 /// The buffer is not owned and must outlive the reading.
 #[no_mangle]
 pub extern "C" fn ee_won_file_reader_open_memory(reader: &mut EeWonFileReader, data: *const c_void, length: c_ulong) {
@@ -493,31 +479,6 @@ pub extern "C" fn ee_won_file_reader_length(reader: &mut EeWonFileReader, status
 #[no_mangle]
 pub extern "C" fn ee_won_file_reader_set_pos(reader: &mut EeWonFileReader, pos: c_ulong) -> i32 {
     reader.set_pos(pos)
-}
-
-/// # Safety
-/// `out` holds `max` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_reader_read_max(
-    reader: &mut EeWonFileReader,
-    out: *mut c_void,
-    max: c_int,
-    status: &mut i32,
-) -> c_int {
-    let (count, s) = unsafe { reader.read_max(out.cast(), max) };
-    *status = s;
-    count
-}
-
-/// # Safety
-/// `out` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_reader_read_bytes(
-    reader: &mut EeWonFileReader,
-    out: *mut c_void,
-    length: c_ulong,
-) -> i32 {
-    unsafe { reader.read_bytes(out.cast(), length) }
 }
 
 #[no_mangle]
@@ -562,13 +523,6 @@ pub extern "C" fn ee_won_file_writer_init(writer: &mut EeWonFileWriter) {
     *writer = EeWonFileWriter::new();
 }
 
-/// # Safety
-/// `path` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_writer_open(writer: &mut EeWonFileWriter, path: *const c_char) -> bool {
-    unsafe { writer.open(path) }
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_file_writer_close(writer: &mut EeWonFileWriter) {
     writer.close();
@@ -582,17 +536,6 @@ pub extern "C" fn ee_won_file_writer_pos(writer: &EeWonFileWriter) -> c_ulong {
 #[no_mangle]
 pub extern "C" fn ee_won_file_writer_set_pos(writer: &mut EeWonFileWriter, pos: c_ulong) -> i32 {
     writer.set_pos(pos)
-}
-
-/// # Safety
-/// `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_writer_write_bytes(
-    writer: &mut EeWonFileWriter,
-    data: *const c_void,
-    length: c_ulong,
-) -> i32 {
-    unsafe { writer.write_bytes(data.cast(), length) }
 }
 
 #[no_mangle]

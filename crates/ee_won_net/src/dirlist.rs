@@ -8,7 +8,6 @@
 //! Reached by nothing in the game today: the directory servers are gone (the internet login's first request).
 
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use crate::dir::{Acl, DataObject, EeWonDirEntity, Entity};
 use crate::hostop::EeWonHostOp;
@@ -161,18 +160,6 @@ unsafe fn list<'a>(l: *const EeWonDirList) -> Option<&'a EeWonDirList> {
 unsafe fn at<'a>(l: *const EeWonDirList, i: usize) -> Option<&'a Entity> {
     unsafe { list(l) }.and_then(|l| l.entities.get(i))
 }
-unsafe fn filter_of(filter: *const c_void, count: usize, unit: u32) -> Vec<u32> {
-    if filter.is_null() || count == 0 {
-        return Vec::new();
-    }
-    // SAFETY: `count` units of `unit` bytes (the contract)
-    unsafe {
-        match unit {
-            4 => std::slice::from_raw_parts(filter as *const u32, count).to_vec(),
-            _ => std::slice::from_raw_parts(filter as *const u16, count).iter().map(|&u| u as u32).collect(),
-        }
-    }
-}
 
 /// An empty list (the C++ frees it with `ee_won_dirlist_free`).
 #[no_mangle]
@@ -196,15 +183,6 @@ pub unsafe extern "C" fn ee_won_dirlist_free(l: *mut EeWonDirList) {
 pub unsafe extern "C" fn ee_won_dirlist_of_op(op: *const EeWonHostOp, which: i32, index: i64) -> *mut EeWonDirList {
     let entities = if op.is_null() { Vec::new() } else { unsafe { (*op).entities(which, index) } };
     Box::into_raw(Box::new(EeWonDirList { entities }))
-}
-/// `push_back(new DirEntity(e))` (DirEntityReplyParser::TakeEntity).
-///
-/// # Safety
-/// `l` is a live list; `e` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_push(l: *mut EeWonDirList, e: *const EeWonDirEntity) {
-    // SAFETY: the contract
-    unsafe { (*l).entities.push(entity_of(&*e)) }
 }
 /// `size()` (0 for NULL).
 ///
@@ -267,71 +245,6 @@ pub unsafe extern "C" fn ee_won_dirlist_text(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_dirlist_addr(l: *const EeWonDirList, i: usize) -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(unsafe { at(l, i) }.map_or_else(EeWonIpAddr::default, net_ip)))
-}
-/// `ServerContext::AddAddressesFromDir(list, filter)`: the filter is `count` `wchar_t` units of `unit` bytes (NULL
-/// or empty: none).
-///
-/// # Safety
-/// `c` is a live server list; `l` NULL or a live list; `filter` holds `count` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_add_from_dir(
-    c: *const ServerList,
-    l: *const EeWonDirList,
-    filter: *const c_void,
-    count: usize,
-    unit: u32,
-) -> bool {
-    let f = unsafe { filter_of(filter, count, unit) };
-    unsafe { list(l) }.is_some_and(|l| add_from_dir(unsafe { &*c }, l, &f, unit))
-}
-/// `ServerContext::AtomicClearAndAddAddressesFromDir(list, filter)`: cleared and the addresses added under one lock.
-///
-/// # Safety
-/// As `ee_won_ctx_add_from_dir`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_replace_from_dir(
-    c: *const ServerList,
-    l: *const EeWonDirList,
-    filter: *const c_void,
-    count: usize,
-    unit: u32,
-) -> bool {
-    let f = unsafe { filter_of(filter, count, unit) };
-    let addrs = unsafe { list(l) }.map_or_else(Vec::new, |l| dir_addresses(l, &f, unit));
-    unsafe { &*c }.replace(&addrs)
-}
-/// MultiPingOp's `AddServers(list, filter)`: each passing entity with a valid address, its six bytes, as
-/// `EE_WON_MULTIPING_ADD` (no entity object: the element's `EE_WON_MULTIPING_ENTITY` is 0).
-///
-/// # Safety
-/// `op` is a live multi-ping op; as `ee_won_ctx_add_from_dir`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_multiping_add_servers(
-    op: *const EeWonHostOp,
-    l: *const EeWonDirList,
-    filter: *const c_void,
-    count: usize,
-    unit: u32,
-) {
-    let f = unsafe { filter_of(filter, count, unit) };
-    let Some(l) = (unsafe { list(l) }) else { return };
-    for e in l.entities.iter().filter(|e| passes(e, &f, unit)) {
-        let a = net_ip(e);
-        if a.valid {
-            let six = a.six();
-            unsafe {
-                crate::hostop::ee_won_hostop_set(
-                    op,
-                    crate::multiping::EE_WON_MULTIPING_ADD,
-                    0,
-                    std::ptr::null(),
-                    0,
-                    six.as_ptr(),
-                    null_mut(),
-                )
-            }
-        }
-    }
 }
 
 #[cfg(test)]

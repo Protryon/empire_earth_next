@@ -313,28 +313,6 @@ pub unsafe extern "C" fn ee_won_cdkey_obj_new(product: *const u8, product_len: u
     Box::into_raw(Box::new(EeWonCdKeyObj::new(unsafe { bytes(product, product_len) })))
 }
 
-/// A copy (the C++ copy constructor).
-///
-/// # Safety
-/// `k` is a live CDKey.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_clone(k: *const EeWonCdKeyObj) -> *mut EeWonCdKeyObj {
-    // SAFETY: the caller's key
-    Box::into_raw(Box::new(unsafe { &*k }.clone()))
-}
-
-/// `*to = *from` (the C++ assignment).
-///
-/// # Safety
-/// Both are live CDKeys.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_assign(to: *mut EeWonCdKeyObj, from: *const EeWonCdKeyObj) {
-    if !std::ptr::eq(to, from) {
-        // SAFETY: the caller's keys, two distinct objects
-        unsafe { (*to).clone_from(&*from) };
-    }
-}
-
 /// Frees a CDKey.
 ///
 /// # Safety

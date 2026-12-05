@@ -204,6 +204,17 @@ impl EeWonThread {
             unsafe { plat::PlatThreadSetPriority(self.handle.load(Ordering::SeqCst), platform_priority(priority)) };
         }
     }
+
+    /// `ThreadBase::Stop`: marks the thread stopped, signals it and, when asked, waits for it.
+    pub fn stop(&self, wait_for_stop: bool) {
+        if !self.mark_stopped() {
+            return;
+        }
+        self.signal();
+        if wait_for_stop {
+            self.wait_for_stop();
+        }
+    }
 }
 
 impl Drop for EeWonThread {
@@ -217,119 +228,6 @@ impl Drop for EeWonThread {
             }
         }
     }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_thread_new(body: EeWonThreadBody) -> *mut EeWonThread {
-    Box::into_raw(Box::new(EeWonThread::new(body)))
-}
-
-/// # Safety
-/// `t` came from `ee_won_thread_new`; its thread does not run any more (or never ran).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_free(t: *mut EeWonThread) {
-    if !t.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(t) });
-    }
-}
-
-/// # Safety
-/// `t` is valid and stays at its address while its thread runs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_start(t: *const EeWonThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).start() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_mark_stopped(t: *const EeWonThread) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).mark_stopped() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_is_stopped(t: *const EeWonThread) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).is_stopped() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_is_running(t: *const EeWonThread) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).is_running() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_set_auto_delete(t: *const EeWonThread, on: bool) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).set_auto_delete(on) }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_signal(t: *const EeWonThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).signal() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_wait_signal(t: *const EeWonThread, milliseconds: u32) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).wait_signal(milliseconds) }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_in_this_thread(t: *const EeWonThread) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).in_this_thread() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_wait_for_stop(t: *const EeWonThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).wait_for_stop() }
-}
-
-/// `ThreadBase::Stop` (R6 WON round 33): marks the thread stopped, signals it and, when asked, waits for it; nothing
-/// when it was stopped (ThreadBase's `Signal` has no override).
-///
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_stop(t: *const EeWonThread, wait_for_stop: bool) {
-    // SAFETY: the caller's contract
-    let t = unsafe { &*t };
-    if !t.mark_stopped() {
-        return;
-    }
-    t.signal();
-    if wait_for_stop {
-        t.wait_for_stop();
-    }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_set_priority(t: *const EeWonThread, priority: i32) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).set_priority(priority) }
 }
 
 // ---- TimerThread
@@ -502,6 +400,11 @@ impl EeWonTimerThread {
             self.thread.wait_for_stop();
         }
     }
+
+    pub fn new_native(core: *const crate::cppcore::EeWonCoreHooks) -> Box<EeWonTimerThread> {
+        crate::cppcore::bind(core);
+        EeWonTimerThread::new(crate::cppcore::native_timer())
+    }
 }
 
 impl Drop for EeWonTimerThread {
@@ -511,86 +414,6 @@ impl Drop for EeWonTimerThread {
         // SAFETY: the object's lock; no thread uses it any more
         unsafe { plat::PlatMutexDestroy(self.lock) };
     }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_timer_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonTimerThread {
-    crate::cppcore::bind(core);
-    Box::into_raw(EeWonTimerThread::new(crate::cppcore::native_timer()))
-}
-
-/// # Safety
-/// `t` came from `ee_won_timer_thread_new`; its thread does not run any more.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_free(t: *mut EeWonTimerThread) {
-    if !t.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(t) });
-    }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_start(t: *const EeWonTimerThread) {
-    // SAFETY: the caller's contract (the object is boxed: its address is stable)
-    unsafe { (*t).thread.start() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_stop(t: *const EeWonTimerThread, wait: bool) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).stop(wait) }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_wait_for_stop(t: *const EeWonTimerThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).thread.wait_for_stop() }
-}
-
-/// # Safety
-/// `t` is valid; the caller took a reference on `op` for the queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_add(t: *const EeWonTimerThread, op: *mut c_void, timeout: u32) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).add(op as OpHandle, timeout) }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_remove(t: *const EeWonTimerThread, op: *mut c_void) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*t).remove(op as OpHandle) }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_pump(t: *const EeWonTimerThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).pump() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_purge(t: *const EeWonTimerThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).purge() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_wait_time(t: *const EeWonTimerThread) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { (*t).wait_time() }
 }
 
 // ---- AsyncOpContainer
@@ -751,6 +574,10 @@ impl EeWonOpContainer {
     pub fn current(&self) -> OpHandle {
         self.state().current
     }
+    pub fn new_native(core: *const crate::cppcore::EeWonCoreHooks) -> EeWonOpContainer {
+        crate::cppcore::bind(core);
+        EeWonOpContainer::new(crate::cppcore::native_container())
+    }
 }
 
 impl Drop for EeWonOpContainer {
@@ -764,46 +591,6 @@ impl Drop for EeWonOpContainer {
             plat::PlatMutexDestroy(self.lock);
         }
     }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_container_new(core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonOpContainer {
-    crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonOpContainer::new(crate::cppcore::native_container())))
-}
-
-/// # Safety
-/// `c` came from `ee_won_container_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_free(c: *mut EeWonOpContainer) {
-    if !c.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(c) });
-    }
-}
-
-/// # Safety
-/// `c` is valid; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_queue(c: *const EeWonOpContainer, op: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { (*c).queue(op as OpHandle) }
-}
-
-/// # Safety
-/// `c` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_purge(c: *const EeWonOpContainer) {
-    // SAFETY: the caller's contract
-    unsafe { (*c).purge() }
-}
-
-/// # Safety
-/// `c` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_pump(c: *const EeWonOpContainer, wait: u32, max_ops: i32) {
-    // SAFETY: the caller's contract
-    unsafe { (*c).pump(wait, max_ops) }
 }
 
 #[cfg(test)]

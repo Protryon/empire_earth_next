@@ -303,15 +303,6 @@ pub unsafe extern "C" fn ee_won_netmade_udp_manager() -> *mut c_void {
     r.cast()
 }
 
-/// The object's Rust object of the class (null for null or another class): what the C++ classes' accessors read.
-///
-/// # Safety
-/// `o` is null or a live RefCount.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_part(o: *mut c_void, kind: crate::cppcore::EeWonCoreObject) -> *mut c_void {
-    crate::cppcore::object_of(o, kind)
-}
-
 fn kind_of(s: *mut c_void) -> Option<(EeWonRcKind, &'static NetRc)> {
     if s.is_null() || !crate::rc::bound() {
         return None;

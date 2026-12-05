@@ -6,10 +6,6 @@
 //! its lines and members over and applies the results. Reached only by the Internet lobby (the WON servers are
 //! gone): no LAN game, tour or EE-SIM run reaches it.
 
-use std::ffi::c_void;
-
-use crate::ffi::EeWonByteSink;
-
 // ---- C's character rules (the "C" locale)
 
 /// `isspace`: space, \t, \n, \v, \f, \r.
@@ -637,96 +633,6 @@ unsafe fn slice<'a>(p: *const u8, n: usize) -> &'a [u8] {
     }
 }
 
-unsafe fn cstr<'a>(p: *const u8) -> &'a [u8] {
-    if p.is_null() {
-        return &[];
-    }
-    unsafe { std::ffi::CStr::from_ptr(p.cast()) }.to_bytes()
-}
-
-/// `MakeInternetDateTime` into `sink`.
-///
-/// # Safety
-/// `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_format_date(t: i64, sink: EeWonByteSink, context: *mut c_void) {
-    let s = format_date(t);
-    unsafe { sink(context, s.as_ptr(), s.len()) }
-}
-
-/// `ParseInternetDateTime` of a C string.
-///
-/// # Safety
-/// `text` is a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_parse_date(text: *const u8) -> i64 {
-    parse_date(unsafe { cstr(text) })
-}
-
-/// `ExtractStatus`'s scan of a C string: false when it fails, else the status in `*out`.
-///
-/// # Safety
-/// `line` is a NUL-terminated string; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_status_line(line: *const u8, out: *mut i32) -> bool {
-    match status_line(unsafe { cstr(line) }) {
-        Some(v) => {
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
-}
-
-/// `ExtractHeaderLine`'s reading of a C string.
-///
-/// # Safety
-/// `line` is a NUL-terminated string; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_header_line(line: *const u8, out: *mut EeWonHttpHeader) {
-    unsafe { *out = header_line(cstr(line)) }
-}
-
-/// `ExtractRedirect` of a C string: false without a "://", else the host's range and the path's start
-/// (`*path_at` -1: the path is "/").
-///
-/// # Safety
-/// `location` is a NUL-terminated string; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_redirect(
-    location: *const u8,
-    host_at: *mut usize,
-    host_end: *mut usize,
-    path_at: *mut isize,
-) -> bool {
-    match redirect(unsafe { cstr(location) }) {
-        None => false,
-        Some(((a, b), p)) => {
-            unsafe {
-                *host_at = a;
-                *host_end = b;
-                *path_at = p.map_or(-1, |x| x as isize);
-            }
-            true
-        }
-    }
-}
-
-/// `ExtractChunkLength`'s scan of a C string: false when it fails, else the length in `*out`.
-///
-/// # Safety
-/// `line` is a NUL-terminated string; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_chunk_length(line: *const u8, out: *mut u32) -> bool {
-    match chunk_length(unsafe { cstr(line) }) {
-        Some(v) => {
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
-}
-
 /// `SendRequest`'s inputs.
 #[repr(C)]
 pub struct EeWonHttpRequest {
@@ -746,48 +652,6 @@ pub struct EeWonHttpRequest {
     pub cache_ok: bool,
 }
 
-/// `SendRequest`'s text into `sink`.
-///
-/// # Safety
-/// `q` and its byte ranges are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_request(q: *const EeWonHttpRequest, sink: EeWonByteSink, context: *mut c_void) {
-    let q = unsafe { &*q };
-    let r = unsafe {
-        request(&Request {
-            proxy: q.proxy,
-            host: slice(q.host, q.host_len),
-            path: slice(q.path, q.path_len),
-            close: q.close,
-            file: if q.file { Some((q.size, q.time)) } else { None },
-            range_resume: q.range_resume,
-            entity_tag: slice(q.tag, q.tag_len),
-            cache_ok: q.cache_ok,
-        })
-    };
-    unsafe { sink(context, r.as_ptr(), r.len()) }
-}
-
-/// `HTTPGetOp(url)`'s split: the host's range and the path's (`*path_at` -1: none, the path is "/").
-///
-/// # Safety
-/// `url` holds `len` bytes; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_split_url(
-    url: *const u8,
-    len: usize,
-    host_at: *mut usize,
-    host_end: *mut usize,
-    path_at: *mut isize,
-) {
-    let ((a, b), p) = split_url(unsafe { slice(url, len) });
-    unsafe {
-        *host_at = a;
-        *host_end = b;
-        *path_at = p.map_or(-1, |(x, _)| x as isize);
-    }
-}
-
 /// `RecvContent`'s up-to-date test.
 #[no_mangle]
 pub extern "C" fn ee_won_http_up_to_date(
@@ -803,23 +667,6 @@ pub extern "C" fn ee_won_http_up_to_date(
 
 const KINDS: [i32; 4] = [EE_WON_URL_NONE, EE_WON_URL_HTTP, EE_WON_URL_FTP, EE_WON_URL_FILE];
 
-// ---- URL whole (R6 WON round 33): the type, the absolute flag, the address and the path are this object's; the
-// C++ URL (ee/wonapi/WONURL.h) owns one and every method forwards.
-
-/// A URL (0x28 bytes in the original: the type, two strings, the absolute flag).
-#[derive(Clone, Debug, Default)]
-pub struct EeWonUrlObj(Url);
-
-/// `URL()` (no text: `URLType_None`), or `URL(text)` when `text` is not NULL.
-///
-/// # Safety
-/// `text` is NULL or holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_new(text: *const u8, len: usize) -> *mut EeWonUrlObj {
-    let u = if text.is_null() { Url::default() } else { Url::parse(unsafe { slice(text, len) }, KINDS) };
-    Box::into_raw(Box::new(EeWonUrlObj(u)))
-}
-
 /// `URL(text).GetType()`: the kind a parse of the text gives (0 none, 1 file, 2 http, 3 ftp), no object kept.
 ///
 /// # Safety
@@ -827,102 +674,6 @@ pub unsafe extern "C" fn ee_won_url_obj_new(text: *const u8, len: usize) -> *mut
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_url_kind(text: *const u8, len: usize) -> i32 {
     Url::parse(unsafe { slice(text, len) }, KINDS).kind
-}
-
-/// A copy (the C++ copy constructor).
-///
-/// # Safety
-/// `u` is a live URL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_clone(u: *const EeWonUrlObj) -> *mut EeWonUrlObj {
-    Box::into_raw(Box::new(unsafe { &*u }.clone()))
-}
-
-/// `*to = *from`.
-///
-/// # Safety
-/// Both are live URLs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_assign(to: *mut EeWonUrlObj, from: *const EeWonUrlObj) {
-    if !std::ptr::eq(to, from) {
-        unsafe { (*to).clone_from(&*from) };
-    }
-}
-
-/// Frees a URL.
-///
-/// # Safety
-/// `u` came from `ee_won_url_obj_new` or `_clone`, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_free(u: *mut EeWonUrlObj) {
-    if !u.is_null() {
-        drop(unsafe { Box::from_raw(u) });
-    }
-}
-
-/// `GetType()`.
-///
-/// # Safety
-/// `u` is a live URL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_kind(u: *const EeWonUrlObj) -> i32 {
-    unsafe { &*u }.0.kind
-}
-
-/// `CalcRelativeTo(base)`.
-///
-/// # Safety
-/// Both are live URLs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_relative(u: *mut EeWonUrlObj, base: *const EeWonUrlObj) {
-    let b = unsafe { &*base }.0.clone();
-    unsafe { &mut *u }.0.relative_to(&b);
-}
-
-/// A URL's text to `sink`: 0 the address, 1 the path, 2 the whole URL (`GetEntire`).
-///
-/// # Safety
-/// `u` is a live URL; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_obj_text(
-    u: *const EeWonUrlObj,
-    which: i32,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let u = &unsafe { &*u }.0;
-    let s = match which {
-        0 => u.address.clone(),
-        1 => u.path.clone(),
-        _ => u.entire(KINDS),
-    };
-    unsafe { sink(context, s.as_ptr(), s.len()) }
-}
-
-/// `HTTPCache::GetFreeId` over the sorted ids.
-///
-/// # Safety
-/// `ids` holds `count` ids.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_cache_free_id(ids: *const i32, count: usize, next: i32) -> i32 {
-    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
-    free_id(ids, next)
-}
-
-/// `HTTPCache::GetEntry`'s file name into `sink`.
-///
-/// # Safety
-/// `location` holds `len` bytes; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_cache_file_name(
-    id: i32,
-    location: *const u8,
-    len: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let s = cache_file_name(id, unsafe { slice(location, len) });
-    unsafe { sink(context, s.as_ptr(), s.len()) }
 }
 
 /// `HTTPCache::WriteCacheMap`'s keep rule.

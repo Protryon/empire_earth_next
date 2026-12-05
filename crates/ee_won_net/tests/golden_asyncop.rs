@@ -73,6 +73,13 @@ struct Obj {
     body: *mut EeWonCompletion,
 }
 
+impl Obj {
+    fn op_ref(&self) -> &EeWonAsyncOp {
+        // SAFETY: live op created by make
+        unsafe { &*self.op }
+    }
+}
+
 fn obj<'a>(p: *mut c_void) -> &'a mut Obj {
     // SAFETY: every object the hooks see is one of this test's
     unsafe { &mut *(p as *mut Obj) }
@@ -151,8 +158,9 @@ impl P {
     fn o(&self) -> &mut Obj {
         obj(self.0)
     }
-    fn op(&self) -> *const EeWonAsyncOp {
-        self.o().op
+    fn op(&self) -> &EeWonAsyncOp {
+        // SAFETY: live op created by make
+        unsafe { &*self.o().op }
     }
 }
 impl Drop for P {
@@ -164,23 +172,23 @@ impl Drop for P {
 
 fn status(p: *mut c_void) -> c_long {
     // SAFETY: a live op
-    unsafe { ee_won_asyncop_status(obj(p).op) }
+    obj(p).op_ref().status() as c_long
 }
 fn killed(p: *mut c_void) -> bool {
     // SAFETY: as above
-    unsafe { ee_won_asyncop_killed(obj(p).op) }
+    obj(p).op_ref().killed()
 }
 fn pending(p: *mut c_void) -> bool {
     // SAFETY: as above
-    unsafe { ee_won_asyncop_completion_pending(obj(p).op) }
+    obj(p).op_ref().completion_pending()
 }
 fn finish(p: *mut c_void, s: c_long) {
     // SAFETY: as above
-    unsafe { ee_won_asyncop_finish(obj(p).op, s) }
+    obj(p).op_ref().finish(s as _)
 }
 fn run(p: &P, mode: i32, timeout: u32) -> c_long {
     // SAFETY: as above
-    unsafe { ee_won_asyncop_run(p.op(), mode, timeout) }
+    p.op().run(mode, timeout) as c_long
 }
 fn run_async(p: &P, timeout: u32) {
     run(p, 1, timeout);
@@ -205,15 +213,8 @@ unsafe extern "C" fn run_hook(p: *mut c_void) {
                 if o.sleep != 0 {
                     std::thread::sleep(Duration::from_millis(o.sleep as u64));
                 }
-                // SAFETY: a live op
-                let (left, real, timeout, mode) = unsafe {
-                    (
-                        ee_won_asyncop_time_left(o.op),
-                        ee_won_asyncop_real_time_left(o.op),
-                        ee_won_asyncop_timeout(o.op),
-                        ee_won_asyncop_run_mode(o.op),
-                    )
-                };
+                let (left, real, timeout, mode) =
+                    (o.op_ref().time_left(), o.op_ref().real_time_left(), o.op_ref().timeout(), o.op_ref().run_mode());
                 let near = |x: u32| {
                     if x == 0 {
                         "0"
@@ -229,7 +230,7 @@ unsafe extern "C" fn run_hook(p: *mut c_void) {
             if o.requeue {
                 o.requeue = false;
                 // SAFETY: a live op
-                unsafe { ee_won_asyncop_queue_in_container(o.op) };
+                o.op_ref().queue_in_container();
                 log(format!("{} requeued itself", o.name));
             }
             if o.finish_in_run {
@@ -294,7 +295,7 @@ unsafe extern "C" fn completion_call(c: *mut c_void, p: *mut c_void) {
 }
 unsafe extern "C" fn op_kill(p: *mut c_void) {
     // SAFETY: a live op
-    unsafe { ee_won_asyncop_kill(obj(p).op, true) }
+    obj(p).op_ref().kill(true)
 }
 unsafe extern "C" fn timer_add(p: *mut c_void, _timeout: u32) {
     // WONAPICore::AddTimerOp with no core: killed
@@ -302,7 +303,7 @@ unsafe extern "C" fn timer_add(p: *mut c_void, _timeout: u32) {
 }
 fn op_kill_no_core(p: *mut c_void) {
     // SAFETY: as above
-    unsafe { ee_won_asyncop_kill(obj(p).op, true) }
+    obj(p).op_ref().kill(true)
 }
 unsafe extern "C" fn new_completion(body: *mut EeWonCompletion) -> *mut c_void {
     let p = make(Kind::Rust, "");
@@ -337,7 +338,7 @@ unsafe extern "C" fn socketop_continue(p: *mut c_void) -> c_long {
 }
 unsafe extern "C" fn socketop_start(p: *mut c_void) -> c_long {
     // SAFETY: SocketOp::Start: the kind's
-    unsafe { ee_won_socketop_start(obj(p).sock, ee_won_asyncop_timing(obj(p).op)) }
+    unsafe { ee_won_socketop_start(obj(p).sock, obj(p).op_ref().timing()) }
 }
 
 struct Tables(EeWonAsyncOpHooks, EeWonCoreHooks);
@@ -403,34 +404,27 @@ fn core() -> *const EeWonCoreHooks {
 
 // ---- the driver's helpers
 
-struct Container(*mut EeWonOpContainer);
+struct Container(Box<EeWonOpContainer>);
 impl Container {
     fn new() -> Container {
-        Container(ee_won_container_new(core()))
+        Container(Box::new(EeWonOpContainer::new_native(core())))
     }
     fn pump(&self, max: i32) {
-        // SAFETY: a live container
-        unsafe { ee_won_container_pump(self.0, 0, max) }
+        self.0.pump(0, max);
     }
     fn purge(&self) {
-        // SAFETY: as above
-        unsafe { ee_won_container_purge(self.0) }
-    }
-}
-impl Drop for Container {
-    fn drop(&mut self) {
-        // SAFETY: the container's own
-        unsafe { ee_won_container_free(self.0) }
+        self.0.purge();
     }
 }
 
 fn set_container(p: &P, c: &Container) {
+    let raw: *mut EeWonOpContainer = (&*c.0 as *const EeWonOpContainer).cast_mut();
     // SAFETY: a live op and container (the C++ AsyncOpContainer* is the Rust one's address here)
-    unsafe { ee_won_asyncop_set_container(p.op(), c.0 as *mut c_void, c.0) }
+    p.op().set_container(raw as *mut c_void, raw)
 }
 fn set_completion(p: &P, c: Option<&P>) {
     // SAFETY: a live op and completion
-    unsafe { ee_won_asyncop_set_completion(p.op(), c.map_or(null_mut(), |c| c.0)) }
+    unsafe { p.op().set_completion(c.map_or(null_mut(), |c| c.0)) }
 }
 
 fn new_op(kind: Kind, name: &str, c: &Container, done: &P) -> P {
@@ -480,11 +474,11 @@ fn containers() {
         show("a rerun pumped", &[&a]);
         run_async(&d, u32::MAX);
         // SAFETY: live ops (here and below)
-        unsafe { ee_won_asyncop_kill(d.op(), false) };
+        d.op().kill(false);
         show("d killed", &[&d]);
         c.pump(0);
         show("d pumped", &[&d]);
-        unsafe { ee_won_asyncop_kill(d.op(), true) };
+        d.op().kill(true);
         show("d killed finishing", &[&d]);
         c.pump(0);
         show("d delivered", &[&d]);
@@ -514,7 +508,7 @@ fn containers() {
         c.pump(0);
         show("rest", &[&f, &g, &h]);
         let i = new_op(Kind::Test, "i", &c, &done);
-        unsafe { ee_won_asyncop_set_run_async_immediately(i.op(), true) };
+        i.op().set_run_async_immediately(true);
         i.o().finish_in_run = true;
         run_async(&i, u32::MAX);
         show("i immediate", &[&i]);
@@ -545,23 +539,20 @@ fn containers() {
         run_async(&o, u32::MAX);
         show("before delete", &[&o]);
         // the container deleted with the op queued (the ops outlive it below)
-        let mut c = std::mem::ManuallyDrop::new(Container(c.0));
-        // SAFETY: the container is freed once: the outer handle is forgotten
-        unsafe { std::mem::ManuallyDrop::drop(&mut c) };
+        drop(c);
         show("container deleted", &[&o]);
         log("ops released");
     }
-    std::mem::forget(c);
     log("containers done");
 }
 
-struct Timer(*mut EeWonTimerThread);
+struct Timer(Box<EeWonTimerThread>);
 impl Timer {
     fn add(&self, p: &P, timeout: u32) {
         // SAFETY: TimerThread::AddTimerOp: a reference taken, dropped when refused
         unsafe {
             add(p.0);
-            if ee_won_timer_thread_add(self.0, p.0, timeout) {
+            if self.0.add(p.0 as ee_won_net::asyncop::OpHandle, timeout) {
                 release(p.0);
             }
         }
@@ -569,7 +560,7 @@ impl Timer {
     fn remove(&self, p: &P) {
         // SAFETY: as above
         unsafe {
-            if ee_won_timer_thread_remove(self.0, p.0) {
+            if self.0.remove(p.0 as ee_won_net::asyncop::OpHandle) {
                 release(p.0);
             }
         }
@@ -584,7 +575,7 @@ fn timers() {
     let done = P::new(make(Kind::Done, ""));
     let c = Container::new();
     {
-        let t = Timer(ee_won_timer_thread_new(core()));
+        let t = Timer(EeWonTimerThread::new_native(core()));
         let a = new_op(Kind::Test, "ta", &c, &done);
         let b = new_op(Kind::Test, "tb", &c, &done);
         let d = new_op(Kind::Test, "td", &c, &done);
@@ -599,8 +590,7 @@ fn timers() {
         show("b added again", &[&b]);
         std::thread::sleep(Duration::from_millis(5));
         let pumped = now();
-        // SAFETY: the live timer (here and below)
-        unsafe { ee_won_timer_thread_pump(t.0) };
+        t.0.pump();
         show("pumped", &[&a, &b]);
         c.pump(0);
         show("delivered", &[&a, &b]);
@@ -610,30 +600,31 @@ fn timers() {
         show("b removed again", &[&b]);
         t.add(&b, 3_600_000);
         t.add(&d, 3_600_000);
-        let wait = unsafe { ee_won_timer_thread_wait_time(t.0) } as u64;
+        let wait = t.0.wait_time() as u64;
         let since = now() - pumped;
         log(format!("wait time below an hour+1 -> {}", (wait >= 3_600_000 && wait <= 3_600_000 + since) as i32));
-        unsafe { ee_won_timer_thread_purge(t.0) };
+        t.0.purge();
         show("purged", &[&b, &d]);
         c.pump(0);
         show("purged delivered", &[&b, &d]);
         let e = new_op(Kind::Test, "te", &c, &done);
-        unsafe { ee_won_asyncop_run_as_timer(e.op(), 0) };
+        e.op().run_as_timer(0);
         show("te as timer (no core)", &[&e]);
         let f = new_op(Kind::Test, "tf", &c, &done);
         run_async(&f, u32::MAX);
         c.pump(0);
-        unsafe { ee_won_timer_thread_start(t.0) };
+        // SAFETY: `t.0` is boxed and stays at its address while it runs
+        unsafe { t.0.thread().start() };
         t.add(&f, 1);
         let end = Instant::now() + PATIENCE;
         while status(f.0) == WS_PENDING as c_long && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));
         }
         show("tf timed out on the thread", &[&f]);
-        unsafe { ee_won_timer_thread_stop(t.0, true) };
+        t.0.stop(true);
         t.add(&f, 3_600_000);
         show("tf added after stop", &[&f]);
-        unsafe { ee_won_timer_thread_free(t.0) };
+        drop(t);
         show("timer thread deleted", &[&f]);
         c.pump(0);
         show("tf delivered", &[&f]);
@@ -647,7 +638,7 @@ fn timers() {
 
 struct TestThread {
     name: &'static str,
-    thread: *mut EeWonThread,
+    thread: Option<Box<EeWonThread>>,
     in_this: AtomicBool,
 }
 static DESTROYED: AtomicBool = AtomicBool::new(false);
@@ -655,12 +646,10 @@ static DESTROYED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn thread_run(p: *mut c_void) {
     // SAFETY: the TestThread the body was made with
     let t = unsafe { &*(p as *const TestThread) };
-    // SAFETY: its live thread
-    unsafe {
-        t.in_this.store(ee_won_thread_in_this_thread(t.thread), Ordering::Release);
-        while !ee_won_thread_is_stopped(t.thread) {
-            ee_won_thread_wait_signal(t.thread, 1000);
-        }
+    let th = t.thread.as_deref().unwrap();
+    t.in_this.store(th.in_this_thread(), Ordering::Release);
+    while !th.is_stopped() {
+        th.wait_signal(1000);
     }
 }
 unsafe extern "C" fn thread_delete(p: *mut c_void) {
@@ -668,52 +657,49 @@ unsafe extern "C" fn thread_delete(p: *mut c_void) {
     let t = unsafe { Box::from_raw(p as *mut TestThread) };
     log(format!("{} thread destroyed", t.name));
     DESTROYED.store(true, Ordering::Release);
-    // SAFETY: its own thread
-    unsafe { ee_won_thread_free(t.thread) };
+    drop(t);
 }
 fn new_thread(name: &'static str) -> *mut TestThread {
-    let t = Box::into_raw(Box::new(TestThread { name, thread: null_mut(), in_this: AtomicBool::new(false) }));
-    // SAFETY: the new object
-    unsafe {
-        (*t).thread = ee_won_thread_new(EeWonThreadBody {
-            run: Some(thread_run),
-            destroy: Some(thread_delete),
-            context: t as *mut c_void,
-        });
-    }
-    t
+    let mut boxed = Box::new(TestThread { name, thread: None, in_this: AtomicBool::new(false) });
+    let t: *mut TestThread = &mut *boxed;
+    boxed.thread = Some(Box::new(EeWonThread::new(EeWonThreadBody {
+        run: Some(thread_run),
+        destroy: Some(thread_delete),
+        context: t as *mut c_void,
+    })));
+    Box::into_raw(boxed)
 }
 
 fn threads() {
     let t = new_thread("t1");
     // SAFETY: the live thread object (until deleted below)
     unsafe {
-        let th = (*t).thread;
-        log(format!("before start in this thread -> {}", ee_won_thread_in_this_thread(th) as i32));
-        ee_won_thread_start(th);
-        ee_won_thread_start(th);
+        let th = (*t).thread.as_deref().unwrap();
+        log(format!("before start in this thread -> {}", th.in_this_thread() as i32));
+        th.start();
+        th.start();
         let end = Instant::now() + PATIENCE;
         while !(*t).in_this.load(Ordering::Acquire) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));
         }
         log(format!("ThreadFunc saw InThisThread -> {}", (*t).in_this.load(Ordering::Acquire) as i32));
-        log(format!("main in this thread -> {}", ee_won_thread_in_this_thread(th) as i32));
-        ee_won_thread_stop(th, true);
+        log(format!("main in this thread -> {}", th.in_this_thread() as i32));
+        th.stop(true);
         log("stopped");
-        ee_won_thread_stop(th, true);
-        ee_won_thread_wait_for_stop(th);
+        th.stop(true);
+        th.wait_for_stop();
         thread_delete(t as *mut c_void);
     }
     DESTROYED.store(false, Ordering::Release);
     let u = new_thread("t2");
     // SAFETY: the live thread (it deletes itself after the stop)
     unsafe {
-        let th = (*u).thread;
-        ee_won_thread_set_priority(th, 3);
-        ee_won_thread_set_auto_delete(th, true);
-        ee_won_thread_start(th);
+        let th = (*u).thread.as_deref().unwrap();
+        th.set_priority(3);
+        th.set_auto_delete(true);
+        th.start();
         std::thread::sleep(Duration::from_millis(20));
-        ee_won_thread_stop(th, false);
+        th.stop(false);
     }
     let end = Instant::now() + PATIENCE;
     while !DESTROYED.load(Ordering::Acquire) && Instant::now() < end {
@@ -729,7 +715,7 @@ fn op_cases() {
         let y = P::new(make(Kind::Counted, "y"));
         let a = new_op(Kind::Test, "oa", &c, &x);
         // SAFETY: live ops (here and below)
-        let set = unsafe { ee_won_asyncop_container(a.op()) } == c.0 as *mut c_void;
+        let set = a.op().container() == (&*c.0 as *const EeWonOpContainer).cast_mut().cast();
         log(format!("x refs {} container set {}", x.o().refs.load(Ordering::Acquire), set as i32));
         set_completion(&a, Some(&y));
         log(format!(
@@ -738,49 +724,47 @@ fn op_cases() {
             y.o().refs.load(Ordering::Acquire)
         ));
         set_completion(&a, None);
-        let none = unsafe { ee_won_asyncop_completion(a.op()) }.is_null();
+        let none = a.op().completion().is_null();
         log(format!("cleared: y refs {} completion {}", y.o().refs.load(Ordering::Acquire), (!none) as i32));
         set_completion(&a, Some(&x));
-        unsafe {
-            ee_won_asyncop_set_timeout(a.op(), 1234);
-            ee_won_asyncop_set_mode(a.op(), 2);
-            log(format!(
-                "idle set: timeout {} mode {} async {} immediate {}",
-                ee_won_asyncop_timeout(a.op()),
-                ee_won_asyncop_run_mode(a.op()),
-                (ee_won_asyncop_run_mode(a.op()) == 1) as i32,
-                ee_won_asyncop_run_async_immediately(a.op()) as i32
-            ));
-            run_async(&a, u32::MAX);
-            ee_won_asyncop_set_timeout(a.op(), 99);
-            ee_won_asyncop_set_mode(a.op(), 2);
-            log(format!(
-                "pending set: timeout {} mode {} async {}",
-                ee_won_asyncop_timeout(a.op()),
-                ee_won_asyncop_run_mode(a.op()),
-                (ee_won_asyncop_run_mode(a.op()) == 1) as i32
-            ));
-            finish(a.0, WS_SUCCESS as c_long);
-            finish(a.0, WS_TIMED_OUT as c_long);
-            ee_won_asyncop_force_finish(a.op(), WS_KILLED as c_long);
-        }
+        a.op().set_timeout(1234);
+        a.op().set_mode(2);
+        log(format!(
+            "idle set: timeout {} mode {} async {} immediate {}",
+            a.op().timeout(),
+            a.op().run_mode(),
+            (a.op().run_mode() == 1) as i32,
+            a.op().run_async_immediately() as i32
+        ));
+        run_async(&a, u32::MAX);
+        a.op().set_timeout(99);
+        a.op().set_mode(2);
+        log(format!(
+            "pending set: timeout {} mode {} async {}",
+            a.op().timeout(),
+            a.op().run_mode(),
+            (a.op().run_mode() == 1) as i32
+        ));
+        finish(a.0, WS_SUCCESS as c_long);
+        finish(a.0, WS_TIMED_OUT as c_long);
+        a.op().force_finish(WS_KILLED);
         let succeeded = |p: &P| (status(p.0) == 0 && !killed(p.0)) as i32;
         show("finished twice, forced", &[&a]);
         log(format!("succeeded {}", succeeded(&a)));
         c.pump(0);
         show("delivered", &[&a]);
-        unsafe { ee_won_asyncop_force_finish(a.op(), WS_TIMED_OUT as c_long) };
+        a.op().force_finish(WS_TIMED_OUT);
         show("forced after delivery", &[&a]);
         c.pump(0);
         show("forced delivered", &[&a]);
         log(format!("succeeded {}", succeeded(&a)));
-        unsafe { ee_won_asyncop_complete(a.op()) };
+        a.op().complete();
         show("complete with nothing pending", &[&a]);
-        unsafe { ee_won_asyncop_kill(a.op(), true) };
+        a.op().kill(true);
         show("idle killed", &[&a]);
         run_async(&a, u32::MAX);
         show("run after kill", &[&a]);
-        unsafe { ee_won_asyncop_kill(a.op(), true) };
+        a.op().kill(true);
         c.pump(0);
         show("killed delivered", &[&a]);
         log(format!("succeeded {}", succeeded(&a)));
@@ -791,7 +775,7 @@ fn op_cases() {
         show("ob finished", &[&b]);
         c.pump(0);
         show("ob after pump", &[&b]);
-        unsafe { ee_won_asyncop_complete(b.op()) };
+        b.op().complete();
         show("ob completed", &[&b]);
         let t = P::new(make(Kind::Test, "ot"));
         t.o().timed = true;
@@ -801,21 +785,15 @@ fn op_cases() {
         log(format!("ot block hour -> {}", run(&t, 2, 3_600_000)));
         t.o().sleep = 40;
         log(format!("ot block 1ms -> {}", run(&t, 2, 1)));
-        unsafe {
-            log(format!(
-                "ot after: left {} start set {}",
-                ee_won_asyncop_time_left(t.op()),
-                (ee_won_asyncop_start_time(t.op()) != 0) as i32
-            ));
-            t.o().sleep = 0;
-            ee_won_asyncop_set_mode(t.op(), 1);
-            ee_won_asyncop_set_run_async_immediately(t.op(), true);
-        }
+        log(format!("ot after: left {} start set {}", t.op().time_left(), (t.op().start_time() != 0) as i32));
+        t.o().sleep = 0;
+        t.op().set_mode(1);
+        t.op().set_run_async_immediately(true);
         log(format!("ot async hour -> {}", run(&t, 1, 3_600_000)));
         show("ot async", &[&t]);
         c.pump(0);
         let d = new_op(Kind::Test, "od", &c, &x);
-        unsafe { ee_won_asyncop_queue_in_container(d.op()) };
+        d.op().queue_in_container();
         c.pump(0);
         show("od queued idle and pumped", &[&d]);
         log(format!("x refs at end {}", x.o().refs.load(Ordering::Acquire)));
@@ -836,7 +814,7 @@ fn tracker_line(t: *const EeWonOpTracker) -> String {
 
 fn track(parent: &P, child: &P, param: i32) -> *mut c_void {
     // SAFETY: AsyncOpWithTracker::Track over live ops
-    unsafe { ee_won_asyncop_track(parent.op(), parent.o().tracker, child.0, child.op(), param) }
+    unsafe { parent.op().track(parent.o().tracker, child.0, child.op(), param) }
 }
 
 fn trackers() {
@@ -958,7 +936,7 @@ trait SocketThread {
 
 struct Simple {
     ops: *mut EeWonSocketThread,
-    thread: *mut EeWonThread,
+    thread: Option<Box<EeWonThread>>,
 }
 // SAFETY: the Rust objects are shared with the thread as in the C++ class
 unsafe impl Send for Simple {}
@@ -966,31 +944,30 @@ unsafe impl Sync for Simple {}
 unsafe extern "C" fn simple_run(p: *mut c_void) {
     // SAFETY: the Simple the body was made with
     let s = unsafe { &*(p as *const Simple) };
-    // SAFETY: its live thread and op set
-    unsafe {
-        while !ee_won_thread_is_stopped(s.thread) {
-            ee_won_socket_thread_pump_wait(s.ops, s.thread, 20);
-        }
+    let th = s.thread.as_deref().unwrap();
+    while !th.is_stopped() {
+        // SAFETY: its live op set and thread
+        unsafe { ee_won_socket_thread_pump_wait(s.ops, th as *const EeWonThread, 20) };
     }
 }
 unsafe extern "C" fn simple_delete(_p: *mut c_void) {}
 impl Simple {
     fn new() -> Box<Simple> {
         // SAFETY: the table lives for the program
-        let mut s = Box::new(Simple { ops: unsafe { ee_won_socket_thread_new(core()) }, thread: null_mut() });
+        let mut s = Box::new(Simple { ops: unsafe { ee_won_socket_thread_new(core()) }, thread: None });
         let ctx = &mut *s as *mut Simple as *mut c_void;
-        s.thread =
-            ee_won_thread_new(EeWonThreadBody { run: Some(simple_run), destroy: Some(simple_delete), context: ctx });
+        s.thread = Some(Box::new(EeWonThread::new(EeWonThreadBody {
+            run: Some(simple_run),
+            destroy: Some(simple_delete),
+            context: ctx,
+        })));
         s
     }
 }
 impl Drop for Simple {
     fn drop(&mut self) {
-        // SAFETY: ~SocketThreadSimple (every op held killed), then ~ThreadBase
-        unsafe {
-            ee_won_socket_thread_free(self.ops);
-            ee_won_thread_free(self.thread);
-        }
+        // SAFETY: ~SocketThreadSimple (every op held killed), then ~ThreadBase (dropped via field)
+        unsafe { ee_won_socket_thread_free(self.ops) };
     }
 }
 impl SocketThread for Simple {
@@ -1005,16 +982,17 @@ impl SocketThread for Simple {
         unsafe { ee_won_socket_thread_remove(self.ops, p.0) }
     }
     fn pump(&self, wait: u32) {
-        unsafe { ee_won_socket_thread_pump_wait(self.ops, self.thread, wait) }
+        let th = self.thread.as_deref().unwrap();
+        unsafe { ee_won_socket_thread_pump_wait(self.ops, th as *const EeWonThread, wait) }
     }
     fn purge(&self) {
         unsafe { ee_won_socket_thread_purge(self.ops) }
     }
     fn start(&self) {
-        unsafe { ee_won_thread_start(self.thread) }
+        unsafe { self.thread.as_deref().unwrap().start() }
     }
     fn stop(&self, wait: bool) {
-        unsafe { ee_won_thread_stop(self.thread, wait) }
+        self.thread.as_deref().unwrap().stop(wait);
     }
 }
 

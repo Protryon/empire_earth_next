@@ -5,10 +5,9 @@
 //! original's, including its quirks: `Reset` leaves the name without extension and the stat values, and
 //! `NormalizePath` drops only the directory's cache.
 
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, CString};
 
-use crate::ffi::{bytes, give, EeWonByteSink};
-use crate::ffi_parse::CrtCtype;
+use crate::ffi::bytes;
 use crate::path;
 
 /// cbindgen:ignore
@@ -299,28 +298,6 @@ pub unsafe extern "C" fn ee_won_file_new(path: *const u8, length: usize) -> *mut
     Box::into_raw(Box::new(EeWonFile::new(&p)))
 }
 
-/// A copy (the C++ class's copy constructor).
-///
-/// # Safety
-/// `f` is a live file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_clone(f: *const EeWonFile) -> *mut EeWonFile {
-    // SAFETY: the contract
-    Box::into_raw(Box::new(unsafe { (*f).clone() }))
-}
-
-/// `*to = *from` (the copy assignment).
-///
-/// # Safety
-/// Both are live files.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_assign(to: *mut EeWonFile, from: *const EeWonFile) {
-    if !std::ptr::eq(to, from) {
-        // SAFETY: the contract
-        unsafe { *to = (*from).clone() };
-    }
-}
-
 /// # Safety
 /// `f` is from `ee_won_file_new` / `_clone` (or NULL), not used afterwards.
 #[no_mangle]
@@ -346,42 +323,6 @@ pub const EE_WON_FILE_FULL_PATH: i32 = 4;
 pub const EE_WON_FILE_RELATIVE: i32 = 5;
 /// `mFileNameNoExtension` as it is (no computing)
 pub const EE_WON_FILE_NAME_NO_EXTENSION: i32 = 6;
-
-/// One of the file's texts (`EE_WON_FILE_*`) to the sink, computed and cached as the getter did; 1, or 2 where the
-/// original threw.
-///
-/// # Safety
-/// `f` is a live file, `other` one for `EE_WON_FILE_RELATIVE`; `sink` receives the text during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_text(
-    f: *mut EeWonFile,
-    which: i32,
-    other: *const EeWonFile,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    // SAFETY: the contract
-    let f = unsafe { &mut *f };
-    let text: Vec<u8> = match which {
-        EE_WON_FILE_DIRECTORY => f.directory().to_vec(),
-        EE_WON_FILE_NAME => f.file_name().to_vec(),
-        EE_WON_FILE_EXTENSION => f.extension().to_vec(),
-        EE_WON_FILE_FULL_PATH => match f.full_path() {
-            Ok(p) => p.to_vec(),
-            Err(OutOfRange) => return 2,
-        },
-        EE_WON_FILE_NAME_NO_EXTENSION => f.name_no_extension.clone(),
-        EE_WON_FILE_RELATIVE => {
-            // SAFETY: the contract (`other` may be `f`: its path read first)
-            let sub = unsafe { (*other).path.clone() };
-            path::relative(f.directory(), &sub, &CrtCtype)
-        }
-        _ => f.path.clone(),
-    };
-    // SAFETY: the sink's contract
-    unsafe { give(sink, context, &text) };
-    1
-}
 
 // what `ee_won_file_op` does
 /// `SetFilePath(data)`
@@ -462,6 +403,7 @@ pub unsafe extern "C" fn ee_won_file_op(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi_parse::CrtCtype;
 
     #[test]
     fn the_parts_and_their_caches() {

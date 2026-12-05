@@ -8,8 +8,8 @@
 //! printed by `tests/won/won_dirop_test.cpp` over the original's statements before the port. Reached by nothing in
 //! the game (the directory servers are gone).
 
-use crate::dirops::{self, op, EeWonDirRequest, Object, ObjectMod, Request};
-use crate::reqop::{hex, Checked, EeWonReqOp, RequestOp, ST_RECV};
+use crate::dirops::{self, op, Object, ObjectMod, Request};
+use crate::reqop::{hex, Checked, RequestOp, ST_RECV};
 
 /// `DIR_UF_UNIQUEDISPLAYNAME`
 pub const EE_WON_DIR_UF_UNIQUE_DISPLAY_NAME: u32 = 0x01;
@@ -132,40 +132,6 @@ impl RequestOp for DirChangeOp {
 }
 
 // ---- the C ABI
-
-/// An entity change with the members of `fields` (an `EeWonDirRequest` as the original ops filled it), for a C++
-/// `ServerRequestOp` to run.
-///
-/// # Safety
-/// `fields` and everything it points to are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirop_new(fields: *const EeWonDirRequest) -> *mut EeWonReqOp {
-    let r = unsafe { dirops::owned_request(&*fields) };
-    let obj = |o: &Object| DataObject { data_type: o.data_type.to_vec(), data: o.data.map(|d| d.to_vec()) };
-    let o = DirChangeOp {
-        op: r.op,
-        is_service: r.is_service,
-        flags: r.flags,
-        path: r.path.clone(),
-        name: r.name.clone(),
-        display_name: r.display_name.clone(),
-        net_addr: r.net_addr.map(|d| d.to_vec()),
-        new_name: r.new_name.clone(),
-        new_display_name: r.new_display_name.clone(),
-        new_net_addr: r.new_net_addr.map(|d| d.to_vec()),
-        lifespan: r.lifespan,
-        is_unique: r.is_unique,
-        mode: r.mode,
-        objects: r.objects.iter().map(obj).collect(),
-        mods: r
-            .mods
-            .iter()
-            .map(|m| DataObjectMod { offset: m.offset, insert: m.insert, object: obj(&m.object) })
-            .collect(),
-        types: r.types.iter().map(|t| t.to_vec()).collect(),
-    };
-    EeWonReqOp::new(Box::new(o))
-}
 
 #[cfg(test)]
 #[path = "dirchange_tests.rs"]

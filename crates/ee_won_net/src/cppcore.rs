@@ -1069,39 +1069,15 @@ pub(crate) unsafe extern "C" fn n_accept(s: *mut c_void, out: *mut *mut c_void) 
         }
     })
 }
-/// `socket->Accept(out)` for the C++ callers (the drivers): the accepted socket handed to `sink` (which assigns
-/// the caller's `SmartPtr`), on success only.
-///
-/// # Safety
-/// `socket` is a live `AsyncSocket*` as its `RefCount*`; `sink` takes `context` and a `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_accept_to(
-    socket: *mut c_void,
-    sink: unsafe extern "C" fn(context: *mut c_void, accepted: *mut c_void),
-    context: *mut c_void,
-) -> c_long {
-    let mut out = null_mut();
-    // SAFETY: the caller's contract
-    let status = unsafe { n_accept(socket, &mut out) };
-    if status == 0 {
-        // SAFETY: the sink's contract; the reference n_accept took goes after the caller took its own
-        unsafe { sink(context, out) };
-        ref_release(out);
-    }
-    status
-}
 /// `delete transform`: a crypt transform's session reference given back (`~CryptTransform`), a C++ one deleted
 unsafe extern "C" fn n_transform_free(t: *mut c_void) {
     if t.is_null() {
         return;
     }
-    // SAFETY: a transform `add_crypt` or `ee_won_core_add_transform` made, freed once
-    match *unsafe { Box::from_raw(t as *mut CoreTransform) } {
-        // SAFETY: the session's reference the transform held
-        CoreTransform::Crypt(session) => unsafe { crate::hostauth::ee_won_session_release(session) },
-        // SAFETY: the C++ transform's own deletion
-        CoreTransform::Cpp { object, free, .. } => unsafe { free(object) },
-    }
+    // SAFETY: a transform `add_crypt` made, freed once
+    let CoreTransform(session) = *unsafe { Box::from_raw(t as *mut CoreTransform) };
+    // SAFETY: the session's reference the transform held
+    unsafe { crate::hostauth::ee_won_session_release(session) };
 }
 unsafe extern "C" fn n_socket_object(s: *mut c_void) -> *mut EeWonAsyncSocket {
     object_of(s, EeWonCoreObject::Socket).cast()
@@ -1121,52 +1097,23 @@ unsafe extern "C" fn n_close_hook(s: *mut c_void) {
 unsafe extern "C" fn n_kill_hook(s: *mut c_void) {
     socket_hook(s, 2)
 }
-/// A socket's message transform: `CryptTransform` (8 bytes in the original, ServerOp.cpp's `Crypt` until net round
-/// 29: a session handle it holds a reference to; its `Send` encrypts, its `Recv` decrypts), or a C++ `MsgTransform`
-/// (the drivers' own: its virtual `Send` / `Recv` and its deletion through `call` and `free`).
-enum CoreTransform {
-    Crypt(*mut c_void),
-    Cpp {
-        object: *mut c_void,
-        call: unsafe extern "C" fn(object: *mut c_void, message: *mut c_void, send: bool) -> c_long,
-        free: unsafe extern "C" fn(object: *mut c_void),
-    },
-}
+/// A socket's message transform: `CryptTransform` (a session handle it holds a reference to; its `Send` encrypts,
+/// its `Recv` decrypts).
+struct CoreTransform(*mut c_void);
 
 /// `socket->AddMsgTransform(new CryptTransform(session))`: the socket owns the transform.
 pub(crate) fn add_crypt(socket_obj: *mut c_void, session: *mut c_void) {
     let Some(s) = socket(socket_obj) else { return };
     // SAFETY: a live session handle (the caller's)
     unsafe { crate::hostauth::ee_won_session_hold(session) };
-    s.add_transform(Box::into_raw(Box::new(CoreTransform::Crypt(session))) as *mut c_void);
-}
-
-/// `socket->AddMsgTransform(transform)` for a C++ transform: `call(transform, ByteBufferPtr*, send)` runs its
-/// `Send` or `Recv`, `free(transform)` deletes it; the socket owns it.
-///
-/// # Safety
-/// `socket` is a live `AsyncSocket*` (its `RefCount*`); `transform` lives until `free`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_core_add_transform(
-    socket: *mut c_void,
-    transform: *mut c_void,
-    call: unsafe extern "C" fn(object: *mut c_void, message: *mut c_void, send: bool) -> c_long,
-    free: unsafe extern "C" fn(object: *mut c_void),
-) {
-    if let Some(s) = self::socket(socket) {
-        s.add_transform(Box::into_raw(Box::new(CoreTransform::Cpp { object: transform, call, free })) as *mut c_void);
-    }
+    s.add_transform(Box::into_raw(Box::new(CoreTransform(session))) as *mut c_void);
 }
 
 /// The session's `Encrypt` (send) or `Decrypt` (receive) on the message in `*m` (a `ByteBufferPtr`: its one
 /// pointer, a reference held), replaced when the session made a new one.
 fn transform_call(t: *mut c_void, m: *mut c_void, send: bool) -> c_long {
-    // SAFETY: a transform `add_crypt` or `ee_won_core_add_transform` made
-    let session = match unsafe { &*(t as *const CoreTransform) } {
-        CoreTransform::Crypt(session) => *session,
-        // SAFETY: the C++ transform and the socket's message
-        CoreTransform::Cpp { object, call, .. } => return unsafe { call(*object, m, send) },
-    };
+    // SAFETY: a transform `add_crypt` made
+    let session = unsafe { (*(t as *const CoreTransform)).0 };
     // SAFETY: `m` the socket's `ByteBufferPtr*`, alive during the call
     let slot = unsafe { &mut *(m as *mut *mut c_void) };
     // SAFETY: the message's live buffer
@@ -1293,15 +1240,6 @@ unsafe extern "C" fn n_new_peer_auth(conn: *mut c_void, a: *const c_void, ctx: *
     addr.copy_from_slice(six);
     let obj = |p: *mut c_void| crate::hostop::HostObj(p as usize);
     crate::hostcore::new_peer_auth(addr, obj(ctx), auth, obj(conn), true)
-}
-/// The C++ calls of the drivers' server connections (`ServerConnection.cpp`'s table, kept in
-/// tests/won/won_servconn_cpp.h): their stand-in peer authentication and `MsgCallback` overrides.
-///
-/// # Safety
-/// `cpp` is a static table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_bind_cpp(cpp: *const EeWonServerConnCpp) {
-    bind_servconn(cpp);
 }
 /// `StaticConnectCallback` / `StaticKeepAliveCallback`, holding the connection
 fn conn_completion(conn: *mut c_void, keep_alive: bool) -> *mut c_void {

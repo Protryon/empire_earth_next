@@ -20,7 +20,7 @@ use std::ffi::{c_long, c_void};
 
 use crate::hostop::*;
 use crate::ipaddr::Addr;
-use crate::opobj::{self, EeWonAsyncOp};
+use crate::opobj::EeWonAsyncOp;
 use crate::qsock::{self, EeWonQueueSocket};
 use crate::sockobj::EeWonAsyncSocket;
 use crate::sockop::EeWonSocketOp;
@@ -59,7 +59,7 @@ fn run(o: *const EeWonAsyncOp, mode: i32, timeout: u32) -> i64 {
         return 0;
     }
     // SAFETY: a live op's object (the caller holds the op)
-    i64::from(unsafe { opobj::ee_won_asyncop_run(o, mode, timeout) })
+    unsafe { (*o).run(mode, timeout) }
 }
 
 fn status(o: *const EeWonAsyncOp) -> i64 {
@@ -67,7 +67,7 @@ fn status(o: *const EeWonAsyncOp) -> i64 {
         return 0;
     }
     // SAFETY: as `run`
-    i64::from(unsafe { opobj::ee_won_asyncop_status(o) })
+    unsafe { (*o).status() }
 }
 
 /// What a socket op holds to give back: its bytes by its class (`RecvBytesFromOp::GetBytes`, `RecvMsgOp::GetMsg`,
@@ -201,13 +201,13 @@ pub(crate) fn answer(code: i32, o: [Obj; 3], n: [i64; 2], data: &[u8], addr: [u8
         EE_WON_HOST_OP_KILLED => {
             let p = op(send, o[0]);
             // SAFETY: as `run`
-            num(if p.is_null() { 0 } else { i64::from(unsafe { opobj::ee_won_asyncop_killed(p) }) })
+            num(if p.is_null() { 0 } else { i64::from(unsafe { (*p).killed() }) })
         }
         EE_WON_HOST_KILL => {
             let p = op(send, o[0]);
             if !p.is_null() {
                 // SAFETY: as `run`
-                unsafe { opobj::ee_won_asyncop_kill(p, n[0] != 0) };
+                unsafe { (*p).kill(n[0] != 0) };
             }
             num(0)
         }

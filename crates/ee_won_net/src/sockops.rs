@@ -889,89 +889,6 @@ macro_rules! op {
     };
 }
 
-/// `SendBytesOp(data)` (`message` null) / `SendMsgOp(message)` (`is_msg`).
-///
-/// # Safety
-/// `o` is a live op object (so for every call below); `data` and `message` are null or live `ByteBuffer`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_send(
-    o: *const EeWonSocketOp,
-    data: *mut c_void,
-    message: *mut c_void,
-    is_msg: bool,
-) {
-    op!(o).init_send(data as usize, message as usize, is_msg)
-}
-/// `SendBytesToOp(data, address)`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`; `to` is a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_send_to(
-    o: *const EeWonSocketOp,
-    data: *mut c_void,
-    to: *const EeWonIpAddr,
-) {
-    // SAFETY: the caller's value
-    op!(o).init_send_to(data as usize, unsafe { &*to })
-}
-/// `RecvBytesOp(length)` / `RecvMsgOp` (`is_msg`, length 0).
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_recv(o: *const EeWonSocketOp, length: u32, is_msg: bool) {
-    op!(o).init_recv(length, is_msg)
-}
-/// `RecvBytesFromOp(maxLength)`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_recv_from(o: *const EeWonSocketOp, max: u16) {
-    op!(o).init_recv_from(max)
-}
-/// `ConnectOp(address)`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`; `addr` is a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_connect(o: *const EeWonSocketOp, addr: *const EeWonIpAddr) {
-    // SAFETY: the caller's value
-    op!(o).init_connect(unsafe { &*addr })
-}
-/// `AcceptOp`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_accept(o: *const EeWonSocketOp) {
-    op!(o).init_accept()
-}
-/// `RecvCRMsgOp`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_line(o: *const EeWonSocketOp) {
-    op!(o).init_line()
-}
-/// The op of a class (`kind`): its wait flags and members (`bytes` null or a live `ByteBuffer`, `addr` null or a
-/// live value).
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_init_kind(
-    o: *const EeWonSocketOp,
-    kind: EeWonCoreSocketOp,
-    bytes: *mut c_void,
-    addr: *const EeWonIpAddr,
-    size: u32,
-) {
-    // SAFETY: the caller's value
-    op!(o).init_kind(kind, bytes as usize, unsafe { addr.as_ref() }, size)
-}
 /// `SocketOp(kind, socket, bytes, addr, size)` (R6 WON lobby and network round 37: the C++ constructor's
 /// statements): a new op object for the C++ op `op` on `socket` (a reference held), of the class `kind`.
 ///
@@ -994,14 +911,6 @@ pub unsafe extern "C" fn ee_won_socketop_new_kind(
         (*o).init_kind(kind, bytes as usize, addr.as_ref(), size);
         o
     }
-}
-/// The op's class (`EeWonCoreSocketOp`), or -1 for a C++ class of its own.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_class(o: *const EeWonSocketOp) -> i32 {
-    op!(o).class_kind()
 }
 /// The class's `Duplicate`: a new op (no reference yet) or null.
 ///
@@ -1026,25 +935,6 @@ pub unsafe extern "C" fn ee_won_socketop_start(o: *const EeWonSocketOp, timing: 
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_socketop_continue(o: *const EeWonSocketOp, timing: OpTiming) -> std::ffi::c_long {
     op!(o).op_continue(timing) as std::ffi::c_long
-}
-/// `RecvBytesFromOp::RunHook`'s buffer and reset (the base's run follows).
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_recv_from_prepare(o: *const EeWonSocketOp) {
-    op!(o).recv_from_prepare()
-}
-/// `RecvBytesOp::CloseFile(status)` (its `CleanupHook`'s).
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_close_file(
-    o: *const EeWonSocketOp,
-    status: std::ffi::c_long,
-) -> std::ffi::c_long {
-    op!(o).close_file(status as Status) as std::ffi::c_long
 }
 /// `SocketOp::CleanupHook` (2b60c0, R6 WON lobby and network round 37): the op `cpp_op` (the C++ `SocketOp*`) leaves
 /// the socket thread if it was handed there, then a receive's target file is closed (`RecvBytesOp::CloseFile` with
@@ -1093,82 +983,6 @@ pub unsafe extern "C" fn ee_won_socketop_message(o: *const EeWonSocketOp) -> *mu
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_socketop_address(o: *const EeWonSocketOp) -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(op!(o).address()))
-}
-/// `AcceptOp::GetAcceptedSocket`: a borrowed `AsyncSocket*`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_accepted(o: *const EeWonSocketOp) -> *mut c_void {
-    op!(o).accepted() as *mut c_void
-}
-/// A receive's length / a datagram op's maximum.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_length(o: *const EeWonSocketOp) -> u32 {
-    op!(o).length()
-}
-/// `RecvBytesOp::GetBytesRead`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_bytes_read(o: *const EeWonSocketOp) -> u32 {
-    op!(o).bytes_read()
-}
-/// `RecvBytesOp::GetFilePath`: the bytes to `sink`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`; the sink is called during the call only.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_path(
-    o: *const EeWonSocketOp,
-    sink: crate::ffi::EeWonByteSink,
-    context: *mut c_void,
-) {
-    let p = op!(o).path();
-    // SAFETY: the sink's contract
-    unsafe { sink(context, p.as_ptr(), p.len()) }
-}
-/// `SetFilePath`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`; `path` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_path(o: *const EeWonSocketOp, path: *const u8, length: usize) {
-    let p = if path.is_null() || length == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's bytes
-        unsafe { std::slice::from_raw_parts(path, length) }
-    };
-    op!(o).set_path(p)
-}
-/// `SetAppendFile` (0), `SetBinaryFile` (1), `SetSkipBytes` (2).
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_flag(o: *const EeWonSocketOp, which: i32, on: bool) {
-    op!(o).set_flag(which, on)
-}
-/// `SetFileModifyTime`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_modify_time(o: *const EeWonSocketOp, time: i64) {
-    op!(o).set_modify_time(time)
-}
-/// `SetProgressCompletion(completion, interval)`.
-///
-/// # Safety
-/// As `ee_won_socketop_init_send`; `completion` is null or a live completion.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_progress(o: *const EeWonSocketOp, completion: *mut c_void, interval: i32) {
-    op!(o).set_progress(completion as usize, interval)
 }
 
 #[cfg(test)]

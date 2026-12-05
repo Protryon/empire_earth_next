@@ -4,9 +4,6 @@
 //! four functions of WONRegAuth.h forward here. `won_regauth_test` compares them with the original's statements
 //! (golden `golden_regauth.txt`, recorded over RegAuth.cpp).
 
-use std::ffi::c_void;
-
-use crate::ffi::bytes;
 use crate::miscops::{auth_port, password};
 use crate::regkey::{EeWonRegKey, RegValue};
 
@@ -91,61 +88,12 @@ pub const EE_WON_REGAUTH_LOGIN: i32 = 1;
 pub const EE_WON_REGAUTH_COMMUNITY: i32 = 2;
 pub const EE_WON_REGAUTH_PASSWORD: i32 = 3;
 
-/// `ReadAuthSettings`: each value read to `sink` with its `EE_WON_REGAUTH_*` (none for a value left alone); the
-/// port to `*port` when read (`with_server`).
-///
-/// # Safety
-/// `port` is NULL or writable; `sink` receives the texts during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regauth_read(
-    with_server: bool,
-    port: *mut u16,
-    sink: unsafe extern "C" fn(context: *mut c_void, which: i32, bytes: *const u8, length: usize),
-    context: *mut c_void,
-) -> bool {
-    let (ok, s) = read(with_server);
-    let out = |w: i32, v: &Option<Vec<u8>>| {
-        if let Some(v) = v {
-            // SAFETY: the sink's contract
-            unsafe { sink(context, w, v.as_ptr(), v.len()) };
-        }
-    };
-    out(EE_WON_REGAUTH_ADDRESS, &s.address);
-    if let (Some(p), false) = (s.port, port.is_null()) {
-        // SAFETY: the contract
-        unsafe { *port = p };
-    }
-    out(EE_WON_REGAUTH_LOGIN, &s.login);
-    out(EE_WON_REGAUTH_COMMUNITY, &s.community);
-    out(EE_WON_REGAUTH_PASSWORD, &s.password);
-    ok
-}
-
 /// One text argument of `ee_won_regauth_write`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonRegAuthText {
     pub data: *const u8,
     pub length: usize,
-}
-
-/// `WriteAuthSettings`; `address` NULL for the three-value form.
-///
-/// # Safety
-/// Each text holds its length's bytes; `address` is NULL or a text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regauth_write(
-    address: *const EeWonRegAuthText,
-    port: u16,
-    login: EeWonRegAuthText,
-    community: EeWonRegAuthText,
-    pw: EeWonRegAuthText,
-) -> bool {
-    // SAFETY: the contract
-    let t = |x: EeWonRegAuthText| unsafe { bytes(x.data, x.length) };
-    // SAFETY: as above
-    let server = unsafe { address.as_ref() }.map(|a| (t(*a), port));
-    write(server, t(login), t(community), t(pw))
 }
 
 #[cfg(test)]

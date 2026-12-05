@@ -584,55 +584,6 @@ macro_rules! q {
     };
 }
 
-/// `SetRepeatCompletion`.
-///
-/// # Safety
-/// `q` is a live queue object (so for every `ee_won_queuesocket_` call); the objects passed are live C++ objects
-/// of the kinds named or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_set_repeat_completion(q: *const EeWonQueueSocket, c: *mut c_void) {
-    q!(q).set_repeat_completion(c)
-}
-/// `SetCloseCompletion`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_set_close_completion(q: *const EeWonQueueSocket, c: *mut c_void) {
-    q!(q).set_close_completion(c)
-}
-/// `SetQueueCompletion`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_set_queue_completion(q: *const EeWonQueueSocket, c: *mut c_void) {
-    q!(q).set_queue_completion(c)
-}
-/// `StartCloseTimer`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_start_close_timer(q: *const EeWonQueueSocket, timeout: c_long) {
-    q!(q).start_close_timer(timeout)
-}
-/// `CancelCloseTimer`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_cancel_close_timer(q: *const EeWonQueueSocket) {
-    q!(q).cancel_close_timer()
-}
-/// `SetRepeatOp`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_set_repeat_op(q: *const EeWonQueueSocket, op: *mut c_void) {
-    q!(q).set_repeat_op(op)
-}
 /// `QueueOp`.
 ///
 /// # Safety
@@ -640,22 +591,6 @@ pub unsafe extern "C" fn ee_won_queuesocket_set_repeat_op(q: *const EeWonQueueSo
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: c_long) {
     q!(q).queue_op(op, timeout)
-}
-/// `QueueClose`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_queue_close(q: *const EeWonQueueSocket, timeout: c_long) {
-    q!(q).queue_close(timeout)
-}
-/// `QueueOpFast`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_queue_op_fast(q: *const EeWonQueueSocket, op: *mut c_void, timeout: u32) {
-    q!(q).queue_op_fast(op, timeout)
 }
 /// `OpenHook`.
 ///
@@ -786,42 +721,6 @@ pub unsafe extern "C" fn ee_won_lansocket_free(l: *mut EeWonLanSocket) {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(l) });
     }
-}
-/// `GetClient`.
-///
-/// # Safety
-/// `l` is a live LAN socket object (so for every `ee_won_lansocket_` call).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_client(l: *const EeWonLanSocket) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.client()
-}
-/// `SetClient`.
-///
-/// # Safety
-/// As `ee_won_lansocket_client`; `client` is null or a live client.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_set_client(l: *const EeWonLanSocket, client: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.set_client(client)
-}
-/// `mLastMessageTime`.
-///
-/// # Safety
-/// As `ee_won_lansocket_client`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_last_message_time(l: *const EeWonLanSocket) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.last_message_time()
-}
-/// `mLastMessageTime = t`.
-///
-/// # Safety
-/// As `ee_won_lansocket_client`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_set_last_message_time(l: *const EeWonLanSocket, t: i64) {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.set_last_message_time(t)
 }
 
 #[cfg(test)]

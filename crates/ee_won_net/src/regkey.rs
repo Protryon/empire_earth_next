@@ -3,10 +3,6 @@
 //! lower-case hex digits. Since net round 27 the key is a Rust object ([`EeWonRegKey`]: its block, path and open
 //! flag, every method on `PlatConfig*`, ee_plat_core's config.rs); the C++ `RegKey` forwards (RegKey.cpp deleted).
 
-use std::ffi::c_void;
-
-use crate::ffi::{bytes, give};
-
 /// The block every root maps to.
 pub const ROOT_BLOCK: &[u8] = b"won";
 
@@ -278,33 +274,6 @@ pub enum RegValue<'a> {
     Binary(&'a [u8]),
 }
 
-/// `RegKey(root, path, create, nonvolatile)`: a new key opened as `OpenNewKey`.
-///
-/// # Safety
-/// `path` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_new(root: i32, path: *const u8, length: usize) -> *mut EeWonRegKey {
-    let mut key = EeWonRegKey::default();
-    // SAFETY: the caller's bytes
-    key.open_new_key(root, unsafe { bytes(path, length) });
-    Box::into_raw(Box::new(key))
-}
-
-/// # Safety
-/// `key` is from `ee_won_regkey_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_free(key: *mut EeWonRegKey) {
-    if !key.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(key) });
-    }
-}
-
-unsafe fn key<'a>(k: *mut EeWonRegKey) -> &'a mut EeWonRegKey {
-    // SAFETY: a key from ee_won_regkey_new (contract)
-    unsafe { &mut *k }
-}
-
 /// What `ee_won_regkey_op` does.
 pub const EE_WON_REGKEY_IS_OPEN: i32 = 0;
 pub const EE_WON_REGKEY_CLOSE: i32 = 1;
@@ -331,124 +300,6 @@ pub const EE_WON_REGKEY_QUERY_BINARY: i32 = 12;
 pub const EE_WON_REGKEY_LEAF_NAME: i32 = 13;
 /// the block (`mBlock`) to the sink
 pub const EE_WON_REGKEY_BLOCK: i32 = 14;
-
-/// One of RegKey's methods on `key` (`EE_WON_REGKEY_*`): `name` its string argument, `data` its text or bytes,
-/// `*num` its number in and out; results as the method returns them (bools as 0/1), texts to the sink.
-///
-/// # Safety
-/// `k` is a live key; `name` and `data` hold their lengths' bytes (NULL for none); `num` is NULL or writable;
-/// `sink` receives bytes during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_op(
-    k: *mut EeWonRegKey,
-    which: i32,
-    name: *const u8,
-    name_length: usize,
-    data: *const u8,
-    data_length: usize,
-    num: *mut i64,
-    sink: Option<unsafe extern "C" fn(context: *mut c_void, bytes: *const u8, length: usize)>,
-    context: *mut c_void,
-) -> i32 {
-    // SAFETY: the contract
-    let (k, name, data) = unsafe { (key(k), bytes(name, name_length), bytes(data, data_length)) };
-    let n = if num.is_null() { 0 } else { unsafe { *num } };
-    let out = |b: &[u8]| {
-        if let Some(s) = sink {
-            // SAFETY: the sink's contract
-            unsafe { give(s, context, b) }
-        }
-    };
-    match which {
-        EE_WON_REGKEY_IS_OPEN => i32::from(k.open),
-        EE_WON_REGKEY_CLOSE => {
-            k.close();
-            0
-        }
-        EE_WON_REGKEY_OPEN_NEW => i32::from(k.open_new_key(n as i32, name)),
-        EE_WON_REGKEY_DELETE_SUBKEY => i32::from(k.delete_subkey(name)),
-        EE_WON_REGKEY_SET_TEXT => i32::from(k.set_value(name, RegValue::Text(data))),
-        EE_WON_REGKEY_SET_DWORD => i32::from(k.set_value(name, RegValue::Dword(n as u32))),
-        EE_WON_REGKEY_SET_BINARY => i32::from(k.set_value(name, RegValue::Binary(data))),
-        EE_WON_REGKEY_DELETE_VALUE => i32::from(k.delete_value(name)),
-        EE_WON_REGKEY_OPEN_SUBKEY => i32::from(k.open_subkey(name)),
-        EE_WON_REGKEY_GET_TO_BUF | EE_WON_REGKEY_GET_VALUE => {
-            let v = if which == EE_WON_REGKEY_GET_VALUE { k.get_value(name) } else { k.get_to_buf(name) };
-            match v {
-                Some(t) => {
-                    out(&t);
-                    1
-                }
-                None => 0,
-            }
-        }
-        EE_WON_REGKEY_QUERY_DWORD => {
-            let (code, value) = k.query_dword(name);
-            if !num.is_null() {
-                // SAFETY: the contract
-                unsafe { *num = i64::from(value) };
-            }
-            code
-        }
-        EE_WON_REGKEY_QUERY_BINARY => match k.query_binary(name) {
-            None => 1,
-            Some(v) => {
-                if let Binary::Bytes(b) = &v {
-                    out(b);
-                }
-                v.code()
-            }
-        },
-        EE_WON_REGKEY_LEAF_NAME => {
-            out(&k.path);
-            0
-        }
-        EE_WON_REGKEY_BLOCK => {
-            out(&k.block);
-            0
-        }
-        _ => 0,
-    }
-}
-
-/// `GetSubKey(name, child)` or (`delete`) `DeleteSubKey(child)`; the same key as both is the original's statements on
-/// one object.
-///
-/// # Safety
-/// `parent` and `child` are live keys (different ones); `name` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_child(
-    parent: *mut EeWonRegKey,
-    child: *mut EeWonRegKey,
-    delete: bool,
-    name: *const u8,
-    length: usize,
-) -> bool {
-    if parent == child {
-        // SAFETY: the contract
-        let k = unsafe { key(parent) };
-        if delete {
-            if !k.open {
-                return false;
-            }
-            k.close();
-            return EeWonRegKey::delete(&config_block(&k.block, &k.path), None);
-        }
-        let mut copy = k.clone();
-        // SAFETY: the caller's bytes
-        let r = k.get_subkey(unsafe { bytes(name, length) }, &mut copy);
-        *k = copy;
-        return r;
-    }
-    // SAFETY: the contract
-    let (p, c) = unsafe { (key(parent), key(child)) };
-    if delete {
-        p.delete_subkey_of(c)
-    } else {
-        // SAFETY: the caller's bytes
-        p.get_subkey(unsafe { bytes(name, length) }, c)
-    }
-}
 
 #[cfg(test)]
 mod tests {

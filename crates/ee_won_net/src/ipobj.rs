@@ -6,12 +6,11 @@
 //! lookups themselves are `ipaddr.rs`'s since round 2. ServerContext's conversions go through
 //! [`ee_won_ipaddr_to_raw`] / [`ee_won_ipaddr_from_raw`] (servctx.rs's `EeWonAddr`).
 
-use std::ffi::{c_char, c_long, c_void};
+use std::ffi::{c_char, c_long};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
 use ee_base::plat_sys::constants::{PlatSockAddrIn, PLAT_AF_INET};
 
-use crate::ffi::EeWonByteSink;
 use crate::ipaddr::{self, Addr};
 use crate::servctx::EeWonAddr;
 
@@ -277,14 +276,6 @@ pub unsafe extern "C" fn ee_won_ipaddr_free(a: *mut EeWonIpAddr) {
 pub unsafe extern "C" fn ee_won_ipaddr_set_remember_host(a: *mut EeWonIpAddr, on: bool) {
     ip_mut!(a).remember_host = on;
 }
-/// `GetSockAddrIn`: the value's `PlatSockAddrIn` (valid while the value lives and is not set again).
-///
-/// # Safety
-/// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_sockaddr(a: *const EeWonIpAddr) -> *const c_void {
-    (&ip!(a).sa as *const PlatSockAddrIn).cast()
-}
 /// `GetSixByte`: the 6-byte wire form inside the value (the sockaddr's port and address).
 ///
 /// # Safety
@@ -292,29 +283,6 @@ pub unsafe extern "C" fn ee_won_ipaddr_sockaddr(a: *const EeWonIpAddr) -> *const
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ipaddr_six(a: *const EeWonIpAddr) -> *const c_char {
     (&ip!(a).sa.mPort as *const u16).cast()
-}
-/// `Fn2B2660` (a host-order port).
-///
-/// # Safety
-/// As `ee_won_ipaddr_clone`; `host` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_resolve(
-    a: *mut EeWonIpAddr,
-    host: *const u8,
-    length: usize,
-    port: u16,
-) -> bool {
-    // SAFETY: the caller's bytes
-    ip_mut!(a).set_resolve(unsafe { bytes(host, length) }, port)
-}
-/// `Fn2B2890`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_set_resolve`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_host_port(a: *mut EeWonIpAddr, text: *const u8, length: usize) -> bool {
-    // SAFETY: the caller's bytes
-    ip_mut!(a).set_host_port(unsafe { bytes(text, length) })
 }
 /// `SetSixByte`.
 ///
@@ -325,16 +293,6 @@ pub unsafe extern "C" fn ee_won_ipaddr_set_six(a: *mut EeWonIpAddr, six: *const 
     // SAFETY: 6 bytes
     ip_mut!(a).set_six(unsafe { &*(six as *const [u8; 6]) })
 }
-/// `Fn2B2B00`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_clone`; `sa` points at a `PlatSockAddrIn`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_sockaddr(a: *mut EeWonIpAddr, sa: *const c_void) {
-    // SAFETY: the caller's sockaddr (unaligned reads are fine)
-    let sa = unsafe { std::ptr::read_unaligned(sa as *const PlatSockAddrIn) };
-    ip_mut!(a).set_sockaddr(sa)
-}
 /// `Fn2B2C20` (host order).
 ///
 /// # Safety
@@ -342,64 +300,6 @@ pub unsafe extern "C" fn ee_won_ipaddr_set_sockaddr(a: *mut EeWonIpAddr, sa: *co
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ipaddr_set_host_order(a: *mut EeWonIpAddr, host: u32, port: u16) {
     ip_mut!(a).set_host_order(host, port)
-}
-/// `SetWithDefaultPortNoDNS`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_set_resolve`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_no_dns(
-    a: *mut EeWonIpAddr,
-    text: *const u8,
-    length: usize,
-    default_port: u16,
-) -> bool {
-    // SAFETY: the caller's bytes
-    ip_mut!(a).set_no_dns(unsafe { bytes(text, length) }, default_port)
-}
-/// `SetWithDefaultPort`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_set_resolve`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_with_default_port(
-    a: *mut EeWonIpAddr,
-    text: *const u8,
-    length: usize,
-    default_port: u16,
-) -> bool {
-    // SAFETY: the caller's bytes
-    ip_mut!(a).set_with_default_port(unsafe { bytes(text, length) }, default_port)
-}
-/// `GetHostString` to `sink`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_clone`; the sink is called once during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_host_string(
-    a: *const EeWonIpAddr,
-    use_original: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let s = ip!(a).host_string(use_original);
-    // SAFETY: the sink's contract
-    unsafe { sink(context, s.as_ptr(), s.len()) };
-}
-/// `GetHostAndPortString` to `sink`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_host_string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_host_and_port_string(
-    a: *const EeWonIpAddr,
-    use_original: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let s = ip!(a).host_and_port_string(use_original);
-    // SAFETY: the sink's contract
-    unsafe { sink(context, s.as_ptr(), s.len()) };
 }
 /// `GetPort`.
 ///
@@ -416,14 +316,6 @@ pub unsafe extern "C" fn ee_won_ipaddr_port(a: *const EeWonIpAddr) -> u16 {
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ipaddr_set_port(a: *mut EeWonIpAddr, port: u16) {
     ip_mut!(a).set_port(port)
-}
-/// `GetHost`.
-///
-/// # Safety
-/// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_host(a: *const EeWonIpAddr) -> c_long {
-    ip!(a).host() as c_long
 }
 /// `IsValid`.
 ///

@@ -20,8 +20,8 @@ use crate::cfgobject::{
 use crate::cfgparser::EeWonCfgParser;
 use crate::ffi::EeWonByteSink;
 use crate::ffi_parse::{
-    ee_won_parser_check_next_char, ee_won_parser_format_bool, ee_won_parser_format_i64, ee_won_parser_read_bool,
-    ee_won_parser_read_int, ee_won_parser_read_string, ee_won_parser_read_wstring,
+    ee_won_parser_check_next_char, ee_won_parser_read_bool, ee_won_parser_read_int, ee_won_parser_read_string,
+    ee_won_parser_read_wstring,
 };
 use crate::titlecfg::{self, EeWonTitleFlags, EeWonTitleInstr, Title};
 
@@ -206,7 +206,7 @@ fn read_int_list_list(sp: &mut EeWonCfgStringParser, list: &mut Vec<Vec<i32>>) -
 }
 
 fn format_i64(v: i64, out: &mut Vec<u8>) {
-    unsafe { ee_won_parser_format_i64(v, sink_vec, out as *mut Vec<u8> as *mut c_void) };
+    out.extend_from_slice(v.to_string().as_bytes());
 }
 
 impl ValObj {
@@ -276,7 +276,7 @@ impl ValObj {
     unsafe fn write(&self, out: &mut Vec<u8>) {
         unsafe {
             match &self.v {
-                Val::Bool(p, _) => ee_won_parser_format_bool(**p, sink_vec, out as *mut Vec<u8> as *mut c_void),
+                Val::Bool(p, _) => out.extend_from_slice(crate::parser::format_bool(**p)),
                 Val::U16(p, _) => format_i64(**p as i64, out),
                 Val::Int(p, _) => format_i64(**p as i64, out),
                 Val::Str(p, _) => out.extend_from_slice(&**p),
@@ -706,24 +706,6 @@ pub unsafe extern "C" fn ee_won_titleobj_ref(o: *mut EeWonTitleObj, add: bool) {
     unsafe { title_host(op, o as *mut c_void, 0, 0, 0, 0, std::ptr::null_mut()) };
 }
 
-/// The object's group (for `cfgobject`'s queries: the keys, the children).
-///
-/// # Safety
-/// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_group(o: *mut EeWonTitleObj) -> *mut EeWonCfgObject {
-    unsafe { (*o).obj }
-}
-
-/// The object's kind.
-///
-/// # Safety
-/// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_kind(o: *mut EeWonTitleObj) -> EeWonTitleObjKind {
-    unsafe { (*o).kind }
-}
-
 /// `ParseTopLevel` of the file `path` (`n` bytes) on the parser `p`: 1 or 0, or -2 for a `FileReaderException`
 /// (its text to the sink).
 ///
@@ -753,30 +735,6 @@ pub unsafe extern "C" fn ee_won_titleobj_parse(
             -2
         }
     }
-}
-
-/// `ToString` (`include_name` a title's flag) to the sink.
-///
-/// # Safety
-/// `o` is a live object; the sink is valid with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_text(
-    o: *mut EeWonTitleObj,
-    include_name: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    give(sink, context, &unsafe { &*o }.to_text(include_name));
-}
-
-/// The object's members as one text (the driver prints the C++ object's the same way): the kind, the names, every
-/// member in declaration order (bytes in hex, wide texts as hex units, lists in brackets).
-///
-/// # Safety
-/// `o` is a live object; the sink is valid with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_dump(o: *mut EeWonTitleObj, sink: EeWonByteSink, context: *mut c_void) {
-    give(sink, context, &dump(unsafe { &*o }));
 }
 
 fn hex(out: &mut Vec<u8>, b: &[u8]) {

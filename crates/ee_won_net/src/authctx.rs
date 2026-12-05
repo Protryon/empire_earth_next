@@ -9,11 +9,9 @@
 //! Reached only by the internet login (the servers are gone) and by direct-connect games with the CD-key check (peer
 //! auth reads the certificate, not these).
 
-use std::ffi::{c_char, c_ulong, c_void};
+use std::ffi::{c_char, c_ulong};
 
-use crate::ffi::EeWonByteSink;
 use crate::md5::Md5;
-use crate::text;
 use crate::wire::Writer;
 
 /// One login secret: its expiry (0 until the login that sent it is committed) and its 8 bytes.
@@ -271,37 +269,6 @@ mod stdio {
     }
 }
 
-/// The secret list (opaque): `AuthContext::mSecrets`.
-pub struct EeWonAuthSecrets(Secrets);
-
-#[no_mangle]
-pub extern "C" fn ee_won_auth_secrets_new() -> *mut EeWonAuthSecrets {
-    Box::into_raw(Box::new(EeWonAuthSecrets(Secrets::default())))
-}
-
-/// # Safety
-/// `s` is from `ee_won_auth_secrets_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_free(s: *mut EeWonAuthSecrets) {
-    if !s.is_null() {
-        drop(unsafe { Box::from_raw(s) });
-    }
-}
-
-unsafe fn secrets<'a>(s: *mut EeWonAuthSecrets) -> &'a mut Secrets {
-    // SAFETY: a list from ee_won_auth_secrets_new (contract)
-    unsafe { &mut (*s).0 }
-}
-
-/// `LoadSecretList`: the list emptied, then read from the file; false when it cannot open.
-///
-/// # Safety
-/// `s` is a list, `path` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_load(s: *mut EeWonAuthSecrets, path: *const c_char) -> bool {
-    unsafe { load_secrets(secrets(s), path) }
-}
-
 /// `LoadSecretList` into a list (authlogin.rs's login holds one).
 ///
 /// # Safety
@@ -327,15 +294,6 @@ pub(crate) unsafe fn load_secrets(list: &mut Secrets, path: *const c_char) -> bo
     true
 }
 
-/// `SaveSecretList`: false when the file cannot be created.
-///
-/// # Safety
-/// `s` is a list, `path` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_save(s: *mut EeWonAuthSecrets, path: *const c_char) -> bool {
-    unsafe { save_secrets(secrets(s), path) }
-}
-
 /// `SaveSecretList` of a list.
 ///
 /// # Safety
@@ -352,176 +310,6 @@ pub(crate) unsafe fn save_secrets(list: &Secrets, path: *const c_char) -> bool {
         stdio::fclose(file);
     }
     true
-}
-
-/// # Safety
-/// `s` is a list, `key` 8 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_add(s: *mut EeWonAuthSecrets, key: *const u8) {
-    let key = unsafe { *(key as *const [u8; 8]) };
-    unsafe { secrets(s) }.add(key);
-}
-
-/// # Safety
-/// `s` is a list, `key` 8 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_remove(s: *mut EeWonAuthSecrets, key: *const u8) -> bool {
-    let key = unsafe { &*(key as *const [u8; 8]) };
-    unsafe { secrets(s) }.remove(key)
-}
-
-/// # Safety
-/// `s` is a list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_commit(s: *mut EeWonAuthSecrets, auth_time: i64, duration: i64) -> bool {
-    unsafe { secrets(s) }.commit(auth_time, duration)
-}
-
-/// # Safety
-/// `s` is a list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_count(s: *mut EeWonAuthSecrets) -> usize {
-    unsafe { secrets(s) }.list.len()
-}
-
-/// `AppendLoginSecrets`' bytes, to the sink.
-///
-/// # Safety
-/// `s` is a list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_secrets_login(
-    s: *mut EeWonAuthSecrets,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let b = unsafe { secrets(s) }.login_bytes();
-    unsafe { sink(context, b.as_ptr(), b.len()) };
-}
-
-/// One entry of the login's maps across the C ABI: a name (UTF-16 LE bytes), a second text (UTF-16 LE bytes: a
-/// nickname's value), bytes (a CD key, user data, a file hash) when `present`, and more bytes (the keyed hash
-/// data).
-#[repr(C)]
-pub struct EeWonAuthEntry {
-    pub name: *const u8,
-    pub name_len: usize,
-    pub value: *const u8,
-    pub value_len: usize,
-    pub bytes: *const u8,
-    pub bytes_len: usize,
-    pub extra: *const u8,
-    pub extra_len: usize,
-    pub present: bool,
-}
-
-unsafe fn raw<'a>(p: *const u8, n: usize) -> &'a [u8] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: `n` bytes (contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-unsafe fn entries<'a>(p: *const EeWonAuthEntry, n: usize) -> &'a [EeWonAuthEntry] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: `n` entries (contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-impl EeWonAuthEntry {
-    unsafe fn name(&self) -> Vec<u16> {
-        text::utf16_from_le_bytes(unsafe { raw(self.name, self.name_len) })
-    }
-    unsafe fn value(&self) -> Vec<u16> {
-        text::utf16_from_le_bytes(unsafe { raw(self.value, self.value_len) })
-    }
-    unsafe fn bytes(&self) -> Option<Vec<u8>> {
-        self.present.then(|| unsafe { raw(self.bytes, self.bytes_len) }.to_vec())
-    }
-    unsafe fn community(&self) -> Community {
-        Community {
-            name: unsafe { self.name() },
-            cd_key: unsafe { self.bytes() },
-            simple_hash: Vec::new(),
-            keyed_hash_data: unsafe { raw(self.extra, self.extra_len) }.to_vec(),
-        }
-    }
-}
-
-/// `AppendCommunityData`'s block, to the sink. `communities[i].bytes` is the community's valid CD key's bytes
-/// (`present` false without one).
-///
-/// # Safety
-/// Each array holds its count of entries, each entry's pointers their lengths; `s` is a list.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_auth_community_data(
-    communities: *const EeWonAuthEntry,
-    community_count: usize,
-    joins: *const EeWonAuthEntry,
-    join_count: usize,
-    user_data: *const EeWonAuthEntry,
-    user_data_count: usize,
-    nicknames: *const EeWonAuthEntry,
-    nickname_count: usize,
-    s: *mut EeWonAuthSecrets,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let d = unsafe {
-        CommunityData {
-            communities: entries(communities, community_count).iter().map(|e| e.community()).collect(),
-            joins: entries(joins, join_count).iter().map(|e| (e.name(), e.bytes())).collect(),
-            user_data: entries(user_data, user_data_count).iter().map(|e| (e.name(), e.bytes())).collect(),
-            nicknames: entries(nicknames, nickname_count).iter().map(|e| (e.name(), e.value())).collect(),
-        }
-    };
-    let b = community_data(&d, unsafe { secrets(s) });
-    unsafe { sink(context, b.as_ptr(), b.len()) };
-}
-
-/// `AppendHashes`' block, to the sink: per community its name, its file hash in `bytes` and its section hashes in
-/// `extra`.
-///
-/// # Safety
-/// `communities` holds `count` entries; `challenge` its length.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_hashes(
-    communities: *const EeWonAuthEntry,
-    count: usize,
-    challenge: *const u8,
-    challenge_len: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let list: Vec<Community> = unsafe { entries(communities, count) }
-        .iter()
-        .map(|e| unsafe {
-            Community {
-                name: e.name(),
-                cd_key: None,
-                simple_hash: raw(e.bytes, e.bytes_len).to_vec(),
-                keyed_hash_data: raw(e.extra, e.extra_len).to_vec(),
-            }
-        })
-        .collect();
-    let b = hashes(&list, unsafe { raw(challenge, challenge_len) });
-    unsafe { sink(context, b.as_ptr(), b.len()) };
-}
-
-/// `StartAutoRefresh`'s decision: the wait in seconds, or -1 for no timer.
-#[no_mangle]
-pub extern "C" fn ee_won_auth_auto_refresh_wait(
-    enabled: bool,
-    force: bool,
-    peer_valid: bool,
-    expire_delta: i64,
-) -> i64 {
-    auto_refresh_wait(enabled, force, peer_valid, expire_delta).unwrap_or(-1)
 }
 
 #[cfg(test)]

@@ -10,7 +10,6 @@
 //! at one place, `WonThrow` ([`ee_won_exc_take`]).
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 
 /// What an op answers when its statement threw (the exception recorded here): C++'s `kWonThrown`.
 pub const EE_WON_THROWN: isize = isize::MIN;
@@ -72,40 +71,6 @@ pub fn take() -> (EeWonExcKind, bool, Vec<u8>) {
         let kind = std::mem::replace(&mut p.kind, EeWonExcKind::None);
         (kind, std::mem::take(&mut p.flag), std::mem::take(&mut p.text))
     })
-}
-
-/// The C++ `catch`: records the exception it caught (`text` `n` bytes).
-///
-/// # Safety
-/// `text` is NULL or holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_exc_set(kind: EeWonExcKind, flag: bool, text: *const u8, n: usize) {
-    let t: &[u8] = if text.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(text, n) }
-    };
-    raise(kind, flag, t);
-}
-
-/// The C++ `WonThrow`: the recorded exception taken, its text to the sink, its flag at `flag`; its kind answered.
-///
-/// # Safety
-/// `sink` is called with `context`; `flag` is a live bool.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_exc_take(
-    sink: crate::ffi::EeWonByteSink,
-    context: *mut c_void,
-    flag: *mut bool,
-) -> EeWonExcKind {
-    let (kind, f, text) = take();
-    // SAFETY: the contract
-    unsafe {
-        *flag = f;
-        sink(context, text.as_ptr(), text.len());
-    }
-    kind
 }
 
 #[cfg(test)]

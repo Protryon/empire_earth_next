@@ -1309,21 +1309,6 @@ pub unsafe extern "C" fn ee_won_routeop_text(
     unsafe { sink(context, t.as_ptr(), t.len()) }
 }
 
-/// Assigns a text member from `count` UTF-16 units.
-///
-/// # Safety
-/// `op` is a live op; `units` holds `count` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_text(op: *mut EeWonRouteOp, which: i32, units: *const u16, count: usize) {
-    let t = if units.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(units, count) }.to_vec()
-    };
-    unsafe { op_mut(op) }.set_text(which, t);
-}
-
 /// Assigns a text member from `count` `wchar_t`s of `wchar_size` bytes (R6 WON round 33: RoutingOp::SetText's
 /// conversion to UTF-16, WideAppendUtf16LE's, is Rust's).
 ///
@@ -1345,42 +1330,6 @@ pub unsafe extern "C" fn ee_won_routeop_set_text_wide(
 /// Receives one recipient id.
 pub type EeWonRouteIdSink = unsafe extern "C" fn(context: *mut c_void, id: u16);
 
-/// The recipients, each to `sink` in order (R6 WON round 33: RoutingOp::Recipients' copy).
-///
-/// # Safety
-/// `op` is a live op; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_ids_each(
-    op: *const EeWonRouteOp,
-    sink: EeWonRouteIdSink,
-    context: *mut c_void,
-) {
-    for &id in &unsafe { op_ref(op) }.ids {
-        // SAFETY: the caller's sink
-        unsafe { sink(context, id) };
-    }
-}
-
-/// `mDataType` into `sink`.
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_data_type(op: *const EeWonRouteOp, sink: EeWonByteSink, context: *mut c_void) {
-    let o = unsafe { op_ref(op) };
-    unsafe { crate::ffi::give(sink, context, &o.data_type) }
-}
-
-/// Assigns `mDataType`.
-///
-/// # Safety
-/// `op` is a live op; `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_data_type(op: *mut EeWonRouteOp, data: *const u8, length: usize) {
-    let d = unsafe { crate::ffi::bytes(data, length) }.to_vec();
-    unsafe { op_mut(op) }.data_type = d;
-}
-
 /// `mData` into `sink`; false (the sink not called) for a null buffer.
 ///
 /// # Safety
@@ -1398,16 +1347,6 @@ pub unsafe extern "C" fn ee_won_routeop_data(
         }
         None => false,
     }
-}
-
-/// Assigns `mData` (`present` false: a null buffer).
-///
-/// # Safety
-/// `op` is a live op; `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_data(op: *mut EeWonRouteOp, present: bool, data: *const u8, length: usize) {
-    let d = present.then(|| unsafe { crate::ffi::bytes(data, length) }.to_vec());
-    unsafe { op_mut(op) }.data = d;
 }
 
 /// The recipients: copies up to `capacity` into `out`, returns how many there are.

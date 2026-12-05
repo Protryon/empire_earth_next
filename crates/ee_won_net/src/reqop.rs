@@ -226,15 +226,6 @@ pub unsafe extern "C" fn ee_won_reqop_length_field_size(op: *const EeWonReqOp) -
     unsafe { (*op).op.length_field_size() }
 }
 
-/// The `mUseAuth2` the op asks for.
-///
-/// # Safety
-/// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_use_auth2(op: *const EeWonReqOp) -> bool {
-    unsafe { (*op).op.use_auth2() }
-}
-
 /// The op's `RunHook` statements before the base's, for the request's `mAuthType`: false when the op finished
 /// instead (`*finish` the status to finish with; the base's `RunHook` does not run).
 ///
@@ -249,24 +240,6 @@ pub unsafe extern "C" fn ee_won_reqop_run_hook(op: *mut EeWonReqOp, auth_type: i
     }
     op.run_hook();
     true
-}
-
-/// Whether the op's request reads the certificate's user id (the C++ reads it only then).
-///
-/// # Safety
-/// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_needs_user_id(op: *const EeWonReqOp) -> bool {
-    unsafe { (*op).op.needs_user_id() }
-}
-
-/// The certificate's user id and `WONTickCount()`, before `GetNextRequest` and before `CheckResponse`.
-///
-/// # Safety
-/// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_set_env(op: *mut EeWonReqOp, user_id: u32, now: u32) {
-    unsafe { (*op).op.set_env(user_id, now) }
 }
 
 /// A result's bytes (the op's `EE_WON_REQOP_*` number) into `sink`: false (and no call) when it has none.
@@ -289,66 +262,6 @@ pub unsafe extern "C" fn ee_won_reqop_bytes(
     }
 }
 
-/// A result's bytes by number and element (a list's index) into `sink`: false (and no call) when it has none.
-///
-/// # Safety
-/// `op` is a live op; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_bytes_at(
-    op: *const EeWonReqOp,
-    which: i32,
-    index: i64,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { (*op).op.bytes_at(which, index) } {
-        Some(b) => {
-            unsafe { sink(context, b.as_ptr(), b.len()) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// A result's number by number and element.
-///
-/// # Safety
-/// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_num_at(op: *const EeWonReqOp, which: i32, index: i64) -> i64 {
-    unsafe { (*op).op.num_at(which, index) }
-}
-
-/// A setter by number (a number and bytes).
-///
-/// # Safety
-/// `op` is a live op; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_set(op: *mut EeWonReqOp, which: i32, num: i64, data: *const u8, len: usize) {
-    let d = unsafe { crate::ffi::bytes(data, len) };
-    unsafe { (*op).op.set(which, num, d) }
-}
-
-/// A result list of directory entities, each to `sink`; the count.
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_entities(
-    op: *const EeWonReqOp,
-    which: i32,
-    index: i64,
-    sink: crate::dir::EeWonDirEntitySink,
-    context: *mut c_void,
-) -> usize {
-    let list = unsafe { (*op).op.entities(which, index) };
-    for e in &list {
-        // SAFETY: the sink's contract
-        unsafe { crate::dir::give(e, sink, context) };
-    }
-    list.len()
-}
-
 /// A result's number (the op's `EE_WON_REQOP_*` number).
 ///
 /// # Safety
@@ -356,65 +269,6 @@ pub unsafe extern "C" fn ee_won_reqop_entities(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_reqop_num(op: *const EeWonReqOp, which: i32) -> i64 {
     unsafe { (*op).op.num(which) }
-}
-
-/// `GetNextRequest`: the request into `sink` (when there is one), the status returned.
-///
-/// # Safety
-/// `op` is a live op; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_next_request(
-    op: *mut EeWonReqOp,
-    field_size: u8,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    let (status, request) = unsafe { (*op).op.next_request(field_size) };
-    if let Some(r) = request {
-        unsafe { sink(context, r.as_ptr(), r.len()) };
-    }
-    status
-}
-
-/// `CheckResponse` over the reply: the status returned, `*verdict` an `EE_WON_REQOP_*`.
-///
-/// # Safety
-/// `op` is a live op; `data` holds `len` bytes; `verdict` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_check_response(
-    op: *mut EeWonReqOp,
-    data: *const u8,
-    len: usize,
-    verdict: *mut i32,
-) -> i32 {
-    let reply = unsafe { crate::ffi::bytes(data, len) };
-    let (v, s) = match unsafe { (*op).op.check_response(reply) } {
-        Checked::Status(s) => (EE_WON_REQOP_STATUS, s),
-        Checked::InvalidHeader => (EE_WON_REQOP_INVALID_HEADER, 0),
-        Checked::Cut | Checked::Datagram => (EE_WON_REQOP_CUT, 0),
-        Checked::ServerError(e) => (EE_WON_REQOP_SERVER_ERROR, e),
-    };
-    unsafe { *verdict = v };
-    s
-}
-
-/// `Reset`.
-///
-/// # Safety
-/// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_reset(op: *mut EeWonReqOp) {
-    unsafe { (*op).op.reset() }
-}
-
-/// The op's members as the drivers print them, into `sink`.
-///
-/// # Safety
-/// `op` is a live op; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_describe(op: *const EeWonReqOp, sink: EeWonByteSink, context: *mut c_void) {
-    let d = unsafe { (*op).op.describe() };
-    unsafe { sink(context, d.as_ptr(), d.len()) }
 }
 
 #[cfg(test)]

@@ -9,7 +9,6 @@
 use std::ffi::c_void;
 
 use crate::blowfish::Blowfish;
-use crate::ffi::{give, EeWonByteSink};
 use crate::wire::{PastEnd, Reader, Writer};
 
 // ---- FindPatchOp
@@ -205,96 +204,6 @@ pub struct EeWonPatchHooks {
     pub compare: unsafe extern "C" fn(*mut c_void, *const u8, usize, *const u8, usize) -> i32,
     /// in the valid set (`GetValidPatchList`) or the filtered set (`GetHighestPatchList`)
     pub in_set: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> bool,
-}
-
-unsafe fn sl<'a>(p: *const u8, n: usize) -> &'a [u8] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-/// Which list: 0 `GetPatchList`, 1 `GetValidPatchList`, 2 `GetHighestPatchList(from, to)`. The chosen patches'
-/// indices go to `put` in the list's order.
-///
-/// # Safety
-/// The pointers hold their lengths; the hooks and `put` are callable with their contexts.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_findpatch_list(
-    which: i32,
-    from: *const u8,
-    from_len: usize,
-    to: *const u8,
-    to_len: usize,
-    patches: *const EeWonPatchRef,
-    count: usize,
-    hooks: *const EeWonPatchHooks,
-    put: unsafe extern "C" fn(*mut c_void, usize),
-    put_context: *mut c_void,
-) {
-    let refs =
-        if patches.is_null() || count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(patches, count) } };
-    let list: Vec<Patch> =
-        refs.iter().map(|p| unsafe { Patch { from: sl(p.from, p.from_len), to: sl(p.to, p.to_len) } }).collect();
-    let h = unsafe { *hooks };
-    let mut cmp = |a: &[u8], b: &[u8]| unsafe { (h.compare)(h.context, a.as_ptr(), a.len(), b.as_ptr(), b.len()) };
-    let mut in_set = |a: &[u8]| unsafe { (h.in_set)(h.context, a.as_ptr(), a.len()) };
-    let from = unsafe { sl(from, from_len) };
-    let out = match which {
-        0 => patch_list(from, &list, &mut cmp),
-        1 => valid_patch_list(from, &list, &mut cmp, &mut in_set),
-        _ => highest_patch_list(from, unsafe { sl(to, to_len) }, &list, &mut cmp, &mut in_set),
-    };
-    for i in out {
-        unsafe { put(put_context, i) };
-    }
-}
-
-/// [`patch_id_split`]: the `~`'s position, -1 for none.
-///
-/// # Safety
-/// `id` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_findpatch_id_split(id: *const u8, len: usize) -> isize {
-    patch_id_split(unsafe { sl(id, len) }).map_or(-1, |p| p as isize)
-}
-
-/// [`le32_field`]: false unless the data is 4 bytes long.
-///
-/// # Safety
-/// `data` holds `len` bytes; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_findpatch_le32(data: *const u8, len: usize, out: *mut u32) -> bool {
-    match le32_field(unsafe { sl(data, len) }) {
-        Some(v) => {
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
-}
-
-/// [`password`] handed to `sink`; false where the cipher gave nothing (the original's NULL).
-///
-/// # Safety
-/// `data` holds `len` bytes; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regauth_password(
-    decrypt: bool,
-    data: *const u8,
-    len: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    match password(decrypt, unsafe { sl(data, len) }) {
-        Some(v) => {
-            unsafe { give(sink, context, &v) };
-            true
-        }
-        None => false,
-    }
 }
 
 /// [`auth_port`].

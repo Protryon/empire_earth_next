@@ -1390,30 +1390,6 @@ pub unsafe extern "C" fn ee_won_cfgo_get_all_key_values(
     unsafe { sink(context, out.as_ptr(), out.len()) };
 }
 
-/// The base `SetKeyValue`: 0 parsed, 2 a parse error, 1 an unknown key.
-///
-/// # Safety
-/// `o` is a group; `key` holds `n` bytes; `sp` a C++ StringParser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_set_key_value(
-    o: *mut EeWonCfgObject,
-    key: *const u8,
-    n: usize,
-    sp: *mut EeWonCfgStringParser,
-) -> i32 {
-    let cx = cx_of(o, std::ptr::null_mut());
-    let v = match find(&unsafe { obj(o) }.keys, unsafe { text(key, n) }) {
-        Some(at) => unsafe { obj(o) }.keys[at].1,
-        None => return 1,
-    };
-    if cx.op(EeWonCfgoOp::ValRead, v, sp as isize, 0, 0, 0) != 0 {
-        cx.op(EeWonCfgoOp::ValSetDefault, v, 0, 0, 0, 0);
-        0
-    } else {
-        2
-    }
-}
-
 /// `ReadGroupStart` into the caller's strings (to the sinks, each only when read).
 ///
 /// # Safety
@@ -1470,21 +1446,6 @@ pub unsafe extern "C" fn ee_won_cfgo_parse_group(
     x: *mut c_void,
 ) -> i32 {
     ret(parse_group(cx_of(o, x), o, p, check, skip, pre_post, read_start))
-}
-
-/// `SkipGroup`.
-///
-/// # Safety
-/// As `ee_won_cfgo_parse_top_level`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_skip_group(
-    o: *mut EeWonCfgObject,
-    p: *mut c_void,
-    check: bool,
-    read_start: bool,
-    x: *mut c_void,
-) -> i32 {
-    ret(skip_group(cx_of(o, x), p, check, read_start))
 }
 
 /// `ParseChild`.

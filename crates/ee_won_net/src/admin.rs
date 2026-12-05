@@ -8,7 +8,6 @@
 
 use std::ffi::c_void;
 
-use crate::ffi::EeWonByteSink;
 use crate::wire::{PastEnd, Reader, Writer};
 
 /// A request field.
@@ -249,14 +248,6 @@ fn account(r: &mut Reader, out: &mut Vec<EeWonAdminField>) -> Result<(), PastEnd
 
 // ---- the C ABI
 
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
 /// A member handed over.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -266,44 +257,8 @@ pub struct EeWonAdminValue {
     pub len: usize,
 }
 
-/// An op's request data into `sink` (`values`: its members in its table's order).
-///
-/// # Safety
-/// `values` holds `count` values whose byte ranges are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_admin_request(
-    op: i32,
-    values: *const EeWonAdminValue,
-    count: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let v: Vec<Value> = unsafe { slice(values, count) }
-        .iter()
-        .map(|x| Value { num: x.num, bytes: unsafe { slice(x.data, x.len) } })
-        .collect();
-    let m = request(op, &v);
-    unsafe { sink(context, m.as_ptr(), m.len()) }
-}
-
 /// The values of a reply, handed over once.
 pub type EeWonAdminSink = unsafe extern "C" fn(context: *mut c_void, fields: *const EeWonAdminField, count: usize);
-
-/// A reply's values into `sink`.
-///
-/// # Safety
-/// `data` holds `len` bytes; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_admin_reply(
-    op: i32,
-    data: *const u8,
-    len: usize,
-    sink: EeWonAdminSink,
-    context: *mut c_void,
-) {
-    let f = reply(op, unsafe { slice(data, len) });
-    unsafe { sink(context, f.as_ptr(), f.len()) }
-}
 
 #[cfg(test)]
 mod tests {

@@ -608,38 +608,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_free(r: *mut EeWonUdpRecvOp) {
         drop(unsafe { Box::from_raw(r) });
     }
 }
-/// `SetUDPManager` (a `UDPManager*` as `RefCount*`, or null).
-///
-/// # Safety
-/// `r` is live; `manager` null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_set_manager(r: *const EeWonUdpRecvOp, manager: *mut c_void) {
-    obj!(r).set_manager(manager as usize)
-}
-/// The manager (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_manager(r: *const EeWonUdpRecvOp) -> *mut c_void {
-    obj!(r).manager() as *mut c_void
-}
-/// `SetSocket` (a `QueueSocket*` as `RefCount*`, or null): not the op's own.
-///
-/// # Safety
-/// `r` is live; `socket` null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_set_socket(r: *const EeWonUdpRecvOp, socket: *mut c_void) {
-    obj!(r).set_socket(socket as usize)
-}
-/// The socket (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_socket(r: *const EeWonUdpRecvOp) -> *mut c_void {
-    obj!(r).socket() as *mut c_void
-}
 /// The from address, a new value.
 ///
 /// # Safety
@@ -656,14 +624,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_address(r: *const EeWonUdpRecvOp) -> *
 pub unsafe extern "C" fn ee_won_udprecvop_set_address(r: *const EeWonUdpRecvOp, addr: *const EeWonIpAddr) {
     // SAFETY: the caller's value
     obj!(r).set_address(unsafe { &*addr })
-}
-/// The received datagram (a `ByteBuffer*` as `RefCount*`, null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_msg(r: *const EeWonUdpRecvOp) -> *mut c_void {
-    obj!(r).msg() as *mut c_void
 }
 /// `SetMsg`.
 ///
@@ -684,22 +644,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_set_verifier(
     context: *mut c_void,
 ) {
     obj!(r).set_verifier(verifier as usize, context as usize)
-}
-/// The check function (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_verifier(r: *const EeWonUdpRecvOp) -> *mut c_void {
-    obj!(r).verifier().0 as *mut c_void
-}
-/// The check's context.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_verifier_context(r: *const EeWonUdpRecvOp) -> *mut c_void {
-    obj!(r).verifier().1 as *mut c_void
 }
 /// `RecvCallback`: a datagram from `from` (`data` null for none).
 ///
@@ -738,20 +682,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_run(r: *const EeWonUdpRecvOp) {
     obj!(r).run()
 }
 
-/// A request op's object.
-///
-/// # Safety
-/// `op` is the C++ op as `RefCount*`, `core` the library's static table (as the receive op's).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_new(
-    op: *mut c_void,
-    core: *const crate::cppcore::EeWonCoreHooks,
-) -> *mut EeWonUdpSendRecvOp {
-    crate::cppcore::bind(core);
-    let r = Box::into_raw(Box::new(EeWonUdpSendRecvOp::new(op, &crate::cppcore::NATIVE_UDP_OP)));
-    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::UdpSendRecv, r.cast());
-    r
-}
 /// A request op's object with a Rust body, its address and manager set (the deleted subclasses' constructors).
 ///
 /// # Safety
@@ -809,111 +739,6 @@ pub unsafe extern "C" fn ee_won_udpsendrecvop_free(r: *mut EeWonUdpSendRecvOp) {
         // SAFETY: the caller's object
         drop(unsafe { Box::from_raw(r) });
     }
-}
-/// `SetUDPManager`.
-///
-/// # Safety
-/// `r` is live; `manager` null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_set_manager(r: *const EeWonUdpSendRecvOp, manager: *mut c_void) {
-    obj!(r).set_manager(manager as usize)
-}
-/// The manager (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_manager(r: *const EeWonUdpSendRecvOp) -> *mut c_void {
-    obj!(r).manager() as *mut c_void
-}
-/// The op's own socket (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_socket(r: *const EeWonUdpSendRecvOp) -> *mut c_void {
-    obj!(r).socket() as *mut c_void
-}
-/// `SetOutgoing`: the request datagram.
-///
-/// # Safety
-/// `r` is live; `bytes` null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_set_outgoing(r: *const EeWonUdpSendRecvOp, bytes: *mut c_void) {
-    obj!(r).set_outgoing(bytes as usize)
-}
-/// The request datagram (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_outgoing(r: *const EeWonUdpSendRecvOp) -> *mut c_void {
-    obj!(r).outgoing() as *mut c_void
-}
-/// The destination, a new value.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_address(r: *const EeWonUdpSendRecvOp) -> *mut EeWonIpAddr {
-    boxed(obj!(r).address())
-}
-/// `SetDestAddr`.
-///
-/// # Safety
-/// `r` is live, `addr` a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_set_address(r: *const EeWonUdpSendRecvOp, addr: *const EeWonIpAddr) {
-    // SAFETY: the caller's value
-    obj!(r).set_address(unsafe { &*addr })
-}
-/// The reply wait (null for none).
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_recv_op(r: *const EeWonUdpSendRecvOp) -> *mut c_void {
-    obj!(r).recv_op() as *mut c_void
-}
-/// `SetNumRetransmits`.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_set_retry_limit(r: *const EeWonUdpSendRecvOp, n: i32) {
-    obj!(r).set_retry_limit(n)
-}
-/// The retry limit.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_retry_limit(r: *const EeWonUdpSendRecvOp) -> i32 {
-    obj!(r).retry_limit()
-}
-/// The retransmits so far.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_attempts(r: *const EeWonUdpSendRecvOp) -> i32 {
-    obj!(r).attempts()
-}
-/// `SetMsgTimeout`.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_set_timeout(r: *const EeWonUdpSendRecvOp, t: u32) {
-    obj!(r).set_timeout(t)
-}
-/// The reply wait's time-out.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_timeout(r: *const EeWonUdpSendRecvOp) -> u32 {
-    obj!(r).timeout()
 }
 /// `RunHook`.
 ///

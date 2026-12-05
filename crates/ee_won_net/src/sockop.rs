@@ -288,14 +288,6 @@ macro_rules! op {
     };
 }
 
-/// `GetSocket`.
-///
-/// # Safety
-/// `o` is a live op object (so for every `ee_won_socketop_` call).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_socket(o: *const EeWonSocketOp) -> *mut c_void {
-    op!(o).socket()
-}
 /// `SetSocket`.
 ///
 /// # Safety
@@ -313,14 +305,6 @@ pub unsafe extern "C" fn ee_won_socketop_set_socket(o: *const EeWonSocketOp, soc
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_socketop_in_socket_thread(o: *const EeWonSocketOp) -> bool {
     op!(o).in_socket_thread()
-}
-/// `mWaitForEvent[i] = on`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_wait_for_event(o: *const EeWonSocketOp, i: i32, on: bool) {
-    op!(o).set_wait_for_event(i as usize, on)
 }
 /// `SocketOp::RunHook`.
 ///

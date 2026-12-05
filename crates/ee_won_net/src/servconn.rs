@@ -475,14 +475,6 @@ pub unsafe extern "C" fn ee_won_servconn_keep_alive_callback(c: *const EeWonServ
 pub unsafe extern "C" fn ee_won_servconn_set_connect_completion(c: *const EeWonServerConn, completion: *mut c_void) {
     c!(c).set_connect_completion(completion)
 }
-/// `SetKeepAlivePeriod(seconds)`.
-///
-/// # Safety
-/// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_set_keep_alive_period(c: *const EeWonServerConn, seconds: u32) {
-    c!(c).set_keep_alive_period(seconds)
-}
 /// `CloseHook`.
 ///
 /// # Safety
@@ -511,18 +503,6 @@ pub unsafe extern "C" fn ee_won_servconn_connect_async(
     timeout: c_long,
 ) -> *mut c_void {
     c!(c).connect_async(address, timeout)
-}
-/// `ConnectBlock(address, timeout)`: the status.
-///
-/// # Safety
-/// As `ee_won_servconn_connect_async`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_block(
-    c: *const EeWonServerConn,
-    address: *const c_void,
-    timeout: u32,
-) -> c_long {
-    c!(c).connect_block(address, timeout) as c_long
 }
 
 #[cfg(test)]

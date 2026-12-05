@@ -8,9 +8,6 @@
 //! `DirEntity` objects, hand the fields over and copy the results back.
 //! Reached by nothing in the game today: the directory servers are gone.
 
-use std::ffi::c_void;
-
-use crate::ffi::EeWonByteSink;
 use crate::wire::{PastEnd, Reader, Writer};
 
 /// Which request (`EeWonDirRequest::op`).
@@ -414,101 +411,6 @@ pub struct EeWonDirRequest {
     pub product: EeWonDirBytes,
 }
 
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: the C++ hands `n` entries
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-unsafe fn bytes<'a>(b: &EeWonDirBytes) -> &'a [u8] {
-    unsafe { slice(b.data, b.len) }
-}
-
-unsafe fn buffer<'a>(b: &EeWonDirBytes) -> Option<&'a [u8]> {
-    if b.present {
-        Some(unsafe { bytes(b) })
-    } else {
-        None
-    }
-}
-
-unsafe fn units(b: &EeWonDirBytes) -> Vec<u16> {
-    crate::text::utf16_from_le_bytes(unsafe { bytes(b) })
-}
-
-unsafe fn object<'a>(o: &EeWonDirObject) -> Object<'a> {
-    unsafe { Object { data_type: bytes(&o.data_type), data: buffer(&o.data) } }
-}
-
-unsafe fn type_list<'a>(p: *const EeWonDirBytes, n: usize) -> Vec<&'a [u8]> {
-    unsafe { slice(p, n).iter().map(|b| bytes(b)).collect() }
-}
-
-/// A request's message into `sink`.
-///
-/// # Safety
-/// `r` and everything it points to are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_request(
-    r: *const EeWonDirRequest,
-    field_size: u8,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let req = unsafe { owned_request(&*r) };
-    let m = request(&req, field_size);
-    unsafe { sink(context, m.as_ptr(), m.len()) }
-}
-
-/// A request's fields from the C++ (the arrays and bytes borrowed, the texts decoded).
-///
-/// # Safety
-/// `r` and everything it points to are valid while the result lives.
-pub(crate) unsafe fn owned_request<'a>(r: &EeWonDirRequest) -> Request<'a> {
-    unsafe {
-        Request {
-            op: r.op,
-            is_service: r.is_service,
-            flags: r.flags,
-            path: units(&r.path),
-            name: units(&r.name),
-            display_name: units(&r.display_name),
-            net_addr: buffer(&r.net_addr),
-            new_name: units(&r.new_name),
-            new_display_name: units(&r.new_display_name),
-            new_net_addr: buffer(&r.new_net_addr),
-            lifespan: r.lifespan,
-            is_unique: r.is_unique,
-            mode: r.mode,
-            find_flags: r.find_flags,
-            objects: slice(r.objects, r.object_count).iter().map(|o| object(o)).collect(),
-            mods: slice(r.mods, r.mod_count)
-                .iter()
-                .map(|m| ObjectMod { offset: m.offset, insert: m.insert, object: object(&m.object) })
-                .collect(),
-            types: type_list(r.types, r.type_count),
-            queries: slice(r.queries, r.query_count)
-                .iter()
-                .map(|q| Query { flags: q.flags, path: units(&q.path), types: type_list(q.types, q.type_count) })
-                .collect(),
-            product: bytes(&r.product),
-        }
-    }
-}
-
-/// `AddServiceOp::SetNetAddrPort`'s two bytes into `sink`.
-///
-/// # Safety
-/// `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_port_net_addr(port: u16, sink: EeWonByteSink, context: *mut c_void) {
-    let b = port_net_addr(port);
-    unsafe { sink(context, b.as_ptr(), b.len()) }
-}
-
 /// A status reply for the C++.
 #[repr(C)]
 pub struct EeWonDirStatusReply {
@@ -519,39 +421,6 @@ pub struct EeWonDirStatusReply {
     pub has_addr: bool,
     pub addr_at: u32,
     pub addr_len: u32,
-}
-
-/// An entity change's status reply.
-///
-/// # Safety
-/// `reply` holds `length` bytes; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_status_reply(
-    reply: *const u8,
-    length: usize,
-    read_addr: bool,
-    out: *mut EeWonDirStatusReply,
-) {
-    let s = status_reply(unsafe { slice(reply, length) }, read_addr);
-    let (at, len) = s.addr.unwrap_or((0, 0));
-    unsafe {
-        *out = EeWonDirStatusReply {
-            end: s.end,
-            status: s.status,
-            has_addr: s.addr.is_some(),
-            addr_at: at as u32,
-            addr_len: len as u32,
-        }
-    }
-}
-
-/// The multi-directory ops' step: true when the current query is done (`*failed` counts a failure).
-///
-/// # Safety
-/// `failed` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_multi_step(status: i32, failed: *mut i32) -> bool {
-    unsafe { multi_reply_step(status, &mut *failed) }
 }
 
 /// The multi-directory ops' final status.
@@ -573,30 +442,6 @@ pub struct EeWonDirListed {
     pub kind: u8,
     pub path: EeWonDirBytes,
     pub name: EeWonDirBytes,
-}
-
-/// `GetEntityRequest::GetDirEntityMap`'s keys: for each of `count` entities its directory into `sink` (UTF-16
-/// LE bytes, one call per entity, in order).
-///
-/// # Safety
-/// `query_path`, `entities` (`count` entries) are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_group_keys(
-    query_path: EeWonDirBytes,
-    entities: *const EeWonDirListed,
-    count: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let path = unsafe { units(&query_path) };
-    let list: Vec<Listed> = unsafe { slice(entities, count) }
-        .iter()
-        .map(|e| unsafe { Listed { kind: e.kind, path: units(&e.path), name: units(&e.name) } })
-        .collect();
-    for k in group_keys(&path, &list) {
-        let b = crate::text::utf16_to_le_bytes(&k);
-        unsafe { sink(context, b.as_ptr(), b.len()) }
-    }
 }
 
 #[cfg(test)]

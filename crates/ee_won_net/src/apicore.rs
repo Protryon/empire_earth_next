@@ -9,14 +9,8 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
-use crate::thread::{
-    ee_won_container_free, ee_won_container_new, ee_won_container_pump, ee_won_container_purge, ee_won_container_queue,
-    ee_won_thread_free, ee_won_thread_is_stopped, ee_won_thread_mark_stopped, ee_won_thread_new, ee_won_thread_signal,
-    ee_won_thread_start, ee_won_thread_wait_for_stop, ee_won_timer_thread_add, ee_won_timer_thread_free,
-    ee_won_timer_thread_new, ee_won_timer_thread_pump, ee_won_timer_thread_purge, ee_won_timer_thread_remove,
-    ee_won_timer_thread_start, ee_won_timer_thread_stop, ee_won_timer_thread_wait_for_stop,
-    ee_won_timer_thread_wait_time, EeWonOpContainer, EeWonThread, EeWonThreadBody, EeWonTimerThread,
-};
+use crate::asyncop::OpHandle;
+use crate::thread::{EeWonOpContainer, EeWonThread, EeWonThreadBody, EeWonTimerThread};
 
 /// The C++ calls of the core: the socket thread's (a `SocketThread*`), its deletion and the default one.
 #[repr(C)]
@@ -45,17 +39,18 @@ static INSTANCE: AtomicPtr<EeWonApiCore> = AtomicPtr::new(null_mut());
 static WROTE_VERSION: AtomicBool = AtomicBool::new(false);
 
 /// The core (`WONAPICore`'s members).
+/// Drop order matches the original destructor: the pump thread, the timer, the container.
 pub struct EeWonApiCore {
     cpp: *mut c_void,
     hooks: &'static EeWonApiHooks,
-    container: *mut EeWonOpContainer,
-    timer: *mut EeWonTimerThread,
+    pump: Option<Box<EeWonThread>>,
+    timer: Box<EeWonTimerThread>,
+    container: EeWonOpContainer,
     socket: AtomicUsize,
     started: AtomicBool,
     threads: AtomicBool,
     pump_thread_on: AtomicBool,
     version: Vec<u8>,
-    pump: *mut EeWonThread,
 }
 
 // SAFETY: the raw pointers are the core's own objects (thread-safe Rust objects) and a C++ object the C++ owns
@@ -124,12 +119,14 @@ impl EeWonApiCore {
             if self.hooks.socket_need_thread.is_some_and(|h| unsafe { h(self.socket()) }) {
                 self.sock(self.hooks.socket_start);
             }
-            // SAFETY: the core's timer
-            unsafe { ee_won_timer_thread_start(self.timer) };
+            // SAFETY: `self.timer` is boxed and stays at its address while it runs
+            unsafe { self.timer.thread().start() };
         }
         if self.pump_thread_on.load(Ordering::Acquire) {
-            // SAFETY: the core's pump thread, at its address while it runs
-            unsafe { ee_won_thread_start(self.pump) };
+            if let Some(pump) = self.pump.as_deref() {
+                // SAFETY: `pump` is boxed and stays at its address while it runs
+                unsafe { pump.start() };
+            }
         }
     }
 
@@ -139,29 +136,25 @@ impl EeWonApiCore {
             return;
         }
         self.started.store(false, Ordering::Release);
-        // SAFETY (the threads): the core's
-        unsafe {
-            // `mPumpThread.Stop(false)`: marked, signalled
-            if ee_won_thread_mark_stopped(self.pump) {
-                ee_won_thread_signal(self.pump);
+        // `mPumpThread.Stop(false)`: marked, signalled
+        if let Some(pump) = self.pump.as_deref() {
+            if pump.mark_stopped() {
+                pump.signal();
             }
-            ee_won_timer_thread_stop(self.timer, false);
         }
+        self.timer.stop(false);
         if let Some(h) = self.hooks.socket_stop {
             // SAFETY: the table's contract
             unsafe { h(self.socket(), false) };
         }
-        // SAFETY: as above
-        unsafe {
-            ee_won_thread_wait_for_stop(self.pump);
-            ee_won_timer_thread_wait_for_stop(self.timer);
+        if let Some(pump) = self.pump.as_deref() {
+            pump.wait_for_stop();
         }
+        self.timer.thread().wait_for_stop();
         self.sock(self.hooks.socket_wait_for_stop);
-        // SAFETY: as above
-        unsafe { ee_won_timer_thread_purge(self.timer) };
+        self.timer.purge();
         self.sock(self.hooks.socket_purge);
-        // SAFETY: the core's container
-        unsafe { ee_won_container_purge(self.container) };
+        self.container.purge();
     }
 
     /// `Pump(milliseconds, maxOps)`: queued ops started and completed for that long; without the core's own
@@ -171,21 +164,19 @@ impl EeWonApiCore {
         let mut elapsed: u32 = 0;
         loop {
             let mut wait = milliseconds.wrapping_sub(elapsed);
-            // SAFETY (the objects): the core's
-            unsafe {
-                if self.threads.load(Ordering::Acquire) {
-                    ee_won_container_pump(self.container, wait, max_ops);
-                } else {
-                    let timer_wait = ee_won_timer_thread_wait_time(self.timer);
-                    if timer_wait < wait {
-                        wait = timer_wait;
-                    }
-                    if let Some(h) = self.hooks.socket_pump {
-                        h(self.socket(), wait);
-                    }
-                    ee_won_timer_thread_pump(self.timer);
-                    ee_won_container_pump(self.container, 0, max_ops);
+            if self.threads.load(Ordering::Acquire) {
+                self.container.pump(wait, max_ops);
+            } else {
+                let timer_wait = self.timer.wait_time();
+                if timer_wait < wait {
+                    wait = timer_wait;
                 }
+                if let Some(h) = self.hooks.socket_pump {
+                    // SAFETY: the table's contract
+                    unsafe { h(self.socket(), wait) };
+                }
+                self.timer.pump();
+                self.container.pump(0, max_ops);
             }
             elapsed = crate::ffi_net::ee_won_tick().wrapping_sub(start);
             if elapsed >= milliseconds {
@@ -205,8 +196,7 @@ unsafe extern "C" fn pump_run(core: *mut c_void) {
     let c = unsafe { &*(core as *const EeWonApiCore) };
     loop {
         c.pump(20, 0);
-        // SAFETY: the core's pump thread
-        if unsafe { ee_won_thread_is_stopped(c.pump) } {
+        if c.pump.as_deref().is_none_or(EeWonThread::is_stopped) {
             return;
         }
     }
@@ -230,17 +220,18 @@ pub unsafe extern "C" fn ee_won_api_new(
         cpp,
         // SAFETY: a static table
         hooks: unsafe { &*hooks },
-        container: ee_won_container_new(core),
-        timer: ee_won_timer_thread_new(core),
+        pump: None,
+        timer: EeWonTimerThread::new_native(core),
+        container: EeWonOpContainer::new_native(core),
         socket: AtomicUsize::new(0),
         started: AtomicBool::new(false),
         threads: AtomicBool::new(true),
         pump_thread_on: AtomicBool::new(false),
         version: b"wonapi121401".to_vec(),
-        pump: null_mut(),
     });
     let p: *mut EeWonApiCore = &mut *c;
-    c.pump = ee_won_thread_new(EeWonThreadBody { run: Some(pump_run), destroy: None, context: p.cast() });
+    c.pump =
+        Some(Box::new(EeWonThread::new(EeWonThreadBody { run: Some(pump_run), destroy: None, context: p.cast() })));
     let raw = Box::into_raw(c);
     INSTANCE.store(raw, Ordering::Release);
     // SAFETY: NULL clears it
@@ -272,15 +263,8 @@ pub unsafe extern "C" fn ee_won_api_free(c: *mut EeWonApiCore) {
     let _ = INSTANCE.compare_exchange(c, null_mut(), Ordering::AcqRel, Ordering::Acquire);
     // SAFETY: as above
     unsafe { crate::hostnative::ee_won_api_set_file_directory(std::ptr::null(), 0) };
-    // SAFETY: the box; the threads stopped
-    let core = unsafe { Box::from_raw(c) };
-    // SAFETY: the core's objects, freed once (the member order of the original's destructor: the pump thread, the
-    // timer, the container)
-    unsafe {
-        ee_won_thread_free(core.pump);
-        ee_won_timer_thread_free(core.timer);
-        ee_won_container_free(core.container);
-    }
+    // SAFETY: the box; the threads stopped; drop order frees pump, timer, container
+    drop(unsafe { Box::from_raw(c) });
 }
 
 fn with_core<R>(c: *const EeWonApiCore, f: impl FnOnce(&EeWonApiCore) -> R) -> Option<R> {
@@ -370,8 +354,7 @@ pub extern "C" fn ee_won_api_instance() -> *mut c_void {
 pub unsafe extern "C" fn ee_won_api_queue_op(op: *mut c_void) {
     let Some(c) = instance() else { return };
     if c.is_started() || crate::cppcore::op(op).is_some_and(|o| o.status() != crate::status::WS_PENDING) {
-        // SAFETY: the core's container; a live op
-        unsafe { ee_won_container_queue(c.container, op) };
+        c.container.queue(op as OpHandle);
     }
 }
 
@@ -384,8 +367,7 @@ pub unsafe extern "C" fn ee_won_api_add_timer_op(op: *mut c_void, timeout: u32) 
     match instance().filter(|c| c.is_started()) {
         Some(c) => {
             crate::cppcore::ref_add(op);
-            // SAFETY: the core's timer; a live op
-            if unsafe { ee_won_timer_thread_add(c.timer, op, timeout) } {
+            if c.timer.add(op as OpHandle, timeout) {
                 crate::cppcore::ref_release(op);
             }
         }
@@ -404,8 +386,7 @@ pub unsafe extern "C" fn ee_won_api_add_timer_op(op: *mut c_void, timeout: u32) 
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_api_remove_timer_op(op: *mut c_void) {
     if let Some(c) = instance().filter(|c| c.is_started()) {
-        // SAFETY: as above
-        if unsafe { ee_won_timer_thread_remove(c.timer, op) } {
+        if c.timer.remove(op as OpHandle) {
             crate::cppcore::ref_release(op);
         }
     }
@@ -432,24 +413,6 @@ pub unsafe extern "C" fn ee_won_api_socket_op(op: *mut c_void, add: bool) {
         }
         None => {}
     }
-}
-
-/// `WONAPICoreEx::SetDefaultFileDirectory(dir)`: before start-up, the WON directory (a separator added; empty: the
-/// data root again, hostnative.rs).
-///
-/// # Safety
-/// `c` is a live core; `dir` a C string (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_set_directory(c: *const EeWonApiCore, dir: *const std::ffi::c_char) {
-    with_core(c, |x| {
-        if x.is_started() {
-            return;
-        }
-        // SAFETY: the caller's string
-        let d = if dir.is_null() { &[][..] } else { unsafe { std::ffi::CStr::from_ptr(dir) }.to_bytes() };
-        // SAFETY: the bytes above
-        unsafe { crate::hostnative::ee_won_api_set_file_directory(d.as_ptr(), d.len()) };
-    });
 }
 
 #[cfg(test)]
