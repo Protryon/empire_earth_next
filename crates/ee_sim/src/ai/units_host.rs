@@ -235,8 +235,7 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;
-        // SAFETY: the manager's record (its CNTQ record, as the C++ inline)
-        t.largest_sea = unsafe { crate::astar::cm_queries::ee_astar_cmq_largest_continent(r, k::CATEGORY_WATER) };
+        t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
     t.fills_garrison = q(more::EE_AI_UNITS_HOST_FILLS_GARRISON, 0) != 0;
     t.sees_all = q(EE_AI_UNITS_HOST_SEES_ALL, 0) != 0;
@@ -420,18 +419,16 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
 /// The largest water body's shore tiles next to the land mass at the tile; -1 when it does not touch it.
 unsafe fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     let Some(r) = record() else { return -1 };
-    // SAFETY: the manager's record (CNTQ, as the C++ inline)
-    let water_id = unsafe { crate::astar::cm_queries::ee_astar_cmq_largest_continent(r, k::CATEGORY_WATER) } as u16;
+    let water_id = r.largest_continent(k::CATEGORY_WATER) as u16;
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
-    let land_id = crate::astar::cm_io::continent_id_at(r, t.from[0], t.from[1]);
+    let land_id = r.continent_id_at(t.from[0], t.from[1]);
     let land = if land_id != 0 { continents[land_id as usize] } else { 0 };
     if water == 0 || land == 0 {
         return -1;
     }
     let land_id = crate::astar::cm_io::continent(land).id as c_long;
-    // SAFETY: the record's adjacency flags
-    let adjacent = unsafe { *r.tile_flags.add((water_id as c_long * r.flags_width + land_id) as usize) };
+    let adjacent = r.adjacent(water_id as usize, land_id as usize);
     if !adjacent {
         return -1;
     }

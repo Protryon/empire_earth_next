@@ -50,13 +50,14 @@ pub fn load(file: &mut impl FsFile) -> (i32, Vec<u8>) {
     (result, bytes)
 }
 
-/// `EESaveContinentRegions`: the manager's regions into the save.
-///
-/// # Safety
-/// `r` is the manager's live record; `file` is the save's C++ `FSFile*`, open for writing.
-pub unsafe fn ee_astar_cm_save_regions(r: *const EeAStarCmRecord, file: *mut c_void) -> i32 {
-    // SAFETY: the caller's contract
-    save(&mut CppFile(file), &crate::astar::cm_io::write_regions(unsafe { &*r }))
+impl EeAStarCmRecord {
+    /// `EESaveContinentRegions`: the manager's regions into the save.
+    ///
+    /// # Safety
+    /// `file` is the save's `FSFile*`, open for writing.
+    pub unsafe fn save_regions(&self, file: *mut c_void) -> i32 {
+        save(&mut CppFile(file), &crate::astar::cm_io::write_regions(self))
+    }
 }
 
 /// `EELoadContinentRegions`: the save's block, kept for the start of the game.

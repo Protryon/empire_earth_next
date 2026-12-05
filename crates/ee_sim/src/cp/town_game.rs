@@ -109,7 +109,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             0
         }
         EE_CP_TOWN_CONTINENT_AT => {
-            cm.map_or(0, |r| i64::from(cm_io::continent_id_at(r, x as std::ffi::c_long, y as std::ffi::c_long)))
+            cm.map_or(0, |r| i64::from(r.continent_id_at(x as std::ffi::c_long, y as std::ffi::c_long)))
         }
         EE_CP_TOWN_CONNECTED => {
             let Some(r) = cm else { return Some(0) };

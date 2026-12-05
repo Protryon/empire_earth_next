@@ -69,13 +69,10 @@ fn complex_fields(unit: u64) -> *mut EeUnitsComplexUnitFields {
 pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCmIo) -> i64 {
     // SAFETY: the caller's record
     let io = unsafe { &mut *io };
-    let record = ee_sim::astar::world_view::cm_ptr();
     match op {
         // SAFETY (both): the registered gContinentManager.mRecord and the world's map
-        EE_ASTAR_CM_CLEAR_MAP => unsafe { ee_sim::astar::cm_inline::ee_astar_cm_clear_world(record, world_map()) },
-        EE_ASTAR_CM_BUILD_MAP => unsafe {
-            ee_sim::astar::cm_inline::ee_astar_cm_build_regions_world(record, world_map())
-        },
+        EE_ASTAR_CM_CLEAR_MAP => unsafe { ee_sim::astar::cm_inline::clear_world(world_map()) },
+        EE_ASTAR_CM_BUILD_MAP => unsafe { ee_sim::astar::cm_inline::build_regions_world(world_map()) },
         EE_ASTAR_CM_REGISTER => {
             // SAFETY: a read of the world's players
             let t = unsafe { WorldRead::begin() };

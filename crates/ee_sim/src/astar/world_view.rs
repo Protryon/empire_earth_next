@@ -31,16 +31,16 @@ use crate::units::pm_host::{passable_by, physics_random};
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
-pub(crate) unsafe fn ee_astar_view_cm_path_area_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 3, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+pub(crate) fn view_path_area_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
 }
 
-pub(crate) unsafe fn ee_astar_view_cm_hill_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 2, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+pub(crate) fn view_hill_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::Hill, x, y)
+}
+
+fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
+    cm().map_or(0, |r| r.area_at(kind, x as std::ffi::c_long, y as std::ffi::c_long))
 }
 
 #[cfg(test)]
@@ -83,6 +83,11 @@ pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
     // SAFETY: the registered global record (it outlives every search)
     unsafe { p.as_ref() }
+}
+
+/// The registered record, once the game has made it (its queries' callers run after).
+pub fn registered() -> &'static EeAStarCmRecord {
+    cm().expect("the continent manager's record is registered")
 }
 
 // ---- the query numbers the capture notes (the C++ view's enum)
@@ -382,7 +387,7 @@ fn continent_id(x: i32, y: i32) -> u16 {
     match r.grid_continent_id(x as c_long, y as c_long) {
         Some(id) => id,
         None => {
-            let c = cm_io::find_continent(r, x as c_long, y as c_long);
+            let c = r.find_continent(x as c_long, y as c_long);
             // SAFETY: a listed continent is a live object
             if c == 0 {
                 0
@@ -498,10 +503,10 @@ extern "C" fn tile_flag_cb(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let v = view(ctx);
     let a = match cm() {
-        Some(r) if !r.tile_values.is_null() => {
+        Some(r) if r.tile_values.is_some() => {
             let at = (r.width as c_long).wrapping_mul(x as c_long).wrapping_add(y as c_long);
-            // SAFETY: the manager's value grid, as the C++ indexed it
-            unsafe { *r.tile_values.offset(at as isize) as i32 }
+            // the manager's value grid, as the C++ indexed it
+            r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&v| v as i32)
         }
         _ => tile_flag(x, y),
     };
@@ -510,8 +515,7 @@ extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 
 extern "C" fn path_area_at(ctx: *mut c_void, x: i32, y: i32, out: *mut EeAStarPathAreaInfo) {
     let v = view(ctx);
-    // SAFETY: the manager's query (its CNTQ record)
-    let info = path_area_info(unsafe { ee_astar_view_cm_path_area_at(x, y) });
+    let info = path_area_info(view_path_area_at(x, y));
     note(v, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
     note(v, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
     // SAFETY: the caller's out record
@@ -844,8 +848,7 @@ extern "C" fn is_sea_going(_ctx: *mut c_void, walker: Unit) -> bool {
 }
 
 extern "C" fn has_hill(_ctx: *mut c_void, x: i32, y: i32) -> bool {
-    // SAFETY: the manager's query (its CNTQ record)
-    unsafe { ee_astar_view_cm_hill_at(x, y) != 0 }
+    view_hill_at(x, y) != 0
 }
 
 extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {

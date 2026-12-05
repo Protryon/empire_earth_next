@@ -611,7 +611,7 @@ pub(crate) unsafe fn init_globals() {
         (*pm).mLC8 = 5;
 
         let cm = addr_of_mut!(gContinentManager).cast::<ContinentManagerM>();
-        ee_sim::astar::cm::ee_astar_cm_init(addr_of_mut!((*cm).mRecord));
+        addr_of_mut!((*cm).mRecord).write(EeAStarCmRecord::new());
         ee_sim::astar::world_view::ee_astar_world_view_set_manager(addr_of_mut!((*cm).mRecord));
 
         let st = addr_of_mut!(gGameState).cast::<GameStateM>();

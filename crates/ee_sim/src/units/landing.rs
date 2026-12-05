@@ -127,15 +127,9 @@ impl AheadWorld for Ahead {
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
         let r = crate::astar::world_view::cm().expect("the continent manager's record");
-        // SAFETY: the registered record
         #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-        unsafe {
-            crate::astar::cm_queries::ee_astar_cmq_region_id(
-                r,
-                x as std::os::raw::c_long,
-                y as std::os::raw::c_long,
-                LAND_MASS as std::os::raw::c_long,
-            )
+        {
+            r.region_id(x as std::os::raw::c_long, y as std::os::raw::c_long, LAND_MASS as std::os::raw::c_long)
         }
     }
     fn radius(&mut self) -> f32 {

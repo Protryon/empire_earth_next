@@ -1133,7 +1133,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 );
                 0
             }
-            EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::ee_astar_cm_can_get_to_unit(a, unit)),
+            EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
             EE_UNITS_UC_R_FIND_DROP_LOCATION => {
                 let mut at = [f[0], f[1], f[2]];
                 crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
@@ -1144,9 +1144,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 f[0] = crate::combat::captured::ee_combat_elevation_captured(&*(a as usize as *const _));
                 0
             }
-            EE_UNITS_UC_R_CONTINENT_OF => {
-                crate::astar::cm_inline::ee_astar_cm_unit_continent_at(crate::units::host_fwd::cm(), other) as i64
-            }
+            EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
             EE_UNITS_UC_R_IS_SEEN => {
                 i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, current_player()?, true))
             }

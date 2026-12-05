@@ -494,10 +494,7 @@ impl UuHost for Game {
             .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x: x as c_long, y: y as c_long }))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        // SAFETY: the registered record (its own CNTQ scope)
-        crate::astar::world_view::cm().map_or(0, |r| unsafe {
-            crate::astar::cm_queries::ee_astar_cmq_region_id(r, x as c_long, y as c_long, kind as c_long)
-        })
+        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x as c_long, y as c_long, kind as c_long))
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
         crate::astar::cm_unit::footprint_region(complex, kind as c_long)
@@ -542,7 +539,7 @@ mod cm_lookup {
 
     /// `GetContinentID(x, y)`: 0 off the map
     pub fn continent_id(x: i32, y: i32) -> u16 {
-        cm().map_or(0, |r| crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long))
+        cm().map_or(0, |r| r.continent_id_at(x as c_long, y as c_long))
     }
     /// `GetContinentByID(id)` (0: none)
     pub fn continent_by_id(id: u16) -> u64 {
@@ -553,8 +550,7 @@ mod cm_lookup {
     /// `AreAdjacent(row, column)`: `mTileFlags[row * mFlagsWidth + column]`
     pub fn adjacent(row: u16, column: u16) -> bool {
         let Some(r) = cm() else { return false };
-        // SAFETY: the flags grid is mFlagsWidth squared (the C++ read it unchecked)
-        unsafe { *r.tile_flags.add(row as usize * r.flags_width as usize + column as usize) }
+        r.adjacent(row as usize, column as usize)
     }
 }
 

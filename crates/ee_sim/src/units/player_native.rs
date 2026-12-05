@@ -56,9 +56,9 @@ unsafe fn area_op(x: u64, what: u8) {
                 (*r).last_serial += 1;
                 (*(area as *mut crate::astar::area::EeAStarAreaRecord)).serial = (*r).last_serial;
             }
-            1 => crate::astar::cm_queries::ee_astar_cm_add_object_area(r, area as u64),
+            1 => (*r).add_object_area(area as u64),
             _ => {
-                crate::astar::cm_queries::ee_astar_cm_remove_object_area(r, area as u64);
+                (*r).remove_object_area(area as u64);
             }
         }
     }
@@ -368,12 +368,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_SERIAL => area_op(a, 0),
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_ADD_AREA => area_op(a, 1),
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_CONTINENT_ID => {
-                let r = crate::astar::world_view::cm_ptr();
-                return Some(i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(
-                    r,
-                    b as c_long,
-                    c as c_long,
-                )));
+                let r = crate::astar::world_view::registered();
+                return Some(i64::from(r.continent_id_at(b as c_long, c as c_long)));
             }
             // unit `a` out of the world's influence table at tile (b, c) (ee_cp's table)
             #[cfg(not(test))]

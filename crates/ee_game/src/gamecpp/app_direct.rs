@@ -117,16 +117,16 @@ fn continents() -> *mut ee_sim::astar::cm::EeAStarCmRecord {
     std::ptr::addr_of_mut!(super::global_objects::gContinentManager).cast()
 }
 
-/// `ee_astar_cm_restore_loaded(&gContinentManager.mRecord)`.
+/// `gContinentManager.mRecord.restore_loaded()`.
 pub(crate) fn continents_restore() {
     // SAFETY: the game's continent manager (Rust's storage)
-    unsafe { ee_sim::astar::cm_restore::ee_astar_cm_restore_loaded(continents()) };
+    unsafe { (*continents()).restore_loaded() };
 }
 
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(map: P) {
     // SAFETY: as above; the world's map
-    unsafe { ee_sim::astar::cm_inline::ee_astar_cm_clear_world(continents(), map as u64) };
+    unsafe { ee_sim::astar::cm_inline::clear_world(map as u64) };
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -228,13 +228,13 @@ pub(crate) fn path_manager_call(what: i32) {
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build_regions(map: P) {
     // SAFETY: the game's continent manager; the world's map
-    unsafe { ee_sim::astar::cm_inline::ee_astar_cm_build_regions_world(continents(), map as u64) };
+    unsafe { ee_sim::astar::cm_inline::build_regions_world(map as u64) };
 }
 
 /// `EEAIContinentManager::Shutdown()`.
 pub(crate) fn continents_shutdown() {
     // SAFETY: the game's continent manager
-    unsafe { ee_sim::astar::cm_passes::ee_astar_cm_shutdown(continents()) };
+    unsafe { (*continents()).shutdown() };
 }
 
 /// `gDoppelgangerManager.Release()`: each pool's statistics, then its release.

@@ -1713,13 +1713,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
                 let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
                 let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
-                ee_sim::astar::cm_queries::ee_astar_cmq_random_area(cm, true, 3, rnd, 0) as i64
+                (*cm).random_continent(3, rnd) as i64
             }
             O::DsRandomHill => {
                 let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
                 let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
                 let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
-                ee_sim::astar::cm_queries::ee_astar_cmq_random_area(cm, false, 7, rnd, 0) as i64
+                (*cm).random_area(7, rnd, 0) as i64
             }
             O::DsPointsNew => Box::into_raw(Box::new(Vec::<[c_long; 2]>::new())) as usize as i64,
             O::DsPointsDelete => {
@@ -2919,10 +2919,8 @@ unsafe fn opt_player_assign(dst: P, src: P) {
 
 unsafe fn largest_continent(kind: c_long) -> i64 {
     let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-    let idx = ee_sim::astar::cm_queries::ee_astar_cmq_largest_continent(cm, kind) as u16 as usize;
-    let mut n: usize = 0;
-    let ptr = ee_sim::astar::cm::ee_astar_cm_table(cm, ee_sim::astar::cm::EeAStarCmTable::Continents, &mut n);
-    *ptr.add(idx) as i64
+    let idx = (*cm).largest_continent(kind) as u16 as usize;
+    (*cm).table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as i64
 }
 
 extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
