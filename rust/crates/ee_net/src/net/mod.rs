@@ -40,6 +40,8 @@ pub mod recplay;
 pub mod rlock;
 /// cbindgen:ignore
 pub mod server;
+#[cfg(not(test))]
+pub mod tcp_ffi;
 /// cbindgen:ignore
 pub mod tune;
 

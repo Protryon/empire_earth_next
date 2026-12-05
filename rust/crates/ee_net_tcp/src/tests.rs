@@ -1,7 +1,6 @@
 //! The plug-in over a scripted fake network: every entry point, its result codes and its error paths.
 
 use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::cipher::Cipher;
@@ -153,7 +152,7 @@ impl Host for Mock {
             }
         }
     }
-    fn select_event(&self, socket: Sock, _event: *mut c_void, mask: u32) -> bool {
+    fn select_event(&self, socket: Sock, _event: usize, mask: u32) -> bool {
         self.0.lock().unwrap().events.push((socket, mask));
         true
     }
@@ -250,8 +249,8 @@ fn tcp_cipher_apply(_tcp: &Tcp<Mock>, data: &mut [u8], key: u8) {
     cipher.apply(data, key);
 }
 
-fn null_event() -> *mut c_void {
-    std::ptr::null_mut()
+fn null_event() -> usize {
+    0
 }
 
 // ---- activate / deactivate
@@ -304,9 +303,9 @@ fn deactivate_failure_is_recorded() {
 fn connect_datagram_by_dns() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().resolve = vec![0x0a00_0001];
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, null_event(), 0, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.state, 2);
     assert_eq!(c.address.address, 0x0a00_0001);
     assert_eq!(c.address.port, net16(33334));
@@ -320,7 +319,7 @@ fn connect_datagram_by_dns() {
 #[test]
 fn connect_kind_zero_is_unavailable() {
     let tcp = activated();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"srv", b"h", b"a", 0, null_event(), 0, &mut out), UNAVAILABLE);
 }
 
@@ -333,9 +332,9 @@ fn connect_stream_failure_closes_the_socket() {
         s.connect_ok = Some(false);
         s.last_error = 9;
     }
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"srv", b"h", b"a", 1, null_event(), 0, &mut out), NATIVE_ERROR);
-    assert!(out.is_null());
+    assert!(out.is_none());
     assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![9]);
 }
 
@@ -347,9 +346,9 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
         s.parse = 0x0200_0002;
         s.reverse_ok = true;
     }
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"1.2.3.4", b"h", b"a", 2, null_event(), 0, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.address.address, 0x0200_0002);
 }
 
@@ -357,7 +356,7 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
 fn connect_unknown_name_is_unavailable_and_closes_the_socket() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().parse = INADDR_NONE;
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     let before = tcp.host.0.lock().unwrap().closed.len();
     assert_eq!(tcp.connect(b"nowhere", b"h", b"a", 2, null_event(), 0, &mut out), UNAVAILABLE);
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), before + 1);
@@ -373,18 +372,18 @@ fn connect_uses_a_detected_game_when_the_list_is_not_empty() {
         datagram_address: SockAddr::new(net16(1), 0x07),
         stream_address: SockAddr::new(net16(2), 0x08),
     }]);
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"n", b"h", b"a", 2, null_event(), 0, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.address.address, 0x07);
     assert_eq!(c.address.port, net16(33334), "the port is overwritten with the game's");
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"n", b"h", b"a", 1, null_event(), 0, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.address.address, 0x08);
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"x", b"h", b"a", 2, null_event(), 0, &mut out), BAD_INDEX);
-    assert!(out.is_null());
+    assert!(out.is_none());
 }
 
 #[test]
@@ -396,9 +395,9 @@ fn connect_bind_failure_closes() {
         s.bind_ok = Some(false);
         s.last_error = 3;
     }
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, null_event(), 0, &mut out), NATIVE_ERROR);
-    assert!(out.is_null());
+    assert!(out.is_none());
 }
 
 // ---- send/receive and the cipher
@@ -529,7 +528,7 @@ fn datagram_send_short_and_failed() {
 fn accept_codes() {
     let tcp = activated();
     let mut server = empty_server();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.accept(&server, &mut out), UNAVAILABLE, "not listening");
     server.listening = true;
     tcp.host.0.lock().unwrap().last_error = WOULD_BLOCK_ERROR;
@@ -538,7 +537,7 @@ fn accept_codes() {
     assert_eq!(tcp.accept(&server, &mut out), NATIVE_ERROR);
     tcp.host.0.lock().unwrap().accepts.push_back((42, SockAddr::default()));
     assert_eq!(tcp.accept(&server, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!((c.socket, c.state), (42, 1));
 }
 
@@ -547,21 +546,20 @@ fn accept_for_xfer_matches_the_client_and_binds_its_slot() {
     let tcp = activated();
     let mut server = empty_server();
     server.clients.push(SockAddr::new(net16(1000), 0x0a0b0c0d));
-    server.connections.push(std::ptr::null_mut());
+    server.connections.push(None);
 
     // an unknown sender: closed, 13
     tcp.host.0.lock().unwrap().accepts.push_back((8, SockAddr::new(net16(1), 0x99)));
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), 13);
     assert!(tcp.host.0.lock().unwrap().closed.contains(&8));
 
     // a known client (the port is not compared)
     tcp.host.0.lock().unwrap().accepts.push_back((9, SockAddr::new(net16(5), 0x0a0b0c0d)));
     assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
-    assert_eq!(server.connections[0], out);
-    assert_eq!(unsafe { (*out).socket }, 9);
-    drop(unsafe { Box::from_raw(out) });
-    server.connections[0] = std::ptr::null_mut();
+    assert_eq!(server.connections[0].map(|c| c.socket), Some(9));
+    assert_eq!(out.as_ref().unwrap().socket, 9);
+    server.connections[0] = None;
 
     tcp.host.0.lock().unwrap().last_error = WOULD_BLOCK_ERROR;
     assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), WOULD_BLOCK);
@@ -570,12 +568,12 @@ fn accept_for_xfer_matches_the_client_and_binds_its_slot() {
 #[test]
 fn connect_for_xfer_validates_its_arguments() {
     let tcp = activated();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     let host = Connection { socket: 1, address: SockAddr::new(net16(5), 0x7f00_0001), state: 2 };
     assert_eq!(tcp.connect_for_xfer(Some(&host), 2, null_event(), &mut out), 13, "bad mode");
     assert_eq!(tcp.connect_for_xfer(None, 1, null_event(), &mut out), 13, "no host");
     assert_eq!(tcp.connect_for_xfer(Some(&host), 1, null_event(), &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.state, 1);
     assert_eq!(c.address.address, 0x7f00_0001);
     assert_eq!(c.address.port, net16(33335));
@@ -584,6 +582,7 @@ fn connect_for_xfer_validates_its_arguments() {
     assert_eq!(s.events[0], (c.socket, EVENT_READ));
     drop(s);
 
+    let mut out = None;
     tcp.host.0.lock().unwrap().connect_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = 77;
     assert_eq!(tcp.connect_for_xfer(Some(&host), 1, null_event(), &mut out), NATIVE_ERROR);
@@ -594,11 +593,11 @@ fn connect_for_xfer_validates_its_arguments() {
 #[test]
 fn publish_creates_its_sockets_and_the_shared_listen_socket() {
     let tcp = activated();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     let result =
         tcp.publish(b"name", b"address", true, true, null_event(), null_event(), null_event(), &mut out, true, true, 0);
     assert_eq!(result, OK);
-    let server = unsafe { Box::from_raw(out) };
+    let server = out.unwrap();
     assert!(server.listening && server.xfer);
     assert_ne!(server.socket, SOCK_INVALID);
     assert_ne!(server.xfer_socket, SOCK_INVALID);
@@ -621,7 +620,7 @@ fn publish_with_any_port_binds_port_0_and_an_offset_moves_both_ports() {
     for (offset, game, xfer) in [(ANY_PORT, 0, 0), (2000, net16(35334), net16(35335))] {
         let tcp = activated();
         tcp.host.0.lock().unwrap().port_offset = offset;
-        let mut out = std::ptr::null_mut();
+        let mut out = None;
         let result = tcp.publish(
             b"name",
             b"address",
@@ -636,7 +635,7 @@ fn publish_with_any_port_binds_port_0_and_an_offset_moves_both_ports() {
             0,
         );
         assert_eq!(result, OK);
-        drop(unsafe { Box::from_raw(out) });
+        assert!(out.is_some());
         let s = tcp.host.0.lock().unwrap();
         // the datagram socket on the game port, the shared listen socket on the transfer port
         assert_eq!(s.binds[0].port, game, "offset {offset}");
@@ -654,22 +653,22 @@ fn publish_refuses_a_game_already_announced_at_that_address() {
         pack_datagram(&tcp, 9, &p)
     };
     tcp.host.0.lock().unwrap().recv_from.push_back((0x88, ann, SockAddr::new(net16(33334), 0x11)));
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     let result =
         tcp.publish(b"name", b"addr", true, false, null_event(), null_event(), null_event(), &mut out, false, true, 0);
     assert_eq!(result, NATIVE_ERROR);
-    assert!(out.is_null());
+    assert!(out.is_none());
 }
 
 #[test]
 fn publish_flag55_skips_the_search() {
     let tcp = activated();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(
         tcp.publish(b"name", b"addr", true, false, null_event(), null_event(), null_event(), &mut out, true, false, 0),
         OK
     );
-    drop(unsafe { Box::from_raw(out) });
+    assert!(out.is_some());
     assert!(tcp.host.0.lock().unwrap().recv_from.is_empty());
 }
 
@@ -678,25 +677,24 @@ fn publish_socket_failure_cleans_up() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().non_blocking_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = 3;
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(
         tcp.publish(b"n", b"a", true, false, null_event(), null_event(), null_event(), &mut out, true, false, 0),
         NATIVE_ERROR
     );
-    assert!(out.is_null());
+    assert!(out.is_none());
 }
 
 #[test]
 fn publish_listen_socket_failure_still_returns_the_server() {
     let tcp = activated();
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     tcp.host.0.lock().unwrap().listen_ok = Some(false);
     assert_eq!(
         tcp.publish(b"n", b"a", false, true, null_event(), null_event(), null_event(), &mut out, true, false, 0),
         NATIVE_ERROR
     );
-    assert!(!out.is_null(), "the shared listen socket failing leaves the handle set, as the C++");
-    drop(unsafe { Box::from_raw(out) });
+    assert!(out.is_some(), "the shared listen socket failing leaves the handle set, as the C++");
 }
 
 // ---- server datagrams
@@ -840,48 +838,45 @@ fn send_to_codes() {
 fn xfer_send_to_retries_on_would_block() {
     let tcp = activated();
     let mut server = empty_server();
-    let c = Box::into_raw(Box::new(stream_connection(11)));
-    server.connections.push(c);
+    server.connections.push(Some(stream_connection(11)));
     assert_eq!(tcp.xfer_send_to(&server, 5, b"x"), 10);
     let data = vec![1u8; 9];
     tcp.host.0.lock().unwrap().send_limit = Some(4);
     assert_eq!(tcp.xfer_send_to(&server, 0, &data), OK);
     assert_eq!(tcp.host.0.lock().unwrap().sent.iter().map(Vec::len).sum::<usize>(), 9);
-    server.connections[0] = std::ptr::null_mut();
+    server.connections[0] = None;
     assert_eq!(tcp.xfer_send_to(&server, 0, &data), 10, "a NULL slot");
-    drop(unsafe { Box::from_raw(c) });
 }
 
 #[test]
 fn xfer_send_to_fails_on_an_error() {
     let tcp = activated();
     let mut server = empty_server();
-    let c = Box::into_raw(Box::new(stream_connection(11)));
-    server.connections.push(c);
+    server.connections.push(Some(stream_connection(11)));
     {
         let mut s = tcp.host.0.lock().unwrap();
         s.send_limit = Some(-1);
         s.last_error = 33;
     }
     assert_eq!(tcp.xfer_send_to(&server, 0, b"abc"), NATIVE_ERROR);
-    drop(unsafe { Box::from_raw(c) });
 }
 
 #[test]
 fn reset_and_close_server_free_its_connections_once() {
     let tcp = activated();
-    let mut server = Box::into_raw(Box::new(empty_server()));
-    unsafe {
-        (*server).listening = true;
-        (*server).socket = 21;
-        (*server).xfer = true;
-        (*server).xfer_socket = 22;
-        (*server).connections.push(Box::into_raw(Box::new(stream_connection(23))));
+    let mut server = Some(Box::new(empty_server()));
+    {
+        let s = server.as_mut().unwrap();
+        s.listening = true;
+        s.socket = 21;
+        s.xfer = true;
+        s.xfer_socket = 22;
+        s.connections.push(Some(stream_connection(23)));
     }
-    tcp.reset_xfer(unsafe { &mut *server });
-    assert!(unsafe { (*server).connections.is_empty() });
+    tcp.reset_xfer(server.as_mut().unwrap());
+    assert!(server.as_ref().unwrap().connections.is_empty());
     assert_eq!(tcp.close_server(&mut server), OK);
-    assert!(server.is_null());
+    assert!(server.is_none());
     let s = tcp.host.0.lock().unwrap();
     assert!(s.closed.contains(&21) && s.closed.contains(&22));
 }
@@ -889,10 +884,11 @@ fn reset_and_close_server_free_its_connections_once() {
 #[test]
 fn close_server_keeps_the_server_when_a_close_fails() {
     let tcp = activated();
-    let mut server = Box::into_raw(Box::new(empty_server()));
-    unsafe {
-        (*server).listening = true;
-        (*server).socket = 21;
+    let mut server = Some(Box::new(empty_server()));
+    {
+        let s = server.as_mut().unwrap();
+        s.listening = true;
+        s.socket = 21;
     }
     {
         let mut s = tcp.host.0.lock().unwrap();
@@ -900,16 +896,15 @@ fn close_server_keeps_the_server_when_a_close_fails() {
         s.last_error = 1;
     }
     assert_eq!(tcp.close_server(&mut server), NATIVE_ERROR);
-    assert!(!server.is_null());
-    drop(unsafe { Box::from_raw(server) });
+    assert!(server.is_some());
 }
 
 #[test]
 fn close_connection_codes() {
     let tcp = activated();
-    let mut c = Box::into_raw(Box::new(stream_connection(31)));
+    let mut c = Some(Box::new(stream_connection(31)));
     assert_eq!(tcp.close_connection(&mut c), OK);
-    assert!(c.is_null());
+    assert!(c.is_none());
     let closed_before = tcp.host.0.lock().unwrap().closed.len();
     tcp.host.0.lock().unwrap().last_error = 12;
     assert_eq!(tcp.close_connection(&mut c), NATIVE_ERROR, "a NULL slot");
@@ -1102,9 +1097,9 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
         s.adapters = vec![adapter(b"a", 0x0a)];
         s.resolve = vec![0x0b, 0x0a];
     }
-    let mut out = std::ptr::null_mut();
+    let mut out = None;
     assert_eq!(tcp.connect(b"x", b"h", b"a", 2, null_event(), 1, &mut out), OK);
-    let c = unsafe { Box::from_raw(out) };
+    let c = out.unwrap();
     assert_eq!(c.state, 2);
     // the adapter index was 1 (the host's second address)
     tcp.host.0.lock().unwrap().resolve = vec![0x31, 0x32];

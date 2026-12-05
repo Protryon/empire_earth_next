@@ -1,8 +1,6 @@
 //! What the plug-in needs from outside: the platform layer's sockets (`platform/PlatSocket.h`) and a little of the
 //! engine (the error system, the clock). A trait so the plug-in's logic is tested with a fake network, no sockets.
 
-use std::ffi::c_void;
-
 /// `PlatSocket` (an `intptr_t`).
 pub type Sock = isize;
 pub const SOCK_INVALID: Sock = -1;
@@ -67,7 +65,7 @@ pub trait Host: Send + Sync + 'static {
     fn peek(&self, socket: Sock, data: &mut [u8]) -> i32;
     fn send_to(&self, socket: Sock, data: &[u8], to: &SockAddr) -> i32;
     fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32;
-    fn select_event(&self, socket: Sock, event: *mut c_void, mask: u32) -> bool;
+    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool;
     fn get_host_name(&self, name: &mut [u8]) -> bool;
     fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32;
     fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool;

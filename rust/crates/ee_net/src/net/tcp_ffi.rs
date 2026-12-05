@@ -6,8 +6,8 @@ use std::ffi::{c_char, c_int, c_void};
 use std::slice;
 use std::sync::{Arc, OnceLock};
 
-use crate::host::*;
-use crate::plugin::{Connection, Server, Tcp};
+use ee_net_tcp::host::*;
+use ee_net_tcp::plugin::{Connection, Server, Tcp};
 
 /// cbindgen:ignore
 mod sys {
@@ -112,8 +112,8 @@ impl Host for PlatHost {
     fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32 {
         unsafe { PlatSocketRecvFrom(socket, data.as_mut_ptr() as *mut c_void, data.len() as u32, from) }
     }
-    fn select_event(&self, socket: Sock, event: *mut c_void, mask: u32) -> bool {
-        unsafe { PlatSocketSelectEvent(socket, event, mask) != 0 }
+    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool {
+        unsafe { PlatSocketSelectEvent(socket, event as *mut c_void, mask) != 0 }
     }
     fn get_host_name(&self, name: &mut [u8]) -> bool {
         unsafe { PlatSocketGetHostName(name.as_mut_ptr() as *mut c_char, name.len() as u32) != 0 }
@@ -222,10 +222,10 @@ pub extern "C" fn ee_tcp_get_status() -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn ee_tcp_accept(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32 {
     let server = unsafe { &*(*server as *const Server) };
-    let mut out: *mut Connection = std::ptr::null_mut();
+    let mut out = None;
     let code = tcp().accept(server, &mut out);
-    if !out.is_null() {
-        unsafe { *connection = out as *mut c_void };
+    if let Some(c) = out {
+        unsafe { *connection = Box::into_raw(c) as *mut c_void };
     }
     code
 }
@@ -237,10 +237,10 @@ pub unsafe extern "C" fn ee_tcp_accept(server: *mut *mut c_void, connection: *mu
 #[no_mangle]
 pub unsafe extern "C" fn ee_tcp_accept_for_xfer(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32 {
     let server = unsafe { &mut *(*server as *mut Server) };
-    let mut out: *mut Connection = std::ptr::null_mut();
+    let mut out = None;
     let code = tcp().accept_for_xfer(server, &mut out);
-    if !out.is_null() {
-        unsafe { *connection = out as *mut c_void };
+    if let Some(c) = out {
+        unsafe { *connection = Box::into_raw(c) as *mut c_void };
     }
     code
 }
@@ -260,9 +260,10 @@ pub unsafe extern "C" fn ee_tcp_allow_new_connections(server: *mut *mut c_void, 
 /// `connection` is a valid handle slot.
 #[no_mangle]
 pub unsafe extern "C" fn ee_tcp_close_connection(connection: *mut *mut c_void) -> i32 {
-    let mut raw = unsafe { *connection } as *mut Connection;
-    let code = tcp().close_connection(&mut raw);
-    unsafe { *connection = raw as *mut c_void };
+    let raw = unsafe { *connection } as *mut Connection;
+    let mut slot = if raw.is_null() { None } else { Some(unsafe { Box::from_raw(raw) }) };
+    let code = tcp().close_connection(&mut slot);
+    unsafe { *connection = slot.map_or(std::ptr::null_mut(), |c| Box::into_raw(c) as *mut c_void) };
     code
 }
 
@@ -272,9 +273,10 @@ pub unsafe extern "C" fn ee_tcp_close_connection(connection: *mut *mut c_void) -
 /// `server` is a valid handle slot.
 #[no_mangle]
 pub unsafe extern "C" fn ee_tcp_close_server(server: *mut *mut c_void) -> i32 {
-    let mut raw = unsafe { *server } as *mut Server;
-    let code = tcp().close_server(&mut raw);
-    unsafe { *server = raw as *mut c_void };
+    let raw = unsafe { *server } as *mut Server;
+    let mut slot = if raw.is_null() { None } else { Some(unsafe { Box::from_raw(raw) }) };
+    let code = tcp().close_server(&mut slot);
+    unsafe { *server = slot.map_or(std::ptr::null_mut(), |s| Box::into_raw(s) as *mut c_void) };
     code
 }
 
@@ -296,18 +298,18 @@ pub unsafe extern "C" fn ee_tcp_connect(
     connection: *mut *mut c_void,
     adapter: u32,
 ) -> i32 {
-    let mut out: *mut Connection = std::ptr::null_mut();
+    let mut out = None;
     let code = tcp().connect(
         unsafe { text(name, name_length) },
         unsafe { text(host, host_length) },
         unsafe { text(address, address_length) },
         kind,
-        event,
+        event as usize,
         adapter,
         &mut out,
     );
-    if !out.is_null() {
-        unsafe { *connection = out as *mut c_void };
+    if let Some(c) = out {
+        unsafe { *connection = Box::into_raw(c) as *mut c_void };
     }
     code
 }
@@ -324,10 +326,10 @@ pub unsafe extern "C" fn ee_tcp_connect_for_xfer(
     connection: *mut *mut c_void,
 ) -> i32 {
     let host = unsafe { (*host as *const Connection).as_ref() };
-    let mut out: *mut Connection = std::ptr::null_mut();
-    let code = tcp().connect_for_xfer(host, mode, event, &mut out);
-    if !out.is_null() {
-        unsafe { *connection = out as *mut c_void };
+    let mut out = None;
+    let code = tcp().connect_for_xfer(host, mode, event as usize, &mut out);
+    if let Some(c) = out {
+        unsafe { *connection = Box::into_raw(c) as *mut c_void };
     }
     code
 }
@@ -433,22 +435,22 @@ pub unsafe extern "C" fn ee_tcp_publish(
     announce: bool,
     adapter: u32,
 ) -> i32 {
-    let mut out: *mut Server = std::ptr::null_mut();
+    let mut out = None;
     let code = tcp().publish(
         unsafe { text(name, name_length) },
         unsafe { text(address, address_length) },
         flags & 1 != 0,
         flags & 2 != 0,
-        data_event,
-        listen_event,
-        accept_event,
+        data_event as usize,
+        listen_event as usize,
+        accept_event as usize,
         &mut out,
         flag55,
         announce,
         adapter,
     );
-    if !out.is_null() {
-        unsafe { *server = out as *mut c_void };
+    if let Some(s) = out {
+        unsafe { *server = Box::into_raw(s) as *mut c_void };
     }
     code
 }
@@ -466,7 +468,7 @@ pub unsafe extern "C" fn ee_tcp_receive(
 ) -> i32 {
     let raw = unsafe { *connection } as *const Connection;
     if raw.is_null() {
-        return crate::plugin::WOULD_BLOCK;
+        return ee_net_tcp::plugin::WOULD_BLOCK;
     }
     let buffer = unsafe { slice::from_raw_parts_mut(buffer, size as usize) };
     tcp().receive(unsafe { &*raw }, buffer, unsafe { &mut *received })

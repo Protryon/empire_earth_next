@@ -5,7 +5,6 @@
 //! sockets are closed on its failure paths too; a datagram's cipher loop has no 16-bit counter limit; the searcher
 //! thread is a Rust thread woken by a channel instead of TSEvents, and it no longer sets the FPU mode.
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -44,6 +43,7 @@ const ADDRESS_FIELD: usize = 0x45;
 
 /// A connection handle (`TCPConnection`): the engine's handle slot holds a pointer to one.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Connection {
     pub socket: Sock,
     /// The peer address (read back by `connect_for_xfer`, whose "host" is the client's game connection).
@@ -57,7 +57,7 @@ pub struct Server {
     pub socket: Sock,
     pub xfer_socket: Sock,
     pub clients: Vec<SockAddr>,
-    pub connections: Vec<*mut Connection>,
+    pub connections: Vec<Option<Connection>>,
     pub listening: bool,
     pub xfer: bool,
     pub name: Vec<u8>,
@@ -208,15 +208,11 @@ impl<H: Host> Tcp<H> {
         OK
     }
 
-    pub fn close_connection(&self, slot: &mut *mut Connection) -> i32 {
-        let connection = *slot;
+    pub fn close_connection(&self, slot: &mut Option<Box<Connection>>) -> i32 {
         let mut result;
-        // SAFETY: the slot holds a live connection from this plug-in, or NULL
-        let closed = !connection.is_null() && self.host.close(unsafe { (*connection).socket });
+        let closed = slot.as_ref().is_some_and(|c| self.host.close(c.socket));
         if closed {
-            // SAFETY: as above; the slot is cleared, the engine no longer uses it
-            drop(unsafe { Box::from_raw(connection) });
-            *slot = std::ptr::null_mut();
+            *slot = None;
             result = OK;
         } else {
             result = self.native_error_code();
@@ -227,9 +223,10 @@ impl<H: Host> Tcp<H> {
         result
     }
 
-    pub fn close_server(&self, slot: &mut *mut Server) -> i32 {
-        // SAFETY: the slot holds a live server from this plug-in
-        let server = unsafe { &mut **slot };
+    pub fn close_server(&self, slot: &mut Option<Box<Server>>) -> i32 {
+        let Some(server) = slot.as_mut() else {
+            return OK;
+        };
         let mut result = OK;
         if server.listening && !self.host.close(server.socket) {
             result = self.native_error_code();
@@ -241,34 +238,24 @@ impl<H: Host> Tcp<H> {
             result = self.native_error_code();
         }
         if result == OK {
-            // SAFETY: a server is freed exactly once, here or through `publish`'s failure path
-            let server = unsafe { Box::from_raw(*slot) };
-            // ~TCPServer: freeing the client addresses (owned) and the xfer connections
-            for &connection in &server.connections {
-                if !connection.is_null() {
-                    // SAFETY: slots with an accepted connection the engine has not closed through this path
-                    drop(unsafe { Box::from_raw(connection) });
-                }
-            }
-            *slot = std::ptr::null_mut();
+            *slot = None;
         }
         result
     }
 
-    pub fn accept(&self, server: &Server, out: &mut *mut Connection) -> i32 {
+    pub fn accept(&self, server: &Server, out: &mut Option<Box<Connection>>) -> i32 {
         if !server.listening {
             return UNAVAILABLE;
         }
         let socket = self.host.accept(server.socket, None);
         if socket != SOCK_INVALID {
-            let connection = Connection { socket, address: SockAddr::default(), state: 1 };
-            *out = Box::into_raw(Box::new(connection));
+            *out = Some(Box::new(Connection { socket, address: SockAddr::default(), state: 1 }));
             return OK;
         }
         self.would_block_or_error(self.host.last_error())
     }
 
-    pub fn accept_for_xfer(&self, server: &mut Server, out: &mut *mut Connection) -> i32 {
+    pub fn accept_for_xfer(&self, server: &mut Server, out: &mut Option<Box<Connection>>) -> i32 {
         let _lock = self.xfer_lock.lock().expect("no panics while locked");
         let mut peer = SockAddr::default();
         let socket = self.host.accept(self.listen_socket.load(Ordering::Relaxed), Some(&mut peer));
@@ -281,9 +268,9 @@ impl<H: Host> Tcp<H> {
             self.host.close(socket);
             return BAD_XFER;
         };
-        let connection = Box::into_raw(Box::new(Connection { socket, address: SockAddr::default(), state: 1 }));
-        *out = connection;
-        server.connections[i] = connection;
+        let conn = Connection { socket, address: SockAddr::default(), state: 1 };
+        *out = Some(Box::new(conn));
+        server.connections[i] = Some(conn);
         OK
     }
 
@@ -299,9 +286,9 @@ impl<H: Host> Tcp<H> {
         host_name: &[u8],
         address: &[u8],
         kind: i32,
-        event: *mut c_void,
+        event: usize,
         adapter: u32,
-        out: &mut *mut Connection,
+        out: &mut Option<Box<Connection>>,
     ) -> i32 {
         if kind == 0 {
             return UNAVAILABLE;
@@ -322,7 +309,7 @@ impl<H: Host> Tcp<H> {
         let _lock = self.socket_lock.lock().expect("no panics while locked");
         if self.host.bind(socket, &local) {
             self.host.select_event(socket, event, EVENT_READ);
-            *out = Box::into_raw(Box::new(Connection { socket, address: target, state: kind }));
+            *out = Some(Box::new(Connection { socket, address: target, state: kind }));
             OK
         } else {
             self.host.record_native_error(self.host.last_error());
@@ -336,8 +323,8 @@ impl<H: Host> Tcp<H> {
         &self,
         host: Option<&Connection>,
         mode: i32,
-        event: *mut c_void,
-        out: &mut *mut Connection,
+        event: usize,
+        out: &mut Option<Box<Connection>>,
     ) -> i32 {
         let Some(host) = host.filter(|_| mode == 1) else {
             return BAD_XFER;
@@ -347,7 +334,7 @@ impl<H: Host> Tcp<H> {
         if socket != SOCK_INVALID {
             let address = SockAddr::new(self.port(XFER_PORT), host.address.address);
             if self.host.connect(socket, &address) {
-                *out = Box::into_raw(Box::new(Connection { socket, address, state: 1 }));
+                *out = Some(Box::new(Connection { socket, address, state: 1 }));
                 self.host.select_event(socket, event, EVENT_READ);
                 return OK;
             }
@@ -523,10 +510,10 @@ impl<H: Host> Tcp<H> {
         address: &[u8],
         listening: bool,
         xfer: bool,
-        data_event: *mut c_void,
-        listen_event: *mut c_void,
-        accept_event: *mut c_void,
-        out: &mut *mut Server,
+        data_event: usize,
+        listen_event: usize,
+        accept_event: usize,
+        out: &mut Option<Box<Server>>,
         flag55: bool,
         announce: bool,
         adapter: u32,
@@ -591,7 +578,7 @@ impl<H: Host> Tcp<H> {
         }
         server.name = name.to_vec();
         server.address = address.to_vec();
-        *out = Box::into_raw(server);
+        *out = Some(server);
         let listen = self.host.open(SOCK_STREAM);
         self.listen_socket.store(listen, Ordering::Relaxed);
         if listen == SOCK_INVALID || !self.host.set_non_blocking(listen, true) {
@@ -714,7 +701,7 @@ impl<H: Host> Tcp<H> {
                 server.clients.push(from);
                 *index = (server.clients.len() - 1) as u32;
                 *received = n as u32;
-                server.connections.push(std::ptr::null_mut());
+                server.connections.push(None);
             } else {
                 *index = 0;
                 *received = 0;
@@ -752,12 +739,6 @@ impl<H: Host> Tcp<H> {
     }
 
     pub fn reset_xfer(&self, server: &mut Server) {
-        for &connection in &server.connections {
-            if !connection.is_null() {
-                // SAFETY: entries are connections accepted for this server, freed here or by `close_server`
-                drop(unsafe { Box::from_raw(connection) });
-            }
-        }
         server.connections.clear();
     }
 
@@ -883,14 +864,10 @@ impl<H: Host> Tcp<H> {
 
     pub fn xfer_send_to(&self, server: &Server, index: u32, data: &[u8]) -> i32 {
         let _lock = self.xfer_lock.lock().expect("no panics while locked");
-        let Some(&connection) = server.connections.get(index as usize) else {
+        let Some(Some(connection)) = server.connections.get(index as usize) else {
             return INDEX_RANGE;
         };
-        if connection.is_null() {
-            return INDEX_RANGE;
-        }
-        // SAFETY: a live connection accepted for this server (the C++'s lifetime contract)
-        let socket = unsafe { (*connection).socket };
+        let socket = connection.socket;
         let mut remaining = data;
         while !remaining.is_empty() {
             let count = self.host.send(socket, remaining);
