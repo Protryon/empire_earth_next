@@ -1398,9 +1398,13 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
 }
 
 /// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
+///
+/// # Safety
+/// `font` is a live font (or NULL).
 #[cfg(not(test))]
-pub fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
-    let t = crate::lle_hosts::ge::text_new(font);
+pub unsafe fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
+    // SAFETY: the contract
+    let t = unsafe { crate::lle_hosts::ge::text_new(font) };
     if let Some(o) = LISTS.get(list) {
         o.texts.borrow_mut().push(t);
     }

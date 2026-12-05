@@ -4,6 +4,9 @@
 // makes those calls itself through [`crate::direct`], which finds each Rust object by the C++ pointer the op holds.
 // The virtuals (a game class may override them) stay C++ shims. Included by lle_hosts.rs as `chains`.
 
+// the ops that only call (`... * 0`: the C++ case's statement, then 0)
+#![allow(clippy::erasing_op)]
+
 use core::ffi::{c_ulong, c_void};
 
 use crate::bgobj::EeUiBackgroundFields;
@@ -873,11 +876,11 @@ pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
 }
 /// `t->GetStringTableBegin()`.
 pub(crate) fn table_string_begin(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_begin) as i32
+    table(t as Cpp, |t| t.fields.string_table_begin)
 }
 /// `t->GetStringTableEnd()`.
 pub(crate) fn table_string_end(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_end) as i32
+    table(t as Cpp, |t| t.fields.string_table_end)
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 pub(crate) fn table_get(index: u32) -> usize {

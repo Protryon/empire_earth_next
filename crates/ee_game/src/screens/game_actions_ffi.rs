@@ -532,7 +532,7 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
 
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
 pub fn ee_screens_ga_init(r: &mut EeScreensGaFields, kind: u32) {
-    ((*r).mKind = kind);
+    (r.mKind = kind);
     unsafe { with(r, |g| g.init()) }
 }
 

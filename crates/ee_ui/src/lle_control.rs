@@ -292,8 +292,8 @@ pub unsafe fn ee_ui_control_construct(
 ) {
     // SAFETY: the contract; the rhombi are the record's before its state (the C++ constructor's order)
     unsafe {
-        (*rec).mBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
-        (*rec).mCopiedBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
+        rec.mBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
+        rec.mCopiedBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
         crate::controlobj::ee_ui_control_init(
             rec,
             cpp,
@@ -305,7 +305,7 @@ pub unsafe fn ee_ui_control_construct(
             index,
             border_thickness,
         );
-        (*rec).mBorderType = border_type;
+        rec.mBorderType = border_type;
     }
     ee_ui_control_fetch_keys();
 }
@@ -321,8 +321,8 @@ pub fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
     unsafe {
         crate::ctlslots::drop_kinds(rec);
         crate::controlobj::ee_ui_control_release(rec);
-        crate::lle_hosts::ge::prim_delete((*rec).mBgRhombus as usize);
-        crate::lle_hosts::ge::prim_delete((*rec).mCopiedBgRhombus as usize);
+        crate::lle_hosts::ge::prim_delete(rec.mBgRhombus as usize);
+        crate::lle_hosts::ge::prim_delete(rec.mCopiedBgRhombus as usize);
     }
 }
 

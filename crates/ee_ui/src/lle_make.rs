@@ -207,6 +207,10 @@ fn rect_floats(r: UiRect) -> [f32; 4] {
     [r.bottom, r.left, r.right, r.top]
 }
 
+/// The control head's fields set in place.
+///
+/// # Safety
+/// `head` is the live head of the control `ctl`; `form` is its live form.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn init_head<T>(
     ctl: *mut c_void,
@@ -238,6 +242,10 @@ pub unsafe fn init_head<T>(
     }
 }
 
+/// The bitmap `idx` of `form`'s manager.
+///
+/// # Safety
+/// `form` is a live form.
 pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
     let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
     direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
@@ -257,6 +265,7 @@ unsafe extern "C" fn rust_bitmap_op(
     unsafe { ee_ui_bitmap_host(ctl, op, a, b, c, d, f) }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn init_button_in_place<T>(
     ctl: *mut RustControlPtr<EeUiButton>,
     id: c_ulong,
@@ -286,6 +295,7 @@ unsafe fn init_button_in_place<T>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn init_label_in_place<T>(
     ctl: *mut RustControlPtr<EeUiLabel>,
     text_cstr: *const c_char,
@@ -318,6 +328,10 @@ unsafe fn init_label_in_place<T>(
     }
 }
 
+/// A string list box control set up in place.
+///
+/// # Safety
+/// `ctl` is freshly allocated; `form` and `font` are live.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn init_lbstring_in_place<T>(
     ctl: *mut RustLBString,
@@ -837,6 +851,9 @@ struct RustHotKey {
 }
 
 /// `new UIHotKey`.
+///
+/// # Safety
+/// The key is freed once, with `hot_key_delete`.
 pub unsafe fn hot_key_new() -> *mut c_void {
     // SAFETY: zeroed storage initialized immediately below
     let hk = Box::into_raw(Box::new(RustHotKey { entity_type: 0, fields: unsafe { core::mem::zeroed() } }));

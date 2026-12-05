@@ -415,7 +415,7 @@ pub fn register_drop(f: ControlDropFn) {
 
 /// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
 pub fn drop_kinds(r: &mut EeUiControlFields) {
-    let (mut k, cpp) = (Some((*r).mControlKind), (*r).mCpp);
+    let (mut k, cpp) = (Some(r.mControlKind), r.mCpp);
     while let Some(c) = k {
         if c.is_game() {
             if let Some(g) = GAME_DROP.get() {

@@ -965,6 +965,7 @@ impl ImeHost for Media<'_> {
 
 /// A new Rust manager for the C++ `manager`: `UIManager(rasterizer, sound, surfaces, depth, string table, screen)`'s
 /// members; the C++ constructor then sets `mRust` and calls [`EeUiManagerCall::Init`].
+#[allow(clippy::too_many_arguments)]
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
     host: EeUiHostFn,

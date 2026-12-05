@@ -3836,7 +3836,7 @@ pub(crate) fn uim_show_information(main: usize, info: usize) {
     with_form_call(
         main as *mut c_void,
         |fc| fc.mMessage = info as *const c_void,
-        |ptr| crate::screens::main_form_ffi::ee_screens_main_form_show_information(ptr),
+        crate::screens::main_form_ffi::ee_screens_main_form_show_information,
     );
 }
 

@@ -253,6 +253,7 @@ pub(crate) fn construct<C: Cpp + ?Sized>(
 /// `combo` is the C++ combo box being constructed (its control part made), `data` its lines, `rect` the given
 /// `const GERectangle*`, `font` and `form` live.
 #[cfg(not(test))]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ui_combo_construct(
     combo: *mut core::ffi::c_void,
     text_box_type: c_ulong,

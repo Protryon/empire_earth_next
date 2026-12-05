@@ -355,7 +355,7 @@ fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &m
             }
             1 => {
                 let k = &*(c as *const crate::managerobj::EeUiImeComposition);
-                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 1, k.string, k.attributes, k.cursor as u32) as isize
+                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 1, k.string, k.attributes, k.cursor) as isize
             }
             2 => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 2, none, none, 0) as isize,
             _ => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 3, none, none, 0) as isize,
@@ -673,7 +673,10 @@ pub mod ge {
         unsafe { free::<EeGePrim>(p as isize, ee_ge_prim_destroy) }
     }
     /// `new GEText(font)`.
-    pub fn text_new(font: *mut c_void) -> usize {
+    ///
+    /// # Safety
+    /// `font` is a live font (or NULL).
+    pub unsafe fn text_new(font: *mut c_void) -> usize {
         // SAFETY: the game's text host; the shell lives until text_free
         make(|o| unsafe { ee_ge_game_text_new(o, font) }) as usize
     }
@@ -875,9 +878,13 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_set_trigger)),
 ];
 
+/// A chain op: the object, four numbers, the float buffer.
+#[cfg(not(test))]
+type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
+
 /// `SetupText`'s texts by class (tableobj.rs `TEXT_*`).
 #[cfg(not(test))]
-const TEXT: [fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize; 8] = [
+const TEXT: [ChainOp; 8] = [
     chains::tbl_text_button,
     chains::tbl_text_check,
     chains::tbl_text_combo,

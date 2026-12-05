@@ -132,7 +132,7 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
 
 /// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
 pub fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
-    let (kind, args) = ((*rec).mEventKind, (*rec).mEventArgs);
+    let (kind, args) = (rec.mEventKind, rec.mEventArgs);
     match kind {
         EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
         EeUiEventKind::ScenarioEditor => {

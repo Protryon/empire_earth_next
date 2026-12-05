@@ -482,7 +482,7 @@ pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
 /// `delete control` (a `UIControl*` no form holds); nothing in a build without the C++.
 pub fn control_delete(control: Cpp) {
     #[cfg(not(test))]
-    crate::lle_hosts::makers::control_delete(control as *mut c_void);
+    crate::lle_hosts::makers::control_delete(control);
     #[cfg(test)]
     let _ = control;
 }
@@ -490,7 +490,7 @@ pub fn control_delete(control: Cpp) {
 /// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
 pub fn hot_key_delete(key: Cpp) {
     #[cfg(not(test))]
-    crate::lle_hosts::makers::hot_key_delete(key as *mut c_void);
+    crate::lle_hosts::makers::hot_key_delete(key);
     #[cfg(test)]
     let _ = key;
 }

@@ -238,7 +238,7 @@ pub unsafe extern "C" fn ee_screens_ui_manager_fields(rec: *mut EeScreensUiManag
 
 /// `EEUIManager`'s destructor: the record forgotten (the main game form's pointer cleared, as the original's).
 pub fn ee_screens_ui_manager_fields_drop(rec: &mut EeScreensUiManagerFields) {
-    (*rec).mMainGameForm = core::ptr::null_mut();
+    rec.mMainGameForm = core::ptr::null_mut();
     let _ = MANAGER.compare_exchange(rec, core::ptr::null_mut(), Ordering::AcqRel, Ordering::Acquire);
 }
 

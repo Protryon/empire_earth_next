@@ -1356,7 +1356,7 @@ fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) 
 }
 /// `button->GetDisabled()`.
 pub(crate) fn upb_disabled(button: usize) -> bool {
-    with_up_call(button, core::ptr::null_mut(), |call| crate::screens::upgrade_ffi::ee_screens_upgrade_disabled(call))
+    with_up_call(button, core::ptr::null_mut(), crate::screens::upgrade_ffi::ee_screens_upgrade_disabled)
 }
 /// `button->GetCanUpgrade(*unit, NULL)`.
 pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeScreensShimPtrOut) -> bool {
@@ -1379,7 +1379,7 @@ pub(crate) fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) {
 /// `button ctl->UpdateCost(mText)`.
 pub(crate) fn sb_upgrade_update_cost(call: usize, ctl: i64) {
     let out = &mut bc(call).text as *mut _ as *mut c_void;
-    with_up_call(box_control(call, ctl), out, |call| crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost(call))
+    with_up_call(box_control(call, ctl), out, crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost)
 }
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.

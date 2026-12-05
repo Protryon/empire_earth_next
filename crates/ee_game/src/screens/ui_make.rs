@@ -346,9 +346,9 @@ unsafe fn init_rust_control<T>(
     let rf = rect_floats(rect);
     // SAFETY: `head` is at the start of `ctl`
     unsafe {
-        (*head).entity_type = 1;
+        head.entity_type = 1;
         ee_ui_control_construct(
-            &mut *addr_of_mut!((*head).fields),
+            &mut *addr_of_mut!(head.fields),
             ctl,
             UIControlType::kControlTypeCustom as c_ulong,
             id,
@@ -358,9 +358,9 @@ unsafe fn init_rust_control<T>(
             border,
             0,
         );
-        (*head).fields.mRustFree = Some(free_box::<T>);
-        (*head).fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
-        (*head).fields.mKindRecord = kind_record;
+        head.fields.mRustFree = Some(free_box::<T>);
+        head.fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
+        head.fields.mKindRecord = kind_record;
     }
 }
 
