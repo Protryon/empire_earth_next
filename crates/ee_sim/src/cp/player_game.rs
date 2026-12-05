@@ -1638,7 +1638,7 @@ pub unsafe fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlaye
                 super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).loaded = Some(t);
             }
             if r == 0 {
-                world_after_load(Box::new(|| super::timers::apply_loaded_timers()));
+                world_after_load(Box::new(super::timers::apply_loaded_timers));
             }
             r as c_long
         }
