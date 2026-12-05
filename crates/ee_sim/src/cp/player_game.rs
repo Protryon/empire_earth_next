@@ -116,25 +116,6 @@ pub struct EeCpUnitSwap {
 }
 
 /// The kind-of-host dispatch ([`pg`]'s): the player's operations from 300, the centres' from 100, the placement's.
-/// The AI manifest's flags of a seat (ee_game ai_host.rs: the manifest is ee_game's).
-/// cbindgen:ignore
-mod manifest {
-    use std::ffi::c_void;
-    #[cfg(not(test))]
-    extern "C" {
-        pub(super) fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool;
-        pub(super) fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool;
-    }
-    #[cfg(test)]
-    pub(super) unsafe fn ee_cp_engine_sees_all(_cp: *mut c_void) -> bool {
-        false
-    }
-    #[cfg(test)]
-    pub(super) unsafe fn ee_cp_engine_fills_garrison(_cp: *mut c_void) -> bool {
-        false
-    }
-}
-
 fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the C++ switches read the live objects the bodies hand them
     unsafe { pg::host_call(ctx, op, a, b, io) }
@@ -1240,8 +1221,8 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as c_long) { f.mExtraResources } else { 0 };
     let me = cp.me() as usize as *mut c_void;
     let engine = crate::ai::next_game::engine_name(me);
-    // SAFETY: the live computer player (the manifest's flags: ee_game ai_host.rs)
-    let (sees_all, fills) = unsafe { (manifest::ee_cp_engine_sees_all(me), manifest::ee_cp_engine_fills_garrison(me)) };
+    let (sees_all, fills) =
+        ((crate::host::game().ee_cp_engine_sees_all)(me), (crate::host::game().ee_cp_engine_fills_garrison)(me));
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text

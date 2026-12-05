@@ -94,12 +94,6 @@ mod game {
     use crate::astar::world_view::cm;
     use crate::world::{UnitView, WorldRead};
 
-    extern "C" {
-        /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
-        /// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
-        fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32;
-    }
-
     fn token() -> WorldRead {
         // SAFETY: the simulation thread's reads of the live world
         unsafe { WorldRead::begin() }
@@ -156,11 +150,11 @@ mod game {
         }
         fn space_map(&mut self) -> bool {
             // SAFETY: the C++ host's read of the live map
-            unsafe { ee_astar_cm_unit_host(0, 0) != 0 }
+            unsafe { (crate::host::game().ee_astar_cm_unit_host)(0, 0) != 0 }
         }
         fn planet(&mut self) -> u16 {
             // SAFETY: a live complex unit
-            unsafe { ee_astar_cm_unit_host(1, self.complex) as u16 }
+            unsafe { (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16 }
         }
         fn region_of_complex(&mut self, kind: c_long) -> u16 {
             let t = token();

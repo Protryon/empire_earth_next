@@ -437,15 +437,8 @@ pub fn set_group_fields(group: u64, fields: GroupFields) {
 // ee_game's body the route's unit removal calls (resolved in the game's library: ee_game is above ee_sim)
 /// cbindgen:ignore
 #[cfg(not(test))]
-mod game_calls {
-    extern "C" {
-        /// `RTSPlayer::KillUnit(unit, force)` (ee_game rts units.rs)
-        #[link_name = "ee_rts_player_kill_unit"]
-        pub(super) fn g_rts_player_kill_unit(player: *mut std::ffi::c_void, unit: *mut std::ffi::c_void, force: bool);
-    }
-}
+mod game_calls {}
 #[cfg(not(test))]
-use game_calls::g_rts_player_kill_unit;
 
 /// The object as the units' C calls take it.
 #[cfg(not(test))]
@@ -579,8 +572,7 @@ impl PatrolGroupHost for Ffi {
             };
         }
         let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));
-        // SAFETY: the unit and its owner are live
-        unsafe { g_rts_player_kill_unit(vp(player), vp(unit), false) };
+        (crate::host::game().ee_rts_player_kill_unit)(vp(player), vp(unit), false);
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
         let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));

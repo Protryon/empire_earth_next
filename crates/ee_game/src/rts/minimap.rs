@@ -230,7 +230,7 @@ pub unsafe fn ping(map: M, point: Ge2DPoint) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use super::*;
     use ee_render::ge::cppobj::{self, CppScreen};
     use ee_render::ge::texobj_tex::{ee_ge_tex_dereference, ee_ge_tex_set_stage, EeGeTexStageField, EeGeTexture};

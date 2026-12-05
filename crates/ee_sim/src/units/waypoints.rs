@@ -223,7 +223,7 @@ mod game {
             if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut *f) {
                 return v;
             }
-            crate::units::cu_body::game::ee_units_cu_host(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
+            (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
         }
     }
 
@@ -456,7 +456,7 @@ mod game {
                 }
                 let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
                 // SAFETY: the record's floats and longs
-                unsafe { crate::units::host_fwd::sys::map_closest_tile(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
+                unsafe { (crate::host::game().ee_units_map_closest_tile)(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
                 wx = i64::from(q.xy[0] as u32 as i32);
                 wy = i64::from(q.xy[1] as u32 as i32);
             }

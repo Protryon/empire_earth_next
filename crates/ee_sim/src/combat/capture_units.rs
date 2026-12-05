@@ -102,7 +102,7 @@ pub use game::{ee_combat_capture_shot, ee_combat_capture_x_action};
 
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,

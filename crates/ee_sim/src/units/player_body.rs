@@ -1116,7 +1116,14 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         crate::units::player_native::body(op, player, a, b, c)
             .or_else(|| crate::units::player_upgrades::body(op, player, b))
             .unwrap_or_else(|| {
-                game::ee_units_player_body_host(op, player as *mut std::ffi::c_void, a, b, c, std::ptr::null_mut())
+                (crate::host::game().ee_units_player_body_host)(
+                    op,
+                    player as *mut std::ffi::c_void,
+                    a,
+                    b,
+                    c,
+                    std::ptr::null_mut(),
+                )
             })
     }
 }
@@ -1127,17 +1134,6 @@ pub mod game {
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::GroupHost;
     use std::ffi::c_void;
-
-    extern "C" {
-        pub(super) fn ee_units_player_body_host(
-            op: i32,
-            player: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            swaps: *mut c_void,
-        ) -> i64;
-    }
 
     impl PlayerBodyHost for GameGroups {
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -1160,7 +1156,16 @@ pub mod game {
                 return;
             }
             // SAFETY: as above; `swaps` the caller's vector
-            unsafe { ee_units_player_body_host(op, player as *mut c_void, a, b, 0, swaps as *mut c_void) };
+            unsafe {
+                (crate::host::game().ee_units_player_body_host)(
+                    op,
+                    player as *mut c_void,
+                    a,
+                    b,
+                    0,
+                    swaps as *mut c_void,
+                )
+            };
         }
         fn reset_record(&mut self, player: u64, part: u32) {
             let id = self.player_id(player) as u32;

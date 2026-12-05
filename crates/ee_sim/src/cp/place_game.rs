@@ -154,11 +154,6 @@ pub const EE_CP_PLAYER_KILL: i32 = 330;
 pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 
 // (the context's placement pointer is opaque to the C++, which only hands it back)
-#[allow(improper_ctypes)]
-extern "C" {
-    /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
-    fn ee_cp_player_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
-}
 
 /// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
 ///
@@ -185,7 +180,7 @@ pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64,
         if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
             return r;
         }
-        ee_cp_player_host(ctx, op, a, b, io)
+        (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
     }
 }
 

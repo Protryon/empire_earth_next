@@ -389,20 +389,6 @@ pub(crate) mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    extern "C" {
-        /// the class host (EEUnitClass.cpp)
-        #[link_name = "ee_units_uc_host"]
-        fn ee_units_uc_host_cpp(
-            op: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut [f32; 4],
-        ) -> i64;
-    }
-
     /// The class host's statement `op` (uc_class.rs's and the kinds' too): the statements whose callee is Rust
     /// answered here (uc_host_fwd.rs), the others by the C++ host (EEUnitClass.cpp).
     ///
@@ -422,7 +408,7 @@ pub(crate) mod game {
         unsafe {
             match crate::units::uc_host_fwd::uc(op, class as usize as u64, unit as usize as u64, a, b, c, &mut *f) {
                 Some(v) => v,
-                None => ee_units_uc_host_cpp(op, class, unit, a, b, c, f),
+                None => (crate::host::game().ee_units_uc_host)(op, class, unit, a, b, c, f),
             }
         }
     }

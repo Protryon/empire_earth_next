@@ -28,18 +28,6 @@ struct QueryContext {
     footprint: Vec<Tile>,
 }
 
-extern "C" {
-    /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
-    fn ee_units_cgq_intersects(
-        ctx: *mut c_void,
-        candidate: u64,
-        line: *const [f32; 6],
-        segment: i32,
-        lod: u32,
-        scale: f32,
-    ) -> i32;
-}
-
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
@@ -116,7 +104,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         EE_COMBAT_Q_TAG_COUNT => Some(unsafe {
             let model = crate::units::host_fwd::unit_model(object);
             let anim = (*crate::units::rec::complex(object)).mAnimation as usize;
-            let tags = crate::units::host_fwd::sys::gobj_tag_points(model as usize as *const c_void, anim)
+            let tags = (crate::host::game().ee_units_gobj_tag_points)(model as usize as *const c_void, anim)
                 as *const crate::units::host_fwd::TagList;
             if tags.is_null() {
                 0
@@ -126,7 +114,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         }),
         EE_COMBAT_Q_TURRET_PARTS => Some(unsafe {
             let model = crate::units::host_fwd::unit_model(object);
-            crate::units::host_fwd::sys::gobj_vec_len(model as usize as *const c_void, 0) as u32
+            (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const c_void, 0) as u32
         }),
         _ => None,
     };
@@ -310,11 +298,11 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             }
             EE_COMBAT_W_DM_HAS_MODEL => {
                 let model = crate::units::host_fwd::unit_model(object);
-                u64::from(!crate::units::host_fwd::sys::gobj_main_model(model as usize as *const c_void).is_null())
+                u64::from(!(crate::host::game().ee_units_gobj_main_model)(model as usize as *const c_void).is_null())
             }
             EE_COMBAT_W_DM_DEFAULT_POINT => {
                 let model = crate::units::host_fwd::unit_model(object);
-                crate::units::host_fwd::sys::gobj_point(
+                (crate::host::game().ee_units_gobj_point)(
                     model as usize as *const c_void,
                     false,
                     a[0] as usize as *mut [f32; 3],
@@ -387,7 +375,7 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         handle,
         act,
         location,
-        intersects: ee_units_cgq_intersects,
+        intersects: (crate::host::game().ee_units_cgq_intersects),
         footprint_tile: crate::combat::cg_query::ee_units_cgq_footprint_tile,
     };
     body(&EeCombatWorldHost { query, op, class });

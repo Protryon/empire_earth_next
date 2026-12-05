@@ -184,15 +184,8 @@ pub extern "C" fn ee_path_resolve_graph_searches() {
 }
 
 #[cfg(not(test))]
-extern "C" {
-    /// `EEAfterLoadLast(f)` (ee_game path_host.rs)
-    fn ee_path_after_load_last(f: extern "C" fn());
-}
-
-#[cfg(not(test))]
 fn after_load_last() {
-    // SAFETY: the C++ queue of the loaded game's last fix-ups
-    unsafe { ee_path_after_load_last(ee_path_resolve_graph_searches) }
+    (crate::host::game().ee_path_after_load_last)(ee_path_resolve_graph_searches)
 }
 
 #[cfg(test)]

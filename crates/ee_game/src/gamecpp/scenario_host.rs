@@ -149,8 +149,7 @@ pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
 static mut ROUND_START: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_round_op"]
-unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
+pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
     let m = mgr as *mut EeScenarioManagerLayout;
     match op {
         EE_SCENARIO_ROUND_TICK_SECONDS => ee_scenario_f32_bits(g_physics_saved().mTickSeconds),
@@ -287,8 +286,7 @@ thread_local! {
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_text_op"]
-unsafe extern "C" fn text_op(
+pub(crate) unsafe extern "C" fn text_op(
     ctx: *mut EeScenarioTextContext,
     op: u32,
     slot: u32,
@@ -387,12 +385,18 @@ unsafe extern "C" fn text_op(
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_tiles"]
-unsafe extern "C" fn host_tiles(_: *mut c_void, _: u32, _: i32, _: i32, _: i32, _: *mut c_void) {}
+pub(crate) unsafe extern "C" fn host_tiles(
+    _: *mut c_void,
+    _: u32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: *mut ee_sim::scenario::host::EeScenarioTiles,
+) {
+}
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_stream_io"]
-unsafe extern "C" fn stream_io(
+pub(crate) unsafe extern "C" fn stream_io(
     stream: *mut EeScenarioStreamContext,
     op: u32,
     slot: u32,
@@ -433,16 +437,14 @@ unsafe extern "C" fn stream_io(
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_object"]
-unsafe extern "C" fn host_object(_: *mut c_void, index: i32) -> *const EeScenarioObjectFields {
+pub(crate) unsafe extern "C" fn host_object(_: *mut c_void, index: i32) -> *const EeScenarioObjectFields {
     let mgr = g_fields().mScenarioManager as *mut c_void;
     manager_lists(mgr).list(EE_SCENARIO_LIST_OBJECTS).get(index as c_ulong as usize).copied().unwrap_or(0)
         as *const EeScenarioObjectFields
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_entry"]
-unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
+pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
     match op {
         EE_SCENARIO_EN_MANAGER_DATA => &mut (*(p as *mut EeScenarioManagerLayout)).mData as *mut _ as usize as i64,
         EE_SCENARIO_EN_MANAGER_MEDIA => {
@@ -502,8 +504,7 @@ unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_capture"]
-unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
+pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
     match op {
         EE_SCENARIO_CAP_SEED => {
             let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
@@ -628,8 +629,7 @@ unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_capture_f"]
-unsafe extern "C" fn capture_f(op: u32, _p: *const c_void) -> f64 {
+pub(crate) unsafe extern "C" fn capture_f(op: u32, _p: *const c_void) -> f64 {
     match op {
         EE_SCENARIO_CAP_TIME_OF_DAY => g_fields().mTimeOfDay as f64,
         _ => 0.0,
@@ -641,8 +641,7 @@ thread_local! {
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_list_op"]
-unsafe extern "C" fn list_op(
+pub(crate) unsafe extern "C" fn list_op(
     _ctx: *mut c_void,
     op: u32,
     list: u32,
@@ -684,8 +683,8 @@ unsafe extern "C" fn list_op(
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_cu"]
-unsafe extern "C" fn world_cu(ctx: *mut ee_sim::scenario::entry::EeScenarioHostContext, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_cu(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+    let ctx = ctx.cast::<ee_sim::scenario::entry::EeScenarioHostContext>();
     use ee_sim::scenario::unit_change::{
         EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_PAUSED, EE_SCENARIO_CU_SCALE, EE_SCENARIO_WORLD_CU_RANDOM,
     };
@@ -731,8 +730,7 @@ unsafe extern "C" fn world_cu(ctx: *mut ee_sim::scenario::entry::EeScenarioHostC
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_read"]
-unsafe extern "C" fn world_read(_ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_read(_ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::read_compose::{EE_SCENARIO_RX_SET_CONTAINS, EE_SCENARIO_RX_UNIT_SET};
     let a = core::slice::from_raw_parts(a, 2);
     match op {
@@ -745,8 +743,7 @@ unsafe extern "C" fn world_read(_ctx: *mut c_void, op: u32, a: *const i64) -> i6
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_read"]
-unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
+pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
     use ee_sim::scenario::host::*;
     let player_or_null = |idx: i32| -> usize {
         if (0..17).contains(&idx) {
@@ -828,8 +825,7 @@ unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b: i32, c: i3
 }
 
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_write"]
-unsafe extern "C" fn host_write(_ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+pub(crate) unsafe extern "C" fn host_write(_ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
     use ee_sim::scenario::player::{
         EE_SCENARIO_WRITE_ADD_TRIBUTE, EE_SCENARIO_WRITE_STATISTIC_ADD, EE_SCENARIO_WRITE_STATISTIC_SET,
     };
@@ -887,8 +883,7 @@ unsafe fn sme_sound_path() -> Vec<u8> {
 
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_atom"]
-unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::world_compose::*;
     let a = core::slice::from_raw_parts(a, 6);
     let head = &mut *(run as *mut EeScenarioRunHead);
@@ -1178,8 +1173,7 @@ unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
 
 /// `ee_scenariocpp_host_world` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_world"]
-unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect::*;
     use ee_sim::scenario::world_route::{EE_SCENARIO_WORLD_RUN_FREE, EE_SCENARIO_WORLD_RUN_NEW};
     let args = core::slice::from_raw_parts(a, 6);
@@ -1300,8 +1294,7 @@ thread_local! {
 
 /// `ee_scenariocpp_world_class` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_class"]
-unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::ca_compose::*;
     let a = core::slice::from_raw_parts(a, 2);
     match op {
@@ -1343,8 +1336,7 @@ unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 
 
 /// `ee_scenariocpp_world_create` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_create"]
-unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::world_compose::*;
     let a = core::slice::from_raw_parts(a, 2);
     let head = &mut *(run as *mut EeScenarioRunHead);
@@ -1396,8 +1388,7 @@ unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i
 
 /// `ee_scenariocpp_world_y` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_y"]
-unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect_text::*;
     let a = core::slice::from_raw_parts(a, 3);
     let head = &mut *(ctx as *mut EeScenarioRunHead);
@@ -1508,8 +1499,7 @@ extern "C" fn wz_tiles_push(ctx: *mut c_void, x: c_long, y: c_long) {
 
 /// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_world_object"]
-unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::object_reads::*;
     let a = core::slice::from_raw_parts(a, 5);
     let hctx = &*(ctx as *const ee_sim::scenario::entry::EeScenarioHostContext);
@@ -1682,8 +1672,7 @@ unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i
 
 /// `ee_scenariocpp_host_players` (TEST ONLY, was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_scenariocpp_host_players"]
-unsafe extern "C" fn host_players(
+pub(crate) unsafe extern "C" fn host_players(
     _: *mut c_void,
     kind: i32,
     single: bool,

@@ -890,10 +890,6 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
     r
 }
 
-extern "C" {
-    fn ee_units_uu_host_sound_view(which: i32, location: *const [f32; 3], out: *mut [f32; 4]) -> f32;
-}
-
 /// `EEComputeSoundParameters` whole: the camera's view of `location` (the C++ reads, before the note), then the
 /// note (82) and the arithmetic; `volume`, `pan`, `pitch` written in that order after `location` is read.
 ///
@@ -910,7 +906,8 @@ pub unsafe extern "C" fn ee_units_uu_compute_sound(
     // SAFETY: the caller's contract
     let at = unsafe { *location };
     // SAFETY: the C++ host reads the world (the caller's thread holds it)
-    let view = uu_world::sound_view(|w, l, o| unsafe { ee_units_uu_host_sound_view(w, l, o) }, at);
+    let view =
+        uu_world::sound_view(|w, l, o| unsafe { (crate::host::game().ee_units_uu_host_sound_view)(w, l, o) }, at);
     let _n = Note::begin(82);
     let out = uu_world::sound_parameters(&view, volume, at);
     // SAFETY: the caller's contract

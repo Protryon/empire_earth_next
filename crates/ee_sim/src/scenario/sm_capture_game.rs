@@ -13,13 +13,6 @@ use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
-extern "C" {
-    /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
-    fn ee_scenariocpp_capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64;
-    /// One float read.
-    fn ee_scenariocpp_capture_f(op: u32, p: *const c_void) -> f64;
-}
-
 struct Game;
 
 /// The player reads (`p` a live `EEPlayer`, `a` an index the C++ did not bound) answered from its records in place;
@@ -90,14 +83,15 @@ impl CaptureWorld for Game {
                 return v;
             }
             world_views::capture(op, p, a, &entry::element_record)
-                .unwrap_or_else(|| ee_scenariocpp_capture(op, p as usize as *const c_void, a, b))
+                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p as usize as *const c_void, a, b))
         }
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         // SAFETY: as above
         unsafe {
-            crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
-                .unwrap_or_else(|| ee_scenariocpp_capture_f(op, p as usize as *const c_void) as f32)
+            crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record).unwrap_or_else(
+                || (crate::host::game().ee_scenariocpp_capture_f)(op, p as usize as *const c_void) as f32,
+            )
         }
     }
 }

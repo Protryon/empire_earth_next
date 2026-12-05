@@ -109,32 +109,7 @@ fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
 
 // ee_game's bodies the operations below call (resolved in the game's library: ee_game is above ee_sim)
 /// cbindgen:ignore
-mod game_calls {
-    use std::ffi::c_void;
-    use std::os::raw::c_long;
-    extern "C" {
-        #[link_name = "ee_gamecpp_wonder_enough"]
-        pub(super) fn g_gamecpp_wonder_enough(team: usize) -> bool;
-        #[link_name = "ee_gamecpp_tech_obj_obsolete"]
-        pub(super) fn g_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool;
-        #[link_name = "ee_gamecpp_tech_obj_get"]
-        pub(super) fn g_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut c_void;
-        #[link_name = "ee_screens_civm_has_power"]
-        pub(super) fn g_screens_civm_has_power(player: usize, id: c_long) -> bool;
-        #[link_name = "ee_screens_ae_radius"]
-        pub(super) fn g_screens_ae_radius(effect: usize) -> f32;
-        #[link_name = "ee_screens_ae_recount"]
-        pub(super) fn g_screens_ae_recount(effect: usize, value: f32);
-        #[link_name = "ee_screens_ae_level"]
-        pub(super) fn g_screens_ae_level(effect: usize) -> i64;
-        #[link_name = "ee_gamecpp_tech_tree_player"]
-        pub(super) fn g_gamecpp_tech_tree_player(tree: *mut c_void) -> *mut c_void;
-        #[link_name = "ee_screens_aem_has_area_effect"]
-        pub(super) fn g_screens_aem_has_area_effect(kind: c_long, x: c_long, y: c_long, player: c_long) -> bool;
-        #[link_name = "ee_screens_aem_template_radius"]
-        pub(super) fn g_screens_aem_template_radius(index: std::os::raw::c_ulong) -> f32;
-    }
-}
+mod game_calls {}
 
 /// Player/tech round 10 (fork C): the operations whose EEPlayer.cpp statement called ee_game's body or wrote a tech
 /// node's record (were `ee_cp_player_host`'s cases); None: not one of them.
@@ -142,7 +117,6 @@ mod game_calls {
 /// # Safety
 /// As [`cpp_op`].
 unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
-    use game_calls::*;
     let v = io.v;
     let tree = || {
         // SAFETY: the player's live tree
@@ -151,11 +125,13 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
     // SAFETY (every arm): the caller's contract
     unsafe {
         Some(match op {
-            EE_CP_PLAYER_TEAM_WONDERS => b(g_gamecpp_wonder_enough(v[0] as usize)),
-            EE_CP_PLAYER_NODE_OBSOLETE => {
-                b(g_gamecpp_tech_obj_obsolete(g_gamecpp_tech_obj_get(tree(), v[0] as c_long)))
-            }
-            EE_CP_PLACE_HAS_PATHFINDING => b(g_screens_civm_has_power(
+            EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
+            EE_CP_PLAYER_NODE_OBSOLETE => b((crate::host::game().ee_gamecpp_tech_obj_obsolete)((crate::host::game()
+                .ee_gamecpp_tech_obj_get)(
+                tree(),
+                v[0] as c_long,
+            ))),
+            EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
                 me as usize,
                 crate::tech_consts::EECivPowerID::kCivPowerPathfinding as c_long,
             )),
@@ -165,14 +141,16 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
                 0
             }
             super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
-                io.f[0] = g_screens_ae_radius(b_ as usize);
+                io.f[0] = (crate::host::game().ee_screens_ae_radius)(b_ as usize);
                 0
             }
             super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
-                g_screens_ae_recount(b_ as usize, 0.0);
+                (crate::host::game().ee_screens_ae_recount)(b_ as usize, 0.0);
                 0
             }
-            super::place_world::EE_CP_CENTER_EFFECT_LEVEL => g_screens_ae_level(b_ as usize) as c_long as i64,
+            super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
+                (crate::host::game().ee_screens_ae_level)(b_ as usize) as c_long as i64
+            }
             _ => return None,
         })
     }
@@ -552,8 +530,8 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                     (u.player()?.handle(), u.class()?.technology())
                 };
                 let tree = (*crate::units::player_objects::objects_of(owner)).mTechnologies as usize as *mut c_void;
-                let node = game_calls::g_gamecpp_tech_obj_get(tree, technology as c_long);
-                b(!node.is_null() && game_calls::g_gamecpp_tech_obj_obsolete(node))
+                let node = (crate::host::game().ee_gamecpp_tech_obj_get)(tree, technology as c_long);
+                b(!node.is_null() && (crate::host::game().ee_gamecpp_tech_obj_obsolete)(node))
             }
             // the epoch's kind-7 nodes researched (only those researched with the epoch), its kind-7 media
             EE_CP_PLAYER_EPOCH_RESEARCH | EE_CP_PLAYER_EPOCH_MEDIA => {
@@ -562,7 +540,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 let tree = (*crate::units::player_objects::objects_of(me)).mTechnologies as usize;
                 let node = to::tree_get(tree as *mut _, v0) as usize;
                 if op == EE_CP_PLAYER_EPOCH_MEDIA {
-                    let player = game_calls::g_gamecpp_tech_tree_player(tree as *mut c_void) as usize;
+                    let player = (crate::host::game().ee_gamecpp_tech_tree_player)(tree as *mut c_void) as usize;
                     to::walk_epoch(node, EeTechEpochOp::MediaOfKind, 7, v1 != 0, player);
                 } else if node != 0 && to::is_epoch(node) {
                     to::walk_epoch(node, EeTechEpochOp::ResearchKind, 7, true, 0);
@@ -570,10 +548,10 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_CENTER_HAS_AREA_EFFECT => {
-                b(game_calls::g_screens_aem_has_area_effect(v0, v1, v[2] as c_long, v[3] as c_long))
+                b((crate::host::game().ee_screens_aem_has_area_effect)(v0, v1, v[2] as c_long, v[3] as c_long))
             }
             EE_CP_CENTER_TEMPLATE_RADIUS => {
-                io.f[0] = game_calls::g_screens_aem_template_radius(v0 as c_ulong);
+                io.f[0] = (crate::host::game().ee_screens_aem_template_radius)(v0 as c_ulong);
                 0
             }
             #[cfg(not(test))]

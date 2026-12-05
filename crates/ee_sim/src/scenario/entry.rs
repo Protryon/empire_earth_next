@@ -310,72 +310,8 @@ mod game {
     use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
 
     mod sys {
-        use crate::scenario::host::EeScenarioTiles;
-        use std::ffi::{c_char, c_void};
-        use std::os::raw::{c_long, c_ulong};
+
         // the tile list is opaque to the C++ (it hands it back to ee_scenario_tiles_push)
-        #[allow(improper_ctypes)]
-        extern "C" {
-            pub fn ee_scenariocpp_entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64;
-            pub fn ee_scenariocpp_host_read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64;
-            #[allow(clippy::too_many_arguments)]
-            pub fn ee_scenariocpp_host_players(
-                ctx: *mut c_void,
-                kind: i32,
-                single: bool,
-                result: i32,
-                listed: bool,
-                players: *const i32,
-                count: usize,
-                seed: u32,
-            );
-            pub fn ee_scenariocpp_host_write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64);
-            pub fn ee_scenariocpp_host_tiles(
-                ctx: *mut c_void,
-                op: u32,
-                a: i32,
-                b: i32,
-                c: i32,
-                list: *mut EeScenarioTiles,
-            );
-            pub fn ee_scenariocpp_host_world(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_cu(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_class(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_read(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_y(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_object(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_create(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_world_atom(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-            pub fn ee_scenariocpp_host_object(
-                ctx: *mut c_void,
-                index: i32,
-            ) -> *const crate::scenario::fields::EeScenarioObjectFields;
-            pub fn ee_scenariocpp_stream_io(
-                ctx: *mut c_void,
-                op: u32,
-                slot: u32,
-                index: c_ulong,
-                value: *mut c_void,
-            ) -> i32;
-            pub fn ee_scenariocpp_list_op(
-                ctx: *mut c_void,
-                op: u32,
-                list: u32,
-                index: usize,
-                element: *mut c_void,
-                text: *const c_char,
-            ) -> *mut c_void;
-            pub fn ee_scenariocpp_round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64;
-            pub fn ee_scenariocpp_text_op(
-                ctx: *mut c_void,
-                op: u32,
-                slot: u32,
-                value: c_long,
-                element: *mut c_void,
-                text: *const c_char,
-                text2: *const c_char,
-            ) -> *mut c_void;
-        }
     }
 
     thread_local! {
@@ -445,7 +381,7 @@ mod game {
             _ => {}
         }
         // SAFETY: the statement host's contract: `p` the live object its op names, `a` and `b` as the op names
-        unsafe { sys::ee_scenariocpp_entry(op, p, a, b) }
+        unsafe { (crate::host::game().ee_scenariocpp_entry)(op, p, a, b) }
     }
     /// One C++ member's value (`EE_SCENARIO_EN_*` on `p`).
     pub fn en_value(op: u32, p: *mut c_void) -> i64 {
@@ -616,14 +552,14 @@ mod game {
             return value;
         }
         let f = match route(op) {
-            R::ChangeUnit => sys::ee_scenariocpp_world_cu,
-            R::Class => sys::ee_scenariocpp_world_class,
-            R::Read => sys::ee_scenariocpp_world_read,
-            R::Text => sys::ee_scenariocpp_world_y,
-            R::Object => sys::ee_scenariocpp_world_object,
-            R::Create => sys::ee_scenariocpp_world_create,
-            R::Atom => sys::ee_scenariocpp_world_atom,
-            R::Run => sys::ee_scenariocpp_host_world,
+            R::ChangeUnit => crate::host::game().ee_scenariocpp_world_cu,
+            R::Class => crate::host::game().ee_scenariocpp_world_class,
+            R::Read => crate::host::game().ee_scenariocpp_world_read,
+            R::Text => crate::host::game().ee_scenariocpp_world_y,
+            R::Object => crate::host::game().ee_scenariocpp_world_object,
+            R::Create => crate::host::game().ee_scenariocpp_world_create,
+            R::Atom => crate::host::game().ee_scenariocpp_world_atom,
+            R::Run => crate::host::game().ee_scenariocpp_host_world,
         };
         // SAFETY: the host table's contract, passed through to the host that answers `op`
         unsafe { f(ctx, op, args) }
@@ -647,7 +583,7 @@ mod game {
         }
         fn object(&self, index: i64) -> *const EeScenarioObjectFields {
             // SAFETY: the host's object lookup (it reads the manager's list)
-            unsafe { sys::ee_scenariocpp_host_object(std::ptr::null_mut(), index as i32) }
+            unsafe { (crate::host::game().ee_scenariocpp_host_object)(std::ptr::null_mut(), index as i32) }
         }
         fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
             // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
@@ -753,7 +689,7 @@ mod game {
         unsafe {
             crate::scenario::world_views::round(op, a)
                 .or_else(|| crate::scenario::host_native::round(ctx, op, a, b))
-                .unwrap_or_else(|| sys::ee_scenariocpp_round_op(ctx, op, a, b, time))
+                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_round_op)(ctx, op, a, b, time))
         }
     }
 
@@ -787,7 +723,7 @@ mod game {
             return;
         }
         // SAFETY: the host table's contract, passed through
-        unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
+        unsafe { (crate::host::game().ee_scenariocpp_host_write)(ctx, op, player, b, c, d) }
     }
 
     /// Evaluate's change `op` (objeval.rs `EE_SCENARIO_WRITE_OBJ_*`) of the object `o`'s unit list (`ctx` the host
@@ -858,7 +794,7 @@ mod game {
             }
         }
         // SAFETY: the host table's contract
-        unsafe { sys::ee_scenariocpp_host_read(ctx, op, a, b, c, d) }
+        unsafe { (crate::host::game().ee_scenariocpp_host_read)(ctx, op, a, b, c, d) }
     }
 
     /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the C++'s.
@@ -912,7 +848,7 @@ mod game {
             return crate::world::view::WorldView::global(&t).map_or(0, |w| w.num_players()) as usize as *mut c_void;
         }
         // SAFETY: the text host's contract, passed through
-        unsafe { sys::ee_scenariocpp_text_op(ctx, op, slot, value, element, text, text2) }
+        unsafe { (crate::host::game().ee_scenariocpp_text_op)(ctx.cast(), op, slot, value, element, text, text2) }
     }
 
     /// The host table over the context `ctx` (it must outlive the calls).
@@ -920,11 +856,11 @@ mod game {
         EeScenarioHost {
             ctx,
             read,
-            players: sys::ee_scenariocpp_host_players,
+            players: (crate::host::game().ee_scenariocpp_host_players),
             write,
-            tiles: sys::ee_scenariocpp_host_tiles,
+            tiles: (crate::host::game().ee_scenariocpp_host_tiles),
             world,
-            object: sys::ee_scenariocpp_host_object,
+            object: (crate::host::game().ee_scenariocpp_host_object),
         }
     }
 
@@ -946,7 +882,7 @@ mod game {
             }
         }
         // SAFETY: the run host's contract: `run` a live EESMEffectRun (null for RUN_NEW), six arguments
-        unsafe { sys::ee_scenariocpp_host_world(run, op, args.as_ptr()) }
+        unsafe { (crate::host::game().ee_scenariocpp_host_world)(run, op, args.as_ptr()) }
     }
 
     /// `f` over a new effect run of effect `e` (the C++'s EESMEffectRun, the original's locals) and its host table;
@@ -1102,7 +1038,7 @@ mod game {
             }
         }
         // SAFETY: the list host's contract, passed through
-        unsafe { sys::ee_scenariocpp_list_op(ctx, op, list, index, element, text) }
+        unsafe { (crate::host::game().ee_scenariocpp_list_op)(ctx, op, list, index, element, text) }
     }
 
     /// A list operation (`EE_SCENARIO_LIST_OP_CREATE` .. `_SET_ID`) on an element of a Rust record kind
@@ -1410,7 +1346,7 @@ mod game {
             }
         }
         // SAFETY: the stream host's contract, passed through
-        unsafe { sys::ee_scenariocpp_stream_io(ctx, op, slot, index, value) }
+        unsafe { (crate::host::game().ee_scenariocpp_stream_io)(ctx.cast(), op, slot, index, value) }
     }
 
     /// The round host over `manager` (`EESMRoundHost`).

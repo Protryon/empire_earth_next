@@ -2079,19 +2079,10 @@ pub unsafe fn ee_path_manager_file(p: *mut EePathManager, what: i32, load: bool,
     });
     // a loaded running state (18) and tile searches (26) go back at the loaded game's first tick
     if load && r == 0 && what < 2 {
-        ee_path_after_load(if what == 0 { after_load_running } else { after_load_searches });
+        (crate::host::game().ee_path_after_load)(if what == 0 { after_load_running } else { after_load_searches });
     }
     r
 }
-
-#[cfg(not(test))]
-extern "C" {
-    /// `EEAfterLoad(fixup)` (ee_game path_host.rs).
-    fn ee_path_after_load(f: extern "C" fn());
-}
-
-#[cfg(test)]
-extern "C" fn ee_path_after_load(_: extern "C" fn()) {}
 
 /// One call of the game's manager with no values (the after-load fixups).
 fn call_global(what: i32) {

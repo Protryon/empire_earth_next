@@ -288,33 +288,18 @@ mod game {
     use super::*;
     use std::ffi::c_void;
 
-    extern "C" {
-        fn ee_units_upgrade_host(op: i32, upgrade: *mut c_void, object: *mut c_void, player: *mut c_void) -> c_long;
-    }
-
     /// The game's button counts (ee_game gamecpp, declared in its header)
     /// cbindgen:ignore
-    mod sys {
-        use std::os::raw::{c_long, c_void};
-        extern "C" {
-            #[link_name = "ee_gamecpp_db_button_acquire"]
-            pub(super) fn button_acquire(button: *mut c_void) -> c_long;
-            #[link_name = "ee_gamecpp_db_button_release"]
-            pub(super) fn button_release(button: *mut c_void) -> c_long;
-            #[link_name = "ee_screens_aem_template_media"]
-            pub(super) fn template_media(manager: usize, index: u64, load: bool);
-        }
-    }
+    mod sys {}
 
     /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
     fn button(object: u64, acquire: bool) -> c_long {
         let b = object as usize as *mut c_void;
-        // SAFETY: the live button the media body hands over
-        unsafe {
+        {
             if acquire {
-                sys::button_acquire(b);
+                (crate::host::game().ee_gamecpp_db_button_acquire)(b);
             } else {
-                sys::button_release(b);
+                (crate::host::game().ee_gamecpp_db_button_release)(b);
             }
         }
         0
@@ -328,21 +313,26 @@ mod game {
             unsafe {
                 match op {
                     EE_UNITS_UPGRADE_OP_SOUND_LOAD => {
-                        crate::units::host_fwd::sys::snd_media(object as usize as *mut c_void, true)
+                        (crate::host::game().ee_units_snd_media)(object as usize as *mut c_void, true)
                     }
                     EE_UNITS_UPGRADE_OP_SOUND_UNLOAD => {
-                        crate::units::host_fwd::sys::snd_media(object as usize as *mut c_void, false);
+                        (crate::host::game().ee_units_snd_media)(object as usize as *mut c_void, false);
                         0
                     }
                     EE_UNITS_UPGRADE_OP_MODEL_LOAD => {
-                        crate::units::host_fwd::sys::media_load(object as usize as *mut c_void, true);
+                        (crate::host::game().ee_units_media_load)(object as usize as *mut c_void, true);
                         0
                     }
                     EE_UNITS_UPGRADE_OP_MODEL_UNLOAD => {
-                        crate::units::host_fwd::sys::media_load(object as usize as *mut c_void, false);
+                        (crate::host::game().ee_units_media_load)(object as usize as *mut c_void, false);
                         0
                     }
-                    _ => ee_units_upgrade_host(op, self.0.upgrade, object as usize as *mut c_void, self.0.player),
+                    _ => (crate::host::game().ee_units_upgrade_host)(
+                        op,
+                        self.0.upgrade,
+                        object as usize as *mut c_void,
+                        self.0.player,
+                    ),
                 }
             }
         }
@@ -394,11 +384,10 @@ mod game {
         }
         fn templates(&mut self, load: bool) {
             // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
-            let manager = std::ptr::addr_of!(crate::units::host_fwd::sys::AE_MANAGER) as usize;
+            let manager = (crate::host::game().g_ae_manager)() as usize;
             let templates = self.fields().mAreaEffectTemplates;
             for t in templates {
-                // SAFETY: the game's manager, as the C++ case passed it
-                unsafe { sys::template_media(manager, t as c_ulong as u64, load) };
+                (crate::host::game().ee_screens_aem_template_media)(manager, t as c_ulong as u64, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {

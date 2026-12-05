@@ -100,11 +100,6 @@ impl EeAiUnitsFacts {
     }
 }
 
-extern "C" {
-    /// The operations on the game's objects (EECPNextUnits.cpp).
-    fn ee_ai_units_host_cpp(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64;
-}
-
 /// The host: the world's and the continent manager's reads in Rust ([`world_op`]), the rest the C++'s.
 ///
 /// # Safety
@@ -124,7 +119,7 @@ unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64,
     }
     match world_op(op, a, b, c, out) {
         Some(r) => r,
-        None => ee_ai_units_host_cpp(op, player, a, b, c, out),
+        None => (crate::host::game().ee_ai_units_host_cpp)(op, player, a, b, c, out),
     }
 }
 

@@ -844,10 +844,6 @@ pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, anima
 // ---- the trigger answers (cls_condition.rs) over `ee_units_cls_cond_host` (EEUnitAI.cpp)
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, EeUnitsCondIo};
 
-extern "C" {
-    pub(crate) fn ee_units_cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64;
-}
-
 /// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
 /// (uai_fwd_view.rs).
 ///
@@ -857,7 +853,7 @@ pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut
     // SAFETY: the caller's contract
     unsafe {
         crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
-            .unwrap_or_else(|| ee_units_cls_cond_host(op, a, b, c, d, io))
+            .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d, io.cast()))
     }
 }
 

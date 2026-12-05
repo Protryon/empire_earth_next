@@ -103,9 +103,6 @@ pub const EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: i32 = 57;
 /// `gUserInterface->PostRefreshSavedGroup(c)`
 pub const EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: i32 = 71;
 
-extern "C" {
-    fn ee_units_group_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsGroupIo) -> i64;
-}
 // the fill's USFL record (TEST ONLY)
 use crate::units::pick_sweep::game::ee_units_fill_capture;
 
@@ -141,14 +138,12 @@ impl GameGroups {
         unsafe {
             match op {
                 EE_UNITS_GROUP_OP_POST_SELECTION => {
-                    crate::units::host_fwd::sys::screens_ui_post_icon_bar_once(crate::units::host_fwd::user_interface());
+                    (crate::host::game().ee_screens_ui_post_icon_bar_once)(crate::units::host_fwd::user_interface());
                     return 0;
                 }
                 EE_UNITS_GROUP_OP_PLAYER_UNIT => {
-                    return crate::units::host_fwd::sys::rts_player_unit(
-                        a as usize as *mut c_void,
-                        c as c_long as c_ulong,
-                    ) as usize as i64;
+                    return (crate::host::game().ee_rts_player_unit)(a as usize as *mut c_void, c as c_long as c_ulong)
+                        as usize as i64;
                 }
                 EE_UNITS_GROUP_OP_PLAY_SOUND => {
                     let stats = (*crate::units::rec::unit(b)).mStats as usize;
@@ -156,12 +151,12 @@ impl GameGroups {
                         (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
                     ) as *const *mut c_void;
                     let sound = *slots.add(crate::units::upgrade_media::sound_slot(c == 0, -1));
-                    crate::units::host_fwd::sys::gamecpp_play_for_local(a as usize as *mut c_void, sound);
+                    (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound);
                     return 0;
                 }
                 EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
                     let civ = crate::units::player_objects::civilization_of(a);
-                    crate::units::host_fwd::sys::gamecpp_civ_add_upgrades(
+                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(
                         civ.cast(),
                         (*civ).mPurchasedUpgrades.mItems.cast(),
                         (*civ).mPurchasedUpgrades.mCount,
@@ -172,7 +167,7 @@ impl GameGroups {
                 }
                 _ => {}
             }
-            ee_units_group_host(op, a, b, c, d, io)
+            (crate::host::game().ee_units_group_host)(op, a, b, c, d, io)
         }
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
@@ -470,9 +465,8 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        // SAFETY: the world's live map (`ee_gamecpp_map_clear_runs(gWorld.mMap)`)
-        unsafe {
-            crate::units::host_fwd::sys::gamecpp_map_clear_runs(crate::units::host_fwd::world_map() as usize as *mut _)
+        {
+            (crate::host::game().ee_gamecpp_map_clear_runs)(crate::units::host_fwd::world_map() as usize as *mut _)
         };
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
@@ -481,7 +475,7 @@ impl GroupHost for GameGroups {
             areas.iter().map(|a| [a[3] as c_long, a[0] as c_long, a[1] as c_long, a[2] as c_long]).collect();
         // SAFETY: the world's live map, the two lists' common length
         unsafe {
-            crate::units::host_fwd::sys::gamecpp_map_area_outlines(
+            (crate::host::game().ee_gamecpp_map_area_outlines)(
                 crate::units::host_fwd::world_map() as usize as *mut _,
                 areas.as_ptr().cast(),
                 continents.as_ptr(),

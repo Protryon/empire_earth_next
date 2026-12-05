@@ -330,13 +330,7 @@ pub unsafe fn ee_units_stats_set(
 /// `s` is a live statistics object.
 #[cfg(not(test))]
 pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
-    extern "C" {
-        // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
-        #[link_name = "ee_screens_ui_in_scenario_editor"]
-        fn g_in_scenario_editor() -> bool;
-    }
-    // SAFETY: ee_game's read of the UI manager's record (false without one)
-    let in_editor = || unsafe { g_in_scenario_editor() };
+    let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::layout::get().is_some() {
         // SAFETY: the statistics are recorded on the thread that holds the world
         let t = unsafe { crate::world::WorldRead::begin() };

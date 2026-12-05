@@ -11,16 +11,12 @@ use crate::tech::contagion_save::EeContagionHelperFields;
 use crate::tech::contagion_store::*;
 use crate::world::{PlayerView, UnitView, WorldRead};
 
-extern "C" {
-    fn ee_contagion_world(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64;
-}
-
 /// The game's world: the C++'s `ee_contagion_world`, the world views.
 pub struct CppWorld;
 
 fn call(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
     // SAFETY: the C++ host's contract: every op answers on live objects of the running game
-    unsafe { ee_contagion_world(op, a, b, c, x, io) }
+    unsafe { (crate::host::game().ee_contagion_world)(op, a, b, c, x, io) }
 }
 
 impl ContagionWorld for CppWorld {

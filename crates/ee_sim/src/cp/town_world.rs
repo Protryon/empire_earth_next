@@ -37,7 +37,7 @@ pub(crate) fn unpack(v: i64) -> (c_long, c_long) {
 pub(crate) use game::*;
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use std::ffi::c_void;
     use std::os::raw::{c_long, c_ulong};
 

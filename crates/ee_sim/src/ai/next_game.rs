@@ -126,10 +126,6 @@ pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
-extern "C" {
-    fn ee_ai_next_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64;
-}
-
 /// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
 pub(crate) fn units_state_of(me: *mut c_void) -> *mut c_void {
     // SAFETY: a live computer player (the engine's callers hold it)
@@ -187,7 +183,7 @@ fn host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
     unsafe {
         crate::ai::units_bind::tech_ops::next(op, a, b)
             .or_else(|| next_host::op(op, me, a, b, c, std::ptr::null_mut()))
-            .unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, std::ptr::null_mut()))
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, std::ptr::null_mut()))
     }
 }
 
@@ -197,7 +193,7 @@ fn host_out<T>(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: &mut T) ->
     unsafe {
         crate::ai::units_bind::tech_ops::next(op, a, b)
             .or_else(|| next_host::op(op, me, a, b, c, out))
-            .unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, out))
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, out))
     }
 }
 

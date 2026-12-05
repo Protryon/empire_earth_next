@@ -53,12 +53,7 @@ pub fn is_computer(p: u64) -> bool {
 /// ee_game's export (the game log's income line)
 /// cbindgen:ignore
 #[cfg(not(test))]
-mod sys {
-    use std::os::raw::c_long;
-    extern "C" {
-        pub(super) fn ee_game_log_income(player: u64, resource: c_long, amount: c_long);
-    }
-}
+mod sys {}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
@@ -94,9 +89,8 @@ pub fn own_add_resource(p: u64, index: c_long, amount: c_long) {
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
     }
     #[cfg(not(test))]
-    // SAFETY: a live player
-    unsafe {
-        sys::ee_game_log_income(p, index, amount)
+    {
+        (crate::host::game().ee_game_log_income)(p, index, amount)
     };
 }
 

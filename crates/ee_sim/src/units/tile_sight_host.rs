@@ -12,7 +12,7 @@ use crate::units::sight_host::{
 use crate::units::tile_sight::{self, SightWorld};
 use crate::world::{MapView, PlayerView, TileView, WorldRead, WorldView};
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
+use std::os::raw::c_long;
 
 /// `gDoppelgangerManager.TileShown(tile a, x c, y d, player b)`
 pub const EE_UNITS_TILE_SIGHT_SHOWN: i32 = 14040;
@@ -21,34 +21,6 @@ pub const EE_UNITS_TILE_SIGHT_HIDDEN: i32 = 14041;
 /// player a's `mSavedGroups.Reset(0x18, 1)`
 pub const EE_UNITS_TILE_SIGHT_FIRST: i32 = 14042;
 // (the minimap's and the terrain mesh's counts are the sight host's EE_UNITS_SIGHT_SHOW* statements)
-
-extern "C" {
-    // the TSGT scope (ee_game sight_capture.rs, as EESightScope's constructors and destructor; renamed here and left
-    // out of the headers, cbindgen.toml: the game's own declarations are rust/game/sight_capture.h's)
-    #[link_name = "ee_app_sight_open_tile"]
-    fn ee_units_sight_scope_tile(
-        kind: u32,
-        player: *const c_void,
-        tile: *const c_void,
-        x: c_long,
-        y: c_long,
-        value: c_ulong,
-    );
-    #[allow(clippy::too_many_arguments)]
-    #[link_name = "ee_app_sight_open_circle"]
-    fn ee_units_sight_scope_circle(
-        kind: u32,
-        player: *const c_void,
-        x0: f32,
-        y0: f32,
-        x1: f32,
-        y1: f32,
-        radius: f32,
-        value: c_ulong,
-    );
-    #[link_name = "ee_app_sight_close"]
-    fn ee_units_sight_scope_close();
-}
 
 struct Game<'t> {
     world: Option<WorldView<'t>>,
@@ -149,13 +121,18 @@ fn with_game(world: u64, map: u64, f: impl FnOnce(&mut Game<'_>)) {
 /// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`
 /// (`kSightTileAdd`, `kSightTileRemove`)
 pub fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, player: u64) {
-    // SAFETY: the scope's records read the live player and tile
-    unsafe {
-        ee_units_sight_scope_tile(scope, player as usize as *const c_void, tile as usize as *const c_void, -1, -1, 0)
+    {
+        (crate::host::game().ee_app_sight_open_tile)(
+            scope,
+            player as usize as *const c_void,
+            tile as usize as *const c_void,
+            -1,
+            -1,
+            0,
+        )
     };
     with_game(world, 0, |g| tile_sight::tile_sight(g, on != 0, tile, player));
-    // SAFETY: the scope opened above
-    unsafe { ee_units_sight_scope_close() };
+    (crate::host::game().ee_app_sight_close)();
 }
 
 /// EEPlayer's `AddSharedSight(tile, x, y)` (`on` 1, `shared` 1), `RemoveSharedSight(tile)` (0, 1), `AddOwnSight`
@@ -173,9 +150,8 @@ pub extern "C" fn ee_units_tile_sight_player(
     x: i64,
     y: i64,
 ) {
-    // SAFETY: the scope's records read the live player and tile
-    unsafe {
-        ee_units_sight_scope_tile(
+    {
+        (crate::host::game().ee_app_sight_open_tile)(
             scope,
             player as usize as *const c_void,
             tile as usize as *const c_void,
@@ -186,8 +162,7 @@ pub extern "C" fn ee_units_tile_sight_player(
     };
     let (x, y) = if on != 0 { (x, y) } else { (0, 0) };
     with_game(world, 0, |g| tile_sight::player_sight(g, on != 0, shared != 0, player, tile, x, y));
-    // SAFETY: the scope opened above
-    unsafe { ee_units_sight_scope_close() };
+    (crate::host::game().ee_app_sight_close)();
 }
 
 /// EEPlayer's sight calls (ee/EESightCapture.h's scopes): `AddSharedSight(tile, x, y)`, `RemoveSharedSight(tile)`,
@@ -228,15 +203,13 @@ pub extern "C" fn ee_units_tile_sight_circle(
     radius: f32,
     player: u64,
 ) {
-    // SAFETY: the scope's records read the live player
-    unsafe { ee_units_sight_scope_circle(scope, player as usize as *const c_void, x0, y0, x1, y1, radius, 0) };
+    (crate::host::game().ee_app_sight_open_circle)(scope, player as usize as *const c_void, x0, y0, x1, y1, radius, 0);
     with_game(world, 0, |g| match kind {
         0 | 1 => tile_sight::circle(g, kind == 0, x0, y0, radius, player),
         2 | 3 => tile_sight::ring_step(g, kind == 2, x0, y0, x1, y1, radius, player),
         _ => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
     });
-    // SAFETY: the scope opened above
-    unsafe { ee_units_sight_scope_close() };
+    (crate::host::game().ee_app_sight_close)();
 }
 
 /// `RTSMap::FogSeen(player)` (kind 0), `ExploreUnseen(player)` (1), `EEMap::PrepareSave`'s visibility pass (2)

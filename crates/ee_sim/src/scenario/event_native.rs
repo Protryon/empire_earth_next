@@ -29,26 +29,6 @@ const UPGRADE_MEDIA_SET: i32 = 0;
 const UPGRADE_COPY_LEVELS: i32 = 1;
 const UPGRADE_SET_NAME: i32 = 2;
 
-/// cbindgen:ignore
-mod sys {
-    use std::ffi::c_void;
-    use std::os::raw::{c_long, c_ulong};
-
-    extern "C" {
-        pub fn ee_screenscpp_aec_media_at(index: u64) -> usize;
-        pub fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32;
-        pub fn ee_screenscpp_civl_open(spec: usize) -> i32;
-        pub fn ee_screenscpp_civl_length(spec: usize, out: *mut c_ulong) -> i32;
-        pub fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_ulong);
-        pub fn ee_screens_ui_post(ui: *const c_void, message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long;
-        pub fn ee_units_upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
-        pub fn ee_scenariocpp_world_y(ctx: *mut c_void, op: u32, args: *const i64) -> i64;
-        /// `gUserInterface` (ee_game gamecpp globals.rs stores it)
-        #[cfg_attr(windows, link_name = "?gUserInterface@@3PEAVEEUserInterface@@EA")]
-        pub static gUserInterface: *mut c_void;
-    }
-}
-
 /// `UMFloatToLong(f(bits))`'s string (`EE_SCENARIO_EV_NAME_TEXT`, kept as the original's `sEvText`: a missing string
 /// leaves the last one).
 static EV_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -84,7 +64,12 @@ unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i
     unsafe {
         let up = class_stats(player, class);
         if up != 0 {
-            sys::ee_units_upgrade_call(UPGRADE_MEDIA_SET, up as usize as *mut c_void, slot as c_long, ptr(value));
+            (crate::host::game().ee_units_upgrade_call)(
+                UPGRADE_MEDIA_SET,
+                up as usize as *mut c_void,
+                slot as c_long,
+                ptr(value),
+            );
         }
     }
     0
@@ -93,7 +78,14 @@ unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i
 /// `gUserInterface->Post(message, p1)`.
 unsafe fn ui_post(message: u32, p1: i64) {
     // SAFETY: the live interface (the callers test it, as the C++ did)
-    unsafe { sys::ee_screens_ui_post(sys::gUserInterface, message, ptr(p1), core::ptr::null_mut()) };
+    unsafe {
+        (crate::host::game().ee_screens_ui_post)(
+            *(crate::host::game().g_user_interface)(),
+            message,
+            ptr(p1),
+            core::ptr::null_mut(),
+        )
+    };
 }
 
 /// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
@@ -147,7 +139,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_NODE_SET_BUTTON => {
-                sys::ee_gamecpp_tech_node_set_button(ptr(a[0]), a[1] as c_ulong);
+                (crate::host::game().ee_gamecpp_tech_node_set_button)(ptr(a[0]), a[1] as c_ulong);
                 0
             }
             EE_SCENARIO_EV_BUTTON => {
@@ -173,7 +165,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 let g = (*o).mGroups[a[1] as usize];
                 crate::units::group_host::ee_units_group_unit(g as *mut _, 0) as usize as i64
             }
-            EE_SCENARIO_EV_UI_EXISTS => (!sys::gUserInterface.is_null()) as i64,
+            EE_SCENARIO_EV_UI_EXISTS => (!(*(crate::host::game().g_user_interface)()).is_null()) as i64,
             EE_SCENARIO_EV_POST_REFRESH_GROUP => {
                 ui_post(0x435, a[0]);
                 0
@@ -183,7 +175,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
-            EE_SCENARIO_EV_MEDIA => sys::ee_screenscpp_aec_media_at(a[0] as c_ulong as u64) as i64,
+            EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as c_ulong as u64) as i64,
             EE_SCENARIO_EV_UPGRADE_MODEL => {
                 // the upgrade's mModel (its links record, at the layout's offset)
                 let Some(l) = crate::world::layout::get() else { return Some(0) };
@@ -203,7 +195,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 a,
             )
             .unwrap_or_else(|| {
-                sys::ee_scenariocpp_world_y(
+                (crate::host::game().ee_scenariocpp_world_y)(
                     core::ptr::null_mut(),
                     crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
                     a.as_ptr(),
@@ -217,7 +209,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 )
                 .is_none()
                 {
-                    sys::ee_scenariocpp_world_y(
+                    (crate::host::game().ee_scenariocpp_world_y)(
                         core::ptr::null_mut(),
                         crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
                         a.as_ptr(),
@@ -249,7 +241,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 crate::app::unit_sets::ee_unit_sets_get(a[0] as c_ulong as usize) as usize as i64
             }
             EE_SCENARIO_EV_COPY_LEVELS => {
-                sys::ee_units_upgrade_call(UPGRADE_COPY_LEVELS, ptr(a[0]), 0, ptr(a[1]));
+                (crate::host::game().ee_units_upgrade_call)(UPGRADE_COPY_LEVELS, ptr(a[0]), 0, ptr(a[1]));
                 0
             }
             EE_SCENARIO_EV_REPLACE_QUEUED => {
@@ -294,9 +286,10 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 );
                 0
             }
-            EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits(
-                sys::ee_screenscpp_civh_variant_factor(a[0] as c_long as i64),
-            ),
+            EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits((crate::host::game()
+                .ee_screenscpp_civh_variant_factor)(
+                a[0] as c_long as i64,
+            )),
             // the class lists (`new std::vector<EEUnitClass*>` .. `delete`): a Rust list
             EE_SCENARIO_EV_CLASSES_NEW => Box::into_raw(Box::<Vec<i64>>::default()) as usize as i64,
             EE_SCENARIO_EV_CLASSES_IN_SET => {
@@ -351,14 +344,19 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_NAME_TEXT => {
                 let kept = EV_TEXT.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let mut name = ee_base::ustring::EeUWideStringObj::from_bytes(&kept);
-                sys::ee_units_upgrade_call(UPGRADE_SET_NAME, ptr(a[0]), 0, &mut name as *mut _ as *mut c_void);
+                (crate::host::game().ee_units_upgrade_call)(
+                    UPGRADE_SET_NAME,
+                    ptr(a[0]),
+                    0,
+                    &mut name as *mut _ as *mut c_void,
+                );
                 name.free();
                 0
             }
             // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
-            EE_SCENARIO_EV_FILE_OPEN => sys::ee_screenscpp_civl_open(a[0] as usize) as i64,
+            EE_SCENARIO_EV_FILE_OPEN => (crate::host::game().ee_screenscpp_civl_open)(a[0] as usize) as i64,
             EE_SCENARIO_EV_FILE_LENGTH_INTO => {
-                sys::ee_screenscpp_civl_length(a[0] as usize, a[1] as usize as *mut c_ulong) as i64
+                (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as usize as *mut c_ulong) as i64
             }
             EE_SCENARIO_EV_EFFECTS_READ => read(a[0], a[1] as usize as *mut u8, a[2] as c_ulong),
             EE_SCENARIO_EV_READ_NAME => {
