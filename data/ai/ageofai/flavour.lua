@@ -42,7 +42,7 @@ local function state(memory)
     return f
 end
 
-local function say(memory, f, situation, now)
+local function say(memory, f, situation, now, them)
     if S.ai_lines == false then
         return
     end
@@ -51,7 +51,20 @@ local function say(memory, f, situation, now)
         return
     end
     f.t[situation] = now
-    VC.say(memory, situation)
+    VC.say(memory, situation, them)
+end
+
+-- a player's displayed name (`ai.players`' `name`: the persona's, the human's, the engine's)
+local function player_name(id)
+    if id == nil or ai == nil or ai.players == nil then
+        return nil
+    end
+    for _, p in ipairs(ai.players()) do
+        if p.id == id then
+            return p.name
+        end
+    end
+    return nil
 end
 
 -- the first sight of the game's players, and who has left it since
@@ -64,7 +77,7 @@ local function players(memory, f, now)
             local alive = p.alive and true or false
             local was = f.alive[p.id]
             if was == true and not alive and not p.me then
-                say(memory, f, p.ally and "ally_defeated" or "enemy_defeated", now)
+                say(memory, f, p.ally and "ally_defeated" or "enemy_defeated", now, p.name)
                 if not p.ally and memory.persona ~= nil then
                     memory.persona.conquests = (memory.persona.conquests or 0) + 1
                 end
@@ -80,7 +93,7 @@ local function balance(view, memory, f, now)
         return
     end
     local mine = view.army_strength or 0
-    local foe, ahead = 0, false
+    local foe, ahead, ahead_player = 0, false, nil
     for _, e in ipairs(view.enemies or {}) do
         local s = e.seen_strength or 0
         if s > foe then
@@ -88,10 +101,13 @@ local function balance(view, memory, f, now)
         end
         if (e.epoch or 0) > (view.epoch or 0) then
             ahead = true
+            if ahead_player == nil then
+                ahead_player = e.player
+            end
         end
     end
     if ahead then
-        say(memory, f, "enemy_ahead", now)
+        say(memory, f, "enemy_ahead", now, player_name(ahead_player))
     end
     if mine <= 0 or foe <= 0 then
         return

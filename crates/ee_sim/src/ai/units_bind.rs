@@ -1163,6 +1163,13 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
         lua_setfield(l, -2, c"allies".as_ptr());
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
+        // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
+        {
+            // SAFETY: a live player's name record; its text is NULL when the record was never made
+            let names = crate::units::player_objects::names_of(other.handle());
+            let text = unsafe { ee_base::ustring::ee_uwstring_text((*names).mName.rec) };
+            set_str(l, c"name", if text.is_null() { c"".as_ptr() } else { text });
+        }
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
         let color = other.color();
         set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as c_long);
