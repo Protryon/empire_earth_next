@@ -14,12 +14,12 @@ use crate::screens::game_actions_host::*;
 
 /// The headers the C++ names come from.
 const HEADERS: [&str; 7] = [
-    "include/rust/sim/message_ids.h",
-    "include/rust/sim/unit_ids.h",
-    "include/rust/sim/game_ids.h",
-    "include/rust/sim/tech_tree_ids.h",
-    "include/rust/net/msgid.h",
-    "include/rust/base/lle_enums.h",
+    "rust/crates/ee_sim/src/message_ids.rs",
+    "rust/crates/ee_sim/src/unit_ids.rs",
+    "rust/crates/ee_sim/src/game_ids.rs",
+    "rust/crates/ee_sim/src/tech_tree_ids.rs",
+    "rust/crates/ee_net/src/msgid.rs",
+    "rust/crates/ee_base/src/lle_enums.rs",
     "rust/crates/ee_base/src/string_ids.rs",
 ];
 

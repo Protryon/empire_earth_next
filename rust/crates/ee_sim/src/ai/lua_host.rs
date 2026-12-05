@@ -1571,7 +1571,7 @@ mod tests {
 
     #[test]
     fn part_b_as_the_cpp() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/platform/lua");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai/test_lua");
         let mut reader = Reader { folder: Some(root), text: Vec::new() };
         let got = part_b(include_str!("golden_lua_chunks.txt"), &mut reader);
         let all: Vec<&str> = GOLDEN.lines().collect();

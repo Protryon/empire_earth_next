@@ -110,8 +110,7 @@ HEADER_WRITE = ["run", "-q", "-p", "xtask", "--", "cbindgen"]
 def gate():
     steps = [("test", ["test", "--workspace"]),
              ("clippy", ["clippy", "--workspace", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
-             ("rustfmt", ["fmt", "--check", *fmt_packages()]),
-             ("header", HEADER_CHECK)]
+             ("rustfmt", ["fmt", "--check", *fmt_packages()])]
     for name, args in steps:
         print(f"== {name}", flush=True)
         code = run_cargo(args)

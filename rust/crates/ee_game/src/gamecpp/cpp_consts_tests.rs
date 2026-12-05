@@ -7,11 +7,11 @@ use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
 const HEADERS: [&str; 6] = [
-    "include/rust/sim/unit_ids.h",
-    "include/rust/sim/game_ids.h",
-    "include/rust/sim/tech_consts.h",
-    "include/rust/render/gestate.h",
-    "include/rust/sim/tech_tree_ids.h",
+    "rust/crates/ee_sim/src/unit_ids.rs",
+    "rust/crates/ee_sim/src/game_ids.rs",
+    "rust/crates/ee_sim/src/tech_consts.rs",
+    "rust/crates/ee_render/src/gestate.rs",
+    "rust/crates/ee_sim/src/tech_tree_ids.rs",
     "rust/crates/ee_base/src/string_ids.rs",
 ];
 

@@ -24,9 +24,9 @@ use crate::screens::editor_unit::*;
 /// The headers the C++ names come from.
 const EE_SCREENS_SECC_HEADERS: [&str; 4] = [
     "rust/crates/ee_base/src/string_ids.rs",
-    "include/rust/render/gestate.h",
-    "include/rust/ui/ids.h",
-    "include/rust/sim/unit_ids.h",
+    "rust/crates/ee_render/src/gestate.rs",
+    "rust/crates/ee_ui/src/ids.rs",
+    "rust/crates/ee_sim/src/unit_ids.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.

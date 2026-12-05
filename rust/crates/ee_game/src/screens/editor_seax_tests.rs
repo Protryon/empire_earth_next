@@ -596,7 +596,7 @@ fn cpp_enumerator(path: &str, name: &str) -> i64 {
 fn the_message_ids_and_unit_types_equal_the_cpp_enumerators() {
     // (once EESEARust.cpp's static_asserts)
     use crate::screens::editor_actions::*;
-    let m = |n| cpp_enumerator("include/rust/sim/message_ids.h", n);
+    let m = |n| cpp_enumerator("rust/crates/ee_sim/src/message_ids.rs", n);
     assert_eq!(m("kMessageSelectUnit"), EE_SCREENS_SEU_MSG_SELECT_UNIT as i64);
     assert_eq!(m("kMessageAddUnitToSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_UNIT as i64);
     assert_eq!(m("kMessageAlwaysAddUnitToSelectedGroup"), EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT as i64);
@@ -604,7 +604,7 @@ fn the_message_ids_and_unit_types_equal_the_cpp_enumerators() {
     assert_eq!(m("kMessageSelectUnits"), EE_SCREENS_SEU_MSG_SELECT_UNITS as i64);
     assert_eq!(m("kMessageAddUnitsToSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_UNITS as i64);
     assert_eq!(m("kMessageAddAndRemoveUnitsFromSelectedGroup"), EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS as i64);
-    let u = |n| cpp_enumerator("include/rust/sim/unit_ids.h", n);
+    let u = |n| cpp_enumerator("rust/crates/ee_sim/src/unit_ids.rs", n);
     assert_eq!(u("kUnitTypeAirport"), i64::from(EE_SCREENS_SEAX_TYPE_AIRPORT));
     assert_eq!(u("kUnitTypeGranary"), i64::from(EE_SCREENS_SEAX_TYPE_GRANARY));
     assert_eq!(u("kUnitTypeGranaryImproved"), i64::from(EE_SCREENS_SEAX_TYPE_GRANARY_IMPROVED));

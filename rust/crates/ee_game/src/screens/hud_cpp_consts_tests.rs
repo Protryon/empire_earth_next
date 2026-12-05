@@ -18,11 +18,11 @@ use crate::screens::ui_manager_calls::*;
 /// The headers the C++ names come from.
 const HEADERS: [&str; 6] = [
     "rust/crates/ee_base/src/string_ids.rs",
-    "include/rust/sim/game_ids.h",
-    "include/rust/sim/unit_ids.h",
-    "include/rust/data/world_constants.h",
-    "include/rust/base/lle_enums.h",
-    "include/rust/ui/ids.h",
+    "rust/crates/ee_sim/src/game_ids.rs",
+    "rust/crates/ee_sim/src/unit_ids.rs",
+    "rust/crates/ee_data/src/world_constants.rs",
+    "rust/crates/ee_base/src/lle_enums.rs",
+    "rust/crates/ee_ui/src/ids.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.

@@ -125,19 +125,13 @@ mod tests {
     }
 
     #[test]
-    fn the_cpp_status_constants_are_the_rust_table() {
-        // the constants the C++ callers use (WONStatus.h includes the generated status_codes.h since R6 WONLobby
-        // round 30) against status.rs's table
-        let header = include_str!("../../../../include/rust/won_net/status_codes.h");
+    fn the_status_constants_are_the_rust_table() {
         let mut seen = 0;
-        for line in header.lines() {
-            let line = line.trim();
-            let Some(rest) = line.strip_prefix("constexpr static const int32_t WS_") else { continue };
-            let Some((name, value)) = rest.split_once('=') else { continue };
-            let value: status::Status =
-                value.split(';').next().unwrap().trim().parse().unwrap_or_else(|_| panic!("{line}"));
-            let want = format!("WS_{}", name.trim());
-            assert_eq!(status::named(value).map(|n| n.to_str().unwrap().to_string()), Some(want), "{line}");
+        for &(name, value) in crate::status_codes::ALL {
+            if !name.starts_with("WS_") {
+                continue;
+            }
+            assert_eq!(status::named(value.into()).map(|n| n.to_str().unwrap()), Some(name), "{name}");
             seen += 1;
         }
         assert_eq!(seen, status::NAMES.len());

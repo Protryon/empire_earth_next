@@ -12,8 +12,11 @@ use super::object_reads::{TERRAIN_DEEP_WATER, TERRAIN_SHALLOW_WATER};
 use super::text::ERROR_FORMATS;
 
 /// The headers the C++ names come from.
-const EE_SCENARIO_CPPC_HEADERS: [&str; 3] =
-    ["rust/crates/ee_base/src/string_ids.rs", "include/rust/sim/game_ids.h", "include/rust/sim/unit_ids.h"];
+const EE_SCENARIO_CPPC_HEADERS: [&str; 3] = [
+    "rust/crates/ee_base/src/string_ids.rs",
+    "rust/crates/ee_sim/src/game_ids.rs",
+    "rust/crates/ee_sim/src/unit_ids.rs",
+];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
 fn c(name: &str) -> i64 {

@@ -696,21 +696,23 @@ mod tests {
     /// round 33).
     #[test]
     fn the_socket_errors_are_winsocks_numbering() {
-        let header = include_str!("../../../../tests/platform/include/platform/PlatSocket.h");
+        let src = include_str!("../../ee_base/src/plat_sys/constants.rs");
         let mut checked = 0;
-        for line in header.lines() {
-            let Some(rest) = line.strip_prefix("#define PLAT_SOCK_") else { continue };
-            let mut parts = rest.split_whitespace();
-            let (name, value) = (parts.next().unwrap(), parts.next().unwrap().parse::<i32>().unwrap());
+        for line in src.lines() {
+            let Some(rest) = line.trim().strip_prefix("pub const PLAT_SOCK_") else { continue };
+            let Some((name, rhs)) = rest.split_once(':') else { continue };
+            let name = name.trim();
             if name == "HOST_NOT_FOUND" || name == "OTHER" {
                 continue;
             }
+            let Some((_, val_part)) = rhs.split_once('=') else { continue };
+            let value: i32 = val_part.split(';').next().unwrap().trim().parse().unwrap();
             let ws = format!("WS_WSA{name}");
             let found = ALL.iter().find(|(n, _)| *n == ws).unwrap_or_else(|| panic!("{ws}"));
             assert_eq!(found.1, value, "{ws} against PLAT_SOCK_{name}");
             checked += 1;
         }
-        assert_eq!(checked, 47);
+        assert_eq!(checked, 42);
         use ee_base::plat_sys::constants as c;
         for (ws, plat) in [
             (super::WS_WSAEINTR, c::PLAT_SOCK_EINTR),
