@@ -67,10 +67,7 @@ pub fn new(table: &'static EeWonRowTable, state: *mut c_void) -> *mut EeWonRow {
 }
 
 /// Binds the row to the shell the C++ made for it.
-///
-/// # Safety
-/// `row` came from `new` and is live.
-pub unsafe fn bind(row: *mut EeWonRow, item: *mut c_void) {
+pub fn bind(row: *mut EeWonRow, item: *mut c_void) {
     if let Some(r) = handles::lookup::<EeWonRow>(row as usize) {
         r.item.store(item as usize, Ordering::Relaxed);
     }
@@ -85,10 +82,7 @@ pub fn of(item: *mut c_void, table: &'static EeWonRowTable) -> Option<*mut c_voi
 }
 
 /// The state of a row (`ee_won_row_call`'s argument), when it is of this table.
-///
-/// # Safety
-/// `row` is NULL or a live row.
-pub unsafe fn state(row: *const EeWonRow, table: &'static EeWonRowTable) -> Option<*mut c_void> {
+pub fn state(row: *const EeWonRow, table: &'static EeWonRowTable) -> Option<*mut c_void> {
     let row = handles::lookup::<EeWonRow>(row as usize)?;
     std::ptr::eq(row.table, table).then_some(row.state as *mut c_void)
 }
@@ -177,14 +171,12 @@ mod tests {
     #[test]
     fn a_row_dispatches_to_its_table_and_frees_once() {
         let row = new(&TABLE, 0x40 as *mut c_void);
-        // SAFETY: a new row
-        unsafe { bind(row, 0x1234 as *mut c_void) };
+        bind(row, 0x1234 as *mut c_void);
         assert_eq!(ee_won_row_of(0x1234 as *mut c_void), row);
         assert_eq!(of(0x1234 as *mut c_void, &TABLE), Some(0x40 as *mut c_void));
         assert_eq!(of(0x1234 as *mut c_void, &OTHER), None);
         assert_eq!(of(0x9999 as *mut c_void, &TABLE), None);
-        // SAFETY: the row is live
-        assert_eq!(unsafe { state(row, &TABLE) }, Some(0x40 as *mut c_void));
+        assert_eq!(state(row, &TABLE), Some(0x40 as *mut c_void));
         let r = ee_won_row_call(row, EeWonRowCall::Compare, 0x1234 as *mut c_void, std::ptr::null_mut(), 2, 0, 0);
         assert_eq!(r, 0x42);
         assert_eq!(LOG.with(|l| l.borrow().clone()), vec![(2, 2)]);

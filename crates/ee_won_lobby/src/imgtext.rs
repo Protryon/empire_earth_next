@@ -94,8 +94,7 @@ impl EeWonImgText {
     /// `ImageTextButton::Paint`: ImageButton's paint, then the caption in black, one pixel lower and to the right
     /// while the button is held down.
     fn paint(&self, c: isize, g: isize) {
-        // SAFETY: a live component and its Graphics (the dispatch's)
-        unsafe { ee_won_gui::compobj::ee_won_comp_base(c as *mut c_void, K::Paint, g, 0, 0) };
+        ee_won_gui::compobj::ee_won_comp_base(c as *mut c_void, K::Paint, g, 0, 0);
         let b = ee_won_gui::compmade::ee_won_btn_made(c as *const c_void);
         use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall, EeWonBtnField};
         let flags = ee_won_btn_call(b, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0);

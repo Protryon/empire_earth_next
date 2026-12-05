@@ -74,7 +74,7 @@ pub(crate) unsafe fn free_listener(l: *mut c_void) {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn seen(ev: *mut c_void) {
+    extern "C" fn seen(ev: *mut c_void) {
         SEEN.with(|s| s.set(ev as isize));
     }
     thread_local! { static SEEN: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }

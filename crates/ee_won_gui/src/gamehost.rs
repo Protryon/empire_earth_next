@@ -153,9 +153,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         Op::DlgClick => z(hobj::<EeWonButton>(a)?.call(B::Click, 0, 0, 0)),
         // `t->Component::HandleComponentEvent(a)` from the control's override: below it
         // SAFETY: the game's live component
-        Op::ComponentHandleEvent => {
-            z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0) })
-        }
+        Op::ComponentHandleEvent => z(crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0)),
         // `((ScrollArea*)a)->IsRectVisible(*b)` (a viewport whose area was never set: none, not visible)
         Op::VpAreaRectVisible => match hobj::<crate::paneobj::EeWonScrollPane>(a) {
             Some(p) => isize::from(p.call(crate::paneobj::EeWonPaneCall::IsRectVisible, b, 0, 0) != 0),
@@ -299,8 +297,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `Virtual08()`, `a->MouseWheel(b)`, `Container::Paint(*a)` (the scroll area's base)
         Op::VirtSizeChanged => z(kc(comp, KC::SizeChanged, 0, 0, 0)),
         Op::AreaMouseWheel => isize::from(kc(a, KC::MouseWheel, b, 0, 0) != 0),
-        // SAFETY: the game's live component
-        Op::ContainerPaint => z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::Paint, a, 0, 0) }),
+        Op::ContainerPaint => z(crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::Paint, a, 0, 0)),
         // `SetCursor(CursorOf(a))`, `SetCursor(GetDefaultCursor())`, `RemoveChild(a)` (the lists' and the header's)
         Op::SetCursor => z(kc(comp, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0)),
         Op::SetCursorDefault => z(kc(comp, KC::SetCursor, kc(comp, KC::DefaultCursor, 0, 0, 0), 0, 0)),
@@ -589,8 +586,7 @@ pub(crate) fn image_layer(
             unsafe { (*(a as *mut i32), *(b as *mut i32)) = (w, h) };
         }
         KC::Paint => {
-            // SAFETY: the live component; below this layer
-            unsafe { crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0) };
+            crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0);
             let (iw, ih) = if image != 0 { image_size(image) } else { (0, 0) };
             let r = crate::compmem::get(c).bounds;
             let ops = crate::guidraw::image_component_paint(image != 0, stretch, tile, iw, ih, r.width, r.height);
@@ -621,8 +617,7 @@ pub(crate) fn rect_layer(
     }
     let c = me as isize;
     let at = crate::records::EE_WON_COMPONENT_SIZE;
-    // SAFETY: the live component; below this layer
-    unsafe { crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0) };
+    crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0);
     // SAFETY: the layer's live rectangle component: its two ints after Component's
     let (solid, outline) = unsafe { (*((c as usize + at) as *const i32), *((c as usize + at + 4) as *const i32)) };
     let r = crate::compmem::get(c).bounds;

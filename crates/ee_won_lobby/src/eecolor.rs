@@ -606,8 +606,7 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
     /// `StandardColor_MenuBack`
     const MENU_BACK: i32 = 11;
     let base = |k: K, x: isize| {
-        // SAFETY: the live component (the op's); `x` the call's argument
-        unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
+        ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0);
         0
     };
     let [c, d, e, f] = r;

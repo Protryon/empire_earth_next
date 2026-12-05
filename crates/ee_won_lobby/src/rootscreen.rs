@@ -608,9 +608,8 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
             assign_found(0);
             0
         }),
-        // SAFETY (both): the live screen
-        Op::BaseSizeChanged => zero(unsafe { ee_won_gui::compobj::ee_won_comp_base(screen, K::SizeChanged, 0, 0, 0) }),
-        Op::BaseEvent => zero(unsafe { ee_won_gui::compobj::ee_won_comp_base(screen, K::HandleEvent, a, 0, 0) }),
+        Op::BaseSizeChanged => zero(ee_won_gui::compobj::ee_won_comp_base(screen, K::SizeChanged, 0, 0, 0)),
+        Op::BaseEvent => zero(ee_won_gui::compobj::ee_won_comp_base(screen, K::HandleEvent, a, 0, 0)),
         Op::EventFromTabs => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {

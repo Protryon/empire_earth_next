@@ -29,10 +29,10 @@ unsafe extern "C" fn add_text(
         .collect();
     log(format!("{} text [{t}] {color:x} {} {lb}", area as usize, font as usize));
 }
-unsafe extern "C" fn line_break(area: *mut c_void) {
+extern "C" fn line_break(area: *mut c_void) {
     log(format!("{} break", area as usize));
 }
-unsafe extern "C" fn add_string(area: *mut c_void, s: *const c_void, color: i32, font: *mut c_void) {
+extern "C" fn add_string(area: *mut c_void, s: *const c_void, color: i32, font: *mut c_void) {
     log(format!("{} string {} {color:x} {}", area as usize, s as usize, font as usize));
 }
 extern "C" fn add_segment(area: *mut c_void, s: *mut c_void) {

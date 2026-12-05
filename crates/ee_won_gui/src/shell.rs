@@ -709,8 +709,7 @@ impl Sh {
     pub fn base(&self, v: EeWonShellVirt, a: isize, b: isize, c: isize) -> isize {
         if crate::compobj::is_real_game() {
             // the layers below the shell's (R6 WON GUI round 45: the shell's C++ BaseCall went)
-            // SAFETY: the shell's live widget
-            return unsafe { crate::compobj::ee_won_comp_base(self.comp as *mut c_void, call_of(v), a, b, c) };
+            return crate::compobj::ee_won_comp_base(self.comp as *mut c_void, call_of(v), a, b, c);
         }
         self.host(EeWonShellHostOp::Base, v as isize, a, b, c)
     }

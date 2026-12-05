@@ -171,8 +171,7 @@ impl EeWonScrollText {
                 0
             }
             Op::BasePaint => {
-                // SAFETY: the live component; `a` its paint's Graphics
-                unsafe { ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0) };
+                ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0);
                 0
             }
             Op::SetColor => {

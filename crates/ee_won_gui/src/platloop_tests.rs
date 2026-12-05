@@ -111,7 +111,7 @@ extern "C" fn no_event(_out: *mut c_void, timeout: u32) -> i32 {
     LOOP.with(|l| l.borrow_mut().push(format!("wait {}", timeout.min(50))));
     0
 }
-unsafe extern "C" fn clock() -> u64 {
+extern "C" fn clock() -> u64 {
     (1u64 << 32) + 5
 }
 extern "C" fn nap(ms: u32) {

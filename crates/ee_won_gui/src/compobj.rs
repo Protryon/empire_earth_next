@@ -1463,28 +1463,20 @@ pub unsafe fn ee_won_comp_call(
     if let Some(r) = crate::compkind::dispatch(me as isize, call, a, b, c) {
         return r;
     }
-    // SAFETY: the caller's contract
-    unsafe { levels(me, host, call, a, b, c) }
+    levels(me, host, call, a, b, c)
 }
 
 /// A base call on `me` (C++ `Component::BaseCall`: the original's qualified `Component::X()` / `Container::X()`
 /// from an override): the layers below the one running on `me`, then the root, container and component levels.
-///
-/// # Safety
-/// As `ee_won_comp_call`.
-pub unsafe fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     if let Some(r) = crate::compkind::below(me as isize, call, a, b, c) {
         return r;
     }
-    // SAFETY: the caller's contract
-    unsafe { levels(me, host(), call, a, b, c) }
+    levels(me, host(), call, a, b, c)
 }
 
 /// The levels under every layer: the root's, the container's, the component's.
-///
-/// # Safety
-/// As `ee_won_comp_call`.
-unsafe fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {
