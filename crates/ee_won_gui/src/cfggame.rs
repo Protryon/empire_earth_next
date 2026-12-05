@@ -210,12 +210,8 @@ fn member(c: isize, at: usize) -> isize {
 
 /// `WONShell::Op(c, op, a)`: 0 for a widget that is not a shell.
 fn shell_op(c: isize, op: crate::shell::EeWonShellOp, a: isize) -> isize {
-    let s = find(c, G::Shell) as *const crate::shell::EeWonShell;
-    if s.is_null() {
-        return 0;
-    }
-    // SAFETY: the widget's live shell
-    unsafe { crate::shell::ee_won_shell_op(s, op, a, 0) }
+    let s = crate::registry::handle_of::<crate::shell::EeWonShell>(c);
+    crate::shell::ee_won_shell_op(crate::handles::Handle::from_raw(s), op, a, 0)
 }
 
 /// The part `p` of the game's component `c` (CcPart): a combo box's list and edit, a scrollbar's pieces, a tab

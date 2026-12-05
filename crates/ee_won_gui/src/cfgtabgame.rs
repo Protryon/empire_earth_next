@@ -485,12 +485,11 @@ fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: &mut bool) -> isiz
         }
         T::SafePart => {
             let c = a().c[0];
-            let s =
-                if c == 0 { std::ptr::null() } else { crate::registry::find(c, crate::registry::EeWonGuiKind::Shell) };
-            // SAFETY: the component's shell (or none), the NUL-terminated name
-            let ok = unsafe { crate::shell::ee_won_shell_skin_part(s as *const _, x as *const std::ffi::c_char) };
+            let s = if c == 0 { 0 } else { crate::registry::handle_of::<crate::shell::EeWonShell>(c) };
             // SAFETY: the NUL-terminated name
-            checked(c, ok, unsafe { std::ffi::CStr::from_ptr(x as *const std::ffi::c_char) }.to_bytes())
+            let name = unsafe { std::ffi::CStr::from_ptr(x as *const std::ffi::c_char) };
+            let ok = crate::shell::ee_won_shell_skin_part(crate::handles::Handle::from_raw(s), name);
+            checked(c, ok, name.to_bytes())
         }
         T::PointConfigNew => Ok(boxed(new_of(K::Component))),
         T::PointNew => Ok(boxed(crate::compmade::new_layout_point())),

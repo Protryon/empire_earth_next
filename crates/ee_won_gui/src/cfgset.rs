@@ -741,7 +741,12 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                 crate::msbtnobj::ee_won_msbtn_call(obj.cast(), tr::<u32, EeWonMsBtnCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Shell => {
-                crate::shell::ee_won_shell_op(obj.cast(), tr::<u32, EeWonShellOp>(c.op), a[0], a[1]);
+                crate::shell::ee_won_shell_op(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonShellOp>(c.op),
+                    a[0],
+                    a[1],
+                );
             }
             Fu::Multi => {
                 crate::multiobj::ee_won_multi_call(obj.cast(), tr::<u32, EeWonMultiCall>(c.op), a[0], a[1], a[2]);

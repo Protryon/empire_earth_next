@@ -1831,13 +1831,8 @@ fn game_find(config: isize, slot: isize) -> isize {
         T::Label => made(M::Label),
         T::Combo => made(M::ComboBox),
         T::Component => !c.is_null(),
-        T::Frame => {
-            let sh = ee_won_gui::registry::find(c as isize, ee_won_gui::registry::EeWonGuiKind::Shell);
-            // SAFETY: the component's live shell
-            !sh.is_null()
-                && unsafe { ee_won_gui::shell::ee_won_shell_kind(sh.cast()) }
-                    == ee_won_gui::shell::EeWonShellKind::WonFrameComponent
-        }
+        T::Frame => ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
+            .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::WonFrameComponent),
         T::Browser => made(M::Browser),
         T::MultiList => made(M::MultiListArea),
         T::List => made(M::ListArea),

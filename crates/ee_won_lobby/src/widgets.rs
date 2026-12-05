@@ -22,7 +22,7 @@ use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
 use ee_won_gui::paneobj::{EeWonPaneCall, EeWonScrollPane};
-use ee_won_gui::registry::{get, lookup, EeWonGuiKind as Kind};
+use ee_won_gui::registry::{lookup, EeWonGuiKind as Kind};
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
@@ -375,8 +375,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // `WONShell::Op(a, GetFrameBorder, 0 or 2)`: the frame's shell kind (0 for a widget that is not a shell)
         DOp::FrameLeft | DOp::FrameRight => {
             let side = if op == DOp::FrameLeft { 0 } else { 2 };
-            // SAFETY: the kind's type; the dialog holds the control for the call
-            let shell = unsafe { get::<ee_won_gui::shell::EeWonShell>(a) };
+            let shell = lookup::<ee_won_gui::shell::EeWonShell>(a);
             Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
         }
         DOp::Root => Some(comp(dialog, K::Root, 0, 0)),

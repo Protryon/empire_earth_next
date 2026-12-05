@@ -153,7 +153,6 @@ registered! {
 }
 
 impl Boxed for crate::textobj::EeWonText {}
-impl Boxed for crate::shell::EeWonShell {}
 
 /// `widget`'s object of `T`'s kind as a safe handle-table `Arc`.
 pub fn lookup<T: crate::handles::Handled + Registered>(widget: isize) -> Option<std::sync::Arc<T>> {

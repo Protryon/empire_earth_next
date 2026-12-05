@@ -651,11 +651,8 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
         }),
         Op::FindLowerDivider => zero({
             let sep = |c: *mut c_void| {
-                let sh = ee_won_gui::registry::find(c as isize, ee_won_gui::registry::EeWonGuiKind::Shell);
-                // SAFETY: the component's live shell
-                !sh.is_null()
-                    && unsafe { ee_won_gui::shell::ee_won_shell_kind(sh.cast()) }
-                        == ee_won_gui::shell::EeWonShellKind::MsSeperator
+                ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
+                    .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::MsSeperator)
             };
             assign(&root.parts[P::LowerDivider as usize], find(a, c"LowerDivider", 81, sep));
             0

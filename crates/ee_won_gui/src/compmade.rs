@@ -1476,20 +1476,17 @@ pub unsafe fn ee_won_shell_made_new(
         B::WonButton => {
             let c = new_won_button();
             // SAFETY: the new button's shell word
-            unsafe {
-                let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
-                *(tail_at(c, WON_BUTTON_SHELL) as *mut isize) = s as isize;
-                crate::shell::ee_won_shell_init(s, 0, 0, 0);
-            }
+            let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
+            unsafe { *(tail_at(c, WON_BUTTON_SHELL) as *mut isize) = s.raw() as isize };
+            crate::shell::ee_won_shell_init(s, 0, 0, 0);
             return c as *mut c_void;
         }
         _ => new_component(),
     };
     let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
     // SAFETY: the new component's shell word (its class has one)
-    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s as isize };
-    // SAFETY: the new shell
-    unsafe { crate::shell::ee_won_shell_init(s, a, b, cc) };
+    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s.raw() as isize };
+    crate::shell::ee_won_shell_init(s, a, b, cc);
     c as *mut c_void
 }
 
@@ -1595,8 +1592,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     }
     // a shell kind's Rust shell first (the C++ ~WONShell ran before its base's destructor)
     if let Some(at) = shell_at(class) {
-        // SAFETY: its own Rust shell (or NULL), freed once
-        unsafe { crate::shell::ee_won_shell_free(std::mem::take(&mut m.tail[at]) as *mut crate::shell::EeWonShell) };
+        crate::shell::ee_won_shell_free(Handle::from_raw(std::mem::take(&mut m.tail[at]) as usize));
     }
     match class {
         M::Button => crate::btnobj::ee_won_btn_free(Handle::from_raw(m.tail[0] as usize)),
