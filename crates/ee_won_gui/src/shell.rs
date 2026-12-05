@@ -1422,8 +1422,11 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         EeWonShellHostOp::CenterLayout => {
             let null = std::ptr::null_mut();
             let l = crate::layoutobj::ee_won_layout_rc_basic(LK::Center, t as _, null, 0, 0, 0, true, false);
-            // SAFETY: the new instruction's own
-            let lay = unsafe { &*crate::layoutobj::rc_lay(l as isize) };
+            // SAFETY: the new instruction's own; its layout is a handle-table value, looked up, never dereferenced
+            let lay = unsafe { crate::layoutobj::rc_lay(l as isize) };
+            let Some(lay) = crate::handles::lookup::<crate::layoutobj::EeWonLayout>(lay as usize) else {
+                return Some(0);
+            };
             lay.call(L::Add, a, 0);
             for x in [b, c].into_iter().filter(|&x| x != 0) {
                 lay.call(L::Add, x, 0);
