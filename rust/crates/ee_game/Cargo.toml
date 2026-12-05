@@ -8,6 +8,14 @@ publish.workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[[bin]]
+name = "ee-aoc"
+path = "src/bin/ee_aoc.rs"
+
+[[bin]]
+name = "ee-sim"
+path = "src/bin/ee_sim.rs"
+
 [dependencies]
 ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }

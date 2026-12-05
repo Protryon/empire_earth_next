@@ -5,20 +5,112 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    // cargo's test and example programs of this crate link objects whose calls into the game's C++ they never
-    // make (docs/progress/crate-restructure.md R1): the linker leaves those unresolved. The game's static library is
-    // linked by tools/build.py and tools/xbuild.py, which this does not reach.
     let triple = std::env::var("TARGET").unwrap_or_default();
-    let ignore = if triple.contains("msvc") {
-        "/FORCE:UNRESOLVED"
-    } else if triple.contains("apple") {
-        "-Wl,-undefined,dynamic_lookup"
-    } else {
-        "-Wl,--unresolved-symbols=ignore-all"
-    };
-    println!("cargo:rustc-link-arg={ignore}");
+    // Unit tests in `ee_game` (--lib --test) compile with `#[cfg(test)]` stubs that omit `ee_game`'s `#[cfg(not(test))]`
+    // exports called by `ee_sim`. Apply unresolved-symbol relaxation only in debug/test profiles; release binaries
+    // (`ee-aoc`, `ee-sim`) link strictly with zero unresolved symbols.
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        let ignore = if triple.contains("msvc") {
+            "/FORCE:UNRESOLVED"
+        } else if triple.contains("apple") {
+            "-Wl,-undefined,dynamic_lookup"
+        } else {
+            "-Wl,--unresolved-symbols=ignore-all"
+        };
+        println!("cargo:rustc-link-arg={ignore}");
+    }
     println!("cargo:rerun-if-changed=build.rs");
     commit_hash();
+
+    if triple.contains("windows") {
+        windows_link_setup();
+    }
+}
+
+/// Windows system libraries, embedded `.rc` resources (icon/cursor/splash bitmap), and harness `/INCLUDE:` exports
+/// for pure `cargo build --bin ee-aoc` / `--bin ee-sim`.
+fn windows_link_setup() {
+    for lib in [
+        "wsock32",
+        "ws2_32",
+        "iphlpapi",
+        "ole32",
+        "winmm",
+        "user32",
+        "gdi32",
+        "shell32",
+        "advapi32",
+        "imm32",
+        "setupapi",
+        "version",
+        "cfgmgr32",
+        "dwmapi",
+        "propsys",
+        "runtimeobject",
+        "uuid",
+        "synchronization",
+        "d3d12",
+        "dxgi",
+        "d3dcompiler",
+        "opengl32",
+        "bcrypt",
+        "userenv",
+        "ntdll",
+        "legacy_stdio_definitions",
+        "legacy_stdio_wide_specifiers",
+    ] {
+        println!("cargo:rustc-link-lib={lib}");
+    }
+    for sym in [
+        "EETestUILock",
+        "EETestUIFormCount",
+        "EETestUIForm",
+        "EETestUIFormID",
+        "EETestUIFormControlCount",
+        "EETestUIFormControl",
+        "EETestUIControlIs",
+        "EETestCommsRefresh",
+        "gEETestComms",
+    ] {
+        println!("cargo:rustc-link-arg-bin=ee-aoc=/INCLUDE:{sym}");
+    }
+    println!("cargo:rustc-link-arg-bin=ee-sim=/SUBSYSTEM:CONSOLE");
+    compile_ee_aoc_rc();
+}
+
+/// Compiles `src/Empire Earth/EE-AOC.rc` (icon 102, bitmap 112, cursor 104) with `llvm-rc` (or `rc.exe`) and passes
+/// the `.res` to the `ee-aoc` binary link.
+fn compile_ee_aoc_rc() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let Some(root) = manifest.parent().and_then(Path::parent).and_then(Path::parent) else {
+        return;
+    };
+    let rc_path = root.join("src").join("Empire Earth").join("EE-AOC.rc");
+    if !rc_path.is_file() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", rc_path.display());
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let res_path = out_dir.join("ee_aoc.res");
+    let rc_dir = rc_path.parent().expect("rc parent");
+    let candidates = [
+        PathBuf::from(r"C:\Program Files\LLVM\bin\llvm-rc.exe"),
+        PathBuf::from("llvm-rc.exe"),
+        PathBuf::from("rc.exe"),
+    ];
+    for tool in &candidates {
+        let status = Command::new(tool)
+            .current_dir(rc_dir)
+            .args(["/FO", &res_path.to_string_lossy(), &rc_path.to_string_lossy()])
+            .status();
+        if let Ok(s) = status {
+            if s.success() && res_path.is_file() {
+                println!("cargo:rustc-link-arg-bin=ee-aoc={}", res_path.display());
+                return;
+            }
+        }
+    }
+    println!("cargo:warning=could not compile EE-AOC.rc (llvm-rc/rc.exe not found); ee-aoc.exe will lack embedded icon/cursor");
 }
 
 /// `EE_GIT_COMMIT`, the checkout's `HEAD` commit, which starts the LAN lobby checksum
