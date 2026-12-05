@@ -12,14 +12,6 @@ use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
-/// cbindgen:ignore
-mod sys {
-    extern "C" {
-        // `EECPOutOfSynchChecksum` (ee_sim ai next_trace.rs)
-        pub fn ee_ai_out_of_synch_checksum() -> std::ffi::c_ulong;
-    }
-}
-
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
 fn pg_id(group: usize) -> i64 {
     // SAFETY: the group the player or town holds
@@ -121,7 +113,7 @@ pub fn checksum_text() -> String {
         count,
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
-        x8(unsafe { sys::ee_ai_out_of_synch_checksum() } as i64),
+        x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
         ld(h(O::DmPhysInputs, 0, &[])),
     )
 }

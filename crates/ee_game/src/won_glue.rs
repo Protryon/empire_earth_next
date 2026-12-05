@@ -156,9 +156,7 @@ struct LobbyPlayer {
 #[cfg(not(test))]
 fn static_lobby_player(cell: &std::sync::OnceLock<usize>) -> isize {
     *cell.get_or_init(|| {
-        let mut fields = EeAppOptionsPlayerFields::default();
-        // SAFETY: initializing a fresh player record
-        unsafe { crate::app::ffi::ee_app_options_player_default(&mut fields) };
+        let fields = crate::app::game_options::player_default();
         let name = ee_base::ustring::ee_uwstring_new();
         Box::into_raw(Box::new(LobbyPlayer { fields, name })) as usize
     }) as isize
@@ -285,18 +283,6 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
     route_virtual: Some(ee_won_net::virt::ee_won_virt_route),
     new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
 };
-
-/// Forwards a WON front-end host op to `won_front::front_host` (called by the tiny `EEWonFrontHost.inl` shim).
-///
-/// # Safety
-/// `op` must be a valid `EeWonFrontOp` discriminant and `a`, `b`, `c` its arguments.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_won_front_host(op: u32, a: isize, b: isize, c: isize) -> isize {
-    // SAFETY: caller passes a valid `EeWonFrontOp` discriminant from `EEWonFrontHost.inl`
-    let op: ee_won_lobby::wonfront::EeWonFrontOp = unsafe { core::mem::transmute(op) };
-    // SAFETY: forwarded from `EEWonFrontHost.inl`
-    unsafe { crate::won_front::front_host(op, a, b, c) }
-}
 
 /// Ensures WON lobby glue & front host are registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
 #[cfg_attr(test, allow(dead_code))]
@@ -496,21 +482,6 @@ static ROOT_PLAT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(test))]
 static ROOT: AtomicUsize = AtomicUsize::new(0);
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod ui_sys {
-    // ee_game screens (ui_thread_ffi.rs): the game window's event
-    extern "C" {
-        pub fn ee_screens_ui_event(
-            kind: u32,
-            virtual_key: u32,
-            text: *const std::ffi::c_char,
-            cursor: i32,
-            length: i32,
-        );
-    }
-}
-
 /// `EELobbyForwardEvent`: the game window's events the lobby passes on while it owns the event loop (the game
 /// window's own; WONLobbyPrv.cpp's until R6 WON round 54).
 #[cfg(not(test))]
@@ -521,7 +492,7 @@ unsafe extern "C" fn forward_event(event: *const c_void) {
     let (key, text) = unsafe { (e.data.key.virtual_key, &e.data.text) };
     // SAFETY: the text's bytes, cursor and length
     unsafe {
-        ui_sys::ee_screens_ui_event(
+        crate::screens::ui_thread_ffi::ee_screens_ui_event(
             e.event_type,
             key,
             text.text.as_ptr() as *const std::ffi::c_char,
@@ -632,7 +603,7 @@ fn copy_player(to: usize, from: usize) -> isize {
 fn clear_player(p: usize) -> isize {
     use crate::gamecpp::global_objects as gobj;
     // SAFETY: a live slot's record
-    unsafe { crate::app::ffi::ee_app_options_player_default(p as *mut EeAppOptionsPlayerFields) };
+    unsafe { *(p as *mut EeAppOptionsPlayerFields) = crate::app::game_options::player_default() };
     crate::gamecpp::preferences::set_text(p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0), true, b"");
     0
 }
@@ -804,11 +775,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             0
         }
         Op::UiPostAction => {
-            extern "C" {
-                fn ee_screens_actions_post(action: *mut c_void);
-            }
-            // SAFETY: the caller's live action (screens actions_ffi.rs)
-            unsafe { ee_screens_actions_post(a as *mut c_void) };
+            crate::screens::actions_ffi::ee_screens_actions_post(a as *mut c_void);
             0
         }
         // the lobby's surfaces and the game window

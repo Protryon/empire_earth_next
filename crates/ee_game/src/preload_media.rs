@@ -1055,19 +1055,6 @@ pub extern "C" fn clear_parts(object: *mut c_void) {
     }
 }
 
-/// [`clear_parts`] for the C++ host table.
-#[no_mangle]
-pub extern "C" fn ee_preload_graphic_clear_parts(object: *mut c_void) {
-    clear_parts(object)
-}
-
-/// # Safety
-/// `object` is a live `EEGraphicObject` (its `EEMedia` address).
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_graphic_free(object: *mut c_void) {
-    graphic_free(object as P)
-}
-
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
 extern "C" fn lock_sleep() {

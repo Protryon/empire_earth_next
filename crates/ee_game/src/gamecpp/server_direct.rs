@@ -20,23 +20,6 @@ use super::{records, P};
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
 
-// ---- the C++ helpers the game's UI shims export (UI Events/EEScreens.cpp, User Interface Thread/EEUserInterface.cpp)
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use crate::screens::game_cpp::EeScreensShimText;
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_screenscpp_open_save_game_file(
-            name: EeScreensShimText,
-            directory: EeScreensShimText,
-            spec: *mut usize,
-        ) -> i32;
-        pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void;
-    }
-}
-
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
     let mut out = Vec::new();
@@ -344,8 +327,7 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
 /// `EECreateScreenEvent(code)`.
 pub(crate) fn new_screen_event(code: u32) -> P {
     #[cfg(not(test))]
-    // SAFETY: the shim's new event
-    return unsafe { sys::ee_screenscpp_event_new(code) as P };
+    return crate::screens::ui_make::ee_screenscpp_event_new(code) as P;
     #[cfg(test)]
     {
         let _ = code;
@@ -568,7 +550,10 @@ pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
         let text = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
         // SAFETY: the texts for the call; `out` the caller's
-        unsafe { sys::ee_screenscpp_open_save_game_file(text(&name), text(directory), out as *mut P) == 0 }
+        unsafe {
+            crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(text(&name), text(directory), out as *mut P)
+                == 0
+        }
     }
     #[cfg(test)]
     {

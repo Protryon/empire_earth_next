@@ -1142,7 +1142,7 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
                     as usize);
             let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction);
             // SAFETY: live editor rotation action
-            unsafe { crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]) };
+            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]);
             0
         }
         EE_SCREENS_CU_DELETE => {
@@ -1304,7 +1304,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         }
         EE_SCREENS_SH_TERRAIN_RUST => {
             // SAFETY: live editor tab group
-            unsafe { crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64 }
+            crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64
         }
         EE_SCREENS_SH_PAINT_NEW => {
             // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record

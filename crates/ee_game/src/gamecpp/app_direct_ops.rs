@@ -1942,7 +1942,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::OptionsPlayerNew => {
                 let mut slot =
                     Box::new(OptPlayerObj { fields: core::mem::zeroed(), name: EeUWideStringObj::from_bytes(b"") });
-                crate::app::ffi::ee_app_options_player_default(&mut slot.fields);
+                slot.fields = crate::app::game_options::player_default();
                 Box::into_raw(slot) as usize as i64
             }
             O::OptionsPlayerDelete => {
@@ -2073,7 +2073,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MiniMapDelete => {
                 let ptr = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
                 if !ptr.is_null() {
-                    crate::app::minimap_ffi::ee_app_minimap_free((*ptr).mRust);
+                    super::minimap::free_rust((*ptr).mRust);
                     sys::ee_rts_minimap_destruct(ptr.cast());
                     drop(Box::from_raw(ptr));
                 }
@@ -2282,7 +2282,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::WCreateMiniMap => {
                 let old = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
                 if !old.is_null() {
-                    crate::app::minimap_ffi::ee_app_minimap_free((*old).mRust);
+                    super::minimap::free_rust((*old).mRust);
                     sys::ee_rts_minimap_destruct(old.cast());
                     drop(Box::from_raw(old));
                 }
@@ -2477,17 +2477,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryRegisterNeMessages => {
-                unsafe extern "C" fn ne_bytes_new(size: usize) -> *mut u8 {
-                    libc::malloc(size.max(1)).cast()
-                }
-                unsafe extern "C" fn ne_bytes_delete(bytes: *mut u8) {
-                    if !bytes.is_null() {
-                        libc::free(bytes.cast());
-                    }
-                }
-                static NE_CPP_CALLS: crate::lle::nemsg::EeNeCppCalls =
-                    crate::lle::nemsg::EeNeCppCalls { bytes_new: ne_bytes_new, bytes_delete: ne_bytes_delete };
-                crate::lle::nemsg::ee_ne_cpp_register(&NE_CPP_CALLS);
                 #[cfg(not(test))]
                 sys::ee_netmsg_register_builder(0x20, 0x3c, Some(crate::lle::netrecord::ee_ne_record_build));
                 0

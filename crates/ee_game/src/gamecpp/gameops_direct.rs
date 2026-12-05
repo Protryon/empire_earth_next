@@ -936,35 +936,31 @@ mod imp {
     }
 
     /// `UnGetComplex`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_get_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { rec::un(p).mComplexUnit as i64 }
+        rec::un(p).mComplexUnit as i64
     }
 
     /// `UnPlayer`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_player(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { rec::rts(p).mPlayer as i64 }
+        rec::rts(p).mPlayer as i64
     }
 
     /// `UnTileNode`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { rec::rts(p).mTileNode as i64 }
+        rec::rts(p).mTileNode as i64
     }
 
     /// `UnPosition`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_position(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 *at::<Ge3DPoint>(a[0]) = unit_position(p);
                 0
@@ -973,15 +969,14 @@ mod imp {
     }
 
     /// `UnGetModel`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { unit_model(p) as i64 }
+        unit_model(p) as i64
     }
 
     /// `UnKill`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_kill(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -998,7 +993,7 @@ mod imp {
     }
 
     /// `UnTakeHit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_take_hit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1017,11 +1012,10 @@ mod imp {
     }
 
     /// `UnTechNode`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_tech_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let tree = crate::tech_tree::objects::player_tree(rec::rts(p).mPlayer as P);
                 let class = rec::un(p).mUnitClass as P;
@@ -1031,19 +1025,17 @@ mod imp {
     }
 
     /// `UnCastComplex`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_cast_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { complex_cast(p) as i64 }
+        complex_cast(p) as i64
     }
 
     /// `CxLocation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 *at::<GeTransformation>(a[0]) = *location(p);
                 0
@@ -1124,7 +1116,7 @@ mod imp {
     }
 
     /// `CxSetTransformation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_transformation(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1147,7 +1139,7 @@ mod imp {
     }
 
     /// `CxClearBuildTargets`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_clear_build_targets(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1160,7 +1152,7 @@ mod imp {
     }
 
     /// `CxNumGoalQueues`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_num_goal_queues(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1173,7 +1165,7 @@ mod imp {
     }
 
     /// `CxClearGoalQueue`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_clear_goal_queue(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1186,7 +1178,7 @@ mod imp {
     }
 
     /// `CxClearGoals`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_clear_goals(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1199,7 +1191,7 @@ mod imp {
     }
 
     /// `CxSetDisabled`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_disabled(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1212,7 +1204,7 @@ mod imp {
     }
 
     /// `CxStartAction`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_start_action(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1225,7 +1217,7 @@ mod imp {
     }
 
     /// `CxHalt`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_halt(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1238,7 +1230,7 @@ mod imp {
     }
 
     /// `CxSetBuilt`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_built(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1251,12 +1243,11 @@ mod imp {
     }
 
     /// `CxSetIsTinted`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_is_tinted(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mIsTinted = b(a[0]);
                 0
@@ -1265,7 +1256,7 @@ mod imp {
     }
 
     /// `CxTakeOffMap`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_take_off_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1278,7 +1269,7 @@ mod imp {
     }
 
     /// `CxSetHitPoints`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_hit_points(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1291,12 +1282,11 @@ mod imp {
     }
 
     /// `CxSetOpenFraction`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_open_fraction(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mOpenFraction = f[0];
                 0
@@ -1305,7 +1295,7 @@ mod imp {
     }
 
     /// `CxGetEffect`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_get_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1317,16 +1307,15 @@ mod imp {
     }
 
     /// `CxIsCarried`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_is_carried(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { (!cx().mPreviousPart.is_null() || !cx().mNextPart.is_null()) as i64 }
+        (!cx().mPreviousPart.is_null() || !cx().mNextPart.is_null()) as i64
     }
 
     /// `CxOutermostCarrier`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_outermost_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1334,7 +1323,7 @@ mod imp {
     }
 
     /// `CxWaypointCount`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_waypoint_count(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1347,7 +1336,7 @@ mod imp {
     }
 
     /// `CxNextWaypoint`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_next_waypoint(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1355,7 +1344,7 @@ mod imp {
     }
 
     /// `CxGetPathStart`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_get_path_start(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1368,7 +1357,7 @@ mod imp {
     }
 
     /// `CxDropPath`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_drop_path(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1381,12 +1370,11 @@ mod imp {
     }
 
     /// `CxSet2DPosition`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set2_d_position(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mU0DC = *at::<U2DPointFloat>(a[0]);
                 0
@@ -1395,16 +1383,15 @@ mod imp {
     }
 
     /// `CxU0DC`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_u0_dc(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { std::ptr::addr_of_mut!(cx().mU0DC) as i64 }
+        std::ptr::addr_of_mut!(cx().mU0DC) as i64
     }
 
     /// `GroupTell`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn group_tell(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1417,12 +1404,11 @@ mod imp {
     }
 
     /// `CxSetLauncherClass`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_launcher_class(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mLauncherClass = a[0] as usize as *mut _;
                 0
@@ -1431,7 +1417,7 @@ mod imp {
     }
 
     /// `CxSetOwner`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_owner(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1444,7 +1430,7 @@ mod imp {
     }
 
     /// `CxSetGoal`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_goal(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1457,7 +1443,7 @@ mod imp {
     }
 
     /// `CxSetVelocity`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1470,12 +1456,11 @@ mod imp {
     }
 
     /// `CxSetProjectileStart`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_projectile_start(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mProjectileStart = *at::<Ge3DPoint>(a[0]);
                 0
@@ -1484,7 +1469,7 @@ mod imp {
     }
 
     /// `CxSetLocation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1507,12 +1492,11 @@ mod imp {
     }
 
     /// `CxSetHeight`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_height(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mHeight = f[0];
                 0
@@ -1521,12 +1505,11 @@ mod imp {
     }
 
     /// `CxSetFlightTime`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mFlightTime = l(a[0]);
                 0
@@ -1535,12 +1518,11 @@ mod imp {
     }
 
     /// `CxSetOrientation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_orientation(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] };
                 0
@@ -1549,7 +1531,7 @@ mod imp {
     }
 
     /// `CxPlayEffect`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_play_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1562,7 +1544,7 @@ mod imp {
     }
 
     /// `PlayUnitEffect`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn play_unit_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1575,7 +1557,7 @@ mod imp {
     }
 
     /// `CxSightOffHere`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_sight_off_here(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1588,7 +1570,7 @@ mod imp {
     }
 
     /// `CxSightOnHere`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_sight_on_here(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1601,12 +1583,11 @@ mod imp {
     }
 
     /// `CxSetSight`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mSight = f[0];
                 0
@@ -1615,12 +1596,11 @@ mod imp {
     }
 
     /// `CxIsProtected`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_is_protected(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let c = cx();
                 (c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)) as i64
@@ -1629,12 +1609,11 @@ mod imp {
     }
 
     /// `CxSetIsDeletable`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_is_deletable(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mIsDeletable = b(a[0]);
                 0
@@ -1643,12 +1622,11 @@ mod imp {
     }
 
     /// `CxAreaEffectsAdd`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_area_effects_add(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_screens_ael_add(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), a[0] as usize as *mut _);
                 0
@@ -1657,12 +1635,11 @@ mod imp {
     }
 
     /// `CxAreaEffectsRemove`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_area_effects_remove(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_screens_ael_remove(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), l(a[0]));
                 0
@@ -1671,7 +1648,7 @@ mod imp {
     }
 
     /// `UpdateUnitTile`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn update_unit_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1684,7 +1661,7 @@ mod imp {
     }
 
     /// `CombatFindDrop`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn combat_find_drop(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1696,7 +1673,7 @@ mod imp {
     }
 
     /// `NewAttackGround`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn new_attack_ground(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1709,7 +1686,7 @@ mod imp {
     }
 
     /// `NewAttackUnit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn new_attack_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1720,7 +1697,7 @@ mod imp {
     }
 
     /// `NewCastCalamity`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn new_cast_calamity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1739,7 +1716,7 @@ mod imp {
     }
 
     /// `NewLocation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn new_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1752,7 +1729,7 @@ mod imp {
     }
 
     /// `UcActionChanged`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_action_changed(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1765,7 +1742,7 @@ mod imp {
     }
 
     /// `UcIsLandBuilding`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1785,7 +1762,7 @@ mod imp {
     }
 
     /// `UcGroundLocation`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_ground_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1806,7 +1783,7 @@ mod imp {
     }
 
     /// `UcCreateUnit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1824,7 +1801,7 @@ mod imp {
     }
 
     /// `UcCreateUnitAt`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_create_unit_at(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1842,11 +1819,10 @@ mod imp {
     }
 
     /// `UcPlayCreationEffect`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_play_creation_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let effect = rec::uc_links(p).mCreationEffect as P;
                 if effect != 0 {
@@ -1866,7 +1842,7 @@ mod imp {
     }
 
     /// `UcLastLinkedCarrier`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_last_linked_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1887,7 +1863,7 @@ mod imp {
     }
 
     /// `UcLastLinked`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1905,7 +1881,7 @@ mod imp {
     }
 
     /// `PlCanAfford`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_can_afford(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1925,7 +1901,7 @@ mod imp {
     }
 
     /// `PlPay`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_pay(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1938,7 +1914,7 @@ mod imp {
     }
 
     /// `PlAddWonder`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_add_wonder(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1952,7 +1928,7 @@ mod imp {
     }
 
     /// `PlDeselect`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_deselect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1965,7 +1941,7 @@ mod imp {
     }
 
     /// `PlOffMapInfo`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1973,11 +1949,10 @@ mod imp {
     }
 
     /// `OffMapSetReason`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn off_map_set_reason(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 at::<ee_sim::units::player_lists::EeUnitsOffMapInfo>(p as i64).mReason = l(a[0]);
                 0
@@ -1986,7 +1961,7 @@ mod imp {
     }
 
     /// `PlLoadClassMedia`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn pl_load_class_media(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -1999,47 +1974,42 @@ mod imp {
     }
 
     /// `WorldAddr`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn world_addr(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { rec::g_world() as i64 }
+        rec::g_world() as i64
     }
 
     /// `WorldCurrentPlayer`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn world_current_player(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { map::local_player() as i64 }
+        map::local_player() as i64
     }
 
     /// `WorldUnit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn world_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { map::world_unit(a[0] as c_ulong as i64) as i64 }
+        map::world_unit(a[0] as c_ulong as i64) as i64
     }
 
     /// `WorldTileBlocked`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn world_tile_blocked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { (map::tile_height(map::map_tile(map::world_map(), a[0], a[1])) < 0.0) as i64 }
+        (map::tile_height(map::map_tile(map::world_map(), a[0], a[1])) < 0.0) as i64
     }
 
     /// `MapTile`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn map_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { map::map_tile(map::world_map(), l(a[0]) as i64, l(a[1]) as i64) as i64 }
+        map::map_tile(map::world_map(), l(a[0]) as i64, l(a[1]) as i64) as i64
     }
 
     /// `TileUnits`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn tile_units(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2047,7 +2017,7 @@ mod imp {
     }
 
     /// `MeshValidTile`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2059,7 +2029,7 @@ mod imp {
     }
 
     /// `MeshIsSpaceMap`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2074,11 +2044,10 @@ mod imp {
     }
 
     /// `MapAreaOnMap`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn map_area_on_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let (x, y, radius) = (a[0] as c_ulong, a[1] as c_ulong, a[2] as c_ulong);
                 let diagonal = ((radius.wrapping_mul(radius)) as f64 * 2.0).sqrt() as f32;
@@ -2094,7 +2063,7 @@ mod imp {
     }
 
     /// `MapIsEdgeTile`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn map_is_edge_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2108,7 +2077,7 @@ mod imp {
     }
 
     /// `TileFree`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn tile_free(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2128,11 +2097,10 @@ mod imp {
     }
 
     /// `AeHas`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 (!ee_screens_aem_find(
                     crate::screens::ae_direct::aem_manager() as *mut c_void,
@@ -2149,11 +2117,10 @@ mod imp {
     }
 
     /// `AeHas2`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 (!ee_screens_aem_find(
                     crate::screens::ae_direct::aem_manager() as *mut c_void,
@@ -2170,22 +2137,20 @@ mod imp {
     }
 
     /// `AeCreate`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_screens_aem_create(crate::screens::ae_direct::aem_manager(), a[0] as c_ulong as u64, a[1] as usize)
                 as i64
         }
     }
 
     /// `RefDereference`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ref_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_screens_ae_dereference(p as *mut _);
                 0
@@ -2194,7 +2159,7 @@ mod imp {
     }
 
     /// `UnitSetContains`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn unit_set_contains(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2202,7 +2167,7 @@ mod imp {
     }
 
     /// `ContinentOfUnit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn continent_of_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2210,7 +2175,7 @@ mod imp {
     }
 
     /// `ContinentOfTile`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn continent_of_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2218,7 +2183,7 @@ mod imp {
     }
 
     /// `ViewportInverseApply`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2232,11 +2197,10 @@ mod imp {
     }
 
     /// `Verify`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn verify(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 verify_at(a[0] != 0, a[1]);
                 0
@@ -2245,11 +2209,10 @@ mod imp {
     }
 
     /// `EffUnit`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             super::super::fx_world::ee_gamecpp_fw_unit_effect(
                 effects(),
                 v(p),
@@ -2263,11 +2226,10 @@ mod imp {
     }
 
     /// `EffBetweenUnits`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_between_units(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             super::super::fx_world::ee_gamecpp_fw_between_units(
                 effects(),
                 v(p),
@@ -2279,11 +2241,10 @@ mod imp {
     }
 
     /// `EffAt`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_at(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             super::super::fx_world::ee_gamecpp_fw_unit_to_point(
                 effects(),
                 v(p),
@@ -2296,11 +2257,10 @@ mod imp {
     }
 
     /// `EffPlaced`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_placed(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             super::super::fx_world::ee_gamecpp_fw_placed(
                 effects(),
                 a[0] as usize as *const Ge3DPoint,
@@ -2311,11 +2271,10 @@ mod imp {
     }
 
     /// `EffBetween`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_between(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             super::super::fx_world::ee_gamecpp_fw_between(
                 effects(),
                 a[0] as usize as *const Ge3DPoint,
@@ -2327,11 +2286,10 @@ mod imp {
     }
 
     /// `EffDestroy`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_destroy(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_gfx_manager_destroy(effects(), a[0] as u32);
                 0
@@ -2340,27 +2298,24 @@ mod imp {
     }
 
     /// `EffGet`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_gfx_manager_find(effects(), a[0] as u32) as i64 }
+        ee_gfx_manager_find(effects(), a[0] as u32) as i64
     }
 
     /// `EffKindOf`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_kind_of(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { effect_record(p).kind as c_long as i64 }
+        effect_record(p).kind as c_long as i64
     }
 
     /// `EffFinishDamaged`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn eff_finish_damaged(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 effect_record(p).damaged.finished = true;
                 0
@@ -2369,7 +2324,7 @@ mod imp {
     }
 
     /// `GfxEffectGet`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn gfx_effect_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2377,19 +2332,17 @@ mod imp {
     }
 
     /// `SoundObjectGet`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn sound_object_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { crate::preload_media::sound_get(l(a[0]) as c_ulong) as i64 }
+        crate::preload_media::sound_get(l(a[0]) as c_ulong) as i64
     }
 
     /// `SoPlayNode`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_play_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_audio::sound::managerobj::ee_sound_manager_play_node(
                 sound_manager(),
                 sample_id(p),
@@ -2402,11 +2355,10 @@ mod imp {
     }
 
     /// `SoPlay`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_play(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             wide(ee_audio::sound::managerobj::ee_sound_manager_play(
                 sound_manager(),
                 sample_id(p),
@@ -2419,11 +2371,10 @@ mod imp {
     }
 
     /// `SoPlayOnce`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_play_once(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             wide(ee_audio::sound::managerobj::ee_sound_manager_play(
                 sound_manager(),
                 sample_id(p),
@@ -2436,18 +2387,17 @@ mod imp {
     }
 
     /// `SoundUnloadSample`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn sound_unload_sample(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_audio::sound::managerobj::ee_sound_manager_unload(sound_manager(), sample_id(p));
             0
         }
     }
 
     /// `SoundStop`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn sound_stop(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_audio::sound::managerobj::ee_sound_manager_stop_node(sound_manager(), p, b(a[0]));
@@ -2455,7 +2405,7 @@ mod imp {
     }
 
     /// `SoSetParams`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_set_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sound_manager(), p, f[0], f[1], f[2]);
@@ -2463,7 +2413,7 @@ mod imp {
     }
 
     /// `NodeReference`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn node_reference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_audio::sound::objects::ee_sound_node_reference(p);
@@ -2471,7 +2421,7 @@ mod imp {
     }
 
     /// `NodeDereference`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_audio::sound::objects::ee_sound_node_dereference(p);
@@ -2479,7 +2429,7 @@ mod imp {
     }
 
     /// `SoCalamityParams`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_calamity_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2498,29 +2448,26 @@ mod imp {
     }
 
     /// `ModelPart0`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn model_part0(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { Gobj(p).model(0) as i64 }
+        Gobj(p).model(0) as i64
     }
 
     /// `CxIsColor`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_is_color(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { (cx().mColor == GeColor { red: f[0], green: f[1], blue: f[2] }) as i64 }
+        (cx().mColor == GeColor { red: f[0], green: f[1], blue: f[2] }) as i64
     }
 
     /// `CxSetColor`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_set_color(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 cx().mColor = GeColor { red: f[0], green: f[1], blue: f[2] };
                 0
@@ -2529,7 +2476,7 @@ mod imp {
     }
 
     /// `FileOpenRead`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2542,7 +2489,7 @@ mod imp {
     }
 
     /// `FileClose`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2555,7 +2502,7 @@ mod imp {
     }
 
     /// `FileReadULong`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2563,7 +2510,7 @@ mod imp {
     }
 
     /// `CxEffectHeight`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2584,7 +2531,7 @@ mod imp {
     }
 
     /// `CxMaxVelocity`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2601,7 +2548,7 @@ mod imp {
     }
 
     /// `UcHeightAt`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_height_at_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2614,23 +2561,21 @@ mod imp {
     }
 
     /// `TileHeight`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn tile_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(map::tile_height(p)) }
+        f64::from(map::tile_height(p))
     }
 
     /// `MeshZ`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(rast::mesh_z(rast::world_mesh(), f[0], f[1])) }
+        f64::from(rast::mesh_z(rast::world_mesh(), f[0], f[1]))
     }
 
     /// `MeshGetZ`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
@@ -2642,71 +2587,63 @@ mod imp {
     }
 
     /// `PhysGetRandom`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn phys_get_random_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(crate::rts::physics::random(physics())) }
+        f64::from(crate::rts::physics::random(physics()))
     }
 
     /// `PhysRandomRange`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn phys_random_range_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(crate::rts::physics::random(physics()) * (f[1] - f[0]) + f[0]) }
+        f64::from(crate::rts::physics::random(physics()) * (f[1] - f[0]) + f[0])
     }
 
     /// `AeRadius`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ae_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(ee_screens_ae_radius(p)) }
+        f64::from(ee_screens_ae_radius(p))
     }
 
     /// `SoVolume`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn so_volume_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(sound(p).mVolume) }
+        f64::from(sound(p).mVolume)
     }
 
     /// `GeModelRadius`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(model_radius(p, a[0] as c_ulong as usize)) }
+        f64::from(model_radius(p, a[0] as c_ulong as usize))
     }
 
     /// `GfxEffectSize`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(GraphicEffect(p).fields().mSize) }
+        f64::from(GraphicEffect(p).fields().mSize)
     }
 
     /// `UcInnerSphere`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn uc_inner_sphere_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(rec::uc(p).mInnerCollisionSphere) }
+        f64::from(rec::uc(p).mInnerCollisionSphere)
     }
 
     /// `UnStatsAttack`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn un_stats_attack_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(rec::stats(rec::un(p).mStats as P).mAttack) }
+        f64::from(rec::stats(rec::un(p).mStats as P).mAttack)
     }
 
     /// `VariantQuakeFactor`.
-    #[allow(unused_variables, unused_unsafe)]
+    #[allow(unused_variables)]
     pub(crate) fn variant_quake_factor_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed

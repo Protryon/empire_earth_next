@@ -22,14 +22,11 @@ use super::{h, pa, O, P};
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::{c_char, c_int, c_void};
+    use std::ffi::{c_int, c_void};
 
-    // ee_base (platform/PlatWindow.h, ISHandleEvent's body) and ee_game screens (ui_thread_ffi.rs)
     extern "C" {
         pub fn PlatWindowPollEvent(out: *mut ee_base::plat_ui::event::PlatInputEvent) -> c_int;
         pub fn PlatWindowSetNativeMessageHook(hook: Option<unsafe extern "C" fn(*mut c_void, u32, u64, i64) -> c_int>);
-        pub fn ee_input_handle_event(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32);
-        pub fn ee_screens_ui_event(kind: u32, virtual_key: u32, text: *const c_char, cursor: i32, length: i32);
     }
 }
 
@@ -84,17 +81,17 @@ pub unsafe extern "C" fn pump() -> bool {
         h(O::DuDebugOut, 0, &[pa(line.as_ptr() as P)]);
     }
     // SAFETY: the event's fields as ISHandleEvent and EEUserInterface::HandleEvent read them
+    let (key, mouse, text) = unsafe { (event.data.key, event.data.mouse, event.data.text) };
+    ee_base::input::ffi::ee_input_handle_event(
+        event.event_type,
+        key.scan_code,
+        mouse.delta_x,
+        mouse.delta_y,
+        mouse.button,
+        mouse.wheel,
+    );
     unsafe {
-        let (key, mouse, text) = (event.data.key, event.data.mouse, event.data.text);
-        sys::ee_input_handle_event(
-            event.event_type,
-            key.scan_code,
-            mouse.delta_x,
-            mouse.delta_y,
-            mouse.button,
-            mouse.wheel,
-        );
-        sys::ee_screens_ui_event(
+        crate::screens::ui_thread_ffi::ee_screens_ui_event(
             event.event_type,
             key.virtual_key,
             event.data.text.text.as_ptr().cast(),

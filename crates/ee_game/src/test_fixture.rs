@@ -51,8 +51,6 @@ const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 /// cbindgen:ignore
 mod sys {
     use ee_base::math::types::Ge3DPoint;
-    #[cfg(not(test))]
-    use std::ffi::c_char;
     use std::ffi::{c_long, c_ulong, c_void};
 
     extern "C" {
@@ -93,41 +91,6 @@ mod sys {
             ignore_amount: u8,
         ) -> u8;
         pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
-        #[cfg(not(test))]
-        pub fn ee_screens_sew_new(
-            owner: *mut c_void,
-            kind: u32,
-            object: *mut c_void,
-            a: i32,
-            b: i32,
-            c: i32,
-            d: i32,
-        ) -> *mut c_void;
-        #[cfg(not(test))]
-        pub fn ee_screens_sew_begin(action: *mut c_void);
-        #[cfg(not(test))]
-        pub fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut c_void;
-        #[cfg(not(test))]
-        pub fn ee_screens_ga_click_execute(
-            r: *mut c_void,
-            x: f32,
-            y: f32,
-            is_move: bool,
-            modifiers: u32,
-            rotating: bool,
-            facing: f32,
-            force_move: bool,
-        );
-        pub fn ee_screens_ga_set_location(action: *mut c_void, x: i32, y: i32);
-        #[cfg(not(test))]
-        pub fn ee_screens_ga_select_in_rectangle(r: *mut c_void, rect: *const c_void);
-        pub fn ee_screens_actions_post(action: *mut c_void);
-        #[cfg(not(test))]
-        pub fn ee_screens_shell_name(s: *const c_void) -> *const c_char;
-        #[cfg(not(test))]
-        pub fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        #[cfg(not(test))]
-        pub fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void;
     }
 }
 
@@ -484,10 +447,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         #[cfg(test)]
         Op::FxNewCenterCamera => 0,
+        #[cfg(not(test))]
         Op::FxCenterCameraAt => {
             // SAFETY: c.h is a live EEACenterCamera* (EEARust); ee_screens_ga_set_location takes EeScreensGaFields*
             unsafe {
-                sys::ee_screens_ga_set_location(
+                crate::screens::game_actions_ffi::ee_screens_ga_set_location(
                     crate::screens::actions::ga_fields(c.h as usize).cast(),
                     i[0] as i32,
                     i[1] as i32,
@@ -495,6 +459,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             };
             0
         }
+        #[cfg(test)]
+        Op::FxCenterCameraAt => 0,
         Op::FxStatusButtonShows => {
             let shown = ee_ui::direct::with_fields(c.h as *mut c_void, |r| r.mDisplayMode == 1).unwrap_or(false);
             // SAFETY: c.h is a live EEUIFMGStatusButton*
@@ -1155,7 +1121,7 @@ pub fn sim_direct_text(op: EeSimDriverSim, p: usize) -> Option<String> {
             // SAFETY: p is a live EEUIShell* (first field mState)
             let state = unsafe { *(p as *const *const c_void) };
             // SAFETY: state is the shell's Rust state
-            let s = unsafe { sys::ee_screens_shell_name(state) };
+            let s = unsafe { crate::screens::shells_ffi::ee_screens_shell_name(state.cast()) };
             Some(if s.is_null() {
                 String::new()
             } else {
@@ -1249,7 +1215,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
             // SAFETY: p is a live UIControl*
             let res = unsafe {
-                sys::ee_screens_shell_op_at(
+                crate::screens::shells_ffi::ee_screens_shell_op_at(
                     p as *const c_void,
                     crate::screens::shells_files::EE_SCREENS_SKOP_FILE_SELECT,
                     &w as *const _ as i64,
@@ -1289,7 +1255,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             let r = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             // SAFETY: p is a live EESEALasso*
             unsafe {
-                sys::ee_screens_ga_select_in_rectangle(
+                crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(
                     crate::screens::actions::ga_fields(p).cast(),
                     &r as *const _ as *const c_void,
                 );
@@ -1405,11 +1371,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_render::ge::bmpobj::ee_ge_bmp_texture(bmp, 0) as usize as i64
             }
         }
+        #[cfg(not(test))]
         O::PostAction => {
-            // SAFETY: p is a live EEAction*
-            unsafe { sys::ee_screens_actions_post(p as *mut c_void) };
+            crate::screens::actions_ffi::ee_screens_actions_post(p as *mut c_void);
             0
         }
+        #[cfg(test)]
+        O::PostAction => 0,
         O::ViewportRect => {
             // SAFETY: gViewport is process-wide static storage
             unsafe {
@@ -1482,12 +1450,14 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         #[cfg(not(test))]
         O::ShellOp => {
             // SAFETY: p is a live UIControl*
-            unsafe { sys::ee_screens_shell_op_at(p as *const c_void, a[0] as u32, a[1], a[2], null_mut()) }
+            unsafe {
+                crate::screens::shells_ffi::ee_screens_shell_op_at(p as *const c_void, a[0] as u32, a[1], a[2], null_mut())
+            }
         }
         #[cfg(not(test))]
         O::ShellOf => {
             // SAFETY: p is a live UIControl*
-            unsafe { sys::ee_screens_shell_of_control(p as *mut c_void) as usize as i64 }
+            unsafe { crate::screens::ui_make::ee_screens_shell_of_control(p as *mut c_void) as usize as i64 }
         }
         O::ProcessEvent => {
             // SAFETY: p is a live UIEvent*, a[0] is a UIControl* or NULL
@@ -1851,7 +1821,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let act = crate::gamecpp::game_actions_cpp_host::ga_new(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
                 );
-                let w = sys::ee_screens_sew_new(
+                let w = crate::screens::editor_whole_ffi::ee_screens_sew_new(
                     act,
                     a[0] as u32,
                     p as *mut c_void,
@@ -1861,7 +1831,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     a[4] as i32,
                 );
                 (*crate::screens::actions::ga_fields(act as usize)).mAction = w.cast();
-                sys::ee_screens_sew_begin(w);
+                crate::screens::editor_whole_ffi::ee_screens_sew_begin(w);
                 act as usize as i64
             }
         }
@@ -1872,7 +1842,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let act = crate::gamecpp::game_actions_cpp_host::ga_new(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                 );
-                let paint = sys::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
+                let paint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
                 (*crate::screens::actions::ga_fields(act as usize)).mPaint = paint.cast();
                 act as usize as i64
             }
@@ -1905,7 +1875,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::ClickExecute => {
             // SAFETY: p is a live EEARust*
             unsafe {
-                sys::ee_screens_ga_click_execute(
+                crate::screens::game_actions_ffi::ee_screens_ga_click_execute(
                     crate::screens::actions::ga_fields(p).cast(),
                     f[0],
                     f[1],

@@ -14,7 +14,7 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_render::ge::map_raise::{
-    ee_ge_map_area_on_map, ee_ge_map_location_on_line, ee_ge_map_raise_bounds, ee_ge_map_raised_corners,
+    ee_ge_map_location_on_line, ee_ge_map_raise_bounds, ee_ge_map_raised_corners,
     ee_ge_map_tile_flat, ee_ge_map_tile_on_line, EeGeMapHost,
 };
 use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_is_valid, ee_ge_tm_load, ee_ge_tm_save};
@@ -390,13 +390,6 @@ pub extern "C" fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: c_ulong, y:
 pub extern "C" fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: c_ulong, y: c_ulong) -> bool {
     // SAFETY: as above
     unsafe { ee_ge_map_tile_flat(&raise_host(map), rts(map as P).mF1955F4, x, y) }
-}
-
-/// EEMap::IsAreaOnMap: the tiles a radius's diagonal away on each side of the tile are all on the map.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_area_on_map(map: *mut c_void, x: c_ulong, y: c_ulong, radius: c_ulong) -> bool {
-    // SAFETY: as above
-    unsafe { ee_ge_map_area_on_map(&raise_host(map), x, y, radius) }
 }
 
 /// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its
