@@ -38,8 +38,7 @@ pub fn is_hot_key_event(event: u32) -> bool {
 }
 
 /// The unit selection hot key's code for its constructor's arguments (the unit type a 16-bit type id).
-#[no_mangle]
-pub extern "C" fn ee_screens_hot_key_unit_selection(
+pub fn ee_screens_hot_key_unit_selection(
     unit_type: i32,
     idle_workers: bool,
     idle_military: bool,

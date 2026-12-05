@@ -11,10 +11,10 @@
 use core::ffi::{c_long, c_ulong, c_void};
 use std::sync::Mutex;
 
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 use crate::hotkey::CreateHost;
 use crate::hotkey::{self, EventCall, EventSlotHost, FireHost, HotKeyEvent, KeysHost, KEY_SLOT};
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 use crate::lle_cpp::Cpp as _;
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
@@ -301,13 +301,13 @@ fn table() -> std::sync::MutexGuard<'static, Vec<usize>> {
 }
 
 /// `CreateHotKeys`' file (`FSFileSpec&`, read through `UIEvent.cpp`'s file calls) and the table.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 struct Create {
     keys: Keys,
     file: *mut c_void,
 }
 
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 impl KeysHost for Create {
     fn get_entity(&mut self, key: hotkey::HotKey, code: c_ulong, member: usize) -> c_long {
         self.keys.get_entity(key, code, member)
@@ -329,7 +329,7 @@ impl KeysHost for Create {
     }
 }
 
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 impl CreateHost for Create {
     fn open(&mut self) {
         crate::lle_cpp::Ffi.file_open(self.file as usize)
@@ -357,8 +357,7 @@ impl CreateHost for Create {
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeUiHostFn, cpp: *mut c_void) {
+pub unsafe fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeUiHostFn, cpp: *mut c_void) {
     crate::direct::put(crate::direct::Kind::HotKey, cpp, rec as *const c_void);
     // SAFETY: the contract
     unsafe { Hk::new(rec) }.init(host)
@@ -368,8 +367,7 @@ pub unsafe extern "C" fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeU
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base, `other` a live hot key's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_copy(
+pub unsafe fn ee_ui_hotkey_copy(
     rec: *mut EeUiHotKeyFields,
     host: EeUiHostFn,
     other: *mut EeUiHotKeyFields,
@@ -385,13 +383,7 @@ pub unsafe extern "C" fn ee_ui_hotkey_copy(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_hotkey_init`] or [`ee_ui_hotkey_copy`] set up.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_call(
-    rec: *mut EeUiHotKeyFields,
-    call: EeUiHotKeyCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub unsafe fn ee_ui_hotkey_call(rec: *mut EeUiHotKeyFields, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
     if call == EeUiHotKeyCall::Release {
         crate::direct::forget(crate::direct::Kind::HotKey, rec as *const c_void);
     }
@@ -404,7 +396,7 @@ pub unsafe extern "C" fn ee_ui_hotkey_call(
 ///
 /// # Safety
 /// `file` is a live `FSFileSpec`.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_hotkey_create_all(file: *mut c_void, host: EeUiHostFn) -> c_long {
     let keys = Keys(Host::new(core::ptr::null_mut(), host));
     hotkey::create(&mut Create { keys, file })
@@ -427,8 +419,7 @@ pub extern "C" fn ee_ui_hotkey_count() -> c_ulong {
 }
 
 /// `UIHotKey::GetHotKey(i)`: its record (NULL for an unused record).
-#[no_mangle]
-pub extern "C" fn ee_ui_hotkey_at(i: c_ulong) -> *mut EeUiHotKeyFields {
+pub fn ee_ui_hotkey_at(i: c_ulong) -> *mut EeUiHotKeyFields {
     table()[i as usize] as *mut EeUiHotKeyFields
 }
 

@@ -202,9 +202,9 @@ pub(crate) unsafe fn direct_op(
             EeGeManOp::ModelSetSub => {
                 crate::ge::modobj::ee_ge_mod_set_sub_model(cppobj::counted(obj), a as *mut c_void, b as c_ulong)
             }
-            EeGeManOp::ModelSizeOf => return Some(crate::ge::modobj::ee_ge_mod_size_of(cppobj::counted(obj)) as isize),
+            EeGeManOp::ModelSizeOf => return Some(crate::ge::modobj::EeGeModel::size_of(cppobj::counted(obj)) as isize),
             EeGeManOp::ModelVerify => {
-                crate::ge::modobj::ee_ge_mod_verify(cppobj::counted(obj));
+                crate::ge::modobj::EeGeModel::verify(cppobj::counted(obj));
             }
             EeGeManOp::ModelStoreLoaded => {
                 return Some(crate::ge::modobj::ee_ge_mod_store_loaded(
@@ -573,12 +573,7 @@ impl EeGeModelManager {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_modman_free`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_new(
-    host: EeGeManHostFn,
-    owner: *mut c_void,
-    path: *mut c_void,
-) -> *mut EeGeModelManager {
+pub unsafe fn ee_ge_modman_new(host: EeGeManHostFn, owner: *mut c_void, path: *mut c_void) -> *mut EeGeModelManager {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::create(host, owner, path as usize) }
 }
@@ -587,8 +582,7 @@ pub unsafe extern "C" fn ee_ge_modman_new(
 ///
 /// # Safety
 /// `p` is from `ee_ge_modman_new` (freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_free(p: *mut EeGeModelManager) {
+pub unsafe fn ee_ge_modman_free(p: *mut EeGeModelManager) {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::destroy(p) }
 }
@@ -597,9 +591,8 @@ pub unsafe extern "C" fn ee_ge_modman_free(p: *mut EeGeModelManager) {
 ///
 /// # Safety
 /// `p` is live; `name` is NUL-terminated.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)] // the C++ member's arguments
-pub unsafe extern "C" fn ee_ge_modman_create(
+pub unsafe fn ee_ge_modman_create(
     p: *mut EeGeModelManager,
     polygons: c_ulong,
     vertices: c_ulong,
@@ -619,9 +612,8 @@ pub unsafe extern "C" fn ee_ge_modman_create(
 ///
 /// # Safety
 /// `p` is live; `parent` a model.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)] // the C++ member's arguments
-pub unsafe extern "C" fn ee_ge_modman_create_sub(
+pub unsafe fn ee_ge_modman_create_sub(
     p: *mut EeGeModelManager,
     polygons: c_ulong,
     vertices: c_ulong,
@@ -642,8 +634,7 @@ pub unsafe extern "C" fn ee_ge_modman_create_sub(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_dump(p: *mut EeGeModelManager, file: *mut c_void) {
+pub unsafe fn ee_ge_modman_dump(p: *mut EeGeModelManager, file: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::dump(p, file as usize) }
 }
@@ -652,8 +643,7 @@ pub unsafe extern "C" fn ee_ge_modman_dump(p: *mut EeGeModelManager, file: *mut 
 ///
 /// # Safety
 /// `p` is live; `name` is NUL-terminated; `shared` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_load(
+pub unsafe fn ee_ge_modman_load(
     p: *mut EeGeModelManager,
     name: *const c_char,
     shared: *const crate::ge::model_ffi::EeGeSharedFrames,
@@ -666,8 +656,7 @@ pub unsafe extern "C" fn ee_ge_modman_load(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> c_long {
+pub unsafe fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::remove_all(p) }
 }
@@ -676,8 +665,7 @@ pub unsafe extern "C" fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> c_
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_remove(p: *mut EeGeModelManager, model: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_modman_remove(p: *mut EeGeModelManager, model: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::remove(p, model as usize) }
 }
@@ -686,8 +674,7 @@ pub unsafe extern "C" fn ee_ge_modman_remove(p: *mut EeGeModelManager, model: *m
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_set_path(p: *mut EeGeModelManager, path: *mut c_void) {
+pub unsafe fn ee_ge_modman_set_path(p: *mut EeGeModelManager, path: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::set_path(p, path as usize) }
 }

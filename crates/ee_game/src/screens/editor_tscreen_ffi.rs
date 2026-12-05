@@ -202,8 +202,7 @@ pub unsafe extern "C" fn ee_screens_sets_free(tab: *mut EeScreensSeTriggerTab) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL); `selection` and `has` are NULL or writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sets_sub(
+pub unsafe fn ee_screens_sets_sub(
     tab: *const EeScreensSeTriggerTab,
     k: u32,
     selection: *mut i32,
@@ -239,14 +238,7 @@ pub unsafe extern "C" fn ee_screens_sets_sub_select(tab: *const EeScreensSeTrigg
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sets_sub_op(
-    tab: *const EeScreensSeTriggerTab,
-    k: u32,
-    what: u32,
-    a: u32,
-    b: u32,
-) -> u32 {
+pub unsafe fn ee_screens_sets_sub_op(tab: *const EeScreensSeTriggerTab, k: u32, what: u32, a: u32, b: u32) -> u32 {
     let Some(sub) = (unsafe { tab.as_ref() }).and_then(|t| t.1.get(k as i32)) else { return 0 };
     let obj = sub.obj.get();
     if obj == 0 {
@@ -269,14 +261,7 @@ pub unsafe extern "C" fn ee_screens_sets_sub_op(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sets_sub_call(
-    tab: *const EeScreensSeTriggerTab,
-    k: u32,
-    slot: i32,
-    x: f32,
-    y: f32,
-) {
+pub unsafe fn ee_screens_sets_sub_call(tab: *const EeScreensSeTriggerTab, k: u32, slot: i32, x: f32, y: f32) {
     if let Some(t) = unsafe { tab.as_ref() } {
         unsafe { sub_call(&t.1, k as i32, slot, x, y) };
     }
@@ -286,8 +271,7 @@ pub unsafe extern "C" fn ee_screens_sets_sub_call(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL); `p` is what the member takes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sets_call(
+pub unsafe fn ee_screens_sets_call(
     tab: *const EeScreensSeTriggerTab,
     what: u32,
     a: u32,
@@ -345,8 +329,7 @@ pub unsafe extern "C" fn ee_screens_sets_call(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u32, a: u32) -> *mut c_void {
+pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u32, a: u32) -> *mut c_void {
     if tab.is_null() {
         return core::ptr::null_mut();
     }

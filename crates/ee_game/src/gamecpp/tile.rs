@@ -91,7 +91,6 @@ pub fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, players: c_u
 }
 
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_void) {
     let t = tile as P;
     if let Some(i) = images(t).iter().position(|&d| d == image as P) {

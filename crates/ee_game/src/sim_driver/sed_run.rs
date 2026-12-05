@@ -79,8 +79,7 @@ fn pin(_: i64) {}
 ///
 /// # Safety
 /// `action` is the C++ action, `state` its act from [`post`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_driver_sed_action(action: *mut c_void, state: *mut c_void) {
+pub unsafe fn ee_sim_driver_sed_action(action: *mut c_void, state: *mut c_void) {
     let act = state as *mut Act;
     // SAFETY: the act this module posted; the UI thread runs one action at a time
     match unsafe { &mut *act } {
@@ -122,8 +121,7 @@ pub fn post_call(code: fn(usize), arg: usize) {
 ///
 /// # Safety
 /// `state` is the event's act from [`post`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_driver_sed_done(state: *mut c_void) -> i64 {
+pub unsafe fn ee_sim_driver_sed_done(state: *mut c_void) -> i64 {
     // SAFETY: the act this module posted, run once
     let act = unsafe { Box::from_raw(state as *mut Act) };
     let Act::Done { rounds } = *act else { return 0 };

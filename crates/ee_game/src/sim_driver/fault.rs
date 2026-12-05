@@ -113,8 +113,7 @@ mod win {
 ///
 /// # Safety
 /// `prefix` is a NUL-ended text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_driver_fault_install(prefix: *const std::ffi::c_char) {
+pub unsafe fn ee_sim_driver_fault_install(prefix: *const std::ffi::c_char) {
     // SAFETY: as the caller promises
     let _prefix = unsafe { std::ffi::CStr::from_ptr(prefix) }.to_string_lossy().into_owned();
     #[cfg(windows)]

@@ -748,8 +748,7 @@ pub fn cgq_attack_position(firing: bool, attacker: u64, target: u64, point: &mut
 /// # Safety
 /// Every handle a live object of its kind or 0; `point` writable.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64 {
+pub unsafe fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64 {
     let q = &mut game::Game;
     q.find_drop_location(unit, target, unsafe { &mut *point })
 }
@@ -764,8 +763,7 @@ pub fn cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
 /// # Safety
 /// Every handle a live object of its kind or 0.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
+pub unsafe fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
     let q = &mut game::Game;
     q.is_seen_by(unit, player, explored)
 }

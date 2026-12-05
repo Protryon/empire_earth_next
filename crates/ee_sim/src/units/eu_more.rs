@@ -364,7 +364,7 @@ pub fn run<H: EumHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: u64, b: i64,
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
@@ -395,8 +395,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit` (or the unit being made), on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
+    pub unsafe fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
         if what == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
             // the containers' parts are not yet initialized (units round 18: Rust-owned arrays)
             // SAFETY: the complex unit being made; its record at the complex head's offset

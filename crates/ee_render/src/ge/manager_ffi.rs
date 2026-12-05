@@ -22,8 +22,7 @@ unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// `directory` is NULL or NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texpack_set(directory: *const c_char, scale_shift: c_long, mip_levels_to_drop: c_long) {
+pub unsafe fn ee_ge_texpack_set(directory: *const c_char, scale_shift: c_long, mip_levels_to_drop: c_long) {
     // SAFETY: the caller's contract
     let directory = unsafe { c_bytes(directory) };
     with_pack(|p| p.set(directory, scale_shift, mip_levels_to_drop));
@@ -35,8 +34,7 @@ pub unsafe extern "C" fn ee_ge_texpack_set(directory: *const c_char, scale_shift
 ///
 /// # Safety
 /// `name` is NUL-terminated; `out` is a C++ `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texpack_name(name: *const c_char, out: *mut c_void) -> bool {
+pub unsafe fn ee_ge_texpack_name(name: *const c_char, out: *mut c_void) -> bool {
     // SAFETY: the caller's contract
     let name = unsafe { c_bytes(name) };
     match with_pack(|p| p.enabled_pack_name(name)) {
@@ -54,13 +52,11 @@ pub unsafe extern "C" fn ee_ge_texpack_name(name: *const c_char, out: *mut c_voi
 const PACK_NAME_BUFFER: usize = 1024;
 
 /// `GetTexturePackLogicalShift`.
-#[no_mangle]
-pub extern "C" fn ee_ge_texpack_logical_shift() -> c_long {
+pub fn ee_ge_texpack_logical_shift() -> c_long {
     with_pack(|p| p.logical_shift())
 }
 
 /// `GetTexturePackMipLevelsToDrop`.
-#[no_mangle]
-pub extern "C" fn ee_ge_texpack_mip_levels_to_drop() -> c_long {
+pub fn ee_ge_texpack_mip_levels_to_drop() -> c_long {
     with_pack(|p| p.mip_levels_to_drop)
 }

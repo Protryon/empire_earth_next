@@ -26,8 +26,7 @@ fn post(rec: &EeScreensUserInterfaceFields, message: u32, p1: *mut c_void, p2: *
 
 /// `EEUserInterface::EEUserInterface` (0x276631): the current thread, the flags, `TMGetTime()` as the seed and the
 /// message-done event; the record registered as `gUserInterface`'s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_construct(rec: *mut EeScreensUserInterfaceFields) {
+pub unsafe fn ee_screens_ui_construct(rec: *mut EeScreensUserInterfaceFields) {
     ui_objects::construct(&mut *rec, ee_base::ts::ee_ts_thread_current().cast(), ee_base::time::ee_time_get());
     let mut event: *mut EeTsEvent = core::ptr::null_mut();
     let result = ee_base::ts::ee_ts_event_new(&mut event, true);
@@ -38,8 +37,7 @@ pub unsafe extern "C" fn ee_screens_ui_construct(rec: *mut EeScreensUserInterfac
 
 /// `EEUserInterface::~EEUserInterface` (0x276740): every queued, undoable and redoable action released, the event
 /// destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
+pub unsafe fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
     for queue in 0..3 {
         crate::screens::actions_ffi::ee_screens_actions_clear(queue);
     }
@@ -48,8 +46,7 @@ pub unsafe extern "C" fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceF
 }
 
 /// `EEUserInterface::PostEvent(event, form)` (0x40e): the event referenced, then posted with its form.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_post_event(
+pub unsafe fn ee_screens_ui_post_event(
     rec: *const EeScreensUserInterfaceFields,
     event: *mut c_void,
     form: *mut c_void,
@@ -59,16 +56,14 @@ pub unsafe extern "C" fn ee_screens_ui_post_event(
 }
 
 /// `EEUserInterface::ShowLoadedObject(object)` (0x40c): the object referenced, then posted.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
+pub unsafe fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
     crate::screens::obj_direct::ref_reference(object as usize);
     post(&*rec, 0x40c, object, core::ptr::null_mut());
 }
 
 /// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for (1 ms sleeps) until it
 /// is not paused.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_resume_graphics() {
+pub fn ee_screens_ui_resume_graphics() {
     crate::screens::gfx_direct::post_resume();
     while crate::screens::uit_direct::ui_graphics_paused() {
         ee_base::plat_core::time::PlatSleep(1);
@@ -76,8 +71,7 @@ pub extern "C" fn ee_screens_ui_resume_graphics() {
 }
 
 /// One of `EEUserInterface`'s posts: `mThread->Post(message, p1, p2, true)` -> Post's result.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_post(
+pub unsafe fn ee_screens_ui_post(
     rec: *const EeScreensUserInterfaceFields,
     message: u32,
     p1: *mut c_void,
@@ -94,8 +88,7 @@ pub unsafe extern "C" fn ee_screens_ui_post_start_loading(rec: *const EeScreensU
 
 /// `EEUserInterface::PostMessage424Once` (0x279756): the icon bar's update, once until it is handled (nothing on a
 /// NULL object, as the original's `this != NULL` test).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUserInterfaceFields) {
+pub unsafe fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUserInterfaceFields) {
     if !rec.is_null() && ui_objects::icon_bar_once(&mut *rec) {
         // (the original posted first, then set the guard: one UI thread object, posted from the physics only)
         post(&*rec, ui_objects::EE_SCREENS_UI_POST_ICON_BAR, core::ptr::null_mut(), core::ptr::null_mut());

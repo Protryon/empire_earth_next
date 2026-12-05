@@ -89,8 +89,7 @@ const CARGO_LIST: i64 = 0x3f2;
 static UNIT_TYPE_MODE: AtomicI32 = AtomicI32::new(0);
 
 /// `sUnitTypeMode` (the unit tab's host).
-#[no_mangle]
-pub extern "C" fn ee_screens_shell_unit_type_mode() -> i32 {
+pub fn ee_screens_shell_unit_type_mode() -> i32 {
     UNIT_TYPE_MODE.load(Ordering::Relaxed)
 }
 

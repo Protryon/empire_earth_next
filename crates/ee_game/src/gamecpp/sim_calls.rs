@@ -8,41 +8,14 @@ use super::P;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn ee_units_cu_tiny(
-            what: i32,
-            unit: *mut c_void,
-            a: *const c_void,
-            b: i64,
-            c: i64,
-            x: f32,
-            y: f32,
-            z: f32,
-        ) -> i64;
-        pub fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void);
-        pub fn ee_units_uc_rest(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut [f32; 4],
-        ) -> i64;
-        pub fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-        pub fn ee_ui_initialize() -> std::ffi::c_long;
-        pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-    }
+    pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
+    pub(crate) use ee_ui::bgtableobj::ee_ui_initialize;
+
+    pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
+    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::uu_cloak::game::ee_units_ck_body;
 }
 
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, units, goals, 0, 0, 0)`
@@ -171,10 +144,9 @@ pub fn unit_link(unit: P, after: P) {
     panic!("no units in the tests ({unit}, {after})")
 }
 
-/// `UIInitialize()` (ee_ui's export, by symbol: its module is not built under ee_ui's `no_cpp`)
+/// `UIInitialize()` (ee_ui's).
 pub fn ui_initialize() -> i64 {
-    // SAFETY: the start-up's call (main thread)
-    unsafe { sys::ee_ui_initialize() as i64 }
+    sys::ee_ui_initialize() as i64
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`

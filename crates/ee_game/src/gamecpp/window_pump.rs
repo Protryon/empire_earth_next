@@ -22,12 +22,9 @@ use super::{h, pa, O, P};
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::{c_int, c_void};
 
-    extern "C" {
-        pub fn PlatWindowPollEvent(out: *mut ee_base::plat_ui::event::PlatInputEvent) -> c_int;
-        pub fn PlatWindowSetNativeMessageHook(hook: Option<unsafe extern "C" fn(*mut c_void, u32, u64, i64) -> c_int>);
-    }
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowPollEvent;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetNativeMessageHook;
 }
 
 /// The text of a text event (its NUL-ended bytes), empty for the others: what the log line shows.
@@ -149,10 +146,7 @@ pub fn install() {
     // SAFETY: the platform's id of this thread
     ee_base::ts::ee_ts_set_event_pump(Some(pump), unsafe { ee_base::plat_sys::thread::imp::PlatCurrentThreadId() });
     #[cfg(windows)]
-    // SAFETY: the platform's hook slot
-    unsafe {
-        sys::PlatWindowSetNativeMessageHook(Some(native_hook))
-    };
+    sys::PlatWindowSetNativeMessageHook(Some(native_hook));
 }
 
 /// The tests' set-up: no window.

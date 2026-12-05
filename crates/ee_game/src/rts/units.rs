@@ -14,13 +14,20 @@ use core::ffi::{c_char, c_long, c_ulong, CStr};
 use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
+/// `link_delete`'s shim: a unit's tile link freed (the shim's contract: a link `link_new` made, freed once).
+#[cfg(not(test))]
+fn link_delete(link: usize) {
+    // SAFETY: the shim's contract above
+    unsafe { crate::gamecpp::unit_ai_host::rtsucpp_link_delete(link) }
+}
+
 ee_base::cpp_shims! {
     trait UnitsCppShims;
     // a unit
-    fn dummy_head(link: usize) -> usize = ee_rtsucpp_dummy_head;
-    fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
-    fn link_new() -> usize = ee_rtsucpp_link_new;
-    fn link_delete(link: usize) = ee_rtsucpp_link_delete;
+    fn dummy_head(link: usize) -> usize = crate::gamecpp::unit_ai_host::rtsucpp_dummy_head;
+    fn head_first_slot(head: usize) -> *mut usize = crate::gamecpp::unit_ai_host::rtsucpp_head_first_slot;
+    fn link_new() -> usize = crate::gamecpp::unit_ai_host::rtsucpp_link_new;
+    fn link_delete(link: usize) = self::link_delete;
     fn store_linked(unit: usize) = ee_sim::units::unit_calls::shims::store_linked;
     fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
     fn unregister(unit: usize) = registry::unregister;
@@ -827,62 +834,52 @@ pub(crate) mod ffi {
     }
 
     /// `RTSUnit::RTSUnit`'s body.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_construct(unit: *mut c_void) {
+    pub fn ee_rts_unit_construct(unit: *mut c_void) {
         construct(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::Initialize`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_initialize(unit: *mut c_void, linked: c_long) {
+    pub fn ee_rts_unit_initialize(unit: *mut c_void, linked: c_long) {
         initialize(&mut Ffi, unit as usize, linked)
     }
 
     /// `RTSUnit::Reset`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_reset(unit: *mut c_void) {
+    pub fn ee_rts_unit_reset(unit: *mut c_void) {
         reset(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::Link`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_link(unit: *mut c_void, after: *mut c_void) {
+    pub fn ee_rts_unit_link(unit: *mut c_void, after: *mut c_void) {
         link_after(&mut Ffi, unit as usize, after as usize)
     }
 
     /// `RTSUnit::Unlink`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_unlink(unit: *mut c_void) {
+    pub fn ee_rts_unit_unlink(unit: *mut c_void) {
         unlink(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::Invalidate`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_unit_invalidate(unit: *mut c_void) {
         invalidate(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::FreeNode`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_free_node(unit: *mut c_void) {
+    pub fn ee_rts_unit_free_node(unit: *mut c_void) {
         free_node(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::UpdateTile`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_update_tile(unit: *mut c_void, map: *mut c_void) {
+    pub fn ee_rts_unit_update_tile(unit: *mut c_void, map: *mut c_void) {
         update_tile(&mut Ffi, unit as usize, map as usize)
     }
 
     /// `RTSCheckUnitList`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_check_list(head: *const c_void, where_: *const c_char) {
+    pub fn ee_rts_unit_check_list(head: *const c_void, where_: *const c_char) {
         unsafe { check_unit_list(&mut Ffi, head as usize, where_) }
     }
 
     /// `RTSPlayer::Reset`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_player_reset(player: *mut c_void) {
+    pub fn ee_rts_player_reset(player: *mut c_void) {
         player_reset(&mut Ffi, player as usize)
     }
 
@@ -891,7 +888,6 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `groups` is the player's live group lists.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_rts_eeplayer_add_pending_units(
         player: *mut c_void,
         groups: *mut c_void,
@@ -907,57 +903,48 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// As [`ee_rts_eeplayer_add_pending_units`].
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void) {
+    pub unsafe fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void) {
         // SAFETY: the caller's contract
         unsafe { ee_sim::units::group_obj::ee_units_player_groups_do(groups.cast(), 1) };
         release_pending_units(&mut Ffi, player as usize)
     }
 
     /// `RTSPlayer::AddUnit`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_add_unit(player: *mut c_void, unit: *mut c_void, keep_id: bool) {
         add_unit(&mut Ffi, player as usize, unit as usize, keep_id)
     }
 
     /// `RTSPlayer::RemoveKilledUnits`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_remove_killed_units(player: *mut c_void) {
         remove_killed_units(&mut Ffi, player as usize)
     }
 
     /// `RTSPlayer::GetChecksum`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_checksum(player: *mut c_void, checksum: *mut c_void) {
         player_checksum(&mut Ffi, player as usize, checksum as usize)
     }
 
     /// `RTSPlayer::GetPendingUnit`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_pending_unit(player: *mut c_void, index: c_ulong) -> *mut c_void {
         pending_unit(&mut Ffi, player as usize, index) as *mut c_void
     }
 
     /// `RTSPlayer::GetUnit`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_unit(player: *mut c_void, id: c_ulong) -> *mut c_void {
         player_unit(&mut Ffi, player as usize, id) as *mut c_void
     }
 
     /// `RTSPlayer::KillUnit`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool) {
         kill_unit(&mut Ffi, player as usize, unit as usize, force)
     }
 
     /// `RTSPlayer::RepairPointers`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_repair_pointers(player: *mut c_void, first: c_ulong, second: c_ulong) -> c_long {
         repair_pointers(&mut Ffi, player as usize, first, second)
     }
 
     /// `RTSPlayer::SaveUnits`.
-    #[no_mangle]
     pub extern "C" fn ee_rts_player_save_units(
         player: *mut c_void,
         major: c_ulong,
@@ -974,8 +961,7 @@ pub(crate) mod ffi {
 const NO_ID: u32 = 0xffff_ffff;
 
 /// `RTSResolveUnitID`: the registered unit of an id (NULL for the no-id value or an unregistered id).
-#[no_mangle]
-pub extern "C" fn ee_rts_unit_resolve(id: u32) -> *mut core::ffi::c_void {
+pub fn ee_rts_unit_resolve(id: u32) -> *mut core::ffi::c_void {
     if id == NO_ID {
         return core::ptr::null_mut();
     }
@@ -987,12 +973,7 @@ pub extern "C" fn ee_rts_unit_resolve(id: u32) -> *mut core::ffi::c_void {
 ///
 /// # Safety
 /// `fields` is the live unit's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_unit_registry(
-    fields: *const EeUnitsRtsUnitFields,
-    unit: *mut core::ffi::c_void,
-    register: bool,
-) {
+pub unsafe fn ee_rts_unit_registry(fields: *const EeUnitsRtsUnitFields, unit: *mut core::ffi::c_void, register: bool) {
     // SAFETY: the function's contract
     let id = unsafe { (*fields).mUnitID } as u32;
     if id == NO_ID {
@@ -1009,8 +990,7 @@ pub unsafe extern "C" fn ee_rts_unit_registry(
 ///
 /// # Safety
 /// `fields` is the live unit's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFields) -> u32 {
+pub unsafe fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFields) -> u32 {
     static REPORTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     // SAFETY: the function's contract
     let id = unsafe { (*fields).mUnitID } as u32;

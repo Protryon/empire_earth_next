@@ -40,7 +40,6 @@ impl ControlMouseHost for ControlRef {
 }
 
 /// `UIControl::UpdateMouse(*location)` (`location` a `GE2DPoint*`, handed back to `MouseMove`) -> its result.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> c_long {
+pub unsafe fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> c_long {
     mouse::control_update_mouse(&mut ControlRef { control, location })
 }

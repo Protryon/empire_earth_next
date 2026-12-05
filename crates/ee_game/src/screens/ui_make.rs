@@ -46,91 +46,17 @@ use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKin
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
 mod ui_sys {
-    use core::ffi::{c_ulong, c_void};
-    use ee_ui::obj::EeUiOp;
-    use ee_ui::rect::UiRect;
 
-    // `ee_ui` C ABI exports gated off under `ee_ui`'s `no_cpp` feature (dev-dependency feature unification in tests).
-    extern "C" {
-        pub fn ee_ui_background_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_edit_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_button_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_slider_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_combo_construct(
-            combo: *mut c_void,
-            text_box_type: c_ulong,
-            data: *const c_void,
-            font: *mut c_void,
-            rect: *const UiRect,
-            max_list_height: c_ulong,
-            form: *mut c_void,
-            max_chars: c_ulong,
-            border: c_ulong,
-        );
-        pub fn ee_ui_control_construct(
-            fields: *mut ee_ui::controlobj::EeUiControlFields,
-            control: *mut c_void,
-            kind: c_ulong,
-            id: c_ulong,
-            rect: *const f32,
-            form: *mut c_void,
-            index: c_ulong,
-            border: c_ulong,
-            border_type: c_ulong,
-        );
-        pub fn ee_ui_form_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_manager_host(
-            obj: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_ui_manager_start(manager: *const ee_ui::managerobj::EeUiManager);
-        pub fn ee_ui_manager_destroy(manager: *mut ee_ui::managerobj::EeUiManager);
-    }
+    // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
+    pub(crate) use ee_ui::lle_bg_edit::ee_ui_background_host;
+    pub(crate) use ee_ui::lle_bg_edit::ee_ui_edit_host;
+    pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
+    pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
+    pub(crate) use ee_ui::lle_form::ee_ui_form_host;
+    pub(crate) use ee_ui::lle_hosts::{ee_ui_button_host, ee_ui_slider_host};
+    pub(crate) use ee_ui::lle_manager::ee_ui_manager_destroy;
+    pub(crate) use ee_ui::lle_manager::ee_ui_manager_host;
+    pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
     ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_edit_host,
@@ -379,8 +305,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
 ///
 /// # Safety
 /// `ctl` is NULL or a live `UIControl*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
     if ctl.is_null() {
         return ptr::null_mut();
     }
@@ -409,7 +334,7 @@ fn rect_floats(r: UiRect) -> [f32; 4] {
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_rust_control<T>(
     ctl: *mut c_void,
-    head: *mut RustControlHead,
+    head: &mut RustControlHead,
     id: c_ulong,
     rect: UiRect,
     form: *mut c_void,
@@ -421,9 +346,9 @@ unsafe fn init_rust_control<T>(
     let rf = rect_floats(rect);
     // SAFETY: `head` is at the start of `ctl`
     unsafe {
-        (*head).entity_type = 1;
+        head.entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*head).fields),
+            &mut *addr_of_mut!(head.fields),
             ctl,
             UIControlType::kControlTypeCustom as c_ulong,
             id,
@@ -433,9 +358,9 @@ unsafe fn init_rust_control<T>(
             border,
             0,
         );
-        (*head).fields.mRustFree = Some(free_box::<T>);
-        (*head).fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
-        (*head).fields.mKindRecord = kind_record;
+        head.fields.mRustFree = Some(free_box::<T>);
+        head.fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
+        head.fields.mKindRecord = kind_record;
     }
 }
 
@@ -460,7 +385,7 @@ unsafe fn init_upgrade_in_place<T>(
     unsafe {
         (*base).head.entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*base).head.fields),
+            &mut *addr_of_mut!((*base).head.fields),
             ctl,
             UIControlType::kControlTypeButton as c_ulong,
             id,
@@ -656,7 +581,7 @@ pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPing>()));
         init_rust_control::<RustPing>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             d.fields.id as c_ulong,
             rect,
             form as *mut c_void,
@@ -665,7 +590,7 @@ pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
             EE_SCREENS_RC_PING,
             addr_of_mut!((*ctl).fields).cast(),
         );
-        ee_screens_ping_init(addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
+        ee_screens_ping_init(&mut *addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
         ctl as usize
     }
 }
@@ -677,7 +602,7 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPortrait>()));
         init_rust_control::<RustPortrait>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -707,7 +632,7 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustCommandUnits>()));
         init_rust_control::<RustCommandUnits>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -720,9 +645,7 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
         ee_screens_cu_construct(ctl as usize, listener);
         if editor {
-            extern "C" {
-                fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-            }
+            use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
             let zero = [0i32; 4];
             (*ctl).fields.mEditor = true;
             (*ctl).objects.mRotateAction = ee_screenscpp_sea_new(EE_SCREENS_SEW_ROTATE, ptr::null_mut(), zero.as_ptr());
@@ -758,7 +681,7 @@ pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, bord
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustMiniMap>()));
         init_rust_control::<RustMiniMap>(
             ctl as *mut c_void,
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -790,7 +713,7 @@ pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, 
         (*ctl).objects = EeScreensSelectUnitsObjects { mClick: click as *mut c_void, mLasso: lasso as *mut c_void };
         init_rust_control::<RustSelectUnits>(
             ctl as *mut c_void,
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -845,7 +768,7 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusButton>()));
         (*ctl).head.entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*ctl).head.fields),
+            &mut *addr_of_mut!((*ctl).head.fields),
             ctl as *mut c_void,
             UIControlType::kControlTypeButton as c_ulong,
             d.fields.id as c_ulong,
@@ -1201,7 +1124,7 @@ pub(crate) unsafe fn make_shell(
                 let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellControl>()));
                 init_rust_control::<RustShellControl>(
                     ctl.cast(),
-                    addr_of_mut!((*ctl).head),
+                    &mut *addr_of_mut!((*ctl).head),
                     m.id,
                     rect,
                     form,
@@ -1342,8 +1265,7 @@ pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> 
 /// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
 ///
 /// cbindgen:ignore
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
+pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
     if code == 0 {
         ptr::null_mut()
     } else {
@@ -1541,7 +1463,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
             crate::screens::hud_direct::FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
         crate::screens::main_form_ffi::ee_screens_main_form_new(
             addr_of_mut!(call).cast(),
-            addr_of_mut!((*form).fields),
+            &mut *addr_of_mut!((*form).fields),
         );
         call.text.free();
         call.name.free();
@@ -1616,7 +1538,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
     unsafe {
         let m = mgr as *mut RustUiManager;
         drop_form((*m).fields.mScenarioEditorForm);
-        crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(addr_of_mut!((*m).fields));
+        crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         ee_ui_manager_destroy((*m).rust);
         drop(Box::from_raw(m));
     }
@@ -1669,15 +1591,15 @@ struct WonStatLine {
     text: EeUWideStringObj,
 }
 
-unsafe extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
+extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
     ptr::null()
 }
 
-unsafe extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
+extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
     ptr::null_mut()
 }
 
-unsafe extern "C" fn won_rooms_make() -> *mut c_void {
+extern "C" fn won_rooms_make() -> *mut c_void {
     Box::into_raw(Box::new(WonRoomsLine {
         fields: Default::default(),
         name: EeUWideStringObj { rec: ee_uwstring_new() },
@@ -1729,7 +1651,7 @@ static WON_ROOMS_OPS: EeUiLineOps = EeUiLineOps {
     wide: false,
 };
 
-unsafe extern "C" fn won_games_make() -> *mut c_void {
+extern "C" fn won_games_make() -> *mut c_void {
     Box::into_raw(Box::new(WonGamesLine {
         fields: Default::default(),
         name: EeUWideStringObj { rec: ee_uwstring_new() },
@@ -1777,7 +1699,7 @@ static WON_GAMES_OPS: EeUiLineOps = EeUiLineOps {
     wide: false,
 };
 
-unsafe extern "C" fn won_stat_make() -> *mut c_void {
+extern "C" fn won_stat_make() -> *mut c_void {
     Box::into_raw(Box::new(WonStatLine {
         fields: Default::default(),
         text: EeUWideStringObj { rec: ee_uwstring_new() },

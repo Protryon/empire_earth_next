@@ -26,11 +26,9 @@ use crate::screens::fs_direct;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_long, c_void};
-    extern "C" {
-        pub fn ee_ustring_load_file(s: *mut c_void, file: *mut c_void) -> c_long;
-        pub fn ee_ustring_save_file(s: *const c_void, file: *mut c_void) -> c_long;
-    }
+
+    pub(crate) use ee_base::ustring::fileio::ee_ustring_load_file;
+    pub(crate) use ee_base::ustring::fileio::ee_ustring_save_file;
 }
 
 /// `EECampaign`'s member offsets (`mScenarios` a `std::vector<UWideString>`, then the 8 `UWideString` handles).
@@ -122,8 +120,7 @@ unsafe fn wide_vec_push(v: *mut WideVec, text: *const c_char) {
 ///
 /// # Safety
 /// `p` is a live `WideVec*` for ops 1..=3; `text` is a C string (or null) for op 3.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
+pub unsafe fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
     match op {
         0 => Box::into_raw(Box::new(WideVec {
             first: core::ptr::null_mut(),

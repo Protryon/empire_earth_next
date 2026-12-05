@@ -145,8 +145,7 @@ pub(crate) fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, al
 /// [`texture_load_ui`] under its C++ shim's name: ee_game's editor (screens editor_sefmx_direct.rs) still calls it.
 ///
 /// cbindgen:ignore
-#[no_mangle]
-pub extern "C" fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
+pub fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
     texture_load_ui(manager, name, depth, alpha)
 }
 /// The same with the name a `UString*`.
@@ -380,9 +379,7 @@ pub(crate) unsafe fn callback_form(callback: usize, form: usize, id: u32) -> usi
 ///
 /// cbindgen:ignore
 mod plat {
-    extern "C" {
-        pub(super) fn PlatTextInputCancel(window: *mut core::ffi::c_void);
-    }
+    pub(super) use ee_base::plat_sdl::exports::PlatTextInputCancel;
 }
 use plat::PlatTextInputCancel;
 
@@ -404,7 +401,7 @@ ops! {
     /// `PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation())`.
     edit_text_input_cancel => |o, a, b, c, d, f| {
         let window = (*rast_screen(ctl_mgr(o as usize))).window as usize;
-        PlatTextInputCancel(ee_render::ge::smallobj::ee_ge_win_os(plain(window)));
+        PlatTextInputCancel(ee_render::ge::smallobj::ee_ge_win_os(plain(window)).cast());
         0
     };
     /// `new UWideString((const char*)a)` (a label's line; `label_string_delete` frees it).
@@ -419,17 +416,6 @@ ops! {
 }
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
-
-/// Sound manager / game db externs (linked into the game; `lle_ge.rs` is excluded under `test`/`no_cpp`).
-///
-/// cbindgen:ignore
-mod ext {
-    use core::ffi::{c_char, c_long, c_void};
-
-    extern "C" {
-        pub(super) fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long;
-    }
-}
 
 /// `EeSoundWide`: preserves all-ones sentinel values (`-1`, `-2`) on LP64.
 fn sound_wide(v: u32) -> c_ulong {
@@ -626,7 +612,7 @@ pub(crate) unsafe fn db_find(
         combined.extend_from_slice(dir);
         combined.extend_from_slice(tail.as_bytes());
         combined.push(0);
-        ext::ee_gamecpp_db_find_file(path as *mut c_void, combined.as_ptr().cast(), file.0.cast())
+        (crate::lle_hosts::hooks().db_find_file)(path as *mut c_void, combined.as_ptr().cast(), file.0.cast())
     }
 }
 

@@ -289,8 +289,7 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_te_create_sky_model() {
+pub fn ee_gamecpp_te_create_sky_model() {
     let media = te_media();
     // SAFETY: the raster table and the media live through the call
     let textures = unsafe { ee_gfx_ro_terrain_create(raster(), &media) };
@@ -299,8 +298,7 @@ pub extern "C" fn ee_gamecpp_te_create_sky_model() {
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_te_release_sky_models() {
+pub fn ee_gamecpp_te_release_sky_models() {
     // SAFETY: the raster table
     unsafe { ee_gfx_ro_terrain_release(raster()) };
     AREA_EFFECT_TEXTURE.store(0, Ordering::Relaxed);
@@ -449,8 +447,7 @@ fn mesh_is_space(mesh: *const EeGeTerrainMesh) -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_sn_take() {
+pub fn ee_gamecpp_sn_take() {
     // the world's camera, read under the world's lock
     let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
@@ -469,8 +466,7 @@ pub extern "C" fn ee_gamecpp_sn_take() {
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_sn_take_terrain() {
+pub fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
     // SAFETY: the world's map's record
@@ -531,8 +527,7 @@ const MO_POINTER_FILES: [&CStr; 14] = [
 /// engine's pointers (RTSMouse::Load); the first load error.
 #[cfg(not(test))]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
+pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
     use crate::rts::mouse::{load_pointer, MouseCpp};
     use ee_base::shim::ShimFfi;
     let mut result: c_long = 0;
@@ -553,8 +548,7 @@ pub extern "C" fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) ->
 
 /// EEMouse::Release: the extra pointer images (the frame's op 5), then the engine's (RTSMouse::Release: op 6); 0.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
+pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
     use crate::rts::mouse::MouseCpp;
     use ee_base::shim::ShimFfi;
     ShimFfi.frame_call(mouse as usize, 5, 0, std::ptr::null(), false);
@@ -614,13 +608,7 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 ///
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_fx_storm_move(
-    effect: *mut c_void,
-    x: c_long,
-    y: c_long,
-    bounds: *mut EeGameCppTileBounds,
-) {
+pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: c_long, y: c_long, bounds: *mut EeGameCppTileBounds) {
     // SAFETY: the function's contract
     let out = unsafe { &mut *bounds };
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
@@ -634,8 +622,7 @@ pub unsafe extern "C" fn ee_gamecpp_fx_storm_move(
 ///
 /// # Safety
 /// `record` is the effect's record, `bounds` its caller's rectangle.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: *mut EeGameCppTileBounds) {
+pub unsafe fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: *mut EeGameCppTileBounds) {
     let mut b = [0i32; 4];
     // SAFETY: the function's contract
     if unsafe { ee_gfx_storm_bounds(record as *const EeGfxEffectRecord, b.as_mut_ptr()) } {

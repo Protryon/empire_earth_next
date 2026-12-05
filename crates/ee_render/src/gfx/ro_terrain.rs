@@ -425,8 +425,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
 ///
 /// # Safety
 /// `raster` and `media` are readable and the raster's functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_terrain_create(
+pub unsafe fn ee_gfx_ro_terrain_create(
     raster: *const crate::gfx::raster::EeGfxRaster,
     media: *const EeGfxTerrainMedia,
 ) -> EeGfxTerrainTextures {
@@ -441,8 +440,7 @@ pub unsafe extern "C" fn ee_gfx_ro_terrain_create(
 ///
 /// # Safety
 /// `raster` is readable and its functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_terrain_release(raster: *const crate::gfx::raster::EeGfxRaster) {
+pub unsafe fn ee_gfx_ro_terrain_release(raster: *const crate::gfx::raster::EeGfxRaster) {
     // SAFETY: the function's contract
     let mut x = unsafe { &*raster };
     release_sky_models(&mut x);
@@ -452,8 +450,7 @@ pub unsafe extern "C" fn ee_gfx_ro_terrain_release(raster: *const crate::gfx::ra
 ///
 /// # Safety
 /// `raster` and `frame` are readable and the raster's functions valid; the sky model was made.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_terrain_frame(
+pub unsafe fn ee_gfx_ro_terrain_frame(
     raster: *const crate::gfx::raster::EeGfxRaster,
     frame_facts: *const EeGfxTerrainFrame,
 ) -> EeGfxTerrainFrameOut {
@@ -468,8 +465,7 @@ pub unsafe extern "C" fn ee_gfx_ro_terrain_frame(
 ///
 /// # Safety
 /// `raster` and `scene` are readable and their functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_terrain_render(
+pub unsafe fn ee_gfx_ro_terrain_render(
     raster: *const crate::gfx::raster::EeGfxRaster,
     scene: *const EeGfxTerrainScene,
 ) {

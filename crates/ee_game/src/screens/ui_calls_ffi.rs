@@ -11,37 +11,31 @@ use crate::screens::game_cpp::Ffi;
 use crate::screens::ui_calls;
 
 /// `EEUserInterface::ChangeRasterizer`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_change_rasterizer(rasterizer: c_long, screen: c_long) {
+pub fn ee_screens_ui_change_rasterizer(rasterizer: c_long, screen: c_long) {
     ui_calls::change_rasterizer(&mut Ffi, rasterizer as i32, screen as i32);
 }
 
 /// `EEUserInterface::ResizeGameScreen`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool) {
+pub fn ee_screens_ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool) {
     ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag);
 }
 
 /// `EEUserInterface::ShowMessageOfTheDay` (the two `const UWideString*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_show_motd(game: *const c_void, system: *const c_void) {
+pub fn ee_screens_ui_show_motd(game: *const c_void, system: *const c_void) {
     ui_calls::show_message_of_the_day(&mut Ffi, game as usize, system as usize);
 }
 
 /// `EEUserInterface::OpenSelectServer`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_open_select_server() {
+pub fn ee_screens_ui_open_select_server() {
     ui_calls::open_select_server(&mut Ffi);
 }
 
 /// `EEUserInterface::PauseGraphics`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_pause_graphics() {
+pub fn ee_screens_ui_pause_graphics() {
     ui_calls::pause_graphics(&mut Ffi);
 }
 
 /// `EEUserInterface::UpdateInterface`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_update_interface() {
+pub fn ee_screens_ui_update_interface() {
     ui_calls::update_interface(&mut Ffi);
 }

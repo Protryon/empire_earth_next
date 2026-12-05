@@ -1150,14 +1150,7 @@ pub enum EeUiTablesCall {
 ///
 /// # Safety
 /// `f` is NULL or four live floats; `b` is `AddControlLike`'s arguments for that call; the host answers the ops.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_controls_tables(
-    call: EeUiTablesCall,
-    a: isize,
-    b: isize,
-    host: EeUiHostFn,
-    f: *mut f32,
-) -> isize {
+pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, host: EeUiHostFn, f: *mut f32) -> isize {
     match call {
         EeUiTablesCall::Create => create(a, b, host) as isize,
         // SAFETY: the contract

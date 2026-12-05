@@ -79,7 +79,6 @@ fn engine_entry(cp: *mut c_void) -> *const EeCpAiEntry {
 }
 
 /// `EECPEngineSeesAll`: whether the seat's AI declares "sees_all" in the manifest.
-#[no_mangle]
 pub extern "C" fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool {
     let e = engine_entry(cp);
     // SAFETY: a manifest entry
@@ -87,7 +86,6 @@ pub extern "C" fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool {
 }
 
 /// `EECPEngineFillsGarrison`: whether the seat's AI declares "fills_garrison" in the manifest.
-#[no_mangle]
 pub extern "C" fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool {
     let e = engine_entry(cp);
     // SAFETY: a manifest entry
@@ -173,7 +171,6 @@ fn physics() -> usize {
 ///
 /// # Safety
 /// The operation's objects are live; `out` is its record (or null).
-#[no_mangle]
 pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     let l = layout();
     // SAFETY (every arm): the engine hands live objects of the operation, on the simulation thread
@@ -343,7 +340,6 @@ fn exec(kind: u8, m: &EeAiUnitsMessage, slot: u8) {
 ///
 /// # Safety
 /// The operation's objects are live; `out` is its record (or null).
-#[no_mangle]
 pub unsafe extern "C" fn ee_ai_units_host_cpp(
     op: i32,
     me: *mut c_void,

@@ -18,8 +18,7 @@ pub const EE_SIM_DRIVER_CONTINUE: c_int = -1;
 ///
 /// # Safety
 /// `argv` holds `argc` NUL-ended texts.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_driver_main(argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe fn ee_sim_driver_main(argc: c_int, argv: *const *const c_char) -> c_int {
     let start = Instant::now();
     let (game, events) = (CppGame, EeSimDriverEvents::game());
     let args: Vec<String> = (1..argc.max(1) as usize)
@@ -155,23 +154,26 @@ pub unsafe extern "C" fn ee_sim_exe_main(argc: c_int, argv: *const *const c_char
 }
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
-#[no_mangle]
-pub extern "C" fn ee_sim_driver_start() {
+pub fn ee_sim_driver_start() {
     if let Some(d) = driver::driver() {
         std::thread::spawn(move || d.drive());
     }
 }
 
 /// After every communications tick (gPlatSimAfterTick: the physics thread, under the world's write lock).
-#[no_mangle]
 pub extern "C" fn ee_sim_driver_after_tick() {
     if let Some(d) = driver::driver() {
+        // the sounds' mixer and scavenger run on the game's clock, so a channel is free at the same game time in
+        // every run
+        let physics = super::sim_host::physics();
+        if physics.present {
+            ee_audio::sound::managerobj::advance_game_clock(i64::from(physics.game_ms));
+        }
         d.after_tick();
     }
 }
 
 /// After every physics tick of the headless loop (--dump-tick; gPhysicsAfterTickHook).
-#[no_mangle]
 pub extern "C" fn ee_sim_driver_tick_dump() {
     if let Some(d) = driver::driver() {
         d.tick_dump();
@@ -182,7 +184,6 @@ pub extern "C" fn ee_sim_driver_tick_dump() {
 ///
 /// # Safety
 /// `text` is NULL or NUL ended.
-#[no_mangle]
 pub unsafe extern "C" fn ee_sim_driver_debug(text: *const c_char) {
     if text.is_null() {
         return;
@@ -195,8 +196,7 @@ pub unsafe extern "C" fn ee_sim_driver_debug(text: *const c_char) {
 
 /// The game's own start-up returned before the driver ended the run (it was quit, or failed to start): the report
 /// and the exit.
-#[no_mangle]
-pub extern "C" fn ee_sim_driver_game_ended(result: c_int) {
+pub fn ee_sim_driver_game_ended(result: c_int) {
     if let Some(d) = driver::driver() {
         d.write_report(4, "the game ended before the simulation (start-up failed?)");
         d.quit(if result != 0 { result } else { 4 });

@@ -53,8 +53,7 @@ impl EeGeSharedFrames {
 ///
 /// # Safety
 /// `model` came from `ee_of_find_model` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_cem_free(model: *mut CemModel) {
+pub unsafe fn ee_ge_cem_free(model: *mut CemModel) {
     if !model.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(model) });

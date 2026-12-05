@@ -419,8 +419,7 @@ impl EeUiButton {
 
 /// The check box's and radio button's bitmap rectangle (their constructors' `UIButton` argument; the tri-state box's
 /// without scaling: [`button::box_rect`]).
-#[no_mangle]
-pub extern "C" fn ee_ui_button_box_rect(rect: UiRect, scale_bitmap: bool) -> UiRect {
+pub fn ee_ui_button_box_rect(rect: UiRect, scale_bitmap: bool) -> UiRect {
     button::box_rect(&rect, scale_bitmap)
 }
 

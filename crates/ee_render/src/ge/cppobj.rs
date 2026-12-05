@@ -429,7 +429,7 @@ pub mod owned {
 /// game's hosts are handed is unused by them, so it is the C++ object.
 pub mod made {
     use super::*;
-    use crate::ge::bmpobj::{ee_ge_bmp_destroy, EeGeBitmap};
+    use crate::ge::bmpobj::EeGeBitmap;
     use crate::ge::game_hosts::{ee_ge_game_bmp_new, ee_ge_game_text_new};
     use crate::ge::smallobj::{ee_ge_text_destroy, EeGeText};
     use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
@@ -439,13 +439,12 @@ pub mod made {
         // SAFETY: a bitmap of [`ee_ge_bitmap_make`] whose last reference went
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            ee_ge_bmp_destroy(b.rust as *mut EeGeBitmap);
+            crate::ge::bmpobj::EeGeBitmap::destroy(b.rust as *mut EeGeBitmap);
         }
     }
 
     /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
-    #[no_mangle]
-    pub extern "C" fn ee_ge_bitmap_make() -> *mut c_void {
+    pub fn ee_ge_bitmap_make() -> *mut c_void {
         // SAFETY: the deletion frees exactly what this makes
         let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
@@ -458,8 +457,7 @@ pub mod made {
     ///
     /// # Safety
     /// `font` is NULL or a live `GEFont`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
+    pub unsafe fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
         let b = Box::into_raw(Box::new(core::ptr::null_mut::<EeGeText>()));
         // SAFETY: the caller's contract; the box is live until [`ee_ge_text_free`]
         unsafe { *b = ee_ge_game_text_new(b.cast(), font) };
@@ -470,8 +468,7 @@ pub mod made {
     ///
     /// # Safety
     /// `text` is NULL or from [`ee_ge_text_make`], not used again.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ge_text_free(text: *mut c_void) {
+    pub unsafe fn ee_ge_text_free(text: *mut c_void) {
         if text.is_null() {
             return;
         }
@@ -606,7 +603,7 @@ pub mod made {
         // SAFETY: from model_make_*
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            crate::ge::modobj::ee_ge_mod_destroy(b.rust.cast());
+            crate::ge::modobj::EeGeModel::destroy(b.rust.cast());
         }
     }
 
@@ -660,7 +657,7 @@ pub mod made {
         // SAFETY: from texture_make*
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            crate::ge::texobj_tex::ee_ge_tex_destroy(b.rust.cast());
+            crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());
         }
     }
 

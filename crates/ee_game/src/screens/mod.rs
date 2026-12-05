@@ -517,7 +517,7 @@ pub(crate) mod ui_direct;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;
 #[cfg(not(test))]
-mod ui_game_ffi;
+pub(crate) mod ui_game_ffi;
 pub(crate) mod ui_helpers;
 pub mod ui_ids;
 #[cfg(not(test))]
@@ -550,8 +550,6 @@ pub mod ui_thread;
 pub(crate) mod ui_thread_ffi;
 pub mod unit_hack;
 pub(crate) mod unit_hack_calls;
-#[cfg(not(test))]
-mod unit_hack_ffi;
 pub mod upgrade;
 pub(crate) mod upgrade_calls;
 #[cfg(not(test))]

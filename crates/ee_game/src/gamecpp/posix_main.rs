@@ -24,51 +24,28 @@ fn data_present() -> (bool, String) {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::{c_char, c_int};
-    use std::ffi::{c_ulong, c_void};
 
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
-    extern "C" {
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32;
-        pub fn PlatPathEnterDataRoot() -> c_int;
-        pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
-    }
-    extern "C" {
-        pub fn PlatSleep(milliseconds: u32);
-        pub fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32);
-        pub fn PlatWindowSystemStart() -> c_int;
-        pub fn PlatWindowSystemStop();
-        pub fn PlatWindowLastError() -> *const c_char;
-        pub fn PlatWindowCreate(title: *const c_char, width: i32, height: i32, flags: u32) -> *mut c_void;
-        pub fn PlatWindowDestroy(window: *mut c_void);
-        pub fn PlatWindowPollEvent(out: *mut ee_base::plat_ui::event::PlatInputEvent) -> c_int;
-        pub fn gx_direct_draw_create(out: *mut *mut c_void) -> GxRes;
-        pub fn gx_direct_draw_release(dd: *mut c_void) -> c_ulong;
-        pub fn gx_direct_draw_set_cooperative_level(dd: *mut c_void, window: *mut c_void, flags: c_ulong) -> GxRes;
-        pub fn gx_direct_draw_create_surface(
-            dd: *mut c_void,
-            desc: *mut ee_render::gx::abi::GxSurfaceDesc,
-            out: *mut *mut c_void,
-        ) -> GxRes;
-        pub fn gx_surface_release(surface: *mut c_void) -> c_ulong;
-        pub fn gx_surface_blt(
-            surface: *mut c_void,
-            destination: *const ee_render::gx::abi::Rect,
-            source: *mut c_void,
-            source_rect: *const ee_render::gx::abi::Rect,
-            flags: c_ulong,
-            fx: *const ee_render::gx::abi::GxBltFx,
-        ) -> GxRes;
-        pub fn gx_surface_lock(
-            surface: *mut c_void,
-            rect: *const ee_render::gx::abi::Rect,
-            out: *mut ee_render::gx::abi::GxSurfaceDesc,
-            flags: c_ulong,
-        ) -> GxRes;
-        pub fn gx_surface_unlock(surface: *mut c_void) -> GxRes;
-    }
-    type GxRes = ee_render::gx::abi::GxResult;
+    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
+    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
+    pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
+    pub(crate) use ee_base::plat_core::time::PlatSleep;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreate;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowPollEvent;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetAppName;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStart;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
+    pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
+    pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
+    pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;
+    pub(crate) use ee_render::gx::ffi::gx_direct_draw_set_cooperative_level;
+    pub(crate) use ee_render::gx::ffi::gx_surface_blt;
+    pub(crate) use ee_render::gx::ffi::gx_surface_lock;
+    pub(crate) use ee_render::gx::ffi::gx_surface_release;
+    pub(crate) use ee_render::gx::ffi::gx_surface_unlock;
 }
 
 /// The tests' platform: no data root, no messages.
@@ -200,8 +177,7 @@ pub unsafe fn ee_gamecpp_posix_sim_skip(argc: c_int, argv: *const *const c_char)
 /// # Safety
 /// `argv` holds `argc` NUL-ended arguments (the C library's).
 #[cfg(unix)]
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_main(argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe fn ee_game_main(argc: c_int, argv: *const *const c_char) -> c_int {
     let mut argc = argc;
     // SAFETY: the caller's arguments
     let skip = unsafe { ee_gamecpp_posix_sim_skip(argc, argv) };
@@ -336,8 +312,7 @@ fn smoke_test() -> c_int {
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
+pub fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
     if height <= 768 || height == 0 {
         return width;
     }

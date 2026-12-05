@@ -84,7 +84,7 @@ static FOLDERS: [Folder; 6] = [
 pub use game::{ee_combat_capture_condition, fold};
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use crate::app::capture::{commit, ee_app_capture_active, ee_app_capture_keeps};
 
@@ -130,8 +130,7 @@ mod game {
     }
 
     /// TEST ONLY: every folder's partial batch as a record (`EECombatCaptureFlush`), in the folders' order.
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_fold_flush() {
+    pub fn ee_combat_capture_fold_flush() {
         if !ee_app_capture_active() {
             return;
         }

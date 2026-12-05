@@ -210,8 +210,7 @@ pub extern "C" fn ee_units_tile_sight_circle(
 
 /// `RTSMap::FogSeen(player)` (kind 0), `ExploreUnseen(player)` (1), `EEMap::PrepareSave`'s visibility pass (2)
 /// of map `map`
-#[no_mangle]
-pub extern "C" fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64) {
+pub fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64) {
     with_game(world, map, |g| match kind {
         0 | 1 => tile_sight::fog_or_explore(g, kind == 0, player),
         _ => tile_sight::prepare_save(g),

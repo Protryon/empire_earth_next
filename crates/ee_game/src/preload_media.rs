@@ -1162,21 +1162,18 @@ extern "C" fn music_draw(_: *mut c_void, minimum: c_long, maximum: c_long) -> c_
 
 /// `EEMusicObject::GetRandom(epoch)`: the next song of the epoch's shuffled order (reshuffled when it runs out),
 /// NULL when the epoch has none (the music manager's, ee_audio music_ffi.rs).
-#[no_mangle]
-pub extern "C" fn ee_musiccpp_random_song(epoch: i32) -> *mut c_void {
+pub fn ee_musiccpp_random_song(epoch: i32) -> *mut c_void {
     ee_data::tables::ee_data_songs_random(c_long::from(epoch), music_draw, std::ptr::null_mut())
 }
 
 // ---- the C++ forwards
 
-#[no_mangle]
-pub extern "C" fn ee_preload_delete_media_table() {
+pub fn ee_preload_delete_media_table() {
     delete_media_table()
 }
 
 /// # Safety
 /// `object` is a live `EEGraphicObject`; `index` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_preload_find_turret_part(
     object: *mut c_void,
     model: *const c_void,
@@ -1191,15 +1188,13 @@ pub unsafe extern "C" fn ee_preload_find_turret_part(
     result as i32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_preload_unload_effects() {
+pub fn ee_preload_unload_effects() {
     unload_effects()
 }
 
 /// # Safety
 /// `effect` is a live `EEGraphicEffect`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_void {
     effect_media(
         effect as P,
         |kind| table::ee_gfx_geffect_kind_count(kind) as c_long,
@@ -1207,71 +1202,61 @@ pub unsafe extern "C" fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_
     ) as *mut c_void
 }
 
-#[no_mangle]
-pub extern "C" fn ee_preload_unload_sounds() {
+pub fn ee_preload_unload_sounds() {
     unload_sounds()
 }
 
 /// # Safety
 /// `sound` is a live `EESoundObject`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, pitch: f32) -> c_long {
+pub unsafe fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, pitch: f32) -> c_long {
     play_sound(sound as P, volume, pan, pitch)
 }
 
 /// # Safety
 /// `file` is a live `FSFile` (the table's).
-#[no_mangle]
 pub unsafe extern "C" fn ee_preload_load_sounds(file: *mut c_void) -> c_long {
     load_sounds(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_preload_load_graphic_objects(file: *mut c_void) -> c_long {
     load_graphic_objects(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_load_effects(file: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_load_effects(file: *mut c_void) -> c_long {
     load_effects(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_preload_load_music(file: *mut c_void) -> c_long {
     load_music(file as P)
 }
 
 /// # Safety
 /// `sound` is a live `EESoundObject`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_sound_load_media(sound: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_sound_load_media(sound: *mut c_void) -> c_long {
     sound_load_media(sound as P)
 }
 
 /// # Safety
 /// As [`ee_preload_sound_load_media`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_sound_unload_media(sound: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_sound_unload_media(sound: *mut c_void) -> c_long {
     sound_unload_media(sound as P)
 }
 
 /// # Safety
 /// `song` is a live `EEMusicObject`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_music_load_score(song: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_music_load_score(song: *mut c_void) -> c_long {
     music_load_score(song as P)
 }
 
 /// # Safety
 /// As [`ee_preload_music_load_score`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_music_unload_score(song: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_music_unload_score(song: *mut c_void) -> c_long {
     music_unload_score(song as P)
 }
 
@@ -1291,7 +1276,6 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
-#[no_mangle]
 pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long {
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };
@@ -1351,8 +1335,7 @@ pub fn effect_unload(effect: P) {
 ///
 /// # Safety
 /// `effect` is a live `EEGraphicEffect`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_effect_load(effect: *mut c_void, on_demand: bool) {
+pub unsafe fn ee_preload_effect_load(effect: *mut c_void, on_demand: bool) {
     effect_load(effect as P, on_demand)
 }
 
@@ -1360,8 +1343,7 @@ pub unsafe extern "C" fn ee_preload_effect_load(effect: *mut c_void, on_demand: 
 ///
 /// # Safety
 /// `effect` is a live `EEGraphicEffect`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_effect_unload(effect: *mut c_void) {
+pub unsafe fn ee_preload_effect_unload(effect: *mut c_void) {
     effect_unload(effect as P)
 }
 

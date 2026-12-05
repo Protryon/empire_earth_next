@@ -3,8 +3,8 @@
 //! `UIComboBox::Rust::Op`) and its constructor's part making ([`construct`]). The combo box's state and methods were
 //! already Rust (`comboobj.rs`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::c_ulong;
 
@@ -141,7 +141,7 @@ fn act<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs, combo: usize) -> Option<isize> 
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_combo_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -252,21 +252,20 @@ pub(crate) fn construct<C: Cpp + ?Sized>(
 /// # Safety
 /// `combo` is the C++ combo box being constructed (its control part made), `data` its lines, `rect` the given
 /// `const GERectangle*`, `font` and `form` live.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_combo_construct(
+#[cfg(not(test))]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_ui_combo_construct(
     combo: *mut core::ffi::c_void,
     text_box_type: c_ulong,
     data: *const core::ffi::c_void,
     font: *mut core::ffi::c_void,
-    rect: *const UiRect,
+    rect: &UiRect,
     max_list_height: c_ulong,
     form: *mut core::ffi::c_void,
     max_chars: c_ulong,
     border: c_ulong,
 ) {
-    // SAFETY: the contract (GERectangle is UiRect's layout)
-    let rect = unsafe { *rect };
+    let rect = *rect;
     let args = ComboArgs {
         text_box_type,
         data: data as usize,

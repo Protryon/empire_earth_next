@@ -214,7 +214,7 @@ pub fn run<H: GhostHost + ?Sized>(h: &mut H, what: i32, g: u64, a: u64, b: i64, 
 pub use game::ee_units_ghost_more;
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::ghost_body::game::Game;
     use std::os::raw::c_void;
@@ -224,8 +224,7 @@ pub(crate) mod game {
     /// # Safety
     /// `ghost` is a live `EEGhostUnit` (being made or destroyed for the constructor's and destructor's), `a` live as
     /// the body needs it.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ghost_more(what: i32, ghost: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_ghost_more(what: i32, ghost: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
         run(&mut Game, what, ghost as usize as u64, a as usize as u64, b, c)
     }
 }

@@ -43,8 +43,7 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: c_ulong) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
+pub fn ee_gamecpp_capture_statistics_sweep() {
     if !capture_record::active() || super::records::g_rts().mMap.is_null() {
         return;
     }

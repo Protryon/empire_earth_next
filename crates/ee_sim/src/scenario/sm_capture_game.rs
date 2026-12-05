@@ -149,14 +149,7 @@ pub unsafe fn ee_scenario_cap_object_end(
 }
 
 /// SMCP (`players` null or a `std::vector<long>*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_players(
-    kind: c_long,
-    single: bool,
-    result: c_long,
-    players: *const c_void,
-    seed: u32,
-) {
+pub fn ee_scenario_cap_players(kind: c_long, single: bool, result: c_long, players: *const c_void, seed: u32) {
     sm_capture::players(&mut Game, kind as i32, single, result as i32, h(players), seed);
 }
 

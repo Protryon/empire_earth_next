@@ -24,6 +24,44 @@ pub struct EeSoundManager {
     exit: AtomicUsize,
     lock: usize,
     muted: AtomicBool,
+    pace: Pace,
+}
+
+/// What paces the scavenger's passes.
+enum Pace {
+    /// Its thread: a pass every second of real time (the game).
+    RealTime,
+    /// The game's clock: a pass every second of game time, run by [`advance_game_clock`] (the headless simulation,
+    /// whose mixer is on the game's clock too).
+    GameClock(Mutex<GamePace>),
+}
+
+/// The game-clocked scavenger's place on the game's clock.
+#[derive(Debug, Default)]
+struct GamePace {
+    /// the game time of the last advance; None before the first (the clock starts there)
+    last_ms: Option<i64>,
+    /// game time since the last pass
+    since_pass_ms: i64,
+}
+
+/// A pass every second, as the scavenger thread's wait.
+const SCAVENGE_INTERVAL_MS: i64 = 1000;
+
+impl GamePace {
+    /// The clock reached `game_ms`: the passes due since the last advance. A clock that went back (another game)
+    /// starts again from there.
+    fn advance_to(&mut self, game_ms: i64) -> i64 {
+        let elapsed = match self.last_ms {
+            Some(last) if game_ms >= last => game_ms - last,
+            _ => 0,
+        };
+        self.last_ms = Some(game_ms);
+        self.since_pass_ms += elapsed;
+        let passes = self.since_pass_ms / SCAVENGE_INTERVAL_MS;
+        self.since_pass_ms %= SCAVENGE_INTERVAL_MS;
+        passes
+    }
 }
 
 static MANAGERS: Mutex<Vec<Option<Arc<EeSoundManager>>>> = Mutex::new(Vec::new());
@@ -201,6 +239,11 @@ pub fn ee_sound_manager_new(path: usize, mixer: usize, category_count: u32, chan
         exit: AtomicUsize::new(0),
         lock,
         muted: AtomicBool::new(false),
+        pace: if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+            Pace::GameClock(Mutex::new(GamePace::default()))
+        } else {
+            Pace::RealTime
+        },
     });
     let mut finished = 0usize;
     let r = sys::ee_ts_event_new(&mut finished, true);
@@ -263,6 +306,13 @@ fn scavenger(m: &Arc<EeSoundManager>) {
     let exit = m.exit.load(Ordering::SeqCst);
     let events = [exit];
     sys::ee_soundcpp_fp_precision53();
+    if let Pace::GameClock(_) = m.pace {
+        // the passes run on the game's clock (advance_game_clock): the thread only waits for the exit
+        sys::ee_ts_event_wait(exit, sys::WAIT_INFINITE);
+        sys::ee_ts_event_clear(exit);
+        sys::ee_ts_event_set(m.finished.load(Ordering::SeqCst));
+        return;
+    }
     loop {
         sys::ee_soundcpp_fp_check();
         m.locked(|s, h| s.update_one_shots(h));
@@ -283,6 +333,24 @@ fn scavenger(m: &Arc<EeSoundManager>) {
         }
     }
     sys::ee_ts_event_set(m.finished.load(Ordering::SeqCst));
+}
+
+/// The game's clock reached `game_ms` (the headless simulation, after each communications tick, on the physics
+/// thread): the game-clocked mixer mixes the game time since the last call, then each game-clocked manager runs
+/// the scavenger's passes due, one per second of game time (the thread's pass, then its one-shot update). So a
+/// sound plays for its length in game time, and whether a channel is free is the same in every run.
+pub fn advance_game_clock(game_ms: i64) {
+    crate::mixer::device::advance_game_clock(game_ms);
+    let live: Vec<Arc<EeSoundManager>> = managers().iter().flatten().cloned().collect();
+    for m in live {
+        let Pace::GameClock(pace) = &m.pace else { continue };
+        let passes = pace.lock().unwrap_or_else(|e| e.into_inner()).advance_to(game_ms);
+        for _ in 0..passes {
+            let muted = m.muted.load(Ordering::SeqCst);
+            m.locked(|s, h| s.scavenge(h, muted));
+            m.locked(|s, h| s.update_one_shots(h));
+        }
+    }
 }
 
 /// `GetAvailableChannels`.
@@ -589,4 +657,23 @@ pub fn ee_sound_manager_set_latency(m: usize, milliseconds: u32) -> i32 {
 }
 pub fn ee_sound_manager_mix_ahead(m: usize) -> i32 {
     get_manager(m).map_or(9, |me| spim(me.mixer).mix_ahead.expect("SPIMMixAhead")())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GamePace;
+
+    #[test]
+    fn the_game_clocked_scavenger_passes_once_a_game_second() {
+        let mut p = GamePace::default();
+        assert_eq!(p.advance_to(7000), 0, "the clock starts at the first advance");
+        assert_eq!(p.advance_to(7999), 0);
+        assert_eq!(p.advance_to(8000), 1);
+        assert_eq!(p.advance_to(10500), 2);
+        assert_eq!(p.advance_to(10999), 0);
+        assert_eq!(p.advance_to(11000), 1);
+        assert_eq!(p.advance_to(200), 0, "another game: the clock starts again there");
+        assert_eq!(p.advance_to(1199), 0);
+        assert_eq!(p.advance_to(1200), 1);
+    }
 }

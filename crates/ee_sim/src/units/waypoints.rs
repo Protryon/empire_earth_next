@@ -815,8 +815,7 @@ mod game {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_next(unit: u64) -> i32 {
+pub unsafe fn ee_units_waypoints_next(unit: u64) -> i32 {
     // SAFETY: the caller's contract
     unsafe { next(unit) }
 }
@@ -826,8 +825,7 @@ pub unsafe extern "C" fn ee_units_waypoints_next(unit: u64) -> i32 {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_drop(unit: u64) {
+pub unsafe fn ee_units_waypoints_drop(unit: u64) {
     // SAFETY: the caller's contract
     unsafe { drop_path(unit) }
 }

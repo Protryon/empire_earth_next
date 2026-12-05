@@ -88,8 +88,7 @@ pub unsafe extern "C" fn ee_screens_sear_mouse_move(screen: *const EeScreensSeAr
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL); `out` holds two floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sear_center(screen: *const EeScreensSeArea, out: *mut f32) -> bool {
+pub unsafe fn ee_screens_sear_center(screen: *const EeScreensSeArea, out: *mut f32) -> bool {
     if screen.is_null() {
         return false;
     }
@@ -107,8 +106,7 @@ pub unsafe extern "C" fn ee_screens_sear_center(screen: *const EeScreensSeArea, 
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL); `rect` holds four floats, `point` two.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sear_state(screen: *const EeScreensSeArea, rect: *mut f32, point: *mut f32) -> u32 {
+pub unsafe fn ee_screens_sear_state(screen: *const EeScreensSeArea, rect: *mut f32, point: *mut f32) -> u32 {
     if screen.is_null() {
         return 0;
     }
@@ -124,8 +122,7 @@ pub unsafe extern "C" fn ee_screens_sear_state(screen: *const EeScreensSeArea, r
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL); `names` is a `std::vector<UWideString>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sear_names(screen: *const EeScreensSeArea, names: *mut c_void) {
+pub unsafe fn ee_screens_sear_names(screen: *const EeScreensSeArea, names: *mut c_void) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.names(&mut Host, names as usize);
     }

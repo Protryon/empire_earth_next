@@ -197,8 +197,7 @@ pub fn check_op(what: &str, op: u32) {
 ///
 /// # Safety
 /// `rec` is the live record of `cpp`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_direct_background(rec: *mut EeUiBackgroundFields, cpp: *mut c_void) {
+pub unsafe fn ee_ui_direct_background(rec: *mut EeUiBackgroundFields, cpp: *mut c_void) {
     put(Kind::Background, cpp, rec as *const c_void);
 }
 
@@ -474,12 +473,12 @@ pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R>
 /// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
 /// round 5): the C++ object (its `UIControl*`); NULL in a build without the C++.
 pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
-    #[cfg(not(any(test, feature = "no_cpp")))]
+    #[cfg(not(test))]
     {
         let (a, null) = (args as *const crate::tableobj::EeUiTableMake as isize, core::ptr::null_mut());
         crate::lle_hosts::table_make(null, a, 0, 0, 0, &mut []) as Cpp
     }
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(test)]
     {
         let _ = args;
         core::ptr::null_mut()
@@ -488,25 +487,25 @@ pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
 
 /// `delete control` (a `UIControl*` no form holds); nothing in a build without the C++.
 pub fn control_delete(control: Cpp) {
-    #[cfg(not(any(test, feature = "no_cpp")))]
-    crate::lle_hosts::makers::control_delete(control as *mut c_void);
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(not(test))]
+    crate::lle_hosts::makers::control_delete(control);
+    #[cfg(test)]
     let _ = control;
 }
 
 /// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
 pub fn hot_key_delete(key: Cpp) {
-    #[cfg(not(any(test, feature = "no_cpp")))]
-    crate::lle_hosts::makers::hot_key_delete(key as *mut c_void);
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(not(test))]
+    crate::lle_hosts::makers::hot_key_delete(key);
+    #[cfg(test)]
     let _ = key;
 }
 
 /// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
 pub fn hot_key_new() -> Cpp {
-    #[cfg(not(any(test, feature = "no_cpp")))]
+    #[cfg(not(test))]
     return crate::lle_hosts::makers::hot_key_new();
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(test)]
     core::ptr::null_mut()
 }
 
@@ -643,7 +642,7 @@ mod tests;
 
 /// `combo->ProcessDown()` / `ProcessUp()` (one arrow op: ICF-folded in the original; not virtual since LLE/UI
 /// round 10).
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) fn combo_process_arrow(combo: usize) {
     combo_call(combo as Cpp, EeUiComboCall::ProcessArrow, 0, 0);
 }

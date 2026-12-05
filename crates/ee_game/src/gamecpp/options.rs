@@ -176,8 +176,7 @@ fn clear_strings_and_slots(o: P) {
 
 /// `EEGameOptions()`: default options (random epochs, normal speed and map size, unit limit 50, three wonders to
 /// win) with sixteen empty slots.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_init(options: *mut c_void) {
+pub fn ee_gamecpp_options_init(options: *mut c_void) {
     let o = options as P;
     construct(o, 304);
     clear_strings_and_slots(o);
@@ -217,16 +216,14 @@ pub(crate) fn destruct_in_place(o: P) {
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the
 /// defaults' mB407: the assignment leaves it).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_copy(options: *mut c_void, other: *const c_void) {
+pub fn ee_gamecpp_options_copy(options: *mut c_void, other: *const c_void) {
     construct(options as P, 349);
     ee_gamecpp_options_assign(options, other);
 }
 
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
+pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
     let (o, src) = (options as P, other as P);
     let l = limits(false);
     let source = *fields(src);
@@ -276,8 +273,7 @@ fn first_generator(o: P) {
 
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,
 /// the preferred difficulty) with sixteen empty slots.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
+pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
     let o = options as P;
     // gLobbyGameOptions: the preferences' last game options
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
@@ -298,12 +294,7 @@ pub extern "C" fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
 }
 
 /// `GetMapDimensions`: the map's width and height in tiles for the map size (0 x 0 for an unknown size).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_options_map_dimensions(
-    options: *mut c_void,
-    width: *mut c_long,
-    height: *mut c_long,
-) {
+pub unsafe fn ee_gamecpp_options_map_dimensions(options: *mut c_void, width: *mut c_long, height: *mut c_long) {
     let size = fields(options as P).mMapSize;
     let rules = option_rules();
     let sizes = &rules.map_sizes;
@@ -317,8 +308,7 @@ pub unsafe extern "C" fn ee_gamecpp_options_map_dimensions(
 
 /// `GetCampaignMapName`: the campaign scenario's map name when the options name a campaign with a checksum and a
 /// map, else "".
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_campaign_map_name(options: *mut c_void, name: *mut c_void) -> bool {
+pub fn ee_gamecpp_options_campaign_map_name(options: *mut c_void, name: *mut c_void) -> bool {
     let o = options as P;
     let found = !wstr::bytes(o + gobj::OPT_CAMPAIGN_NAME).is_empty()
         && fields(o).mCampaignChecksum > 0
@@ -332,8 +322,7 @@ pub extern "C" fn ee_gamecpp_options_campaign_map_name(options: *mut c_void, nam
 }
 
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_can_buy_civilization(options: *mut c_void) -> bool {
+pub fn ee_gamecpp_options_can_buy_civilization(options: *mut c_void) -> bool {
     (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 && !fields(options as P).mIsScenarioGame
 }
 
@@ -382,13 +371,7 @@ fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
 }
 
 /// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_load(
-    options: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub fn ee_gamecpp_options_load(options: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let o = options as P;
     let l = limits(true);
     let mut f = *fields(o);
@@ -403,8 +386,7 @@ pub extern "C" fn ee_gamecpp_options_load(
 }
 
 /// `Save`: the sixteen slots and the options to a saved game (game_options.rs save) -> the first write error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_options_save(options: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_options_save(options: *mut c_void, file: *mut c_void) -> c_long {
     let o = options as P;
     let f = *fields(o);
     let p = slots_in(o);

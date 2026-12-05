@@ -261,8 +261,7 @@ pub fn detach_unit(player: u64, unit: u64) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_can_produce(
+pub unsafe fn ee_units_player_can_produce(
     player: *mut c_void,
     tech: c_long,
     class: c_long,
@@ -399,8 +398,7 @@ pub fn pay_improvement(p: u64, class: u64, improvement: c_long) {
 /// # Safety
 /// As [`ee_units_player_add_resource`]; `tech` is a live technology.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: c_long, fraction: f32) {
+pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: c_long, fraction: f32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
@@ -458,8 +456,7 @@ pub fn avoids_enemies(p: u64, unit: u64) -> bool {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_clear(player: *mut c_void) {
+pub unsafe fn ee_units_player_clear(player: *mut c_void) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),

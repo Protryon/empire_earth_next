@@ -9,23 +9,19 @@ use crate::screens::civ_whole_ffi::{ee_screens_cbl_add_line, ee_screens_cbl_chan
 use crate::screens::game_cpp::Ffi;
 use crate::screens::hud_bodies as b;
 
-#[no_mangle]
-pub extern "C" fn ee_screens_mfb_create_group(form: usize, index: u32) {
+pub fn ee_screens_mfb_create_group(form: usize, index: u32) {
     b::main_create_group(&mut Ffi, form, index)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_mfb_in_game_view(form: usize, x: f32, y: f32) -> bool {
+pub fn ee_screens_mfb_in_game_view(form: usize, x: f32, y: f32) -> bool {
     b::main_in_game_view(&mut Ffi, form, x, y)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_mfb_destroy(form: usize) {
+pub fn ee_screens_mfb_destroy(form: usize) {
     b::main_destroy(&mut Ffi, form)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_upb_construct(button: usize) {
+pub fn ee_screens_upb_construct(button: usize) {
     b::upgrade_construct(&mut Ffi, button)
 }
 
@@ -53,8 +49,7 @@ pub extern "C" fn ee_screens_upb_set_dirty(button: usize, dirty: bool) {
     b::upgrade_set_dirty(&mut Ffi, button, dirty)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_cbb_construct(table: usize, list: usize, tabable: bool) {
+pub fn ee_screens_cbb_construct(table: usize, list: usize, tabable: bool) {
     b::cb_list_construct(&mut Ffi, table, list, tabable, |l| {
         ee_screens_cbl_change_selection(l as *mut c_void, 0, false, false)
     })

@@ -616,7 +616,6 @@ mod ffi {
     ///
     /// # Safety
     /// `data` holds a received message.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_ne_record_build(data: *mut u8) -> *mut c_void {
         unsafe { build(&mut Ffi, data) as *mut c_void }
     }

@@ -61,85 +61,27 @@ use crate::screens::uit_direct::{rec, with_rec, Rec};
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_char, c_ulong, c_void};
 
-    extern "C" {
-        pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
-        pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
-        pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
-        /// `UIControlsTable::SetupStringArray` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_setup_strings(table: *const c_void, manager: *mut c_void, strings: *mut c_void);
-        /// `UIControlsTable::CreateBitmap` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_create_bitmap(
-            manager: *mut c_void,
-            rect: *const c_void,
-            name: *const c_void,
-            alpha: bool,
-            texture_rect: *const c_void,
-        ) -> *mut c_void;
-        /// `UIControlsTable::SetupGEText` (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
-        /// `UIHotKey::GetHotKeyName` (`ee_ui::hotkey_ffi`).
-        pub fn ee_ui_hotkey_display_name(rec: *const ee_ui::hotkeyobj::EeUiHotKeyFields) -> *const core::ffi::c_char;
-        /// `UIManager::LoadDatabase` (`ee_ui::lle_manager`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_manager_load_database(manager: *mut c_void, path: *mut c_void, directory: *const c_void);
-        /// `UIFontTable`'s host (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        /// `ee_campaign_vec_op` (`Empire Earth.cpp`): 2 = clear, 3 = push_back(UWideString(text)).
-        pub fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64;
-        /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
-        pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
-        /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
-        pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, out_shielded: *mut bool) -> bool;
-        /// `ee_units_lf_can_heal` (`ee_sim::units::uu_fill`).
-        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        /// `ee_units_ghost_body` (`ee_sim::units::ghost_body`).
-        pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
-        /// `ee_units_ghost_create` (`ee_sim::units::ghost_make`).
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        /// `ee_units_ucb_gate` (`ee_sim::units::ucb_gate`).
-        pub fn ee_units_ucb_gate(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: f32,
-        ) -> i64;
-        /// `ee_units_uc_rest_f` (`ee_sim::units::uc_rest`).
-        pub fn ee_units_uc_rest_f(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: i64,
-            f0: f32,
-            f1: f32,
-            f2: f32,
-        ) -> f32;
-        /// `ee_units_player_virtual` (`ee_sim::units::player_econ`).
-        pub fn ee_units_player_virtual(
-            refs: *const c_void,
-            op: i32,
-            object: *mut c_void,
-            a: i64,
-            b: i64,
-            base: bool,
-        ) -> i64;
-        /// `ee_rts_player_unit` (`ee_game::rts::units`).
-        pub fn ee_rts_player_unit(player: *mut c_void, id: c_ulong) -> *mut c_void;
-    }
+    pub(crate) use crate::campaign_host::ee_campaign_vec_op;
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
+    pub(crate) use ee_render::gx::ffi::gx_game_size;
+    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
+    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
+    pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
+    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    pub(crate) use ee_ui::hotkey_ffi::ee_ui_hotkey_display_name;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
+    pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
+    pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
+    pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
+    pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
 }
 
 /// `EEScratch<T>(slot)` of a plain type (zeros until written).
@@ -2131,8 +2073,7 @@ pub(crate) fn cur_seen(ctx: usize) -> bool {
 pub(crate) fn cur_can_heal(ctx: usize) -> bool {
     let cr = cursor_read(ctx);
     let target_cx = r::un(cr.target as usize).mComplexUnit as usize as u64;
-    // SAFETY: live first unit and target complex unit
-    unsafe { sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0 }
+    sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
@@ -2412,8 +2353,7 @@ pub(crate) fn mf_grab_scroll_new(call: usize, code: u32) {
 
 pub(crate) fn mf_unit_load(call: usize, unit: u32) {
     let pl = es_direct::current_player() as *mut c_void;
-    // SAFETY: live current player
-    fc(call).o.mUnit = unsafe { sys::ee_rts_player_unit(pl, unit as c_ulong) };
+    fc(call).o.mUnit = sys::ee_rts_player_unit(pl, unit as c_ulong);
 }
 
 pub(crate) fn mf_ghost_of_node(call: usize) {
@@ -2974,8 +2914,7 @@ pub(crate) fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText)
 
 pub(crate) fn mg_player_unit(id: u32) -> usize {
     let pl = es_direct::current_player() as *mut c_void;
-    // SAFETY: live current player
-    unsafe { sys::ee_rts_player_unit(pl, id as c_ulong) as usize }
+    sys::ee_rts_player_unit(pl, id as c_ulong) as usize
 }
 
 pub(crate) fn mg_verify(line: i64) {
@@ -3870,7 +3809,7 @@ pub(crate) fn uim_show_information(main: usize, info: usize) {
     with_form_call(
         main as *mut c_void,
         |fc| fc.mMessage = info as *const c_void,
-        |ptr| crate::screens::main_form_ffi::ee_screens_main_form_show_information(ptr),
+        crate::screens::main_form_ffi::ee_screens_main_form_show_information,
     );
 }
 
@@ -4086,7 +4025,6 @@ pub(crate) fn um_strings_clear() {
 /// # Safety
 /// `at` points to uninitialized 88-byte, 8-byte-aligned storage for `EECampaign`.
 /// cbindgen:ignore
-#[no_mangle]
 pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
     // Layout verified by static_assert in EEGraphics.cpp:
     // +0: std::vector<UWideString> mScenarios (3 pointers, zero-initialized)
@@ -4117,8 +4055,7 @@ pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
 /// # Safety
 /// `name` and `directory` are valid byte slices; `spec` is a valid out-pointer.
 /// cbindgen:ignore
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_open_save_game_file(
+pub unsafe fn ee_screenscpp_open_save_game_file(
     name: EeScreensShimText,
     directory: EeScreensShimText,
     spec: *mut usize,

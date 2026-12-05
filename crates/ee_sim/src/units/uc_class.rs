@@ -300,7 +300,7 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use crate::units::uc_body::game::ee_units_uc_host;
     use std::os::raw::c_void;
@@ -328,14 +328,7 @@ mod game {
     ///
     /// # Safety
     /// `class` is the `EEUnitClass` under construction (or NULL), `record` its live record, on the main thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_class(
-        what: i32,
-        class: *mut c_void,
-        record: *mut c_void,
-        b: i64,
-        model: *mut c_void,
-    ) {
+    pub unsafe fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
         let (class, record) = (class as usize as u64, record as usize as u64);
         match what {
             EE_UNITS_UC_DO_CONSTRUCT => construct(&mut GameK, class, record, b as c_long, model as usize as u64),

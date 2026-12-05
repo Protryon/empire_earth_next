@@ -113,8 +113,7 @@ fn rect_hash(map: MapView, mesh: *const EeGeTerrainMesh, rect: [i64; 4]) -> (u64
 }
 
 /// `EESightScope`'s constructors: true for the outermost sight call of this thread.
-#[no_mangle]
-pub extern "C" fn ee_app_sight_enter() -> bool {
+pub fn ee_app_sight_enter() -> bool {
     DEPTH.with(|d| {
         let outer = d.get() == 0;
         d.set(d.get() + 1);
@@ -123,8 +122,7 @@ pub extern "C" fn ee_app_sight_enter() -> bool {
 }
 
 /// `EESightScope`'s destructor: leaves the scope; false when no record is due (a nested call, no capture).
-#[no_mangle]
-pub extern "C" fn ee_app_sight_leave(outer: bool) -> bool {
+pub fn ee_app_sight_leave(outer: bool) -> bool {
     DEPTH.with(|d| d.set(d.get() - 1));
     outer && capture::ee_app_capture_active()
 }
@@ -135,9 +133,8 @@ pub extern "C" fn ee_app_sight_leave(outer: bool) -> bool {
 ///
 /// # Safety
 /// The caller holds the world; `map`, `mesh`, `player` and `tile` are live (or 0); `args` points to 5 floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_app_sight_record(
+pub unsafe fn ee_app_sight_record(
     shape: u32,
     kind: u32,
     player: u64,
@@ -220,7 +217,6 @@ fn open(
 
 /// `EESightScope`'s tile constructor: a tile's call (`x`, `y` the coordinates it takes, -1 when none; `value`
 /// SetVisibility's).
-#[no_mangle]
 pub extern "C" fn ee_app_sight_open_tile(
     kind: u32,
     player: *const c_void,
@@ -234,7 +230,6 @@ pub extern "C" fn ee_app_sight_open_tile(
 
 /// `EESightScope`'s circle constructor: a circle around (`x0`, `y0`), or a step from it to (`x1`, `y1`); `value` the
 /// map sight's shared flag.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn ee_app_sight_open_circle(
     kind: u32,
@@ -250,13 +245,11 @@ pub extern "C" fn ee_app_sight_open_circle(
 }
 
 /// `EESightScope`'s whole-map constructor.
-#[no_mangle]
-pub extern "C" fn ee_app_sight_open_whole(kind: u32, player: *const c_void) {
+pub fn ee_app_sight_open_whole(kind: u32, player: *const c_void) {
     open(EE_APP_SIGHT_WHOLE, kind, player, std::ptr::null(), (-1, -1), 0, [0.0; 5]);
 }
 
 /// `EESightScope`'s destructor: the last scope closed; the outermost one's TSGT record when the capture runs.
-#[no_mangle]
 pub extern "C" fn ee_app_sight_close() {
     let Some(s) = SCOPES.with(|v| v.borrow_mut().pop()) else { return };
     if ee_app_sight_leave(s.outer) {

@@ -42,7 +42,6 @@ fn effects() -> *mut EeGfxEffectManager {
 }
 
 /// The collision period (`gCollisionPeriod`, flags 0) or the world's collision detection flags (the tick's).
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_collision(flags: u8) -> u32 {
     if flags != 0 {
         rec::g_fields().mCollisionDetectionFlags as u32
@@ -52,7 +51,6 @@ pub extern "C" fn ee_units_pm_host_collision(flags: u8) -> u32 {
 }
 
 /// `gWorld.mMap->IsEdgeTile(x, y)`.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
     let m = rec::world_map_rts();
     let (x, y) = (x as c_long, y as c_long);
@@ -60,7 +58,6 @@ pub extern "C" fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
 }
 
 /// `gWorld.mMap->GetGroundPoint(GE3DPoint(x, y, z), out)`.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32) {
     let p = map::world_ground_point(&Ge3DPoint { x, y, z });
     // SAFETY: the caller's three floats
@@ -68,7 +65,6 @@ pub extern "C" fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mu
 }
 
 /// `gWorld.mMap->GetTerrainRoll(m)` (roll) or `GetTerrainPitch(m)`.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32 {
     let t = m as *const GeTransformation;
     let world_map = map::world_map() as *mut c_void;
@@ -80,7 +76,6 @@ pub extern "C" fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32 
 }
 
 /// The terrain mesh's left, right, front and back planes (`which` 0..3; each its point and normal: six floats).
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_edge_plane(which: i32) -> *const f32 {
     // GetLeftPlane, GetRightPlane, GetFrontPlane, GetBackPlane: the mesh's planes 2, 3, 0, 1
     let plane = match which {
@@ -94,7 +89,6 @@ pub extern "C" fn ee_units_pm_host_edge_plane(which: i32) -> *const f32 {
 }
 
 /// The terrain mesh: its tile at the point's floors is valid (`which` 0: 1.0 or 0.0), its height at the point.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
     let mesh = rast::world_mesh();
     // SAFETY: the world's live mesh
@@ -114,7 +108,6 @@ pub extern "C" fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
 
 /// The effects (`which`): 0 the class's splash placed at the point, 1 its death effect on the unit, 2 the impact
 /// decal, 3 the land ripple at the point.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32) {
     let at = point as *const Ge3DPoint;
     let class_effect =
@@ -152,7 +145,6 @@ fn carrier_tags(unit: u64) -> *const EeGfxTagList {
 /// The carrier's tag points (`which`): 0 the unit's tag point list (`of` the unit), 1 the list's count (`of` the
 /// list), 2 `EETagPointList::Scale(m, unit->mStats->GetScale())`, 3 the unit's tag point `index` at its frame through
 /// `m` into `out`.
-#[no_mangle]
 pub extern "C" fn ee_units_pm_host_carrier(which: i32, of: u64, index: i32, m: *mut f32, out: *mut f32) -> u64 {
     match which {
         0 => carrier_tags(of) as u64,

@@ -304,8 +304,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` a live `EEUnit*`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_cp_town_is_town_unit(unit: u64) -> bool {
+    pub unsafe fn ee_cp_town_is_town_unit(unit: u64) -> bool {
         is_town_unit(unit)
     }
 }

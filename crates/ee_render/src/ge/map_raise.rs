@@ -596,9 +596,8 @@ impl Terrain for Cpp<'_> {
 ///
 /// # Safety
 /// The host's map and mesh are live; the pointers valid.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_map_raise(
+pub unsafe fn ee_ge_map_raise(
     host: *const EeGeMapHost,
     fields: *mut EeUnitsRtsMapFields,
     bounds: *mut [c_long; 4],
@@ -616,9 +615,8 @@ pub unsafe extern "C" fn ee_ge_map_raise(
 ///
 /// # Safety
 /// As [`ee_ge_map_raise`]; the four bounds are valid.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_map_raise_bounds(
+pub unsafe fn ee_ge_map_raise_bounds(
     host: *const EeGeMapHost,
     fields: *mut EeUnitsRtsMapFields,
     left: *mut c_long,
@@ -650,27 +648,11 @@ pub fn area_on_map(t: &impl Terrain, x: c_ulong, y: c_ulong, radius: c_ulong) ->
         && t.has_tile(x, y.wrapping_add(r))
 }
 
-/// `EEMap::IsAreaOnMap` ([`area_on_map`]).
-///
-/// # Safety
-/// As [`ee_ge_map_raise`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_area_on_map(
-    host: *const EeGeMapHost,
-    x: c_ulong,
-    y: c_ulong,
-    radius: c_ulong,
-) -> bool {
-    // SAFETY: the caller's contract
-    area_on_map(&Cpp(unsafe { &*host }), x, y, radius)
-}
-
 /// `RTSMap::GetNumRaisedCorners`.
 ///
 /// # Safety
 /// As [`ee_ge_map_raise`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_raised_corners(host: *const EeGeMapHost, x: c_ulong, y: c_ulong) -> c_long {
+pub unsafe fn ee_ge_map_raised_corners(host: *const EeGeMapHost, x: c_ulong, y: c_ulong) -> c_long {
     // SAFETY: the caller's contract
     raised_corners(&Cpp(unsafe { &*host }), x, y)
 }
@@ -679,8 +661,7 @@ pub unsafe extern "C" fn ee_ge_map_raised_corners(host: *const EeGeMapHost, x: c
 ///
 /// # Safety
 /// As [`ee_ge_map_raise`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_tile_flat(host: *const EeGeMapHost, tile_size: f32, x: c_ulong, y: c_ulong) -> bool {
+pub unsafe fn ee_ge_map_tile_flat(host: *const EeGeMapHost, tile_size: f32, x: c_ulong, y: c_ulong) -> bool {
     // SAFETY: the caller's contract
     tile_flat(&Cpp(unsafe { &*host }), tile_size, x, y)
 }
@@ -690,8 +671,7 @@ pub unsafe extern "C" fn ee_ge_map_tile_flat(host: *const EeGeMapHost, tile_size
 ///
 /// # Safety
 /// The arrays hold `count` entries.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_area_outlines(
+pub unsafe fn ee_ge_map_area_outlines(
     context: *mut c_void,
     areas: *const EeGeAreaRect,
     continents: *const u16,
@@ -777,8 +757,7 @@ impl LinePicks for Cpp<'_> {
 ///
 /// # Safety
 /// The host's map and mesh are live; the pointers valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_tile_on_line(
+pub unsafe fn ee_ge_map_tile_on_line(
     host: *const EeGeMapHost,
     line: *const Ge3DLine,
     x: *mut c_long,
@@ -801,8 +780,7 @@ pub unsafe extern "C" fn ee_ge_map_tile_on_line(
 ///
 /// # Safety
 /// As [`ee_ge_map_tile_on_line`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_map_location_on_line(
+pub unsafe fn ee_ge_map_location_on_line(
     host: *const EeGeMapHost,
     line: *const Ge3DLine,
     location: *mut Ge3DPoint,

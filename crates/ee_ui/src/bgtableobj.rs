@@ -207,14 +207,12 @@ pub fn create_backgrounds(host: Host) {
 ///
 /// # Safety
 /// `file` is a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bgtable_create(file: *mut c_void, host: EeUiHostFn) -> c_long {
+pub unsafe fn ee_ui_bgtable_create(file: *mut c_void, host: EeUiHostFn) -> c_long {
     background_table::create(&mut Tables(Host::new(file, host)))
 }
 
 /// `UIBackgroundTable::DeleteAll()`: each entry deleted (`BgtDelete`) in order, the array emptied.
-#[no_mangle]
-pub extern "C" fn ee_ui_bgtable_delete_all(host: EeUiHostFn) {
+pub fn ee_ui_bgtable_delete_all(host: EeUiHostFn) {
     let all = core::mem::take(&mut *table());
     let h = Host::new(core::ptr::null_mut(), host);
     for e in all {
@@ -225,20 +223,17 @@ pub extern "C" fn ee_ui_bgtable_delete_all(host: EeUiHostFn) {
 }
 
 /// `UIBackgroundTable::GetArraySize()`.
-#[no_mangle]
-pub extern "C" fn ee_ui_bgtable_count() -> c_ulong {
+pub fn ee_ui_bgtable_count() -> c_ulong {
     table().len() as c_ulong
 }
 
 /// `UIBackgroundTable::GetUIBackgroundTable(i)`: its record (NULL for an empty slot).
-#[no_mangle]
-pub extern "C" fn ee_ui_bgtable_at(i: c_ulong) -> *mut EeUiBgTableFields {
+pub fn ee_ui_bgtable_at(i: c_ulong) -> *mut EeUiBgTableFields {
     table()[i as usize] as *mut EeUiBgTableFields
 }
 
 /// `UIManager::CreateBackgrounds()` (`manager` the host's object).
-#[no_mangle]
-pub extern "C" fn ee_ui_bgtable_create_backgrounds(manager: *mut c_void, host: EeUiHostFn) {
+pub fn ee_ui_bgtable_create_backgrounds(manager: *mut c_void, host: EeUiHostFn) {
     create_backgrounds(Host::new(manager, host))
 }
 
@@ -247,14 +242,13 @@ pub extern "C" fn ee_ui_bgtable_create_backgrounds(manager: *mut c_void, host: E
 mod tests;
 
 /// The user interface's shutdown hook (User Interface.cpp's `UIShutdown`): every background table entry deleted.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe extern "C" fn ui_shutdown(_forced: bool) {
+#[cfg(not(test))]
+extern "C" fn ui_shutdown(_forced: bool) {
     ee_ui_bgtable_delete_all(Some(crate::lle_hosts::ee_ui_bg_table_host));
 }
 
 /// `UIInitialize` (User Interface.cpp, UI round 16): registers the user interface's shutdown hook; always kErrorOK.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub extern "C" fn ee_ui_initialize() -> core::ffi::c_long {
+#[cfg(not(test))]
+pub fn ee_ui_initialize() -> core::ffi::c_long {
     ee_base::util::system::ee_util_register_shutdown(ui_shutdown)
 }

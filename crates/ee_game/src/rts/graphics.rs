@@ -74,6 +74,14 @@ pub struct EeRtsGraphicsFields {
     pub mLockMode: c_long,
 }
 
+/// `pack_row`'s shim: the Graphics Engine's BGRX row packer (the shim's contract: `source` and `row` hold `width`
+/// pixels, as the C++ host's call had them).
+#[cfg(not(test))]
+fn pack_bgrx_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) {
+    // SAFETY: the shim's contract above
+    unsafe { ee_render::ge::pixel::ee_ge_pack_bgrx_row(source, row, width, format) }
+}
+
 ee_base::cpp_shims! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
@@ -147,7 +155,7 @@ ee_base::cpp_shims! {
     fn surf_bytes_per_row(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_bytes_per_row;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
-    fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = ee_ge_pack_bgrx_row;
+    fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = self::pack_bgrx_row;
     fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
     fn mouse_save_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_save_under;
     fn mouse_draw(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_draw;
@@ -931,8 +939,7 @@ use ee_base::shim::ShimFfi as Ffi;
 /// # Safety
 /// `graphics` is the C++ object under construction.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_construct(
+pub unsafe fn ee_rts_graphics_construct(
     graphics: *mut c_void,
     rasterizer: *mut c_void,
     screen: c_ulong,
@@ -962,8 +969,7 @@ pub unsafe extern "C" fn ee_rts_graphics_construct(
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_destruct(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_destruct(graphics: *mut c_void) {
     crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics);
     unsafe { destruct(&mut Ffi, &mut Plat, graphics as usize) }
 }
@@ -997,8 +1003,7 @@ pub unsafe fn post(graphics: *mut c_void, message: c_ulong, first: usize, second
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_start(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_start(graphics: *mut c_void) {
     unsafe { main_start(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1007,8 +1012,7 @@ pub unsafe extern "C" fn ee_rts_graphics_start(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
+pub unsafe fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
     unsafe { main_pass(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1049,8 +1053,7 @@ pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
+pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
     unsafe { post_pause(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1059,8 +1062,7 @@ pub unsafe extern "C" fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
     unsafe { shutdown(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1069,8 +1071,7 @@ pub unsafe extern "C" fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
     unsafe { post_resume(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1079,8 +1080,7 @@ pub unsafe extern "C" fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_set_surface(graphics: *mut c_void, surface: *mut c_void) {
+pub unsafe fn ee_rts_graphics_set_surface(graphics: *mut c_void, surface: *mut c_void) {
     unsafe { set_surface(&mut Ffi, graphics as usize, surface as usize) }
 }
 

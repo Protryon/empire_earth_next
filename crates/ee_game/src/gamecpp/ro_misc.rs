@@ -10,8 +10,7 @@ use super::rast::rast;
 use super::{h, hf, hp, pa, O, P};
 
 /// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ov_orbital_init(orbital: *mut c_void, model: *mut c_void) {
+pub fn ee_gamecpp_ov_orbital_init(orbital: *mut c_void, model: *mut c_void) {
     let (o, m) = (orbital as P, model as P);
     hf(O::OvSetSpeed, o, &[], &[0.0]);
     h(O::OvSetModel, o, &[pa(m)]);

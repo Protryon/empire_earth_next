@@ -29,31 +29,26 @@ impl BoxHost for Host {
 }
 
 /// `EEUIFMGStatusBox::Fill` (`unit`: the call's unit is set).
-#[no_mangle]
-pub extern "C" fn ee_screens_status_box_fill(call: *mut c_void, unit: bool) {
+pub fn ee_screens_status_box_fill(call: *mut c_void, unit: bool) {
     status_box::fill(&mut Host(call), unit);
 }
 
 /// `EEUIFMGStatusBox::Refresh`.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_box_refresh(call: *mut c_void) {
+pub fn ee_screens_status_box_refresh(call: *mut c_void) {
     status_box::refresh(&mut Host(call));
 }
 
 /// `EEUIFMGStatusBox::UpdateQueuedCounts`.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_box_update_queued(call: *mut c_void) {
+pub fn ee_screens_status_box_update_queued(call: *mut c_void) {
     status_box::update_queued_counts(&mut Host(call));
 }
 
 /// `EEUIFMGStatusBox::HideBackgrounds`.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_box_hide_backgrounds(call: *mut c_void) {
+pub fn ee_screens_status_box_hide_backgrounds(call: *mut c_void) {
     status_box::hide_backgrounds(&mut Host(call));
 }
 
 /// `EEUIFMGStatusBox::LoadIcons`.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_box_load_icons(call: *mut c_void) {
+pub fn ee_screens_status_box_load_icons(call: *mut c_void) {
     status_box::load_icons(&mut Host(call));
 }

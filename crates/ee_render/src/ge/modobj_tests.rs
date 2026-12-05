@@ -559,11 +559,11 @@ unsafe fn digest(h: usize) -> u64 {
             f.u(serial_of(*sm.add(i)) as u64);
         }
         if frames != 0 {
-            f.u(ee_ge_mod_size_of(p) as u64);
+            f.u(crate::ge::modobj::EeGeModel::size_of(p) as u64);
             for l in 0..lods {
-                f.u(ee_ge_mod_polygon_count(p, l as c_ulong) as u64);
+                f.u(crate::ge::modobj::EeGeModel::polygon_count_at(p, l as c_ulong) as u64);
             }
-            f.u(ee_ge_mod_polygon_count_of_hierarchy(p, 0) as u64);
+            f.u(crate::ge::modobj::EeGeModel::polygon_count_of_hierarchy(p, 0) as u64);
         }
     }
     f.0

@@ -510,8 +510,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the C++ object under construction.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_construct(mouse: *mut c_void) {
+    pub unsafe fn ee_rts_mouse_construct(mouse: *mut c_void) {
         unsafe { construct(&mut Ffi, mouse as usize, &mut verify) }
     }
 
@@ -519,8 +518,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the C++ object being destroyed.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_destruct(mouse: *mut c_void) {
+    pub unsafe fn ee_rts_mouse_destruct(mouse: *mut c_void) {
         unsafe {
             ee_base::ts::ee_ts_section_free((*Ffi.input_lock_slot(mouse as usize)).cast());
             ee_base::ts::ee_ts_section_free((*Ffi.render_lock_slot(mouse as usize)).cast());
@@ -531,8 +529,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the live object, `screen` a live screen.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
+    pub unsafe fn ee_rts_mouse_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
         let m = mouse as usize;
         let s = screen as usize;
         let mut one =
@@ -563,8 +560,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_update(mouse: *mut c_void) {
+    pub unsafe fn ee_rts_mouse_update(mouse: *mut c_void) {
         unsafe { update(&mut Ffi, &mut Input, mouse as usize) }
     }
 
@@ -572,8 +568,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_begin_frame(mouse: *mut c_void) {
+    pub unsafe fn ee_rts_mouse_begin_frame(mouse: *mut c_void) {
         let mut enter = |s: *mut c_void| unsafe { ee_base::ts::ee_ts_section_enter(s.cast()) };
         unsafe { begin_frame(&mut Ffi, mouse as usize, &mut enter) }
     }
@@ -582,8 +577,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_end_frame(mouse: *mut c_void) {
+    pub unsafe fn ee_rts_mouse_end_frame(mouse: *mut c_void) {
         let mut leave = |s: *mut c_void| unsafe { ee_base::ts::ee_ts_section_leave(s.cast()) };
         unsafe { end_frame(&mut Ffi, mouse as usize, &mut leave) }
     }

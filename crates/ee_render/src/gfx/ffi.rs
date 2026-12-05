@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::ge::viewport::GeViewport;
 use crate::gfx::effect_batch;
-use crate::gfx::minimap::{self, EeGfxMiniMapTransforms, EeGfxMiniMapView};
+use crate::gfx::minimap::{self, EeGfxMiniMapView};
 use crate::gfx::mouse::{self};
 use crate::gfx::raster::EeGfxRaster;
 use crate::gfx::terrain::{self};
@@ -34,8 +34,7 @@ pub struct EeGfxGround {
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_mouse_clamp(position: *mut Ge2DPoint, bounds: *const GeRectangle) {
+pub unsafe fn ee_gfx_mouse_clamp(position: *mut Ge2DPoint, bounds: *const GeRectangle) {
     // SAFETY: the function's contract
     unsafe {
         let r = mouse::clamp_position(*position, &*bounds);
@@ -47,8 +46,7 @@ pub unsafe extern "C" fn ee_gfx_mouse_clamp(position: *mut Ge2DPoint, bounds: *c
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_units_screen_point(
+pub unsafe fn ee_gfx_units_screen_point(
     viewport: *const GeViewport,
     orthographic: bool,
     point: *const Ge3DPoint,
@@ -65,19 +63,11 @@ pub unsafe extern "C" fn ee_gfx_units_screen_point(
 
 // ---- the mini map (minimap.rs, EEMiniMap.cpp)
 
-/// `SetMap`'s transformations and pixel sizes for a map of `height` (`mL195610`) by `width` (`mL195614`) tiles and
-/// `size` tiles per side.
-#[no_mangle]
-pub extern "C" fn ee_gfx_minimap_transforms(height: i32, width: i32, size: i32) -> EeGfxMiniMapTransforms {
-    minimap::transforms(height, width, size)
-}
-
 /// `Refresh`'s view trapezoid of `*viewport` through `*map_to_pixel`.
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_minimap_view(
+pub unsafe fn ee_gfx_minimap_view(
     viewport: *const GeViewport,
     orthographic: bool,
     map_to_pixel: *const GeTransformation,
@@ -92,8 +82,7 @@ pub unsafe extern "C" fn ee_gfx_minimap_view(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_in_view(
+pub unsafe fn ee_gfx_effect_in_view(
     viewport: *const GeViewport,
     orthographic: bool,
     location: *const Ge3DPoint,
@@ -110,20 +99,13 @@ pub unsafe extern "C" fn ee_gfx_effect_in_view(
 // ---- the sky, the clouds and the grid mode (terrain.rs, EEROTerrain.cpp)
 
 /// `StepGridMode`: the editor's grid mode stepped forwards or backwards through 0..17.
-#[no_mangle]
-pub extern "C" fn ee_gfx_terrain_grid_mode_step(mode: i32, backwards: bool) -> i32 {
+pub fn ee_gfx_terrain_grid_mode_step(mode: i32, backwards: bool) -> i32 {
     terrain::grid_mode_step(mode, backwards)
 }
 
 // ---- the earthquake's crack (quake.rs, EEE3DEarthquake.cpp)
 
 // ---- the placement footprint and the labels (units.rs, EEROUnits.cpp)
-
-/// Which clip rectangles a label at screen height `y` is drawn to (bit 0 the view, 1 the strip, 2 the editor's).
-#[no_mangle]
-pub extern "C" fn ee_gfx_units_label_targets(y: f32, text_height: f32, bottom: f32, free_camera: bool) -> u32 {
-    units::label_targets(y, text_height, bottom, free_camera)
-}
 
 // ---- the effects' quad batches and plane models (effect_batch.rs, EEEffect.cpp)
 
@@ -136,8 +118,7 @@ fn table<'a>(raster: *const EeGfxRaster) -> &'a EeGfxRaster {
 ///
 /// # Safety
 /// `raster` is the C++'s table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_batches_begin(raster: *const EeGfxRaster, texture: *mut c_void) {
+pub unsafe fn ee_gfx_effect_batches_begin(raster: *const EeGfxRaster, texture: *mut c_void) {
     effect_batch::begin(&mut table(raster), texture)
 }
 
@@ -145,8 +126,7 @@ pub unsafe extern "C" fn ee_gfx_effect_batches_begin(raster: *const EeGfxRaster,
 ///
 /// # Safety
 /// `raster` is the C++'s table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_batches_flush(raster: *const EeGfxRaster) {
+pub unsafe fn ee_gfx_effect_batches_flush(raster: *const EeGfxRaster) {
     effect_batch::flush_all(&mut table(raster))
 }
 
@@ -154,8 +134,7 @@ pub unsafe extern "C" fn ee_gfx_effect_batches_flush(raster: *const EeGfxRaster)
 ///
 /// # Safety
 /// `raster` is the C++'s table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_batches_end(raster: *const EeGfxRaster) {
+pub unsafe fn ee_gfx_effect_batches_end(raster: *const EeGfxRaster) {
     effect_batch::end(&mut table(raster))
 }
 
@@ -163,15 +142,13 @@ pub unsafe extern "C" fn ee_gfx_effect_batches_end(raster: *const EeGfxRaster) {
 ///
 /// # Safety
 /// `raster` is the C++'s table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_planes_create(raster: *const EeGfxRaster) {
+pub unsafe fn ee_gfx_effect_planes_create(raster: *const EeGfxRaster) {
     effect_batch::create_planes(&mut table(raster))
 }
 
 /// # Safety
 /// `raster` is the C++'s table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_planes_release(raster: *const EeGfxRaster) {
+pub unsafe fn ee_gfx_effect_planes_release(raster: *const EeGfxRaster) {
     effect_batch::release_planes(&mut table(raster))
 }
 

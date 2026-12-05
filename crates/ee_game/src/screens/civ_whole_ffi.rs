@@ -51,8 +51,7 @@ pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> c_long {
 }
 
 /// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
+pub unsafe fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
     // SAFETY: the caller's string
     let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
     apply_civilization_file(name, player as usize)
@@ -60,35 +59,24 @@ pub unsafe extern "C" fn ee_screens_civ_apply_file(name: *const core::ffi::c_cha
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
 /// the `EEComplexUnit*`; `area_effect_manager.rs`).
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_collect(
-    radius: f32,
-    x: f32,
-    y: f32,
-    player: c_ulong,
-    list: *mut c_void,
-    unit: *mut c_void,
-) {
+pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: c_ulong, list: *mut c_void, unit: *mut c_void) {
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::area_effect_manager::collect_effects(ffi, radius, x, y, player as u64, list as usize, unit as usize)
 }
 
 /// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
 /// computer player's centres, ee_sim cp player_world.rs).
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_has_area_effect(kind: c_long, x: c_long, y: c_long, player: c_long) -> bool {
     let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
     !ee_screens_aem_find(m, kind, x as f32, y as f32, player as c_ulong, false, core::ptr::null_mut()).is_null()
 }
 
 /// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_template_radius(index: c_ulong) -> f32 {
     crate::screens::civ_direct::aem_template_radius(index as usize)
 }
 
 /// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_find(
     manager: *mut c_void,
     kind: c_long,
@@ -126,28 +114,24 @@ unsafe extern "C" fn aes_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) 
 }
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long {
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::area_effect_running::load_templates(ffi, manager as usize, file as usize) as c_long
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_save(file: *mut c_void) {
+pub fn ee_screens_aes_save(file: *mut c_void) {
     let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
     crate::screens::area_effect_running::save(&mut crate::screens::game_cpp::Ffi, io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_load(file: *mut c_void) -> c_long {
+pub fn ee_screens_aes_load(file: *mut c_void) -> c_long {
     let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
     crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, io)
 }
 
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_apply_modifiers(
     list: *mut c_void,
     kind: c_long,
@@ -166,7 +150,6 @@ pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool
 }
 
 /// `EEUnitAreaEffectList::MarkDirty` on the list.
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
@@ -191,50 +174,42 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 // ---- the builder's entry points
 
 /// `CivBuilderEditCivilization`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_edit_civilization() -> c_long {
+pub fn ee_screens_cb_edit_civilization() -> c_long {
     civ_whole::edit_civilization(&mut Host)
 }
 
 /// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_create_civilization(civ: *mut c_void, reload: bool) -> c_long {
-    civ_whole::create_civilization(&mut Host, civ as usize, reload)
+pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> c_long {
+    civ_whole::create_civilization(&mut Host, civ, reload)
 }
 
 /// `EEProcessTimerExpired`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_timer_expired() -> c_long {
+pub fn ee_screens_cb_timer_expired() -> c_long {
     civ_whole::process_timer_expired(&mut Host)
 }
 
 /// `EESetCivBuilderButtonBlinking`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cb_set_blinking(blinking: bool) -> c_long {
     civ_whole::set_blinking(&mut Host, blinking)
 }
 
 /// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> c_long {
+pub unsafe fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> c_long {
     civ_whole::save_civilization(&mut Host, unsafe { bytes(name, length) }, overwrite)
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_edit_current() {
+pub fn ee_screens_cb_edit_current() {
     civ_whole::edit_current_civilization(&mut Host)
 }
 
 /// The edited civilization deleted (`delete gEditableCivilization`).
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_free_civilization() {
+pub fn ee_screens_cb_free_civilization() {
     civ_whole::free_editable()
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
+pub fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
     civ_whole::answer(&mut Host, which, form as usize)
 }
 
@@ -242,8 +217,7 @@ pub extern "C" fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
 /// 2 a creator, 3 an unlimited creator), 1 its points left, 2 its maximum, 3 `mPointsLeft`, 4 its player, 5 whether
 /// it has choices, 6 whether it can change, 7 its picked upgrades' count, 8 picked upgrade `index`, 9 its upgrade ids'
 /// count, 10 id `index`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
     let Some(e) = civ_whole::editable() else { return 0 };
     let h = &mut Host;
     match what {
@@ -267,8 +241,7 @@ pub extern "C" fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64
 }
 
 /// TEST ONLY: the edited civilization's name into `out` (`capacity` bytes) -> its length.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
+pub unsafe fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
     let name = civ_whole::editable().map(|e| e.name()).unwrap_or_default();
     if !out.is_null() {
         let n = name.len().min(capacity);
@@ -278,8 +251,7 @@ pub unsafe extern "C" fn ee_screens_cb_civilization_name(out: *mut u8, capacity:
 }
 
 /// TEST ONLY: the last saved civilization file's name (`gLastCivilizationFile`) into `out` -> its length.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
+pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
     let name = civ_whole::state().last_file;
     if !out.is_null() {
         let n = name.len().min(capacity);

@@ -88,8 +88,7 @@ pub unsafe extern "C" fn ee_screens_setr_call(screen: *const EeScreensSeTrigger,
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_setr_new` (or is NULL); `out` is a vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_setr_get_names(screen: *const EeScreensSeTrigger, out: *mut c_void) {
+pub unsafe fn ee_screens_setr_get_names(screen: *const EeScreensSeTrigger, out: *mut c_void) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.get_names(&mut Host, out as usize);
     }

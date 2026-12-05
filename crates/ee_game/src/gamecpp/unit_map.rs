@@ -32,7 +32,6 @@ pub const EE_UNITS_MAP_Q_DEREFERENCE_TILE: u32 = 4;
 pub const EE_UNITS_MAP_Q_Z_BITS: u32 = 5;
 
 /// One of the mesh's inline members (`EE_UNITS_MAP_Q_*`), as GETerrainMesh.h forwards it.
-#[no_mangle]
 pub extern "C" fn ee_units_map_mesh_q(map: u64, what: u32, x: c_ulong, y: c_ulong) -> i64 {
     let m = mesh(map);
     // SAFETY: a live map's mesh, the coordinates as the C++ statement passed them
@@ -55,7 +54,6 @@ pub extern "C" fn ee_units_map_mesh_q(map: u64, what: u32, x: c_ulong, y: c_ulon
 }
 
 /// `mTerrainMesh->GetMeshZ(x, y)` (`EEMap::GetHeight` of the point).
-#[no_mangle]
 pub extern "C" fn ee_units_map_mesh_z(map: u64, x: f32, y: f32) -> f32 {
     // SAFETY: a live map's mesh
     unsafe { ee_ge_tm_mesh_z(mesh(map), x, y) }
@@ -65,7 +63,6 @@ pub extern "C" fn ee_units_map_mesh_z(map: u64, x: f32, y: f32) -> f32 {
 ///
 /// # Safety
 /// `point` and `out` are three floats each.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_map_ground_point(map: u64, point: *const f32, out: *mut f32) {
     // SAFETY: the caller's points (a Ge3DPoint is its three floats)
     unsafe {
@@ -78,7 +75,6 @@ pub unsafe extern "C" fn ee_units_map_ground_point(map: u64, point: *const f32, 
 ///
 /// # Safety
 /// `point` is three floats; `x` and `y` are valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_map_closest_tile(map: u64, point: *const f32, x: *mut c_long, y: *mut c_long) -> u64 {
     let m = if map == 0 { super::map::world_map() } else { map as usize };
     // SAFETY: the caller's point and coordinates
@@ -89,7 +85,6 @@ pub unsafe extern "C" fn ee_units_map_closest_tile(map: u64, point: *const f32, 
 }
 
 /// The map's `mTerrainMesh` (its `GETerrainMesh*`: the levelling's mesh handle).
-#[no_mangle]
 pub extern "C" fn ee_units_map_mesh_handle(map: u64) -> u64 {
     let m = if map == 0 { super::map::world_map() } else { map as usize };
     // SAFETY: a live map's record
@@ -97,7 +92,6 @@ pub extern "C" fn ee_units_map_mesh_handle(map: u64) -> u64 {
 }
 
 /// `GETerrainMesh::GetZ(x, y)` of the mesh handle, or `SetZ(x, y, z)` (`set`; the answer is then `z`).
-#[no_mangle]
 pub extern "C" fn ee_units_mesh_handle_z(mesh: u64, x: c_ulong, y: c_ulong, set: bool, z: f32) -> f32 {
     // SAFETY: a live GETerrainMesh (no vtable: its one member is the pointer to its Rust object); the point exists
     unsafe {
@@ -115,7 +109,6 @@ pub extern "C" fn ee_units_mesh_handle_z(mesh: u64, x: c_ulong, y: c_ulong, set:
 
 /// `USingleton<EECalamityManager>::GetInstance()`'s `IsCalamityActive(class_enum)` (false before the manager exists:
 /// a new manager has no calamity).
-#[no_mangle]
 pub extern "C" fn ee_units_g_calamity_active(class_enum: c_long) -> bool {
     let m = super::calamity_objects::calamity_manager();
     m != 0 && super::calamity_objects::ee_gamecpp_calamity_is_active(m as *mut c_void, class_enum)
@@ -123,7 +116,6 @@ pub extern "C" fn ee_units_g_calamity_active(class_enum: c_long) -> bool {
 
 /// The manager's class of the enum (`ee_gamecpp_calamity_class_of`; NULL before the manager exists: a new manager has
 /// no class).
-#[no_mangle]
 pub extern "C" fn ee_units_g_calamity_class(class_enum: c_ulong) -> *mut c_void {
     let m = super::calamity_objects::calamity_manager();
     if m == 0 {
@@ -133,7 +125,6 @@ pub extern "C" fn ee_units_g_calamity_class(class_enum: c_ulong) -> *mut c_void 
 }
 
 /// The manager's class's `LoadMedia` (`load`) or `UnloadMedia` for the player (`ee_gamecpp_calamity_class_media`).
-#[no_mangle]
 pub extern "C" fn ee_units_g_calamity_media(player: *mut c_void, class_enum: c_ulong, load: bool) {
     let m = super::calamity_objects::calamity_manager();
     if m != 0 {
@@ -142,7 +133,6 @@ pub extern "C" fn ee_units_g_calamity_media(player: *mut c_void, class_enum: c_u
 }
 
 /// `EECalamityManager::GetInstance()->CreateCalamity(...)`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn ee_units_g_calamity_create(
     kind: i32,
@@ -168,7 +158,6 @@ pub extern "C" fn ee_units_g_calamity_create(
 }
 
 /// `gWorld.mEnvironmentManager`'s `IsInStorm(tile (x, y), false, true)`.
-#[no_mangle]
 pub extern "C" fn ee_units_g_in_storm(x: c_long, y: c_long) -> bool {
     let tile: [c_long; 2] = [x, y];
     super::weather::ee_gamecpp_env_is_in_storm(

@@ -208,8 +208,7 @@ pub fn closest_points(
 ///
 /// # Safety
 /// `r` a live record; `push` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_get_tiles(
+pub unsafe fn ee_astar_area_get_tiles(
     r: *const EeAStarAreaRecord,
     first: usize,
     ctx: *mut c_void,

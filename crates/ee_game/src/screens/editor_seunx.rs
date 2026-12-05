@@ -231,8 +231,7 @@ pub unsafe fn ge_op(op: u32, p: [usize; 3], f: &[f32; 4]) -> Option<i32> {
 ///
 /// # Safety
 /// `bitmap` is a live bitmap.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_bitmap_uvs(
+pub unsafe fn ee_screens_bitmap_uvs(
     bitmap: *mut ee_render::ge::bmpobj::EeGeBitmap,
     u0: f32,
     v0: f32,
@@ -263,8 +262,7 @@ pub fn sepl_color(flags: u32) -> Option<[f32; 3]> {
 ///
 /// # Safety
 /// `text` is a live text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sepl_color(text: *mut ee_render::ge::smallobj::EeGeText, flags: u32) {
+pub unsafe fn ee_screens_sepl_color(text: *mut ee_render::ge::smallobj::EeGeText, flags: u32) {
     use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_set_transparent};
     if let Some(c) = sepl_color(flags) {
         unsafe {

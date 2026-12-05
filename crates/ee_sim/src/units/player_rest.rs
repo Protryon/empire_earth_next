@@ -1015,8 +1015,7 @@ pub mod game {
 
     /// `EEComplexUnit::SetCloakableChain` (`which` 0) and `SetCloakedChain` (1) of complex unit `unit` (its
     /// `RTSUnit` address).
-    #[no_mangle]
-    pub extern "C" fn ee_units_cloak_chain(unit: u64, which: u32, value: bool) {
+    pub fn ee_units_cloak_chain(unit: u64, which: u32, value: bool) {
         if which == CLOAKABLE {
             set_cloakable_chain(&mut GameCloak, unit, value);
         } else {
@@ -1040,8 +1039,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
         if what == EE_UNITS_PLAYER_REST_SET_GAME_RESULT {
             ee_player_set_game_result(player, b as c_long);
             return 0;

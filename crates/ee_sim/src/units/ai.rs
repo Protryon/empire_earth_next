@@ -362,7 +362,7 @@ pub fn ai_step_noted<O: AIOps + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAISt
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use std::ffi::c_void;
 
@@ -412,8 +412,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_ai_step(unit: *mut c_void) {
+    pub unsafe fn ee_units_cu_ai_step(unit: *mut c_void) {
         ai_step_noted(&mut Game(unit, 0), unit as usize as u64);
     }
 }

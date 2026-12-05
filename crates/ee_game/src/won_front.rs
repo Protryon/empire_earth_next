@@ -154,18 +154,8 @@ mod imp {
 
     /// cbindgen:ignore
     mod font_sys {
-        use core::ffi::c_void;
-        extern "C" {
-            pub fn ee_ui_font_table_host(
-                obj: *mut c_void,
-                op: ee_ui::obj::EeUiOp,
-                a: isize,
-                b: isize,
-                c: isize,
-                d: isize,
-                f: *mut f32,
-            ) -> isize;
-        }
+
+        pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     }
 
     fn set_text_font_bold(text_cpp: usize, bold: bool) {

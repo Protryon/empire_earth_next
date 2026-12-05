@@ -381,13 +381,9 @@ fn mb_name(b: usize) -> Vec<u8> {
 }
 /// `EEOpenSaveGameFile(GetTextureFileName(), "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 pub(crate) fn mb_open_save_game_file(b: usize) -> i64 {
+    use crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file;
     extern "C" {
         // UI Events/EEScreens.cpp's
-        fn ee_screenscpp_open_save_game_file(
-            name: EeScreensShimText,
-            directory: EeScreensShimText,
-            spec: *mut usize,
-        ) -> i32;
     }
     let name = mb_name(b);
     let t = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
@@ -527,11 +523,11 @@ const LC: (i32, i32, i32) = (0, 2, 4);
 const LC: (i32, i32, i32) = (6, 0, 1);
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_char, c_void};
+    use core::ffi::c_char;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowMinimize;
     extern "C" {
         pub fn setlocale(category: i32, locale: *const c_char) -> *mut c_char;
         // the platform's (ee_base plat exports)
-        pub fn PlatWindowMinimize(window: *mut c_void);
     }
 }
 use sys::{setlocale, PlatWindowMinimize};
@@ -579,7 +575,7 @@ pub(crate) fn game_window_client_origin() {
 /// `PlatWindowMinimize(gGameWindow->GetOSRepresentation())`.
 pub(crate) fn ui_minimize() {
     // SAFETY: the live game window's platform window
-    unsafe { PlatWindowMinimize(ee_render::ge::smallobj::ee_ge_win_os(game_window())) };
+    unsafe { PlatWindowMinimize(ee_render::ge::smallobj::ee_ge_win_os(game_window()).cast()) };
 }
 pub(crate) fn ui_mute(muted: bool) {
     ee_audio::mixer::ffi::SPIMSetMuted(muted);

@@ -533,8 +533,7 @@ fn capture_storm(s: P, phase: u32, time: c_ulong) {
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
+pub fn ee_gamecpp_capture_storm_sweep() {
     let m = super::records::g_fields().mEnvironmentManager as P;
     if !capture_record::active() || m == 0 {
         return;
@@ -557,8 +556,7 @@ pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
 
 /// `EEEnvironmentManager()`'s members (game core lane round 11, lane B): no state, disabled, no storms, a calm wind,
 /// a weather step every 5 s, at most three storms at a time.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_init(manager: *mut c_void) {
+pub fn ee_gamecpp_env_init(manager: *mut c_void) {
     let m = manager as P;
     ee_sim::scenario::world_views::register_environment(|m| ef(m as P) as *const _);
     ef(m).mState = 0;
@@ -597,13 +595,7 @@ fn storm_at(m: P, i: i64) -> P {
 }
 
 /// `IsInStorm`: whether a tile is inside a rain or hurricane storm (`rain`) and/or a snow or blizzard storm (`snow`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_is_in_storm(
-    manager: *mut c_void,
-    tile: *const c_void,
-    rain: bool,
-    snow: bool,
-) -> bool {
+pub fn ee_gamecpp_env_is_in_storm(manager: *mut c_void, tile: *const c_void, rain: bool, snow: bool) -> bool {
     let m = manager as P;
     // SAFETY: the caller's U2DPoint<long>
     let p = unsafe { *(tile as *const [c_long; 2]) };
@@ -625,8 +617,7 @@ pub extern "C" fn ee_gamecpp_env_is_in_storm(
 
 /// `Step`: the storms and the wind, a finished state cleared, the next step by the game speed (the time of day the
 /// C++ read for them is unused).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
+pub fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
     let m = manager as P;
     update_storms(m, time);
     update_wind(m);
@@ -711,8 +702,7 @@ fn update_wind(m: P) {
 
 /// `Load`: the storms (each a new unknown storm loaded), the state, the wind, the timing and the colours; the first
 /// read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> c_long {
     let (m, f) = (manager as P, Pf(file as P));
     let mut count: c_ulong = 0;
     let mut r = f.read_ulong(&mut count);
@@ -786,8 +776,7 @@ pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> c_long {
 }
 
 /// `Save`: as `Load`; the first write error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> c_long {
     let (m, f) = (manager as P, Pf(file as P));
     let count = storms(m) as c_ulong;
     let mut r = f.write_ulong(count);
@@ -843,8 +832,7 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
 }
 
 /// `SetEnabled`: off deletes every storm and unloads the rain and snow effects, on loads them.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
+pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
     let m = manager as P;
     let on = &mut ef(m).mIsEnabled;
     if *on == enabled {
@@ -863,8 +851,7 @@ pub extern "C" fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool
 
 /// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls
 /// this; a later storm makes a new one).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
+pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
     let m = manager as P;
     let mut i = storms(m) - 1;
     while i >= 0 {

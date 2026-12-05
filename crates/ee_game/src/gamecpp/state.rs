@@ -103,14 +103,12 @@ pub fn restorable_push_calamities(helper: P) {
 }
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
     lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_player(i: c_long) -> *mut c_void {
+pub fn ee_gamecpp_state_player(i: c_long) -> *mut c_void {
     player(i as usize) as *mut c_void
 }
 
@@ -198,8 +196,7 @@ fn add_archive(archive: P, file: P) {
 
 /// EEGameState::Init: the settings' defaults (normal speed and zoom, no map, managers, teams or loaded players, a
 /// fresh checksum).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
+pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
     if t.mLock.is_null() {
@@ -237,8 +234,7 @@ pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
 }
 
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
+pub fn ee_gamecpp_state_reset(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
     t.mMap = core::ptr::null_mut();
@@ -251,8 +247,7 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
+pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
     h(O::StDeleteMap, tail(st).mMap as P, &[]);
     tail(st).mMap = core::ptr::null_mut();
@@ -276,8 +271,7 @@ pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
+pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     let st = st as P;
     let mut i = 0;
     while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
@@ -313,8 +307,7 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
 }
 
 /// EEGameState::SetCalamityHelper: the old helper reset and deleted (unless it is the new one).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
+pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
     let st = st as P;
     let old = tail(st).mCalamityHelper as P;
     if helper as usize == old {
@@ -325,8 +318,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
+pub fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
     h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = manager as *mut _;
@@ -698,8 +690,7 @@ struct Locals {
 
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
 /// the players, teams, managers and random map of a new game made; whether it succeeded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_void) -> bool {
+pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_void) -> bool {
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),

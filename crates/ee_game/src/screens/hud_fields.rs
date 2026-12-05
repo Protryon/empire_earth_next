@@ -150,14 +150,6 @@ pub struct EeScreensBackgroundFields {
     pub mColor: [f32; 3],
 }
 
-/// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensUnitHackFields {
-    pub mForm: *mut c_void,
-    pub mRecord: *mut c_void,
-}
-
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
 /// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
 /// `GETexture*`.
@@ -197,8 +189,7 @@ unsafe impl Sync for Icons {}
 static ICONS: Icons = Icons(UnsafeCell::new(unsafe { core::mem::zeroed() }));
 
 /// The status box's icon `icon` (0..50).
-#[no_mangle]
-pub extern "C" fn ee_screens_icon_bitmap(icon: i64) -> *mut EeScreensIconBitmap {
+pub fn ee_screens_icon_bitmap(icon: i64) -> *mut EeScreensIconBitmap {
     if !(0..ICON_COUNT as i64).contains(&icon) {
         std::process::abort();
     }

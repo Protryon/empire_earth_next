@@ -421,7 +421,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                 {
                     let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
                     if !dx7.is_null() {
-                        crate::dx7::rastobj::ee_dx7r_activate_rasterizer(dx7) as isize
+                        crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
                     } else {
                         0
                     }
@@ -834,12 +834,7 @@ impl EeGeRasterizer {
 ///
 /// # Safety
 /// `host` answers every operation for `owner`; `name` is a C++ `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_new(
-    host: EeGeRastHostFn,
-    owner: *mut c_void,
-    name: *const c_void,
-) -> *mut EeGeRasterizer {
+pub unsafe fn ee_ge_rast_new(host: EeGeRastHostFn, owner: *mut c_void, name: *const c_void) -> *mut EeGeRasterizer {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::create(host, owner as usize, name as usize) }
 }
@@ -849,8 +844,7 @@ pub unsafe extern "C" fn ee_ge_rast_new(
 ///
 /// # Safety
 /// As [`ee_ge_rast_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_new_drawing(
+pub unsafe fn ee_ge_rast_new_drawing(
     host: EeGeRastHostFn,
     owner: *mut c_void,
     name: *const c_void,
@@ -860,38 +854,16 @@ pub unsafe extern "C" fn ee_ge_rast_new_drawing(
     // SAFETY: the caller's contract
     let p = unsafe { ee_ge_rast_new(host, owner, name) };
     if exec.is_some() || vertex_host.is_some() {
-        // SAFETY: the two are the game's functions
-        unsafe { crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host) };
+        crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host);
     }
     p
-}
-
-/// `~GERasterizer()`.
-///
-/// # Safety
-/// `p` is live; it is freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_destroy(p: *mut EeGeRasterizer) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::destroy(p) }
-}
-
-/// `Activate()`.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_activate(p: *mut EeGeRasterizer) -> isize {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::activate(p) }
 }
 
 /// `AddValidScreen(inScreen)` (the base's): a record for another screen.
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void) {
+pub unsafe fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void) {
     let record = Box::into_raw(Box::new(EeGeRastScreen::new(screen)));
     // SAFETY: the caller's contract
     unsafe { rs(p).screens.push(record) };
@@ -901,28 +873,16 @@ pub unsafe extern "C" fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *
 ///
 /// # Safety
 /// `p` is live; `font` is a C++ font.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::op(p, EeGeRastOp::FontBitmapNew, 0, font as isize, screen as isize) };
-}
-
-/// `Deactivate()` (the base's).
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_deactivate(p: *mut EeGeRasterizer) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::deactivate(p) }
 }
 
 /// `GetScreenState(inScreen)`: the screen's record (`GERScreenState`'s layout), NULL past the screens.
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: c_ulong) -> *mut EeGeRastScreen {
+pub unsafe fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: c_ulong) -> *mut EeGeRastScreen {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::screen(p, screen) }
 }
@@ -931,8 +891,7 @@ pub unsafe extern "C" fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: c_ulo
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
+pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
     // SAFETY: the caller's contract
     let r = unsafe { rs(p) };
     match field {
@@ -953,8 +912,7 @@ pub unsafe extern "C" fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastV
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
+pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
     // SAFETY: the caller's contract
     let r = unsafe { rs(p) };
     match field {
@@ -969,8 +927,7 @@ pub unsafe extern "C" fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastV
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_color(p: *mut EeGeRasterizer, computed: bool) -> *const EeGeRastColor {
+pub unsafe fn ee_ge_rast_color(p: *mut EeGeRasterizer, computed: bool) -> *const EeGeRastColor {
     // SAFETY: the caller's contract
     let r = unsafe { rs(p) };
     if computed {
@@ -984,8 +941,7 @@ pub unsafe extern "C" fn ee_ge_rast_color(p: *mut EeGeRasterizer, computed: bool
 ///
 /// # Safety
 /// `p` is live; `color` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_ambient_color(p: *mut EeGeRasterizer, color: *const EeGeRastColor) {
+pub unsafe fn ee_ge_rast_set_ambient_color(p: *mut EeGeRasterizer, color: *const EeGeRastColor) {
     // SAFETY: the caller's contract
     unsafe {
         let r = rs(p);
@@ -998,8 +954,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_ambient_color(p: *mut EeGeRasterizer, co
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_ambient_intensity(p: *mut EeGeRasterizer) -> f32 {
+pub unsafe fn ee_ge_rast_ambient_intensity(p: *mut EeGeRasterizer) -> f32 {
     // SAFETY: the caller's contract
     unsafe { rs(p) }.ambient_intensity
 }
@@ -1008,8 +963,7 @@ pub unsafe extern "C" fn ee_ge_rast_ambient_intensity(p: *mut EeGeRasterizer) ->
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer, intensity: f32) {
+pub unsafe fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer, intensity: f32) {
     // SAFETY: the caller's contract
     let r = unsafe { rs(p) };
     r.ambient_intensity = intensity;
@@ -1020,8 +974,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer
 ///
 /// # Safety
 /// `p` is live; `ripple` points at three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut [f32; 3], set: bool) {
+pub unsafe fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut [f32; 3], set: bool) {
     // SAFETY: the caller's contract
     unsafe {
         if set {
@@ -1036,8 +989,7 @@ pub unsafe extern "C" fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32, r2: f32) {
+pub unsafe fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32, r2: f32) {
     // SAFETY: the caller's contract
     unsafe { rs(p).water_ripple = [r0, r1, r2] };
 }
@@ -1046,13 +998,7 @@ pub unsafe extern "C" fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f3
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_screen_set(
-    p: *mut EeGeRasterizer,
-    screen: c_ulong,
-    state: EeGeRastState,
-    value: isize,
-) {
+pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: c_ulong, state: EeGeRastState, value: isize) {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
     let v = value as c_ulong;
@@ -1083,13 +1029,7 @@ pub unsafe extern "C" fn ee_ge_rast_screen_set(
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_blending(
-    p: *mut EeGeRasterizer,
-    screen: c_ulong,
-    source: c_ulong,
-    destination: c_ulong,
-) {
+pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: c_ulong, source: c_ulong, destination: c_ulong) {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
     s.blend_source = source;
@@ -1100,12 +1040,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_blending(
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `color` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_fog_color(
-    p: *mut EeGeRasterizer,
-    screen: c_ulong,
-    color: *const EeGeRastColor,
-) {
+pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: c_ulong, color: *const EeGeRastColor) {
     // SAFETY: the caller's contract
     unsafe { (*EeGeRasterizer::screen(p, screen)).fog.color = *color };
 }
@@ -1114,8 +1049,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_fog_color(
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: c_ulong, start: f32, end: f32) {
+pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: c_ulong, start: f32, end: f32) {
     // SAFETY: the caller's contract
     let fog = unsafe { &mut (*EeGeRasterizer::screen(p, screen)).fog };
     fog.start = start;
@@ -1127,8 +1061,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `viewport` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen: c_ulong, viewport: *const GeViewport) {
+pub unsafe fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen: c_ulong, viewport: *const GeViewport) {
     // SAFETY: the caller's contract
     unsafe { (*EeGeRasterizer::screen(p, screen)).viewport = *viewport };
 }
@@ -1137,8 +1070,7 @@ pub unsafe extern "C" fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen:
 ///
 /// # Safety
 /// `p` is live; `model` is a C++ model; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_pixel_size(
+pub unsafe fn ee_ge_rast_pixel_size(
     p: *mut EeGeRasterizer,
     model: *mut c_void,
     viewport: *const GeViewport,
@@ -1157,8 +1089,7 @@ pub unsafe extern "C" fn ee_ge_rast_pixel_size(
 ///
 /// # Safety
 /// `p` is live; `placed` is a C++ `GEPhysicalModel` with a model; `viewport` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_placed_pixel_size(
+pub unsafe fn ee_ge_rast_placed_pixel_size(
     p: *mut EeGeRasterizer,
     placed: *const c_void,
     viewport: *const GeViewport,
@@ -1175,8 +1106,8 @@ pub unsafe extern "C" fn ee_ge_rast_placed_pixel_size(
 ///
 /// # Safety
 /// `p` is live; `model` is a C++ model; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rast_model_visible(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_ge_rast_model_visible(
     p: *mut EeGeRasterizer,
     model: *mut c_void,
     scale: f32,
@@ -1200,21 +1131,18 @@ pub unsafe extern "C" fn ee_ge_rast_model_visible(
 }
 
 /// `GERasterizer::GetActiveRasterizer()`.
-#[no_mangle]
-pub extern "C" fn ee_ge_rast_active() -> *mut c_void {
+pub fn ee_ge_rast_active() -> *mut c_void {
     ACTIVE.load(Ordering::SeqCst) as *mut c_void
 }
 
 /// `GERasterizer::SetActiveRasterizer(inRasterizer)` (the plug-in's activation).
-#[no_mangle]
-pub extern "C" fn ee_ge_rast_set_active(rasterizer: *mut c_void) {
+pub fn ee_ge_rast_set_active(rasterizer: *mut c_void) {
     ACTIVE.store(rasterizer as usize, Ordering::SeqCst);
 }
 
 /// The rasterizer list (`sRasterizers`): `op` 0 clears it, 1 appends `rasterizer`, 2 answers its length, 3 its
 /// entry `index` (NULL past the end).
-#[no_mangle]
-pub extern "C" fn ee_ge_rast_list(op: u32, rasterizer: *mut c_void, index: usize) -> *mut c_void {
+pub fn ee_ge_rast_list(op: u32, rasterizer: *mut c_void, index: usize) -> *mut c_void {
     let mut list = RASTERIZERS.lock().unwrap_or_else(|e| e.into_inner());
     match op {
         0 => list.clear(),

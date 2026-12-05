@@ -284,7 +284,7 @@ pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use std::ffi::c_void;
 
@@ -452,8 +452,7 @@ mod game {
     ///
     /// # Safety
     /// `media` describes a live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_upgrade_media(
+    pub unsafe fn ee_units_upgrade_media(
         media: *const EeUnitsUpgradeMedia,
         op: i32,
         arg: c_long,

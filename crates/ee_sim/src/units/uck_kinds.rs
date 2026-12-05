@@ -351,7 +351,7 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
@@ -380,8 +380,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uck_call(
+    pub unsafe fn ee_units_uck_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

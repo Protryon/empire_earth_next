@@ -11,8 +11,7 @@ use crate::screens::ping::{self, EeScreensPingFields};
 use crate::screens::select_units::{self, EeScreensSelectUnitsFields, *};
 
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ping_init(rec: *mut EeScreensPingFields, ctl: *mut c_void, x: f32, y: f32) {
+pub unsafe fn ee_screens_ping_init(rec: &mut EeScreensPingFields, ctl: *mut c_void, x: f32, y: f32) {
     if ee_render::ge::list2d::ready() {
         crate::screens::hud_draw::ping_init(ctl);
     }
@@ -32,14 +31,12 @@ impl crate::screens::hud_ctl::HudHost for PingCpp {
 }
 
 /// `EEUICPing::DrawPolygons`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ping_draw(rec: *mut EeScreensPingFields, ctl: *mut c_void) -> i64 {
+pub unsafe fn ee_screens_ping_draw(rec: *mut EeScreensPingFields, ctl: *mut c_void) -> i64 {
     ping::draw(&Rec::new(rec), &mut PingCpp(ctl))
 }
 
 /// `EEUICPing::SetPing`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ping_set(rec: *mut EeScreensPingFields, ctl: *mut c_void, value: f32) {
+pub unsafe fn ee_screens_ping_set(rec: *mut EeScreensPingFields, ctl: *mut c_void, value: f32) {
     ping::set_ping(&Rec::new(rec), &mut PingCpp(ctl), value)
 }
 
@@ -250,8 +247,7 @@ impl crate::screens::hud_ctl::HudHost for SuViews {
 }
 
 /// `EEUICSelectUnits`' members: `EE_SCREENS_SU_DO_*` with the mouse location (x, y) where one is taken.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_select_units(
+pub unsafe fn ee_screens_select_units(
     rec: *mut EeScreensSelectUnitsFields,
     ctl: *mut c_void,
     which: u32,
@@ -276,8 +272,7 @@ pub unsafe extern "C" fn ee_screens_select_units(
 }
 
 /// `EEUICCommandUnits`' members: `EE_SCREENS_CU_DO_*` with the mouse location (x, y) where one is taken.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_command_units(
+pub unsafe fn ee_screens_command_units(
     rec: *mut EeScreensCommandUnitsFields,
     ctl: *mut c_void,
     which: u32,
@@ -306,8 +301,7 @@ pub unsafe extern "C" fn ee_screens_command_units(
 ///
 /// # Safety
 /// `box_` is the box being constructed (its handlers set).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
+pub unsafe fn ee_screens_su_construct(box_: *mut c_void) {
     ee_ui::direct::with_fields(box_, |r| r.mDisplayMode = 0);
     su_handlers(box_, crate::screens::obj_direct::ref_reference);
     crate::screens::uit_sound::su_always_dirty(box_ as usize);
@@ -317,8 +311,7 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
 ///
 /// # Safety
 /// `box_` is the box being destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
+pub unsafe fn ee_screens_su_destroy(box_: *mut c_void) {
     su_handlers(box_, crate::screens::obj_direct::ref_release);
 }
 

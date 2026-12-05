@@ -87,8 +87,7 @@ fn sum_costs_safe(tree: P, id: c_long, visiting: &mut BTreeSet<c_long>) -> bool 
 }
 
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_capture_sweep() {
+pub fn ee_gamecpp_tech_capture_sweep() {
     let players = ob::world_players() as c_ulong;
     for p in 1..players {
         let player = ob::world_player(p as i64);

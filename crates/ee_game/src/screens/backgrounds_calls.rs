@@ -163,8 +163,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIBGenericBackground`'s constructor's body (`color` the `GEColor*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_gb_construct(bg: usize, opacity: f32, flags: u32, color: usize, sx: f32, sy: f32) {
+    pub fn ee_screens_gb_construct(bg: usize, opacity: f32, flags: u32, color: usize, sx: f32, sy: f32) {
         super::construct(&mut Ffi, bg, opacity, flags, color, sx, sy)
     }
     /// `EEUIBGenericBackground::Open`.

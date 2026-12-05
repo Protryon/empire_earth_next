@@ -11,12 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi::ee_gfx_units_label_targets;
 use ee_render::gfx::raster::{EeGfxRaster, EeGfxScreenLine};
 use ee_render::gfx::rfil::EeGfxRfilFrame;
-use ee_render::gfx::ro_units::{
-    ee_gfx_ro_units_line_texture, ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene,
-};
+use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 use ee_render::gfx::units_lists::draw_lists;
 
 use super::{cptr, h, hd, hf, pa, Owned, O, P};
@@ -43,8 +40,7 @@ pub fn lists_view() -> EeGfxRfilFrame {
 
 /// The raster table's `bar_set`: the bar rhombus `which` (0 the fill, 1 its back) given a rectangle and four
 /// vertex colours, each kept when null.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
+pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
     if !rect.is_null() {
         h(O::RuBarSetRect, 0, &[which as i64, pa(rect as P)]);
     }
@@ -58,13 +54,7 @@ pub extern "C" fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, co
 ///
 /// # Safety
 /// `lines` holds `count` (at most 64) lines.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ru_screen_lines(
-    lines: *const EeGfxScreenLine,
-    count: u32,
-    start_u: f32,
-    end_u: f32,
-) -> i32 {
+pub unsafe fn ee_gamecpp_ru_screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
     for i in 0..count as usize {
         // SAFETY: the function's contract
         let line = unsafe { &*lines.add(i) };
@@ -83,8 +73,7 @@ pub unsafe extern "C" fn ee_gamecpp_ru_screen_lines(
 /// # Safety
 /// `text` is NUL-terminated; `view` and `strip` are valid.
 #[allow(clippy::too_many_arguments)]
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ru_label(
+pub unsafe fn ee_gamecpp_ru_label(
     text: *const u8,
     x: f32,
     y: f32,
@@ -109,7 +98,7 @@ pub unsafe extern "C" fn ee_gamecpp_ru_label(
     hf(O::RoTextSetLocation, label.0, &[], &[x, y]);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     let height = if free_camera { 0.0 } else { hd(O::RuTextHeight, label.0, &[], &[]) };
-    let targets = ee_gfx_units_label_targets(y, height, bottom, free_camera);
+    let targets = ee_render::gfx::units::label_targets(y, height, bottom, free_camera);
     if targets & 1 != 0 {
         h(O::RoMainGameDrawText, label.0, &[pa(view as P)]);
     }
@@ -195,14 +184,13 @@ pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::RuLinesNew, 0, &[RU_LINES]);
     for i in 0..RU_LINES {
         h(O::RuLineInitColor, 0, &[i]);
-        h(O::RuLineInitTexture, 0, &[i, ee_gfx_ro_units_line_texture() as usize as i64]);
+        h(O::RuLineInitTexture, 0, &[i, ee_render::gfx::ro_units::line_texture() as usize as i64]);
         h(O::RuLineInitCoordinates, 0, &[i]);
     }
 }
 
 /// EEROUnits::ReleaseMedia: the bar rhombi, the line batch, then ee_gfx's textures, ring and selection models.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ru_release_media() {
+pub fn ee_gamecpp_ru_release_media() {
     h(O::RuBarDelete, 0, &[1]);
     h(O::RuBarDelete, 0, &[0]);
     h(O::RuLinesDelete, 0, &[]);
