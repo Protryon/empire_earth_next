@@ -100,21 +100,21 @@ fn a_pass_runs_get_next_events_statements() {
     assert!(!ported(50, [7, 3], None, false, false).iter().any(|l| l.starts_with("sleep")));
 }
 
-unsafe extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
+extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
     isize::from(op == EeWonPlatWmOp::IsUiThread)
 }
 
 thread_local! {
     static LOOP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
-unsafe extern "C" fn no_event(_out: *mut c_void, timeout: u32) -> i32 {
+fn no_event(_out: *mut ee_base::plat_ui::event::PlatInputEvent, timeout: u32) -> i32 {
     LOOP.with(|l| l.borrow_mut().push(format!("wait {}", timeout.min(50))));
     0
 }
-unsafe extern "C" fn clock() -> u64 {
+extern "C" fn clock() -> u64 {
     (1u64 << 32) + 5
 }
-unsafe extern "C" fn nap(ms: u32) {
+extern "C" fn nap(ms: u32) {
     LOOP.with(|l| l.borrow_mut().push(format!("sleep {}", ms.min(50))));
 }
 
@@ -122,9 +122,9 @@ unsafe extern "C" fn nap(ms: u32) {
 fn the_sizes_the_screen_and_the_frame() {
     let m = ee_won_plat_wm_new(std::ptr::null_mut(), Some(ui_host));
     let (mut w, mut h, mut r) = (-1, -1, [9i32; 4]);
+    plat_wm_call(m, C::SetSurfaceSize, 640, 480);
     // SAFETY: a live manager and writable outs
     unsafe {
-        ee_won_plat_wm(m, C::SetSurfaceSize, 640, 480);
         ee_won_plat_wm_surface_size(m, &mut w, &mut h);
         ee_won_plat_wm_screen_rect(m, r.as_mut_ptr());
     }
@@ -156,30 +156,23 @@ fn the_sizes_the_screen_and_the_frame() {
         assert!(!px.is_null());
         assert_eq!((v[0], v[1], v[2], v[3], v[4]), (640, 480, 640 * 4, 640, 480));
         assert_ne!(serial, 77);
-        // SAFETY: held
-        unsafe { ee_won_plat_wm(m, C::UnlockFrame, 0, 0) };
+        plat_wm_call(m, C::UnlockFrame, 0, 0);
     }
-    // SAFETY: from the constructors
-    unsafe {
-        crate::wmobj::ee_won_wm_free(wm);
-        ee_won_plat_wm_free(m);
-    }
+    crate::wmobj::ee_won_wm_free(wm);
+    ee_won_plat_wm_free(m);
 }
 
 #[test]
 fn the_classic_colours_fill_the_first_fifteen() {
     let mut c = [0xdead_beefu32; 17];
-    // SAFETY: 17 colours
-    unsafe { ee_won_plat_wm_classic_colors(c.as_mut_ptr()) };
+    classic_colors(&mut c);
     assert_eq!(&c[..15], &CLASSIC[..]);
     assert_eq!(&c[15..], &[0xdead_beef; 2]);
     // the original's loop: `for (i = 0; Call(Classic, i) >= 0; i++) SetStandardColor(i, Call(Classic, i))`
     let mut o = [0xdead_beefu32; 17];
     let mut i = 0;
-    // SAFETY: Classic reads no manager
-    while unsafe { ee_won_plat_wm(std::ptr::null(), C::Classic, i, 0) } >= 0 {
-        // SAFETY: as above
-        o[i as usize] = unsafe { ee_won_plat_wm(std::ptr::null(), C::Classic, i, 0) } as u32;
+    while plat_wm_call(std::ptr::null(), C::Classic, i, 0) >= 0 {
+        o[i as usize] = plat_wm_call(std::ptr::null(), C::Classic, i, 0) as u32;
         i += 1;
     }
     assert_eq!(c, o);

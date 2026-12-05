@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::guihost::EeWonGuiOp as Op;
-use crate::registry::{get, EeWonGuiKind as Kind};
+use crate::registry::{lookup, EeWonGuiKind as Kind};
 
 /// The areas' members leafpaint.rs's record lacks: where a `ListArea` keeps its sort function, a `TextArea` its fonts
 /// and colours and a `ScrollArea` its viewport (a SmartPtr) (GuiHost.cpp; the list's font and colour are
@@ -43,8 +43,7 @@ static AREA_AT: Mutex<Option<EeWonAreaAt>> = Mutex::new(None);
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_area_members_register(at: *const EeWonAreaAt) {
+pub unsafe fn ee_won_area_members_register(at: *const EeWonAreaAt) {
     if let Ok(mut s) = AREA_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });
@@ -130,8 +129,7 @@ pub(crate) fn area_op(
     if op == Op::CtorPads {
         // `SetPads(a, a, a, a)`: the scroll pane's four fields
         use crate::guihost::EeWonGuiField as Fd;
-        // SAFETY: the area's Rust pane lives as long as the area
-        let p = unsafe { get::<crate::paneobj::EeWonScrollPane>(me, Kind::Pane) }?;
+        let p = crate::registry::lookup::<crate::paneobj::EeWonScrollPane>(me)?;
         for f in [Fd::LeftPad, Fd::TopPad, Fd::RightPad, Fd::BottomPad] {
             p.call(crate::paneobj::EeWonPaneCall::SetField, f as isize, a as i32 as isize, 0);
         }
@@ -186,8 +184,7 @@ pub(crate) fn area_op(
             }
             Op::AddSegmentOf => {
                 // `AddSegment(seg)`: the area's Rust area's
-                // SAFETY: the area's Rust area lives as long as the area
-                let t = unsafe { get::<crate::textobj::EeWonText>(me, Kind::Text) }?;
+                let t = lookup::<crate::textobj::EeWonText>(me)?;
                 t.call(crate::textobj::EeWonTextCall::AddSegment, a, 0, 0);
             }
             Op::TextAddPart => {
@@ -207,21 +204,17 @@ pub(crate) fn area_op(
                 let mut g = unsafe { GText::adopt(p) };
                 // SAFETY: as above (the colour an int, the font a SmartPtr's raw pointer)
                 let (color, font) = (rec().mTextColor, unsafe { *m(at.text_font) });
-                // SAFETY: the game's live area and its game host; the text lives for the call
-                unsafe {
-                    crate::guictor::ee_won_gui_add_segment(
-                        me as *mut c_void,
-                        Some(crate::guisplit::ee_won_gui_text_game),
-                        g.arg() as *const c_void,
-                        color as isize,
-                        font as *mut c_void,
-                        d != 0,
-                    )
-                };
+                crate::guictor::ee_won_gui_add_segment(
+                    me as *mut c_void,
+                    Some(crate::guisplit::ee_won_gui_text_game),
+                    g.arg() as *const c_void,
+                    color as isize,
+                    font as *mut c_void,
+                    d != 0,
+                );
             }
             Op::CtorReset => {
-                // SAFETY: the area's Rust area lives as long as the area
-                let t = unsafe { get::<crate::textobj::EeWonText>(me, Kind::Text) }?;
+                let t = lookup::<crate::textobj::EeWonText>(me)?;
                 t.call(crate::textobj::EeWonTextCall::Reset, 0, 0, 0);
             }
             _ => return None,
@@ -273,23 +266,15 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     if !crate::compobj::is_game() {
         return None;
     }
-    // SAFETY (each look-up): the game's live widgets (the ops' contracts) hold their Rust objects; the calls re-enter
-    // through the objects' entries with shared references
-    let ct = |w: isize| unsafe { get::<EeWonContainer>(w, Kind::Container) };
-    // SAFETY: as above
-    let btn = |w: isize| unsafe { get::<EeWonButton>(w, Kind::Button) };
-    // SAFETY: as above
-    let pane = |w: isize| unsafe { get::<EeWonScrollPane>(w, Kind::Pane) };
-    // SAFETY: as above
-    let scroller = |w: isize| unsafe { get::<EeWonScroller>(w, Kind::Scroller) };
-    // SAFETY: as above
-    let list = |w: isize| unsafe { get::<EeWonList>(w, Kind::List) };
-    // SAFETY: as above
-    let menu = |w: isize| unsafe { get::<EeWonMenu>(w, Kind::Menu) };
-    // SAFETY: as above
-    let head = |w: isize| unsafe { get::<EeWonMHead>(w, Kind::MHead) };
-    // SAFETY: as above
-    let multi = |w: isize| unsafe { get::<EeWonMulti>(w, Kind::Multi) };
+    let ct = |w: isize| crate::registry::lookup::<EeWonContainer>(w);
+    // SAFETY: the game's live widget holds its Rust button
+    let btn = |w: isize| lookup::<EeWonButton>(w);
+    let pane = |w: isize| crate::registry::lookup::<EeWonScrollPane>(w);
+    let scroller = |w: isize| crate::registry::lookup::<EeWonScroller>(w);
+    let list = |w: isize| crate::registry::lookup::<EeWonList>(w);
+    let menu = |w: isize| crate::registry::lookup::<EeWonMenu>(w);
+    let head = |w: isize| crate::registry::lookup::<EeWonMHead>(w);
+    let multi = |w: isize| crate::registry::lookup::<EeWonMulti>(w);
     // SAFETY: Component's entry on the game's live widget
     let kc = |w: isize, k: crate::compobj::EeWonCompCall, p: isize| unsafe {
         crate::compobj::ee_won_comp_call(w as *mut c_void, crate::compobj::host(), k, p, 0, 0)
@@ -367,12 +352,12 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         // a multi-column row's cells (MultiListItem's GetItem and SetItem: the row's calls with no list)
         Op::RowCell => {
             // SAFETY: as above
-            let r = unsafe { get::<crate::multiobj::EeWonMRow>(a, Kind::MRow) }?;
+            let r = crate::registry::lookup::<crate::multiobj::EeWonMRow>(a)?;
             r.call(None, crate::multiobj::EeWonMRowCall::GetItem, b as i32 as isize, 0, 0)
         }
         Op::RowSetCell => {
             // SAFETY: as above
-            let r = unsafe { get::<crate::multiobj::EeWonMRow>(a, Kind::MRow) }?;
+            let r = crate::registry::lookup::<crate::multiobj::EeWonMRow>(a)?;
             z(r.call(None, crate::multiobj::EeWonMRowCall::SetItem, b, c as i32 as isize, 0))
         }
         // `GetRoot()->ClosePopup(a)`: the one manager's EndPopup

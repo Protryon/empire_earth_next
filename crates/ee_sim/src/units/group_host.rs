@@ -103,9 +103,6 @@ pub const EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: i32 = 57;
 /// `gUserInterface->PostRefreshSavedGroup(c)`
 pub const EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: i32 = 71;
 
-extern "C" {
-    fn ee_units_group_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsGroupIo) -> i64;
-}
 // the fill's USFL record (TEST ONLY)
 use crate::units::pick_sweep::game::ee_units_fill_capture;
 
@@ -141,14 +138,12 @@ impl GameGroups {
         unsafe {
             match op {
                 EE_UNITS_GROUP_OP_POST_SELECTION => {
-                    crate::units::host_fwd::sys::screens_ui_post_icon_bar_once(crate::units::host_fwd::user_interface());
+                    (crate::host::game().ee_screens_ui_post_icon_bar_once)(crate::units::host_fwd::user_interface());
                     return 0;
                 }
                 EE_UNITS_GROUP_OP_PLAYER_UNIT => {
-                    return crate::units::host_fwd::sys::rts_player_unit(
-                        a as usize as *mut c_void,
-                        c as c_long as c_ulong,
-                    ) as usize as i64;
+                    return (crate::host::game().ee_rts_player_unit)(a as usize as *mut c_void, c as c_long as c_ulong)
+                        as usize as i64;
                 }
                 EE_UNITS_GROUP_OP_PLAY_SOUND => {
                     let stats = (*crate::units::rec::unit(b)).mStats as usize;
@@ -156,12 +151,12 @@ impl GameGroups {
                         (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
                     ) as *const *mut c_void;
                     let sound = *slots.add(crate::units::upgrade_media::sound_slot(c == 0, -1));
-                    crate::units::host_fwd::sys::gamecpp_play_for_local(a as usize as *mut c_void, sound);
+                    (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound);
                     return 0;
                 }
                 EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
                     let civ = crate::units::player_objects::civilization_of(a);
-                    crate::units::host_fwd::sys::gamecpp_civ_add_upgrades(
+                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(
                         civ.cast(),
                         (*civ).mPurchasedUpgrades.mItems.cast(),
                         (*civ).mPurchasedUpgrades.mCount,
@@ -172,7 +167,7 @@ impl GameGroups {
                 }
                 _ => {}
             }
-            ee_units_group_host(op, a, b, c, d, io)
+            (crate::host::game().ee_units_group_host)(op, a, b, c, d, io)
         }
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
@@ -295,7 +290,7 @@ impl GroupHost for GameGroups {
     }
     fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]> {
         // SAFETY: a live formation and the group's live units
-        unsafe { formation_place(formation, units) }.into_iter().map(|s| s.position).collect()
+        formation_place(formation, units).into_iter().map(|s| s.position).collect()
     }
     fn formation_state(&mut self, formation: u64) -> FormationState {
         // SAFETY: as above
@@ -327,13 +322,11 @@ impl GroupHost for GameGroups {
     }
     fn continent_at(&mut self, x: i64, y: i64) -> u16 {
         // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
-        // SAFETY: the registered manager's record
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), x as c_long, y as c_long, 4) }
+        cm().region_id(x as c_long, y as c_long, 4)
     }
     fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
-        // SAFETY: the registered manager's record; its live sub sector
-        let sub = unsafe { crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long) };
+        let sub = cm().sub_sector_at(x as c_long, y as c_long);
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
         // SAFETY: as above
         let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };
@@ -382,10 +375,7 @@ impl GroupHost for GameGroups {
     }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         // `unit->SetGroupPathGoals(points)` (waypoints.rs)
-        // SAFETY: a live complex unit of the body's world
-        unsafe {
-            crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points.as_ptr().cast(), points.len())
-        }
+        crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points);
     }
     fn clear_build_targets(&mut self, unit: u64) {
         // SAFETY: a live complex unit
@@ -455,7 +445,7 @@ impl GroupHost for GameGroups {
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         // SAFETY: a live goal's kind byte
-        let kind = unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) };
+        let kind = crate::units::goal_obj::goal_kind_at(goal as usize);
         kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {
@@ -473,10 +463,7 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        // SAFETY: the world's live map (`ee_gamecpp_map_clear_runs(gWorld.mMap)`)
-        unsafe {
-            crate::units::host_fwd::sys::gamecpp_map_clear_runs(crate::units::host_fwd::world_map() as usize as *mut _)
-        };
+        (crate::host::game().ee_gamecpp_map_clear_runs)(crate::units::host_fwd::world_map() as usize as *mut _);
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top
@@ -484,7 +471,7 @@ impl GroupHost for GameGroups {
             areas.iter().map(|a| [a[3] as c_long, a[0] as c_long, a[1] as c_long, a[2] as c_long]).collect();
         // SAFETY: the world's live map, the two lists' common length
         unsafe {
-            crate::units::host_fwd::sys::gamecpp_map_area_outlines(
+            (crate::host::game().ee_gamecpp_map_area_outlines)(
                 crate::units::host_fwd::world_map() as usize as *mut _,
                 areas.as_ptr().cast(),
                 continents.as_ptr(),
@@ -573,11 +560,8 @@ impl crate::units::selection::SelectionHost for GameGroups {
         f.mLastAcknowledgementTime = time;
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let mut picked = vec![0u32; ids.len() + 1];
-        // SAFETY: the slices' lengths
-        let n =
-            unsafe { crate::units::ffi::ee_units_select_pick(player, ids.as_ptr(), ids.len(), picked.as_mut_ptr()) };
-        // SAFETY: as above (TEST ONLY: off by default)
+        let picked = crate::units::ffi::select_pick(player, ids);
+        // SAFETY: the slices' lengths (TEST ONLY: off by default)
         unsafe {
             crate::units::pick_sweep::game::ee_units_select_pick_capture(
                 100,
@@ -585,10 +569,9 @@ impl crate::units::selection::SelectionHost for GameGroups {
                 ids.as_ptr(),
                 ids.len(),
                 picked.as_ptr(),
-                n,
+                picked.len(),
             )
         };
-        picked.truncate(n);
         picked
     }
 }
@@ -801,25 +784,14 @@ impl SavedPaths for SaveFile {
 // ---- the entry points (the C++ names' members; `g` the group)
 
 /// `new EESavedGroup(player, index)` (kind 0), `new EESelectedGroup(player)` (1), `new EEActiveGroup(player)` (2).
-#[no_mangle]
-pub extern "C" fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut EeUnitsGroup {
+pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut EeUnitsGroup {
     go::new(&mut GameGroups, kind, player as u64, index)
-}
-
-/// `Reference()`.
-///
-/// # Safety
-/// `g` is a live group (as for every entry point below).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_reference(g: *mut EeUnitsGroup) {
-    // SAFETY: the caller's contract
-    unsafe { go::reference(g) }
 }
 
 /// `GetNumUnits()`.
 ///
 /// # Safety
-/// As [`ee_units_group_reference`].
+/// `g` is a live group (as for every entry point below).
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
     // SAFETY: the caller's contract
@@ -855,8 +827,7 @@ pub unsafe extern "C" fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mu
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `unit` a live complex unit where one is named.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
+pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
     let h = &mut GameGroups;
     let u = unit as u64;
     // SAFETY: the caller's contract
@@ -891,8 +862,7 @@ pub unsafe extern "C" fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: 
 ///
 /// # Safety
 /// `g` and `other` are live groups.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
+pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
     let h = &mut GameGroups;
     // SAFETY: the caller's contract
     unsafe {
@@ -913,8 +883,7 @@ pub unsafe extern "C" fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, othe
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
+pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
     let h = &mut GameGroups;
     // SAFETY: the caller's contract
     unsafe {
@@ -937,8 +906,7 @@ pub unsafe extern "C" fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i6
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
+pub unsafe fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { go::set_formation(&mut GameGroups, g, formation as u64) }
 }
@@ -947,8 +915,7 @@ pub unsafe extern "C" fn ee_units_group_set_formation(g: *mut EeUnitsGroup, form
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `out` four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [f32; 4]) {
+pub unsafe fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [f32; 4]) {
     // SAFETY: the caller's contract
     unsafe { go::bounds(&mut GameGroups, g, &mut *out) }
 }
@@ -957,8 +924,7 @@ pub unsafe extern "C" fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `out` 17 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
+pub unsafe fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
     // SAFETY: the caller's contract
     unsafe { *out = go::flags(&mut GameGroups, g) }
 }
@@ -967,8 +933,7 @@ pub unsafe extern "C" fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `file` the primitive's open file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_file(
+pub unsafe fn ee_units_group_file(
     g: *mut EeUnitsGroup,
     save: bool,
     file: *mut c_void,
@@ -989,8 +954,7 @@ pub unsafe extern "C" fn ee_units_group_file(
 ///
 /// # Safety
 /// `g` a live active group, `goal` a live goal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
+pub unsafe fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
     // SAFETY: the caller's contract
     unsafe { go::set_goal(&mut GameGroups, g, goal as u64, queued) }
 }
@@ -1011,8 +975,7 @@ pub unsafe extern "C" fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_
 ///
 /// # Safety
 /// `player` a live player whose groups are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_player(player: *mut c_void, op: i32) {
+pub unsafe fn ee_units_groups_player(player: *mut c_void, op: i32) {
     let (h, p) = (&mut GameGroups, player as u64);
     match op {
         0 => go::release_running(h, p),
@@ -1028,8 +991,7 @@ pub unsafe extern "C" fn ee_units_groups_player(player: *mut c_void, op: i32) {
 ///
 /// # Safety
 /// `file` the primitive's open file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
+pub unsafe fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
     go::save_all(&mut GameGroups, &mut SaveFile { file, f })
 }
 
@@ -1037,8 +999,7 @@ pub unsafe extern "C" fn ee_units_groups_save_active(file: *mut c_void, f: EeUni
 ///
 /// # Safety
 /// As [`ee_units_groups_save_active`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> c_long {
+pub unsafe fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> c_long {
     match go::load_all(&mut GameGroups, &mut SaveFile { file, f }) {
         Err(e) => e as c_long,
         Ok(lists) => {
@@ -1050,15 +1011,14 @@ pub unsafe extern "C" fn ee_units_groups_load_active(file: *mut c_void, f: EeUni
 }
 
 /// The registered continent manager's record (`gContinentManager`).
-pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
-    crate::astar::world_view::cm_ptr()
+pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::registered()
 }
 
 /// `gContinentManager.GetPathAreaIDAt(EETileLocation(x, y))`: the path area's id at the tile, 0 if none (was
 /// EEGroup.cpp's C++; units round 20).
 pub(crate) fn path_area_id_at(x: c_long, y: c_long) -> u16 {
-    // SAFETY: the registered manager's record
-    let area = unsafe { crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, x, y) };
+    let area = cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y);
     if area == 0 {
         return 0;
     }
@@ -1072,7 +1032,6 @@ pub(crate) fn path_area_id_at(x: c_long, y: c_long) -> u16 {
 
 /// `gMapWidth`, `gMapHeight` (the continent manager's record's: ee_game global_objects.rs)
 pub(crate) fn map_dimensions() -> (i64, i64) {
-    // SAFETY: the registered manager's record
-    let r = unsafe { &*cm() };
+    let r = cm();
     (r.width as i64, r.height as i64)
 }

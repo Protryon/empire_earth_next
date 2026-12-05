@@ -709,11 +709,6 @@ mod ffi {
     }
 
     #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_detach(p: *mut EeDx7Surface, index: c_ulong) -> i32 {
-        unsafe { EeDx7Surface::detach(p, &mut RawGx, &mut RawHost, index as usize) }
-    }
-
-    #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sf_flip(p: *mut EeDx7Surface, wait: bool) -> i32 {
         unsafe { EeDx7Surface::flip(p, &mut RawGx, &mut RawHost, wait) }
     }
@@ -731,11 +726,6 @@ mod ffi {
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sf_unlock(p: *mut EeDx7Surface) -> i32 {
         unsafe { EeDx7Surface::unlock(p, &mut RawGx, &mut RawHost) }
-    }
-
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_restore(p: *mut EeDx7Surface) -> i32 {
-        unsafe { EeDx7Surface::restore(p, &mut RawGx, &mut RawHost) }
     }
 
     #[no_mangle]
@@ -783,12 +773,6 @@ mod ffi {
         unsafe { &sf(p).desc }
     }
 
-    /// `mTransparencyColor`, a `GEColor`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_transparency(p: *mut EeDx7Surface) -> *const f32 {
-        unsafe { sf(p).transparency.as_ptr() }
-    }
-
     /// `mAttachedSurfaces[index]` (NULL past the list).
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sf_attached(p: *mut EeDx7Surface, index: c_ulong) -> *mut c_void {
@@ -819,10 +803,5 @@ mod ffi {
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sf_bytes_per_row(p: *mut EeDx7Surface) -> c_ulong {
         unsafe { sf(p).bytes_per_row }
-    }
-
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_text_locked(p: *mut EeDx7Surface) -> bool {
-        unsafe { sf(p).text_locked }
     }
 }

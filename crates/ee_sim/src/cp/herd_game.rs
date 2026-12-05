@@ -66,12 +66,12 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             let Some(r) = cm else { return Some(0) };
             let (ux, uy) = crate::world::UnitView::of(&t, a).map_or((0, 0), |u| u.tile_xy());
             if (ux as c_ulong) < r.width && (uy as c_ulong) < r.height {
-                i64::from(cm_io::continent_id_at(r, ux as c_long, uy as c_long))
+                i64::from(r.continent_id_at(ux as c_long, uy as c_long))
             } else {
                 0
             }
         }
-        EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(cm_io::continent_id_at(r, x as c_long, y as c_long))),
+        EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as c_long, y as c_long))),
         EE_CP_HERD_CONTINENT => {
             let c = cm
                 .and_then(|r| {
@@ -102,7 +102,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
         }
         EE_CP_HERD_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
         EE_CP_HERD_CLOSEST_HULL => {
-            let q = crate::astar::area_ops::ee_astar_area_closest_hull_point(
+            let q = crate::astar::area_ops::closest_hull_point(
                 cm_io::area(herd),
                 EeHullPoint::new(x as c_long, y as c_long),
             );
@@ -111,7 +111,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             0
         }
         EE_CP_HERD_HULL_DISTANCE => {
-            io.f[0] = crate::astar::area_ops::ee_astar_area_hull_distance_squared(cm_io::area(a), cm_io::area(b));
+            io.f[0] = crate::astar::area_ops::hull_distance_squared(cm_io::area(a), cm_io::area(b));
             0
         }
         EE_CP_HERD_TILES => {
@@ -167,9 +167,7 @@ const AREA_KIND_HERD: c_long = 9;
 fn new_object() -> *mut super::herd::EeCpHerdObj {
     let mut area = crate::astar::objects::area_base();
     area.area.area_type = AREA_KIND_HERD;
-    // SAFETY: the record is plain integers, pointers and flags: all zero is a valid value
-    let mut herd: EeHerdFields = unsafe { std::mem::zeroed() };
-    herd.mLists = herd::new_lists();
+    let herd = EeHerdFields { mLists: herd::new_lists(), ..EeHerdFields::default() };
     Box::into_raw(Box::new(super::herd::EeCpHerdObj { area, herd }))
 }
 
@@ -220,8 +218,7 @@ pub unsafe fn delete_herd(h: u64) {
 }
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
+pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
     parts(h).1
 }
 
@@ -245,58 +242,38 @@ pub unsafe fn unit_herd_act(unit: u64, attack_back: bool) {
 }
 
 /// `AddUnit`.
-///
-/// # Safety
-/// `herd` a live herd whose record is `f`; `unit` a live `EEComplexUnit*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_add_unit(herd: *mut c_void, f: *mut EeHerdFields, unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.add_unit(unit)) }
+pub(crate) fn add_unit(herd: u64, unit: u64) -> bool {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.add_unit(unit)) }
 }
 
 /// `RemoveUnit`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_remove_unit(herd: *mut c_void, f: *mut EeHerdFields, unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.remove_unit(unit)) }
+pub(crate) fn remove_unit(herd: u64, unit: u64) -> bool {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.remove_unit(unit)) }
 }
 
 /// `HasUnit`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_has_unit(herd: *mut c_void, f: *mut EeHerdFields, unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.has_unit(unit)) }
+pub(crate) fn has_unit(herd: u64, unit: u64) -> bool {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.has_unit(unit)) }
 }
 
 /// `CanTake`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_can_take(
-    herd: *mut c_void,
-    f: *mut EeHerdFields,
-    unit: u64,
-    check_range: bool,
-) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.can_take(unit, check_range)) }
+pub(crate) fn can_take(herd: u64, unit: u64, check_range: bool) -> bool {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.can_take(unit, check_range)) }
 }
 
 /// `Update`.
-///
-/// # Safety
-/// `herd` a live herd whose record is `f`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_update(herd: *mut c_void, f: *mut EeHerdFields, time: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.update(time)) }
+pub(crate) fn update(herd: u64, time: c_ulong) {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.update(time)) }
 }
 
 /// `Create` (the area's override) over `count` tiles.
@@ -326,54 +303,26 @@ pub(crate) unsafe fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFi
 }
 
 /// `Load` over the saved game's file (`host` its primitives).
-///
-/// # Safety
-/// `herd` a live herd whose record is `f`; `host` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_load(
-    herd: *mut c_void,
-    f: *mut EeHerdFields,
-    major: u32,
-    minor: u32,
-    ctx: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-) -> i32 {
-    // SAFETY: the caller's contract
+pub(crate) fn load(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle and save file host
     let mut file = unsafe { SaveFile::new(ctx, host) };
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.load(major, minor, &mut file)) }
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.load(major, minor, &mut file)) }
 }
 
 /// `Save`.
-///
-/// # Safety
-/// As [`ee_cp_herd_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_save(
-    herd: *mut c_void,
-    f: *mut EeHerdFields,
-    major: u32,
-    minor: u32,
-    ctx: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-) -> i32 {
-    // SAFETY: the caller's contract
+pub(crate) fn save(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle and save file host
     let mut file = unsafe { SaveFile::new(ctx, host) };
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.save(major, minor, &mut file)) }
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.save(major, minor, &mut file)) }
 }
 
 /// `RepairPointers`.
-///
-/// # Safety
-/// `herd` a live herd whose record is `f`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_repair_pointers(
-    herd: *mut c_void,
-    f: *mut EeHerdFields,
-    major: u32,
-    minor: u32,
-) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.repair_pointers(major, minor)) }
+pub(crate) fn repair_pointers(herd: u64, major: u32, minor: u32) -> c_long {
+    let (o, f) = parts(herd);
+    // SAFETY: live herd handle
+    unsafe { with(o, f, |h| h.repair_pointers(major, minor)) }
 }

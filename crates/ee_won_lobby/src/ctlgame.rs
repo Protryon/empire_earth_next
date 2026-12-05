@@ -130,8 +130,7 @@ fn narrow_held(b: &[u8]) -> isize {
 
 /// The input box `input`'s text (`GetText()`: its real text's data).
 fn input_text(input: isize) -> Option<isize> {
-    // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-    Some(lt::of(unsafe { ee_won_gui::inputobj::ee_won_input_real_text(w::input(input)?) } as isize))
+    Some(lt::of(ee_won_gui::inputobj::ee_won_input_real_text(w::input_handle(input)?) as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).
@@ -190,8 +189,7 @@ fn browser(
     e: isize,
 ) -> isize {
     let r = w::member(b, ee_won_gui::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>());
-    // SAFETY: a live browser's Rust record
-    unsafe { ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e) }
+    ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e)
 }
 
 /// `((BrowserComponent*)b)->Go(text)`.
@@ -349,17 +347,14 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::TextAreaAddSegment => {
             let text = w::text_or_empty(b);
             let font = w::member(a, ee_won_gui::records::EE_WON_TEXT_AREA_FONT_AT);
-            // SAFETY: a live game text area, its live font (or NULL); the text a GUIString for the call
-            unsafe {
-                ee_won_gui::guictor::ee_won_gui_add_segment(
-                    a as *mut std::ffi::c_void,
-                    Some(ee_won_gui::guisplit::ee_won_gui_text_game),
-                    gs(&text) as *const std::ffi::c_void,
-                    c as i32 as isize,
-                    font as *mut std::ffi::c_void,
-                    true,
-                )
-            };
+            ee_won_gui::guictor::ee_won_gui_add_segment(
+                a as *mut std::ffi::c_void,
+                Some(ee_won_gui::guisplit::ee_won_gui_text_game),
+                gs(&text) as *const std::ffi::c_void,
+                c as i32 as isize,
+                font as *mut std::ffi::c_void,
+                true,
+            );
             0
         }
         Op::TextAreaLineBreak => {
@@ -595,12 +590,8 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
 
 /// `TextArea`'s Rust area call (its registered object).
 fn text_call(area: isize, call: ee_won_gui::textobj::EeWonTextCall, x: isize) -> Option<isize> {
-    // SAFETY: the kind's type; the caller holds the area for the call
-    let t = unsafe {
-        ee_won_gui::registry::get::<ee_won_gui::textobj::EeWonText>(area, ee_won_gui::registry::EeWonGuiKind::Text)
-    }?;
-    // SAFETY: the area's live Rust object
-    Some(unsafe { ee_won_gui::textobj::ee_won_text_call(t, call, x, 0, 0) })
+    let t = ee_won_gui::registry::lookup::<ee_won_gui::textobj::EeWonText>(area)?;
+    Some(t.call(call, x, 0, 0))
 }
 
 thread_local! {

@@ -11,7 +11,6 @@
 #![allow(clippy::manual_is_multiple_of)]
 
 use super::*;
-use crate::geval::viewport_ffi::ee_ge_viewport_init;
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -458,10 +457,7 @@ fn viewport() -> GeViewport {
         camera.m[2][3] = range(-20, 20);
     }
     let (front, depth, fov) = (range(0, 20), range(0, 1000), range(0, 3));
-    let mut v = GeViewport::default();
-    // SAFETY: valid pointers
-    unsafe { ee_ge_viewport_init(&mut v, &view, &ortho, &camera, front, front + depth, fov) };
-    v
+    GeViewport::new(view, ortho, camera, front, front + depth, fov)
 }
 
 fn model() -> usize {
@@ -909,8 +905,7 @@ fn a_sphere_inside_the_view_is_visible_and_one_across_the_front_clips_it() {
     unsafe {
         let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
         let view = GeRectangle { left: 0.0, top: 0.0, right: 640.0, bottom: 480.0 };
-        let mut v = GeViewport::default();
-        ee_ge_viewport_init(&mut v, &view, &view, &GeTransformation::IDENTITY, 1.0, 100.0, 1.5);
+        let v = GeViewport::new(view, view, GeTransformation::IDENTITY, 1.0, 100.0, 1.5);
         ops();
         let (mut visible, mut clipped) = (false, true);
         ee_ge_rast_model_visible(
@@ -954,8 +949,7 @@ fn an_orthographic_box_below_the_rectangle_is_hidden_after_its_first_planes() {
         let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
         let view = GeRectangle { left: 0.0, top: 0.0, right: 640.0, bottom: 480.0 };
         let ortho = GeRectangle { left: -10.0, top: 10.0, right: 10.0, bottom: -10.0 };
-        let mut v = GeViewport::default();
-        ee_ge_viewport_init(&mut v, &view, &ortho, &GeTransformation::IDENTITY, 1.0, 100.0, 1.5);
+        let v = GeViewport::new(view, ortho, GeTransformation::IDENTITY, 1.0, 100.0, 1.5);
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 50.0;
         ops();

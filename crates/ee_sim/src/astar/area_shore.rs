@@ -7,8 +7,8 @@
 use std::ffi::{c_long, c_void};
 
 use crate::app::capture_record::{
-    ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit, ee_sim_capture_geom_enter,
-    ee_sim_capture_geom_leave, ee_sim_capture_geom_points, ee_sim_capture_geom_value as value,
+    capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
+    ee_sim_capture_geom_enter, ee_sim_capture_geom_leave, ee_sim_capture_geom_value as value,
 };
 use crate::astar::area_geom::{self, ShoreHost};
 use crate::astar::cm::EeAStarCmRecord;
@@ -36,8 +36,7 @@ struct Manager;
 
 impl ShoreHost for Manager {
     fn path_area_region(&mut self, tile: EeHullPoint, space: bool) -> Option<u16> {
-        // SAFETY: the registered record
-        let a = unsafe { cm_queries::ee_astar_cmq_area_at(record(), 3, tile.x, tile.y) };
+        let a = record().area_at(crate::astar::cm_queries::CmArea::PathArea, tile.x, tile.y);
         if a == 0 {
             return None;
         }
@@ -46,20 +45,12 @@ impl ShoreHost for Manager {
         Some(if space { p.space_region } else { p.water_body })
     }
     fn is_land(&mut self, tile: EeHullPoint) -> bool {
-        let c = crate::astar::cm_query::continent_at(record(), tile.x, tile.y);
+        let c = record().continent_at(tile.x, tile.y);
         // SAFETY: a live continent
         c != 0 && unsafe { cm_io::continent(c).category } == CATEGORY_LAND
     }
     fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
-        // SAFETY: the registered record
-        unsafe {
-            cm_queries::ee_astar_cmq_region_id(
-                record(),
-                tile.x,
-                tile.y,
-                if space { PATH_SPACE_REGION } else { PATH_WATER_BODY },
-            )
-        }
+        record().region_id(tile.x, tile.y, if space { PATH_SPACE_REGION } else { PATH_WATER_BODY })
     }
     fn map_size(&self) -> (u32, u32) {
         let r = record();
@@ -71,15 +62,14 @@ impl ShoreHost for Manager {
 ///
 /// # Safety
 /// `h` a live continent of the registered manager; `push` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
+pub unsafe fn ee_astar_continent_shore_next_to(
     h: u64,
     id: u16,
     ctx: *mut c_void,
     push: extern "C" fn(*mut c_void, c_long, c_long),
 ) {
     for t in shore(h).iter().rev() {
-        if id == 0 || cm_queries::ee_astar_cmq_is_next_to_area(record(), t.x, t.y, id) {
+        if id == 0 || cm_queries::is_next_to_area(record(), t.x, t.y, id) {
             push(ctx, t.x, t.y);
         }
     }
@@ -89,8 +79,7 @@ pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
 ///
 /// # Safety
 /// `h` a live continent of the registered manager; `ids` holds `n` ids; `push` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_shore_in_regions(
+pub unsafe fn ee_astar_continent_shore_in_regions(
     h: u64,
     ids: *const u16,
     n: usize,
@@ -108,13 +97,13 @@ pub unsafe extern "C" fn ee_astar_continent_shore_in_regions(
     }
     if outer {
         begin(AREA, 6);
-        ee_sim_capture_geom_points(own.as_ptr() as *const c_long, own.len(), false);
+        capture_geom_points(own.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
         value(ids.len() as i32);
         for &i in ids {
             value(i as i32);
         }
         value(kind as i32);
-        ee_sim_capture_geom_points(tiles.as_ptr() as *const c_long, tiles.len(), false);
+        capture_geom_points(tiles.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
         commit();
     }
     ee_sim_capture_geom_leave();

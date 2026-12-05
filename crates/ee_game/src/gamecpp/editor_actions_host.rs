@@ -4,7 +4,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
-use core::ptr::{addr_of, addr_of_mut, null_mut};
+use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;
@@ -154,13 +154,11 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
     let fv = |idx: usize| *f.add(idx);
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_CLEAR => {
-            let cm = addr_of!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-            ee_sim::astar::cm_inline::ee_astar_cm_clear_world(cm, rec::g_rts().mMap as usize as u64);
+            ee_sim::astar::cm_inline::clear_world(rec::g_rts().mMap as usize as u64);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_BUILD => {
-            let cm = addr_of!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-            ee_sim::astar::cm_inline::ee_astar_cm_build_regions_world(cm, rec::g_rts().mMap as usize as u64);
+            ee_sim::astar::cm_inline::build_regions_world(rec::g_rts().mMap as usize as u64);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
@@ -552,7 +550,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             let mut opts = Box::new(core::mem::zeroed::<EeGameOptionsObj>());
             for pl in &mut opts.players {
                 pl.name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-                crate::app::ffi::ee_app_options_player_default(addr_of_mut!(pl.fields));
+                pl.fields = crate::app::game_options::player_default();
             }
             opts.campaign_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
             opts.scenario_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };

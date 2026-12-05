@@ -203,38 +203,32 @@ pub unsafe fn formation_fields<'a>(formation: u64) -> &'a mut EeFormationFields 
 /// `formation` is a live formation, `units` live complex units; the caller holds the world.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
 #[allow(clippy::unnecessary_cast)]
-pub unsafe fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot> {
-    // SAFETY: the caller's contract
+pub fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot> {
+    // SAFETY: live formation and units handles
     let f = unsafe { formation_fields(formation) };
     let frame = frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading);
     let mut out =
         vec![EeFormationUnitSlot { position: [0.0; 3], unit: std::ptr::null_mut(), heading: 0.0 }; units.len()];
-    // SAFETY: the caller's contract; `out` holds one slot per unit
+    // SAFETY: `out` holds one slot per unit
     unsafe { place_into(f.mType as i32, f.mMinRadius, &frame, units, out.as_mut_ptr()) };
     out
 }
 
 /// `EEFormation::Arrange(group, slots)`: `Place` over the group's units, in the group's order.
-///
-/// # Safety
-/// As [`formation_place`]; `group` is a live `EEGroup`.
-pub unsafe fn formation_arrange(formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
+pub fn formation_arrange(formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
     let units: Vec<u64> = {
-        // SAFETY: the caller holds the world
+        // SAFETY: live group handle on simulation thread
         let token = unsafe { WorldRead::begin() };
-        // SAFETY: a live group
         let view = unsafe { GroupView::of(&token, group) };
         view.map_or(Vec::new(), |g| (0..g.len()).map(|i| g.unit_handle(i)).collect())
     };
-    // SAFETY: the caller's contract
-    unsafe { formation_place(formation, &units) }
+    formation_place(formation, &units)
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
 #[cfg(not(test))]
 fn heading_between(from: Vec3, to: Vec3) -> f32 {
-    // SAFETY: two points of three floats
-    unsafe { crate::units::uu_ffi::ee_units_uu_heading_between(&from, &to) }
+    crate::units::uu_ffi::heading_between(from, to)
 }
 #[cfg(test)]
 fn heading_between(from: Vec3, to: Vec3) -> f32 {

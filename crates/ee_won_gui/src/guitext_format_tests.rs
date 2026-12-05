@@ -29,13 +29,13 @@ unsafe extern "C" fn add_text(
         .collect();
     log(format!("{} text [{t}] {color:x} {} {lb}", area as usize, font as usize));
 }
-unsafe extern "C" fn line_break(area: *mut c_void) {
+extern "C" fn line_break(area: *mut c_void) {
     log(format!("{} break", area as usize));
 }
-unsafe extern "C" fn add_string(area: *mut c_void, s: *const c_void, color: i32, font: *mut c_void) {
+extern "C" fn add_string(area: *mut c_void, s: *const c_void, color: i32, font: *mut c_void) {
     log(format!("{} string {} {color:x} {}", area as usize, s as usize, font as usize));
 }
-unsafe extern "C" fn add_segment(area: *mut c_void, s: *mut c_void) {
+extern "C" fn add_segment(area: *mut c_void, s: *mut c_void) {
     log(format!("{} segment {}", area as usize, s as usize));
 }
 const SINK: EeWonFormatSink = EeWonFormatSink { add_text, line_break, add_string, add_segment };
@@ -175,14 +175,7 @@ fn the_formats_steps_reach_the_area_as_the_cpp_loop_made_them() {
     assert_eq!(take(), ["1 text [a] ab 2 false", "1 break", "1 string 5 ab 2", "1 text [b] ab 2 true"]);
 }
 
-unsafe extern "C" fn part_host(
-    _: *mut c_void,
-    op: crate::guihost::EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+fn part_host(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     log(format!("{op:?} {a:x} {b} {c} {d}"));
     0
 }
@@ -195,14 +188,10 @@ fn formatted_text_adds_one_segment_a_line() {
         let u: Vec<WChar> = s.encode_utf16().map(|c| c as WChar).collect();
         let n = u.len() as u16;
         let ws = std::mem::size_of::<WChar>() as u32;
-        let mut parts = vec![EeWonTextPart { start: 0, len: 0, line_break: false }; u.len() + 1];
-        // SAFETY: the units and the room
-        let k =
-            unsafe { ee_won_gui_text_split(u.as_ptr() as *const c_void, n, ws, lb, parts.as_mut_ptr(), parts.len()) };
-        let expect: Vec<String> = parts[..k]
-            .iter()
-            .map(|p| format!("TextAddPart 77 {} {} {}", p.start, p.len, p.line_break as i32))
-            .collect();
+        let wide_u: Vec<u32> = u.iter().map(|&c| c as u32).collect();
+        let parts = split_lines(&wide_u, lb);
+        let expect: Vec<String> =
+            parts.iter().map(|p| format!("TextAddPart 77 {} {} {}", p.start, p.len, p.line_break as i32)).collect();
         take();
         // SAFETY: the units; the logging host
         unsafe {

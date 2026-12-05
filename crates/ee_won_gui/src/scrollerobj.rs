@@ -10,8 +10,9 @@
 //! bars). A bar's own methods are called on its Rust object (`barobj`, through the op `BarOf`), its virtuals
 //! (`SetEnabled`) through the C++. `guiscroll` keeps the conditions' and the bars' numbers, as before.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use crate::barobj::EeWonScrollbar;
 use crate::compmem as mem;
@@ -77,16 +78,24 @@ struct State {
 
 /// The Rust Scroller (and ScrollbarScroller).
 pub struct EeWonScroller {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static SCROLLER_TABLE: HandleTable<EeWonScroller> = HandleTable::new(5);
+
+impl Handled for EeWonScroller {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &SCROLLER_TABLE
+    }
 }
 
 impl EeWonScroller {
     /// The constructors' state: no scroll area, no bars, both conditions Enable.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonScroller {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State { area: 0, horz: 0, vert: 0, vert_cond: 1, horz_cond: 1, setting: false }),
         }
@@ -102,8 +111,7 @@ impl EeWonScroller {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, 0),
             None => 0,
         }
     }
@@ -127,13 +135,12 @@ impl EeWonScroller {
         }
     }
     /// A bar's Rust object (NULL for no bar).
-    fn bar(&self, c: isize) -> Option<&EeWonScrollbar> {
+    fn bar(&self, c: isize) -> Option<Arc<EeWonScrollbar>> {
         if c == 0 {
             return None;
         }
-        let p = self.op(Op::BarOf, c, 0, 0) as *const EeWonScrollbar;
-        // SAFETY: the C++ bar's live Rust object (a shared reference: its calls out re-enter through the C ABI)
-        unsafe { p.as_ref() }
+        let p = self.op(Op::BarOf, c, 0, 0) as usize;
+        handles::lookup::<EeWonScrollbar>(p)
     }
     /// The `SmartPtr` assignment: the old object given back, then the new one held.
     fn assign(&self, slot: Slot, p: isize) {
@@ -378,38 +385,29 @@ impl Drop for EeWonScroller {
 }
 
 /// A new Rust Scroller for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_scroller_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonScroller {
-    let made = Box::into_raw(Box::new(EeWonScroller::new(component, host)));
+pub fn ee_won_scroller_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonScroller {
+    let made = handles::insert(EeWonScroller::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Scroller, made as *const c_void);
     made
 }
 
-/// # Safety
-/// `scroller` came from `ee_won_scroller_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_scroller_free(scroller: *mut EeWonScroller) {
+/// Frees a Rust Scroller (`scroller` came from `ee_won_scroller_new`, or is NULL).
+pub fn ee_won_scroller_free(scroller: *mut EeWonScroller) {
     if !scroller.is_null() {
         crate::registry::unregister(scroller as *const c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(scroller) });
+        drop(handles::remove::<EeWonScroller>(scroller as usize));
     }
 }
 
 /// One of Scroller's or ScrollbarScroller's methods (`EeWonScrollerCall`).
-///
-/// # Safety
-/// `scroller` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_scroller_call(
+pub fn ee_won_scroller_call(
     scroller: *const EeWonScroller,
     call: EeWonScrollerCall,
     a: isize,
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*scroller).call(call, a, b, c) }
+    handles::lookup::<EeWonScroller>(scroller as usize).map_or(0, |s| s.call(call, a, b, c))
 }
 
 #[cfg(test)]

@@ -29,8 +29,7 @@ pub fn all() -> Teams {
 }
 
 /// `mTeams[team].ContainsPlayer(player)` (false past the end).
-#[no_mangle]
-pub extern "C" fn ee_app_teams_contains(team: usize, player: u32) -> bool {
+pub fn ee_app_teams_contains(team: usize, player: u32) -> bool {
     with_teams(|t| t.get(team).is_some_and(|p| p.contains(&player)))
 }
 
@@ -66,8 +65,7 @@ unsafe fn calls(w: *const EeAppTeamsWorld) -> (impl Fn(u32) -> bool, impl Fn(u32
 ///
 /// # Safety
 /// As [`calls`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_ally(a: u32, b: u32, w: *const EeAppTeamsWorld) {
+pub unsafe fn ee_app_teams_ally(a: u32, b: u32, w: *const EeAppTeamsWorld) {
     // SAFETY: the caller's contract
     let (_, _, enemy) = unsafe { calls(w) };
     with_teams(|t| teams::add_alliance(t, a, b, &enemy));
@@ -77,8 +75,7 @@ pub unsafe extern "C" fn ee_app_teams_ally(a: u32, b: u32, w: *const EeAppTeamsW
 ///
 /// # Safety
 /// As [`calls`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_break(a: u32, b: u32, w: *const EeAppTeamsWorld) {
+pub unsafe fn ee_app_teams_break(a: u32, b: u32, w: *const EeAppTeamsWorld) {
     // SAFETY: the caller's contract
     let (present, _, enemy) = unsafe { calls(w) };
     with_teams(|t| teams::break_alliance(t, a, b, &present, &enemy));
@@ -88,8 +85,7 @@ pub unsafe extern "C" fn ee_app_teams_break(a: u32, b: u32, w: *const EeAppTeams
 ///
 /// # Safety
 /// As [`calls`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_remove(player: u32, w: *const EeAppTeamsWorld) {
+pub unsafe fn ee_app_teams_remove(player: u32, w: *const EeAppTeamsWorld) {
     // SAFETY: the caller's contract
     let (present, _, enemy) = unsafe { calls(w) };
     with_teams(|t| teams::remove_player(t, player, &present, &enemy));
@@ -99,8 +95,7 @@ pub unsafe extern "C" fn ee_app_teams_remove(player: u32, w: *const EeAppTeamsWo
 ///
 /// # Safety
 /// As [`calls`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_rebuild(count: u32, w: *const EeAppTeamsWorld) {
+pub unsafe fn ee_app_teams_rebuild(count: u32, w: *const EeAppTeamsWorld) {
     // SAFETY: the caller's contract
     let (_, observer, enemy) = unsafe { calls(w) };
     let rebuilt = teams::rebuild(count, &observer, &enemy);
@@ -108,8 +103,7 @@ pub unsafe extern "C" fn ee_app_teams_rebuild(count: u32, w: *const EeAppTeamsWo
 }
 
 /// The teams emptied (a new game, a world cleared).
-#[no_mangle]
-pub extern "C" fn ee_app_teams_clear() {
+pub fn ee_app_teams_clear() {
     with_teams(|t| t.clear());
 }
 
@@ -117,8 +111,7 @@ pub extern "C" fn ee_app_teams_clear() {
 ///
 /// # Safety
 /// `players` holds `n` ids.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_set(team: usize, players: *const u32, n: usize) {
+pub unsafe fn ee_app_teams_set(team: usize, players: *const u32, n: usize) {
     // SAFETY: the caller's contract
     let players = if n == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(players, n) }.to_vec() };
     with_teams(|t| {
@@ -133,8 +126,7 @@ pub unsafe extern "C" fn ee_app_teams_set(team: usize, players: *const u32, n: u
 ///
 /// # Safety
 /// `out` holds `cap` ids (NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_teams_get(team: usize, out: *mut u32, cap: usize) -> usize {
+pub unsafe fn ee_app_teams_get(team: usize, out: *mut u32, cap: usize) -> usize {
     with_teams(|t| {
         if team == usize::MAX {
             return t.len();

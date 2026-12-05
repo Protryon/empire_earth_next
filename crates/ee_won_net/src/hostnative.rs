@@ -15,6 +15,7 @@
 use std::ffi::{c_uint, c_void, CString};
 use std::sync::Mutex;
 
+use crate::cfile::{c_path, CFile};
 use crate::hostop::Obj;
 use crate::hostop::{
     Reply, EE_WON_HOST_FILE_CLOSE, EE_WON_HOST_FILE_FIRST_CHAR, EE_WON_HOST_FILE_OPEN, EE_WON_HOST_FILE_READ,
@@ -24,21 +25,15 @@ use crate::hostop::{
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_int, c_uint, c_void};
+    #[cfg(windows)]
+    use std::ffi::{c_char, c_void};
+    use std::ffi::{c_int, c_uint};
+    // the platform layer (ee_base plat_sys)
+    pub use ee_base::plat_sys::file::imp::{
+        PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen, PlatPathGetAttributes,
+    };
     extern "C" {
-        // the platform layer (ee_plat_sys, ee_plat_core)
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatFileOpen(path: *const c_char, access: u32) -> *mut c_void;
-        pub fn PlatFileClose(file: *mut c_void) -> i32;
-        pub fn PlatFileGetSize(file: *mut c_void) -> u32;
-        pub fn PlatFileGetWriteTime(file: *mut c_void, time: *mut u64) -> i32;
-        pub fn PlatTimeMilliseconds64() -> u64;
         // the CRT
-        pub fn fclose(file: *mut c_void) -> c_int;
-        pub fn fwrite(data: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn fgetc(file: *mut c_void) -> c_int;
         pub fn rand() -> c_int;
         pub fn srand(seed: c_uint);
         #[cfg(windows)]
@@ -51,38 +46,6 @@ const PLAT_ATTR_INVALID: u32 = 0xFFFF_FFFF;
 const PLAT_FILE_READ: u32 = 0x1;
 /// 1601-01-01 to 1970-01-01 in 100 ns units (WONFile's modify time)
 const FILETIME_1970: u64 = 116_444_736_000_000_000;
-
-/// A C string of the bytes up to the first NUL (`std::string(data, len).c_str()`).
-fn c_path(data: &[u8]) -> CString {
-    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-    // no NUL left in the slice
-    CString::new(&data[..end]).unwrap_or_default()
-}
-
-/// `PlatFOpen(path, mode)` (null when it does not open).
-pub(crate) fn plat_fopen(path: &[u8], mode: &std::ffi::CStr) -> *mut c_void {
-    let p = c_path(path);
-    // SAFETY: C strings
-    unsafe { sys::PlatFOpen(p.as_ptr(), mode.as_ptr()) }
-}
-
-/// `fwrite(data, 1, length, file)`.
-///
-/// # Safety
-/// `file` is an open `FILE*`.
-pub(crate) unsafe fn fwrite(file: *mut c_void, data: &[u8]) -> usize {
-    // SAFETY: the caller's open file; the bytes
-    unsafe { sys::fwrite(data.as_ptr().cast(), 1, data.len(), file) }
-}
-
-/// `fclose(file)`.
-///
-/// # Safety
-/// `file` is an open `FILE*`, closed once.
-pub(crate) unsafe fn fclose(file: *mut c_void) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { sys::fclose(file) }
-}
 
 /// `utime(path, {time, time})`: the file's access and modify times (the path as given; nothing when it fails).
 pub(crate) fn set_file_time(path: &[u8], time: i64) {
@@ -201,23 +164,17 @@ pub(crate) fn crt_srand_and_rand(seed: bool) -> i32 {
 
 /// [`crt_srand_and_rand`] for the C++ `ServerContext::CopyAddresses` (its own static until R6 WON lobby and network
 /// round 37).
-#[no_mangle]
-pub extern "C" fn ee_won_crt_rand(seed: bool) -> i32 {
+pub fn ee_won_crt_rand(seed: bool) -> i32 {
     crt_srand_and_rand(seed)
 }
 
 /// The first character of a text-mode open: -2 for no file, -1 for an empty one.
 fn first_char(path: &[u8]) -> i64 {
-    let p = c_path(path);
-    // SAFETY: C strings; the file closed below
-    let file = unsafe { sys::PlatFOpen(p.as_ptr(), c"r".as_ptr()) };
-    if file.is_null() {
+    let Some(mut file) = CFile::open_bytes(path, c"r") else {
         return -2;
-    }
-    // SAFETY: the open file
-    let c = unsafe { sys::fgetc(file) };
-    // SAFETY: as above
-    unsafe { sys::fclose(file) };
+    };
+    let c = file.getc();
+    drop(file);
     if c < 0 {
         -1
     } else {
@@ -239,16 +196,12 @@ pub(crate) fn read_proxy_file(dir: &[u8]) {
     proxy.0 = true;
     let mut name = dir.to_vec();
     name.extend_from_slice(b"_wonwebproxy.txt");
-    let p = c_path(&name);
-    // SAFETY: C strings; the file closed below
-    let file = unsafe { sys::PlatFOpen(p.as_ptr(), c"r".as_ptr()) };
-    if file.is_null() {
+    let Some(mut file) = CFile::open_bytes(&name, c"r") else {
         return;
-    }
+    };
     let mut line = Vec::new();
     while line.len() < 499 {
-        // SAFETY: the open file
-        let c = unsafe { sys::fgetc(file) };
+        let c = file.getc();
         if c < 0 {
             break;
         }
@@ -257,8 +210,7 @@ pub(crate) fn read_proxy_file(dir: &[u8]) {
             break;
         }
     }
-    // SAFETY: as above
-    unsafe { sys::fclose(file) };
+    drop(file);
     // the buffer read as a C string, then cut at its newline
     if let Some(end) = line.iter().position(|&b| b == 0) {
         line.truncate(end);
@@ -300,8 +252,7 @@ pub fn file_directory() -> Vec<u8> {
 ///
 /// # Safety
 /// `dir` holds `len` bytes, or is NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_set_file_directory(dir: *const u8, len: usize) {
+pub unsafe fn ee_won_api_set_file_directory(dir: *const u8, len: usize) {
     // SAFETY: the caller's bytes
     let mut d = unsafe { crate::ffi::bytes(dir, len) }.to_vec();
     if let Some(&last) = d.last() {
@@ -316,51 +267,39 @@ pub unsafe extern "C" fn ee_won_api_set_file_directory(dir: *const u8, len: usiz
 ///
 /// # Safety
 /// `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_file_directory(sink: crate::ffi::EeWonByteSink, context: *mut c_void) {
+pub unsafe fn ee_won_api_file_directory(sink: crate::ffi::EeWonByteSink, context: *mut c_void) {
     // SAFETY: the caller's sink
     unsafe { crate::ffi::give(sink, context, &file_directory()) };
 }
 
-/// The op's file (a `FILE*`, 0: none), closed when the op goes.
+/// The op's file (none: no file), closed when the op goes.
 #[derive(Default)]
-pub(crate) struct OpFile(Mutex<usize>);
+pub(crate) struct OpFile(Mutex<Option<CFile>>);
 
 impl OpFile {
-    fn take(&self) -> usize {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    fn file(&self) -> std::sync::MutexGuard<'_, Option<CFile>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn close(&self) {
-        let f = self.take();
-        if f != 0 {
-            // SAFETY: the file this op opened
-            unsafe { sys::fclose(f as *mut c_void) };
-        }
+        let f = self.file().take();
+        drop(f);
     }
     fn open(&self, path: &[u8]) -> bool {
         self.close();
-        let p = c_path(path);
-        // SAFETY: C strings
-        let f = unsafe { sys::PlatFOpen(p.as_ptr(), c"rb".as_ptr()) } as usize;
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = f;
-        f != 0
+        let f = CFile::open_bytes(path, c"rb");
+        let opened = f.is_some();
+        *self.file() = f;
+        opened
     }
     fn read(&self, length: i64) -> Vec<u8> {
-        let f = *self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if f == 0 {
+        let mut file = self.file();
+        let Some(f) = file.as_mut() else {
             return Vec::new();
-        }
+        };
         let mut buf = vec![0u8; length.max(0) as usize];
-        // SAFETY: the open file and a buffer of the length
-        let n = unsafe { sys::fread(buf.as_mut_ptr().cast(), 1, buf.len(), f as *mut c_void) };
+        let n = f.read(&mut buf);
         buf.truncate(n);
         buf
-    }
-}
-
-impl Drop for OpFile {
-    fn drop(&mut self) {
-        self.close();
     }
 }
 
@@ -368,8 +307,7 @@ impl Drop for OpFile {
 pub(crate) fn answer(file: &OpFile, code: i32, n: [i64; 2], data: &[u8]) -> Option<Reply> {
     match code {
         // `(DWORD)WONTickCount()`
-        // SAFETY: the platform clock
-        EE_WON_HOST_TICK => num(i64::from(unsafe { sys::PlatTimeMilliseconds64() } as u32)),
+        EE_WON_HOST_TICK => num(i64::from(ee_base::plat_core::time::PlatTimeMilliseconds64() as u32)),
         // SAFETY: the CRT's
         EE_WON_HOST_RAND => num(i64::from(unsafe { sys::rand() })),
         EE_WON_HOST_SRAND => {

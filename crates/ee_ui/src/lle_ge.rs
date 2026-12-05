@@ -638,15 +638,8 @@ pub(crate) fn form_help_clear() {
 }
 
 pub(crate) fn control_help_string(control: usize) -> bool {
-    let rec = with_tl_wstr(&HELP_STRING, |s| s.rec);
-    let mut out = ee_base::ustring::EeUWideStringObj { rec };
-    crate::ctlslots::slot_of(
-        control as Cpp,
-        crate::controlobj::EeUiControlSlot::GetHelpString,
-        (&mut out as *mut ee_base::ustring::EeUWideStringObj) as isize,
-        0,
-        &crate::ctlslots::NO_F,
-    ) != 0
+    // the virtual call (`CTL(control)->GetHelpString(sUIFormHelpString)`), not `UIControl`'s base body
+    with_tl_wstr(&HELP_STRING, |s| crate::ctlslots::help_string(control as Cpp, s as *mut _ as isize))
 }
 
 pub(crate) fn event_initialize(event: usize) {

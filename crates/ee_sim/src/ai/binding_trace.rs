@@ -47,14 +47,12 @@ pub fn mode() -> i32 {
 }
 
 /// Whether the binding trace is on.
-#[no_mangle]
-pub extern "C" fn ee_ai_binding_trace_on() -> bool {
+pub fn ee_ai_binding_trace_on() -> bool {
     mode() > 0
 }
 
 /// Registers the trace's output.
-#[no_mangle]
-pub extern "C" fn ee_ai_binding_trace_set_out(out: EeAiBindingTraceOut) {
+pub fn ee_ai_binding_trace_set_out(out: EeAiBindingTraceOut) {
     OUT.store(out as usize, Ordering::Relaxed);
 }
 
@@ -178,7 +176,6 @@ fn line(head: &str, text: &str) -> String {
 ///
 /// # Safety
 /// `state` is the binding's live state; `name` NUL-terminated.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_binding_trace_enter(state: *mut std::ffi::c_void, name: *const c_char) {
     if mode() == 0 {
         return;
@@ -193,7 +190,6 @@ pub unsafe extern "C-unwind" fn ee_ai_binding_trace_enter(state: *mut std::ffi::
 ///
 /// # Safety
 /// As [`ee_ai_binding_trace_enter`].
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_binding_trace_leave(
     state: *mut std::ffi::c_void,
     name: *const c_char,
@@ -213,8 +209,7 @@ pub unsafe extern "C-unwind" fn ee_ai_binding_trace_leave(
 ///
 /// # Safety
 /// The texts are `len` bytes each (or null with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_binding_trace_step(
+pub unsafe fn ee_ai_binding_trace_step(
     player: i64,
     what: *const c_char,
     view: *const u8,

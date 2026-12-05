@@ -18,7 +18,7 @@ use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::{set_units, units_of, Game};
+use crate::units::uu_host::{units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
@@ -246,8 +246,7 @@ pub(crate) fn uca_call(what: i32, class: u64, unit: u64, a: u64, p: &mut [f32; 4
 ///
 /// # Safety
 /// `list` is the `EeUnitsClsIo::list` of a running operation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_push(list: *mut EeUnitsClsListHandle, x: i32, y: i32) {
+pub unsafe fn ee_units_cls_push(list: *mut EeUnitsClsListHandle, x: i32, y: i32) {
     // SAFETY: the caller's contract
     unsafe { (*list).tiles.push([x, y]) }
 }
@@ -369,10 +368,9 @@ impl TrHost for ClsGame {
         ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
-        // EEGetPathLengthTo(unit, tile, 0x10, walls): ee_units_uu_path_length_to (its note included)
+        // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
         let mut at = [tile[0], tile[1]];
-        // SAFETY: a live unit, a local tile
-        let length = unsafe { crate::units::uu_ffi::ee_units_uu_path_length_to(unit, &mut at, 0x10, u8::from(walls)) };
+        let length = crate::units::uu_ffi::path_length_to(unit, &mut at, 0x10, walls);
         *tile = [at[0], at[1]];
         length
     }
@@ -666,11 +664,8 @@ impl ConditionHost for ClsGame {
         // the unit in its air traffic control's landing or take-off queue
         let control = self.ask(EE_UNITS_CLS_R_ATC, unit, 0) as usize as *mut crate::units::atc::EeUnitsAtc;
         let plane = unit as usize as *mut c_void;
-        // SAFETY: the player's live control and unit
-        unsafe {
-            crate::units::atc::ee_units_atc_queue_position(control, plane, 1) >= 0
-                || crate::units::atc::ee_units_atc_queue_position(control, plane, 0) >= 0
-        }
+        crate::units::atc::host_queue_position(control, plane, 1) >= 0
+            || crate::units::atc::host_queue_position(control, plane, 0) >= 0
     }
 }
 
@@ -700,15 +695,13 @@ unsafe fn set_tile(p: *mut [c_long; 2], t: Tile) {
 }
 
 /// `EEUnitClass::CanUnloadAt`.
-#[no_mangle]
-pub extern "C" fn ee_units_tr_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
+pub fn ee_units_tr_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
     let (mut h, cls) = game(class);
     tr::can_unload_at(&mut h, cls, transport, x, y)
 }
 
 /// `EEUnitClass::CanLoad`.
-#[no_mangle]
-pub extern "C" fn ee_units_tr_can_load(class: u64, transport: u64, unit: u64) -> bool {
+pub fn ee_units_tr_can_load(class: u64, transport: u64, unit: u64) -> bool {
     let (mut h, cls) = game(class);
     tr::can_load(&mut h, cls, transport, unit)
 }
@@ -717,8 +710,7 @@ pub extern "C" fn ee_units_tr_can_load(class: u64, transport: u64, unit: u64) ->
 ///
 /// # Safety
 /// `tiles` points to three `U2DPoint<long>`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_can_unload_near(
+pub unsafe fn ee_units_tr_can_unload_near(
     class: u64,
     transport: u64,
     cargo: u64,
@@ -732,34 +724,11 @@ pub unsafe extern "C" fn ee_units_tr_can_unload_near(
     tr::can_unload_near(&mut h, cls, transport, cargo, u, f, d)
 }
 
-/// `EEUnitClass::FindGatheringTile` (`units` a `std::vector<EEComplexUnit*>`).
-///
-/// # Safety
-/// `units` is a live vector; `out` two writable `long`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_gathering_tile(
-    class: u64,
-    units: *const c_void,
-    x: i32,
-    y: i32,
-    out: *mut [c_long; 2],
-) -> i32 {
-    let (mut h, cls) = game(class);
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut t = tile(out);
-        let r = tr::find_gathering_tile(&mut h, cls, &units_of(units), [x, y], &mut t);
-        set_tile(out, t);
-        r
-    }
-}
-
 /// `EEUnitClass::FindRendezvousTiles`.
 ///
 /// # Safety
-/// As [`ee_units_tr_gathering_tile`], two out tiles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_rendezvous_tiles(
+/// `units` is a live vector; two out tiles.
+pub unsafe fn ee_units_tr_rendezvous_tiles(
     class: u64,
     units: *const c_void,
     transport: u64,
@@ -780,8 +749,7 @@ pub unsafe extern "C" fn ee_units_tr_rendezvous_tiles(
 ///
 /// # Safety
 /// The destination and three writable out tiles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_unload_tiles(
+pub unsafe fn ee_units_tr_unload_tiles(
     class: u64,
     transport: u64,
     destination: *const [c_long; 2],
@@ -801,31 +769,6 @@ pub unsafe extern "C" fn ee_units_tr_unload_tiles(
     }
 }
 
-/// `EEUnitClass::FilterLoadable` (`units` and `rejected` `std::vector<EEComplexUnit*>`s).
-///
-/// # Safety
-/// Two live vectors.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_filter_loadable(
-    class: u64,
-    units: *mut c_void,
-    transport: u64,
-    rejected: *mut c_void,
-) {
-    let (mut h, cls) = game(class);
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut list = units_of(units);
-        let mut out = units_of(rejected);
-        let before = out.len();
-        tr::filter_loadable(&mut h, cls, &mut list, transport, &mut out);
-        if out.len() != before {
-            set_units(units, &list);
-            set_units(rejected, &out);
-        }
-    }
-}
-
 /// `FilterLoadable` over Rust lists.
 pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
     let (mut h, cls) = game(class);
@@ -833,55 +776,47 @@ pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64,
 }
 
 /// `EEUnitClass::HasArrived` of the naval transport.
-#[no_mangle]
-pub extern "C" fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
+pub fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
     let mut h = ClsGame(Game);
     tr::naval_has_arrived(&mut h, unit, value)
 }
 
 /// `EEUnitClass::GetHeightAt` (`class` the unit's class object).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
+pub fn ee_units_cls_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
     let mut h = ClsGame(Game);
     let fields = TrHost::class(&mut h, class);
     air::height_at(&mut h, fields, unit, Ge3DPoint { x, y, z })
 }
 
 /// `EEUnitClass::GetNextFlightState`.
-#[no_mangle]
-pub extern "C" fn ee_units_cls_next_flight_state(unit: u64) -> u32 {
+pub fn ee_units_cls_next_flight_state(unit: u64) -> u32 {
     air::next_flight_state(&mut ClsGame(Game), unit)
 }
 
 /// `EEUnitClass::ApproachRunway` (`class` the plane's class object).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_cls_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
     let (mut h, cls) = game(class);
     air::approach_runway(&mut h, class, cls.0, unit, dx, dy);
 }
 
 /// `EEUnitClass::TakeOffFromRunway`.
-#[no_mangle]
-pub extern "C" fn ee_units_cls_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_cls_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
     let (mut h, cls) = game(class);
     air::take_off_from_runway(&mut h, class, cls.0, unit, dx, dy);
 }
 
 /// `EEGetFacingQuarter`.
-#[no_mangle]
-pub extern "C" fn ee_units_cls_facing_quarter(x: i32, y: i32) -> i32 {
+pub fn ee_units_cls_facing_quarter(x: i32, y: i32) -> i32 {
     bld::facing_quarter(&mut ClsGame(Game), x, y)
 }
 
 /// A navy yard's facing at a tile (`GetNavyYardFacing`).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_navy_yard_facing(x: u32, y: u32) -> i32 {
+pub fn ee_units_cls_navy_yard_facing(x: u32, y: u32) -> i32 {
     bld::navy_yard_facing(&mut ClsGame(Game), x, y)
 }
 
 /// `EEGetDockFacing`.
-#[no_mangle]
-pub extern "C" fn ee_units_cls_dock_facing(x: u32, y: u32) -> i32 {
+pub fn ee_units_cls_dock_facing(x: u32, y: u32) -> i32 {
     bld::dock_facing(&mut ClsGame(Game), x, y)
 }
 
@@ -891,8 +826,7 @@ pub fn tiles_level(tiles: &[Tile]) -> bool {
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
-#[no_mangle]
-pub extern "C" fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
+pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
     let mut h = ClsGame(Game);
     if passers {
         bld::passer_near(&mut h, unit)
@@ -902,18 +836,13 @@ pub extern "C" fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
 }
 
 /// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
+pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
     let (mut h, cls) = game(class);
     air::landing_has_arrived(&mut h, cls.0, unit, value, animal)
 }
 
 // ---- the trigger answers (cls_condition.rs) over `ee_units_cls_cond_host` (EEUnitAI.cpp)
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, EeUnitsCondIo};
-
-extern "C" {
-    pub(crate) fn ee_units_cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64;
-}
 
 /// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
 /// (uai_fwd_view.rs).
@@ -924,7 +853,7 @@ pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut
     // SAFETY: the caller's contract
     unsafe {
         crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
-            .unwrap_or_else(|| ee_units_cls_cond_host(op, a, b, c, d, io))
+            .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d, io.cast()))
     }
 }
 
@@ -1128,8 +1057,7 @@ impl CondHost for ClsGame {
 
 /// `EEUnitClass::EvaluateCondition`: the answer (0, 1, 2), or a shot's kind for ee_combat's answer (-1 the torpedo,
 /// -2 the missile, -3 the projectile).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i32 {
+pub fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i32 {
     match cond::condition(&mut ClsGame(Game), class, unit, event) {
         Answer::Value(v) => v,
         Answer::Combat(CombatKind::Torpedo) => -1,
@@ -1139,8 +1067,7 @@ pub extern "C" fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i
 }
 
 /// `EEUnitClass::BaseEvaluateCondition` (the common answer of the class `class`).
-#[no_mangle]
-pub extern "C" fn ee_units_cls_base_condition(class: u64, unit: u64, event: u32) -> i32 {
+pub fn ee_units_cls_base_condition(class: u64, unit: u64, event: u32) -> i32 {
     let mut h = ClsGame(Game);
     let fields = CondHost::class(&mut h, class);
     cond::base(&mut h, class, fields, unit, event)

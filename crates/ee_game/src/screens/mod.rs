@@ -135,7 +135,7 @@
 
 pub mod actions;
 #[cfg(not(test))]
-mod actions_ffi;
+pub(crate) mod actions_ffi;
 pub mod camera;
 #[cfg(not(test))]
 mod camera_ffi;
@@ -183,7 +183,7 @@ pub mod editor_actions;
 pub(crate) mod editor_actions_ffi;
 pub mod editor_area;
 #[cfg(not(test))]
-mod editor_area_ffi;
+pub(crate) mod editor_area_ffi;
 pub mod editor_brush;
 mod editor_calls;
 pub mod editor_conditions;
@@ -191,6 +191,7 @@ pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;
+pub(crate) mod handle_table;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -229,7 +230,7 @@ mod editor_object_ffi;
 pub mod editor_place;
 pub mod editor_players;
 #[cfg(not(test))]
-mod editor_players_ffi;
+pub(crate) mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
@@ -258,12 +259,12 @@ mod editor_shells;
 mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
-mod editor_subscreens_ffi;
+pub(crate) mod editor_subscreens_ffi;
 pub mod editor_tabsx;
 pub mod editor_tech;
 pub mod editor_terrain;
 #[cfg(not(test))]
-mod editor_terrain_ffi;
+pub(crate) mod editor_terrain_ffi;
 pub mod editor_trigger;
 #[cfg(not(test))]
 mod editor_trigger_ffi;
@@ -363,7 +364,7 @@ pub mod ping;
 pub(crate) mod dialog_inputs_ffi;
 // the wall and gate placements' start and end, absent from a test binary
 #[cfg(not(test))]
-mod placement_ffi;
+pub(crate) mod placement_ffi;
 // the screens' question answers (the C++ question shims' callbacks), absent from a test binary
 pub mod portrait;
 #[cfg(not(test))]
@@ -407,7 +408,7 @@ pub mod shells_chat;
 pub mod shells_dialog;
 pub mod shells_editor;
 #[cfg(not(test))]
-mod shells_ffi;
+pub(crate) mod shells_ffi;
 // the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)
 /// UIControl's once-virtual members' game kinds (LLE/UI round 11).
 #[cfg(not(test))]
@@ -546,7 +547,7 @@ pub(crate) mod uit_world;
 pub(crate) use ui_objects_ffi::post_if_ui;
 pub mod ui_thread;
 #[cfg(not(test))]
-mod ui_thread_ffi;
+pub(crate) mod ui_thread_ffi;
 pub mod unit_hack;
 pub(crate) mod unit_hack_calls;
 #[cfg(not(test))]

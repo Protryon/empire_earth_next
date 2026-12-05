@@ -26,7 +26,6 @@ fn of(o: *mut c_void, kind: K) -> Option<*mut c_void> {
 ///
 /// # Safety
 /// `o` is a live C++ op (its `RefCount*`).
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_op_run(o: *mut c_void) {
     // SAFETY (each arm): the op's live Rust object of the class; the op is live
     unsafe {
@@ -48,7 +47,6 @@ pub unsafe extern "C" fn ee_won_virt_op_run(o: *mut c_void) {
 ///
 /// # Safety
 /// As [`ee_won_virt_op_run`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_op_cleanup(o: *mut c_void) {
     // SAFETY (each arm): as above
     unsafe {
@@ -72,7 +70,6 @@ pub unsafe extern "C" fn ee_won_virt_op_cleanup(o: *mut c_void) {
 ///
 /// # Safety
 /// As [`ee_won_virt_op_run`]; `child` is the live sub-op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_op_callback(o: *mut c_void, child: *mut c_void, param: i32) -> bool {
     // SAFETY: as above
     of(o, K::HostOp).is_some_and(|x| unsafe { crate::hostop::ee_won_hostop_callback(x.cast(), param, child) })
@@ -99,7 +96,6 @@ unsafe fn socketop_step(o: *mut c_void, cont: bool) -> c_long {
 ///
 /// # Safety
 /// As [`socketop_step`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_socketop_start(o: *mut c_void) -> c_long {
     // SAFETY: the contract
     unsafe { socketop_step(o, false) }
@@ -109,7 +105,6 @@ pub unsafe extern "C" fn ee_won_virt_socketop_start(o: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// As [`socketop_step`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_socketop_continue(o: *mut c_void) -> c_long {
     // SAFETY: the contract
     unsafe { socketop_step(o, true) }
@@ -119,7 +114,6 @@ pub unsafe extern "C" fn ee_won_virt_socketop_continue(o: *mut c_void) -> c_long
 ///
 /// # Safety
 /// As [`socketop_step`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_socketop_duplicate(o: *mut c_void) -> *mut c_void {
     // SAFETY: the op's live Rust object
     of(o, K::SocketOp).map_or(null_mut(), |x| unsafe { crate::sockops::ee_won_socketop_duplicate(x.cast()) })
@@ -131,7 +125,6 @@ pub unsafe extern "C" fn ee_won_virt_socketop_duplicate(o: *mut c_void) -> *mut 
 ///
 /// # Safety
 /// `s` is a live C++ socket (its `RefCount*`).
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_socket_hook(s: *mut c_void, which: i32) {
     // SAFETY (each arm): the socket's live Rust object of the class
     unsafe {
@@ -167,7 +160,6 @@ pub unsafe extern "C" fn ee_won_virt_socket_hook(s: *mut c_void, which: i32) {
 ///
 /// # Safety
 /// `conn` is a live C++ routing connection.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_virt_route(conn: *mut c_void, which: i32, _op: *mut c_void, _ty: u8) -> *mut c_void {
     if which == 0 {
         return null_mut();

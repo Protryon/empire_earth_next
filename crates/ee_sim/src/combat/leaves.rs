@@ -316,30 +316,23 @@ pub fn firing_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target
     }
 }
 
-/// `EEGetFiringPosition` (`firing` 1) or `EEGetLeadPosition` (0) of `attacker` on `target` over `host` (the point in
-/// and out).
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context, `point` to three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_attack_position(
-    firing: i32,
+/// `EEGetFiringPosition` (`firing` true) or `EEGetLeadPosition` (false) of `attacker` on `target` over `host`.
+pub fn host_attack_position(
+    firing: bool,
     attacker: u64,
     target: u64,
-    host: *const crate::combat::world::EeCombatWorldHost,
-    point: *mut [f32; 3],
+    host: &crate::combat::world::EeCombatWorldHost,
+    point: &mut [f32; 3],
 ) {
-    let mut world = unsafe { *host };
+    let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
-    // SAFETY: the function's contract
-    let p = unsafe { &mut *point };
-    let mut out = Ge3DPoint { x: p[0], y: p[1], z: p[2] };
-    if firing != 0 {
+    let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
+    if firing {
         firing_position(h, attacker, target, &mut out);
     } else {
         lead_position(h, attacker, target, &mut out);
     }
-    *p = [out.x, out.y, out.z];
+    *point = [out.x, out.y, out.z];
 }
 
 fn tile_seen<H: WorldHost>(
@@ -402,19 +395,10 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_is_seen_by(
-    unit: u64,
-    player: u64,
-    explored: i32,
-    host: *const crate::combat::world::EeCombatWorldHost,
-) -> bool {
-    let mut world = unsafe { *host };
+pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::combat::world::EeCombatWorldHost) -> bool {
+    let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
-    is_seen_by(h, unit, player, explored != 0)
+    is_seen_by(h, unit, player, explored)
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
@@ -522,37 +506,28 @@ pub fn hit_distance_squared<H: WorldHost>(
 }
 
 /// `EEFindDropLocation` of `unit` on `target` (0: its goal's) over `host`: the target out, the point in `point`.
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context, `point` to three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_find_drop_location(
+pub fn host_find_drop_location(
     unit: u64,
     target: u64,
-    host: *const crate::combat::world::EeCombatWorldHost,
-    point: *mut [f32; 3],
+    host: &crate::combat::world::EeCombatWorldHost,
+    point: &mut [f32; 3],
 ) -> u64 {
-    let mut world = unsafe { *host };
+    let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     let (target, location) = find_drop_location(h, unit, target);
-    // SAFETY: the function's contract
-    unsafe { *point = [location.x, location.y, location.z] };
+    *point = [location.x, location.y, location.z];
     target
 }
 
 /// `EEGetHitDistanceSquared(unit, target, x, y)` over `host`.
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_hit_distance_squared(
+pub fn host_hit_distance_squared(
     unit: u64,
     target: u64,
     x: f32,
     y: f32,
-    host: *const crate::combat::world::EeCombatWorldHost,
+    host: &crate::combat::world::EeCombatWorldHost,
 ) -> f32 {
-    let mut world = unsafe { *host };
+    let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     hit_distance_squared(h, unit, target, x, y)
 }
@@ -598,21 +573,6 @@ pub fn can_target_class(i: &EeCombatTargetableIn) -> bool {
         return result;
     }
     i.land_building != 0 || i.computer != 0
-}
-
-/// `EEUUGetIsUnitClassTargetable` (`can_target` 0) or `EECanTargetClass` (1) of the record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_targetable(input: *const EeCombatTargetableIn, can_target: i32) -> bool {
-    // SAFETY: the function's contract
-    let i = unsafe { &*input };
-    if can_target != 0 {
-        can_target_class(i)
-    } else {
-        targetable(i)
-    }
 }
 
 #[cfg(test)]

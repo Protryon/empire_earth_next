@@ -136,22 +136,19 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
     use crate::screens::editor_seunx::SewCall;
     use crate::screens::editor_whole::EeScreensSewAction as A;
     use crate::screens::editor_whole_ffi::*;
-    // SAFETY: each action is the tab's live `EESEARust`'s Rust action (or NULL), as the C++ passed it
-    unsafe {
-        match call {
-            SewCall::Wall(a, x0, y0, x1, y1, player, tech) => {
-                ee_screens_sew_wall(a as *mut A, x0, y0, x1, y1, player, tech)
-            }
-            SewCall::Gate(a, x, y, player, tech, direction) => {
-                ee_screens_sew_gate(a as *mut A, x, y, player, tech, direction);
-            }
-            SewCall::Moving(a) => return ee_screens_sew_moving(a as *const A) as i32,
-            SewCall::Cancel(a) => ee_screens_sew_cancel(a as *mut A),
-            SewCall::PickUp(a, id) => ee_screens_sew_pick_up(a as *mut A, id),
-            SewCall::PutDown(a) => ee_screens_sew_put_down(a as *mut A),
-            SewCall::PlaceUnit(a, player) => {
-                ee_screens_sew_place_unit(a as *mut A, player);
-            }
+    match call {
+        SewCall::Wall(a, x0, y0, x1, y1, player, tech) => {
+            ee_screens_sew_wall(a as *mut A, x0, y0, x1, y1, player, tech)
+        }
+        SewCall::Gate(a, x, y, player, tech, direction) => {
+            ee_screens_sew_gate(a as *mut A, x, y, player, tech, direction);
+        }
+        SewCall::Moving(a) => return ee_screens_sew_moving(a as *const A) as i32,
+        SewCall::Cancel(a) => ee_screens_sew_cancel(a as *mut A),
+        SewCall::PickUp(a, id) => ee_screens_sew_pick_up(a as *mut A, id),
+        SewCall::PutDown(a) => ee_screens_sew_put_down(a as *mut A),
+        SewCall::PlaceUnit(a, player) => {
+            ee_screens_sew_place_unit(a as *mut A, player);
         }
     }
     0

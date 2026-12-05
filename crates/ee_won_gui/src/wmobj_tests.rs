@@ -1,6 +1,5 @@
 use super::*;
 use crate::wmcache::EeWonWmRefKind;
-use crate::wmloop::ee_won_wm_set_at;
 use std::cell::RefCell as Cell;
 use std::collections::HashMap;
 
@@ -13,7 +12,7 @@ thread_local! {
     static ANSWERS: Cell<HashMap<(u32, isize), isize>> = Cell::new(HashMap::new());
 }
 
-unsafe extern "C" fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c, d)));
     let key = (op as u32, if op == Op::WmComp || op == Op::WmWin { a } else { 0 });
     ANSWERS.with(|m| m.borrow().get(&key).copied().unwrap_or(0))
@@ -146,7 +145,7 @@ fn nums(l: &str, skip: usize) -> Vec<i64> {
     l.split_whitespace().skip(skip).filter(|x| *x != "r").map(|x| x.parse::<i64>().unwrap()).collect()
 }
 
-unsafe extern "C" fn replay_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     type E = EeWonWmEvent;
     let rect_a = op == Op::WmScreenRect;
     let set_pos = op == Op::WmWin && a == EeWonWmWin::SetPosSize as isize;
@@ -224,13 +223,11 @@ fn state_lines() -> (String, String) {
     }
     let mut l = "list".to_string();
     // SAFETY: live
-    let n = unsafe { (*w).field(EeWonWmField::PopupCount as i32) };
-    for i in 0..n as usize {
-        // SAFETY: live
-        l += &format!(" {}", unsafe { ee_won_wm_popup_at(w, i) });
-    }
-    // SAFETY: live
     let wm = unsafe { &*w };
+    let n = wm.field(EeWonWmField::PopupCount as i32);
+    for i in 0..n as usize {
+        l += &format!(" {}", wm.st.borrow().popups.get(i).copied().unwrap_or(0));
+    }
     let g = |f: EeWonWmField| wm.field(f as i32);
     type F = EeWonWmField;
     let lp = format!(
@@ -252,8 +249,7 @@ fn state_lines() -> (String, String) {
         let n =
             g([F::WindowSetCount, F::EventCount, F::TimerCount, F::RemoveTimerCount, F::BroadcastCount][k as usize]);
         for i in 0..n as usize {
-            // SAFETY: live
-            sets += &format!(" {}", unsafe { ee_won_wm_set_at(w, k, i) });
+            sets += &format!(" {}", wm.set_at(k, i));
         }
     }
     (s, l + "\n" + &wm.cache_line() + "\n" + &lp + "\n" + &sets)
@@ -335,8 +331,7 @@ fn run_call(call: i64, v: &[i64]) -> (isize, Option<EeWonWmMouse>) {
             };
             // the caller's SmartPtr given back
             if let (Some(k), true) = (kind, r != 0) {
-                // SAFETY: the replay's host
-                unsafe { replay_host(std::ptr::null_mut(), Op::WmRef, k as isize, r, 0, 0) };
+                replay_host(std::ptr::null_mut(), Op::WmRef, k as isize, r, 0, 0);
             }
             r
         }
@@ -404,9 +399,9 @@ fn replay(text: &str) -> usize {
         } else if l.starts_with("op ") || l.starts_with("refs") {
             // the destructor's releases, then the world's reference counts
             let w = REPLAY.with(|r| r.borrow_mut().as_mut().unwrap().wm.take().unwrap());
-            let p = Box::into_raw(w);
-            // SAFETY: from Box::into_raw just above
-            unsafe { ee_won_wm_free(p) };
+            w.release_loop();
+            w.release_members();
+            w.release_caches();
             assert!(next_line().starts_with("refs"));
             assert!(next_line().starts_with("objs"));
         } else {

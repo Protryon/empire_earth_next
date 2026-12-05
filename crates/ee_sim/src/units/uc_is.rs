@@ -69,8 +69,7 @@ pub fn is(which: i32, c: &EeUnitsUnitClassFields, land_building: impl FnOnce() -
 
 /// `EEUnitClass::Is*()` (`which` an `EE_UNITS_UC_IS_*`) of the live class `class`.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_uc_is(class: u64, which: i32) -> bool {
+pub fn ee_units_uc_is(class: u64, which: i32) -> bool {
     use crate::units::uu::UuHost;
     let c = crate::units::uu_host::Game.class(class);
     if c.fields.is_null() {

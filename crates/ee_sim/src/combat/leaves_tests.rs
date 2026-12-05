@@ -257,8 +257,7 @@ fn can_target_class_keeps_balloons_for_buildings_and_computers() {
     assert!(!can_target_class(&i));
     i.unit_type = 0x10;
     assert!(can_target_class(&i));
-    // SAFETY: a live record
-    assert!(!unsafe { ee_combat_targetable(&class(9, 0x10), 1) });
+    assert!(!can_target_class(&class(9, 0x10)));
 }
 
 #[test]

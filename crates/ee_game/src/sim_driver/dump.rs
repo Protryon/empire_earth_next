@@ -12,35 +12,23 @@ use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
-/// cbindgen:ignore
-mod sys {
-    extern "C" {
-        // `EECPOutOfSynchChecksum` (ee_sim ai next_trace.rs)
-        pub fn ee_ai_out_of_synch_checksum() -> std::ffi::c_ulong;
-    }
-}
-
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
 fn pg_id(group: usize) -> i64 {
     // SAFETY: the group the player or town holds
-    unsafe { pg::ee_units_pg_id(group as *const _) as i64 }
+    i64::from(unsafe { pg::group_ref(group as u64) }.id())
 }
 
 /// A patrol group's town and loop flags.
 fn pg_flags(group: usize) -> (i64, i64) {
     // SAFETY: as pg_id
-    unsafe {
-        (pg::ee_units_pg_is_town_patrol(group as *const _) as i64, pg::ee_units_pg_is_loop(group as *const _) as i64)
-    }
+    let g = unsafe { pg::group_ref(group as u64) };
+    (i64::from(g.is_town_patrol()), i64::from(g.is_loop()))
 }
 
 /// A patrol group's points (complex units; 0: none).
 fn pg_points(group: usize) -> Vec<usize> {
     // SAFETY: as pg_id
-    unsafe {
-        let n = pg::ee_units_pg_point_count(group as *const _) as usize;
-        (0..n).map(|k| pg::ee_units_pg_point(group as *const _, k) as usize).collect()
-    }
+    unsafe { pg::group_ref(group as u64) }.points().iter().map(|&p| p as usize).collect()
 }
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
@@ -121,7 +109,7 @@ pub fn checksum_text() -> String {
         count,
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
-        x8(unsafe { sys::ee_ai_out_of_synch_checksum() } as i64),
+        x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
         ld(h(O::DmPhysInputs, 0, &[])),
     )
 }

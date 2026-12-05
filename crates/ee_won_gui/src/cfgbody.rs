@@ -37,6 +37,23 @@ pub enum EeWonCfgBody {
     FilterImage,
 }
 
+impl EeWonCfgBody {
+    pub(crate) fn from_i32(v: i32) -> Option<Self> {
+        const ALL: [EeWonCfgBody; 9] = [
+            EeWonCfgBody::FitText,
+            EeWonCfgBody::ContainerInstruction,
+            EeWonCfgBody::PercentPreParse,
+            EeWonCfgBody::SchemePreParse,
+            EeWonCfgBody::FontGet,
+            EeWonCfgBody::FontSet,
+            EeWonCfgBody::FontNamed,
+            EeWonCfgBody::ImageNamed,
+            EeWonCfgBody::FilterImage,
+        ];
+        ALL.get(usize::try_from(v).ok()?).copied()
+    }
+}
+
 /// The host's ops; `k` below is the config the body runs on.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,22 +149,14 @@ pub enum EeWonCfgBodyOp {
 
 /// The host: `ok` cleared by an op that threw (its exception kept in the frame).
 pub type EeWonCfgBodyHost = Option<
-    unsafe extern "C" fn(
-        frame: *mut c_void,
-        op: EeWonCfgBodyOp,
-        k: *mut c_void,
-        x: isize,
-        y: isize,
-        z: isize,
-        ok: *mut bool,
-    ) -> isize,
+    fn(frame: *mut c_void, op: EeWonCfgBodyOp, k: *mut c_void, x: isize, y: isize, z: isize, ok: &mut bool) -> isize,
 >;
 
 struct Thrown;
 type R<T> = Result<T, Thrown>;
 
 struct Ops {
-    f: unsafe extern "C" fn(*mut c_void, EeWonCfgBodyOp, *mut c_void, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, EeWonCfgBodyOp, *mut c_void, isize, isize, isize, &mut bool) -> isize,
     frame: *mut c_void,
     k: *mut c_void,
 }
@@ -159,8 +168,7 @@ impl Ops {
             return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
-        // SAFETY: the host's contract
-        let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
+        let r = (self.f)(self.frame, op, self.k, x, y, z, &mut ok);
         // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
         if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
@@ -340,48 +348,11 @@ fn run(o: &Ops, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> R<isize> {
 }
 
 /// The game's host: every op is cfggame.rs's (R6 WON round 55: WindowManager.cpp's CfgBodyHost gone).
-unsafe extern "C" fn no_host(
-    _: *mut c_void,
-    _: EeWonCfgBodyOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: *mut bool,
-) -> isize {
+fn no_host(_: *mut c_void, _: EeWonCfgBodyOp, _: *mut c_void, _: isize, _: isize, _: isize, _: &mut bool) -> isize {
     0
 }
 
 /// The body `which` of the game's config `k`: its answer, None when an op threw (its exception in the channel).
 pub(crate) fn game(k: *mut c_void, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> Option<isize> {
     run(&Ops { f: no_host, frame: std::ptr::null_mut(), k }, which, a, b, c).ok()
-}
-
-/// The body `which` of config `k` with the forward's arguments: 0 with its answer at `out`, 2 when an op threw
-/// (the host rethrows the frame's exception).
-///
-/// # Safety
-/// `host`, `frame` and `k` are the C++ end's; the arguments are what `which` says; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_body(
-    host: EeWonCfgBodyHost,
-    frame: *mut c_void,
-    k: *mut c_void,
-    which: EeWonCfgBody,
-    a: isize,
-    b: isize,
-    c: isize,
-    out: *mut isize,
-) -> i32 {
-    let Some(f) = host else { return 2 };
-    match run(&Ops { f, frame, k }, which, a, b, c) {
-        Ok(v) => {
-            if !out.is_null() {
-                // SAFETY: the contract
-                unsafe { *out = v };
-            }
-            0
-        }
-        Err(Thrown) => 2,
-    }
 }

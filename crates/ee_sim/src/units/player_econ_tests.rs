@@ -72,9 +72,8 @@ impl EconHost for Econ {
 }
 
 fn with_player(f: impl FnOnce(&mut Player<Host>)) {
-    let mut saved: EeUnitsPlayerSaved = unsafe { std::mem::zeroed() };
-    saved.mResourceCaps = [0, 0, 100, 100, 100, 100, 100];
-    let mut fields: EeUnitsPlayerFields = unsafe { std::mem::zeroed() };
+    let mut saved = EeUnitsPlayerSaved { mResourceCaps: [0, 0, 100, 100, 100, 100, 100], ..Default::default() };
+    let mut fields = EeUnitsPlayerFields::default();
     let mut h = Host::default();
     let mut p = Player { h: &mut h, saved: &mut saved, fields: &mut fields, stats: std::ptr::null() };
     f(&mut p);

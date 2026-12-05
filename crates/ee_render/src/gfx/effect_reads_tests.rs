@@ -286,7 +286,7 @@ fn the_unit_reads_its_physical_model() {
     assert_eq!(a.unit_frame(), EeGfxUnitFrame { frame: 7, animation: 2 });
     assert_eq!(a.beam_unit(), EeGfxBeamUnit { complex: true, animation: 2, frame: 7 });
     assert_eq!(ask(&w, &r, 1).beam_unit(), EeGfxBeamUnit::default());
-    let s = a.smoke_unit();
+    let s = a.smoke_unit(0x2c);
     assert!(s.has_unit && !s.has_tag_points);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(s.command, 6003);
@@ -298,10 +298,10 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
-    a.follow(|| moved_to = true);
+    let mut rec = EeGfxEffectRecord::new(0x1a);
+    a.follow(&mut rec, |_| moved_to = true);
     assert!(moved_to);
-    // SAFETY: the test's record
-    assert_eq!(unsafe { (*w.record).transformation.m }, moved(10.0, 20.0, 1.0));
+    assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
     let seed = crate::gfx::ffi_effect::ee_gfx_effect_random_seed();
     assert_eq!(a.spawn_point(5), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(crate::gfx::ffi_effect::ee_gfx_effect_random_seed(), seed, "no random draw without points");
@@ -310,12 +310,12 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     assert_eq!(a.vent_count(), 0);
     assert_eq!(a.spawn_count(), 0);
     // the emitter follows its unit (flag 1) without a list: its position in its unscaled location
-    let e = a.emitter_unit();
+    let e = a.emitter_unit(0);
     assert!(e.has_unit && e.complex && e.dead);
     assert_eq!(e.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(e.transformation.m, moved(10.0, 20.0, 1.0));
     assert_eq!(e.hit_points, 40);
-    let plain = ask(&w, &r, 1).emitter_unit();
+    let plain = ask(&w, &r, 1).emitter_unit(0);
     assert!(plain.has_unit && !plain.complex);
     assert_eq!(plain.hit_points, 40);
 }
@@ -325,9 +325,7 @@ fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
     let w = world(0x40);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
-    // SAFETY: the test's record
-    unsafe { (*w.record).tracer.target_point = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 } };
-    let ends = a.tracer_ends();
+    let ends = a.tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert_eq!(ends.start, Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 });
     assert_eq!(ends.end, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(!ends.has_target);

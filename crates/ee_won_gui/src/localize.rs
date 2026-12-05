@@ -64,8 +64,7 @@ pub fn get_str(text: &[u32], subs: &[Option<Vec<u32>>]) -> Vec<u32> {
 ///
 /// # Safety
 /// `text` and the non-NULL substitutions are live `GUIString`s; `count` is at most 3.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_localize(
+pub unsafe fn ee_won_gui_localize(
     text: *const c_void,
     first: *const c_void,
     second: *const c_void,

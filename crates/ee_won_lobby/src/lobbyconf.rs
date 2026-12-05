@@ -217,14 +217,12 @@ pub fn current<'a>() -> Option<&'a EeWonLobbyConf> {
 }
 
 /// Sets the running lobby's config (NULL: none).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyconf_set_current(conf: *mut EeWonLobbyConf) {
+pub fn ee_won_lobbyconf_set_current(conf: *mut EeWonLobbyConf) {
     CURRENT.store(conf, Ordering::Release);
 }
 
 /// The running lobby's config, or NULL.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyconf_current() -> *mut EeWonLobbyConf {
+pub fn ee_won_lobbyconf_current() -> *mut EeWonLobbyConf {
     CURRENT.load(Ordering::Acquire)
 }
 
@@ -233,8 +231,7 @@ pub extern "C" fn ee_won_lobbyconf_current() -> *mut EeWonLobbyConf {
 ///
 /// # Safety
 /// `group` is NULL or the C++ LobbyConfig's group, freed before the record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_new(group: *mut EeWonCfgObject) -> *mut EeWonLobbyConf {
+pub unsafe fn ee_won_lobbyconf_new(group: *mut EeWonCfgObject) -> *mut EeWonLobbyConf {
     let c = Box::into_raw(Box::<EeWonLobbyConf>::default());
     if group.is_null() {
         return c;
@@ -336,8 +333,7 @@ fn game_hooks(
 ///
 /// # Safety
 /// `conf` is from `ee_won_lobbyconf_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_free(conf: *mut EeWonLobbyConf) {
+pub unsafe fn ee_won_lobbyconf_free(conf: *mut EeWonLobbyConf) {
     if conf.is_null() {
         return;
     }
@@ -354,8 +350,7 @@ unsafe fn free_made(conf: *mut c_void) {
 
 /// `new LobbyConfig` in the game (no reference yet): a Rust-made ConfigObject over its record, the C++ class a view
 /// (R6 WON round 55).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyconf_made() -> *mut c_void {
+pub fn ee_won_lobbyconf_made() -> *mut c_void {
     // SAFETY: the new object's group
     ee_won_net::cfgobject::made_new_ext(|_, group| unsafe { ee_won_lobbyconf_new(group) }.cast(), free_made)
 }
@@ -372,8 +367,7 @@ unsafe extern "C" fn sink_vec(context: *mut c_void, data: *const u8, length: usi
 /// # Safety
 /// `conf` a record, `group` its group, `parser` the C++ ConfigParser, `key` `n` bytes, `sp` a live StringParser,
 /// `exc` the caller's ConfigObject::CfgExc.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_handle_value(
+pub unsafe fn ee_won_lobbyconf_handle_value(
     conf: *mut EeWonLobbyConf,
     group: *mut EeWonCfgObject,
     parser: *mut c_void,
@@ -415,8 +409,7 @@ pub unsafe extern "C" fn ee_won_lobbyconf_handle_value(
 ///
 /// # Safety
 /// `conf` a record, `parser` a live parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_post_parse(conf: *mut EeWonLobbyConf, parser: *mut EeWonCfgParser) -> bool {
+pub unsafe fn ee_won_lobbyconf_post_parse(conf: *mut EeWonLobbyConf, parser: *mut EeWonCfgParser) -> bool {
     // SAFETY: the contract
     unsafe { &mut *conf }.post_parse(&mut |e| unsafe { ee_won_cfgp_set_error(parser, e.as_ptr(), e.len(), false) })
 }

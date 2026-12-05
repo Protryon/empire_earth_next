@@ -19,7 +19,7 @@ thread_local! {
     static ON_DELIVER: Cell<Option<Hook>> = const { Cell::new(None) };
 }
 
-unsafe extern "C" fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c, d)));
     if op == Op::WmEvent && a == EeWonWmEvent::Deliver as isize {
         let hook = ON_DELIVER.with(|h| h.borrow_mut().take());
@@ -260,15 +260,15 @@ fn a_window_close_removes_the_window_and_delivers_its_close_event() {
 #[test]
 fn the_destructor_gives_every_container_back() {
     let wm = ee_won_wm_new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
-    // SAFETY: just made
-    let w = unsafe { &*wm };
-    w.add_window(1);
-    w.post_event(2, false);
-    w.add_timer_event(3);
-    w.subscribe_to_broadcast(4, true);
+    {
+        let w = crate::handles::lookup::<EeWonWm>(wm as usize).unwrap();
+        w.add_window(1);
+        w.post_event(2, false);
+        w.add_timer_event(3);
+        w.subscribe_to_broadcast(4, true);
+    }
     take();
-    // SAFETY: made above, not used after
-    unsafe { ee_won_wm_free(wm) };
+    ee_won_wm_free(wm);
     let log = take();
     let order: Vec<(Op, isize)> = log
         .iter()
@@ -328,7 +328,7 @@ fn thread_key() -> isize {
     id.bytes().fold(7isize, |h, b| h.wrapping_mul(31).wrapping_add(b as isize))
 }
 
-unsafe extern "C" fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
+fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
     match op {
         Op::WmEvent if a == EeWonWmEvent::Hold as isize => {
             MT_HOLDS.fetch_add(1, Ordering::SeqCst);
@@ -351,36 +351,27 @@ unsafe extern "C" fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: i
     0
 }
 
-struct Shared(*const EeWonWm);
-// SAFETY: the other threads call only post_event, which touches the Mutex, the atomic and the thread-safe host
-unsafe impl Send for Shared {}
-// SAFETY: as above
-unsafe impl Sync for Shared {}
-
 #[test]
 fn post_event_from_four_threads_while_the_gui_thread_delivers() {
     const THREADS: isize = 4;
     const EACH: isize = 500;
     MT_GUI.store(thread_key(), Ordering::SeqCst);
     let wm = ee_won_wm_new(std::ptr::dangling_mut::<c_void>(), Some(mt_host));
-    let shared = Arc::new(Shared(wm));
+    let w = crate::handles::lookup::<EeWonWm>(wm as usize).unwrap();
     let start = Arc::new(Barrier::new(THREADS as usize + 1));
     let mut joins = Vec::new();
     for t in 0..THREADS {
-        let s = Arc::clone(&shared);
+        let s = Arc::clone(&w);
         let b = Arc::clone(&start);
         joins.push(std::thread::spawn(move || {
             b.wait();
             for i in 0..EACH {
-                // SAFETY: live until every thread is joined
-                unsafe { (*s.0).post_event(((t + 1) << 16) | (i + 1), false) };
+                s.post_event(((t + 1) << 16) | (i + 1), false);
             }
         }));
     }
     start.wait();
     // the GUI thread delivers while they post, until every event is through
-    // SAFETY: live until freed below
-    let w = unsafe { &*wm };
     let mut rounds = 0;
     while MT_DELIVERED.lock().unwrap().len() < (THREADS * EACH) as usize {
         w.process_events();
@@ -404,6 +395,6 @@ fn post_event_from_four_threads_while_the_gui_thread_delivers() {
     // no message loop runs (depth 0): every post signals
     assert_eq!(MT_SIGNALS.load(Ordering::SeqCst), (THREADS * EACH) as usize);
     assert_eq!(w.field(F::EventCount as i32), 0);
-    // SAFETY: made above; every thread joined
-    unsafe { ee_won_wm_free(wm) };
+    drop(w);
+    ee_won_wm_free(wm);
 }

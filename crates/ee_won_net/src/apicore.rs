@@ -55,8 +55,6 @@ pub struct EeWonApiCore {
 
 // SAFETY: the raw pointers are the core's own objects (thread-safe Rust objects) and a C++ object the C++ owns
 unsafe impl Send for EeWonApiCore {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonApiCore {}
 
 impl EeWonApiCore {
     fn socket(&self) -> *mut c_void {
@@ -80,20 +78,13 @@ impl EeWonApiCore {
         }
         let mut path = crate::hostnative::file_directory();
         path.extend_from_slice(b"_wonapiversion.txt");
-        let file = crate::hostnative::plat_fopen(&path, c"r");
-        if file.is_null() {
+        let Some(file) = crate::cfile::CFile::open_bytes(&path, c"r") else {
             return;
-        }
-        // SAFETY (the files): opened here, closed once
-        unsafe { crate::hostnative::fclose(file) };
-        let file = crate::hostnative::plat_fopen(&path, c"w");
-        if !file.is_null() {
+        };
+        drop(file);
+        if let Some(mut file) = crate::cfile::CFile::open_bytes(&path, c"w") {
             // `fprintf(file, "%s\n", version)`
-            // SAFETY: as above
-            unsafe {
-                crate::hostnative::fwrite(file, &[&self.version[..], b"\n"].concat());
-                crate::hostnative::fclose(file);
-            }
+            file.write(&[&self.version[..], b"\n"].concat());
         }
     }
 
@@ -209,8 +200,7 @@ unsafe extern "C" fn pump_run(core: *mut c_void) {
 ///
 /// # Safety
 /// `cpp` is the C++ core; `core` and `hooks` static tables.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_new(
+pub unsafe fn ee_won_api_new(
     cpp: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     hooks: *const EeWonApiHooks,
@@ -244,8 +234,7 @@ pub unsafe extern "C" fn ee_won_api_new(
 ///
 /// # Safety
 /// `c` came from `ee_won_api_new`, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_free(c: *mut EeWonApiCore) {
+pub unsafe fn ee_won_api_free(c: *mut EeWonApiCore) {
     if c.is_null() {
         return;
     }
@@ -277,8 +266,7 @@ fn with_core<R>(c: *const EeWonApiCore, f: impl FnOnce(&EeWonApiCore) -> R) -> O
 ///
 /// # Safety
 /// `c` is a live core.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_startup(c: *const EeWonApiCore) {
+pub unsafe fn ee_won_api_startup(c: *const EeWonApiCore) {
     with_core(c, EeWonApiCore::startup);
 }
 
@@ -286,8 +274,7 @@ pub unsafe extern "C" fn ee_won_api_startup(c: *const EeWonApiCore) {
 ///
 /// # Safety
 /// `c` is a live core.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_shutdown(c: *const EeWonApiCore) {
+pub unsafe fn ee_won_api_shutdown(c: *const EeWonApiCore) {
     with_core(c, EeWonApiCore::shutdown);
 }
 
@@ -295,8 +282,7 @@ pub unsafe extern "C" fn ee_won_api_shutdown(c: *const EeWonApiCore) {
 ///
 /// # Safety
 /// `c` is a live core.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_pump(c: *const EeWonApiCore, milliseconds: u32, max_ops: i32) {
+pub unsafe fn ee_won_api_pump(c: *const EeWonApiCore, milliseconds: u32, max_ops: i32) {
     with_core(c, |x| x.pump(milliseconds, max_ops));
 }
 
@@ -304,8 +290,7 @@ pub unsafe extern "C" fn ee_won_api_pump(c: *const EeWonApiCore, milliseconds: u
 ///
 /// # Safety
 /// `c` is a live core.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_set(c: *const EeWonApiCore, which: i32, on: bool) {
+pub unsafe fn ee_won_api_set(c: *const EeWonApiCore, which: i32, on: bool) {
     with_core(c, |x| {
         if !x.is_started() {
             if which == 0 { &x.pump_thread_on } else { &x.threads }.store(on, Ordering::Release);
@@ -317,8 +302,7 @@ pub unsafe extern "C" fn ee_won_api_set(c: *const EeWonApiCore, which: i32, on: 
 ///
 /// # Safety
 /// `c` is a live core; `thread` a `SocketThread*` it takes (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_set_socket_thread(c: *const EeWonApiCore, thread: *mut c_void) {
+pub unsafe fn ee_won_api_set_socket_thread(c: *const EeWonApiCore, thread: *mut c_void) {
     with_core(c, |x| {
         let delete = |t: *mut c_void| {
             if let (false, Some(h)) = (t.is_null(), x.hooks.socket_delete) {
@@ -335,14 +319,12 @@ pub unsafe extern "C" fn ee_won_api_set_socket_thread(c: *const EeWonApiCore, th
 }
 
 /// `IsStarted()`: a core exists and is started.
-#[no_mangle]
-pub extern "C" fn ee_won_api_is_started() -> bool {
+pub fn ee_won_api_is_started() -> bool {
     instance().is_some_and(EeWonApiCore::is_started)
 }
 
 /// `GetInstance()`: the C++ core (NULL for none).
-#[no_mangle]
-pub extern "C" fn ee_won_api_instance() -> *mut c_void {
+pub fn ee_won_api_instance() -> *mut c_void {
     instance().map_or(null_mut(), |c| c.cpp)
 }
 
@@ -350,7 +332,6 @@ pub extern "C" fn ee_won_api_instance() -> *mut c_void {
 ///
 /// # Safety
 /// `op` is a live `AsyncOp*` (as its `RefCount*`).
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_api_queue_op(op: *mut c_void) {
     let Some(c) = instance() else { return };
     if c.is_started() || crate::cppcore::op(op).is_some_and(|o| o.status() != crate::status::WS_PENDING) {
@@ -362,7 +343,6 @@ pub unsafe extern "C" fn ee_won_api_queue_op(op: *mut c_void) {
 ///
 /// # Safety
 /// As `ee_won_api_queue_op`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_api_add_timer_op(op: *mut c_void, timeout: u32) {
     match instance().filter(|c| c.is_started()) {
         Some(c) => {
@@ -383,7 +363,6 @@ pub unsafe extern "C" fn ee_won_api_add_timer_op(op: *mut c_void, timeout: u32) 
 ///
 /// # Safety
 /// As `ee_won_api_queue_op`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_api_remove_timer_op(op: *mut c_void) {
     if let Some(c) = instance().filter(|c| c.is_started()) {
         if c.timer.remove(op as OpHandle) {
@@ -397,8 +376,7 @@ pub unsafe extern "C" fn ee_won_api_remove_timer_op(op: *mut c_void) {
 ///
 /// # Safety
 /// As `ee_won_api_queue_op`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_socket_op(op: *mut c_void, add: bool) {
+pub unsafe fn ee_won_api_socket_op(op: *mut c_void, add: bool) {
     match instance().filter(|c| c.is_started()) {
         Some(c) => {
             if let Some(h) = if add { c.hooks.socket_add } else { c.hooks.socket_remove } {

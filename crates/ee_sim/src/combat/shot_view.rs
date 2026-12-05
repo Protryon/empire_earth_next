@@ -46,7 +46,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i32::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
+            i32::from(crate::units::goal_obj::goal_kind_at(goal as usize))
         }
         EE_COMBAT_SHOT_R_REMAINS => null(world_field!(links(&k()?), mRemainsClass).cast()),
         EE_COMBAT_SHOT_R_IS_PROJECTILE => i32::from(world_field!(k()?.fields(), mIsProjectile)),
@@ -195,10 +195,8 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
         }
         // the world map's ground point of f (EEPhysics.cpp)
         EE_COMBAT_SHOT_X_GROUND_POINT => {
-            use crate::units::pm_host::ee_units_pm_host_ground_point;
             let mut out = [0.0f32; 3];
-            // SAFETY: the C++ map read into a local
-            unsafe { ee_units_pm_host_ground_point(f[0], f[1], f[2], out.as_mut_ptr()) };
+            (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2], out.as_mut_ptr());
             f[..3].copy_from_slice(&out);
             0
         }

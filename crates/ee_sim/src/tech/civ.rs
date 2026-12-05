@@ -591,8 +591,7 @@ unsafe fn slice<'a, T>(data: *const T, size: usize) -> &'a [T] {
 ///
 /// # Safety
 /// `data` names `size` readable bytes or is null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -> i32 {
+pub unsafe fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -> i32 {
     // SAFETY: the caller's contract
     let bytes = unsafe { slice(data, size) };
     tables_mut().load(bytes, &rules(), powers_cost)
@@ -602,8 +601,7 @@ pub unsafe extern "C" fn ee_tech_civ_load(data: *const u8, size: usize, powers_c
 ///
 /// # Safety
 /// As [`ee_tech_civ_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_load_premade(data: *const u8, size: usize) -> i32 {
+pub unsafe fn ee_tech_civ_load_premade(data: *const u8, size: usize) -> i32 {
     // SAFETY: the caller's contract
     let bytes = unsafe { slice(data, size) };
     tables_mut().load_premade(bytes)
@@ -613,44 +611,24 @@ pub unsafe extern "C" fn ee_tech_civ_load_premade(data: *const u8, size: usize) 
 ///
 /// # Safety
 /// As [`ee_tech_civ_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_load_powers(data: *const u8, size: usize) -> i32 {
+pub unsafe fn ee_tech_civ_load_powers(data: *const u8, size: usize) -> i32 {
     // SAFETY: the caller's contract
     let bytes = unsafe { slice(data, size) };
     tables_mut().load_powers(bytes)
 }
 
 /// `mCategoryCount`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_category_count() -> u32 {
+pub fn ee_tech_civ_category_count() -> u32 {
     tables().category_count()
 }
 
 /// `GetCategory`: the record in place, null past the categories (written only by the loads).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_category(category: u32) -> *mut EeTechCivCategory {
+pub fn ee_tech_civ_category(category: u32) -> *mut EeTechCivCategory {
     tables().category(category).map_or(std::ptr::null_mut(), |c| c as *const _ as *mut _)
 }
 
-/// A category's id (dbcivilization's row id through civbuilder.yaml; empty without one or past the categories)
-/// through `out(ctx, bytes, length)`.
-///
-/// # Safety
-/// `out` is callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_category_id(
-    category: u32,
-    ctx: *mut std::ffi::c_void,
-    out: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize),
-) {
-    let id = tables().ids.get(category as usize).cloned().unwrap_or_default();
-    // SAFETY: the caller's contract
-    unsafe { out(ctx, id.as_ptr(), id.len()) };
-}
-
 /// `GetExtraCost`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
+pub fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
     tables().extra_cost(upgrade)
 }
 
@@ -658,8 +636,7 @@ pub extern "C" fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
 ///
 /// # Safety
 /// `list` names `count` upgrades or is null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_count_in_category(
+pub unsafe fn ee_tech_civ_count_in_category(
     upgrade: EeTechCivUpgrade,
     list: *const EeTechCivUpgrade,
     count: usize,
@@ -673,13 +650,7 @@ pub unsafe extern "C" fn ee_tech_civ_count_in_category(
 ///
 /// # Safety
 /// `value` and `bonus` are writable or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_category_level(
-    category: u32,
-    index: u32,
-    value: *mut f32,
-    bonus: *mut f32,
-) -> bool {
+pub unsafe fn ee_tech_civ_category_level(category: u32, index: u32, value: *mut f32, bonus: *mut f32) -> bool {
     let Some(level) = tables().category_level(category, index) else {
         return false;
     };
@@ -695,111 +666,24 @@ pub unsafe extern "C" fn ee_tech_civ_category_level(
     true
 }
 
-/// `GetLevelCount`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_level_count(category: u32) -> u32 {
-    tables().level_count(category)
-}
-
-/// `GetUpgrades`: every upgrade, through `push(ctx, upgrade)` in order.
-///
-/// # Safety
-/// `push` is callable with `ctx`; it must not call back into the civilization tables' loads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_upgrades(
-    ctx: *mut std::ffi::c_void,
-    push: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, upgrade: EeTechCivUpgrade),
-) {
-    let upgrades = tables().upgrades();
-    for u in upgrades {
-        // SAFETY: the caller's contract
-        unsafe { push(ctx, u) }
-    }
-}
-
 /// `MakePowerUpgrade`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
+pub fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
     tables().power_upgrade(index)
 }
 
 /// `LevelNameID`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_level_name_id(level: u32) -> i32 {
+pub fn ee_tech_civ_level_name_id(level: u32) -> i32 {
     level_name_id(&rules(), level)
 }
 
 /// `IsPowerLevel`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_is_power_level(level: u32) -> bool {
+pub fn ee_tech_civ_is_power_level(level: u32) -> bool {
     is_power_level(&rules(), level)
 }
 
 /// `PowerLevel`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_power_level(power_id: u32) -> u32 {
+pub fn ee_tech_civ_power_level(power_id: u32) -> u32 {
     power_level(&rules(), power_id)
-}
-
-/// `FromLegacy`
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_from_legacy(legacy: u32) -> EeTechCivUpgrade {
-    from_legacy(legacy)
-}
-
-/// `ToLegacy`
-///
-/// # Safety
-/// `legacy` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_to_legacy(upgrade: EeTechCivUpgrade, legacy: *mut u32) -> bool {
-    let (fits, value) = to_legacy(upgrade);
-    // SAFETY: the caller's contract
-    unsafe { *legacy = value };
-    fits
-}
-
-/// `UpgradeKey`: the key's bytes through `out(ctx, bytes, length)`; false without one.
-///
-/// # Safety
-/// `out` is callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_upgrade_key(
-    upgrade: EeTechCivUpgrade,
-    ctx: *mut std::ffi::c_void,
-    out: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize),
-) -> bool {
-    let key = tables().upgrade_key(&rules(), upgrade);
-    match key {
-        Some(key) => {
-            // SAFETY: the caller's contract
-            unsafe { out(ctx, key.as_ptr(), key.len()) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// `FindUpgradeKey`
-///
-/// # Safety
-/// `key` names `length` readable bytes or is null; `upgrade` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_find_upgrade_key(
-    key: *const u8,
-    length: usize,
-    upgrade: *mut EeTechCivUpgrade,
-) -> bool {
-    // SAFETY: the caller's contract
-    let key = unsafe { slice(key, length) };
-    match tables().find_upgrade_key(&rules(), key) {
-        Some(u) => {
-            // SAFETY: the caller's contract
-            unsafe { *upgrade = u };
-            true
-        }
-        None => false,
-    }
 }
 
 /// The first bytes of a C string's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
@@ -821,8 +705,7 @@ pub unsafe fn character_bytes(text: *const c_char, characters: u32) -> Vec<c_cha
 ///
 /// # Safety
 /// The strings are NUL-terminated or null; `upgrades` names `count` upgrades or is null; `name_id` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_matches_premade(
+pub unsafe fn ee_tech_civ_matches_premade(
     file: *const c_char,
     name: *const c_char,
     characters: u32,
@@ -842,52 +725,28 @@ pub unsafe extern "C" fn ee_tech_civ_matches_premade(
 }
 
 /// The number of premade civilizations (`GetNumCivilizations`).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_civilization_count() -> u32 {
+pub fn ee_tech_civ_civilization_count() -> u32 {
     tables().civilizations.len() as u32
 }
 
 /// A premade civilization in place (sorted by index); null past them.
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_civilization(index: u32) -> *const EeTechCivEntry {
+pub fn ee_tech_civ_civilization(index: u32) -> *const EeTechCivEntry {
     tables().civilizations.get(index as usize).map_or(std::ptr::null(), |c| c as *const _)
 }
 
 /// The number of eras (`mEraNameIDs`).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_era_count() -> u32 {
+pub fn ee_tech_civ_era_count() -> u32 {
     tables().eras.len() as u32
 }
 
-/// An era's name id (0 past them).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_era(index: u32) -> i32 {
-    tables().eras.get(index as usize).copied().unwrap_or(0)
-}
-
 /// The number of power records (`mPowers.size()`).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_power_count() -> u32 {
+pub fn ee_tech_civ_power_count() -> u32 {
     tables().powers.len() as u32
-}
-
-/// `GetPower`: a copy of the record (zero when none) and whether it is the id's.
-///
-/// # Safety
-/// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_power(id: i32, out: *mut EeTechCivPower) -> bool {
-    let t = tables();
-    let found = t.power(id);
-    // SAFETY: the caller's contract
-    unsafe { *out = found.copied().unwrap_or_default() };
-    found.is_some()
 }
 
 /// `GetPowerRecord`: the record of a power id in place (the original indexed without a check; null past the
 /// records).
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
+pub fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
     let t = tables();
     let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
     t.powers.get(index).map_or(std::ptr::null_mut(), |p| p as *const _ as *mut _)
@@ -897,8 +756,7 @@ pub extern "C" fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
 ///
 /// # Safety
 /// `purchased` names `count` upgrades or is null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_has_power(purchased: *const EeTechCivUpgrade, count: usize, id: i32) -> bool {
+pub unsafe fn ee_tech_civ_has_power(purchased: *const EeTechCivUpgrade, count: usize, id: i32) -> bool {
     // SAFETY: the caller's contract
     has_power(&rules(), unsafe { slice(purchased, count) }, id)
 }

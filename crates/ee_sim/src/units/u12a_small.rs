@@ -302,12 +302,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_set_transformation(
-        unit: *mut c_void,
-        transformation: *const c_void,
-        update_tiles: bool,
-    ) {
+    pub unsafe fn ee_units_cu_set_transformation(unit: *mut c_void, transformation: *const c_void, update_tiles: bool) {
         // SAFETY: the caller's contract (the matrix is the transformation's first member)
         let m = unsafe { &*(transformation as *const [[f32; 4]; 4]) };
         set_transformation(
@@ -320,74 +315,24 @@ pub mod game {
     }
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit`; the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_set_location(unit: *mut c_void, x: f32, y: f32, z: f32, update_tiles: bool) {
-        set_location(&mut Game, unit as usize as u64, [x, y, z], update_tiles);
+    pub fn cu_set_location(unit: u64, x: f32, y: f32, z: f32, update_tiles: bool) {
+        set_location(&mut Game, unit, [x, y, z], update_tiles);
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    ///
-    /// # Safety
-    /// The class, the transformation and the player are live; the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_create_init(
-        class: *mut c_void,
-        transformation: *const c_void,
-        player: *mut c_void,
-        goal_queues: c_ulong,
-    ) -> *mut c_void {
-        let args =
-            [class as usize as u64, transformation as usize as u64, player as usize as u64, u64::from(goal_queues)];
-        create_init(&mut Game, heap(), args.as_ptr() as usize as u64) as usize as *mut c_void
-    }
-
-    /// `EEComplexUnit::ClearGarrison()` over the unit's record.
-    ///
-    /// # Safety
-    /// `fields` is a live unit's record.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_clear_garrison(fields: *mut EeUnitsComplexUnitFields) {
-        // SAFETY: the caller's contract
-        clear_garrison(unsafe { &mut *fields });
-    }
-
-    /// `EEComplexUnit::ClearCollisionState()` over the unit's record.
-    ///
-    /// # Safety
-    /// `fields` is a live unit's record.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_clear_collision_state(fields: *mut EeUnitsComplexUnitFields) {
-        // SAFETY: the caller's contract
-        clear_collision_state(unsafe { &mut *fields });
+    pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: c_ulong) -> u64 {
+        let args = [class, transformation, player, u64::from(goal_queues)];
+        create_init(&mut Game, heap(), args.as_ptr() as usize as u64)
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
     /// rows 0 and 1 of the last column).
-    ///
-    /// # Safety
-    /// Both are live transformations.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_distance_squared(from: *const [[f32; 4]; 4], to: *const [[f32; 4]; 4]) -> f32 {
-        // SAFETY: the caller's contract
-        let (a, b) = unsafe { (&*from, &*to) };
+    pub fn cu_distance_squared(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> f32 {
         distance_squared([a[0][3], a[1][3]], [b[0][3], b[1][3]])
     }
 
     /// `EEComplexUnit::DistanceSquaredToTileXY`: from a transformation's position to a tile.
-    ///
-    /// # Safety
-    /// `from` is a live transformation.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_distance_squared_to_tile(
-        from: *const [[f32; 4]; 4],
-        tile_x: c_long,
-        tile_y: c_long,
-    ) -> f32 {
-        // SAFETY: the caller's contract
-        let a = unsafe { &*from };
+    pub fn cu_distance_squared_to_tile(a: &[[f32; 4]; 4], tile_x: c_long, tile_y: c_long) -> f32 {
         distance_squared_to_tile([a[0][3], a[1][3]], tile_x, tile_y)
     }
 }

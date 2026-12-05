@@ -25,7 +25,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self) {
+    fn move_to_point(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -122,7 +122,7 @@ fn vortex_spins_ages_and_fades() {
         ..Default::default()
     };
     // SAFETY (each call): the record is live and only reached through this pointer during the call
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, &mut x);
         assert_eq!((r.position, r.sprite.start), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint::default()));
         effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x);
@@ -148,7 +148,7 @@ fn vortex_spins_ages_and_fades() {
     assert_eq!((back.orbit.count, back.sprite.age, back.sprite.angle), (2, r.sprite.age, r.sprite.angle));
     let mut x = LogRaster::default();
     // SAFETY: as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::DrawPass5, &mut back, &g, &mut h, &mut x);
         effect2d(EeGfxEffect3DOp::Step, &mut back, &g, &mut h, &mut x);
         assert_eq!(orbitals(&mut back).list[1].angle, 0.7);

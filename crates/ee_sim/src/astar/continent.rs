@@ -168,166 +168,16 @@ impl EeAStarContinentRecord {
 
 // ---- the C interface (EEAIContinent's ctor, dtor, list upkeep and views) ----
 
-/// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
-///
-/// # Safety
-/// `r` points to writable memory for a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_init(r: *mut EeAStarContinentRecord) {
-    // SAFETY: the caller's contract
-    unsafe { r.write(EeAStarContinentRecord { lists: std::ptr::null_mut(), counts: [0; 7], category: 0, id: 0 }) };
-}
-
-/// The record's lists freed (the dtor).
-///
-/// # Safety
-/// `r` a record from `ee_astar_continent_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_free(r: *mut EeAStarContinentRecord) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).free() };
-}
-
-/// The shore tiles and their count (NULL and 0 without any); valid until the shore next changes.
-///
-/// # Safety
-/// `r` a live record, `count` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_shore(
-    r: *const EeAStarContinentRecord,
-    count: *mut usize,
-) -> *const EeHullPoint {
-    // SAFETY: the caller's contract
-    view(unsafe { (*r).lists().map(EeAStarContinentLists::shore) }, count)
-}
-
-/// The choke point indices and their count; valid until they next change.
-///
-/// # Safety
-/// `r` a live record, `count` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_choke_points(
-    r: *const EeAStarContinentRecord,
-    count: *mut usize,
-) -> *const c_long {
-    // SAFETY: the caller's contract
-    view(unsafe { (*r).lists().map(EeAStarContinentLists::choke_points) }, count)
-}
-
-/// One id list and its count; valid until that list next changes.
-///
-/// # Safety
-/// `r` a live record, `count` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_ids(
-    r: *const EeAStarContinentRecord,
-    list: EeAStarContinentList,
-    count: *mut usize,
-) -> *const u16 {
-    // SAFETY: the caller's contract
-    view(unsafe { (*r).lists().map(|l| l.ids(list)) }, count)
-}
-
-/// A shore tile appended.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_add_shore_tile(r: *mut EeAStarContinentRecord, tile: EeHullPoint) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().add_shore_tile(tile) };
-}
-
-/// The shore emptied.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_clear_shore(r: *mut EeAStarContinentRecord) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().clear_shore() };
-}
-
-/// `AddChokePoint(index)`.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_add_choke_point(r: *mut EeAStarContinentRecord, index: c_long) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().add_choke_point(index) };
-}
-
-/// `AddForestID`, `AddPathAreaID`, `AddHillID`, `AddIDBC`..`AddIDEC` by list.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_add_id(
-    r: *mut EeAStarContinentRecord,
-    list: EeAStarContinentList,
-    id: u16,
-) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().add_id(list, id) };
-}
-
-/// `RemovePathAreaID` / `RemoveForestID` by list.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_remove_id(
-    r: *mut EeAStarContinentRecord,
-    list: EeAStarContinentList,
-    id: u16,
-) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().remove_id(list, id) };
-}
-
-/// The lists of a saved game: the shore, the choke points and the seven id lists (`ids[i]` holds `id_counts[i]`).
-///
-/// # Safety
-/// `r` a live record; each pointer holds its count (NULL when 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_set_lists(
-    r: *mut EeAStarContinentRecord,
-    shore: *const EeHullPoint,
-    shore_count: usize,
-    choke_points: *const c_long,
-    choke_count: usize,
-    ids: *const *const u16,
-    id_counts: *const usize,
-) {
-    let mut lists: [&[u16]; EE_ASTAR_CONTINENT_LISTS] = [&[]; EE_ASTAR_CONTINENT_LISTS];
-    for (i, list) in lists.iter_mut().enumerate() {
-        // SAFETY: the caller's contract (seven pointers and counts)
-        *list = unsafe { slice(*ids.add(i), *id_counts.add(i)) };
-    }
-    // SAFETY: the caller's contract
-    unsafe { (*r).lists_mut().set(slice(shore, shore_count), slice(choke_points, choke_count), lists) };
-}
-
-fn view<T>(list: Option<&[T]>, count: *mut usize) -> *const T {
-    let list = list.unwrap_or(&[]);
-    // SAFETY: the callers' contract (`count` valid)
-    unsafe { *count = list.len() };
-    if list.is_empty() {
-        std::ptr::null()
-    } else {
-        list.as_ptr()
+impl EeAStarContinentRecord {
+    /// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
+    pub fn new() -> Self {
+        Self { lists: std::ptr::null_mut(), counts: [0; 7], category: 0, id: 0 }
     }
 }
 
-/// # Safety
-/// `values` holds `count` elements, or `count` is 0.
-unsafe fn slice<'a, T>(values: *const T, count: usize) -> &'a [T] {
-    if count == 0 || values.is_null() {
-        &[]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(values, count) }
+impl Default for EeAStarContinentRecord {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -336,31 +186,15 @@ mod tests {
     use super::*;
     use EeAStarContinentList as L;
 
-    fn record() -> EeAStarContinentRecord {
-        let mut r = std::mem::MaybeUninit::<EeAStarContinentRecord>::uninit();
-        // SAFETY: init writes the whole record
-        unsafe {
-            ee_astar_continent_init(r.as_mut_ptr());
-            r.assume_init()
-        }
-    }
-
     fn ids(r: &EeAStarContinentRecord, list: L) -> Vec<u16> {
-        let mut count = 0;
-        // SAFETY: a live record
-        let p = unsafe { ee_astar_continent_ids(r, list, &mut count) };
-        // SAFETY: the view's contract
-        unsafe { slice(p, count) }.to_vec()
+        r.lists().map_or(&[][..], |l| l.ids(list)).to_vec()
     }
 
     #[test]
     fn a_new_continent_has_no_lists() {
-        let mut r = record();
+        let mut r = EeAStarContinentRecord::new();
         assert!(r.lists.is_null() && r.counts == [0; 7] && r.category == 0 && r.id == 0);
-        let mut count = 5;
-        // SAFETY: a live record
-        assert!(unsafe { ee_astar_continent_shore(&r, &mut count) }.is_null());
-        assert_eq!(count, 0);
+        assert!(r.lists().is_none());
         assert!(ids(&r, L::Hills).is_empty());
         r.free();
         r.free();
@@ -368,74 +202,47 @@ mod tests {
 
     #[test]
     fn the_sorted_lists_keep_the_cpp_rules() {
-        let mut r = record();
+        let mut r = EeAStarContinentRecord::new();
         // AddForestID / AddHillID: push_back and sort, duplicates kept
         for id in [5, 2, 5, 9] {
-            // SAFETY: a live record
-            unsafe { ee_astar_continent_add_id(&mut r, L::Forests, id) };
+            r.lists_mut().add_id(L::Forests, id);
         }
         assert_eq!(ids(&r, L::Forests), vec![2, 5, 5, 9]);
         // RemoveForestID: the first of equals, nothing when absent
-        // SAFETY: a live record
-        unsafe {
-            ee_astar_continent_remove_id(&mut r, L::Forests, 5);
-            ee_astar_continent_remove_id(&mut r, L::Forests, 4);
-        }
+        r.lists_mut().remove_id(L::Forests, 5);
+        r.lists_mut().remove_id(L::Forests, 4);
         assert_eq!(ids(&r, L::Forests), vec![2, 5, 9]);
         // AddPathAreaID: unless present
         for id in [7, 3, 7, 1] {
-            // SAFETY: a live record
-            unsafe { ee_astar_continent_add_id(&mut r, L::PathAreas, id) };
+            r.lists_mut().add_id(L::PathAreas, id);
         }
         assert_eq!(ids(&r, L::PathAreas), vec![1, 3, 7]);
         // AddIDBC..EC: unique, in the order added
         for id in [4, 1, 4, 0] {
-            // SAFETY: a live record
-            unsafe { ee_astar_continent_add_id(&mut r, L::IdsDc, id) };
+            r.lists_mut().add_id(L::IdsDc, id);
         }
         assert_eq!(ids(&r, L::IdsDc), vec![4, 1, 0]);
         assert!(ids(&r, L::IdsBc).is_empty());
         // AddChokePoint: push_back and sort
         for index in [3, -1, 3] {
-            // SAFETY: a live record
-            unsafe { ee_astar_continent_add_choke_point(&mut r, index) };
+            r.lists_mut().add_choke_point(index);
         }
-        let mut count = 0;
-        // SAFETY: a live record and the view's contract
-        let chokes = unsafe { slice(ee_astar_continent_choke_points(&r, &mut count), count) }.to_vec();
-        assert_eq!(chokes, vec![-1, 3, 3]);
+        assert_eq!(r.lists().unwrap().choke_points(), &[-1, 3, 3]);
         r.free();
     }
 
     #[test]
     fn the_shore_and_a_saved_game_s_lists() {
-        let mut r = record();
-        // SAFETY: a live record
-        unsafe {
-            ee_astar_continent_add_shore_tile(&mut r, EeHullPoint::new(3, 4));
-            ee_astar_continent_add_shore_tile(&mut r, EeHullPoint::new(1, 2));
-        }
+        let mut r = EeAStarContinentRecord::new();
+        r.lists_mut().add_shore_tile(EeHullPoint::new(3, 4));
+        r.lists_mut().add_shore_tile(EeHullPoint::new(1, 2));
         assert_eq!(r.lists().unwrap().shore(), &[EeHullPoint::new(3, 4), EeHullPoint::new(1, 2)]);
-        // SAFETY: a live record
-        unsafe { ee_astar_continent_clear_shore(&mut r) };
+        r.lists_mut().clear_shore();
         assert!(r.lists().unwrap().shore().is_empty());
         let lists: [Vec<u16>; 7] = [vec![1], vec![2, 3], vec![], vec![4], vec![], vec![5, 6], vec![7]];
-        let pointers: Vec<*const u16> =
-            lists.iter().map(|l| if l.is_empty() { std::ptr::null() } else { l.as_ptr() }).collect();
-        let counts: Vec<usize> = lists.iter().map(Vec::len).collect();
+        let refs: [&[u16]; 7] = std::array::from_fn(|i| lists[i].as_slice());
         let shore = [EeHullPoint::new(9, 9)];
-        // SAFETY: a live record; seven lists
-        unsafe {
-            ee_astar_continent_set_lists(
-                &mut r,
-                shore.as_ptr(),
-                1,
-                [8 as c_long].as_ptr(),
-                1,
-                pointers.as_ptr(),
-                counts.as_ptr(),
-            )
-        };
+        r.lists_mut().set(&shore, &[8 as c_long], refs);
         assert_eq!(r.lists().unwrap().shore(), &shore);
         assert_eq!(r.lists().unwrap().choke_points(), &[8]);
         for (i, list) in

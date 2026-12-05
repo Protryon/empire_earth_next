@@ -270,234 +270,105 @@ pub unsafe fn stretch_run(src: &EeWonRawPixels, dst: &EeWonRawPixels, ops: &[EeW
 }
 
 /// A mask's bit for pixel (x, y): set or cleared (RawImage1's rows `pitch` bytes apart, the high bit first).
-///
-/// # Safety
-/// The mask holds row `y`'s byte for `x`.
-unsafe fn mask_bit(mask: *mut u8, pitch: i32, x: i32, y: i32, on: bool) {
-    // SAFETY: the contract
-    unsafe {
-        let b = mask.offset(y as isize * pitch as isize + (x / 8) as isize);
-        let m = 0x80u8 >> (x % 8);
-        if on {
-            *b |= m;
-        } else {
-            *b &= !m;
-        }
+fn mask_bit(mask: &mut [u8], pitch: i32, x: i32, y: i32, on: bool) {
+    let idx = (y as isize * pitch as isize + (x / 8) as isize) as usize;
+    let m = 0x80u8 >> (x % 8);
+    if on {
+        mask[idx] |= m;
+    } else {
+        mask[idx] &= !m;
     }
 }
 
 /// RawImage32::GetNative's transparency pass (R6 WON round 37, Image.cpp): each pixel whose alpha byte is 0 made 0
 /// and set in the mask, the others cleared in it.
-///
-/// # Safety
-/// `pixels` holds `width * height` pixels (rows `width` apart); `mask` holds `height` rows of `pitch` bytes.
-pub unsafe fn mask32(pixels: *mut u32, width: i32, height: i32, mask: *mut u8, pitch: i32) {
+pub fn mask32(pixels: &mut [u32], width: i32, height: i32, mask: &mut [u8], pitch: i32) {
     for y in 0..height {
         for x in 0..width {
-            // SAFETY: the contract
-            unsafe {
-                let p = pixels.offset(y as isize * width as isize + x as isize);
-                let clear = *p & 0xff00_0000 == 0;
-                if clear {
-                    *p = 0;
-                }
-                mask_bit(mask, pitch, x, y, clear);
+            let idx = (y as isize * width as isize + x as isize) as usize;
+            let clear = pixels[idx] & 0xff00_0000 == 0;
+            if clear {
+                pixels[idx] = 0;
             }
+            mask_bit(mask, pitch, x, y, clear);
         }
     }
 }
 
 /// RawImage8::GetNative's mask: each pixel set where it is the transparent index (an `unsigned char` compared with the
 /// `int`, so an index outside 0..255 matches none), cleared elsewhere.
-///
-/// # Safety
-/// `pixels` holds `height` rows of `pixel_pitch` bytes; `mask` holds `height` rows of `pitch` bytes.
-pub unsafe fn mask8(
-    pixels: *const u8,
+pub fn mask8(pixels: &[u8], width: i32, height: i32, pixel_pitch: i32, transparent: i32, mask: &mut [u8], pitch: i32) {
+    for y in 0..height {
+        for x in 0..width {
+            let idx = (y as isize * pixel_pitch as isize + x as isize) as usize;
+            mask_bit(mask, pitch, x, y, pixels[idx] as i32 == transparent);
+        }
+    }
+}
+
+/// Safe `Cell`-slice variants for `imgobj` buffers (zero `unsafe`).
+pub(crate) fn mask32_cells(
+    pixels: &[std::cell::Cell<u32>],
     width: i32,
     height: i32,
-    pixel_pitch: i32,
-    transparent: i32,
-    mask: *mut u8,
+    mask: &[std::cell::Cell<u8>],
     pitch: i32,
 ) {
     for y in 0..height {
         for x in 0..width {
-            // SAFETY: the contract
-            unsafe {
-                let p = *pixels.offset(y as isize * pixel_pitch as isize + x as isize);
-                mask_bit(mask, pitch, x, y, p as i32 == transparent);
+            let idx = (y as isize * width as isize + x as isize) as usize;
+            let clear = pixels[idx].get() & 0xff00_0000 == 0;
+            if clear {
+                pixels[idx].set(0);
             }
+            let midx = (y as isize * pitch as isize + (x / 8) as isize) as usize;
+            let m = 0x80u8 >> (x % 8);
+            let cur = mask[midx].get();
+            mask[midx].set(if clear { cur | m } else { cur & !m });
         }
     }
 }
 
-// ---- the C ABI
-
-/// `ScaleImageFilter::CheckSize` over the filter's fields (`w`, `h` written back).
-///
-/// # Safety
-/// `w` and `h` point at live ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_check_size(
-    is_percent: bool,
-    pw: i32,
-    ph: i32,
-    w: *mut i32,
-    h: *mut i32,
-    img_w: i32,
-    img_h: i32,
-) -> bool {
-    // SAFETY: the contract
-    unsafe { check_size(is_percent, pw, ph, &mut *w, &mut *h, img_w, img_h) }
-}
-
-/// The nearest-neighbour scale of `src` into `dst` (the same kind).
-///
-/// # Safety
-/// Both describe live images.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_scale(src: *const EeWonRawPixels, dst: *const EeWonRawPixels) {
-    // SAFETY: the contract
-    unsafe { scale(&*src, &*dst) }
-}
-
-/// TintImageFilter over `n` colours (a palette's, or a 32-bit image's pixels with `keep_alpha`).
-///
-/// # Safety
-/// `colors` holds `n` colours (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_tint(colors: *mut u32, n: usize, r: i32, g: i32, b: i32, keep_alpha: bool) {
-    if n == 0 {
-        return;
-    }
-    // SAFETY: the contract
-    tint(unsafe { std::slice::from_raw_parts_mut(colors, n) }, r, g, b, keep_alpha)
-}
-
-/// TransparentImageFilter's 32-bit pass over `n` pixels.
-///
-/// # Safety
-/// `pixels` holds `n` pixels (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_transparent32(pixels: *mut u32, n: usize, color: u32) {
-    if n == 0 {
-        return;
-    }
-    // SAFETY: the contract
-    transparent32(unsafe { std::slice::from_raw_parts_mut(pixels, n) }, color)
-}
-
-/// TransparentImageFilter's sample place in a `w` x `h` image.
-///
-/// # Safety
-/// `x` and `y` point at live ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_sample(sample: i32, w: i32, h: i32, x: *mut i32, y: *mut i32) {
-    let (sx, sy) = sample_place(sample, w, h);
-    // SAFETY: the contract
-    unsafe {
-        *x = sx;
-        *y = sy;
-    }
-}
-
-/// The first of `n` palette colours equal to `color`, or -1.
-///
-/// # Safety
-/// `colors` holds `n` colours (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_palette_find(colors: *const u32, n: usize, color: u32) -> i32 {
-    if n == 0 {
-        return -1;
-    }
-    // SAFETY: the contract
-    palette_find(unsafe { std::slice::from_raw_parts(colors, n) }, color)
-}
-
-/// TrimImageFilter's rectangle into `rect` (left, top, width, height); false when every pixel is transparent.
-///
-/// # Safety
-/// `img` describes a live 8- or 32-bit image; `rect` has room for four ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_trim(img: *const EeWonRawPixels, transparent: u8, rect: *mut i32) -> bool {
-    // SAFETY: the contract
-    match unsafe { trim(&*img, transparent) } {
-        Some((l, t, w, h)) => {
-            // SAFETY: the contract
-            unsafe {
-                *rect = l;
-                *rect.add(1) = t;
-                *rect.add(2) = w;
-                *rect.add(3) = h;
-            }
-            true
-        }
-        None => false,
-    }
-}
-
-/// CropPixels' row copies.
-///
-/// # Safety
-/// Both describe live images holding the rows read and written.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_crop(
-    src: *const EeWonRawPixels,
-    dst: *const EeWonRawPixels,
-    x_bytes: i32,
-    y: i32,
-    row_bytes: i32,
-    height: i32,
-) {
-    // SAFETY: the contract
-    unsafe { crop_rows(&*src, &*dst, x_bytes, y, row_bytes, height) }
-}
-
-/// `StretchImageFilter`'s pixel work over the plan's `n` operations at `ops` (`stretch_run`).
-///
-/// # Safety
-/// As `stretch_run`; `ops` points at `n` operations (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_stretch_run(
-    src: *const EeWonRawPixels,
-    dst: *const EeWonRawPixels,
-    ops: *const EeWonDrawOp,
-    n: usize,
-) {
-    if n == 0 || ops.is_null() {
-        return;
-    }
-    // SAFETY: the contract
-    unsafe { stretch_run(&*src, &*dst, std::slice::from_raw_parts(ops, n)) }
-}
-
-/// RawImage32::GetNative's transparency pass (`mask32`).
-///
-/// # Safety
-/// As `mask32`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_mask32(pixels: *mut u32, width: i32, height: i32, mask: *mut u8, pitch: i32) {
-    // SAFETY: the contract
-    unsafe { mask32(pixels, width, height, mask, pitch) }
-}
-
-/// RawImage8::GetNative's mask (`mask8`).
-///
-/// # Safety
-/// As `mask8`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_imgf_mask8(
-    pixels: *const u8,
+pub(crate) fn mask8_cells(
+    pixels: &[std::cell::Cell<u8>],
     width: i32,
     height: i32,
     pixel_pitch: i32,
     transparent: i32,
-    mask: *mut u8,
+    mask: &[std::cell::Cell<u8>],
     pitch: i32,
 ) {
-    // SAFETY: the contract
-    unsafe { mask8(pixels, width, height, pixel_pitch, transparent, mask, pitch) }
+    for y in 0..height {
+        for x in 0..width {
+            let idx = (y as isize * pixel_pitch as isize + x as isize) as usize;
+            let on = pixels[idx].get() as i32 == transparent;
+            let midx = (y as isize * pitch as isize + (x / 8) as isize) as usize;
+            let m = 0x80u8 >> (x % 8);
+            let cur = mask[midx].get();
+            mask[midx].set(if on { cur | m } else { cur & !m });
+        }
+    }
+}
+
+pub(crate) fn tint_cells(colors: &[std::cell::Cell<u32>], r: i32, g: i32, b: i32, keep_alpha: bool) {
+    let mut tmp: Vec<u32> = colors.iter().map(std::cell::Cell::get).collect();
+    tint(&mut tmp, r, g, b, keep_alpha);
+    for (c, v) in colors.iter().zip(tmp) {
+        c.set(v);
+    }
+}
+
+pub(crate) fn transparent32_cells(pixels: &[std::cell::Cell<u32>], color: u32) {
+    let mut tmp: Vec<u32> = pixels.iter().map(std::cell::Cell::get).collect();
+    transparent32(&mut tmp, color);
+    for (p, v) in pixels.iter().zip(tmp) {
+        p.set(v);
+    }
+}
+
+pub(crate) fn palette_find_cells(colors: &[std::cell::Cell<u32>], color: u32) -> i32 {
+    let tmp: Vec<u32> = colors.iter().map(std::cell::Cell::get).collect();
+    palette_find(&tmp, color)
 }
 
 #[cfg(test)]

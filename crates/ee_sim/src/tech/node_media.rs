@@ -126,34 +126,6 @@ pub fn cost_string(cost: &mut dyn FnMut(i32, f32) -> i32, scale: f32, carbon: bo
     text
 }
 
-/// A node's cost callback for [`ee_tech_cost_string`]: `(ctx, resource, unit class, scale) -> the cost`.
-pub type EeTechCostFn = unsafe extern "C" fn(*mut c_void, i32, i32, f32) -> i32;
-
-/// [`cost_string`] of the node `ctx` for `unit_class` into `out` (NUL-terminated, cut at `size`); its byte length.
-///
-/// # Safety
-/// `cost` is valid with `ctx`; `out` holds `size` bytes (`size` > 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_cost_string(
-    ctx: *mut c_void,
-    cost: EeTechCostFn,
-    unit_class: i32,
-    scale: f32,
-    carbon: bool,
-    out: *mut u8,
-    size: usize,
-) -> usize {
-    // SAFETY: the caller's callback
-    let text = cost_string(&mut |r, s| unsafe { cost(ctx, r, unit_class, s) }, scale, carbon);
-    let n = text.len().min(size.saturating_sub(1));
-    // SAFETY: the caller's buffer
-    unsafe {
-        std::ptr::copy_nonoverlapping(text.as_ptr(), out, n);
-        *out.add(n) = 0;
-    }
-    n
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,17 +140,6 @@ mod tests {
         assert_eq!(cost_string(&mut wood, 1.0, true), "Carbon: 5 ");
         assert_eq!(cost_string(&mut wood, 1.0, false), "Wood: 5 ");
         assert_eq!(cost_string(&mut |_, _| 0, 1.0, false), "");
-    }
-
-    #[test]
-    fn the_buffer_is_cut_and_terminated() {
-        unsafe extern "C" fn food(_: *mut c_void, r: i32, _: i32, _: f32) -> i32 {
-            i32::from(r == 2) * 1234
-        }
-        let mut b = [0xffu8; 8];
-        let n = unsafe { ee_tech_cost_string(std::ptr::null_mut(), food, 0, 1.0, false, b.as_mut_ptr(), b.len()) };
-        assert_eq!(n, 7);
-        assert_eq!(&b, b"Food: 1\0");
     }
 
     struct Host {

@@ -881,63 +881,33 @@ impl QueryHost for EeCombatQueryHost {
 }
 
 /// `FindImpactUnit` of `unit` (an `EEUnit*`): the unit hit, 0 for none.
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_impact_unit(unit: u64, host: *const EeCombatQueryHost) -> u64 {
-    let mut h = unsafe { *host };
-    impact_unit(&mut Stored::new(&mut h), unit)
+pub fn host_impact_unit(unit: u64, host: &mut EeCombatQueryHost) -> u64 {
+    impact_unit(&mut Stored::new(host), unit)
 }
 
 /// `IsInReach` of `unit` on `target`.
-///
-/// # Safety
-/// As [`ee_combat_impact_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_in_reach(unit: u64, target: u64, host: *const EeCombatQueryHost) -> i32 {
-    let mut h = unsafe { *host };
-    i32::from(in_reach(&mut Stored::new(&mut h), unit, target))
+pub fn host_in_reach(unit: u64, target: u64, host: &mut EeCombatQueryHost) -> bool {
+    in_reach(&mut Stored::new(host), unit, target)
 }
 
 /// `IsStillReachable` of `unit` (its attack goal is the host's).
-///
-/// # Safety
-/// As [`ee_combat_impact_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_still_reachable(unit: u64, host: *const EeCombatQueryHost) -> i32 {
-    let mut h = unsafe { *host };
-    i32::from(still_reachable(&mut Stored::new(&mut h), unit))
+pub fn host_still_reachable(unit: u64, host: &mut EeCombatQueryHost) -> bool {
+    still_reachable(&mut Stored::new(host), unit)
 }
 
 /// `IsGateClosed` of `unit` (its attack goal is the host's).
-///
-/// # Safety
-/// As [`ee_combat_impact_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_gate_closed(unit: u64, host: *const EeCombatQueryHost) -> i32 {
-    let mut h = unsafe { *host };
-    i32::from(gate_closed(&mut Stored::new(&mut h), unit))
+pub fn host_gate_closed(unit: u64, host: &mut EeCombatQueryHost) -> bool {
+    gate_closed(&mut Stored::new(host), unit)
 }
 
 /// `EEUGHealUnit::IsInRange` of `healer` on `target`.
-///
-/// # Safety
-/// As [`ee_combat_impact_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_heal_in_range(healer: u64, target: u64, host: *const EeCombatQueryHost) -> i32 {
-    let mut h = unsafe { *host };
-    i32::from(heal_in_range(&mut Stored::new(&mut h), healer, target))
+pub fn host_heal_in_range(healer: u64, target: u64, host: &mut EeCombatQueryHost) -> bool {
+    heal_in_range(&mut Stored::new(host), healer, target)
 }
 
 /// `EEIsEnemyWithinRange` of `unit`.
-///
-/// # Safety
-/// As [`ee_combat_impact_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_enemy_in_range(unit: u64, host: *const EeCombatQueryHost) -> i32 {
-    let mut h = unsafe { *host };
-    i32::from(enemy_in_range(&mut Stored::new(&mut h), unit))
+pub fn host_enemy_in_range(unit: u64, host: &mut EeCombatQueryHost) -> bool {
+    enemy_in_range(&mut Stored::new(host), unit)
 }
 
 #[cfg(test)]

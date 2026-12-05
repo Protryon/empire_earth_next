@@ -673,7 +673,12 @@ pub(crate) mod game {
                     // `EEIsAttackReachable(unit, a, (U2DPoint<long>*)c)`
                     EE_UNITS_SR_REACHABLE => {
                         let tile = c as usize as *mut std::os::raw::c_long;
-                        i64::from(crate::combat::cg_query::ee_units_cgq_is_attack_reachable(unit, a, tile, tile.add(1)))
+                        i64::from(crate::combat::cg_query::cgq_is_attack_reachable(
+                            unit,
+                            a,
+                            &mut *tile,
+                            &mut *tile.add(1),
+                        ))
                     }
                     EE_UNITS_SR_DISABLED => rec::flag(addr_of!((*rec::complex(a)).mIsDisabled)),
                     EE_UNITS_SR_LAUNCHER => i64::from(!(*rec::complex(a)).mLauncherClass.is_null()),
@@ -686,7 +691,7 @@ pub(crate) mod game {
                     // units round 19: the screen is Rust's
                     EE_UNITS_SR_SCREEN => i64::from(match *(a as usize as *const TargetScreen) {
                         TargetScreen::NearOld { target, range } => {
-                            crate::combat::cg_query::ee_units_cgq_near_old_screen(c as u64, target, range)
+                            crate::combat::cg_query::cgq_near_old_screen(c as u64, target, range)
                         }
                         TargetScreen::Melee { unit, range } => crate::combat::screen::ee_units_melee_screen(
                             unit,
@@ -728,7 +733,7 @@ pub(crate) mod game {
         }
         fn regions_size(&mut self, regions: u64) -> i32 {
             // SAFETY: the map's live unit regions
-            unsafe { crate::combat::regions::ee_combat_regions_size(regions as usize as *const _) }
+            unsafe { &*(regions as usize as *const crate::combat::regions::EeCombatUnitRegions) }.size()
         }
         fn capture(&mut self) -> bool {
             crate::app::capture_record::active()
@@ -773,8 +778,7 @@ pub(crate) mod game {
     }
 
     /// `EEGetPursuerOf`
-    #[no_mangle]
-    pub extern "C" fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
+    pub fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
         pursuer_of(&mut Game, unit, &mut |u, x, y, calls| {
             crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: std::ptr::null(), calls })
         })

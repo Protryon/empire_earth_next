@@ -100,13 +100,13 @@ pub struct EeGfxGlowArea {
 ///
 /// # Safety
 /// `r` is a live record; the reference does not live across a host call.
-unsafe fn spots<'a>(r: *mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxGlowSpot> {
+fn spots<'a>(r: &mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxGlowSpot> {
     // SAFETY: the function's contract; the list is the record's own Box, freed with it
     unsafe {
-        if (*r).glow.spots.is_null() {
-            (*r).glow.spots = Box::into_raw(Box::default());
+        if r.glow.spots.is_null() {
+            r.glow.spots = Box::into_raw(Box::default());
         }
-        &mut (*(*r).glow.spots).list
+        &mut (*r.glow.spots).list
     }
 }
 
@@ -233,9 +233,9 @@ pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn glow<H: Effect2DHost, R: Raster>(
+pub fn glow<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -258,24 +258,24 @@ pub unsafe fn glow<H: Effect2DHost, R: Raster>(
             } else {
                 made.push(EeGfxGlowSpot { color: WHITE, on_time: 500, period: 500, ..EeGfxGlowSpot::default() });
             }
-            unsafe {
+            {
                 *spots(r) = made;
-                (*r).position = u.position;
+                r.position = u.position;
             }
-            h.move_to_point();
-            unsafe { (*r).bounding_radius = g.size };
+            h.move_to_point(r.position);
+            r.bounding_radius = g.size;
             res
         }
         // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue();
             if res == 0 {
-                if unsafe { (*r).glow.hidden } {
+                if r.glow.hidden {
                     res = 9;
                 }
                 if res == 0 {
-                    unsafe {
-                        let w = &mut (*r).glow;
+                    {
+                        let w = &mut r.glow;
                         w.draw_age = w.age / g.time1 as f32;
                         if w.draw_age > 1.0 {
                             w.draw_age = 1.0;
@@ -294,7 +294,7 @@ pub unsafe fn glow<H: Effect2DHost, R: Raster>(
         }
         // 0xe2512: a coloured glow sprite at each visible spot
         EeGfxEffect3DOp::DrawPass6 => {
-            let list = unsafe { spots(r).clone() };
+            let list = spots(r).clone();
             let alpha_ref = if g.has_object { g.alpha_ref } else { 0.0 };
             for s in list.iter().filter(|s| s.draw_visible) {
                 x.sprite(EE_GFX_SPRITE_GLOW, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
@@ -312,12 +312,12 @@ pub unsafe fn glow<H: Effect2DHost, R: Raster>(
             let right = (a.width as i32).wrapping_add(a.x as i32).wrapping_add(2);
             let bottom = (a.height as i32).wrapping_add(a.y as i32).wrapping_add(2);
             if h.glow_rows() != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
-                unsafe {
-                    (*r).glow.hidden = false;
+                {
+                    r.glow.hidden = false;
                     place(r, g, h);
                 }
             } else {
-                unsafe { (*r).glow.hidden = true };
+                r.glow.hidden = true;
             }
             0
         }
@@ -330,18 +330,18 @@ pub unsafe fn glow<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `glow`.
-unsafe fn place<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     let p = h.glow_place();
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    unsafe { (*r).position = p.position };
-    h.move_to_point();
-    let age = unsafe {
-        (*r).glow.age += g.tick_time;
-        (*r).glow.age
+    r.position = p.position;
+    h.move_to_point(r.position);
+    let age = {
+        r.glow.age += g.tick_time;
+        r.glow.age
     };
-    let count = unsafe { spots(r).len() };
+    let count = spots(r).len();
     for i in 0..count {
-        let s = unsafe { spots(r)[i] };
+        let s = spots(r)[i];
         let mut visible = false;
         let mut position = s.position;
         if p.show && s.start as f32 <= age {
@@ -350,7 +350,7 @@ unsafe fn place<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFact
                 position = if p.has_tags { h.glow_point(i as u32) } else { p.position };
             }
         }
-        unsafe {
+        {
             let s = &mut spots(r)[i];
             s.visible = visible;
             s.position = position;

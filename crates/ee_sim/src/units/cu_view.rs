@@ -496,24 +496,24 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_CU_ATC_REMOVE_CARGO => {
-                atc::ee_units_atc_remove_cargo_weight(player_atc(u.player(), b), p(unit));
+                atc::host_remove_cargo_weight(player_atc(u.player(), b), p(unit));
                 0
             }
             EE_UNITS_CU_ATC_ADD_AIRPORT => {
-                atc::ee_units_atc_add_airport(player_atc(u.player(), b), p(unit));
+                atc::host_add_airport(player_atc(u.player(), b), p(unit));
                 0
             }
             EE_UNITS_CU_PART_ATC_ADD_AIRPORT => {
-                atc::ee_units_atc_add_airport(player_atc(b as u64, c), p(a));
+                atc::host_add_airport(player_atc(b as u64, c), p(a));
                 0
             }
             EE_UNITS_CU_ATC_CARGO => {
                 let kind = long((*class(l)).mAirTrafficType);
-                atc::ee_units_atc_cargo(player_atc(u.player(), kind), b as i32) as i64
+                (*player_atc(u.player(), kind)).cargo(b as i32) as i64
             }
             EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE => {
                 let kind = long((*u.class()).mAirTrafficType);
-                atc::ee_units_atc_clear_airport_queue(player_atc(u.player(), kind), p(unit), b as u32 as c_long);
+                atc::host_clear_airport_queue(player_atc(u.player(), kind), p(unit), b as u32 as c_long);
                 0
             }
             // units round 16 (fork B): `EEIsLineToUnitBlocked(a, unit, &b->unit, &b->x, &b->y)`
@@ -547,7 +547,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_CU_GET_INSURANCE => {
-                i64::from(crate::tech::civ::ee_tech_civ_power(KCIV_POWER_INSURANCE, b as usize as *mut _))
+                let found = crate::tech::civ::tables().power(KCIV_POWER_INSURANCE).copied();
+                *(b as usize as *mut crate::tech::civ::EeTechCivPower) = found.unwrap_or_default();
+                i64::from(found.is_some())
             }
             // units round 14: CanReachTile's destination (the tile's corner and height, into f) and
             // attach point (unused: the C++ statics until then)
@@ -1006,22 +1008,22 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             // the Rust calls the C++ statements forwarded to
-            EE_UNITS_CU_T_IN_REACH => i64::from(crate::combat::cg_query::ee_units_cgq_in_reach(unit, a)),
+            EE_UNITS_CU_T_IN_REACH => i64::from(crate::combat::cg_query::cgq_in_reach(unit, a)),
             EE_UNITS_CU_T_READ_ENTER => i64::from(crate::combat::cg_query::ee_combat_host_read_enter(0)),
             EE_UNITS_CU_T_READ_LEAVE => {
                 crate::combat::cg_query::ee_combat_host_read_leave(0);
                 0
             }
             EE_UNITS_CU_PATROL_REMOVE => {
-                crate::units::patrol_group::ee_units_pg_remove((*u.cx()).mPatrolGroup as _, unit as usize as _);
+                crate::units::patrol_group::game_remove((*u.cx()).mPatrolGroup as u64, unit);
                 0
             }
             EE_UNITS_CU_PATROL_DEREFERENCE => {
-                crate::units::patrol_group::ee_units_pg_dereference((*u.cx()).mPatrolGroup as _);
+                crate::units::patrol_group::game_dereference((*u.cx()).mPatrolGroup as u64);
                 0
             }
             EE_UNITS_CU_PATROL_REFERENCE => {
-                crate::units::patrol_group::ee_units_pg_reference(a as usize as _);
+                crate::units::patrol_group::reference(a);
                 0
             }
             EE_UNITS_CU_CAN_STAND_ON => {
@@ -1646,9 +1648,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 0
             }
             // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
-            EE_UNITS_EU_TILE_DISTANCE_SQUARED => {
-                i64::from(atc::ee_units_atc_tile_distance_squared(p(unit), p(o.0)).to_bits())
-            }
+            EE_UNITS_EU_TILE_DISTANCE_SQUARED => i64::from(atc::unit_tile_distance_squared(p(unit), p(o.0)).to_bits()),
             // units round 15 (fork D): the class's badly-hurt body
             EE_UNITS_EU_BADLY_HURT => {
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
@@ -1726,7 +1726,9 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
             EE_UNITS_EU_CLOAKED_ENEMY => {
                 i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current_player()?))
             }
-            EE_UNITS_EU_REGIONS_SIZE => i64::from(crate::combat::regions::ee_combat_regions_size(a as usize as _)),
+            EE_UNITS_EU_REGIONS_SIZE => {
+                i64::from((*(a as usize as *const crate::combat::regions::EeCombatUnitRegions)).size())
+            }
             EE_UNITS_EU_PREVIOUS_PART => h((*u.complex().cx()).mPreviousPart),
             EE_UNITS_EU_NO_PREVIOUS_PART => i64::from((*u.complex().cx()).mPreviousPart.is_null()),
             EE_UNITS_EU_HIT_POINTS => long((*u.uf()).mHitPoints),
@@ -2000,15 +2002,15 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
             // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
             // first prerequisite
             EE_UNITS_UH_NODE_BUNDESWEHR => {
-                let mut power = crate::tech::civ::EeTechCivPower::default();
                 let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
                 let t = crate::world::WorldRead::begin();
                 let first = crate::world::tech_view::NodeView::of(&t, b)
                     .and_then(|n| n.data())
                     .map(|d| (*d.ptr()).mPrerequisite1 as i64);
                 i64::from(
-                    crate::tech::civ::ee_tech_civ_power(bundeswehr, &mut power)
-                        && first == Some(i64::from(power.mTechnology)),
+                    crate::tech::civ::tables()
+                        .power(bundeswehr)
+                        .is_some_and(|p| first == Some(i64::from(p.mTechnology))),
                 )
             }
             EE_UNITS_UH_CURRENT_PLAYER_ID => {
@@ -2244,7 +2246,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
 fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
     let q = *goals::unit_queues(unit).get(queue as usize)?;
     // SAFETY: a live queue of the unit
-    Some(unsafe { crate::units::goals::ee_units_gq_get(q, index) })
+    Some(unsafe { (*q).goal(index) }.unwrap_or(0))
 }
 
 /// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
@@ -2472,9 +2474,9 @@ pub(crate) unsafe fn cond_host_view(
             EE_UNITS_UAI_SELECT_TO_RELEASE => i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(b, a)),
             EE_UNITS_UAI_ENEMIES_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, false)),
             EE_UNITS_UAI_PASSER_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, true)),
-            EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::ee_units_atc_queue_length(traffic(), p(a)) as i64,
+            EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::host_queue_length(traffic(), p(a)) as i64,
             EE_UNITS_UAI_REMOVE_PLANE => {
-                atc::ee_units_atc_remove_plane(traffic(), p(a), p(b));
+                atc::host_remove_plane(traffic(), p(a), p(b));
                 0
             }
             EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
@@ -2786,11 +2788,11 @@ pub(crate) unsafe fn dop_view(
                 i64::from(r)
             }
             EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
-                crate::units::goals::ee_units_gq_clear(goals::unit_queues(unit)[b as usize]);
+                goals::EeUnitsGoalQueue::clear(goals::unit_queues(unit)[b as usize], &mut goals::Goals);
                 0
             }
             EE_UNITS_DOP_FIRST_QUEUE_POP_BACK => {
-                crate::units::goals::ee_units_gq_goal_op(goals::unit_queues(unit)[0], 3, 0, 0);
+                goals::EeUnitsGoalQueue::pop_delete(goals::unit_queues(unit)[0], false, &mut goals::Goals);
                 0
             }
             EE_UNITS_DOP_SET_FRAME => {
@@ -2828,11 +2830,11 @@ pub(crate) unsafe fn dop_view(
             }
             // units round 18 (fork B): the complex doppelganger's transformation, a record member now
             EE_UNITS_DOP_LOAD_TRANSFORMATION => {
-                crate::units::unit_file::ee_ge_t_load((&raw mut (*fields()).mTransformation).cast(), p(a));
+                (crate::host::game().ee_ge_t_load)((&raw mut (*fields()).mTransformation).cast(), p(a));
                 0
             }
             EE_UNITS_DOP_SAVE_TRANSFORMATION => {
-                crate::units::unit_file::ee_ge_t_save((&raw const (*fields()).mTransformation).cast(), p(a));
+                (crate::host::game().ee_ge_t_save)((&raw const (*fields()).mTransformation).cast(), p(a));
                 0
             }
             EE_UNITS_DOP_TRANSFORMATION_OF => {
@@ -3031,7 +3033,7 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_PATROL_IS_UNSET => i64::from((*u.cx()).mPatrolGroup as usize == usize::MAX),
             EE_UNITS_DOP_PATROL_GROUP => (*u.cx()).mPatrolGroup as usize as i64,
             EE_UNITS_DOP_PATROL_REFERENCE => {
-                crate::units::patrol_group::ee_units_pg_reference((*u.cx()).mPatrolGroup as _);
+                crate::units::patrol_group::reference((*u.cx()).mPatrolGroup as u64);
                 0
             }
             EE_UNITS_DOP_PREVIOUS_PART_ID => saved_id((*u.cx()).mPreviousPart),

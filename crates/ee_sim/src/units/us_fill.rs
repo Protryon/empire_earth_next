@@ -186,17 +186,13 @@ pub mod game {
     ///
     /// # Safety
     /// `record` is writable, `unit` a live `RTSUnit`, `player` the list's player object (or 0).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_store_fill(record: *mut EeUnitRecord, unit: u64, owner: u32, player: u64) {
+    pub unsafe fn ee_units_store_fill(record: *mut EeUnitRecord, unit: u64, owner: u32, player: u64) {
         // SAFETY: the caller's contract (the C++ memset: padding too)
         unsafe { std::ptr::write_bytes(record, 0, 1) };
         // SAFETY: as above
         let r = unsafe { &mut *record };
         let [rts, u, c] = fill(&mut Game, r, unit, owner, player);
-        // SAFETY: the unit's live base subobjects (or null)
-        unsafe {
-            crate::units::ffi::ee_units_store_set_fields(record, rts as usize as _, u as usize as _, c as usize as _)
-        };
+        crate::units::ffi::store_set_fields(r, rts, u, c);
     }
 
     /// The game's store (ee_units ffi.rs, players.rs).
@@ -204,23 +200,13 @@ pub mod game {
 
     impl StoreSink for Store {
         fn set_fields(&mut self, record: &mut EeUnitRecord, f: [u64; 3]) {
-            // SAFETY: the unit's live base subobjects (or null)
-            unsafe {
-                crate::units::ffi::ee_units_store_set_fields(
-                    record,
-                    f[0] as usize as _,
-                    f[1] as usize as _,
-                    f[2] as usize as _,
-                )
-            };
+            crate::units::ffi::store_set_fields(record, f[0], f[1], f[2]);
         }
         fn insert(&mut self, record: &EeUnitRecord) {
-            // SAFETY: a valid record
-            unsafe { crate::units::ffi::ee_units_store_insert(record) };
+            crate::units::ffi::store_insert(*record);
         }
         fn insert_unlisted(&mut self, record: &EeUnitRecord) {
-            // SAFETY: a valid record
-            unsafe { crate::units::ffi::ee_units_store_insert_unlisted(record) };
+            crate::units::ffi::store_insert_unlisted(*record);
         }
         fn remove(&mut self, id: u32, object: u64) {
             crate::units::ffi::ee_units_store_remove(id, object);
@@ -237,14 +223,12 @@ pub mod game {
     }
 
     /// `EEUnitStoreInsert(unit, owner, player)` ([`insert`]).
-    #[no_mangle]
-    pub extern "C" fn ee_units_store_insert_object(unit: u64, owner: u32, player: u64) {
+    pub fn ee_units_store_insert_object(unit: u64, owner: u32, player: u64) {
         insert(&mut Game, &mut Store, unit, owner, player);
     }
 
     /// `EEUnitStoreInsertUnlisted(unit)` ([`insert_unlisted`]).
-    #[no_mangle]
-    pub extern "C" fn ee_units_store_insert_unlisted_object(unit: u64) {
+    pub fn ee_units_store_insert_unlisted_object(unit: u64) {
         insert_unlisted(&mut Game, &mut Store, unit);
     }
 
@@ -255,14 +239,12 @@ pub mod game {
     }
 
     /// `EEUnitStoreLinked(unit)` ([`linked`]).
-    #[no_mangle]
-    pub extern "C" fn ee_units_store_linked(unit: u64) {
+    pub fn ee_units_store_linked(unit: u64) {
         linked(&mut Game, &mut Store, unit);
     }
 
     /// `EEUnitStoreClearPlayer(player)`: its list's records and its diplomacy table out of the store.
-    #[no_mangle]
-    pub extern "C" fn ee_units_store_clear_player_object(player: u64) {
+    pub fn ee_units_store_clear_player_object(player: u64) {
         Store.clear_player(player);
         Store.player_drop(player);
     }
@@ -293,19 +275,17 @@ pub mod game {
     }
 
     /// `EEUnitOrderReset()`: the update order from the world's list.
-    #[no_mangle]
-    pub extern "C" fn ee_units_order_reset_world() {
+    pub fn ee_units_order_reset_world() {
         let ids = order_ids(&mut Game);
         // SAFETY: a live slice
-        unsafe { crate::units::ffi::ee_units_order_reset(ids.as_ptr(), ids.len()) };
+        crate::units::ffi::order_reset(&ids);
     }
 
     /// `EEUnitStorePlayerTable(player)`: the player's table in the store.
     ///
     /// # Safety
     /// `player` is a live `EEPlayer`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_store_player_table(player: u64) {
+    pub unsafe fn ee_units_store_player_table(player: u64) {
         let (rts, id, enemies) = player_table(&mut Game, player);
         // SAFETY: a live table of the player count
         unsafe { crate::units::players::ee_units_player_set(rts, id, enemies.as_ptr()) };

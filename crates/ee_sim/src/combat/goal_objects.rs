@@ -429,8 +429,7 @@ impl TableHost<'_> {
             #[cfg(not(test))]
             crate::combat::goal_attack::EE_COMBAT_G_POSITION => {
                 let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
-                // SAFETY: the goal's live unit and target; a local point
-                unsafe { crate::combat::cg_query::ee_units_cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p) };
+                crate::combat::cg_query::cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p);
                 for (k, v) in p.iter().enumerate() {
                     a[k] = i64::from(v.to_bits());
                 }
@@ -612,8 +611,7 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 ///
 /// # Safety
 /// `out` must point to three writable floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
+pub unsafe fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
     let t = ground_of(goal).target;
     // SAFETY: the caller's contract
     unsafe { *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])] };

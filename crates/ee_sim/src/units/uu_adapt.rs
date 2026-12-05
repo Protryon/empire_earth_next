@@ -163,25 +163,28 @@ mod game {
 
     pub struct Game;
 
-    // SAFETY (every call): local arguments; the C++ caller's live handles
     impl UuCalls for Game {
         fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            unsafe { f::ee_units_uu_find_free_farm(unit, u8::from(free_only), ring) }
+            f::find_free_farm(unit, free_only, ring)
         }
         fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            unsafe { f::ee_units_uu_nearest_footprint_tile(unit, &point, out) }
+            let (d, at) = f::nearest_footprint_tile(unit, point);
+            *out = at;
+            d
         }
         fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]) {
-            unsafe { f::ee_units_uu_tile_in_direction(x, y, direction, distance, out) }
+            *out = f::tile_in_direction(x, y, direction, distance);
         }
         fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]) {
-            unsafe { f::ee_units_uu_slot_tile(x, y, direction, out) }
+            *out = f::slot_tile(x, y, direction);
         }
         fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-            unsafe { f::ee_units_uu_path_length_to(unit, tile, limit, u8::from(walls)) }
+            f::path_length_to(unit, tile, limit, walls)
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool, wall: &mut u64) -> bool {
-            unsafe { f::ee_units_uu_tile_top_above(x, y, height, u8::from(bare), wall) != 0 }
+            let (above, found) = f::tile_top_above(x, y, height, bare);
+            *wall = found;
+            above
         }
         fn line_blocked(
             &mut self,
@@ -191,7 +194,11 @@ mod game {
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
-            unsafe { f::ee_units_uu_line_blocked(from[0], from[1], to[0], to[1], wall, written, last) != 0 }
+            let (blocked, found, last_tile) = f::line_blocked(from[0], from[1], to[0], to[1]);
+            *written = u8::from(found.is_some());
+            *wall = found.unwrap_or(0);
+            *last = last_tile;
+            blocked
         }
         fn can_place_unit_on_tile(
             &mut self,
@@ -204,12 +211,13 @@ mod game {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
+            // SAFETY: local flag pointer
             unsafe {
                 f::ee_units_uu_can_place_unit_on_tile(player, unit, unit_type, x, y, u8::from(skip), ignore, flag) != 0
             }
         }
         fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-            unsafe { f::ee_units_uu_editor_can_place(player, unit_type, &at, x, y) != 0 }
+            f::editor_can_place(player, unit_type, at, x, y)
         }
     }
 }
@@ -222,30 +230,21 @@ mod game {
 /// # Safety
 /// `unit` a live unit with a complex unit; `pitch` writable.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_doppler_pitch_of(
-    unit: u64,
-    volume: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
-    pitch: *mut f32,
-) {
+pub unsafe fn ee_units_uu_doppler_pitch_of(unit: u64, volume: f32, cx: f32, cy: f32, cz: f32, pitch: *mut f32) {
     let (velocity, location) = crate::units::unit_geom::with_unit(unit, |u| {
         let c = u.complex_unit().expect("a unit's complex unit");
         (crate::world_field!(c.complex(), mVelocity), c.transform())
     })
     .expect("a live unit");
-    // SAFETY: local arguments; the caller's pointer
-    unsafe { crate::units::uu_ffi::ee_units_uu_doppler_pitch(unit, volume, velocity, &location, &[cx, cy, cz], pitch) }
+    // SAFETY: the caller's pointer
+    crate::units::uu_ffi::doppler_pitch(unit, volume, velocity, &location, [cx, cy, cz], unsafe { &mut *pitch });
 }
 
 /// `EEFindFreeFarm`
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut c_long) -> u64 {
+pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut c_long) -> u64 {
     find_free_farm(&mut game::Game, unit, free_only, unsafe { &mut *ring })
 }
 
@@ -253,8 +252,7 @@ pub unsafe extern "C" fn ee_units_uu_find_free_farm_at(unit: u64, free_only: boo
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_footprint_distance(
+pub unsafe fn ee_units_uu_footprint_distance(
     unit: u64,
     x: c_long,
     y: c_long,
@@ -268,8 +266,7 @@ pub unsafe extern "C" fn ee_units_uu_footprint_distance(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_next_tile(
+pub unsafe fn ee_units_uu_next_tile(
     x: c_long,
     y: c_long,
     direction: c_long,
@@ -289,9 +286,8 @@ pub unsafe extern "C" fn ee_units_uu_next_tile(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_line_blocked_at(
+pub unsafe fn ee_units_uu_line_blocked_at(
     x1: c_long,
     y1: c_long,
     x2: c_long,
@@ -307,9 +303,8 @@ pub unsafe extern "C" fn ee_units_uu_line_blocked_at(
 /// # Safety
 /// As above; `at` three readable floats.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_can_place_at(
+pub unsafe fn ee_units_uu_can_place_at(
     free_camera: bool,
     player: u64,
     unit_type: c_long,

@@ -1116,7 +1116,14 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         crate::units::player_native::body(op, player, a, b, c)
             .or_else(|| crate::units::player_upgrades::body(op, player, b))
             .unwrap_or_else(|| {
-                game::ee_units_player_body_host(op, player as *mut std::ffi::c_void, a, b, c, std::ptr::null_mut())
+                (crate::host::game().ee_units_player_body_host)(
+                    op,
+                    player as *mut std::ffi::c_void,
+                    a,
+                    b,
+                    c,
+                    std::ptr::null_mut(),
+                )
             })
     }
 }
@@ -1127,17 +1134,6 @@ pub mod game {
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::GroupHost;
     use std::ffi::c_void;
-
-    extern "C" {
-        pub(super) fn ee_units_player_body_host(
-            op: i32,
-            player: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            swaps: *mut c_void,
-        ) -> i64;
-    }
 
     impl PlayerBodyHost for GameGroups {
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -1160,7 +1156,16 @@ pub mod game {
                 return;
             }
             // SAFETY: as above; `swaps` the caller's vector
-            unsafe { ee_units_player_body_host(op, player as *mut c_void, a, b, 0, swaps as *mut c_void) };
+            unsafe {
+                (crate::host::game().ee_units_player_body_host)(
+                    op,
+                    player as *mut c_void,
+                    a,
+                    b,
+                    0,
+                    swaps as *mut c_void,
+                )
+            };
         }
         fn reset_record(&mut self, player: u64, part: u32) {
             let id = self.player_id(player) as u32;
@@ -1178,16 +1183,16 @@ pub mod game {
         }
         fn patrol_id(&mut self, group: u64) -> u64 {
             // SAFETY: the player's live patrol group
-            unsafe { crate::units::patrol_group::ee_units_pg_id(group as *mut _) as u64 }
+            u64::from(unsafe { crate::units::patrol_group::group_ref(group) }.id())
         }
         fn off_map(&mut self, player: u64, what: u32) {
+            use crate::units::player_lists::OffMapOp;
             let lists = crate::units::player_lists::player_lists(player);
             // SAFETY: the live player's lists
-            unsafe { crate::units::player_lists::ee_units_off_map(lists, what, 0, 0, 0, 0) };
+            unsafe { &mut *lists }.off_map(if what == 2 { OffMapOp::Clear } else { OffMapOp::Repair });
         }
         fn patrol_repair(&mut self, group: u64) {
-            // SAFETY: as above
-            unsafe { crate::units::patrol_group::ee_units_pg_repair(group as *mut _) };
+            crate::units::patrol_group::game_repair(group);
         }
         fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
             use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL};
@@ -1203,15 +1208,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_body(
-        player: *mut c_void,
-        what: u32,
-        a: u64,
-        b: i64,
-        c: i64,
-        f: f32,
-    ) -> i64 {
+    pub unsafe fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
         run(&mut GameGroups, player as u64, what, a, b, c, f)
     }
 
@@ -1219,8 +1216,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_units_swapped(
+    pub unsafe fn ee_units_player_units_swapped(
         player: *mut c_void,
         swaps: *const [*mut c_void; 2],
         n: usize,

@@ -91,8 +91,6 @@ pub struct EeWonUdpManager {
 // SAFETY: the state is touched by the thread running the manager's calls (the C++ contract); no borrow lives across
 // a hook
 unsafe impl Send for EeWonUdpManager {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonUdpManager {}
 
 impl EeWonUdpManager {
     /// `UDPManager()`: unbound, no ops, 1024-byte receives.
@@ -491,8 +489,7 @@ macro_rules! mgr {
 ///
 /// # Safety
 /// `core` is the library's static table; `manager` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_new(
+pub unsafe fn ee_won_udpmanager_new(
     manager: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonUdpManager {
@@ -505,8 +502,7 @@ pub unsafe extern "C" fn ee_won_udpmanager_new(
 ///
 /// # Safety
 /// `m` came from `ee_won_udpmanager_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_free(m: *mut EeWonUdpManager) {
+pub unsafe fn ee_won_udpmanager_free(m: *mut EeWonUdpManager) {
     if !m.is_null() {
         crate::objreg::leave(m as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -520,8 +516,7 @@ pub unsafe extern "C" fn ee_won_udpmanager_free(m: *mut EeWonUdpManager) {
 ///
 /// # Safety
 /// `m` is NULL or as `ee_won_udpmanager_bind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_bind_lobby(m: *const EeWonUdpManager, port: u16) -> u16 {
+pub unsafe fn ee_won_udpmanager_bind_lobby(m: *const EeWonUdpManager, port: u16) -> u16 {
     if m.is_null() {
         return port;
     }
@@ -542,28 +537,21 @@ pub unsafe extern "C" fn ee_won_udpmanager_bind_lobby(m: *const EeWonUdpManager,
 ///
 /// # Safety
 /// As `ee_won_udpmanager_bind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_close(m: *const EeWonUdpManager) {
+pub unsafe fn ee_won_udpmanager_close(m: *const EeWonUdpManager) {
     mgr!(m).close()
 }
 /// `QueueOp` (`op` a `UDPManagerRecvOp` as `RefCount*`).
 ///
 /// # Safety
 /// As `ee_won_udpmanager_bind`; `op` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_queue_op(m: *const EeWonUdpManager, op: *mut c_void, timeout: u32) {
+pub unsafe fn ee_won_udpmanager_queue_op(m: *const EeWonUdpManager, op: *mut c_void, timeout: u32) {
     mgr!(m).queue_op(op as usize, timeout)
 }
 /// `Send`.
 ///
 /// # Safety
 /// As `ee_won_udpmanager_bind`; `bytes` is a live `ByteBuffer` (or null), `addr` a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_send(
-    m: *const EeWonUdpManager,
-    bytes: *mut c_void,
-    addr: *const EeWonIpAddr,
-) {
+pub unsafe fn ee_won_udpmanager_send(m: *const EeWonUdpManager, bytes: *mut c_void, addr: *const EeWonIpAddr) {
     // SAFETY: the caller's value
     mgr!(m).send(bytes as usize, unsafe { &*addr })
 }
@@ -571,8 +559,7 @@ pub unsafe extern "C" fn ee_won_udpmanager_send(
 ///
 /// # Safety
 /// As `ee_won_udpmanager_bind`; `data` holds `length` bytes; `from` is a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpmanager_recv(
+pub unsafe fn ee_won_udpmanager_recv(
     m: *const EeWonUdpManager,
     bytes: *mut c_void,
     data: *const u8,

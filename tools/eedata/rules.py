@@ -21,7 +21,6 @@ import scalars
 from textio import Scalar, TextError, parse_yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-INC = ROOT / 'include' / 'ee'
 
 DOCS = ['combat', 'gameoptions', 'civbuilder', 'civpowers', 'aipersonalities']
 
@@ -35,7 +34,7 @@ WORLD_VALUE = re.compile(r'^([a-z][a-z0-9_]*)\.(F|F2|L|L2)$')
 
 def _consts(header, prefix):
     """{name: value} of the `kPrefix... = n` enumerators / `#define IDS_... n` of a header."""
-    text = (INC / header).read_text(encoding='latin-1')
+    text = (ROOT / header).read_text(encoding='latin-1')
     out = {n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)}
     out.update({n: int(v, 0) for n, v in re.findall(r'#define\s+(' + prefix + r'\w*)\s+(0x[0-9a-fA-F]+|\d+)', text)})
     return out
@@ -67,7 +66,7 @@ HEAD = '# {name}: Empire Earth: The Art of Conquest rules (tools/eedata/rules.py
 
 
 def combat(ids, spec):
-    ut = _consts('../rust/sim/unit_ids.h', 'kUnitType')
+    ut = _consts('crates/ee_sim/src/unit_ids.rs', 'kUnitType')
     cats = lambda xs: '[' + ', '.join(xs) + ']'
     return HEAD.format(name='combat', format=spec['format'],
                        what='The damage function and its neighbours.') + f"""damage:                            # one function for a direct hit, splash damage and the trample
@@ -99,7 +98,7 @@ AI_CHEATS = tuple(SCHEMA['enums']['ai_cheat']['names'])
 
 
 def gameoptions(ids, spec):
-    s = _consts('../../rust/crates/ee_base/src/string_ids.rs', 'IDS_')
+    s = _consts('crates/ee_base/src/string_ids.rs', 'IDS_')
     sizes = [('tiny', 42), ('small', 58), ('medium', 75), ('large', 105), ('huge', 160), ('gigantic', 220)]
     out = [HEAD.format(name='gameoptions', format=spec['format'],
                        what='The lobby\'s option lists and limits; an option is its entry\'s position.')]
@@ -165,7 +164,7 @@ CIV_ATTRIBUTES = [   # the original's switch (EECivilizationManager::ApplyUpgrad
 
 def attribute_ids():
     """{level: attribute id} of the vanilla attributes (the export names dbcivilization's levels by them)."""
-    pw = _consts('../rust/sim/tech_consts.h', 'kCivPower')
+    pw = _consts('crates/ee_sim/src/tech_consts.rs', 'kCivPower')
     out = {lv: aid for aid, lv, _ in CIV_ATTRIBUTES}
     out.update({pw['kCivPowerFlamingArrows'] + k: n for k, n in enumerate(POWER_IDS)})
     return out
@@ -191,8 +190,8 @@ POWER_IDS = ['flaming_arrows', 'slavery', 'priest_tower', 'crusaders', 'fanatici
 
 
 def civbuilder(ids, spec):
-    pw = _consts('../rust/sim/tech_consts.h', 'kCivPower')
-    s = _consts('../../rust/crates/ee_base/src/string_ids.rs', 'IDS_')
+    pw = _consts('crates/ee_sim/src/tech_consts.rs', 'kCivPower')
+    s = _consts('crates/ee_base/src/string_ids.rs', 'IDS_')
     out = [HEAD.format(name='civbuilder', format=spec['format'],
                        what='What each civilization builder attribute raises.')]
     out.append("""# An upgrade is a category (dbcivilization) and a level; the level is an attribute here, the category's
@@ -222,10 +221,10 @@ attributes:
 
 
 def civpowers(ids, spec):
-    t = _consts('../rust/sim/tech_tree_ids.h', 'kTech')
-    ut = _consts('../rust/sim/unit_ids.h', 'kUnitType')
-    snd = _consts('../rust/sim/game_ids.h', 'kSound')
-    gfx = _consts('../rust/sim/game_ids.h', 'kGraphicEffect')
+    t = _consts('crates/ee_sim/src/tech_tree_ids.rs', 'kTech')
+    ut = _consts('crates/ee_sim/src/unit_ids.rs', 'kUnitType')
+    snd = _consts('crates/ee_sim/src/game_ids.rs', 'kSound')
+    gfx = _consts('crates/ee_sim/src/game_ids.rs', 'kGraphicEffect')
     out = [HEAD.format(name='civpowers', format=spec['format'],
                        what='What granting a civ power does, after its mTechnology is researched.')]
     out.append("""# effects: C++ primitives. research_if_researched (if_researched, tech), load_sound (sound), load_effect (effect),

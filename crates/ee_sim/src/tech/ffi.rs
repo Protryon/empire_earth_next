@@ -18,15 +18,13 @@ use std::ffi::c_void;
 ///
 /// # Safety
 /// `input` must be valid for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_cost(input: *const EeTechCostInput) -> i32 {
+pub unsafe fn ee_tech_node_cost(input: *const EeTechCostInput) -> i32 {
     // SAFETY: the caller's contract
     tree::node_cost(unsafe { &*input })
 }
 
 /// `EETechTreeEpoch::GetCost`'s scale.
-#[no_mangle]
-pub extern "C" fn ee_tech_epoch_cost_scale(
+pub fn ee_tech_epoch_cost_scale(
     epochs_advanced: u32,
     later_factor: f32,
     epoch_factor: f32,
@@ -41,8 +39,7 @@ pub extern "C" fn ee_tech_epoch_cost_scale(
 ///
 /// # Safety
 /// `costs` must be valid for 7 reads, `factors` for 4, `out` for 7 writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32, out: *mut i32) {
+pub unsafe fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32, out: *mut i32) {
     // SAFETY: the caller's contract
     unsafe {
         let factor = tree::class_cost_factor(k, &*(factors as *const [f32; 4]));
@@ -100,13 +97,7 @@ impl SumCostsView for EeTechSumCostsCallbacks {
 /// # Safety
 /// `callbacks` must be valid for reads and its functions callable for the call's duration; `costs` valid for 7 reads
 /// and writes (not touched by the callbacks).
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_sum_costs(
-    callbacks: *const EeTechSumCostsCallbacks,
-    id: i32,
-    unit_class: i32,
-    costs: *mut i32,
-) {
+pub unsafe fn ee_tech_sum_costs(callbacks: *const EeTechSumCostsCallbacks, id: i32, unit_class: i32, costs: *mut i32) {
     // SAFETY: the caller's contract; the costs are copied so that no reference into them lives across a callback
     unsafe {
         let mut view = *callbacks;
@@ -161,8 +152,7 @@ impl CalamityHost for FfiCalamityHost {
 ///
 /// # Safety
 /// `params`, `state` and `host` must be valid; the host's `call` must answer every op the class asks.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_update(
+pub unsafe fn ee_calamity_update(
     params: *const EeCalamityParams,
     state: *mut EeCalamityState,
     elapsed: f32,
@@ -180,8 +170,7 @@ pub unsafe extern "C" fn ee_calamity_update(
 ///
 /// # Safety
 /// As [`ee_calamity_update`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_start(
+pub unsafe fn ee_calamity_start(
     params: *const EeCalamityParams,
     state: *mut EeCalamityState,
     host: *const EeCalamityHostFfi,
@@ -198,8 +187,7 @@ pub unsafe extern "C" fn ee_calamity_start(
 ///
 /// # Safety
 /// As [`ee_calamity_update`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_stop(
+pub unsafe fn ee_calamity_stop(
     params: *const EeCalamityParams,
     state: *mut EeCalamityState,
     host: *const EeCalamityHostFfi,
@@ -215,8 +203,7 @@ pub unsafe extern "C" fn ee_calamity_stop(
 ///
 /// # Safety
 /// `cast` and `host` must be valid; the host's `call` must answer every op the cast asks.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_can_cast_at(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> i32 {
+pub unsafe fn ee_calamity_can_cast_at(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> i32 {
     // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
     let (cast, host) = unsafe { (*cast, *host) };
     calamity_cast::can_cast_at(&mut FfiCalamityHost(host), &cast)
@@ -226,8 +213,7 @@ pub unsafe extern "C" fn ee_calamity_can_cast_at(cast: *const EeCalamityCast, ho
 ///
 /// # Safety
 /// As [`ee_calamity_can_cast_at`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_valid_target(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> bool {
+pub unsafe fn ee_calamity_valid_target(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> bool {
     // SAFETY: as above
     let (cast, host) = unsafe { (*cast, *host) };
     calamity_cast::valid_target(&mut FfiCalamityHost(host), &cast)
@@ -237,31 +223,24 @@ pub unsafe extern "C" fn ee_calamity_valid_target(cast: *const EeCalamityCast, h
 ///
 /// # Safety
 /// As [`ee_calamity_can_cast_at`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_valid_location(
-    cast: *const EeCalamityCast,
-    host: *const EeCalamityHostFfi,
-) -> bool {
+pub unsafe fn ee_calamity_valid_location(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> bool {
     // SAFETY: as above
     let (cast, host) = unsafe { (*cast, *host) };
     calamity_cast::valid_location(&mut FfiCalamityHost(host), &cast)
 }
 
 /// `EECalamity::GetDiscreteUpdates` (`contagion::discrete_updates`).
-#[no_mangle]
-pub extern "C" fn ee_calamity_discrete_updates(elapsed: f32, discrete: f32) -> EeCalamityDiscrete {
+pub fn ee_calamity_discrete_updates(elapsed: f32, discrete: f32) -> EeCalamityDiscrete {
     contagion::discrete_updates(elapsed, discrete)
 }
 
 /// The fire's burn on infection (`contagion::fire_burn`).
-#[no_mangle]
-pub extern "C" fn ee_contagion_fire_burn(burn: i32, max_hit_points: i32) -> i32 {
+pub fn ee_contagion_fire_burn(burn: i32, max_hit_points: i32) -> i32 {
     contagion::fire_burn(burn, max_hit_points)
 }
 
 /// `EETechTreeNode::NeedsUnitMedia` (`tree::needs_unit_media`).
-#[no_mangle]
-pub extern "C" fn ee_tech_needs_unit_media(
+pub fn ee_tech_needs_unit_media(
     has_class: bool,
     family: i32,
     editor_obsoleted: bool,
@@ -272,8 +251,7 @@ pub extern "C" fn ee_tech_needs_unit_media(
 }
 
 /// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).
-#[no_mangle]
-pub extern "C" fn ee_tech_epoch_build_time(is_human: i32, build_time: i32) -> i32 {
+pub fn ee_tech_epoch_build_time(is_human: i32, build_time: i32) -> i32 {
     tree::epoch_build_time(is_human, build_time)
 }
 

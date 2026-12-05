@@ -10,7 +10,7 @@
 //! default button and the event goes through the C++ object.
 
 use crate::compmem as mem;
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::ctobj::EeWonContainer;
@@ -86,10 +86,18 @@ struct State {
 
 /// The Rust Dialog.
 pub struct EeWonDialog {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
+    ct: usize,
     st: RefCell<State>,
+}
+
+static DLG_TABLE: HandleTable<EeWonDialog> = HandleTable::new(14);
+
+impl Handled for EeWonDialog {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &DLG_TABLE
+    }
 }
 
 impl EeWonDialog {
@@ -97,9 +105,9 @@ impl EeWonDialog {
     /// the root, Escape not ending the dialog (its result -1), no default button.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
         EeWonDialog {
-            comp,
+            comp: comp as usize,
             host,
-            ct,
+            ct: ct as usize,
             st: RefCell::new(State { allow_drag: true, keep_in_root: true, escape_id: -1, ..State::default() }),
         }
     }
@@ -109,14 +117,12 @@ impl EeWonDialog {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
-    fn ct(&self) -> &EeWonContainer {
-        // SAFETY: the base's Rust object outlives this one (made before it, freed after it)
-        unsafe { &*self.ct }
+    fn ct(&self) -> std::sync::Arc<EeWonContainer> {
+        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives dialog")
     }
     fn me(&self) -> isize {
         self.comp as isize
@@ -353,67 +359,43 @@ impl EeWonDialog {
 }
 
 /// A new Rust Dialog for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-///
-/// # Safety
-/// `ct` is the component's live container object and outlives the dialog's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonDialog {
-    let made = Box::into_raw(Box::new(EeWonDialog::new(component, host, ct)));
+pub fn ee_won_dlg_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonDialog {
+    let made = handles::insert(EeWonDialog::new(component, host, ct));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Dialog, made as *const std::ffi::c_void);
     made
 }
 
+/// Safe internal free for a Rust Dialog handle.
+pub(crate) fn dlg_free(dlg: *mut EeWonDialog) {
+    if !dlg.is_null() {
+        crate::registry::unregister(dlg as *const std::ffi::c_void);
+        if let Some(d) = handles::remove::<EeWonDialog>(dlg as usize) {
+            d.destroy();
+        }
+    }
+}
+
+/// Safe internal call for a Rust Dialog handle.
+pub(crate) fn dlg_call(dlg: *const EeWonDialog, call: EeWonDlgCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonDialog>(dlg as usize).map_or(0, |d| d.call(call, a, b, c))
+}
+
 /// `Dialog::Dialog` whole (R6 WON GUI round 36): the Rust dialog and the component's flags 0x118 (grab the
 /// background, has focus, want focus).
-///
-/// # Safety
-/// As `ee_won_dlg_new`; `component` is the C++ component being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_make(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonDialog {
-    // SAFETY: the contract
-    let made = unsafe { ee_won_dlg_new(component, host, ct) };
+pub fn ee_won_dlg_make(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonDialog {
+    let made = ee_won_dlg_new(component, host, ct);
     crate::compobj::comp().set_flags(component as isize, 0x118, true);
     made
 }
 
 /// The destructor's statement (the default button released), then the object freed.
-///
-/// # Safety
-/// `dlg` came from `ee_won_dlg_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_free(dlg: *mut EeWonDialog) {
-    if !dlg.is_null() {
-        crate::registry::unregister(dlg as *const std::ffi::c_void);
-        // SAFETY: the contract
-        unsafe {
-            (*dlg).destroy();
-            drop(Box::from_raw(dlg));
-        }
-    }
+pub fn ee_won_dlg_free(dlg: *mut EeWonDialog) {
+    dlg_free(dlg);
 }
 
 /// One of Dialog's methods (`EeWonDlgCall`).
-///
-/// # Safety
-/// `dlg` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_call(
-    dlg: *const EeWonDialog,
-    call: EeWonDlgCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*dlg).call(call, a, b, c) }
+pub fn ee_won_dlg_call(dlg: *const EeWonDialog, call: EeWonDlgCall, a: isize, b: isize, c: isize) -> isize {
+    dlg_call(dlg, call, a, b, c)
 }
 
 #[cfg(test)]

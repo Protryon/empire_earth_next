@@ -222,8 +222,7 @@ fn civ_digest(label: &str, civ: usize) -> String {
 
 // the edited civilization as the builder keeps it (ee_screens civ_whole.rs: its TEST ONLY queries)
 fn query(what: u32, k: u32) -> i64 {
-    // SAFETY: the builder's Rust state (a query only)
-    unsafe { x::ee_screens_cb_civilization_query(what, k) }
+    x::ee_screens_cb_civilization_query(what, k)
 }
 
 fn query_list(count: u32, item: u32) -> String {
@@ -231,7 +230,7 @@ fn query_list(count: u32, item: u32) -> String {
     format!("[{}]", items.join(","))
 }
 
-fn rust_text(get: unsafe extern "C" fn(*mut u8, usize) -> usize) -> String {
+fn rust_text(get: unsafe fn(*mut u8, usize) -> usize) -> String {
     // SAFETY: the Rust getter's size query, then the copy into a buffer of that size
     let n = unsafe { get(std::ptr::null_mut(), 0) };
     let mut buffer = vec![0u8; n];

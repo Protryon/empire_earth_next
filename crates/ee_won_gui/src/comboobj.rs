@@ -12,7 +12,7 @@
 //! through the C++ object.
 
 use crate::compmem as mem;
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::ctobj::{EeWonContainer, EeWonCtField};
@@ -121,8 +121,7 @@ struct State {
 static PARTS_AT: [std::sync::atomic::AtomicUsize; 4] = [const { std::sync::atomic::AtomicUsize::new(0) }; 4];
 
 /// The ComboBox's part offsets (R6 WON GUI round 41: its parts are read and set in place in the game).
-#[no_mangle]
-pub extern "C" fn ee_won_combo_parts_register(edit: usize, button: usize, list_box: usize, list_area: usize) {
+pub fn ee_won_combo_parts_register(edit: usize, button: usize, list_box: usize, list_area: usize) {
     for (slot, at) in PARTS_AT.iter().zip([edit, button, list_box, list_area]) {
         slot.store(at, std::sync::atomic::Ordering::Release);
     }
@@ -168,10 +167,18 @@ pub(crate) fn shell_part(which: isize) -> isize {
 
 /// The Rust ComboBox.
 pub struct EeWonComboBox {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
+    ct: usize,
     st: RefCell<State>,
+}
+
+static COMBO_TABLE: HandleTable<EeWonComboBox> = HandleTable::new(9);
+
+impl Handled for EeWonComboBox {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &COMBO_TABLE
+    }
 }
 
 impl EeWonComboBox {
@@ -179,9 +186,9 @@ impl EeWonComboBox {
     /// box.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
         EeWonComboBox {
-            comp,
+            comp: comp as usize,
             host,
-            ct,
+            ct: ct as usize,
             st: RefCell::new(State {
                 visible: false,
                 no_type: false,
@@ -209,8 +216,7 @@ impl EeWonComboBox {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -223,7 +229,6 @@ impl EeWonComboBox {
     fn game_list_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
         use crate::listobj::{EeWonList, EeWonListCall as L};
         use crate::paneobj::{EeWonPaneCall as P, EeWonScrollPane};
-        use crate::registry::{get, EeWonGuiKind as Kind};
         let (call, x, y) = match op {
             Op::ComboInsertItem => (L::InsertItem, a, b as i32 as isize),
             Op::ComboDeleteItem => (L::DeleteItem, a as i32 as isize, 0),
@@ -249,8 +254,7 @@ impl EeWonComboBox {
         let area = self.part(PART_LIST_AREA);
         if matches!(op, Op::ComboListMetric | Op::ComboSetScroller) {
             use crate::guihost::EeWonGuiField as F;
-            // SAFETY: the list area's Rust pane lives as long as it (the combo box holds it)
-            let pane = unsafe { get::<EeWonScrollPane>(area, Kind::Pane) }?;
+            let pane = crate::registry::lookup::<EeWonScrollPane>(area)?;
             return Some(if op == Op::ComboSetScroller {
                 pane.call(P::SetScroller, self.part(PART_LIST_BOX), 0, 0);
                 0
@@ -259,8 +263,7 @@ impl EeWonComboBox {
                 pane.call(P::GetField, f as isize, 0, 0) as i32 as isize
             });
         }
-        // SAFETY: the list area's Rust list lives as long as it (the combo box holds it)
-        let list = unsafe { get::<EeWonList>(area, Kind::List) }?;
+        let list = crate::registry::lookup::<EeWonList>(area)?;
         let r = list.call(call, x, y, 0);
         Some(match op {
             Op::ComboSelItem | Op::ComboItemAt => r,
@@ -335,8 +338,7 @@ impl EeWonComboBox {
             }
             Op::ComboBoxArea => {
                 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-                // SAFETY: the game's live scroller (the op's contract)
-                let s = unsafe { crate::registry::get::<EeWonScroller>(a, crate::registry::EeWonGuiKind::Scroller) }?;
+                let s = crate::registry::lookup::<EeWonScroller>(a)?;
                 Some(s.call(S::GetScrollArea, 0, 0, 0))
             }
             Op::ComboRelayout => {
@@ -380,14 +382,11 @@ impl EeWonComboBox {
     /// `f` on the input box's Rust object (None without one).
     fn edit<R>(&self, f: impl FnOnce(&crate::inputobj::EeWonInput) -> R) -> Option<R> {
         let e = self.part(PART_EDIT);
-        // SAFETY: the game's live input box (the combo box holds it)
-        let i =
-            unsafe { crate::registry::get::<crate::inputobj::EeWonInput>(e, crate::registry::EeWonGuiKind::Input) }?;
-        Some(f(i))
+        let i = crate::registry::lookup::<crate::inputobj::EeWonInput>(e)?;
+        Some(f(&i))
     }
-    fn ct(&self) -> &EeWonContainer {
-        // SAFETY: the base's Rust object outlives this one (made before it, freed after it)
-        unsafe { &*self.ct }
+    fn ct(&self) -> std::sync::Arc<EeWonContainer> {
+        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives combo box")
     }
     fn me(&self) -> isize {
         self.comp as isize
@@ -787,77 +786,44 @@ unsafe fn comp_call(c: isize, k: crate::compobj::EeWonCompCall, a: isize, b: isi
 }
 
 /// A new Rust ComboBox for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-///
-/// # Safety
-/// `ct` is the component's live container object and outlives the combo box's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_combo_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonComboBox {
-    let made = Box::into_raw(Box::new(EeWonComboBox::new(component, host, ct)));
+pub fn ee_won_combo_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonComboBox {
+    let made = handles::insert(EeWonComboBox::new(component, host, ct));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Combo, made as *const std::ffi::c_void);
     made
 }
 
 /// `ComboBox::ComboBox` whole (R6 WON GUI round 36): the Rust combo box, the component's want-focus flag and the
 /// container's only-child-input flag.
-///
-/// # Safety
-/// As `ee_won_combo_new`; `component` is the C++ component being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_combo_make(
+pub fn ee_won_combo_make(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
 ) -> *mut EeWonComboBox {
-    // SAFETY: the contract
-    let made = unsafe { ee_won_combo_new(component, host, ct) };
+    let made = ee_won_combo_new(component, host, ct);
     crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
-    // SAFETY: `ct` is live (the contract)
-    unsafe {
-        crate::ctobj::ee_won_ct_call(
-            ct,
-            crate::ctobj::EeWonCtCall::SetField,
-            crate::ctobj::EeWonCtField::OnlyChildInput as isize,
-            1,
-            0,
-        )
-    };
+    crate::ctobj::ct_call(
+        ct,
+        crate::ctobj::EeWonCtCall::SetField,
+        crate::ctobj::EeWonCtField::OnlyChildInput as isize,
+        1,
+        0,
+    );
     made
 }
 
 /// The destructor's statement (the list box's listener dropped), then the object freed.
-///
-/// # Safety
-/// `combo` came from `ee_won_combo_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_combo_free(combo: *mut EeWonComboBox) {
+pub fn ee_won_combo_free(combo: *mut EeWonComboBox) {
     if !combo.is_null() {
         crate::registry::unregister(combo as *const std::ffi::c_void);
-        // SAFETY: the contract
-        unsafe {
-            (*combo).destroy();
-            drop(Box::from_raw(combo));
+        if let Some(c) = handles::remove::<EeWonComboBox>(combo as usize) {
+            c.destroy();
         }
     }
 }
 
 /// One of ComboBox's methods (`EeWonComboCall`).
-///
-/// # Safety
-/// `combo` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_combo_call(
-    combo: *const EeWonComboBox,
-    call: EeWonComboCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*combo).call(call, a, b, c) }
+pub fn ee_won_combo_call(combo: *const EeWonComboBox, call: EeWonComboCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonComboBox>(combo as usize).map_or(0, |cb| cb.call(call, a, b, c))
 }
 
 #[cfg(test)]

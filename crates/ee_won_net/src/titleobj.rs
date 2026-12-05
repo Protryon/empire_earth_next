@@ -672,8 +672,7 @@ pub unsafe extern "C" fn title_host(
 // ---- the C ABI (the golden driver's: tests/won/won_titleobj_test.cpp)
 
 /// A new object of `kind` (`already`: `alreadyInTitle` / `alreadyInCommunity`), holding one reference.
-#[no_mangle]
-pub extern "C" fn ee_won_titleobj_new(kind: EeWonTitleObjKind, already: bool) -> *mut EeWonTitleObj {
+pub fn ee_won_titleobj_new(kind: EeWonTitleObjKind, already: bool) -> *mut EeWonTitleObj {
     let me = match kind {
         EeWonTitleObjKind::Plain => EeWonTitleObj::new_plain(),
         EeWonTitleObjKind::Title => EeWonTitleObj::new_title(already),
@@ -687,8 +686,7 @@ pub extern "C" fn ee_won_titleobj_new(kind: EeWonTitleObjKind, already: bool) ->
 ///
 /// # Safety
 /// `name` holds `count` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_new_dummy(name: *const c_void, count: usize, id: u32) -> *mut EeWonTitleObj {
+pub unsafe fn ee_won_titleobj_new_dummy(name: *const c_void, count: usize, id: u32) -> *mut EeWonTitleObj {
     let name =
         if name.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(name as *const WChar, count) } };
     let me = EeWonTitleObj::new_dummy_community(name, id);
@@ -700,8 +698,7 @@ pub unsafe extern "C" fn ee_won_titleobj_new_dummy(name: *const c_void, count: u
 ///
 /// # Safety
 /// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_ref(o: *mut EeWonTitleObj, add: bool) {
+pub unsafe fn ee_won_titleobj_ref(o: *mut EeWonTitleObj, add: bool) {
     let op = if add { EeWonCfgoOp::ObjAddRef } else { EeWonCfgoOp::ObjRelease };
     unsafe { title_host(op, o as *mut c_void, 0, 0, 0, 0, std::ptr::null_mut()) };
 }
@@ -711,8 +708,7 @@ pub unsafe extern "C" fn ee_won_titleobj_ref(o: *mut EeWonTitleObj, add: bool) {
 ///
 /// # Safety
 /// `o` is a live object, `p` a live parser; `path` holds `n` bytes; the sink is valid with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_titleobj_parse(
+pub unsafe fn ee_won_titleobj_parse(
     o: *mut EeWonTitleObj,
     p: *mut EeWonCfgParser,
     path: *const u8,

@@ -364,24 +364,6 @@ pub fn stretch_filter(f: &EeWonStretchFilter) -> (i32, i32, Vec<EeWonDrawOp>) {
     (width, height, p.ops)
 }
 
-/// `StretchImageFilter::Filter`'s placement: the new image's size, then the pixel operations.
-///
-/// # Safety
-/// `f`, `out_width` and `out_height` are valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_stretch_filter(
-    f: *const EeWonStretchFilter,
-    out_width: *mut i32,
-    out_height: *mut i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let (w, h, ops) = stretch_filter(&*f);
-    *out_width = w;
-    *out_height = h;
-    deliver(&ops, out, cap)
-}
-
 // ---- StretchImage::Paint, StretchCenterImage::Paint, WONFrame::Paint
 
 /// `StretchImage::Paint` after the cached image is current: the whole image (slot 0), or with skip-centre only the
@@ -423,11 +405,8 @@ pub fn stretch_paint(
     p.ops
 }
 
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_stretch_paint(
+pub fn ee_won_gui_draw_stretch_paint(
     skip_center: bool,
     left: i32,
     right: i32,
@@ -449,20 +428,6 @@ pub fn stretch_center_paint(width: i32, height: i32, center_width: i32, center_h
         p.image(1, width.wrapping_sub(center_width) / 2, height.wrapping_sub(center_height) / 2);
     }
     p.ops
-}
-
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_stretch_center(
-    width: i32,
-    height: i32,
-    center_width: i32,
-    center_height: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&stretch_center_paint(width, height, center_width, center_height), out, cap)
 }
 
 /// A frame to paint (`WONFrame::Paint`'s inputs): its image's size (slot `slot`), the component's size and the
@@ -501,13 +466,6 @@ pub fn frame_paint(f: &EeWonFrame) -> Vec<EeWonDrawOp> {
     p.ops
 }
 
-/// # Safety
-/// `f` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_frame(f: *const EeWonFrame, out: *mut EeWonDrawOp, cap: usize) -> usize {
-    deliver(&frame_paint(&*f), out, cap)
-}
-
 /// `WONComboBox::Paint` after `ComboBox::Paint`: no frame unless drawn; the whole frame when the button sits in it
 /// or is hidden, else the frame less the button's width on the right. The frame's paddings are set here.
 pub fn combo_frame(
@@ -528,21 +486,6 @@ pub fn combo_frame(
     g.right = if button_in_frame || !button_visible { 0 } else { button_width };
     frame_into(&mut p, 0, &g);
     p.ops
-}
-
-/// # Safety
-/// `f` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_combo_frame(
-    draw_frame: bool,
-    button_in_frame: bool,
-    button_visible: bool,
-    button_width: i32,
-    f: *const EeWonFrame,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&combo_frame(draw_frame, button_in_frame, button_visible, button_width, &*f), out, cap)
 }
 
 /// `WONScrollContainer::Paint` after `Container::Paint`: the corner image (slot 1) under the vertical bar when both
@@ -568,28 +511,6 @@ pub fn scroll_container(
     g.bottom = 0;
     frame_into(&mut p, 0, &g);
     p.ops
-}
-
-/// # Safety
-/// `f` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_scroll_container(
-    vert_visible: bool,
-    horz_visible: bool,
-    transparent: bool,
-    has_corner: bool,
-    vert_left: i32,
-    vert_bottom: i32,
-    f: *const EeWonFrame,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(
-        &scroll_container(vert_visible, horz_visible, transparent, has_corner, vert_left, vert_bottom, &*f),
-        out,
-        cap,
-    )
 }
 
 // ---- Background::Paint
@@ -654,17 +575,6 @@ pub fn background(b: &EeWonBackground) -> Vec<EeWonDrawOp> {
     }
     p.translate(b.x.wrapping_neg(), b.y.wrapping_neg());
     p.ops
-}
-
-/// # Safety
-/// `b` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_background(
-    b: *const EeWonBackground,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&background(&*b), out, cap)
 }
 
 // ---- WONButton::Paint and DrawButtonText, WONSimpleButton::Paint, WONHeaderButton's arrow
@@ -798,28 +708,6 @@ pub fn button_text_paint(b: &EeWonButtonPaint) -> Vec<EeWonDrawOp> {
     p.ops
 }
 
-/// # Safety
-/// `b` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_button_text(
-    b: *const EeWonButtonPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&button_text_paint(&*b), out, cap)
-}
-
-/// # Safety
-/// `b` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_button(
-    b: *const EeWonButtonPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&button(&*b), out, cap)
-}
-
 /// `WONSimpleButton::Paint`'s image: disabled (2), pressed (1, by the mouse-down state when the button checks it),
 /// mouse-over (3), the normal one (0) when that state has none.
 pub fn simple_button_image(
@@ -874,17 +762,6 @@ pub fn simple_button(b: &EeWonSimpleButtonPaint) -> Vec<EeWonDrawOp> {
     p.ops
 }
 
-/// # Safety
-/// `b` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_simple_button(
-    b: *const EeWonSimpleButtonPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&simple_button(&*b), out, cap)
-}
-
 /// `WONHeaderButton::Paint` after `WONButton::Paint`: the sort arrow (`sort`: ListSortType, 0 ascending,
 /// 1 descending, else none) after the state's text, one pixel down and right while pressed.
 #[allow(clippy::too_many_arguments)]
@@ -924,25 +801,6 @@ pub fn header_arrow(
     p.ops
 }
 
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_header_arrow(
-    sort: i32,
-    color: i32,
-    has_text: bool,
-    text_width: i32,
-    left_text_pad: i32,
-    width: i32,
-    height: i32,
-    pressed: bool,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&header_arrow(sort, color, has_text, text_width, left_text_pad, width, height, pressed), out, cap)
-}
-
 // ---- Label::Paint, WrappedText::Paint
 
 /// `Label::Paint` after the background: the colour and the wrapped text (slot 0) aligned in the padded area.
@@ -976,26 +834,6 @@ pub fn label(
     p.color(color as u32);
     p.text(0, x, y);
     p.ops
-}
-
-/// # Safety
-/// `pads` holds four ints (left, top, right, bottom); `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_label(
-    width: i32,
-    height: i32,
-    pads: *const i32,
-    h_align: i32,
-    v_align: i32,
-    text_width: i32,
-    text_height: i32,
-    color: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let pads = [*pads, *pads.add(1), *pads.add(2), *pads.add(3)];
-    deliver(&label(width, height, pads, h_align, v_align, text_width, text_height, color), out, cap)
 }
 
 /// One line break of a wrapped text (`WrappedText::BreakInfo`).
@@ -1052,28 +890,6 @@ pub fn wrapped_text(
         p.string(0, pos, length.wrapping_sub(pos), x, ypos);
     }
     p.ops
-}
-
-/// # Safety
-/// `breaks` holds `count` breaks; `m` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_wrapped_text(
-    has_font: bool,
-    length: i32,
-    centered: bool,
-    width: i32,
-    font_height: i32,
-    breaks: *const EeWonLineBreak,
-    count: usize,
-    x: i32,
-    y: i32,
-    m: *const EeWonTextMeasure,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let breaks = if count == 0 { &[][..] } else { std::slice::from_raw_parts(breaks, count) };
-    deliver(&wrapped_text(has_font, length, centered, width, font_height, breaks, x, y, &*m), out, cap)
 }
 
 // ---- ListArea::ScrollPaint, MultiListArea::ScrollPaint, MultiListItem::Paint, TextListItem::Paint
@@ -1140,33 +956,6 @@ pub fn list_paint(
     (pw, p.ops)
 }
 
-/// # Safety
-/// `row_of` answers every index below `count` for `ctx`; `paint_width_out` is valid; `out` has room for `cap`
-/// operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_list(
-    total_width: i32,
-    view_width: i32,
-    paint_width: i32,
-    first: usize,
-    count: usize,
-    offset: i32,
-    view_height: i32,
-    partial: bool,
-    row_of: EeWonRowOf,
-    ctx: *const c_void,
-    paint_width_out: *mut i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let Some(f) = row_of else { return 0 };
-    let (pw, ops) =
-        list_paint(total_width, view_width, paint_width, first, count, offset, view_height, partial, &|i| f(ctx, i));
-    *paint_width_out = pw;
-    deliver(&ops, out, cap)
-}
-
 /// `TextArea::ScrollPaint`: each visible line from the top line down, translated to its place (call 0: paint the
 /// segments of line b).
 pub fn text_lines(
@@ -1180,25 +969,6 @@ pub fn text_lines(
     let mut p = Plan::default();
     rows_paint(&mut p, first, count, offset, view_height, partial, true, row_of);
     p.ops
-}
-
-/// # Safety
-/// As `ee_won_gui_draw_list`.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_text_lines(
-    first: usize,
-    count: usize,
-    offset: i32,
-    view_height: i32,
-    partial: bool,
-    row_of: EeWonRowOf,
-    ctx: *const c_void,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let Some(f) = row_of else { return 0 };
-    deliver(&text_lines(first, count, offset, view_height, partial, &|i| f(ctx, i)), out, cap)
 }
 
 /// `MultiListArea::ScrollPaint`: the rows once over all columns (call 0: column -1, paint width the total; call 1:
@@ -1220,23 +990,6 @@ pub fn multi_list(columns: &[i32], border: i32, total_width: i32, offset: i32, v
         x = x.wrapping_add(*w);
     }
     p.ops
-}
-
-/// # Safety
-/// `columns` holds `count` widths; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_multi_list(
-    columns: *const i32,
-    count: usize,
-    border: i32,
-    total_width: i32,
-    offset: i32,
-    view_height: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    let columns = if count == 0 { &[][..] } else { std::slice::from_raw_parts(columns, count) };
-    deliver(&multi_list(columns, border, total_width, offset, view_height), out, cap)
 }
 
 /// A multi-column row to paint (`MultiListItem::Paint`'s inputs; `has_cell` and `cell_width` are the column's
@@ -1286,17 +1039,6 @@ pub fn multi_row(r: &EeWonMultiRowPaint) -> Vec<EeWonDrawOp> {
     p.call(&[1]);
     p.translate(offset.wrapping_neg(), 0);
     p.ops
-}
-
-/// # Safety
-/// `r` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_multi_row(
-    r: *const EeWonMultiRowPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&multi_row(&*r), out, cap)
 }
 
 /// A text row to paint (`TextListItem::Paint`'s inputs; image slot 0, font slot 0, string slot 0).
@@ -1351,17 +1093,6 @@ pub fn text_row(r: &EeWonTextRowPaint) -> Vec<EeWonDrawOp> {
     p.ops
 }
 
-/// # Safety
-/// `r` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_text_row(
-    r: *const EeWonTextRowPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&text_row(&*r), out, cap)
-}
-
 // ---- TextListItem's and MenuItem's measure, MenuItem::Paint
 
 /// `TextListItem::CalcDimensions`' sizes (the font and colour taken from the list stay the C++'s): the text and 2,
@@ -1387,29 +1118,6 @@ pub fn text_item_size(
         return crate::guiwin::menu_item_size(w, h);
     }
     (w, h)
-}
-
-/// `text_item_size` into `out_w`, `out_h`.
-///
-/// # Safety
-/// `out_w` and `out_h` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_item_size(
-    text_width: i32,
-    font_height: i32,
-    has_image: bool,
-    image_width: i32,
-    image_height: i32,
-    menu: bool,
-    out_w: *mut i32,
-    out_h: *mut i32,
-) {
-    let (w, h) = text_item_size(text_width, font_height, has_image, image_width, image_height, menu);
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out_w = w;
-        *out_h = h;
-    }
 }
 
 /// A menu item to paint (`MenuItem::Paint`'s inputs; image slot 0, font slot 0, string slot 0).
@@ -1491,17 +1199,6 @@ pub fn menu_item(r: &EeWonMenuItemPaint) -> Vec<EeWonDrawOp> {
         }
     }
     p.ops
-}
-
-/// # Safety
-/// `r` is valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_menu_item(
-    r: *const EeWonMenuItemPaint,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&menu_item(&*r), out, cap)
 }
 
 // ---- InputBox::Paint
@@ -1591,18 +1288,6 @@ pub fn input_box(b: &EeWonInputPaint, m: &EeWonTextMeasure) -> Vec<EeWonDrawOp> 
     p.ops
 }
 
-/// # Safety
-/// `b` and `m` are valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_input_box(
-    b: *const EeWonInputPaint,
-    m: *const EeWonTextMeasure,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&input_box(&*b, &*m), out, cap)
-}
-
 // ---- TextSegment::Paint, TextImage::Paint
 
 /// A text segment's range to paint (`TextSegment::Paint`'s inputs; font slot 0, string slot 0 the segment's text).
@@ -1651,18 +1336,6 @@ pub fn segment(s: &EeWonSegmentPaint, m: &EeWonTextMeasure) -> Vec<EeWonDrawOp> 
     p.ops
 }
 
-/// # Safety
-/// `s` and `m` are valid; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_segment(
-    s: *const EeWonSegmentPaint,
-    m: *const EeWonTextMeasure,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&segment(&*s, &*m), out, cap)
-}
-
 /// `TextImage::Paint`: the selection background when the selection covers the image, then the image (slot 0).
 #[allow(clippy::too_many_arguments)]
 pub fn text_image(
@@ -1683,36 +1356,6 @@ pub fn text_image(
     }
     p.image(0, x, y);
     p.ops
-}
-
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_text_image(
-    area_sel_start: i32,
-    area_sel_end: i32,
-    abs_start: i32,
-    abs_end: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    line_height: i32,
-    sel_background: u32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(
-        &text_image(area_sel_start, area_sel_end, abs_start, abs_end, x, y, width, line_height, sel_background),
-        out,
-        cap,
-    )
-}
-
-/// `SelectionColor::GetForegroundColor`.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_sel_foreground(background: u32, foreground: u32, mode: i32, original: u32) -> u32 {
-    sel_foreground(&EeWonSelColor { background, foreground, mode }, original)
 }
 
 /// ImageComponent::Paint (R6 WON round 37; after Component::Paint), the image in slot 0: nothing without an image;
@@ -1806,56 +1449,6 @@ pub fn rectangle_3d_paint(
         p.line(i, height.wrapping_sub(i), width, height.wrapping_sub(i));
     }
     p.ops
-}
-
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_image_component(
-    has: bool,
-    stretch: bool,
-    tile: bool,
-    image_width: i32,
-    image_height: i32,
-    width: i32,
-    height: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&image_component_paint(has, stretch, tile, image_width, image_height, width, height), out, cap)
-}
-
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_draw_rectangle(
-    solid: i32,
-    outline: i32,
-    width: i32,
-    height: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&rectangle_paint(solid, outline, width, height), out, cap)
-}
-
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_rectangle_3d(
-    up: bool,
-    thickness: i32,
-    solid: i32,
-    light: i32,
-    dark: i32,
-    width: i32,
-    height: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    deliver(&rectangle_3d_paint(up, thickness, solid, light, dark, width, height), out, cap)
 }
 
 #[cfg(test)]

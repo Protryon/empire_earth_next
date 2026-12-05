@@ -15,48 +15,6 @@ use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::{EeFsMemFileObj, EeFsSpec, EeFsString, EE_FS_KIND_MEMORY};
 
-/// A C++ `FSFile`'s calls: each the one virtual call it names; the counts are the C++ `unsigned long` out
-/// arguments.
-pub struct EeFsFileCalls {
-    /// `Read(uint32_t&)`.
-    pub read_u32: unsafe extern "C" fn(file: *mut c_void, value: *mut u32) -> i32,
-    /// `Read(unsigned char*, length, read)`.
-    pub read_bytes: unsafe extern "C" fn(file: *mut c_void, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> i32,
-    /// `Read(char*, length, read)`.
-    pub read_text:
-        unsafe extern "C" fn(file: *mut c_void, out: *mut c_char, length: c_ulong, read: *mut c_ulong) -> i32,
-    /// `Write(const uint32_t&)`.
-    pub write_u32: unsafe extern "C" fn(file: *mut c_void, value: u32) -> i32,
-    /// `Write(const unsigned char*, length, written)`.
-    pub write_bytes:
-        unsafe extern "C" fn(file: *mut c_void, data: *const u8, length: c_ulong, written: *mut c_ulong) -> i32,
-    /// `Write(const char*, length, written)`.
-    pub write_text:
-        unsafe extern "C" fn(file: *mut c_void, data: *const c_char, length: c_ulong, written: *mut c_ulong) -> i32,
-    /// `Read(int32_t&)`.
-    pub read_i32: unsafe extern "C" fn(file: *mut c_void, value: *mut i32) -> i32,
-    /// `Read(float&)`.
-    pub read_f32: unsafe extern "C" fn(file: *mut c_void, value: *mut f32) -> i32,
-    /// `Write(const int32_t&)`.
-    pub write_i32: unsafe extern "C" fn(file: *mut c_void, value: i32) -> i32,
-    /// `Write(const float&)`.
-    pub write_f32: unsafe extern "C" fn(file: *mut c_void, value: f32) -> i32,
-    /// `Read(unsigned char&)`.
-    pub read_u8: unsafe extern "C" fn(file: *mut c_void, value: *mut u8) -> i32,
-    /// `Read(unsigned short&)`.
-    pub read_u16: unsafe extern "C" fn(file: *mut c_void, value: *mut u16) -> i32,
-    /// `Write(const unsigned char&)`.
-    pub write_u8: unsafe extern "C" fn(file: *mut c_void, value: u8) -> i32,
-    /// `Write(const unsigned short&)`.
-    pub write_u16: unsafe extern "C" fn(file: *mut c_void, value: u16) -> i32,
-    /// `GetIsOpen()`.
-    pub is_open: unsafe extern "C" fn(file: *mut c_void) -> bool,
-    /// `Read(bool&)`: the bool comes back as a byte, 0 or 1 (in: the old value).
-    pub read_bool: unsafe extern "C" fn(file: *mut c_void, value: *mut u8) -> i32,
-    /// `Write(const bool&)`.
-    pub write_bool: unsafe extern "C" fn(file: *mut c_void, value: bool) -> i32,
-}
-
 // ---- the classes' virtuals by the object's kind
 
 /// The memory file's contents, if `file` is an `FSMemoryFile`.
@@ -241,8 +199,7 @@ unsafe fn memory_obj(s: *mut EeFsSpec) -> Option<*mut EeFsMemFileObj> {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_delete(s.cast()) }
 }
@@ -261,8 +218,7 @@ pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `destination` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_copy(
+pub unsafe fn ee_fs_file_copy(
     s: *mut EeFsSpec,
     destination: *const c_char,
     overwrite: bool,
@@ -281,33 +237,16 @@ pub unsafe extern "C" fn ee_fs_file_copy(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_create(s.cast()) }
-}
-
-/// `FSFile::DeleteDirectory()` by kind (a memory file: kErrorFailed).
-///
-/// # Safety
-/// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_delete_directory(s: *mut EeFsSpec) -> c_long {
-    // SAFETY: the function's contract
-    unsafe {
-        match memory_obj(s) {
-            Some(_) => FAILED,
-            None => crate::fs::spec::ee_fs_spec_delete_directory(s),
-        }
-    }
 }
 
 /// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `mode` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -327,8 +266,7 @@ pub unsafe extern "C" fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char)
 /// # Safety
 /// `s` and `out` are live C++ files (different ones), `pattern` a C string, the startup strings as
 /// [`crate::fs::spec::ee_fs_spec_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_first_file(
+pub unsafe fn ee_fs_file_first_file(
     s: *mut EeFsSpec,
     pattern: *const c_char,
     out: *mut EeFsSpec,
@@ -348,8 +286,7 @@ pub unsafe extern "C" fn ee_fs_file_first_file(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
+pub unsafe fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
     // SAFETY: the function's contract
     unsafe { is_open(s as *mut c_void) }
 }
@@ -358,8 +295,7 @@ pub unsafe extern "C" fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_length(s as *mut c_void, out) }
 }
@@ -368,8 +304,7 @@ pub unsafe extern "C" fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_u
 ///
 /// # Safety
 /// `s` and `out` are live C++ files.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -379,57 +314,16 @@ pub unsafe extern "C" fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSp
     }
 }
 
-/// `FSFile::GetParentDirectory(out)` by kind (a memory file: nothing).
-///
-/// # Safety
-/// `s` and `out` are live C++ files.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_parent(s: *const EeFsSpec, out: *mut EeFsSpec) {
-    // SAFETY: the function's contract
-    unsafe {
-        if (*s).kind != EE_FS_KIND_MEMORY {
-            crate::fs::spec::ee_fs_spec_parent(s, out);
-        }
-    }
-}
-
 /// `FSFile::GetPosition(out)` by kind (a memory file: -1 closed or empty).
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s as *mut EeFsSpec) {
             Some(o) => crate::fs::ffi::ee_fs_mem_get_position((*o).state, out) as c_long,
             None => crate::fs::spec::ee_fs_spec_get_position(s, out),
-        }
-    }
-}
-
-/// `FSFile::IsDirectory()` by kind (a memory file: false).
-///
-/// # Safety
-/// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_is_directory(s: *const EeFsSpec) -> bool {
-    // SAFETY: the function's contract
-    unsafe { (*s).kind != EE_FS_KIND_MEMORY && crate::fs::spec::ee_fs_spec_is_directory(s) }
-}
-
-/// `FSFile::Lock()` (`unlock` false) or `Unlock()` (true) by kind (a memory file: kErrorFailed).
-///
-/// # Safety
-/// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_lock(s: *const EeFsSpec, unlock: bool) -> c_long {
-    // SAFETY: the function's contract
-    unsafe {
-        match ((*s).kind == EE_FS_KIND_MEMORY, unlock) {
-            (true, _) => FAILED,
-            (false, false) => crate::fs::spec::ee_fs_spec_lock(s),
-            (false, true) => crate::fs::spec::ee_fs_spec_unlock(s),
         }
     }
 }
@@ -449,45 +343,17 @@ pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_read(
-    s: *mut EeFsSpec,
-    out: *mut u8,
-    length: c_ulong,
-    read: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_read(s.cast(), out, length, read) as c_long }
-}
-
-/// `FSFile::SetLength(ioLength, truncate)` by kind (a memory file: kErrorFailed).
-///
-/// # Safety
-/// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_set_length(s: *const EeFsSpec, length: c_ulong) -> c_long {
-    // SAFETY: the function's contract
-    unsafe {
-        if (*s).kind == EE_FS_KIND_MEMORY {
-            FAILED
-        } else {
-            crate::fs::spec::ee_fs_spec_set_length(s, length)
-        }
-    }
 }
 
 /// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_fs_file_set_position(
-    s: *mut EeFsSpec,
-    offset: c_long,
-    origin: c_ulong,
-    extend: bool,
-) -> c_long {
+pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: c_long, origin: c_ulong, extend: bool) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -502,163 +368,154 @@ pub unsafe extern "C" fn ee_fs_file_set_position(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_write(
-    s: *mut EeFsSpec,
-    data: *const u8,
-    length: c_ulong,
-    written: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_file_write(s: *mut EeFsSpec, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_write(s.cast(), data, length, written) as c_long }
 }
 
-unsafe extern "C" fn read_value<T>(file: *mut c_void, value: *mut T) -> i32 {
+unsafe fn read_value<T>(file: *mut c_void, value: &mut T) -> i32 {
     // SAFETY: as `read`
-    unsafe { read(file, value.cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
+    unsafe { read(file, (value as *mut T).cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
 }
-unsafe extern "C" fn write_value<T>(file: *mut c_void, value: T) -> i32 {
+
+unsafe fn write_value<T>(file: *mut c_void, value: T) -> i32 {
     // SAFETY: as `write`
     unsafe { write(file, (&value as *const T).cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
 }
-unsafe extern "C" fn read_bytes(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mut c_ulong) -> i32 {
-    // SAFETY: as `read`
-    unsafe { read(file, out, length, r) }
-}
-unsafe extern "C" fn read_text(file: *mut c_void, out: *mut c_char, length: c_ulong, r: *mut c_ulong) -> i32 {
-    // SAFETY: as `read`
-    unsafe { read(file, out.cast(), length, r) }
-}
-unsafe extern "C" fn write_bytes(file: *mut c_void, data: *const u8, length: c_ulong, w: *mut c_ulong) -> i32 {
-    // SAFETY: as `write`
-    unsafe { write(file, data, length, w) }
-}
-unsafe extern "C" fn write_text(file: *mut c_void, data: *const c_char, length: c_ulong, w: *mut c_ulong) -> i32 {
-    // SAFETY: as `write`
-    unsafe { write(file, data.cast(), length, w) }
-}
-unsafe extern "C" fn is_open(file: *mut c_void) -> bool {
+
+unsafe fn is_open(file: *mut c_void) -> bool {
     // SAFETY: as `read` (a memory file is always open)
     unsafe { memory(file).is_some() || (*(file as *const EeFsSpec)).is_open }
 }
-unsafe extern "C" fn read_bool(file: *mut c_void, value: *mut u8) -> i32 {
-    // SAFETY: as `read`: the bool's byte read in place (kept on a short read), any non-zero byte true
-    unsafe {
-        let status = read_value(file, value);
-        *value = u8::from(*value != 0);
-        status
-    }
-}
-unsafe extern "C" fn write_bool(file: *mut c_void, value: bool) -> i32 {
-    // SAFETY: as `write`
-    unsafe { write_value(file, u8::from(value)) }
-}
-
-/// The classes' calls.
-static CALLS: EeFsFileCalls = EeFsFileCalls {
-    read_u32: read_value::<u32>,
-    read_bytes,
-    read_text,
-    write_u32: write_value::<u32>,
-    write_bytes,
-    write_text,
-    read_i32: read_value::<i32>,
-    read_f32: read_value::<f32>,
-    write_i32: write_value::<i32>,
-    write_f32: write_value::<f32>,
-    read_u8: read_value::<u8>,
-    read_u16: read_value::<u16>,
-    write_u8: write_value::<u8>,
-    write_u16: write_value::<u16>,
-    is_open,
-    read_bool,
-    write_bool,
-};
 
 /// A C++ `FSFile*` (any subclass), read and written through its virtuals.
 #[derive(Clone, Copy, Debug)]
 pub struct CppFile(pub *mut c_void);
 
 impl CppFile {
-    fn calls(&self) -> &'static EeFsFileCalls {
-        #[cfg(test)]
-        if let Some(calls) = tests::table() {
-            return calls;
-        }
-        &CALLS
+    fn read_val<T>(&mut self, value: &mut T) -> i32 {
+        // SAFETY: the file is the live C++ object this was made from
+        unsafe { read_value(self.0, value) }
+    }
+    fn write_val<T>(&mut self, value: T) -> i32 {
+        // SAFETY: the file is the live C++ object this was made from
+        unsafe { write_value(self.0, value) }
     }
     /// `Read(char*, length, read)`: the status and the count.
     pub fn read_text(&mut self, out: &mut [u8]) -> (i32, c_ulong) {
-        let mut read: c_ulong = 0;
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_any(out, "read_text")) {
+            return res;
+        }
+        let mut r: c_ulong = 0;
         // SAFETY: the file is the live C++ object this was made from; `out` is valid for its length
-        let status =
-            unsafe { (self.calls().read_text)(self.0, out.as_mut_ptr().cast(), out.len() as c_ulong, &mut read) };
-        (status, read)
+        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as c_ulong, &mut r) };
+        (status, r)
     }
     /// `Read(int32_t&)`.
     pub fn read_i32(&mut self, value: &mut i32) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().read_i32)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_i32(value)) {
+            return res;
+        }
+        self.read_val(value)
     }
     /// `Read(float&)`.
     pub fn read_f32(&mut self, value: &mut f32) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().read_f32)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_f32(value)) {
+            return res;
+        }
+        self.read_val(value)
     }
     /// `Write(const int32_t&)`.
     pub fn write_i32(&mut self, value: i32) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().write_i32)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_i32(value)) {
+            return res;
+        }
+        self.write_val(value)
     }
     /// `Write(const float&)`.
     pub fn write_f32(&mut self, value: f32) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().write_f32)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_f32(value)) {
+            return res;
+        }
+        self.write_val(value)
     }
     /// `Read(unsigned char&)`.
     pub fn read_u8(&mut self, value: &mut u8) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().read_u8)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_u8(value)) {
+            return res;
+        }
+        self.read_val(value)
     }
     /// `Read(unsigned short&)`.
     pub fn read_u16(&mut self, value: &mut u16) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().read_u16)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_u16(value)) {
+            return res;
+        }
+        self.read_val(value)
     }
     /// `Write(const unsigned char&)`.
     pub fn write_u8(&mut self, value: u8) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().write_u8)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_u8(value)) {
+            return res;
+        }
+        self.write_val(value)
     }
     /// `Write(const unsigned short&)`.
     pub fn write_u16(&mut self, value: u16) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().write_u16)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_u16(value)) {
+            return res;
+        }
+        self.write_val(value)
     }
     /// `GetIsOpen()`.
     pub fn is_open(&self) -> bool {
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| {
+            m.log.push("is_open".into());
+            true
+        }) {
+            return res;
+        }
         // SAFETY: as `read_text`
-        unsafe { (self.calls().is_open)(self.0) }
+        unsafe { is_open(self.0) }
     }
     /// `Read(bool&)`: the status (`value` is the C++ bool after the read, whatever the file's byte).
     pub fn read_bool(&mut self, value: &mut bool) -> i32 {
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_bool(value)) {
+            return res;
+        }
         let mut byte = u8::from(*value);
-        // SAFETY: as `read_text`
-        let status = unsafe { (self.calls().read_bool)(self.0, &mut byte) };
+        let status = self.read_val(&mut byte);
         *value = byte != 0;
         status
     }
     /// `Write(const bool&)`.
     pub fn write_bool(&mut self, value: bool) -> i32 {
-        // SAFETY: as `read_text`
-        unsafe { (self.calls().write_bool)(self.0, value) }
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_bool(value)) {
+            return res;
+        }
+        self.write_val(u8::from(value))
     }
     /// `Write(const char*, length, written)`: the status and the count.
     pub fn write_text(&mut self, data: &[u8]) -> (i32, c_ulong) {
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_any(data, "write_text")) {
+            return res;
+        }
         let mut written: c_ulong = 0;
         // SAFETY: as `read_text`
-        let status =
-            unsafe { (self.calls().write_text)(self.0, data.as_ptr().cast(), data.len() as c_ulong, &mut written) };
+        let status = unsafe { write(self.0, data.as_ptr(), data.len() as c_ulong, &mut written) };
         (status, written)
     }
 }
@@ -668,9 +525,8 @@ impl CppFile {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `value` is valid.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         let mut v = *value as i32;
@@ -700,31 +556,47 @@ pub unsafe extern "C" fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong
 #[allow(clippy::unnecessary_cast)]
 impl FsFile for CppFile {
     fn read_u32(&mut self, value: &mut u32) -> i32 {
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.read_u32(value)) {
+            return res;
+        }
         // SAFETY: as `read_text`
-        unsafe { (self.calls().read_u32)(self.0, value) }
+        unsafe { read_value(self.0, value) }
     }
     fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
-        let mut read: c_ulong = 0;
+        #[cfg(test)]
+        if let Some((status, r)) = tests::with_mem(self.0, |m| m.read_any(out, "read_bytes")) {
+            return (status, r as u32);
+        }
+        let mut r: c_ulong = 0;
         // SAFETY: as `read_text`
-        let status = unsafe { (self.calls().read_bytes)(self.0, out.as_mut_ptr(), out.len() as c_ulong, &mut read) };
-        (status, read as u32)
+        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as c_ulong, &mut r) };
+        (status, r as u32)
     }
     fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
-        let (status, read) = CppFile::read_text(self, out);
-        (status, read as u32)
+        let (status, r) = CppFile::read_text(self, out);
+        (status, r as u32)
     }
 }
 
 #[allow(clippy::unnecessary_cast)]
 impl FsWrite for CppFile {
     fn write_u32(&mut self, value: u32) -> i32 {
+        #[cfg(test)]
+        if let Some(res) = tests::with_mem(self.0, |m| m.write_u32(value)) {
+            return res;
+        }
         // SAFETY: as `read_text`
-        unsafe { (self.calls().write_u32)(self.0, value) }
+        unsafe { write_value(self.0, value) }
     }
     fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+        #[cfg(test)]
+        if let Some((status, w)) = tests::with_mem(self.0, |m| m.write_any(data, "write_bytes")) {
+            return (status, w as u32);
+        }
         let mut written: c_ulong = 0;
         // SAFETY: as `read_text`
-        let status = unsafe { (self.calls().write_bytes)(self.0, data.as_ptr(), data.len() as c_ulong, &mut written) };
+        let status = unsafe { write(self.0, data.as_ptr(), data.len() as c_ulong, &mut written) };
         (status, written as u32)
     }
     fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
@@ -738,176 +610,135 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// The registered table's file in the tests: a byte vector with a read position, every call logged.
+    /// The test double's file: a byte vector with a read position, every call logged.
     pub(crate) struct MemFile {
         pub(crate) data: Vec<u8>,
         pub(crate) pos: usize,
         pub(crate) log: Vec<String>,
     }
 
-    unsafe fn mem<'a>(f: *mut c_void) -> &'a mut MemFile {
-        unsafe { &mut *(f as *mut MemFile) }
-    }
-    unsafe extern "C" fn read_u32(f: *mut c_void, v: *mut u32) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push("read_u32".into());
-        if m.pos + 4 > m.data.len() {
-            return 0x12;
+    impl MemFile {
+        pub(super) fn read_u32(&mut self, v: &mut u32) -> i32 {
+            self.log.push("read_u32".into());
+            if self.pos + 4 > self.data.len() {
+                return 0x12;
+            }
+            *v = u32::from_le_bytes(self.data[self.pos..self.pos + 4].try_into().unwrap());
+            self.pos += 4;
+            0
         }
-        unsafe { *v = u32::from_le_bytes(m.data[m.pos..m.pos + 4].try_into().unwrap()) };
-        m.pos += 4;
-        0
-    }
-    unsafe fn read_any(f: *mut c_void, out: *mut u8, n: c_ulong, r: *mut c_ulong, what: &str) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("{what} {n}"));
-        let k = (m.data.len() - m.pos).min(n as usize);
-        unsafe { std::ptr::copy_nonoverlapping(m.data[m.pos..].as_ptr(), out, k) };
-        m.pos += k;
-        unsafe { *r = k as c_ulong };
-        0
-    }
-    unsafe extern "C" fn read_bytes(f: *mut c_void, out: *mut u8, n: c_ulong, r: *mut c_ulong) -> i32 {
-        unsafe { read_any(f, out, n, r, "read_bytes") }
-    }
-    unsafe extern "C" fn read_text(f: *mut c_void, out: *mut c_char, n: c_ulong, r: *mut c_ulong) -> i32 {
-        unsafe { read_any(f, out.cast(), n, r, "read_text") }
-    }
-    unsafe extern "C" fn write_u32(f: *mut c_void, v: u32) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("write_u32 {v}"));
-        m.data.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    unsafe fn write_any(f: *mut c_void, d: *const u8, n: c_ulong, w: *mut c_ulong, what: &str) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("{what} {n}"));
-        m.data.extend_from_slice(unsafe { std::slice::from_raw_parts(d, n as usize) });
-        unsafe { *w = n };
-        0
-    }
-    unsafe extern "C" fn write_bytes(f: *mut c_void, d: *const u8, n: c_ulong, w: *mut c_ulong) -> i32 {
-        unsafe { write_any(f, d, n, w, "write_bytes") }
-    }
-    unsafe extern "C" fn write_text(f: *mut c_void, d: *const c_char, n: c_ulong, w: *mut c_ulong) -> i32 {
-        unsafe { write_any(f, d.cast(), n, w, "write_text") }
+        pub(super) fn read_any(&mut self, out: &mut [u8], what: &str) -> (i32, c_ulong) {
+            self.log.push(format!("{what} {}", out.len()));
+            let k = (self.data.len() - self.pos).min(out.len());
+            out[..k].copy_from_slice(&self.data[self.pos..self.pos + k]);
+            self.pos += k;
+            (0, k as c_ulong)
+        }
+        pub(super) fn write_u32(&mut self, v: u32) -> i32 {
+            self.log.push(format!("write_u32 {v}"));
+            self.data.extend_from_slice(&v.to_le_bytes());
+            0
+        }
+        pub(super) fn write_any(&mut self, data: &[u8], what: &str) -> (i32, c_ulong) {
+            self.log.push(format!("{what} {}", data.len()));
+            self.data.extend_from_slice(data);
+            (0, data.len() as c_ulong)
+        }
+        pub(super) fn read_i32(&mut self, v: &mut i32) -> i32 {
+            let mut u = 0u32;
+            let r = self.read_u32(&mut u);
+            self.log.last_mut().unwrap().replace_range(.., "read_i32");
+            if r == 0 {
+                *v = u as i32;
+            }
+            r
+        }
+        pub(super) fn read_f32(&mut self, v: &mut f32) -> i32 {
+            let mut u = 0u32;
+            let r = self.read_u32(&mut u);
+            self.log.last_mut().unwrap().replace_range(.., "read_f32");
+            if r == 0 {
+                *v = f32::from_bits(u);
+            }
+            r
+        }
+        pub(super) fn write_i32(&mut self, v: i32) -> i32 {
+            let r = self.write_u32(v as u32);
+            self.log.last_mut().unwrap().replace_range(.., &format!("write_i32 {v}"));
+            r
+        }
+        pub(super) fn write_f32(&mut self, v: f32) -> i32 {
+            let r = self.write_u32(v.to_bits());
+            self.log.last_mut().unwrap().replace_range(.., &format!("write_f32 {v}"));
+            r
+        }
+        pub(super) fn read_u8(&mut self, v: &mut u8) -> i32 {
+            self.log.push("read_u8".into());
+            let Some(&b) = self.data.get(self.pos) else { return 0x12 };
+            *v = b;
+            self.pos += 1;
+            0
+        }
+        pub(super) fn read_u16(&mut self, v: &mut u16) -> i32 {
+            self.log.push("read_u16".into());
+            if self.pos + 2 > self.data.len() {
+                return 0x12;
+            }
+            *v = u16::from_le_bytes([self.data[self.pos], self.data[self.pos + 1]]);
+            self.pos += 2;
+            0
+        }
+        pub(super) fn write_u8(&mut self, v: u8) -> i32 {
+            self.log.push(format!("write_u8 {v}"));
+            self.data.push(v);
+            0
+        }
+        pub(super) fn write_u16(&mut self, v: u16) -> i32 {
+            self.log.push(format!("write_u16 {v}"));
+            self.data.extend_from_slice(&v.to_le_bytes());
+            0
+        }
+        pub(super) fn read_bool(&mut self, v: &mut bool) -> i32 {
+            self.log.push("read_bool".into());
+            if self.pos >= self.data.len() {
+                return 0x12;
+            }
+            *v = self.data[self.pos] != 0;
+            self.pos += 1;
+            0
+        }
+        pub(super) fn write_bool(&mut self, v: bool) -> i32 {
+            self.log.push(format!("write_bool {v}"));
+            self.data.push(u8::from(v));
+            0
+        }
     }
 
-    unsafe extern "C" fn read_i32(f: *mut c_void, v: *mut i32) -> i32 {
-        let mut u = 0u32;
-        let r = unsafe { read_u32(f, &mut u) };
-        unsafe { mem(f) }.log.last_mut().unwrap().replace_range(.., "read_i32");
-        if r == 0 {
-            unsafe { *v = u as i32 };
-        }
-        r
-    }
-    unsafe extern "C" fn read_f32(f: *mut c_void, v: *mut f32) -> i32 {
-        let mut u = 0u32;
-        let r = unsafe { read_u32(f, &mut u) };
-        unsafe { mem(f) }.log.last_mut().unwrap().replace_range(.., "read_f32");
-        if r == 0 {
-            unsafe { *v = f32::from_bits(u) };
-        }
-        r
-    }
-    unsafe extern "C" fn write_i32(f: *mut c_void, v: i32) -> i32 {
-        let r = unsafe { write_u32(f, v as u32) };
-        unsafe { mem(f) }.log.last_mut().unwrap().replace_range(.., &format!("write_i32 {v}"));
-        r
-    }
-    unsafe extern "C" fn write_f32(f: *mut c_void, v: f32) -> i32 {
-        let r = unsafe { write_u32(f, v.to_bits()) };
-        unsafe { mem(f) }.log.last_mut().unwrap().replace_range(.., &format!("write_f32 {v}"));
-        r
-    }
-
-    unsafe extern "C" fn read_u8(f: *mut c_void, v: *mut u8) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push("read_u8".into());
-        let Some(&b) = m.data.get(m.pos) else { return 0x12 };
-        unsafe { *v = b };
-        m.pos += 1;
-        0
-    }
-    unsafe extern "C" fn read_u16(f: *mut c_void, v: *mut u16) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push("read_u16".into());
-        if m.pos + 2 > m.data.len() {
-            return 0x12;
-        }
-        unsafe { *v = u16::from_le_bytes([m.data[m.pos], m.data[m.pos + 1]]) };
-        m.pos += 2;
-        0
-    }
-    unsafe extern "C" fn write_u8(f: *mut c_void, v: u8) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("write_u8 {v}"));
-        m.data.push(v);
-        0
-    }
-    unsafe extern "C" fn write_u16(f: *mut c_void, v: u16) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("write_u16 {v}"));
-        m.data.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    unsafe extern "C" fn is_open(f: *mut c_void) -> bool {
-        let m = unsafe { mem(f) };
-        m.log.push("is_open".into());
-        true
-    }
-    unsafe extern "C" fn read_bool(f: *mut c_void, v: *mut u8) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push("read_bool".into());
-        if m.pos >= m.data.len() {
-            return 0x12;
-        }
-        unsafe { *v = u8::from(m.data[m.pos] != 0) };
-        m.pos += 1;
-        0
-    }
-    unsafe extern "C" fn write_bool(f: *mut c_void, v: bool) -> i32 {
-        let m = unsafe { mem(f) };
-        m.log.push(format!("write_bool {v}"));
-        m.data.push(u8::from(v));
-        0
-    }
-
-    static TABLE: EeFsFileCalls = EeFsFileCalls {
-        read_u32,
-        read_bytes,
-        read_text,
-        write_u32,
-        write_bytes,
-        write_text,
-        read_i32,
-        read_f32,
-        write_i32,
-        write_f32,
-        read_u8,
-        read_u16,
-        write_u8,
-        write_u16,
-        is_open,
-        read_bool,
-        write_bool,
-    };
     static LOCK: Mutex<()> = Mutex::new(());
     thread_local! {
-        /// Whether this test thread's files are the logging table's.
-        static USE_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// Whether this test thread's `CppFile` calls target a [`MemFile`].
+        static USE_MEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
-    /// The logging table, on a thread that ran [`with_file`].
-    pub(crate) fn table() -> Option<&'static EeFsFileCalls> {
-        USE_TABLE.with(|u| u.get()).then_some(&TABLE)
+    pub(super) fn with_mem<R>(f: *mut c_void, op: impl FnOnce(&mut MemFile) -> R) -> Option<R> {
+        USE_MEM.with(|u| u.get()).then(|| {
+            // SAFETY: while `USE_MEM` is true on this thread, `CppFile.0` is the `&mut MemFile` from `with_file`.
+            op(unsafe { &mut *(f as *mut MemFile) })
+        })
     }
 
-    /// Registers the test table and runs `f` on a file holding `data` (one test at a time).
+    struct ResetMem;
+    impl Drop for ResetMem {
+        fn drop(&mut self) {
+            USE_MEM.with(|u| u.set(false));
+        }
+    }
+
+    /// Runs `f` on a logging test file holding `data` (one test at a time).
     pub(crate) fn with_file<R>(data: &[u8], f: impl FnOnce(CppFile) -> R) -> (R, MemFile) {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        USE_TABLE.with(|u| u.set(true));
+        USE_MEM.with(|u| u.set(true));
+        let _reset = ResetMem;
         let mut m = MemFile { data: data.to_vec(), pos: 0, log: Vec::new() };
         let r = f(CppFile(&mut m as *mut MemFile as *mut c_void));
         (r, m)

@@ -21,8 +21,8 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
-use ee_sim::tech::contagion_save::EeContagionHelperFields;
-use ee_sim::tech::contagion_store_ffi as cs;
+use ee_sim::tech::contagion_store::{EeContagionHelper, EeContagionManager};
+use ee_sim::tech::contagion_store_ffi::CppWorld;
 
 use super::{h, hp, O, P};
 
@@ -420,55 +420,48 @@ pub extern "C" fn ee_gamecpp_capture_contagion_save() {
     let minor = super::global_objects::kSaveGameMinorVersion;
     let m = super::calamity_objects::contagion_rust();
     let mut r = Record::default();
-    // SAFETY: the world's live contagion manager, our copy and memory files
-    unsafe {
-        r.u32(1);
-        r.u32(cs::ee_contagion_manager_checksum(m) as u32);
-        r.u32(cs::ee_contagion_manager_count(m) as u32);
-        for i in 0..cs::ee_contagion_manager_count(m) {
-            r.u32(cs::ee_contagion_helper_checksum(cs::ee_contagion_manager_at(m, i)) as u32);
-        }
-        let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
-        r.i32(cs::ee_contagion_manager_save(m, file as u64, true) as i32);
-        file_bytes(&mut r, file);
-        h(O::MemFileRewind, file, &[]);
-        let copy = cs::ee_contagion_manager_new();
-        r.i32(cs::ee_contagion_manager_load(copy, file as u64, 0, minor, true) as i32);
-        r.i32(cs::ee_contagion_manager_next_id(copy) as i32);
-        r.u32(cs::ee_contagion_manager_count(copy) as u32);
-        for i in 0..cs::ee_contagion_manager_count(copy) {
-            let helper = cs::ee_contagion_manager_at(copy, i);
-            let f = cs::ee_contagion_helper_fields(helper);
-            r.u32(cs::ee_contagion_manager_calamity_index(copy, i) as u32);
-            r.i32(f.mHelperID as i32);
-            r.f32(f.mTimeSinceLastSpread);
-            r.f32(f.mTimeSinceLastUpdate);
-            r.u32(cs::ee_contagion_helper_count(helper, true) as u32);
-            for j in 0..cs::ee_contagion_helper_count(helper, true) {
-                r.u32(cs::ee_contagion_helper_unit(helper, true, j) as u32);
-            }
-            r.u32(cs::ee_contagion_helper_count(helper, false) as u32);
-        }
-        // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
-        if cs::ee_contagion_manager_count(m) > 0 {
-            let helper_file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
-            r.i32(cs::ee_contagion_helper_save(cs::ee_contagion_manager_at(m, 0), helper_file as u64) as i32);
-            h(O::MemFileRewind, helper_file, &[]);
-            let mut old =
-                EeContagionHelperFields { mHelperID: 0, mTimeSinceLastSpread: 0.0, mTimeSinceLastUpdate: 0.0 };
-            let mut old_ids = 0usize;
-            r.i32(cs::ee_contagion_helper_load_probe(helper_file as u64, 0, 0xe6, &mut old, &mut old_ids) as i32);
-            r.i32(old.mHelperID as i32);
-            r.f32(old.mTimeSinceLastSpread);
-            r.f32(old.mTimeSinceLastUpdate);
-            r.u32(old_ids as u32);
-            h(O::MemFileDelete, helper_file, &[]);
-        }
-        cs::ee_contagion_manager_delete_helpers(copy);
-        cs::ee_contagion_manager_free(copy);
-        r.commit(b"CALK");
-        h(O::MemFileDelete, file, &[]);
+    r.u32(1);
+    r.u32(m.checksum(&mut CppWorld) as u32);
+    r.u32(m.helpers().len() as u32);
+    for helper in m.helpers() {
+        r.u32(helper.checksum(&mut CppWorld) as u32);
     }
+    let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+    r.i32(m.save(&mut CppWorld, file as u64, true) as i32);
+    file_bytes(&mut r, file);
+    h(O::MemFileRewind, file, &[]);
+    let mut copy = EeContagionManager::default();
+    r.i32(copy.load(&mut CppWorld, file as u64, 0, minor, true) as i32);
+    r.i32(copy.next_id as i32);
+    r.u32(copy.helpers().len() as u32);
+    for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
+        let f = helper.fields;
+        r.u32(index as u32);
+        r.i32(f.mHelperID as i32);
+        r.f32(f.mTimeSinceLastSpread);
+        r.f32(f.mTimeSinceLastUpdate);
+        r.u32(helper.unit_ids.len() as u32);
+        for &id in &helper.unit_ids {
+            r.u32(id as u32);
+        }
+        r.u32(helper.units.len() as u32);
+    }
+    // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
+    if let Some(first) = m.helpers_mut().next() {
+        let helper_file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+        r.i32(first.save(&mut CppWorld, helper_file as u64) as i32);
+        h(O::MemFileRewind, helper_file, &[]);
+        let mut old = EeContagionHelper::default();
+        r.i32(old.load(&mut CppWorld, helper_file as u64, 0, 0xe6) as i32);
+        r.i32(old.fields.mHelperID as i32);
+        r.f32(old.fields.mTimeSinceLastSpread);
+        r.f32(old.fields.mTimeSinceLastUpdate);
+        r.u32(old.unit_ids.len() as u32);
+        h(O::MemFileDelete, helper_file, &[]);
+    }
+    copy.delete_helpers(&mut CppWorld);
+    r.commit(b"CALK");
+    h(O::MemFileDelete, file, &[]);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
@@ -839,12 +832,9 @@ fn start_state(r: &mut Record, k: P) {
     );
     unit_state(r, super::records::cal_links(k).mTargetUnit as P);
     unit_state(r, super::records::cal_links(k).mCasterUnit as P);
-    let m = super::calamity_objects::contagion_rust() as *const ee_sim::tech::contagion_store::EeContagionManager;
-    // SAFETY: the world's live contagion manager
-    unsafe {
-        r.u32(cs::ee_contagion_manager_count(m) as u32);
-        r.i32(cs::ee_contagion_manager_next_id(m) as i32);
-    }
+    let m = super::calamity_objects::contagion_rust();
+    r.u32(m.helpers().len() as u32);
+    r.i32(m.next_id as i32);
     let effects = !super::records::g_fields().mEffectManager.is_null();
     // the effect manager's only member, its Rust manager
     // SAFETY: the live effect manager's first word
@@ -920,21 +910,20 @@ pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_v
 }
 
 /// `EEContagionHelperUpdate`: the helper's update, blocked by immunity as its calamity's class says.
-pub(crate) fn helper_update(helper: *mut ee_sim::tech::contagion_store::EeContagionHelper, elapsed: f32) {
+pub(crate) fn helper_update(helper: &mut EeContagionHelper, elapsed: f32) {
     let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass as P).mIsBlockedByImmunity;
-    // SAFETY: a live helper and its functor
-    unsafe { cs::ee_contagion_helper_update(helper, blocked, elapsed) };
+    let params = super::calamity_objects::functor(helper.functor as P).params(blocked);
+    helper.update(&mut CppWorld, &params, elapsed);
 }
 
-fn helper_calamity(helper: *const ee_sim::tech::contagion_store::EeContagionHelper) -> P {
-    // SAFETY: a live helper
-    unsafe { cs::ee_contagion_helper_calamity(helper) as P }
+fn helper_calamity(helper: &EeContagionHelper) -> P {
+    helper.calamity as P
 }
 
-fn helper_state(r: &mut Record, helper: *const ee_sim::tech::contagion_store::EeContagionHelper) {
-    // SAFETY: a live helper; its calamity and units live
+fn helper_state(r: &mut Record, helper: &EeContagionHelper) {
+    // SAFETY: a live helper's calamity and units
     unsafe {
-        let f = cs::ee_contagion_helper_fields(helper);
+        let f = helper.fields;
         let k = helper_calamity(helper);
         r.i32(f.mHelperID as i32);
         r.f32(f.mTimeSinceLastSpread);
@@ -942,10 +931,9 @@ fn helper_state(r: &mut Record, helper: *const ee_sim::tech::contagion_store::Ee
         let kf = if k != 0 { Some(*crate::gamecpp::records::cal_fields(k)) } else { None };
         r.f32(kf.map_or(0.0, |f| f.mTimeElapsedSinceLastUpdate));
         r.f32(kf.map_or(0.0, |f| f.mDiscreteUpdateTime));
-        let n = cs::ee_contagion_helper_count(helper, false);
-        r.u32(n as u32);
-        for i in 0..n {
-            let u = cs::ee_contagion_helper_unit(helper, false, i) as P;
+        r.u32(helper.units.len() as u32);
+        for &u in &helper.units {
+            let u = u as P;
             r.u32(unit_id(u));
             r.i32((*crate::gamecpp::records::un_fields(u)).mHitPoints as i32);
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
@@ -968,7 +956,8 @@ pub extern "C" fn ee_gamecpp_capture_contagion_event(op: c_long, a: c_long, b: c
 /// record.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
-    let hl = helper as *mut ee_sim::tech::contagion_store::EeContagionHelper;
+    // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
+    let hl = unsafe { &mut *(helper as *mut EeContagionHelper) };
     if !active() || events(&CONTAGION_EVENTS).collecting != 0 {
         helper_update(hl, elapsed);
         return;

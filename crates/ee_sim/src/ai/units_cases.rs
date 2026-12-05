@@ -62,7 +62,10 @@ pub const MESSAGE_TYPES: [u8; 31] = [
 
 fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe { super::tech_ops::op(op, me, a, b).unwrap_or_else(|| ee_ai_units_host_cpp(op, me, a, b, c, out)) }
+    unsafe {
+        super::tech_ops::op(op, me, a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
+    }
 }
 
 /// The operations whose bodies are Rust (None: the others').
@@ -90,25 +93,19 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         more::EE_AI_UNITS_HOST_TECH_NAME => name_into(out, &names_db::tech_name(i64::from(a as c_long))),
         // the gather safety (ee_ai next_game.rs)
         #[cfg(not(test))]
-        EE_AI_UNITS_HOST_ASSIGNED => i64::from(crate::ai::next_game::ee_ai_next_assigned(me, a as u64)),
+        EE_AI_UNITS_HOST_ASSIGNED => i64::from(crate::ai::next_game::next_assigned(me, a as u64)),
         #[cfg(not(test))]
-        EE_AI_UNITS_HOST_HAS_ROOM => i64::from(crate::ai::next_game::ee_ai_next_has_room(me, a as u64)),
+        EE_AI_UNITS_HOST_HAS_ROOM => i64::from(crate::ai::next_game::next_has_room(me, a as u64)),
         #[cfg(not(test))]
-        more::EE_AI_UNITS_HOST_SITE_BLOCKED => {
-            i64::from(crate::ai::next_game::ee_ai_next_site_blocked(me, a as u64, std::ptr::null_mut()))
-        }
+        more::EE_AI_UNITS_HOST_SITE_BLOCKED => i64::from(crate::ai::next_game::next_site_blocked(me, a as u64).0),
         #[cfg(not(test))]
         more::EE_AI_UNITS_HOST_BUILD_UNSAFE => {
-            i64::from(crate::ai::next_game::ee_ai_next_build_unsafe(me, a as c_long, b as c_long))
+            i64::from(crate::ai::next_game::next_build_unsafe(me, a as c_long, b as c_long))
         }
         #[cfg(not(test))]
-        more::EE_AI_UNITS_HOST_SITE_THREAT => i64::from(crate::ai::next_game::ee_ai_next_site_threat(
-            me,
-            a as c_long,
-            b as c_long,
-            false,
-            std::ptr::null_mut(),
-        )),
+        more::EE_AI_UNITS_HOST_SITE_THREAT => {
+            i64::from(crate::ai::next_game::next_site_threat(me, a as c_long, b as c_long, false).0)
+        }
         more::EE_AI_UNITS_HOST_IMPROVE_COST => {
             i64::from(improve_cost(me, a as c_long, b as c_long, &mut *(out as *mut more::EeAiUnitsImproveCost)))
         }

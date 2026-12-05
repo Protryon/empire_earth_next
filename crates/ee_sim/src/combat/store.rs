@@ -110,19 +110,27 @@ pub struct EeCombatStoredPlayer {
     pub enemies: [u32; 17],
 }
 
-/// ee_rust defines the bridges (and declares them in its header): cbindgen must not declare them here again.
-/// cbindgen:ignore
+/// The unit store's bridges (ee_game's: the store's fallbacks read the game's objects), registered at startup.
+pub struct StoreHost {
+    /// the record of a unit object into the out-parameter (false: none)
+    pub unit_of: unsafe extern "C" fn(u64, *mut EeCombatStoredUnit) -> bool,
+    /// the table of a player object
+    pub player_of: unsafe extern "C" fn(u64, *mut EeCombatStoredPlayer) -> bool,
+    /// the record of a stats object
+    pub stats_of: unsafe extern "C" fn(u64, *mut EeCombatStoredStats) -> bool,
+}
+
+static STORE: std::sync::OnceLock<&'static StoreHost> = std::sync::OnceLock::new();
+
+/// Registers the bridges (once, at startup).
+pub fn register(host: &'static StoreHost) {
+    let now = STORE.get_or_init(|| host);
+    assert!(std::ptr::eq(*now, host), "ee_sim::combat::store::register: a second table");
+}
+
 #[cfg(not(test))]
-mod bridge {
-    use super::{EeCombatStoredPlayer, EeCombatStoredStats, EeCombatStoredUnit};
-    extern "C" {
-        /// The stats table's record of the stats object into `out`; false for none.
-        pub fn ee_combat_store_stats_of(object: u64, out: *mut EeCombatStoredStats) -> bool;
-        /// The record of the unit object into `out` (the store's, else filled from the object); false for none.
-        pub fn ee_combat_store_unit_of(object: u64, out: *mut EeCombatStoredUnit) -> bool;
-        /// The table of the player object into `out` (the store's, else read from the object); false for none.
-        pub fn ee_combat_store_player_of(object: u64, out: *mut EeCombatStoredPlayer) -> bool;
-    }
+fn store() -> &'static StoreHost {
+    STORE.get().expect("ee_sim: the combat store's bridges are not registered (combat::store::register)")
 }
 
 /// The record of a unit object (None for 0; in the unit tests their own map).
@@ -134,7 +142,7 @@ pub fn unit_of(object: EeCombatHandle) -> Option<EeCombatStoredUnit> {
     {
         let mut out = EeCombatStoredUnit::default();
         // SAFETY: the bridge writes one record into `out`
-        unsafe { bridge::ee_combat_store_unit_of(object, &mut out) }.then_some(out)
+        unsafe { (store().unit_of)(object, &mut out) }.then_some(out)
     }
     #[cfg(test)]
     {
@@ -151,7 +159,7 @@ pub fn player_of(object: EeCombatHandle) -> Option<EeCombatStoredPlayer> {
     {
         let mut out = EeCombatStoredPlayer::default();
         // SAFETY: the bridge writes one table into `out`
-        unsafe { bridge::ee_combat_store_player_of(object, &mut out) }.then_some(out)
+        unsafe { (store().player_of)(object, &mut out) }.then_some(out)
     }
     #[cfg(test)]
     {
@@ -169,7 +177,7 @@ pub fn stats_of(object: u64) -> Option<EeCombatStoredStats> {
     {
         let mut out = EeCombatStoredStats::default();
         // SAFETY: the bridge writes one record into `out`
-        unsafe { bridge::ee_combat_store_stats_of(object, &mut out) }.then_some(out)
+        unsafe { (store().stats_of)(object, &mut out) }.then_some(out)
     }
     #[cfg(test)]
     {

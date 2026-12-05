@@ -130,13 +130,13 @@ pub struct EeGfxFrames {
 ///
 /// # Safety
 /// `r` is a live record; no other reference to its jets lives.
-pub(crate) unsafe fn parts<'a>(r: *mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxVentPart> {
+pub(crate) fn parts<'a>(r: &mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxVentPart> {
     // SAFETY: the function's contract; the list is the record's own Box
     unsafe {
-        if (*r).vent.parts.is_null() {
-            (*r).vent.parts = Box::into_raw(Box::default());
+        if r.vent.parts.is_null() {
+            r.vent.parts = Box::into_raw(Box::default());
         }
-        &mut (*(*r).vent.parts).list
+        &mut (*r.vent.parts).list
     }
 }
 
@@ -153,7 +153,7 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 ///
 /// # Safety
 /// As `damage_vent`.
-unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> i32 {
+fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> i32 {
     let position = h.unit_position();
     let mut t = identity();
     t.m[0][3] = position.x;
@@ -162,29 +162,29 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 0.0, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    unsafe { (*r).transformation = t };
-    h.move_to();
+    r.transformation = t;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
     let elapsed = g.tick_time;
-    let due = unsafe {
-        (*r).vent.next_count_time -= elapsed;
-        (*r).vent.next_count_time <= 0.0
+    let due = {
+        r.vent.next_count_time -= elapsed;
+        r.vent.next_count_time <= 0.0
     };
     if due {
-        unsafe { (*r).vent.next_count_time = COUNT_CHECK_TIME };
+        r.vent.next_count_time = COUNT_CHECK_TIME;
         let count = h.vent_count();
-        let have = unsafe { parts(r) }.len() as u32;
+        let have = parts(r).len() as u32;
         let mut wanted = um::floor((g.param2 - health) * count as f32 / g.param2).wrapping_add(1) as u32;
         if wanted > count {
             wanted = count;
         }
         if have > wanted {
-            let list = unsafe { parts(r) };
+            let list = parts(r);
             for _ in 0..have - wanted {
                 list.pop();
             }
         } else if have < wanted {
             let mut tag = random_long(0, count.wrapping_sub(1) as i32);
-            let list = unsafe { parts(r) };
+            let list = parts(r);
             let mut other = 0;
             while other < list.len() {
                 if tag != list[other].tag {
@@ -201,17 +201,17 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
             if !g.flag1 {
                 part.orientation = aim(tag, h);
             }
-            unsafe { parts(r) }.push(part);
+            parts(r).push(part);
         }
     }
-    let n = unsafe { parts(r) }.len();
+    let n = parts(r).len();
     if n == 0 {
         return 0;
     }
     let scale = (g.param2 - health) / g.param2 * (g.size - g.start_size) + g.start_size;
     for i in 0..n {
         let tag = {
-            let p = &mut unsafe { parts(r) }[i];
+            let p = &mut parts(r)[i];
             let target = scale * p.speed;
             if target > p.length {
                 p.length += g.param5 * elapsed / 1000.0;
@@ -227,9 +227,9 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
             p.time -= elapsed;
             p.tag
         };
-        if unsafe { parts(r) }[i].time <= 0.0 {
+        if parts(r)[i].time <= 0.0 {
             let frames = h.frames(0);
-            let p = &mut unsafe { parts(r) }[i];
+            let p = &mut parts(r)[i];
             p.frame = p.frame.wrapping_add(1);
             if p.frame >= frames.count {
                 p.frame = 0;
@@ -238,12 +238,12 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         }
         if g.flag1 {
             let orientation = aim(tag, h);
-            let list = unsafe { parts(r) };
+            let list = parts(r);
             list[i].orientation = orientation;
         }
         let location = h.unit_location();
         let points = h.vent_points(tag);
-        let length = unsafe { parts(r) }[i].length;
+        let length = parts(r)[i].length;
         let mut direction =
             GeVector::new(points.to.x - points.from.x, points.to.y - points.from.y, points.to.z - points.from.z);
         direction.normalize();
@@ -257,13 +257,13 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         moved.m[0][3] += points.translation.x;
         moved.m[1][3] += points.translation.y;
         moved.m[2][3] += points.translation.z;
-        let list = unsafe { parts(r) };
+        let list = parts(r);
         list[i].transformation = moved;
         if !g.has_linked1 {
             continue;
         }
         let place = {
-            let p = &mut unsafe { parts(r) }[i];
+            let p = &mut parts(r)[i];
             p.next_sub -= elapsed;
             if !(p.next_sub <= 0.0) {
                 continue;
@@ -284,9 +284,9 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn damage_vent<H: Effect3DHost, R: Raster>(
+pub fn damage_vent<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -296,14 +296,14 @@ pub unsafe fn damage_vent<H: Effect3DHost, R: Raster>(
             let res = h.load_media();
             let radius = h.unit_class_scale() + g.size;
             // SAFETY: the function's contract
-            unsafe { (*r).bounding_radius = radius };
+            r.bounding_radius = radius;
             res
         }
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
                 // SAFETY: the function's contract; the list is the record's
-                let list = unsafe { parts(r) };
+                let list = parts(r);
                 for p in list.iter_mut() {
                     p.draw_length = p.length;
                     p.draw_frame = p.frame;
@@ -311,7 +311,7 @@ pub unsafe fn damage_vent<H: Effect3DHost, R: Raster>(
                     p.draw_orientation = p.orientation;
                 }
                 let n = list.len() as u32;
-                unsafe { (*r).vent.draw_count = n };
+                r.vent.draw_count = n;
                 h.queue(4);
             }
             res
@@ -333,13 +333,13 @@ pub unsafe fn damage_vent<H: Effect3DHost, R: Raster>(
             x.model_own_texture(model, texture);
             if g.flag2 {
                 // SAFETY: the function's contract
-                let t = unsafe { (*r).transformation };
+                let t = r.transformation;
                 x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
             }
-            let count = unsafe { (*r).vent.draw_count } as usize;
+            let count = r.vent.draw_count as usize;
             let mut i = 0;
-            while i < count && i < unsafe { parts(r) }.len() {
-                let p = unsafe { parts(r) }[i];
+            while i < count && i < parts(r).len() {
+                let p = parts(r)[i];
                 x.model_pre_transform(model, &p.draw_orientation);
                 let mut scale = GeTransformation::default();
                 scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
@@ -362,7 +362,7 @@ pub unsafe fn damage_vent<H: Effect3DHost, R: Raster>(
             health /= unit.max_hit_points;
             if !unit.dead && health < g.param2 {
                 // SAFETY: the function's contract
-                unsafe { step(r, g, health, h) }
+                step(r, g, health, h)
             } else {
                 7
             }

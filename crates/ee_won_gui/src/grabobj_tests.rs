@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::guihost::EeWonGuiOp;
+use std::cell::RefCell;
 
 #[derive(Debug, Default)]
 struct World {
@@ -82,7 +83,7 @@ fn grab_of(n: isize) -> EeWonGrab {
     ][(n - 1) as usize]
 }
 
-unsafe extern "C" fn host(_me: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn host(_me: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     assert_eq!(op, EeWonGuiOp::Grab);
     let _ = b;
     WORLD.with(|cell| {

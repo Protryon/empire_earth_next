@@ -27,7 +27,7 @@ mod ag_host {
     pub fn ee_units_ag_spread_around_tile(_g: u64, _x: i32, _y: i32, _u: u8) {}
     pub fn ee_units_ag_keep_attackers(_g: u64) {}
     pub fn ee_units_ag_keep_mobile(_g: u64) {}
-    pub unsafe fn ee_units_ag_reserved(_g: u64, _p: *const [f32; 3], _w: u8) -> u8 {
+    pub fn ee_units_ag_reserved(_g: u64, _p: &[f32; 3], _w: u8) -> u8 {
         0
     }
 }
@@ -298,10 +298,8 @@ pub fn sweep(h: &mut dyn SweepHost) {
             let at = position(&view(u));
             for o in [0.0f32, 0.2, 7.0] {
                 let probe = [at[0] + o, at[1] + o, at[2]];
-                // SAFETY: a live point
-                let reserved = unsafe { ag_host::ee_units_ag_reserved(g, &probe, 0) } != 0;
-                // SAFETY: as above
-                let taken = unsafe { ag_host::ee_units_ag_reserved(g, &probe, 1) } != 0;
+                let reserved = ag_host::ee_units_ag_reserved(g, &probe, 0) != 0;
+                let taken = ag_host::ee_units_ag_reserved(g, &probe, 1) != 0;
                 answers = answers << 2 | u32::from(reserved) | u32::from(taken) << 1;
             }
         }
@@ -348,8 +346,7 @@ fn find_patrol(h: &mut dyn SweepHost, player: u64) -> u64 {
 
 #[cfg(not(test))]
 fn last_point(patrol: u64) -> u64 {
-    // SAFETY: a live patrol group
-    unsafe { crate::units::patrol_group::ee_units_pg_last(patrol as usize as *mut _) as u64 }
+    crate::units::patrol_group::game_last(patrol)
 }
 #[cfg(test)]
 fn last_point(_patrol: u64) -> u64 {
@@ -377,7 +374,7 @@ fn record_goal(h: &mut dyn SweepHost, r: &mut capture_record::Record, goal: u64)
 fn goal_kind_id(goal: u64) -> (u8, u32) {
     use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal
-    unsafe { (goal_kind_at(goal as usize), goal_id_at(goal as usize) as u32) }
+    (goal_kind_at(goal as usize), goal_id_at(goal as usize) as u32)
 }
 #[cfg(test)]
 fn goal_kind_id(goal: u64) -> (u8, u32) {
@@ -456,10 +453,9 @@ fn record_call(h: &mut dyn SweepHost, case: i64, player: u64, g: u64, units: &[u
 /// A goal queue's goals in order.
 #[cfg(not(test))]
 fn queue_goals(q: u64) -> Vec<u64> {
-    let q = q as usize as *const crate::units::goals::EeUnitsGoalQueue;
     // SAFETY: a live unit's queue
-    let n = unsafe { crate::units::goals::ee_units_gq_len(q) };
-    (0..n).map(|k| unsafe { crate::units::goals::ee_units_gq_get(q, k) }).collect()
+    let q = unsafe { &*(q as usize as *const crate::units::goals::EeUnitsGoalQueue) };
+    q.goals.clone()
 }
 #[cfg(test)]
 fn queue_goals(_q: u64) -> Vec<u64> {
@@ -468,8 +464,7 @@ fn queue_goals(_q: u64) -> Vec<u64> {
 
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
 /// records while it runs, and alone.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_sweep() {
+pub fn ee_units_ag_sweep() {
     if !capture_record::active() {
         return;
     }

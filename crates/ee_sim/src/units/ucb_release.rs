@@ -977,8 +977,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `m` NULL or live, on the
     /// simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucb_call(
+    pub unsafe fn ee_units_ucb_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,
@@ -996,8 +995,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `flag` is a live bool.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucb_wall_piece_part(index: i32, flag: *mut bool) -> i32 {
+    pub unsafe fn ee_units_ucb_wall_piece_part(index: i32, flag: *mut bool) -> i32 {
         let (part, corner) = wall_piece_part(i64::from(index));
         // SAFETY: the caller's flag
         unsafe { *flag = corner };

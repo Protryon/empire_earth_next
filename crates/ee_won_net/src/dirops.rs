@@ -424,14 +424,12 @@ pub struct EeWonDirStatusReply {
 }
 
 /// The multi-directory ops' final status.
-#[no_mangle]
-pub extern "C" fn ee_won_dir_multi_end(failed: i32, count: usize) -> i32 {
+pub fn ee_won_dir_multi_end(failed: i32, count: usize) -> i32 {
     multi_reply_end(failed, count)
 }
 
 /// `FindEntityOp::CheckResponse`'s parser choice (true: single-entity).
-#[no_mangle]
-pub extern "C" fn ee_won_dir_find_single(is_service: bool, find_flags: u8) -> bool {
+pub fn ee_won_dir_find_single(is_service: bool, find_flags: u8) -> bool {
     find_reads_single(is_service, find_flags)
 }
 

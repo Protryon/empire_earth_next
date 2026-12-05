@@ -24,6 +24,7 @@ use std::ops::Bound;
 use std::rc::Rc;
 
 use crate::chat::{self, ChatCtype, CrtChat};
+use crate::platlock::Held;
 use crate::{routeop, strcase, text};
 
 // ---- the records
@@ -1562,16 +1563,14 @@ fn record(scratch: &mut Vec<u32>, c: Copy) -> EeWonSmartRecord {
 ///
 /// # Safety
 /// `path` holds `path_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_new(wchar_size: u32, path: *const u8, path_len: usize) -> *mut EeWonSmartRoute {
+pub unsafe fn ee_won_smart_new(wchar_size: u32, path: *const u8, path_len: usize) -> *mut EeWonSmartRoute {
     let p = unsafe { crate::ffi::bytes(path, path_len) };
     Box::into_raw(Box::new(EeWonSmartRoute(Model::new(wchar_size, p))))
 }
 
 /// `new SmartRoutingConnection`'s model (SmartRoutingConnection.cpp's constructor, R6 WONLobby round 12): the ignore
 /// file `_wonignore.bin` under the WON directory (`WONAPICore::GetDefaultFileDirectory()`, hostnative.rs).
-#[no_mangle]
-pub extern "C" fn ee_won_smart_new_default(wchar_size: u32) -> *mut EeWonSmartRoute {
+pub fn ee_won_smart_new_default(wchar_size: u32) -> *mut EeWonSmartRoute {
     let mut path = crate::hostnative::file_directory();
     path.extend_from_slice(b"_wonignore.bin");
     Box::into_raw(Box::new(EeWonSmartRoute(Model::new(wchar_size, &path))))
@@ -1579,8 +1578,7 @@ pub extern "C" fn ee_won_smart_new_default(wchar_size: u32) -> *mut EeWonSmartRo
 
 /// # Safety
 /// `r` is from `ee_won_smart_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_free(r: *mut EeWonSmartRoute) {
+pub unsafe fn ee_won_smart_free(r: *mut EeWonSmartRoute) {
     if !r.is_null() {
         drop(unsafe { Box::from_raw(r) });
     }
@@ -1761,8 +1759,7 @@ impl Model {
 ///
 /// # Safety
 /// `r` is a model, `out` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_get(
+pub unsafe fn ee_won_smart_get(
     r: *mut EeWonSmartRoute,
     which: EeWonSmartGet,
     a: u16,
@@ -1794,8 +1791,7 @@ pub unsafe extern "C" fn ee_won_smart_get(
 ///
 /// # Safety
 /// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_start(r: *mut EeWonSmartRoute, which: i32, group: u16) -> bool {
+pub unsafe fn ee_won_smart_start(r: *mut EeWonSmartRoute, which: i32, group: u16) -> bool {
     let m = unsafe { model(r) };
     match which {
         0 => {
@@ -1814,8 +1810,7 @@ pub unsafe extern "C" fn ee_won_smart_start(r: *mut EeWonSmartRoute, which: i32,
 ///
 /// # Safety
 /// `r` is a model, `name` holds `len` `wchar_t`s, `out` and `found` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_find(
+pub unsafe fn ee_won_smart_find(
     r: *mut EeWonSmartRoute,
     name: *const c_void,
     len: usize,
@@ -1837,8 +1832,7 @@ pub unsafe extern "C" fn ee_won_smart_find(
 ///
 /// # Safety
 /// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_ignore(r: *mut EeWonSmartRoute, id: u16, on: bool) {
+pub unsafe fn ee_won_smart_ignore(r: *mut EeWonSmartRoute, id: u16, on: bool) {
     unsafe { model(r) }.ignore_id(id, on);
 }
 
@@ -1846,13 +1840,7 @@ pub unsafe extern "C" fn ee_won_smart_ignore(r: *mut EeWonSmartRoute, id: u16, o
 ///
 /// # Safety
 /// `r` is a model, `name` holds `len` `wchar_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_add_command(
-    r: *mut EeWonSmartRoute,
-    name: *const c_void,
-    len: usize,
-    command: i32,
-) {
+pub unsafe fn ee_won_smart_add_command(r: *mut EeWonSmartRoute, name: *const c_void, len: usize, command: i32) {
     let m = unsafe { model(r) };
     let name = unsafe { wide(m, name, len) };
     m.add_command(&name, command);
@@ -1862,8 +1850,7 @@ pub unsafe extern "C" fn ee_won_smart_add_command(
 ///
 /// # Safety
 /// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_clear_commands(r: *mut EeWonSmartRoute) {
+pub unsafe fn ee_won_smart_clear_commands(r: *mut EeWonSmartRoute) {
     unsafe { model(r) }.clear_commands();
 }
 
@@ -1871,8 +1858,7 @@ pub unsafe extern "C" fn ee_won_smart_clear_commands(r: *mut EeWonSmartRoute) {
 ///
 /// # Safety
 /// `r` is a model, `path` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_set_path(r: *mut EeWonSmartRoute, path: *const u8, len: usize) {
+pub unsafe fn ee_won_smart_set_path(r: *mut EeWonSmartRoute, path: *const u8, len: usize) {
     let m = unsafe { model(r) };
     m.ignore_path = unsafe { crate::ffi::bytes(path, len) }.to_vec();
 }
@@ -1881,8 +1867,7 @@ pub unsafe extern "C" fn ee_won_smart_set_path(r: *mut EeWonSmartRoute, path: *c
 ///
 /// # Safety
 /// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_number(r: *mut EeWonSmartRoute, which: EeWonSmartNumber) -> i64 {
+pub unsafe fn ee_won_smart_number(r: *mut EeWonSmartRoute, which: EeWonSmartNumber) -> i64 {
     let m = unsafe { model(r) };
     match which {
         EeWonSmartNumber::ClientId => i64::from(m.client_id),
@@ -1898,8 +1883,7 @@ pub unsafe extern "C" fn ee_won_smart_number(r: *mut EeWonSmartRoute, which: EeW
 ///
 /// # Safety
 /// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_set(r: *mut EeWonSmartRoute, which: EeWonSmartNumber, value: i64) {
+pub unsafe fn ee_won_smart_set(r: *mut EeWonSmartRoute, which: EeWonSmartNumber, value: i64) {
     let m = unsafe { model(r) };
     match which {
         EeWonSmartNumber::PartialNames => m.tolerance = if value != 0 { MATCH_PARTIAL } else { MATCH_EXACT },
@@ -1913,8 +1897,7 @@ pub unsafe extern "C" fn ee_won_smart_set(r: *mut EeWonSmartRoute, which: EeWonS
 ///
 /// # Safety
 /// `r` is a model, `text` holds `len` `wchar_t`s, `action` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_input(
+pub unsafe fn ee_won_smart_input(
     r: *mut EeWonSmartRoute,
     text: *const c_void,
     len: usize,
@@ -1968,8 +1951,7 @@ pub enum EeWonSmartLocked {
 ///
 /// # Safety
 /// `lock` is the connection's live mutex, `r` its model; the arguments are each call's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_locked(
+pub unsafe fn ee_won_smart_locked(
     lock: *mut c_void,
     r: *mut EeWonSmartRoute,
     call: EeWonSmartLocked,
@@ -1978,7 +1960,7 @@ pub unsafe extern "C" fn ee_won_smart_locked(
     c: isize,
     d: isize,
 ) -> i64 {
-    let _held = SmartLock::new(lock as *mut ee_base::plat_sys::thread::imp::PlatMutex);
+    let _held = Held::new(lock as *mut ee_base::plat_sys::thread::imp::PlatMutex);
     // SAFETY: the contract, per call (the lock is given back after the call's value is made)
     unsafe {
         match call {
@@ -2038,28 +2020,6 @@ mod locked_tests {
             assert_eq!(ee_won_smart_locked(lock, r, EeWonSmartLocked::ClientId, 0, 0, 0, 0), 0);
             assert_eq!(ee_won_smart_locked(lock, r, EeWonSmartLocked::Start, 0, 0, 0, 0), 1);
             ee_won_smart_free(r);
-        }
-    }
-}
-
-/// The connection's lock held for a scope (AutoCrit; the mutex is recursive: a request made inside takes it again).
-struct SmartLock(*mut ee_base::plat_sys::thread::imp::PlatMutex);
-
-impl SmartLock {
-    fn new(m: *mut ee_base::plat_sys::thread::imp::PlatMutex) -> SmartLock {
-        if !m.is_null() {
-            // SAFETY: the connection's live mutex
-            unsafe { ee_base::plat_sys::thread::imp::PlatMutexLock(m) };
-        }
-        SmartLock(m)
-    }
-}
-
-impl Drop for SmartLock {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: locked in `new`
-            unsafe { ee_base::plat_sys::thread::imp::PlatMutexUnlock(self.0) };
         }
     }
 }

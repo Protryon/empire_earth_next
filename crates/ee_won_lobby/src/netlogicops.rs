@@ -653,8 +653,7 @@ pub(crate) fn route_control_of(id: isize) -> isize {
 }
 
 /// The logics' control maps for the drivers (won_lobbyops_test): `which` 0 account, 1 init, 2 routing.
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_netlogic_control_of(which: i32, id: isize) -> isize {
+pub fn ee_won_lobby_netlogic_control_of(which: i32, id: isize) -> isize {
     match which {
         0 => account_control_of(id),
         1 => init_control_of(id),

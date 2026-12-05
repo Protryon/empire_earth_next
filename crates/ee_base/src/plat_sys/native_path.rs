@@ -1,6 +1,5 @@
-//! POSIX: the game's paths on the native file system, through the C API of PlatPath (`include/platform/PlatPath.h`),
-//! which another crate (or `src/Platform/Posix/PlatPath.cpp`) implements. Isolated here so that the extern
-//! declarations have one substitute for `cargo test`, which links no PlatPath.
+//! POSIX: the game's paths on the native file system, through PlatPath (`plat_core::path`). Isolated here so that
+//! the unit tests can substitute a stand-in for it.
 
 use std::ffi::{c_char, CStr, CString};
 
@@ -8,10 +7,7 @@ use std::ffi::{c_char, CStr, CString};
 const NATIVE_CAPACITY: usize = 16 * 1024;
 
 #[cfg(not(test))]
-extern "C" {
-    fn PlatPathToNative(path: *const c_char, native: *mut c_char, size: u32) -> u32;
-    fn PlatPathFromNative(native: *const c_char, path: *mut c_char, size: u32) -> u32;
-}
+use crate::plat_core::path::{PlatPathFromNative, PlatPathToNative};
 
 #[cfg(test)]
 use stand_in::{PlatPathFromNative, PlatPathToNative};

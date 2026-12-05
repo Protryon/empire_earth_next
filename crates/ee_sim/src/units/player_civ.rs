@@ -105,8 +105,7 @@ impl Default for EeGameCivFields {
 ///
 /// # Safety
 /// `list` is a live civilization's list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_civ_upgrades_clear(list: *mut EeCivUpgradeList) {
+pub unsafe fn ee_civ_upgrades_clear(list: *mut EeCivUpgradeList) {
     // SAFETY: the caller's contract
     unsafe { (*list).clear() };
 }
@@ -115,8 +114,7 @@ pub unsafe extern "C" fn ee_civ_upgrades_clear(list: *mut EeCivUpgradeList) {
 ///
 /// # Safety
 /// `civilization` is a civilization being destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_civ_free(civilization: *mut EeGameCivFields) {
+pub unsafe fn ee_civ_free(civilization: *mut EeGameCivFields) {
     // SAFETY: the caller's contract
     unsafe {
         (*civilization).mPurchasedUpgrades.free();

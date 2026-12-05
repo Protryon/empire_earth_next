@@ -8,7 +8,7 @@
 //! of the component op table (`guihost`). `guiscroll` keeps the thumb's and the steps' arithmetic, as before.
 
 use crate::compmem as mem;
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::compobj::comp;
@@ -84,9 +84,17 @@ const THUMB: usize = 3;
 
 /// The Rust Scrollbar.
 pub struct EeWonScrollbar {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static BAR_TABLE: HandleTable<EeWonScrollbar> = HandleTable::new(1);
+
+impl Handled for EeWonScrollbar {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &BAR_TABLE
+    }
 }
 
 impl EeWonScrollbar {
@@ -94,7 +102,7 @@ impl EeWonScrollbar {
     /// thumb of at least 10. The drag offsets the original left unset are 0.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, vertical: bool) -> Self {
         EeWonScrollbar {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 parts: [0; 4],
@@ -123,8 +131,7 @@ impl EeWonScrollbar {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, 0),
             None => 0,
         }
     }
@@ -447,9 +454,8 @@ impl EeWonScrollbar {
             C::HandleEvent => self.handle_event(a),
             C::SetEnabled => self.set_enabled(a != 0),
             C::CopyAttributes => {
-                if a != 0 {
-                    // SAFETY: the C++ passes the other bar's live Rust object (a shared reference)
-                    self.copy_attributes(unsafe { &*(a as *const EeWonScrollbar) });
+                if let Some(other) = handles::lookup::<EeWonScrollbar>(a as usize) {
+                    self.copy_attributes(&other);
                 }
             }
             C::AddControls => self.add_controls(),
@@ -486,38 +492,23 @@ impl Drop for EeWonScrollbar {
 }
 
 /// A new Rust Scrollbar for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_bar_new(component: *mut c_void, host: EeWonGuiHostFn, vertical: bool) -> *mut EeWonScrollbar {
-    let made = Box::into_raw(Box::new(EeWonScrollbar::new(component, host, vertical)));
+pub fn ee_won_bar_new(component: *mut c_void, host: EeWonGuiHostFn, vertical: bool) -> *mut EeWonScrollbar {
+    let made = handles::insert(EeWonScrollbar::new(component, host, vertical));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Bar, made as *const c_void);
     made
 }
 
-/// # Safety
-/// `bar` came from `ee_won_bar_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bar_free(bar: *mut EeWonScrollbar) {
+/// Frees a Rust Scrollbar (`bar` came from `ee_won_bar_new`, or is NULL).
+pub fn ee_won_bar_free(bar: *mut EeWonScrollbar) {
     if !bar.is_null() {
         crate::registry::unregister(bar as *const c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(bar) });
+        drop(handles::remove::<EeWonScrollbar>(bar as usize));
     }
 }
 
 /// One of Scrollbar's methods (`EeWonBarCall`).
-///
-/// # Safety
-/// `bar` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bar_call(
-    bar: *const EeWonScrollbar,
-    call: EeWonBarCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*bar).call(call, a, b, c) }
+pub fn ee_won_bar_call(bar: *const EeWonScrollbar, call: EeWonBarCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonScrollbar>(bar as usize).map_or(0, |b_obj| b_obj.call(call, a, b, c))
 }
 
 #[cfg(test)]

@@ -360,16 +360,6 @@ fn a_damage_row_is_percent_times_the_scale_and_its_twins() {
 
 #[test]
 fn the_ffi_returns_the_formulas_results() {
-    let input = rules();
-    // SAFETY: valid records
-    unsafe {
-        assert_eq!(ffi::ee_combat_damage(&input), damage(&input));
-        assert_eq!(ffi::ee_combat_hit_factor(&input), 1.0);
-        let row = EeCombatDamageRowIn { percent: [10; DAMAGE_COLUMNS], scale: 0.01, twin1: 1.0, twin2: 2.0 };
-        let mut out = std::mem::MaybeUninit::<EeCombatDamageRowOut>::uninit();
-        ffi::ee_combat_damage_row(&row, out.as_mut_ptr());
-        assert_eq!(out.assume_init(), damage_row(&row));
-    }
     assert_eq!(ffi::ee_combat_within_range(1.0, 1.0), 1);
 }
 

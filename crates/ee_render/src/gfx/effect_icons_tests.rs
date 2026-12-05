@@ -41,7 +41,7 @@ fn create_takes_the_graphic_effects_values() {
         let mut h = Host::default();
         let mut x = LogRaster::default();
         // SAFETY: the record is live and only reached through this pointer during the call
-        unsafe { effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, &mut x) };
+        effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, &mut x);
         let m = r.marching;
         assert_eq!((m.count, m.area_type, m.visible, r.bounding_radius), (4, 7, false, radius));
         assert_eq!(m.speed, 90.0f32 * (1.0 / 180.0) * 3.141_592_7);
@@ -57,7 +57,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     // the icon at angle 0 (offset (2, 0)) is under the owner's area effect
     h.covered.push((12.0, 20.0));
     // SAFETY (each call): as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);
         assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
         assert!(r.marching.visible);
@@ -87,7 +87,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     let mut h = owner();
     let g = EeGfxGraphicFacts { int_param3: 0, ..facts() };
     // SAFETY: as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);
         effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x);
         assert_eq!(lists(&mut r).offsets.len(), 4);
@@ -104,7 +104,7 @@ fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts { int_param1: 1, ..facts() };
     // SAFETY (each call): as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);
         effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x);
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
@@ -116,7 +116,7 @@ fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
     h.unit.has_player = false;
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     // SAFETY: as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, &mut x);
         effect2d(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut x);
         assert!(lists(&mut r).offsets.is_empty());
@@ -128,7 +128,7 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     r.marching.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     // SAFETY: the record is live
-    unsafe {
+    {
         lists(&mut r).shown =
             vec![Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: -5.0, y: 0.0, z: 0.0 }, Ge3DPoint::default()];
     }
@@ -136,7 +136,7 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
     let mut x = LogRaster { fog: 9, fog_value: 0.5, ..Default::default() };
     let g = EeGfxGraphicFacts { has_object: true, alpha_ref: 0.25, ..facts() };
     // SAFETY: as above
-    let res = unsafe { effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x) };
+    let res = effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(res, 0);
     assert_eq!(&x.calls[..4], ["alpharef 0.25", "zbuffer 2", "blend 1 0", "lighting White"]);
     // the off-map icon (x -4) is skipped; the size 0 draws at scale 1

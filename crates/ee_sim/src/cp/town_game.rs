@@ -95,7 +95,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
         EE_CP_TOWN_SET_HULL => {
             let points: Vec<EeHullPoint> =
                 input().iter().map(|&(x, y)| EeHullPoint::new(x as std::ffi::c_long, y as std::ffi::c_long)).collect();
-            crate::astar::area_ops::ee_astar_area_set_hull_points(rec, points.as_ptr(), points.len());
+            crate::astar::area_ops::set_hull_points(rec, &points);
             0
         }
         EE_CP_TOWN_CLEAR_HULL => {
@@ -103,19 +103,17 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             0
         }
         EE_CP_TOWN_CLOSEST_HULL => {
-            let q = crate::astar::area_ops::ee_astar_area_closest_hull_point(rec, p);
+            let q = crate::astar::area_ops::closest_hull_point(rec, p);
             io.v[0] = q.x as i64;
             io.v[1] = q.y as i64;
             0
         }
         EE_CP_TOWN_CONTINENT_AT => {
-            cm.map_or(0, |r| i64::from(cm_io::continent_id_at(r, x as std::ffi::c_long, y as std::ffi::c_long)))
+            cm.map_or(0, |r| i64::from(r.continent_id_at(x as std::ffi::c_long, y as std::ffi::c_long)))
         }
         EE_CP_TOWN_CONNECTED => {
             let Some(r) = cm else { return Some(0) };
-            let mut ids = vec![0u16; r.flags_width.max(0) as usize];
-            let n = crate::astar::cm_queries::ee_astar_cmq_adjacent_ids(r, x as u16, true, ids.as_mut_ptr());
-            for &id in &ids[..n] {
+            for id in crate::astar::cm_queries::adjacent_ids(r, x as u16, true) {
                 super::herd::ee_cp_herd_push(io.list, i64::from(id), 0, 0, 0);
             }
             0
@@ -159,47 +157,20 @@ unsafe fn with<R>(
 }
 
 /// `EETown::AddUnit`.
-///
-/// # Safety
-/// As `with`; `unit` a live `EEUnit*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_add_unit(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-    unit: u64,
-) -> bool {
-    // SAFETY: the caller's contract
+pub(crate) fn add_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
+    // SAFETY: live town, area, and fields
     unsafe { with(town, area, f, |t| t.add_unit(unit)) }
 }
 
 /// `EETown::RemoveUnit`.
-///
-/// # Safety
-/// As [`ee_cp_town_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_remove_unit(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-    unit: u64,
-) -> bool {
-    // SAFETY: the caller's contract
+pub(crate) fn remove_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
+    // SAFETY: live town, area, and fields
     unsafe { with(town, area, f, |t| t.remove_unit(unit)) }
 }
 
 /// `EETown::CanTake`.
-///
-/// # Safety
-/// As [`ee_cp_town_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_can_take(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-    unit: u64,
-) -> bool {
-    // SAFETY: the caller's contract
+pub(crate) fn can_take(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
+    // SAFETY: live town, area, and fields
     unsafe { with(town, area, f, |t| t.can_take(unit)) }
 }
 
@@ -221,26 +192,14 @@ pub unsafe fn ee_cp_town_merge(
 }
 
 /// `EETown::Reset`.
-///
-/// # Safety
-/// As `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_reset(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
-    // SAFETY: the caller's contract
+pub(crate) fn reset(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
+    // SAFETY: live town, area, and fields
     unsafe { with(town, area, f, |t| t.reset()) }
 }
 
 /// `EETown::UpdateNearWater`.
-///
-/// # Safety
-/// As `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_update_near_water(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-) -> bool {
-    // SAFETY: the caller's contract
+pub(crate) fn update_near_water(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) -> bool {
+    // SAFETY: live town, area, and fields
     unsafe { with(town, area, f, |t| t.update_near_water()) }
 }
 
@@ -276,8 +235,7 @@ const AREA_KIND_HERD: std::os::raw::c_long = 9;
 ///
 /// # Safety
 /// `area` a live `EEAIArea*` (a town's or a herd's is its object: the area is their first base).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
+pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     let l = crate::world::layout::layout();
     // SAFETY: the caller's live area
     let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
@@ -295,12 +253,8 @@ pub unsafe extern "C" fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoi
 }
 
 /// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
-///
-/// # Safety
-/// `area` as [`ee_cp_area_random_point`]; `tiles` `n` points (`U2DPoint<long>`s).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
-    // SAFETY: the caller's live area
+pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
+    // SAFETY: live area and `n` points
     let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
     // SAFETY: as above; a herd's record at the registered offset; a herd point is a hull point (two longs)
     unsafe {
@@ -337,15 +291,14 @@ pub unsafe fn delete_town(h: u64) {
     let o = h as usize as *mut super::town::EeCpTownObj;
     // SAFETY: the caller's contract; the object is the Box new_town made
     unsafe {
-        ee_cp_town_reset(o.cast(), o.cast(), std::ptr::addr_of_mut!((*o).town));
+        reset(o.cast(), o.cast(), std::ptr::addr_of_mut!((*o).town));
         let mut b = Box::from_raw(o);
         crate::astar::objects::free_area(&mut b.area);
     }
 }
 
 /// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
+pub fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
     let o = h as usize as *mut super::town::EeCpTownObj;
     // SAFETY: only the address is taken
     unsafe { std::ptr::addr_of_mut!((*o).town) }

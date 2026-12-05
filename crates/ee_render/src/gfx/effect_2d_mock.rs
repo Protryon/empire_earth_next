@@ -47,7 +47,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self) {
+    fn move_to_point(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -122,7 +122,7 @@ impl Effect2DHost for Host {
     fn glow_rows(&mut self) -> u32 {
         self.rows
     }
-    fn particle_tick(&mut self) -> EeGfxParticleTick {
+    fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick
     }
 }

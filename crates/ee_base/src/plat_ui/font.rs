@@ -507,18 +507,6 @@ pub unsafe extern "C" fn PlatFontRegister(
 }
 
 /// # Safety
-/// Both are NUL-terminated strings, or NULL (refused).
-#[no_mangle]
-#[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontAlias(face: *const c_char, target: *const c_char) -> c_int {
-    if face.is_null() || target.is_null() {
-        return 0;
-    }
-    REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).alias(c_bytes(face), c_bytes(target));
-    1
-}
-
-/// # Safety
 /// `face` is NULL or a NUL-terminated string.
 #[no_mangle]
 #[allow(non_snake_case)]
@@ -883,7 +871,6 @@ mod tests {
             assert_eq!(PlatFontRegister(std::ptr::null(), 0, 0, FONT.as_ptr().cast(), FONT.len() as u32), 0);
             assert_eq!(PlatFontRegister(c"x".as_ptr(), 0, 0, std::ptr::null(), 50), 0);
             assert_eq!(PlatFontRegister(c"x".as_ptr(), 0, 0, FONT.as_ptr().cast(), 10), 0);
-            assert_eq!(PlatFontAlias(std::ptr::null(), c"x".as_ptr()), 0);
             assert!(PlatFontScaled(std::ptr::null(), 2.0).is_null());
             PlatFontDestroy(std::ptr::null_mut());
         }

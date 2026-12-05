@@ -624,423 +624,18 @@ unsafe fn wide(text: *const c_void, len: usize, wchar_size: u32) -> Vec<u32> {
     }
 }
 
-/// A slice of `n` from a pointer that may be NULL when `n` is 0.
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        // SAFETY: `n` entries (the callers' contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-unsafe fn slice_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
-    if n == 0 || p.is_null() {
-        &mut []
-    } else {
-        // SAFETY: `n` entries (the callers' contract)
-        unsafe { std::slice::from_raw_parts_mut(p, n) }
-    }
-}
-
-/// Copies `items` into `out` (room for `room`), returning the count of all of them.
-unsafe fn emit<T: Copy>(items: &[T], out: *mut T, room: usize) -> usize {
-    for (i, x) in items.iter().take(room).enumerate() {
-        // SAFETY: room for `room` (the callers' contract)
-        unsafe { *out.add(i) = *x };
-    }
-    items.len()
-}
-
-/// `add_seg_metrics` on the line and the total height in place.
-///
-/// # Safety
-/// `line` and `total_height` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_add_seg(
-    line: *mut EeWonTextLineM,
-    seg_height: i32,
-    seg_ascent: i32,
-    total_height: *mut i32,
-) -> bool {
-    // SAFETY: writable (the contract)
-    unsafe { add_seg_metrics(&mut *line, seg_height, seg_ascent, &mut *total_height) }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_align_x(view_width: i32, line_width: i32, align: i32) -> i32 {
-    align_x(view_width, line_width, align)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_seg_fits(
-    area_width: i32,
-    line_width: i32,
-    seg_width: i32,
-    view_width: i32,
-    word_wrap: bool,
-    been_visible: bool,
-) -> bool {
-    seg_fits(area_width, line_width, seg_width, view_width, word_wrap, been_visible)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_scroll_on_bottom(
-    flags: i32,
-    user_scrolled: bool,
-    count: usize,
-    last: EeWonTextLineY,
-    prev: EeWonTextLineY,
-    offset: i32,
-    view_height: i32,
-) -> bool {
-    should_scroll_on_bottom(flags, user_scrolled, count, last, prev, offset, view_height)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_delay_wrap(flags: i32, chars: i32) -> bool {
-    delay_wrap(flags, chars)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_wrap_due(ticks: i32, chars: i32) -> bool {
-    delayed_wrap_due(ticks, chars)
-}
-
-/// `max_chars_excess`: 0 when nothing is trimmed.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_chars_excess(max_chars: i32, last_end: i32) -> i32 {
-    max_chars_excess(max_chars, last_end).unwrap_or(0)
-}
-
-/// `max_chars_cut` over `count` segment ends.
-///
-/// # Safety
-/// `ends` holds `count` ints (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_chars_cut(ends: *const i32, count: usize, excess: i32) -> usize {
-    // SAFETY: `count` ints (the contract)
-    max_chars_cut(unsafe { slice(ends, count) }, excess)
-}
-
-/// `max_lines_excess`: 0 when nothing is trimmed.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_lines_excess(max_lines: i32, num_lines: i32) -> i32 {
-    max_lines_excess(max_lines, num_lines).unwrap_or(0)
-}
-
-/// `max_lines_cut` over `count` segments' line-break flags.
-///
-/// # Safety
-/// `breaks` holds `count` bools (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_lines_cut(breaks: *const bool, count: usize, excess: i32) -> usize {
-    // SAFETY: `count` bools (the contract)
-    max_lines_cut(unsafe { slice(breaks, count) }, excess)
-}
-
-/// `remove_lines_stop` over `count` lines whose flags `flags_of(ctx, i)` gives.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_remove_stop(count: usize, flags_of: EeWonLineFlagsOf, ctx: *const c_void) -> usize {
-    remove_lines_stop(count, |i| flags_of(ctx, i))
-}
-
-/// `renumber` over `lines` lines and `segs` segments in place; the totals and the line count into `out` (3
-/// ints).
-///
-/// # Safety
-/// Each array holds its count of entries (or is NULL with 0); the scalars and `out` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_renumber(
-    line_widths: *const i32,
-    line_heights: *const i32,
-    line_ys: *mut i32,
-    lines: usize,
-    seg_starts: *mut i32,
-    seg_ends: *mut i32,
-    seg_breaks: *const bool,
-    segs: usize,
-    sel_start: *mut i32,
-    sel_end: *mut i32,
-    offset: *mut i32,
-    out: *mut i32,
-) {
-    // SAFETY: the counts and writable scalars (the contract)
-    unsafe {
-        let (tw, th, n) = renumber(Renumber {
-            line_widths: slice(line_widths, lines),
-            line_heights: slice(line_heights, lines),
-            line_ys: slice_mut(line_ys, lines),
-            seg_starts: slice_mut(seg_starts, segs),
-            seg_ends: slice_mut(seg_ends, segs),
-            seg_breaks: slice(seg_breaks, segs),
-            sel_start: &mut *sel_start,
-            sel_end: &mut *sel_end,
-            offset: &mut *offset,
-        });
-        *out = tw;
-        *out.add(1) = th;
-        *out.add(2) = n;
-    }
-}
-
-/// `find_clamp` in place.
-///
-/// # Safety
-/// `x` and `y` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_find_clamp(x: *mut i32, y: *mut i32, total_width: i32, total_height: i32) {
-    // SAFETY: writable (the contract)
-    unsafe {
-        let (a, b) = find_clamp(*x, *y, total_width, total_height);
-        *x = a;
-        *y = b;
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_find_cached(
-    x: i32,
-    y: i32,
-    line_x: i32,
-    line_y: i32,
-    line_height: i32,
-    seg_x: i32,
-    seg_width: i32,
-) -> bool {
-    find_cached(x, y, line_x, line_y, line_height, seg_x, seg_width)
-}
-
-/// `find_pick` over the line's `count` segments: the index, -1 for no segment, -2 below the line.
-///
-/// # Safety
-/// `xs` and `widths` hold `count` ints (or are NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_find_pick(
-    x: i32,
-    y: i32,
-    line_y: i32,
-    line_height: i32,
-    xs: *const i32,
-    widths: *const i32,
-    count: usize,
-    lenient: bool,
-) -> i64 {
-    // SAFETY: `count` ints each (the contract)
-    let (a, b) = unsafe { (slice(xs, count), slice(widths, count)) };
-    match find_pick(x, y, line_y, line_height, a, b, lenient) {
-        None => -2,
-        Some(None) => -1,
-        Some(Some(i)) => i as i64,
-    }
-}
-
 /// A unit's width (`i` a position in the segment's text), read from the C++ font.
 pub type EeWonCharWidthOf = extern "C" fn(ctx: *const c_void, i: i32) -> i32;
 
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_char_at(
-    width: i32,
-    start: i32,
-    end: i32,
-    abs_start: i32,
-    char_width: EeWonCharWidthOf,
-    ctx: *const c_void,
-) -> i32 {
-    char_at(width, start, end, abs_start, |i| char_width(ctx, i))
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_base_char_at(
-    x: i32,
-    seg_x: i32,
-    seg_width: i32,
-    abs_start: i32,
-    abs_end: i32,
-) -> i32 {
-    base_char_at(x, seg_x, seg_width, abs_start, abs_end)
-}
-
-/// `check_sel` in place.
-///
-/// # Safety
-/// The three are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_check_sel(
-    start: *mut i32,
-    end: *mut i32,
-    backwards: *mut bool,
-    at: i32,
-    new_start: bool,
-) {
-    // SAFETY: writable (the contract)
-    unsafe {
-        let (s, e, b) = check_sel(*start, *end, *backwards, at, new_start);
-        *start = s;
-        *end = e;
-        *backwards = b;
-    }
-}
-
-/// `drag_scroll`: false while inside, else true with the offsets in place.
-///
-/// # Safety
-/// `vert` and `horz` are writable.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_text_drag_scroll(
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    full_line: bool,
-    down: i32,
-    up: i32,
-    vert: *mut i32,
-    horz: *mut i32,
-) -> bool {
-    // SAFETY: writable (the contract)
-    unsafe {
-        match drag_scroll(x, y, width, height, full_line, down, up, *vert, *horz) {
-            Some((v, h)) => {
-                *vert = v;
-                *horz = h;
-                true
-            }
-            None => false,
-        }
-    }
-}
-
-/// `key_scroll`: false for another key, else true with the offsets in place.
-///
-/// # Safety
-/// `vert` and `horz` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_key_scroll(
-    key: i32,
-    vert: *mut i32,
-    horz: *mut i32,
-    down: i32,
-    up: i32,
-    view_height: i32,
-) -> bool {
-    // SAFETY: writable (the contract)
-    unsafe {
-        match key_scroll(key, *vert, *horz, down, up, view_height) {
-            Some((v, h)) => {
-                *vert = v;
-                *horz = h;
-                true
-            }
-            None => false,
-        }
-    }
-}
-
-/// `sel_part`: false when nothing is selected, else true with the offset and length in the outs.
-///
-/// # Safety
-/// The outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_sel_part(
-    sel_start: i32,
-    sel_end: i32,
-    abs_start: i32,
-    abs_end: i32,
-    out_offset: *mut i32,
-    out_len: *mut i32,
-) -> bool {
-    match sel_part(sel_start, sel_end, abs_start, abs_end) {
-        Some((o, l)) => {
-            // SAFETY: writable (the contract)
-            unsafe {
-                *out_offset = o;
-                *out_len = l;
-            }
-            true
-        }
-        None => false,
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_sel_break(
-    text: bool,
-    line_break: bool,
-    sel_start: i32,
-    sel_end: i32,
-    abs_start: i32,
-    abs_end: i32,
-) -> bool {
-    sel_break(text, line_break, sel_start, sel_end, abs_start, abs_end)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_anchor_line(line: i32, count: usize) -> i32 {
-    anchor_line(line, count)
-}
-
 /// The font's width of a text's units from `start` to its end, read from the C++ font.
 pub type EeWonRestWidthOf = extern "C" fn(ctx: *const c_void, start: i32) -> i32;
-
-/// `wrap_segment` over a `GUIString`'s units with their widths: the first `room` steps into `out` (`3 * len + 8`
-/// is enough), their count returned (all of them, even past the room).
-///
-/// # Safety
-/// `text` holds `len` units of `wchar_size` bytes and `widths` `len` ints (or both are NULL with 0); `out` has room
-/// for `room` steps.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_text_wrap(
-    text: *const c_void,
-    len: u16,
-    wchar_size: u32,
-    widths: *const i32,
-    box_width: i32,
-    line_width: i32,
-    line_empty: bool,
-    align_left: bool,
-    indent: i32,
-    rest_width: EeWonRestWidthOf,
-    ctx: *const c_void,
-    out: *mut EeWonTextWrapOp,
-    room: usize,
-) -> usize {
-    let n = usize::from(len);
-    // SAFETY: `len` units and widths (the contract)
-    let (t, w) = unsafe { (wide(text, n, wchar_size), slice(widths, n)) };
-    let ops = wrap_segment(&t, w, box_width, line_width, line_empty, align_left, indent, |s| rest_width(ctx, s));
-    // SAFETY: room for `room` (the contract)
-    unsafe { emit(&ops, out, room) }
-}
-
-/// `split_lines` over a `GUIString`'s units: the first `room` parts into `out` (`len` is enough), their count.
-///
-/// # Safety
-/// `text` holds `len` units of `wchar_size` bytes (or is NULL with 0); `out` has room for `room` parts.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_split(
-    text: *const c_void,
-    len: u16,
-    wchar_size: u32,
-    line_break: bool,
-    out: *mut EeWonTextPart,
-    room: usize,
-) -> usize {
-    // SAFETY: `len` units (the contract)
-    let t = unsafe { wide(text, usize::from(len), wchar_size) };
-    // SAFETY: room for `room` (the contract)
-    unsafe { emit(&split_lines(&t, line_break), out, room) }
-}
 
 /// TextArea::AddFormatedText (GuiHost.cpp's loop until R6 WON GUI round 36): each line of `split_lines` added as a
 /// segment of the text `text` (its `len` units at `units`) through the host's `TextAddPart`.
 ///
 /// # Safety
 /// `units` holds `len` units of `wchar_size` bytes (or is NULL with 0); `host` is the text area's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_add_formatted(
+pub unsafe fn ee_won_gui_add_formatted(
     component: *mut c_void,
     host: crate::guihost::EeWonGuiHostFn,
     text: *const c_void,
@@ -1053,24 +648,20 @@ pub unsafe extern "C" fn ee_won_gui_add_formatted(
     // SAFETY: `len` units (the contract)
     let t = unsafe { wide(units, usize::from(len), wchar_size) };
     for p in split_lines(&t, line_break) {
-        // SAFETY: the text area's own host
-        unsafe {
-            h(
-                component,
-                crate::guihost::EeWonGuiOp::TextAddPart,
-                text as isize,
-                p.start as isize,
-                p.len as isize,
-                p.line_break as isize,
-            )
-        };
+        h(
+            component,
+            crate::guihost::EeWonGuiOp::TextAddPart,
+            text as isize,
+            p.start as isize,
+            p.len as isize,
+            p.line_break as isize,
+        );
     }
 }
 
 /// The game's text area `area`'s Rust area (None for a driver's).
-fn game_area<'a>(area: *mut c_void) -> Option<&'a crate::textobj::EeWonText> {
-    // SAFETY: a live text area (the sinks' contract)
-    unsafe { crate::registry::get::<crate::textobj::EeWonText>(area as isize, crate::registry::EeWonGuiKind::Text) }
+fn game_area(area: *mut c_void) -> Option<std::sync::Arc<crate::textobj::EeWonText>> {
+    crate::registry::lookup::<crate::textobj::EeWonText>(area as isize)
 }
 /// `area->AddSegment(GUIString(units, len), color, font, line_break)` in the game.
 unsafe extern "C" fn game_add_text(
@@ -1083,40 +674,34 @@ unsafe extern "C" fn game_add_text(
 ) {
     // SAFETY: `len` units (the sink's contract)
     let mut t = crate::guistrobj::GText::new(&unsafe { wide(units, len, crate::guistrobj::EE_WON_GSTR_WCHAR as u32) });
-    // SAFETY: the game's live text area and its game host; the held text's slot as the GUIString
-    unsafe {
-        crate::guictor::ee_won_gui_add_segment(
-            area,
-            Some(crate::guisplit::ee_won_gui_text_game),
-            t.arg() as *const c_void,
-            color as isize,
-            font,
-            line_break,
-        )
-    };
+    crate::guictor::ee_won_gui_add_segment(
+        area,
+        Some(crate::guisplit::ee_won_gui_text_game),
+        t.arg() as *const c_void,
+        color as isize,
+        font,
+        line_break,
+    );
 }
 /// `area->LineBreak(0)` in the game.
-unsafe extern "C" fn game_line_break(area: *mut c_void) {
+extern "C" fn game_line_break(area: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::LineBreak, 0, 0, 0);
     }
 }
 /// `area->AddSegment(*string, color, font, false)` in the game.
-unsafe extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
-    // SAFETY: the game's live text area; `string` a live GUIString (the sink's contract)
-    unsafe {
-        crate::guictor::ee_won_gui_add_segment(
-            area,
-            Some(crate::guisplit::ee_won_gui_text_game),
-            string,
-            color as isize,
-            font,
-            false,
-        )
-    };
+extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
+    crate::guictor::ee_won_gui_add_segment(
+        area,
+        Some(crate::guisplit::ee_won_gui_text_game),
+        string,
+        color as isize,
+        font,
+        false,
+    );
 }
 /// `area->AddSegment(segment)` in the game.
-unsafe extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
+extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::AddSegment, segment as isize, 0, 0);
     }
@@ -1129,35 +714,8 @@ static GAME_SINK: EeWonFormatSink = EeWonFormatSink {
 };
 /// The game's text areas' sink for `ee_won_gui_text_append_formatted` (R6 WON GUI round 41: TextFormat.cpp's four
 /// statements, over the area's game host and its Rust area).
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
+pub fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
     &GAME_SINK
-}
-
-/// `format_ops` over a `GUIString`'s units: the first `room` steps into `out` (`2 * len + 2` is enough), their
-/// count.
-///
-/// # Safety
-/// `text` holds `len` units of `wchar_size` bytes (or is NULL with 0); `out` has room for `room` steps.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_text_format(
-    text: *const c_void,
-    len: u16,
-    wchar_size: u32,
-    num_strings: i32,
-    num_colors: i32,
-    num_fonts: i32,
-    num_segments: i32,
-    line_break: bool,
-    out: *mut EeWonFormatOp,
-    room: usize,
-) -> usize {
-    // SAFETY: `len` units (the contract)
-    let t = unsafe { wide(text, usize::from(len), wchar_size) };
-    let ops = format_ops(&t, [num_strings, num_colors, num_fonts, num_segments], line_break);
-    // SAFETY: room for `room` (the contract)
-    unsafe { emit(&ops, out, room) }
 }
 
 /// What `LobbyAppendFormattedText` asks of its text area (TextFormat.cpp's four statements): a segment of text
@@ -1201,9 +759,8 @@ pub struct EeWonFormatArgs {
 ///
 /// # Safety
 /// `format` holds `len` units (or is NULL with 0); `args`' arrays hold their counts; `sink`'s functions take `area`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_text_append_formatted(
+pub unsafe fn ee_won_gui_text_append_formatted(
     area: *mut c_void,
     sink: *const EeWonFormatSink,
     format: *const c_void,

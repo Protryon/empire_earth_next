@@ -308,7 +308,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             // a: the map tab's group
             #[cfg(not(test))]
             // SAFETY: the editor's live group (its tab is the map tab)
-            unsafe {
+            {
                 let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as usize as *const _);
                 crate::screens::editor_map_ffi::ee_screens_semp_call(
                     tab as *const _,

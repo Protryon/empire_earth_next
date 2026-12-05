@@ -249,15 +249,6 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
     tail(st).mCalamityHelper = core::ptr::null_mut();
 }
 
-/// `~EEGameState`: Clear, then the state's lock freed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_destroy(st: *mut c_void) {
-    ee_gamecpp_state_clear(st);
-    let t = tail(st as P);
-    // SAFETY: the lock state_init made, not used again
-    unsafe { ee_base::ts::ee_ts_lock_free(core::mem::replace(&mut t.mLock, core::ptr::null_mut()).cast()) };
-}
-
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
 #[no_mangle]

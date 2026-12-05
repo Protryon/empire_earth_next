@@ -365,227 +365,14 @@ pub fn model_walk<A: Models>(
     result
 }
 
-// ---- the C ABI: the C++ fills the table over GEModel* handles (GEModel.cpp)
+// ---- the game's models: read in place over `GEModel*` handles ----
 
-/// The callback table over `GEModel*` handles (`const GEModel*` as `*const c_void`).
+/// Opaque marker passed by callers that still hold `*const EeGePhysicalModels` from [`ee_ge_physical_table`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGePhysicalModels {
-    pub has_parent: unsafe extern "C" fn(model: *const c_void) -> bool,
-    pub internal_transform: unsafe extern "C" fn(model: *const c_void, frame: c_ulong, out: *mut GeTransformation),
-    pub center: unsafe extern "C" fn(model: *const c_void, out: *mut Ge3DPoint),
-    pub radius: unsafe extern "C" fn(model: *const c_void, frame: c_ulong) -> f32,
-    pub bbox: unsafe extern "C" fn(model: *const c_void, frame: c_ulong, out: *mut GeBoundingBox),
-    pub material_count: unsafe extern "C" fn(model: *const c_void) -> c_ulong,
-    pub material:
-        unsafe extern "C" fn(model: *const c_void, index: c_ulong, lod: c_ulong, out: *mut GePhysicalMaterial),
-    pub triangle: unsafe extern "C" fn(
-        model: *const c_void,
-        frame: c_ulong,
-        lod: c_ulong,
-        polygon: c_ulong,
-        vertex_start: c_ulong,
-        out: *mut Ge3DPoint,
-    ),
-    pub sub_model_count: unsafe extern "C" fn(model: *const c_void) -> c_ulong,
-    pub sub_model: unsafe extern "C" fn(model: *const c_void, index: c_ulong) -> *const c_void,
-    pub lod_count: unsafe extern "C" fn(model: *const c_void) -> c_ulong,
-    pub polygon_count: unsafe extern "C" fn(model: *const c_void, lod: c_ulong) -> c_ulong,
-    /// `GEPhysicalModel theModel(model, location, scale); theModel.SetFrame(frame);
-    /// theModel.Intersects(line, lod, distance, true)`.
-    pub retry_line: unsafe extern "C" fn(
-        model: *const c_void,
-        location: *const GeTransformation,
-        frame: c_ulong,
-        scale: f32,
-        line: *const Ge3DLine,
-        lod: c_ulong,
-    ) -> bool,
+    _private: u8,
 }
-
-/// The table, copied out of the host (its functions are the C++'s statics).
-struct Table<'a>(&'a EeGePhysicalModels);
-
-// SAFETY (every method): the table's functions take the handles the C++ passed in or returned
-impl Models for Table<'_> {
-    type M = *const c_void;
-    fn is_null(&self, m: Self::M) -> bool {
-        m.is_null()
-    }
-    fn has_parent(&self, m: Self::M) -> bool {
-        unsafe { (self.0.has_parent)(m) }
-    }
-    fn internal_transform(&self, m: Self::M, frame: c_ulong) -> GeTransformation {
-        let mut out = GeTransformation::default();
-        unsafe { (self.0.internal_transform)(m, frame, &mut out) };
-        out
-    }
-    fn center(&self, m: Self::M) -> Ge3DPoint {
-        let mut out = Ge3DPoint::default();
-        unsafe { (self.0.center)(m, &mut out) };
-        out
-    }
-    fn radius(&self, m: Self::M, frame: c_ulong) -> f32 {
-        unsafe { (self.0.radius)(m, frame) }
-    }
-    fn bbox(&self, m: Self::M, frame: c_ulong) -> GeBoundingBox {
-        let mut out = GeBoundingBox::default();
-        unsafe { (self.0.bbox)(m, frame, &mut out) };
-        out
-    }
-    fn material_count(&self, m: Self::M) -> c_ulong {
-        unsafe { (self.0.material_count)(m) }
-    }
-    fn material(&self, m: Self::M, index: c_ulong, lod: c_ulong) -> GePhysicalMaterial {
-        let mut out = GePhysicalMaterial::default();
-        unsafe { (self.0.material)(m, index, lod, &mut out) };
-        out
-    }
-    fn triangle(
-        &self,
-        m: Self::M,
-        frame: c_ulong,
-        lod: c_ulong,
-        polygon: c_ulong,
-        vertex_start: c_ulong,
-    ) -> [Ge3DPoint; 3] {
-        let mut out = [Ge3DPoint::default(); 3];
-        unsafe { (self.0.triangle)(m, frame, lod, polygon, vertex_start, out.as_mut_ptr()) };
-        out
-    }
-    fn sub_model_count(&self, m: Self::M) -> c_ulong {
-        unsafe { (self.0.sub_model_count)(m) }
-    }
-    fn sub_model(&self, m: Self::M, index: c_ulong) -> Self::M {
-        unsafe { (self.0.sub_model)(m, index) }
-    }
-    fn lod_count(&self, m: Self::M) -> c_ulong {
-        unsafe { (self.0.lod_count)(m) }
-    }
-    fn polygon_count(&self, m: Self::M, lod: c_ulong) -> c_ulong {
-        unsafe { (self.0.polygon_count)(m, lod) }
-    }
-    fn retry_line(
-        &self,
-        location: &GeTransformation,
-        model: Self::M,
-        frame: c_ulong,
-        scale: f32,
-        line: &Ge3DLine,
-        lod: c_ulong,
-    ) -> bool {
-        // copies: the host's call runs the line walk again through this crate
-        let location = *location;
-        let line = *line;
-        unsafe { (self.0.retry_line)(model, &location, frame, scale, &line, lod) }
-    }
-}
-
-/// `GEPhysicalModel::Intersects(location, model, frame, line, lod, distance, exact)`; `scale` is the placed model's.
-///
-/// # Safety
-/// `table` holds valid callbacks; `model` is a live `GEModel*` or null; the other pointers are valid.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_physical_line_walk(
-    table: *const EeGePhysicalModels,
-    scale: f32,
-    location: *const GeTransformation,
-    model: *const c_void,
-    frame: c_ulong,
-    line: *const Ge3DLine,
-    lod: c_ulong,
-    distance: *mut f32,
-    exact: bool,
-) -> bool {
-    // SAFETY: the function's contract. The inputs are copied and the distance goes back at the end, so no Rust
-    // reference into the C++'s objects lives across the callbacks.
-    unsafe {
-        let table = *table;
-        let location = *location;
-        let line = *line;
-        let mut d = *distance;
-        let hit = line_walk(&Table(&table), scale, &location, model, frame, &line, lod, &mut d, exact);
-        *distance = d;
-        hit
-    }
-}
-
-/// `GEPhysicalModel::Intersects(location, model, frame, line, exact, lod, x, y, z)` on the placed model
-/// (`this_location`, `this_model`, `this_scale`, `this_frame`).
-///
-/// # Safety
-/// As `ee_ge_physical_line_walk`; `model` and `this_model` are live `GEModel*`.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_physical_scaled_walk(
-    table: *const EeGePhysicalModels,
-    this_location: *const GeTransformation,
-    this_model: *const c_void,
-    this_scale: f32,
-    this_frame: c_ulong,
-    location: *const GeTransformation,
-    model: *const c_void,
-    frame: c_ulong,
-    line: *const Ge3DLine,
-    exact: bool,
-    lod: c_ulong,
-    x: f32,
-    y: f32,
-    z: f32,
-) -> bool {
-    // SAFETY: the function's contract
-    unsafe {
-        let table = *table;
-        let this = Placed { location: *this_location, model: this_model, scale: this_scale, frame: this_frame };
-        let (location, line) = (*location, *line);
-        scaled_walk(&Table(&table), &this, &location, model, frame, &line, exact, lod, x, y, z)
-    }
-}
-
-/// `GEPhysicalModel::Intersects(location, model, otherLocation, otherInverse, scale, otherModel, frame, lod)` on
-/// the placed model (`this_location`, `this_model`, `this_scale`, `this_frame`).
-///
-/// # Safety
-/// As `ee_ge_physical_line_walk`; the models are live `GEModel*`.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_physical_model_walk(
-    table: *const EeGePhysicalModels,
-    this_location: *const GeTransformation,
-    this_model: *const c_void,
-    this_scale: f32,
-    this_frame: c_ulong,
-    location: *const GeTransformation,
-    model: *const c_void,
-    other_location: *const GeTransformation,
-    other_inverse: *const GeTransformation,
-    other_scale: f32,
-    other: *const c_void,
-    other_frame: c_ulong,
-    lod: c_ulong,
-) -> bool {
-    // SAFETY: the function's contract
-    unsafe {
-        let table = *table;
-        let this = Placed { location: *this_location, model: this_model, scale: this_scale, frame: this_frame };
-        let (location, other_location, other_inverse) = (*location, *other_location, *other_inverse);
-        model_walk(
-            &Table(&table),
-            &this,
-            &location,
-            model,
-            &other_location,
-            &other_inverse,
-            other_scale,
-            other,
-            other_frame,
-            lod,
-        )
-    }
-}
-
-// ---- the game's table: the models read in place (R4.3 part 17)
 
 /// The model's Rust object (`GEModel*` handles: `cppobj.rs`).
 ///
@@ -605,137 +392,148 @@ unsafe fn element<T: Copy>(model: *const c_void, which: EeGeModPtr, i: c_ulong) 
     unsafe { *(ee_ge_mod_ptr(model_obj(model), which) as *const T).add(i as usize) }
 }
 
-unsafe extern "C" fn pm_has_parent(model: *const c_void) -> bool {
-    // SAFETY: a live model (`GetParentModel() != NULL`)
-    unsafe { ee_ge_mod_get(model_obj(model), EeGeModVal::Parent) != 0 }
-}
-unsafe extern "C" fn pm_internal_transform(model: *const c_void, frame: c_ulong, out: *mut GeTransformation) {
-    // SAFETY: a live model (`GetInternalTransform(frame)`)
-    unsafe { *out = element(model, EeGeModPtr::InternalTransforms, frame) }
-}
-unsafe extern "C" fn pm_center(model: *const c_void, out: *mut Ge3DPoint) {
-    // SAFETY: a live model (`GetCenterPoint()`)
-    unsafe { *out = element(model, EeGeModPtr::Center, 0) }
-}
-unsafe extern "C" fn pm_radius(model: *const c_void, frame: c_ulong) -> f32 {
-    // SAFETY: a live model (`GetBoundingRadius(frame)`)
-    unsafe { element(model, EeGeModPtr::BoundingRadii, frame) }
-}
-unsafe extern "C" fn pm_box(model: *const c_void, frame: c_ulong, out: *mut GeBoundingBox) {
-    // SAFETY: a live model (`GetBoundingBox(frame)`)
-    unsafe { *out = element(model, EeGeModPtr::BoundingBoxes, frame) }
-}
-unsafe extern "C" fn pm_material_count(model: *const c_void) -> c_ulong {
-    // SAFETY: a live model
-    unsafe { ee_ge_mod_get(model_obj(model), EeGeModVal::MaterialCount) as c_ulong }
-}
-unsafe extern "C" fn pm_material(model: *const c_void, index: c_ulong, lod: c_ulong, out: *mut GePhysicalMaterial) {
-    // SAFETY: a live model and one of its materials (`GetMaterial(index)` and its accessors)
-    unsafe {
-        let m: *mut EeGeMat = cppobj::counted(element::<usize>(model, EeGeModPtr::Materials, index));
-        (*out).vertex_start = ee_ge_mat_get(m, EeGeMatField::VertexStart, 0);
-        (*out).polygon_start = ee_ge_mat_get(m, EeGeMatField::PolygonStart, lod);
-        (*out).polygon_length = ee_ge_mat_get(m, EeGeMatField::PolygonLength, lod);
+/// Direct [`Models`] implementation over live `GEModel*` handles in Rust.
+pub(crate) struct GameModels;
+
+// SAFETY (every method): the callers pass live `GEModel*` handles.
+impl Models for GameModels {
+    type M = *const c_void;
+    fn is_null(&self, m: Self::M) -> bool {
+        m.is_null()
+    }
+    fn has_parent(&self, m: Self::M) -> bool {
+        unsafe { ee_ge_mod_get(model_obj(m), EeGeModVal::Parent) != 0 }
+    }
+    fn internal_transform(&self, m: Self::M, frame: c_ulong) -> GeTransformation {
+        unsafe { element(m, EeGeModPtr::InternalTransforms, frame) }
+    }
+    fn center(&self, m: Self::M) -> Ge3DPoint {
+        unsafe { element(m, EeGeModPtr::Center, 0) }
+    }
+    fn radius(&self, m: Self::M, frame: c_ulong) -> f32 {
+        unsafe { element(m, EeGeModPtr::BoundingRadii, frame) }
+    }
+    fn bbox(&self, m: Self::M, frame: c_ulong) -> GeBoundingBox {
+        unsafe { element(m, EeGeModPtr::BoundingBoxes, frame) }
+    }
+    fn material_count(&self, m: Self::M) -> c_ulong {
+        unsafe { ee_ge_mod_get(model_obj(m), EeGeModVal::MaterialCount) as c_ulong }
+    }
+    fn material(&self, m: Self::M, index: c_ulong, lod: c_ulong) -> GePhysicalMaterial {
+        unsafe {
+            let mat: *mut EeGeMat = cppobj::counted(element::<usize>(m, EeGeModPtr::Materials, index));
+            GePhysicalMaterial {
+                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+                polygon_start: ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                polygon_length: ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+            }
+        }
+    }
+    fn triangle(
+        &self,
+        m: Self::M,
+        frame: c_ulong,
+        lod: c_ulong,
+        polygon: c_ulong,
+        vertex_start: c_ulong,
+    ) -> [Ge3DPoint; 3] {
+        let mut out = [Ge3DPoint::default(); 3];
+        unsafe { crate::ge::modobj::ee_ge_mod_triangle(m, frame, lod, polygon, vertex_start, out.as_mut_ptr()) };
+        out
+    }
+    fn sub_model_count(&self, m: Self::M) -> c_ulong {
+        unsafe { ee_ge_mod_get(model_obj(m), EeGeModVal::SubModelCount) as c_ulong }
+    }
+    fn sub_model(&self, m: Self::M, index: c_ulong) -> Self::M {
+        unsafe { element::<usize>(m, EeGeModPtr::SubModels, index) as *const c_void }
+    }
+    fn lod_count(&self, m: Self::M) -> c_ulong {
+        unsafe { ee_ge_mod_get(model_obj(m), EeGeModVal::LodCount) as c_ulong }
+    }
+    fn polygon_count(&self, m: Self::M, lod: c_ulong) -> c_ulong {
+        unsafe { ee_ge_mod_polygon_count(model_obj(m), lod) }
+    }
+    fn retry_line(
+        &self,
+        location: &GeTransformation,
+        model: Self::M,
+        frame: c_ulong,
+        scale: f32,
+        line: &Ge3DLine,
+        lod: c_ulong,
+    ) -> bool {
+        use crate::ge::modobj::ee_ge_pm_set_model;
+        let mut placed: *mut c_void = std::ptr::null_mut();
+        let mut distance = 0.0f32;
+        unsafe {
+            ee_ge_pm_set_model(&mut placed, model as *mut c_void);
+            let hit = line_walk(&GameModels, scale, location, placed, frame, line, lod, &mut distance, true);
+            ee_ge_pm_set_model(&mut placed, std::ptr::null_mut());
+            hit
+        }
     }
 }
-unsafe extern "C" fn pm_sub_model_count(model: *const c_void) -> c_ulong {
-    // SAFETY: a live model
-    unsafe { ee_ge_mod_get(model_obj(model), EeGeModVal::SubModelCount) as c_ulong }
-}
-unsafe extern "C" fn pm_sub_model(model: *const c_void, index: c_ulong) -> *const c_void {
-    // SAFETY: a live model (`GetSubModel(index)`)
-    unsafe { element::<usize>(model, EeGeModPtr::SubModels, index) as *const c_void }
-}
-unsafe extern "C" fn pm_lod_count(model: *const c_void) -> c_ulong {
-    // SAFETY: a live model
-    unsafe { ee_ge_mod_get(model_obj(model), EeGeModVal::LodCount) as c_ulong }
-}
-unsafe extern "C" fn pm_polygon_count(model: *const c_void, lod: c_ulong) -> c_ulong {
-    // SAFETY: a live model (`GetPolygonCount(lod)`)
-    unsafe { ee_ge_mod_polygon_count(model_obj(model), lod) }
-}
 
-/// The game's table: the models' reads in place (their Rust objects, `modobj.rs` and `smallobj.rs`), with the C++'s
-/// triangle read (the vertex and polygon arrays' virtuals) and the exact retry (a placed model of its own).
+/// `GEPhysicalModel::Intersects(location, model, frame, line, lod, distance, exact)`; `scale` is the placed model's.
 ///
 /// # Safety
-/// `out` is a table to fill.
+/// `model` is a live `GEModel*` or null; the other pointers are valid.
 #[no_mangle]
-pub unsafe extern "C" fn ee_ge_physical_models(
-    triangle: unsafe extern "C" fn(*const c_void, c_ulong, c_ulong, c_ulong, c_ulong, *mut Ge3DPoint),
-    retry_line: unsafe extern "C" fn(
-        *const c_void,
-        *const GeTransformation,
-        c_ulong,
-        f32,
-        *const Ge3DLine,
-        c_ulong,
-    ) -> bool,
-    out: *mut EeGePhysicalModels,
-) {
-    let table = EeGePhysicalModels {
-        has_parent: pm_has_parent,
-        internal_transform: pm_internal_transform,
-        center: pm_center,
-        radius: pm_radius,
-        bbox: pm_box,
-        material_count: pm_material_count,
-        material: pm_material,
-        triangle,
-        sub_model_count: pm_sub_model_count,
-        sub_model: pm_sub_model,
-        lod_count: pm_lod_count,
-        polygon_count: pm_polygon_count,
-        retry_line,
-    };
-    // SAFETY: `out` is the C++'s table to fill
-    unsafe { out.write(table) };
-}
-
-/// The scaled walk's exact retry as the C++ made it: a placed model of its own (`GEPhysicalModel(model, location,
-/// scale)`, the model referenced) at `frame`, its `Intersects(line, lod, distance, true)` (the line walk over the
-/// game's table), then its destructor's release.
-///
-/// # Safety
-/// `model` is a live C++ `GEModel`; the pointers are valid.
-unsafe extern "C" fn pm_retry_line(
-    model: *const c_void,
-    location: *const GeTransformation,
-    frame: c_ulong,
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ee_ge_physical_line_walk(
+    _table: *const EeGePhysicalModels,
     scale: f32,
+    location: *const GeTransformation,
+    model: *const c_void,
+    frame: c_ulong,
     line: *const Ge3DLine,
     lod: c_ulong,
+    distance: *mut f32,
+    exact: bool,
 ) -> bool {
-    use crate::ge::modobj::ee_ge_pm_set_model;
-    let mut placed: *mut c_void = std::ptr::null_mut();
-    // the walk writes the distance before it reads it
-    let mut distance = 0.0f32;
-    // SAFETY: the caller's contract
+    // SAFETY: the function's contract
     unsafe {
-        ee_ge_pm_set_model(&mut placed, model as *mut c_void);
-        let hit = ee_ge_physical_line_walk(&GAME_TABLE, scale, location, placed, frame, line, lod, &mut distance, true);
-        ee_ge_pm_set_model(&mut placed, std::ptr::null_mut());
+        let location = *location;
+        let line = *line;
+        let mut d = *distance;
+        let hit = line_walk(&GameModels, scale, &location, model, frame, &line, lod, &mut d, exact);
+        *distance = d;
         hit
     }
 }
 
-/// The game's table: the models' reads in place (their Rust objects), the triangle read of `modobj.rs` and the exact
-/// retry above.
-static GAME_TABLE: EeGePhysicalModels = EeGePhysicalModels {
-    has_parent: pm_has_parent,
-    internal_transform: pm_internal_transform,
-    center: pm_center,
-    radius: pm_radius,
-    bbox: pm_box,
-    material_count: pm_material_count,
-    material: pm_material,
-    triangle: crate::ge::modobj::ee_ge_mod_triangle,
-    sub_model_count: pm_sub_model_count,
-    sub_model: pm_sub_model,
-    lod_count: pm_lod_count,
-    polygon_count: pm_polygon_count,
-    retry_line: pm_retry_line,
-};
+/// `GEPhysicalModel::Intersects(location, model, frame, line, exact, lod, x, y, z)` on the placed model
+/// (`this_location`, `this_model`, `this_scale`, `this_frame`).
+///
+/// # Safety
+/// As `ee_ge_physical_line_walk`; `model` and `this_model` are live `GEModel*`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ee_ge_physical_scaled_walk(
+    _table: *const EeGePhysicalModels,
+    this_location: *const GeTransformation,
+    this_model: *const c_void,
+    this_scale: f32,
+    this_frame: c_ulong,
+    location: *const GeTransformation,
+    model: *const c_void,
+    frame: c_ulong,
+    line: *const Ge3DLine,
+    exact: bool,
+    lod: c_ulong,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> bool {
+    // SAFETY: the function's contract
+    unsafe {
+        let this = Placed { location: *this_location, model: this_model, scale: this_scale, frame: this_frame };
+        let (location, line) = (*location, *line);
+        scaled_walk(&GameModels, &this, &location, model, frame, &line, exact, lod, x, y, z)
+    }
+}
+
+static GAME_TABLE: EeGePhysicalModels = EeGePhysicalModels { _private: 0 };
 
 /// The game's table of the walks over C++ models (`GEPhysicalModel`'s walks, the unit picker's: ee_gfx
 /// pick_walk.rs).

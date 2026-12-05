@@ -25,22 +25,6 @@ use crate::units::unit_sweep::*;
 use crate::world::layout::layout;
 use crate::world::{UnitView, WorldRead};
 
-/// ee_game's exports the sweeps call (declared in rust/game/rts.h, rust/game/gamecpp.h)
-/// cbindgen:ignore
-mod sys {
-    use std::os::raw::c_void;
-    extern "C" {
-        pub(super) fn ee_rts_world_flush_queued_placements(world: *mut c_void);
-        pub(super) fn ee_rts_eeplayer_add_pending_units(
-            player: *mut c_void,
-            groups: *mut c_void,
-            keep_id: bool,
-            release: bool,
-        );
-        pub(super) fn ee_gamecpp_map_place_on_ground(unit: *mut c_void);
-    }
-}
-
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`
@@ -138,11 +122,11 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
             }
             EE_UNITS_SWEEP_OP_ADD_PENDING => {
                 let groups = (*crate::world::player_fields::objects_of(a)).mGroupLists;
-                sys::ee_rts_eeplayer_add_pending_units(p(a), groups.cast(), false, true);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), groups.cast(), false, true);
                 0
             }
             EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
-                sys::ee_rts_world_flush_queued_placements(p(layout().world_address));
+                (crate::host::game().ee_rts_world_flush_queued_placements)(p(layout().world_address));
                 0
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {
@@ -157,7 +141,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_PLACE_ON_GROUND => {
-                sys::ee_gamecpp_map_place_on_ground(p(a));
+                (crate::host::game().ee_gamecpp_map_place_on_ground)(p(a));
                 0
             }
             EE_UNITS_SWEEP_OP_PRODUCE_UNIT => {
@@ -258,7 +242,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0,
             )),
             EE_UNITS_SWEEP_OP_GOAL_PATROL => {
-                let last = crate::units::patrol_group::ee_units_pg_last(b as usize as *mut _) as usize as u64;
+                let last = crate::units::patrol_group::game_last(b);
                 goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, null_mut()))
             }
             _ => 0,

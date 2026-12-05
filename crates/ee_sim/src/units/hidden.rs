@@ -311,8 +311,7 @@ pub fn update_hidden_view(t: &WorldRead, unit: u64) -> bool {
 ///
 /// # Safety
 /// `unit` is a live unit; the caller holds the world (the simulation thread, or the renderer's read).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_update_hidden(unit: u64) -> bool {
+pub unsafe fn ee_units_update_hidden(unit: u64) -> bool {
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     update_hidden_view(&t, unit)

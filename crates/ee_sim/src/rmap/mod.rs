@@ -9,7 +9,6 @@
 #![allow(clippy::approx_constant, clippy::excessive_precision, clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod clumps;
-pub mod ffi;
 pub mod fractal;
 pub mod game;
 pub mod generator;

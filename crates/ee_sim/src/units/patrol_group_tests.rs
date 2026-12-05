@@ -297,14 +297,13 @@ fn save_load_repair_round_trip_and_the_id_counter() {
 }
 
 #[test]
-fn run_dispatches_by_operation() {
+fn the_walk_over_two_points() {
     let mut m = Mock::new();
     let p = m.with_points(&[(0, 0), (5, 0)]);
-    let args = EeUnitsPgArgs { unit: p[0], ..Default::default() };
-    assert_eq!(run(EE_UNITS_PG_OP_NEXT, G, args, &mut m), p[1]);
-    assert_eq!(run(EE_UNITS_PG_OP_INDEX_OF, G, EeUnitsPgArgs { unit: p[1], ..args }, &mut m), 1);
-    assert_eq!(run(EE_UNITS_PG_OP_NEAREST, G, EeUnitsPgArgs { a: 4, b: 1, ..args }, &mut m), p[1]);
-    assert_eq!(run(EE_UNITS_PG_OP_LAST, G, args, &mut m), p[1]);
+    assert_eq!(next(G, p[0], &mut m), p[1]);
+    assert_eq!(index_of(G, p[1], &mut m), 1);
+    assert_eq!(nearest(G, 4, 1, &mut m), p[1]);
+    assert_eq!(last(G, &mut m), p[1]);
 }
 
 /// A host whose groups are the state objects (the game's Ffi's side for points and fields), the world calls the

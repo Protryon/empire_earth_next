@@ -315,18 +315,6 @@ pub fn select_line(last: &mut Vec<String>, id: u64, w: &mut dyn OrderWorld, time
 
 // ------------------------------------------------------------------------------------------------ the game's world
 
-#[cfg(not(test))]
-extern "C" {
-    /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-    /// of the NUL-ended `text` (2) (ee_game game_log.rs)
-    fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize;
-}
-
-#[cfg(test)]
-unsafe fn ee_units_order_log_host(_op: u8, _key: i64, _text: *mut u8, _capacity: usize) -> usize {
-    0
-}
-
 struct Game<'t> {
     t: &'t WorldRead,
     player: PlayerView<'t>,
@@ -336,7 +324,7 @@ struct Game<'t> {
 fn name(tech: u8, key: i64) -> String {
     let mut b = [0u8; 256];
     // SAFETY: a live buffer of its capacity
-    let n = unsafe { ee_units_order_log_host(tech, key, b.as_mut_ptr(), b.len()) }.min(b.len());
+    let n = unsafe { (crate::host::game().ee_units_order_log_host)(tech, key, b.as_mut_ptr(), b.len()) }.min(b.len());
     String::from_utf8_lossy(&b[..n]).into_owned()
 }
 
@@ -381,8 +369,7 @@ static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
 ///
 /// # Safety
 /// `player` and `group` are 0 or live; `record` is NULL or `EE_NETMSG_RECORD_BYTES` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const u8, time: u32, select: u8) {
+pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const u8, time: u32, select: u8) {
     if player == 0 {
         return;
     }
@@ -412,7 +399,7 @@ pub unsafe extern "C" fn ee_units_order_log(player: u64, group: u64, ty: u8, rec
         let mut text = line.into_bytes();
         text.push(0);
         // SAFETY: a NUL-ended line
-        unsafe { ee_units_order_log_host(2, 0, text.as_mut_ptr(), text.len()) };
+        unsafe { (crate::host::game().ee_units_order_log_host)(2, 0, text.as_mut_ptr(), text.len()) };
     }
 }
 

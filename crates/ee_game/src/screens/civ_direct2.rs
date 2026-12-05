@@ -829,8 +829,11 @@ pub(crate) fn cbl_set_line(list: usize, line: u32, text: EeScreensShimText) {
 }
 
 pub(crate) fn cbl_copy_line(list: usize, line: u32, out: EeScreensShimOut) {
-    // SAFETY: the list's live `UWideString*` of line `line` (its handle)
-    let slot = ee_ui::direct::list_copy_line(list as *mut c_void, line as usize);
+    let Some(l) = ee_ui::direct::list(list as *mut c_void) else {
+        return;
+    };
+    // `copy_line_at` returns a `UWideString*`
+    let slot = l.copy_line_at(line as usize);
     if slot != 0 {
         crate::screens::str_direct::out_wide(out, crate::gamecpp::wstr::state(slot));
     }
@@ -857,8 +860,7 @@ pub(crate) fn cbl_copy_top(list: usize) -> f32 {
 }
 
 pub(crate) fn cbl_text(list: usize) -> usize {
-    // the string list's text 0 (its handle; 0 for another control)
-    ee_ui::direct::list_text(list as *mut c_void, 0)
+    ee_ui::direct::list(list as *mut c_void).map_or(0, |l| l.text(0))
 }
 
 fn cbl_font_style(text: usize, bold: bool) {

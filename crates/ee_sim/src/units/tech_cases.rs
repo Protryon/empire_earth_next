@@ -16,24 +16,10 @@ use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::world::layout::{self, EeWorldLayout};
 
-/// ee_game's exports (declared in its header)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use std::os::raw::{c_long, c_void};
-    extern "C" {
-        /// the virtual `LoadMedia` / `UnloadMedia` of a node or an epoch (ee_game tech_tree objects.rs)
-        pub(super) fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: bool);
-        /// the virtual `GetBuildTime` of a node or an epoch (as above)
-        pub(super) fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> c_long;
-    }
-}
-
 /// `node->GetBuildTime()`.
 fn build_time(n: usize) -> i64 {
     #[cfg(not(test))]
-    // SAFETY: a live node
-    return unsafe { sys::ee_gamecpp_tech_obj_build_time(n as *mut c_void) } as i64;
+    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(n as *mut c_void) as i64;
     #[cfg(test)]
     {
         let _ = n;
@@ -49,8 +35,7 @@ fn node<'a>(n: usize) -> &'a mut crate::tech::nodes::EeTechNodeFields {
 
 /// `node->Contains(unit_type)`.
 fn contains(n: usize, unit_type: i64) -> bool {
-    // SAFETY: the node's data
-    unsafe { crate::tech::nodes::ee_tech_node_classes_contains(data(n), unit_type as c_long) }
+    data(n).contains_class(unit_type as c_long)
 }
 
 fn l() -> Option<&'static EeWorldLayout> {
@@ -173,10 +158,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             let player = unit_player(unit)?;
             let n = node_of(player, current_research(unit)?);
             #[cfg(not(test))]
-            // SAFETY: a live node and its player
-            unsafe {
-                sys::ee_gamecpp_tech_obj_media(n as *mut c_void, player as *mut c_void, false)
-            };
+            (crate::host::game().ee_gamecpp_tech_obj_media)(n as *mut c_void, player as *mut c_void, false);
             #[cfg(test)]
             let _ = (n, player);
             0

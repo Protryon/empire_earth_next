@@ -32,7 +32,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         panic!("the parts' frames are each part's")
     }
-    fn move_to_point(&mut self) {
+    fn move_to_point(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -134,7 +134,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> i32 {
     // SAFETY: the record is live and only reached through this pointer during the call
-    unsafe { effect2d(op, r, g, h, x) }
+    effect2d(op, r, g, h, x)
 }
 
 #[test]

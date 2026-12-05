@@ -13,13 +13,6 @@ use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
-extern "C" {
-    /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
-    fn ee_scenariocpp_capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64;
-    /// One float read.
-    fn ee_scenariocpp_capture_f(op: u32, p: *const c_void) -> f64;
-}
-
 struct Game;
 
 /// The player reads (`p` a live `EEPlayer`, `a` an index the C++ did not bound) answered from its records in place;
@@ -90,14 +83,15 @@ impl CaptureWorld for Game {
                 return v;
             }
             world_views::capture(op, p, a, &entry::element_record)
-                .unwrap_or_else(|| ee_scenariocpp_capture(op, p as usize as *const c_void, a, b))
+                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p as usize as *const c_void, a, b))
         }
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         // SAFETY: as above
         unsafe {
-            crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
-                .unwrap_or_else(|| ee_scenariocpp_capture_f(op, p as usize as *const c_void) as f32)
+            crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record).unwrap_or_else(
+                || (crate::host::game().ee_scenariocpp_capture_f)(op, p as usize as *const c_void) as f32,
+            )
         }
     }
 }
@@ -110,14 +104,12 @@ fn h(p: *const c_void) -> u64 {
 // thread, while the capture records.
 
 /// SMCE (`condition` an `EESMCondition*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_condition(condition: *const c_void, result: bool, seed: u32) {
+pub fn ee_scenario_cap_condition(condition: *const c_void, result: bool, seed: u32) {
     sm_capture::condition(&mut Game, h(condition), result, seed);
 }
 
 /// The trigger's state before its Evaluate (`trigger` an `EESMTrigger*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTriggerBefore {
+pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTriggerBefore {
     sm_capture::trigger_before(&mut Game, h(trigger))
 }
 
@@ -125,8 +117,7 @@ pub extern "C" fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeSc
 ///
 /// # Safety
 /// `before` points to the state [`ee_scenario_cap_trigger_before`] answered.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_cap_trigger(
+pub unsafe fn ee_scenario_cap_trigger(
     trigger: *const c_void,
     before: *const EeScenarioCapTriggerBefore,
     time: f32,
@@ -138,8 +129,7 @@ pub unsafe extern "C" fn ee_scenario_cap_trigger(
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_object_begin(object: *const c_void) -> EeScenarioCapObjectBefore {
+pub fn ee_scenario_cap_object_begin(object: *const c_void) -> EeScenarioCapObjectBefore {
     sm_capture::object_begin(&mut Game, h(object))
 }
 
@@ -147,8 +137,7 @@ pub extern "C" fn ee_scenario_cap_object_begin(object: *const c_void) -> EeScena
 ///
 /// # Safety
 /// `before` points to the state [`ee_scenario_cap_object_begin`] answered.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_cap_object_end(
+pub unsafe fn ee_scenario_cap_object_end(
     object: *const c_void,
     include_dead: bool,
     result: bool,
@@ -172,50 +161,27 @@ pub extern "C" fn ee_scenario_cap_players(
 }
 
 /// SMAR (`area` an `EESMArea*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_area(
-    area: *const c_void,
-    kind: c_long,
-    a: c_long,
-    b: c_long,
-    x: c_long,
-    y: c_long,
-    hash: u64,
-) {
+pub fn ee_scenario_cap_area(area: *const c_void, kind: c_long, a: c_long, b: c_long, x: c_long, y: c_long, hash: u64) {
     sm_capture::area(&mut Game, h(area), kind as i32, a as i32, b as i32, x as i32, y as i32, hash);
 }
 
 /// SMEX and SMEW (`effect` an `EESMEffect*`; `version` the save version, major in the high 32 bits).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_effect(
-    effect: *const c_void,
-    cinematic: bool,
-    seed: u32,
-    version: EeScenarioCapVersion,
-) {
+pub fn ee_scenario_cap_effect(effect: *const c_void, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
     sm_capture::effect(&mut Game, h(effect), cinematic, seed, version);
 }
 
 /// SMSV (`manager` the `EEScenarioManager*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_saved(
-    manager: *const c_void,
-    kind: c_long,
-    result: c_long,
-    version: EeScenarioCapVersion,
-) {
+pub fn ee_scenario_cap_saved(manager: *const c_void, kind: c_long, result: c_long, version: EeScenarioCapVersion) {
     sm_capture::saved(&mut Game, h(manager), kind as i32, result as i32, version);
 }
 
 /// SMUP (and every 120th round SMSV).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_update(manager: *const c_void, human: bool, version: EeScenarioCapVersion) {
+pub fn ee_scenario_cap_update(manager: *const c_void, human: bool, version: EeScenarioCapVersion) {
     sm_capture::update(&mut Game, h(manager), human, version);
 }
 
 /// SMPA.
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_player_attribute(
+pub fn ee_scenario_cap_player_attribute(
     player: c_long,
     attribute: c_ulong,
     mode: c_long,
@@ -230,15 +196,13 @@ pub extern "C" fn ee_scenario_cap_player_attribute(
 ///
 /// # Safety
 /// `text` and `result` are null or C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_cap_tokens(text: *const c_char, result: *const c_char, seed: u32) {
+pub unsafe fn ee_scenario_cap_tokens(text: *const c_char, result: *const c_char, seed: u32) {
     // SAFETY: the caller's contract
     unsafe { sm_capture::tokens(&mut Game, text, result, seed) };
 }
 
 /// SMFP (`object` an `EESMObject*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_cap_placement(
+pub fn ee_scenario_cap_placement(
     object: *const c_void,
     unit_type: c_ulong,
     random: bool,
@@ -255,9 +219,8 @@ pub extern "C" fn ee_scenario_cap_placement(
 ///
 /// # Safety
 /// `args` points to seven `long`s.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_scenario_cap_unit_change(
+pub unsafe fn ee_scenario_cap_unit_change(
     kind: c_long,
     args: *const c_long,
     unit: *const c_void,

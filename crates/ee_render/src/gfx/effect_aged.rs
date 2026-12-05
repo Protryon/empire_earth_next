@@ -25,30 +25,34 @@ const SPLASH_MIN_SCALE: f32 = 0.00001;
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn aged<H: Effect3DHost, R: Raster>(
+pub(crate) fn aged<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let flash = unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
+    let flash = r.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
     match op {
         // the flash on its unit: its age starts at zero
         EeGfxEffect3DOp::Create => {
-            unsafe { (*r).aged.age = 0.0 };
+            r.aged.age = 0.0;
             0
         }
         // the splash at a point (in `aged.location`)
         EeGfxEffect3DOp::CreateAt => {
-            let p = unsafe { (*r).aged.location };
+            let p = r.aged.location;
             let mut t = identity();
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            unsafe { (*r).transformation = t };
-            h.move_to();
+            r.transformation = t;
+            h.move_to(ee_base::math::types::Ge3DPoint {
+                x: r.transformation.x(),
+                y: r.transformation.y(),
+                z: r.transformation.z(),
+            });
             0
         }
         EeGfxEffect3DOp::SetUp => {
@@ -58,28 +62,29 @@ pub(crate) unsafe fn aged<H: Effect3DHost, R: Raster>(
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                unsafe { (*r).transformation = t };
-                h.move_to();
-                unsafe { (*r).bounding_radius = g.size };
+                r.transformation = t;
+                h.move_to(ee_base::math::types::Ge3DPoint {
+                    x: r.transformation.x(),
+                    y: r.transformation.y(),
+                    z: r.transformation.z(),
+                });
+                r.bounding_radius = g.size;
             }
             h.load_media()
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe { (*r).aged.draw_age = (*r).aged.age };
+                r.aged.draw_age = r.aged.age;
                 h.queue(4);
             }
             result
         }
-        EeGfxEffect3DOp::DrawPass6 if flash => unsafe { draw_flash(r, g, h, x) },
-        EeGfxEffect3DOp::DrawPass6 => unsafe { draw_splash(r, g, h, x) },
+        EeGfxEffect3DOp::DrawPass6 if flash => draw_flash(r, g, h, x),
+        EeGfxEffect3DOp::DrawPass6 => draw_splash(r, g, h, x),
         EeGfxEffect3DOp::Step => {
-            let mut local = unsafe { r.read() };
             let mut tile = [0i32; 2];
-            let result = aged_step(&mut local, g.tick_seconds, g.duration, &mut tile);
-            unsafe { r.write(local) };
-            result
+            aged_step(r, g.tick_seconds, g.duration, &mut tile)
         }
         _ => 0,
     }
@@ -89,14 +94,14 @@ pub(crate) unsafe fn aged<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `aged`.
-unsafe fn draw_splash<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
+fn draw_splash<H: Effect3DHost, R: Raster>(
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
-    let (t, draw_age) = unsafe { ((*r).transformation, (*r).aged.draw_age) };
+    let (t, draw_age) = (r.transformation, r.aged.draw_age);
     let flatness = 1.0 - draw_age * draw_age;
     let model = h.model();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -108,7 +113,7 @@ unsafe fn draw_splash<H: Effect3DHost, R: Raster>(
     x.model_texture(model, texture);
     let left = 1.0 - draw_age;
     let eased = 1.0 - left * left;
-    unsafe { (*r).aged.draw_age = eased };
+    r.aged.draw_age = eased;
     let scale = (g.size - g.start_size) * eased + g.start_size;
     x.model_scale(model, if scale != 0.0 { scale } else { SPLASH_MIN_SCALE });
     x.model_transform_scaled(model, &t, 1.0, 1.0, flatness);
@@ -121,8 +126,8 @@ unsafe fn draw_splash<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `aged`.
-unsafe fn draw_flash<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
+fn draw_flash<H: Effect3DHost, R: Raster>(
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -132,7 +137,7 @@ unsafe fn draw_flash<H: Effect3DHost, R: Raster>(
     let model = x.standing_plane();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
-    let (t, draw_age) = unsafe { ((*r).transformation, (*r).aged.draw_age) };
+    let (t, draw_age) = (r.transformation, r.aged.draw_age);
     let location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
     x.lighting(EeGfxLighting::White);
     let mut value = x.fog_factor(&location, fog);

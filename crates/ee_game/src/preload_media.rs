@@ -1055,19 +1055,6 @@ pub extern "C" fn clear_parts(object: *mut c_void) {
     }
 }
 
-/// [`clear_parts`] for the C++ host table.
-#[no_mangle]
-pub extern "C" fn ee_preload_graphic_clear_parts(object: *mut c_void) {
-    clear_parts(object)
-}
-
-/// # Safety
-/// `object` is a live `EEGraphicObject` (its `EEMedia` address).
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_graphic_free(object: *mut c_void) {
-    graphic_free(object as P)
-}
-
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
 extern "C" fn lock_sleep() {
@@ -1194,14 +1181,14 @@ pub unsafe extern "C" fn ee_preload_find_turret_part(
     object: *mut c_void,
     model: *const c_void,
     index: *mut c_ulong,
-) -> c_long {
+) -> i32 {
     let mut found = 0;
     let result = find_turret_part(object as P, model as P, &mut found);
     if result == 0 {
         // SAFETY: the caller's guarantee
         unsafe { *index = found };
     }
-    result
+    result as i32
 }
 
 #[no_mangle]

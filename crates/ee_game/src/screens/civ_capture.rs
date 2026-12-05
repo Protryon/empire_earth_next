@@ -2,7 +2,7 @@
 //! tools/sim_capture.py, every profile; was `EECivCapture.cpp`'s bodies, UI lane round 12) in Rust over the
 //! one-statement shims of that unit. With `EE_SIM_CAPTURE` set:
 //!   CVMG  once, at the first ApplyUpgrade: the manager's and the powers' data and every query over it
-//!         (`ee_tech_capture_civ_manager`), then each premade civilization's file loaded and matched (and matched
+//!         (`capture_civ_manager`), then each premade civilization's file loaded and matched (and matched
 //!         again with an upgrade added), then a match of no file
 //!   CVAP  around one `ApplyUpgrade`: the upgrade, the player, the player's fields the levels change and every class
 //!         upgrade of the category's unit set, before and after; a power level adds the player's loaded media count,
@@ -125,12 +125,7 @@ fn matches(file: *const c_char, name: &[u8], characters: u32, upgrades: &[u32]) 
 /// CVMG.
 fn manager<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
     let mut r = Record::default();
-    let mut size = 0u32;
-    let head = ee_sim::tech::capture_rec::ee_tech_capture_civ_manager(&mut size);
-    // SAFETY: the record's bytes, freed below
-    r.0.extend_from_slice(unsafe { core::slice::from_raw_parts(head, size as usize) });
-    // SAFETY: the pointer and size the capture returned
-    unsafe { ee_sim::tech::capture_rec::ee_tech_capture_free(head, size) };
+    r.0.extend_from_slice(&ee_sim::tech::capture_rec::capture_civ_manager());
     let civs: Vec<EeTechCivEntry> = (0..ee_sim::tech::civ::ee_tech_civ_civilization_count())
         // SAFETY: a premade civilization in place
         .map(|i| unsafe { *ee_sim::tech::civ::ee_tech_civ_civilization(i) })

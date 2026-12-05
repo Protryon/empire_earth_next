@@ -444,8 +444,7 @@ impl Plan for FtpGet {
 ///
 /// # Safety
 /// `url` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ftpget_new_url(url: *const u8, len: usize, extract: bool) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_ftpget_new_url(url: *const u8, len: usize, extract: bool) -> *mut EeWonHostOp {
     // SAFETY: the contract
     EeWonHostOp::boxed(FtpGet::from_url(unsafe { crate::ffi::bytes(url, len) }, extract))
 }

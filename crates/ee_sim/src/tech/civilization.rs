@@ -90,8 +90,7 @@ unsafe fn upgrades_at<'a>(data: *const EeTechCivUpgrade, size: usize) -> &'a [Ee
 ///
 /// # Safety
 /// `list` names `count` upgrades; `out_cost` is writable or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_can_afford(
+pub unsafe fn ee_tech_civ_can_afford(
     upgrade: EeTechCivUpgrade,
     list: *const EeTechCivUpgrade,
     count: usize,
@@ -109,8 +108,7 @@ pub unsafe extern "C" fn ee_tech_civ_can_afford(
 }
 
 /// `GetBaseCost`.
-#[no_mangle]
-pub extern "C" fn ee_tech_civ_base_cost(upgrade: EeTechCivUpgrade) -> c_long {
+pub fn ee_tech_civ_base_cost(upgrade: EeTechCivUpgrade) -> c_long {
     base_cost(tables().category_level(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK))
 }
 
@@ -118,8 +116,7 @@ pub extern "C" fn ee_tech_civ_base_cost(upgrade: EeTechCivUpgrade) -> c_long {
 ///
 /// # Safety
 /// `purchased` and `upgrades` name `purchased_count` and `count` upgrades.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_can_afford_all(
+pub unsafe fn ee_tech_civ_can_afford_all(
     purchased: *const EeTechCivUpgrade,
     purchased_count: usize,
     upgrades: *const EeTechCivUpgrade,

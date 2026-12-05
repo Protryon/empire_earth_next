@@ -68,10 +68,10 @@ impl Decisions<'_> {
     }
 
     pub fn disband(&mut self, hit_points: i64, max: i64, can: u8) {
-        let mut fraction = -1.0f32;
-        // SAFETY: a local out value
-        let result = unsafe { ee_netmsg_disband_refund(hit_points, max, can, &mut fraction) };
-        let refund = if result != 0 { bits(fraction) } else { 0 };
+        let (result, refund) = match crate::netmsg::execute::disband_refund(hit_points, max, can != 0) {
+            Some(f) => (1u8, bits(f)),
+            None => (0u8, 0),
+        };
         self.put(DISBAND_REFUND, &[hit_points, max, can as i64, result as i64, refund]);
     }
 
@@ -142,12 +142,11 @@ impl Decisions<'_> {
                         amounts[2 + i as usize] = if i == 4 { 0xffffffff } else { 1 + i * 37 };
                     }
                 }
-                let mut order = [0u8; 5];
-                // SAFETY: 7 amounts, room for 5 resources
-                let n = unsafe { ee_netmsg_tribute_order(amounts.as_ptr(), t, order.as_mut_ptr()) };
+                let order = crate::netmsg::execute::tribute_order(&amounts, t != 0);
+                let n = order.len();
                 let mut v: Vec<i64> = amounts[2..7].iter().map(|&a| a as i64).collect();
                 v.extend([t as i64, n as i64]);
-                v.extend(order.iter().map(|&o| o as i64));
+                v.extend((0..5).map(|i| order.get(i).copied().unwrap_or(0) as i64));
                 self.put(TRIBUTE_ORDER, &v);
             }
         }
@@ -206,8 +205,7 @@ fn record(kind: u32, values: &[i64]) {
 ///
 /// # Safety
 /// `values` points to `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u32) {
+pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u32) {
     if !capture::ee_app_capture_active() {
         return;
     }

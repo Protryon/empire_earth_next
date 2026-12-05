@@ -34,8 +34,7 @@ impl World {
     }
     fn push(io: &TownIo, points: &[(i64, i64)]) {
         for &(x, y) in points {
-            // SAFETY: the operation's list
-            unsafe { ee_cp_herd_push(io.list, x, y, 0, 0) };
+            ee_cp_herd_push(io.list, x, y, 0, 0);
         }
     }
 }

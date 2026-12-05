@@ -78,8 +78,7 @@ pub(crate) unsafe fn wide_units(wide: *const c_void, wchar_size: u32, count: usi
 ///
 /// # Safety
 /// `wide` holds `count` characters of `wchar_size` (2 or 4) bytes; `out` has `capacity` bytes or is null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_utf16le_from_wide(
+pub unsafe fn ee_won_utf16le_from_wide(
     wide: *const c_void,
     wchar_size: u32,
     count: usize,
@@ -94,8 +93,7 @@ pub unsafe extern "C" fn ee_won_utf16le_from_wide(
 ///
 /// # Safety
 /// `data` holds `count` units; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wide_from_utf16_sink(
+pub unsafe fn ee_won_wide_from_utf16_sink(
     data: *const u16,
     count: usize,
     wchar_size: u32,
@@ -116,8 +114,7 @@ pub unsafe extern "C" fn ee_won_wide_from_utf16_sink(
 ///
 /// # Safety
 /// `data` holds `2 * count` bytes; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wide_from_utf16le_sink(
+pub unsafe fn ee_won_wide_from_utf16le_sink(
     data: *const u8,
     count: usize,
     wchar_size: u32,
@@ -133,8 +130,7 @@ pub unsafe extern "C" fn ee_won_wide_from_utf16le_sink(
 ///
 /// # Safety
 /// `data` holds `count` units; `out` has room for `capacity` characters of `wchar_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wide_from_utf16(
+pub unsafe fn ee_won_wide_from_utf16(
     data: *const u16,
     count: usize,
     wchar_size: u32,
@@ -154,8 +150,7 @@ pub unsafe extern "C" fn ee_won_wide_from_utf16(
 ///
 /// # Safety
 /// `wide` holds `count` characters of `wchar_size` (2 or 4) bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_utf8_from_wide(
+pub unsafe fn ee_won_utf8_from_wide(
     wide: *const c_void,
     wchar_size: u32,
     count: usize,
@@ -179,8 +174,7 @@ pub unsafe extern "C" fn ee_won_utf8_from_wide(
 ///
 /// # Safety
 /// `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_crc16_put(register: u16, data: *const u8, length: usize) -> u16 {
+pub unsafe fn ee_won_crc16_put(register: u16, data: *const u8, length: usize) -> u16 {
     crc16::put(register, unsafe { bytes(data, length) })
 }
 

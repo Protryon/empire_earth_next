@@ -27,7 +27,7 @@ thread_local! {
     static MOCK: RefCell<Mock> = RefCell::new(Mock::default());
 }
 
-unsafe extern "C" fn mock_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn mock_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let me = comp as isize;
     MOCK.with(|m| {
         let mut m = m.borrow_mut();
@@ -150,7 +150,7 @@ thread_local! {
     static LAYOUT_LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn layout_host(_: *mut c_void, op: Op, a: isize, b: isize, c: isize, _: isize) -> isize {
+fn layout_host(_: *mut c_void, op: Op, a: isize, b: isize, c: isize, _: isize) -> isize {
     LAYOUT_LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a} {b} {c}")));
     0
 }
@@ -168,9 +168,10 @@ fn the_container_owns_its_child_layout() {
     t.add_child(2);
     // a size-at-least instruction on child 2 (10 x 10, pads 30 and 40), group 0: run at once on the container, then held
     let init = basic_init(EeWonLayoutKind::SizeAtLeast, 2, 0, 30, 40, 0, false, false);
-    let lay = EeWonLayout::new(std::ptr::null_mut(), Some(layout_host), &init);
+    let lay_h = EeWonLayout::new_handle(std::ptr::null_mut(), Some(layout_host), &init);
+    let lay = handles::lookup::<EeWonLayout>(lay_h as usize).unwrap();
     lay.add(2);
-    t.layout_call(M::AddChildLayout, 0x700, &lay as *const EeWonLayout as isize, 0);
+    t.layout_call(M::AddChildLayout, 0x700, lay_h as isize, 0);
     assert!(lay.enabled() && lay.group() == 0);
     // a layout point: its parent is the container, and the manager holds it
     t.layout_call(M::AddLayoutPoint, 3, 0, 0);
@@ -180,8 +181,9 @@ fn the_container_owns_its_child_layout() {
         ["LaySetSizeAtLeast 2 40 50", "LayHold 1792 0 0", "ChildHold 3 0 0"]
     );
     // another group starts disabled; EnableLayoutInstructions turns it on
-    let other = EeWonLayout::new(std::ptr::null_mut(), Some(layout_host), &init);
-    t.layout_call(M::AddChildLayout, 0x701, &other as *const EeWonLayout as isize, 5);
+    let other_h = EeWonLayout::new_handle(std::ptr::null_mut(), Some(layout_host), &init);
+    let other = handles::lookup::<EeWonLayout>(other_h as usize).unwrap();
+    t.layout_call(M::AddChildLayout, 0x701, other_h as isize, 5);
     assert!(!other.enabled() && other.group() == 5);
     t.layout_call(M::EnableInstructions, 5, 1, 0);
     assert!(other.enabled());
@@ -208,6 +210,8 @@ fn the_container_owns_its_child_layout() {
     LAYOUT_LOG.with(|l| l.borrow_mut().clear());
     MOCK.with(|m| m.borrow_mut().log.clear());
     t.destroy();
+    crate::layoutobj::ee_won_layout_free(lay_h);
+    crate::layoutobj::ee_won_layout_free(other_h);
     assert_eq!(
         LAYOUT_LOG.with(|l| l.borrow().clone()),
         ["ChildRelease 3 0 0", "LayRelease 1792 0 0", "LayRelease 1793 0 0"]
@@ -344,10 +348,9 @@ pub(crate) fn nums(l: &str) -> Vec<i64> {
     l.split_whitespace().skip(1).filter_map(|w| w.trim_start_matches('@').parse().ok()).collect()
 }
 
-fn ct_of(id: isize) -> Option<&'static EeWonContainer> {
+fn ct_of(id: isize) -> Option<std::sync::Arc<EeWonContainer>> {
     let p = with(|r| if (1..=CTS as isize).contains(&id) { r.cts[id as usize] } else { 0 });
-    // SAFETY: a replay container lives until its "free" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonContainer) })
+    handles::lookup::<EeWonContainer>(p)
 }
 
 fn apply_set(n: &[i64]) {
@@ -468,14 +471,7 @@ fn replay_want_focus(c: isize) -> bool {
     guifocus::want_focus(w.bits, w.bits & 1 == 0, w.bits & 0x80 != 0, modal)
 }
 
-pub(crate) unsafe extern "C" fn replay_host(
-    comp: *mut c_void,
-    op: Op,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub(crate) fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let me = comp as isize;
     let w = |i: isize| with(|r| r.w[i as usize]);
     let ext = EXT.with(|e| e.get());
@@ -495,7 +491,9 @@ pub(crate) unsafe extern "C" fn replay_host(
             let p = w(a).parent;
             return ct_of(p).map_or(0, |t| t.next_child(a, b != 0, c != 0));
         }
-        Op::CtContainerOf => return ct_of(a).map_or(0, |t| t as *const EeWonContainer as isize),
+        Op::CtContainerOf => {
+            return with(|r| if (1..=CTS as isize).contains(&a) { r.cts[a as usize] as isize } else { 0 })
+        }
         Op::GetMousePos => {
             let (x, y) = with(|r| (r.env[3], r.env[4]));
             // SAFETY: the Rust passes two writable i32s
@@ -598,15 +596,13 @@ pub(crate) fn replay_with(seq: &[&'static str], ext: Option<Ext>) -> Option<Stri
             "env" => apply_env(&n),
             "set" => apply_set(&n),
             "new" => {
-                let t = Box::into_raw(Box::new(EeWonContainer::new(n[0] as *mut c_void, Some(replay_host), false)));
+                let t = handles::insert(EeWonContainer::new(n[0] as *mut c_void, Some(replay_host), false));
                 with(|r| r.cts[n[0] as usize] = t as usize);
             }
             "free" => {
                 let p = with(|r| std::mem::take(&mut r.cts[n[0] as usize]));
-                // SAFETY: made by "new"; taken out of the table first, so no later line reaches it
-                unsafe {
-                    (*(p as *const EeWonContainer)).destroy();
-                    drop(Box::from_raw(p as *mut EeWonContainer));
+                if let Some(c) = handles::remove::<EeWonContainer>(p) {
+                    c.destroy();
                 }
             }
             "dialog" => {
@@ -685,8 +681,7 @@ pub(crate) fn replay_with(seq: &[&'static str], ext: Option<Ext>) -> Option<Stri
         }
         for p in r.cts.iter_mut() {
             if *p != 0 {
-                // SAFETY: made by "new" and not freed
-                drop(unsafe { Box::from_raw(*p as *mut EeWonContainer) });
+                handles::remove::<EeWonContainer>(*p);
                 *p = 0;
             }
         }
@@ -743,7 +738,7 @@ thread_local! {
     static SHOWN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn screen_host(_me: *mut c_void, op: Op, k: isize, b: isize, c: isize, _d: isize) -> isize {
+fn screen_host(_me: *mut c_void, op: Op, k: isize, b: isize, c: isize, _d: isize) -> isize {
     assert_eq!(op, Op::Comp);
     SHOWN.with(|s| s.borrow_mut().push(format!("{k} {b} {c}")));
     0

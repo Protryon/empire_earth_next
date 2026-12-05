@@ -837,8 +837,7 @@ impl Drop for HeldGame {
 ///
 /// # Safety
 /// `sink` is the `b` of a take op; `bytes` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_sink(sink: *mut c_void, bytes: *const u8, length: usize) {
+pub unsafe fn ee_won_lobby_sink(sink: *mut c_void, bytes: *const u8, length: usize) {
     if sink.is_null() || bytes.is_null() || length == 0 {
         return;
     }

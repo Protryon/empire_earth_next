@@ -2,14 +2,14 @@ use super::*;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedEntry, EeScenarioTimedQueue};
 
 /// A round host recording its ops; `answer` gives the C++'s answers.
-struct Mock {
+struct Mock<'a> {
     f: EeScenarioManagerFields,
     q: EeScenarioTimedQueue,
     ops: Vec<(u32, i64, i64)>,
-    answer: fn(u32, i64) -> i64,
+    answer: Box<dyn FnMut(u32, i64) -> i64 + 'a>,
 }
 
-impl Round for Mock {
+impl Round for Mock<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _time: f32) -> i64 {
         self.ops.push((op, a, b));
         (self.answer)(op, a)
@@ -22,8 +22,13 @@ impl Round for Mock {
     }
 }
 
-fn mock(answer: fn(u32, i64) -> i64) -> Mock {
-    Mock { f: EeScenarioManagerFields::default(), q: EeScenarioTimedQueue::default(), ops: Vec::new(), answer }
+fn mock<'a>(answer: impl FnMut(u32, i64) -> i64 + 'a) -> Mock<'a> {
+    Mock {
+        f: EeScenarioManagerFields::default(),
+        q: EeScenarioTimedQueue::default(),
+        ops: Vec::new(),
+        answer: Box::new(answer),
+    }
 }
 
 fn ops(m: &Mock) -> Vec<u32> {
@@ -93,29 +98,32 @@ fn the_timed_flag_by_the_effects_index() {
     assert!(!e.mHasRun);
 }
 
-static mut POINT: [f32; 3] = [0.0; 3];
-
 #[test]
 fn the_camera_moves_one_step_or_stops() {
-    let at = |op: u32, _: i64| match op {
-        EE_SCENARIO_ROUND_LINE_START => std::ptr::addr_of_mut!(POINT) as usize as i64,
+    let mut point = [13.0f32, 24.0, 7.0];
+    let ptr = point.as_mut_ptr() as usize as i64;
+    let at = move |op: u32, _: i64| match op {
+        EE_SCENARIO_ROUND_LINE_START => ptr,
         EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD => 4.5f32.to_bits() as i64,
         EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => 1.0f32.to_bits() as i64,
         _ => 0,
     };
-    // SAFETY: only this test touches the point
-    unsafe { POINT = [13.0, 24.0, 7.0] };
     let mut m = mock(at);
     m.f.mStartX = 10.0;
     m.f.mStartY = 20.0;
     m.f.mIsMovingCamera = true;
     move_camera_to_start(&mut m);
     assert_eq!(m.ops.last().unwrap().0, EE_SCENARIO_ROUND_CAMERA_SET_START);
-    // SAFETY: as above
-    assert_eq!(unsafe { POINT }, [13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0, 7.0]);
+    assert_eq!(point, [13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0, 7.0]);
     // at the start: no move
-    unsafe { POINT = [10.0, 20.0, 7.0] };
-    let mut m = mock(at);
+    point = [10.0, 20.0, 7.0];
+    let ptr2 = point.as_mut_ptr() as usize as i64;
+    let mut m = mock(move |op: u32, _: i64| match op {
+        EE_SCENARIO_ROUND_LINE_START => ptr2,
+        EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD => 4.5f32.to_bits() as i64,
+        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => 1.0f32.to_bits() as i64,
+        _ => 0,
+    });
     m.f.mStartX = 10.0;
     m.f.mStartY = 20.0;
     move_camera_to_start(&mut m);

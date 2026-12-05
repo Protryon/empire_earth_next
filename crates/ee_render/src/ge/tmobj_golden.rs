@@ -221,99 +221,66 @@ impl MemFile {
     }
 }
 
-fn file<'a>(p: *mut c_void) -> &'a mut MemFile {
-    // SAFETY: the table's file is a live MemFile
-    unsafe { &mut *(p as *mut MemFile) }
-}
-unsafe extern "C" fn r8(p: *mut c_void, o: *mut u8) -> c_long {
-    let mut b = [0u8; 1];
-    let r = file(p).get(&mut b);
-    if r == 0 {
-        // SAFETY: the table's contract
-        unsafe { *o = b[0] };
-    }
-    r
-}
-unsafe extern "C" fn r16(p: *mut c_void, o: *mut u16) -> c_long {
-    let mut b = [0u8; 2];
-    let r = file(p).get(&mut b);
-    if r == 0 {
-        // SAFETY: as above
-        unsafe { *o = u16::from_le_bytes(b) };
-    }
-    r
-}
-unsafe extern "C" fn r32(p: *mut c_void, o: *mut u32) -> c_long {
-    let mut b = [0u8; 4];
-    let r = file(p).get(&mut b);
-    if r == 0 {
-        // SAFETY: as above
-        unsafe { *o = u32::from_le_bytes(b) };
-    }
-    r
-}
-unsafe extern "C" fn rf(p: *mut c_void, o: *mut f32) -> c_long {
-    let mut b = [0u8; 4];
-    let r = file(p).get(&mut b);
-    if r == 0 {
-        // SAFETY: as above
-        unsafe { *o = f32::from_le_bytes(b) };
-    }
-    r
-}
-unsafe extern "C" fn w8(p: *mut c_void, v: u8) -> c_long {
-    file(p).put(&[v])
-}
-unsafe extern "C" fn w16(p: *mut c_void, v: u16) -> c_long {
-    file(p).put(&v.to_le_bytes())
-}
-unsafe extern "C" fn w32(p: *mut c_void, v: u32) -> c_long {
-    file(p).put(&v.to_le_bytes())
-}
-unsafe extern "C" fn wf(p: *mut c_void, v: f32) -> c_long {
-    file(p).put(&v.to_le_bytes())
-}
-unsafe extern "C" fn rb(p: *mut c_void, o: *mut u8, n: std::ffi::c_ulong, read: *mut std::ffi::c_ulong) -> c_long {
-    let mut b = vec![0u8; n as usize];
-    let r = file(p).get(&mut b);
-    // SAFETY: the table's contract
-    unsafe {
+impl FieldIo for MemFile {
+    fn read_u8(&mut self, o: &mut u8) -> c_long {
+        let mut b = [0u8; 1];
+        let r = self.get(&mut b);
         if r == 0 {
-            std::ptr::copy_nonoverlapping(b.as_ptr(), o, n as usize);
+            *o = b[0];
         }
-        *read = if r == 0 { n } else { 0 };
+        r
     }
-    r
-}
-unsafe extern "C" fn wb(p: *mut c_void, d: *const u8, n: std::ffi::c_ulong, written: *mut std::ffi::c_ulong) -> c_long {
-    // SAFETY: the table's contract
-    let r = file(p).put(unsafe { std::slice::from_raw_parts(d, n as usize) });
-    // SAFETY: as above
-    unsafe { *written = if r == 0 { n } else { 0 } };
-    r
-}
-unsafe extern "C" fn no_position(_: *mut c_void, _: *mut c_long) -> c_long {
-    9
-}
-unsafe extern "C" fn no_set_position(_: *mut c_void, _: c_long) -> c_long {
-    9
-}
-
-fn io_of(f: &mut MemFile) -> EeGeFieldIo {
-    EeGeFieldIo {
-        file: f as *mut MemFile as *mut c_void,
-        read_u8: r8,
-        read_u16: r16,
-        read_u32: r32,
-        read_f32: rf,
-        write_u8: w8,
-        write_u16: w16,
-        write_u32: w32,
-        write_f32: wf,
-        read_bytes: rb,
-        write_bytes: wb,
-        get_position: no_position,
-        set_position: no_set_position,
+    fn read_u16(&mut self, o: &mut u16) -> c_long {
+        let mut b = [0u8; 2];
+        let r = self.get(&mut b);
+        if r == 0 {
+            *o = u16::from_le_bytes(b);
+        }
+        r
+    }
+    fn read_u32(&mut self, o: &mut u32) -> c_long {
+        let mut b = [0u8; 4];
+        let r = self.get(&mut b);
+        if r == 0 {
+            *o = u32::from_le_bytes(b);
+        }
+        r
+    }
+    fn read_f32(&mut self, o: &mut f32) -> c_long {
+        let mut b = [0u8; 4];
+        let r = self.get(&mut b);
+        if r == 0 {
+            *o = f32::from_le_bytes(b);
+        }
+        r
+    }
+    fn write_u8(&mut self, v: u8) -> c_long {
+        self.put(&[v])
+    }
+    fn write_u16(&mut self, v: u16) -> c_long {
+        self.put(&v.to_le_bytes())
+    }
+    fn write_u32(&mut self, v: u32) -> c_long {
+        self.put(&v.to_le_bytes())
+    }
+    fn write_f32(&mut self, v: f32) -> c_long {
+        self.put(&v.to_le_bytes())
+    }
+    fn read_bytes(&mut self, o: &mut [u8], read: &mut u32) -> c_long {
+        let r = self.get(o);
+        *read = if r == 0 { o.len() as u32 } else { 0 };
+        r
+    }
+    fn write_bytes(&mut self, d: &[u8], written: &mut u32) -> c_long {
+        let r = self.put(d);
+        *written = if r == 0 { d.len() as u32 } else { 0 };
+        r
+    }
+    fn get_position(&mut self, _: &mut c_long) -> c_long {
+        9
+    }
+    fn set_position(&mut self, _: c_long) -> c_long {
+        9
     }
 }
 
@@ -891,7 +858,7 @@ fn run_sequence(seq: i32) {
                     file.limit = r(200) as usize;
                 }
                 // SAFETY: the file is live
-                let result = unsafe { (*m).save(&io_of(&mut file)) };
+                let result = unsafe { (*m).save(&mut file) };
                 trace(format!("save {result} size {}", file.data.len()));
                 let mut h = FNV;
                 fnv(&mut h, &file.data);
@@ -903,7 +870,7 @@ fn run_sequence(seq: i32) {
                     }
                     file.pos = 0;
                     // SAFETY: as above
-                    let lr = unsafe { EeGeTerrainMesh::load(m, &io_of(&mut file)) };
+                    let lr = unsafe { EeGeTerrainMesh::load(m, &mut file) };
                     trace(format!("load {lr} at {}", file.pos));
                     dump_state(&s);
                 }

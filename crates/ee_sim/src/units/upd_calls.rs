@@ -270,8 +270,7 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 0
             }
             EE_UNITS_ACT_UNIT_GOAL_DONE => {
-                let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
-                crate::units::player_kind::ee_units_player_unit_goal_done(owner, unit);
+                crate::units::player_kind::unit_goal_done(crate::units::cu_fwd_view::owner(uh), uh);
                 0
             }
             EE_UNITS_ACT_DESELECT => {

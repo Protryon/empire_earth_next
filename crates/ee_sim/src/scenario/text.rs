@@ -565,8 +565,7 @@ impl Text for HostText<'_> {
 ///
 /// # Safety
 /// `host` must be a valid host table over the live manager and an open file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> c_long {
+pub unsafe fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> c_long {
     // SAFETY: the caller's contract
     let h = unsafe { &*host };
     // SAFETY: the caller's contract (the lists' host is valid with it)
@@ -577,12 +576,7 @@ pub unsafe extern "C" fn ee_scenario_text_export(host: *const EeScenarioTextHost
 ///
 /// # Safety
 /// As [`ee_scenario_text_export`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_text_import(
-    host: *const EeScenarioTextHost,
-    kind: c_ulong,
-    validate: bool,
-) -> c_long {
+pub unsafe fn ee_scenario_text_import(host: *const EeScenarioTextHost, kind: c_ulong, validate: bool) -> c_long {
     // SAFETY: the caller's contract
     let h = unsafe { &*host };
     // SAFETY: the caller's contract

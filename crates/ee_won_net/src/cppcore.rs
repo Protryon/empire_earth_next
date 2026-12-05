@@ -187,8 +187,7 @@ pub type EeWonNewHostOp = Option<unsafe extern "C" fn(op: *mut crate::hostop::Ee
 static NEW_HOST_OP: Mutex<EeWonNewHostOp> = Mutex::new(None);
 
 /// Sets the maker of a Rust op's C++ op.
-#[no_mangle]
-pub extern "C" fn ee_won_core_set_new_host_op(maker: EeWonNewHostOp) {
+pub fn ee_won_core_set_new_host_op(maker: EeWonNewHostOp) {
     *NEW_HOST_OP.lock().unwrap_or_else(|e| e.into_inner()) = maker;
 }
 
@@ -380,7 +379,6 @@ pub(crate) fn bind_local(s: *mut c_void, port: u16) -> c_long {
 ///
 /// # Safety
 /// `o` is a live C++ op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
     crate::cppnet::op_kill(o, true)
 }
@@ -390,7 +388,6 @@ pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
 ///
 /// # Safety
 /// `o` is a live C++ socket op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_cpp_socket_thread_add(o: *mut c_void) {
     // SAFETY: the contract
     unsafe { crate::apicore::ee_won_api_socket_op(o, true) }
@@ -1021,15 +1018,21 @@ unsafe extern "C" fn n_file_open(p: *const u8, n: usize, binary: bool, append: b
         (false, false) => c"w",
     };
     // SAFETY: the caller's bytes
-    crate::hostnative::plat_fopen(unsafe { crate::ffi::bytes(p, n) }, mode)
+    let path = unsafe { crate::ffi::bytes(p, n) };
+    crate::cfile::CFile::open_bytes(path, mode).map_or(null_mut(), crate::cfile::CFile::into_raw)
 }
 unsafe extern "C" fn n_file_write(f: *mut c_void, d: *const u8, n: usize) -> usize {
-    // SAFETY: the caller's open file and bytes
-    unsafe { crate::hostnative::fwrite(f, crate::ffi::bytes(d, n)) }
+    // SAFETY: the caller's open file (n_file_open's) and bytes; the file stays the caller's
+    let (file, data) = unsafe { (crate::cfile::CFile::from_raw(f), crate::ffi::bytes(d, n)) };
+    file.map_or(0, |mut file| {
+        let wrote = file.write(data);
+        file.into_raw();
+        wrote
+    })
 }
 unsafe extern "C" fn n_file_close(f: *mut c_void) -> i32 {
-    // SAFETY: the caller's open file, closed once
-    unsafe { crate::hostnative::fclose(f) }
+    // SAFETY: the caller's open file (n_file_open's), closed once
+    unsafe { crate::cfile::CFile::from_raw(f) }.map_or(-1, crate::cfile::CFile::close)
 }
 unsafe extern "C" fn n_file_set_time(p: *const u8, n: usize, t: i64) {
     // SAFETY: the caller's bytes
@@ -1046,7 +1049,8 @@ unsafe extern "C" fn n_progress(o: *mut c_void, c: *mut c_void) {
         x.set_subject(o);
         x.set_completion(c);
     }
-    x.run(n_op_mode(o), 0);
+    // SAFETY: the live receiving op
+    x.run(unsafe { n_op_mode(o) }, 0);
 }
 /// `AsyncSocket::Accept` (R6 WON lobby and network round 36: the C++ body and AsyncOp.cpp's CoreAccept are gone):
 /// under the socket's lock the system accept, then a new socket of the same class (the virtual `Duplicate`) that
@@ -1266,13 +1270,7 @@ fn conn_completion(conn: *mut c_void, keep_alive: bool) -> *mut c_void {
 ///
 /// # Safety
 /// `conn` is a live `ServerConnection*`, `op` the live op (its `RefCount*`), `address` its `IPAddr*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_op_run(
-    conn: *mut c_void,
-    op: *mut c_void,
-    address: *const c_void,
-    timeout: u32,
-) {
+pub unsafe fn ee_won_servconn_connect_op_run(conn: *mut c_void, op: *mut c_void, address: *const c_void, timeout: u32) {
     let c = servconn(conn);
     if c.is_null() {
         return;
@@ -1345,8 +1343,7 @@ impl crate::hostop::Plan for ServConnConnect {
 ///
 /// # Safety
 /// `conn` is a live `ServerConnection*` (its `RefCount*`), `address` a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const EeWonIpAddr) -> *mut c_void {
+pub unsafe fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const EeWonIpAddr) -> *mut c_void {
     ref_add(conn);
     // SAFETY: the contract
     let addr = Box::new(unsafe { (*address).clone() });

@@ -161,10 +161,7 @@ pub fn set_farm_slot_tile<H: GhostHost + ?Sized>(h: &mut H, g: u64, direction: i
 /// `EEGetSlotTile`'s (noted: its UUTL kind 45, as the original's call wrote)
 #[cfg(not(test))]
 fn slot_tile(x: i64, y: i64, direction: i64) -> [i32; 2] {
-    let mut t = [0i32; 2];
-    // SAFETY: a live out pair
-    unsafe { crate::units::uu_ffi::ee_units_uu_slot_tile(x as i32, y as i32, direction as i32, &mut t) };
-    t
+    crate::units::uu_ffi::slot_tile(x as i32, y as i32, direction as i32)
 }
 
 #[cfg(test)]

@@ -134,28 +134,6 @@ pub fn rect_closest_point(r: R, point: P) -> P {
     }
 }
 
-/// `GetLineTiles`' C side: `assign(out, tiles, count)` replaces the C++ vector's contents.
-pub type EeU2DAssignTiles = unsafe extern "C" fn(out: *mut c_void, tiles: *const [c_long; 2], count: usize);
-
-/// `U2DPoint<long>::GetLineTiles(inTo, inStep, outTiles)`.
-///
-/// # Safety
-/// `from` and `to` point at two `long`s; `assign` takes `out`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_u2d_line_tiles(
-    from: *const [c_long; 2],
-    to: *const [c_long; 2],
-    step: f32,
-    out: *mut c_void,
-    assign: EeU2DAssignTiles,
-) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let tiles = line_tiles(*from, *to, step);
-        assign(out, tiles.as_ptr(), tiles.len());
-    }
-}
-
 /// The C++ `kErrorNotOpen`.
 const ERROR_NOT_OPEN: c_long = 4;
 
@@ -196,14 +174,7 @@ fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> c
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `rect` points at the four members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_u2d_rect_io(
-    file: *mut c_void,
-    open: bool,
-    rect: *mut c_void,
-    float: bool,
-    write: bool,
-) -> c_long {
+pub unsafe fn ee_u2d_rect_io(file: *mut c_void, open: bool, rect: *mut c_void, float: bool, write: bool) -> c_long {
     let fields = if float { RectFields::Float(rect.cast()) } else { RectFields::Long(rect.cast()) };
     rect_io(&mut CppFile(file), open, fields, write)
 }
@@ -214,9 +185,8 @@ pub unsafe extern "C" fn ee_u2d_rect_io(
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `point` points at the two members.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> c_long {
+pub unsafe fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> c_long {
     let mut file = CppFile(file);
     if !file.is_open() {
         return ERROR_NOT_OPEN;

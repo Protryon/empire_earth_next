@@ -659,8 +659,7 @@ fn list_of(control: UiCpp) -> *const EeUiList {
 
 /// `GEColor` of player `player` (`gWorld.GetPlayer(player)->GetColor()`; white for a missing player).
 fn player_colour(player: u32) -> [f32; 3] {
-    // the world's players, not the game state's list (a loaded scenario's state entries can be absent)
-    let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), player as usize);
+    let p = crate::gamecpp::state::player(player as usize);
     if p == 0 {
         return [1.0; 3];
     }
@@ -689,17 +688,13 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
 
 /// `static_cast<UIFileListBox*>(list)->FindString(name, *index)` (the first line equal to the name).
 pub(crate) fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool {
-    let l = list_of(ui(list));
-    if l.is_null() {
+    let Some(l) = direct::list(ui(list)) else {
         return false;
-    }
+    };
     let name = direct::c_text(text(name));
-    // SAFETY: a live list box (its handle); each line's text NUL-terminated
-    let count = unsafe { ee_ui::listobj::ee_ui_list_lines(l, 0) };
-    for i in 0..count {
-        if unsafe { direct::c_bytes(ee_ui::listobj::ee_ui_list_line_text(l, i) as *const c_void) }
-            == name[..name.len() - 1]
-        {
+    for i in 0..l.line_count(0) {
+        // SAFETY: the line's NUL-terminated text
+        if unsafe { direct::c_bytes(l.line_text(i) as *const c_void) } == name[..name.len() - 1] {
             // SAFETY: the out number of the call
             unsafe { *index.0 = i as c_ulong };
             return true;

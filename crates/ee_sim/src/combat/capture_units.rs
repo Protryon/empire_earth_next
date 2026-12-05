@@ -102,7 +102,7 @@ pub use game::{ee_combat_capture_shot, ee_combat_capture_x_action};
 
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
@@ -170,16 +170,14 @@ mod game {
     }
 
     /// `EECombatCaptureShot(func, unit, before)` (CBSO).
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_shot(func: u32, unit: u64, before: u32) {
+    pub fn ee_combat_capture_shot(func: u32, unit: u64, before: u32) {
         if active() {
             with_facts(unit, |_, u| fold(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(func, &u, before))));
         }
     }
 
     /// `EECombatCaptureXAction(func, unit, target, before)` (CBXA; `target` 0: none).
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
+    pub fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
         if active() {
             with_facts(unit, |t, u| {
                 // SAFETY: the caller's live target (or 0)

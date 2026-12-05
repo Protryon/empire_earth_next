@@ -23,9 +23,7 @@ use crate::guidraw::{
     EE_WON_DRAW_RECT, EE_WON_DRAW_SET_COLOR, EE_WON_DRAW_SET_FONT, EE_WON_DRAW_SET_SYS_COLOR, EE_WON_DRAW_STRING,
     EE_WON_DRAW_STRING_ALL, EE_WON_DRAW_TEXT, EE_WON_DRAW_TRANSLATE,
 };
-use crate::mspaint::{
-    ee_won_mspaint_plan, EeWonMsPaint, EE_WON_DRAW_ARC, EE_WON_DRAW_FILL_ELLIPSE, EE_WON_DRAW_SYS_PIXEL,
-};
+use crate::mspaint::{EeWonMsPaint, Plan as MsPlan, EE_WON_DRAW_ARC, EE_WON_DRAW_FILL_ELLIPSE, EE_WON_DRAW_SYS_PIXEL};
 
 /// The game's Graphics (the C++ `Graphics` is this record since R6 WON GUI round 39, made, attached and freed here:
 /// [`new_graphics`], [`free_graphics`]): the translation, colour and clip, the clip stack, the borrowed colour
@@ -67,13 +65,18 @@ impl Default for EeWonDrawSlots {
     }
 }
 
-static HOST: AtomicUsize = AtomicUsize::new(0);
+#[derive(Clone, Copy)]
+enum GfxRegHost {
+    Unset,
+    GameOnly,
+    Custom(EeWonGfxHost),
+}
+static HOST: std::sync::RwLock<GfxRegHost> = std::sync::RwLock::new(GfxRegHost::Unset);
 static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 
 /// The game's Graphics host (the hooks the game does not answer here; none in the game since R6 WON round 52) and
 /// `offsetof(ColorScheme, mColors)`.
-#[no_mangle]
-pub extern "C" fn ee_won_graphics_register(
+pub fn ee_won_graphics_register(
     host: Option<
         unsafe extern "C" fn(
             g: *mut c_void,
@@ -85,7 +88,9 @@ pub extern "C" fn ee_won_graphics_register(
     scheme_colors: usize,
 ) {
     SCHEME_COLORS.store(scheme_colors, Ordering::Release);
-    HOST.store(host.map_or(1, |h| h as usize), Ordering::Release);
+    if let Ok(mut g) = HOST.write() {
+        *g = host.map_or(GfxRegHost::GameOnly, GfxRegHost::Custom);
+    }
 }
 
 /// The kind of a Rust-made `ColorScheme` (R6 WON round 52).
@@ -101,8 +106,7 @@ struct MadeScheme {
 const _: () = assert!(std::mem::offset_of!(MadeScheme, colors) == crate::records::EE_WON_SCHEME_COLORS_AT);
 
 /// `new ColorScheme`: its 17 colours zero, no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_scheme_new() -> *mut c_void {
+pub fn ee_won_scheme_new() -> *mut c_void {
     let s = MadeScheme { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_SCHEME, colors: [0; 17] };
     Box::into_raw(Box::new(s)) as *mut c_void
 }
@@ -115,19 +119,18 @@ pub(crate) unsafe fn free_scheme(p: *mut c_void) {
     drop(unsafe { Box::from_raw(p as *mut MadeScheme) });
 }
 
-unsafe extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
+extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
     0
 }
 fn registered() -> EeWonGfxHost {
-    match HOST.load(Ordering::Acquire) {
-        0 | 1 => no_host,
-        // SAFETY: a value ee_won_graphics_register stored from a host function
-        f => unsafe { std::mem::transmute::<usize, EeWonGfxHost>(f) },
+    match HOST.read().ok().map(|g| *g).unwrap_or(GfxRegHost::Unset) {
+        GfxRegHost::Unset | GfxRegHost::GameOnly => no_host,
+        GfxRegHost::Custom(f) => f,
     }
 }
 fn host() -> EeWonGfxHost {
-    match HOST.load(Ordering::Acquire) {
-        0 => no_host,
+    match HOST.read().ok().map(|g| *g).unwrap_or(GfxRegHost::Unset) {
+        GfxRegHost::Unset => no_host,
         _ => game_hook,
     }
 }
@@ -284,11 +287,7 @@ fn set_font(g: *mut EeWonGraphics, f: isize) {
 }
 
 /// `SetFont(f)` on the game's Graphics `g`.
-///
-/// # Safety
-/// `g` is a live game Graphics; `f` a live Font or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
+pub fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
     set_font(g, f as isize);
 }
 
@@ -356,9 +355,8 @@ fn colors(scheme: *const c_void) -> *const u32 {
 ///
 /// # Safety
 /// `g` is a live C++ Graphics; `p` what the call names.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_graphics_call(
+pub unsafe fn ee_won_graphics_call(
     g: *mut EeWonGraphics,
     call: EeWonGfxCall,
     a: i32,
@@ -490,8 +488,7 @@ unsafe fn one(g: *mut EeWonGraphics, o: &EeWonDrawOp, s: &EeWonDrawSlots) {
 /// # Safety
 /// `g` is a live C++ Graphics; `ops` holds `n` operations; `slots` is NULL or live, its objects live for the kinds
 /// that name them.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_draw(
+pub unsafe fn ee_won_graphics_draw(
     g: *mut EeWonGraphics,
     ops: *const EeWonDrawOp,
     n: usize,
@@ -516,15 +513,12 @@ pub unsafe extern "C" fn ee_won_graphics_draw(
 ///
 /// # Safety
 /// `g` is a live C++ Graphics; `p` live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_paint(g: *mut EeWonGraphics, p: *const EeWonMsPaint) {
-    // SAFETY: the contract (the plan is pure: asked for its length, then filled)
-    unsafe {
-        let n = ee_won_mspaint_plan(p, std::ptr::null_mut(), 0);
-        let mut ops = vec![EeWonDrawOp::default(); n];
-        let n = ee_won_mspaint_plan(p, ops.as_mut_ptr(), n);
-        ee_won_graphics_draw(g, ops.as_ptr(), n.min(ops.len()), std::ptr::null());
-    }
+pub unsafe fn ee_won_graphics_paint(g: *mut EeWonGraphics, p: *const EeWonMsPaint) {
+    let mut plan = MsPlan::default();
+    // SAFETY: `p` is live (the contract)
+    plan.paint(unsafe { &*p });
+    // SAFETY: `g` is live (the contract)
+    unsafe { ee_won_graphics_draw(g, plan.ops.as_ptr(), plan.ops.len(), std::ptr::null()) };
 }
 
 /// A GUI object's Graphics op in the game (gamewin.rs common_op): a plain draw operation (`Draw` of a kind that is

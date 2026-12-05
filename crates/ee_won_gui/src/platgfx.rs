@@ -387,15 +387,11 @@ impl Gfx<'_> {
     }
 }
 
-/// A `PlatGraphics` hook on the surface `s` (null: the graphics has none) at pixel scale `scale`, with Graphics'
-/// colour `color`; GetPixel's answer (0 for the others).
-///
-/// # Safety
-/// `s` is null or a live surface no one else uses during the call.
-#[no_mangle]
+/// A `PlatGraphics` hook on the surface `s` at pixel scale `scale`, with Graphics' colour `color`;
+/// GetPixel's answer (0 for the others).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_plat_gfx(
-    s: *mut EeWonSurface,
+pub(crate) fn hook_surface(
+    s: &mut EeWonSurface,
     scale: f32,
     color: u32,
     op: EeWonPlatGfx,
@@ -406,44 +402,8 @@ pub unsafe extern "C" fn ee_won_plat_gfx(
     e: i32,
     f: i32,
 ) -> u32 {
-    if s.is_null() {
-        return 0;
-    }
-    // SAFETY: the contract
-    let mut g = Gfx { s: unsafe { &mut *s }, k: scale, color };
+    let mut g = Gfx { s, k: scale, color };
     g.hook(op, a, b, c, d, e, f)
-}
-
-/// `DrawPolygonHook` (`fill` false) or `FillPolygonHook` over `count` points, `xy` their x and y in turn.
-///
-/// # Safety
-/// `s` as `ee_won_plat_gfx`; `xy` holds `2 * count` ints (or count <= 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_gfx_polygon(
-    s: *mut EeWonSurface,
-    scale: f32,
-    color: u32,
-    fill: bool,
-    xy: *const i32,
-    count: i32,
-) {
-    if s.is_null() {
-        return;
-    }
-    let pts: Vec<(i32, i32)> = if count > 0 && !xy.is_null() {
-        // SAFETY: the contract
-        let v = unsafe { std::slice::from_raw_parts(xy, count as usize * 2) };
-        v.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect()
-    } else {
-        Vec::new()
-    };
-    // SAFETY: the contract
-    let mut g = Gfx { s: unsafe { &mut *s }, k: scale, color };
-    if fill {
-        g.fill_polygon(&pts);
-    } else {
-        g.polygon(&pts);
-    }
 }
 
 #[cfg(test)]

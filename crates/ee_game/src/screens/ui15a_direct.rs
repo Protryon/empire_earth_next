@@ -1142,7 +1142,7 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
                     as usize);
             let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction);
             // SAFETY: live editor rotation action
-            unsafe { crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]) };
+            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]);
             0
         }
         EE_SCREENS_CU_DELETE => {
@@ -1304,7 +1304,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         }
         EE_SCREENS_SH_TERRAIN_RUST => {
             // SAFETY: live editor tab group
-            unsafe { crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64 }
+            crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64
         }
         EE_SCREENS_SH_PAINT_NEW => {
             // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record
@@ -1460,10 +1460,7 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
                 unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(combo) as usize }
             }
         }
-        K::ShellList => {
-            // the shell's string list text 0 (0 for another control; the list is a handle)
-            direct::list_text(c, 0) as usize
-        }
+        K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
         K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
     };
@@ -1572,12 +1569,9 @@ pub(crate) fn sh_tree_mark_player(tree: usize) {
 }
 
 pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
-    let list = direct::find(direct::Kind::List, control as Cpp) as *const ee_ui::listobj::EeUiList;
-    if !list.is_null() {
-        // SAFETY: live string list (its handle) and NUL-terminated C string `text`
-        unsafe {
-            ee_ui::listobj::ee_ui_list_insert_text(list, text as *const c_char, index as c_ulong as usize, false)
-        };
+    if let Some(list) = direct::list(control as Cpp) {
+        // SAFETY: a NUL-terminated C string `text`
+        unsafe { list.insert_text(text as *const c_char, index as c_ulong as usize, false) };
     }
 }
 

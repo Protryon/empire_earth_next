@@ -914,10 +914,7 @@ pub(crate) mod game {
             crate::units::cls_move_host::ee_units_mv_add_waypoint_at(unit, p[0], p[1], p[2], u8::from(snap));
         }
         fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-            let mut out = [0.0f32; 3];
-            // SAFETY: two live points
-            unsafe { crate::units::uu_ffi::ee_units_uu_aim_point(unit, &target, &mut out) };
-            out
+            crate::units::uu_ffi::aim_point(unit, target)
         }
     }
 
@@ -929,8 +926,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass` (or NULL where the body takes none), `unit` a live `EEComplexUnit` (or NULL),
     /// `p` three floats (one for the opacity chain) or NULL, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uca_call(
+    pub unsafe fn ee_units_uca_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

@@ -11,7 +11,7 @@ thread_local! {
     static ANSWERS: Cell<HashMap<(u32, isize), isize>> = Cell::new(HashMap::new());
 }
 
-unsafe extern "C" fn rec_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((win as isize, op, a, b, c, d)));
     let key = (op as u32, if op == Op::WinRoot { a } else { 0 });
     ANSWERS.with(|m| m.borrow().get(&key).copied().unwrap_or(0))
@@ -149,7 +149,7 @@ fn nums(l: &str, skip: usize) -> Vec<i64> {
     l.split_whitespace().skip(skip).map(|x| x.parse::<i64>().unwrap()).collect()
 }
 
-unsafe extern "C" fn replay_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let id = win as isize;
     let (pa, pb) = (op == Op::WinScreenRect, op == Op::WinGetRect);
     let want = format!(
@@ -352,23 +352,22 @@ fn the_font_cache_asks_the_platform_once() {
     assert_eq!(unsafe { w.get_font(map, 7, face.as_ptr(), face.len(), 0, 9) }, 0);
     assert!(!take().iter().any(|e| e.1 == Op::WinFontHold));
     // SAFETY: a live map
-    while unsafe { crate::fontmap::ee_won_fontmap_pop(map) } >= 0 {}
-    // SAFETY: from ee_won_fontmap_new
-    unsafe { crate::fontmap::ee_won_fontmap_free(map) };
+    while crate::fontmap::ee_won_fontmap_pop(map) >= 0 {}
+    crate::fontmap::ee_won_fontmap_free(map);
 }
 
 #[test]
 fn create_sets_the_default_icon_only_without_one() {
     take();
-    let w = new_win(1);
-    // SAFETY: a live window
-    unsafe { ee_won_win_create(&w, 100, 80) };
+    let w = ee_won_win_new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
+    ee_won_win_create(w, 100, 80);
+    ee_won_win_free(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(&ops[..2], [Op::WinHasIcon, Op::WinIconDefault]);
-    let w = new_win(1);
+    let w = ee_won_win_new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
     answer(Op::WinHasIcon, 0, 1);
-    // SAFETY: as above
-    unsafe { ee_won_win_create(&w, 100, 80) };
+    ee_won_win_create(w, 100, 80);
+    ee_won_win_free(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(ops[0], Op::WinHasIcon);
     assert!(!ops.contains(&Op::WinIconDefault));

@@ -12,7 +12,6 @@
 use std::ffi::c_void;
 
 use ee_won_net::chat::{units, ChatCtype, CrtChat, EeWonChatText};
-use ee_won_net::ffi::EeWonWideSink;
 
 fn at(t: &[u32], i: i64) -> u32 {
     if i < 0 {
@@ -240,31 +239,6 @@ pub enum EeWonGuiStringOp {
     RFind,
 }
 
-/// A comparison or search of `a` (`a_length` units) with `b`; `start` for the searches.
-///
-/// # Safety
-/// `a` and `b` hold their lengths' units of `wchar_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_guistring_op(
-    op: EeWonGuiStringOp,
-    a: *const c_void,
-    a_length: u16,
-    b: *const c_void,
-    b_length: u16,
-    start: i32,
-    wchar_size: u32,
-) -> i32 {
-    let (x, y) = unsafe { (text(a, a_length, wchar_size), text(b, b_length, wchar_size)) };
-    match op {
-        EeWonGuiStringOp::Compare => compare(&x, &y),
-        EeWonGuiStringOp::CompareNoCase => compare_no_case(&x, &y, &CrtChat),
-        EeWonGuiStringOp::Find => find(&x, &y, start),
-        EeWonGuiStringOp::FindNoCase => find_no_case(&x, &y, start, &CrtChat),
-        EeWonGuiStringOp::FindOneOf => find_one_of(&x, &y, start),
-        EeWonGuiStringOp::RFind => rfind(&x, &y, start),
-    }
-}
-
 /// `compare(const char*, offset)` (`no_case` false) or `CompareNoCase(const char*, offset)`.
 ///
 /// # Safety
@@ -282,34 +256,6 @@ pub unsafe fn ee_won_guistring_compare_narrow(
         compare_no_case_narrow(&x, offset, &n, &CrtChat)
     } else {
         compare_narrow(&x, offset, &n)
-    }
-}
-
-/// The narrow constructors' and `AssignStr`'s text: `length` bytes of UTF-8 as `wchar_t` units, given to the sink
-/// once (`count` units of `wchar_size` bytes; none for empty text).
-///
-/// # Safety
-/// `narrow` holds `length` bytes (or is NULL with 0); the sink's contract (`EeWonWideSink`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_guistring_widen(
-    narrow: *const u8,
-    length: usize,
-    wchar_size: u32,
-    sink: EeWonWideSink,
-    context: *mut c_void,
-) {
-    let bytes: &[u8] = if narrow.is_null() || length == 0 {
-        &[]
-    } else {
-        // SAFETY: `length` bytes (the contract)
-        unsafe { std::slice::from_raw_parts(narrow, length) }
-    };
-    let w = widen(bytes, wchar_size);
-    if wchar_size == 2 {
-        let u: Vec<u16> = w.iter().map(|&c| c as u16).collect();
-        unsafe { sink(context, u.as_ptr().cast(), u.len()) }
-    } else {
-        unsafe { sink(context, w.as_ptr().cast(), w.len()) }
     }
 }
 

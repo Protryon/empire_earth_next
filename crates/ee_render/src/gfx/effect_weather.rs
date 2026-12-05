@@ -76,7 +76,9 @@ unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H, p: Ge3DPo
     t.m[2][3] = p.z;
     // SAFETY: the function's contract
     unsafe { (*r).transformation = t };
-    h.move_to();
+    h.move_to(unsafe {
+        Ge3DPoint { x: (*r).transformation.x(), y: (*r).transformation.y(), z: (*r).transformation.z() }
+    });
 }
 
 /// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids and their

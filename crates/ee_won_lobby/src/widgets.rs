@@ -22,7 +22,7 @@ use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
 use ee_won_gui::paneobj::{EeWonPaneCall, EeWonScrollPane};
-use ee_won_gui::registry::{get, EeWonGuiKind as Kind};
+use ee_won_gui::registry::{lookup, EeWonGuiKind as Kind};
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
@@ -30,50 +30,45 @@ use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 use crate::scrolltext::EeWonScrollTextCall as ST;
 
-pub(crate) fn input<'a>(a: isize) -> Option<&'a EeWonInput> {
-    // SAFETY: the kind's type; the caller holds the control for the call
-    unsafe { get(a, Kind::Input) }
+pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
+    lookup(a)
 }
-pub(crate) fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Button) }
+/// The input box's handle as the inputobj entry points take it (`None` for another component).
+pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
+    let h = ee_won_gui::registry::find(a, Kind::Input) as *const EeWonInput;
+    (!h.is_null()).then_some(h)
 }
-pub(crate) fn combo<'a>(a: isize) -> Option<&'a EeWonComboBox> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Combo) }
+pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
+    lookup(a)
+}
+pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
+    lookup(a)
 }
 /// `((ComboBox*)combo)->InsertItem(item, pos)` on the combo box's Rust object (None for another component).
 pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<()> {
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
 }
-pub(crate) fn list<'a>(a: isize) -> Option<&'a EeWonList> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::List) }
+pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
+    lookup(a)
 }
-pub(crate) fn multi<'a>(a: isize) -> Option<&'a EeWonMulti> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Multi) }
+pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
+    lookup(a)
 }
-fn pane<'a>(a: isize) -> Option<&'a EeWonScrollPane> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Pane) }
+fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
+    lookup(a)
 }
-fn tree<'a>(a: isize) -> Option<&'a EeWonTree> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Tree) }
+fn tree(a: isize) -> Option<std::sync::Arc<EeWonTree>> {
+    lookup(a)
 }
-fn node<'a>(a: isize) -> Option<&'a EeWonTNode> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::TreeNode) }
+fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
+    lookup(a)
 }
-pub(crate) fn dialog_obj<'a>(a: isize) -> Option<&'a EeWonDialog> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Dialog) }
+pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
+    lookup(a)
 }
-pub(crate) fn container<'a>(a: isize) -> Option<&'a EeWonContainer> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Container) }
+pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
+    lookup(a)
 }
 
 /// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).
@@ -158,8 +153,7 @@ pub(crate) fn member(obj: isize, at: usize) -> isize {
 
 /// `((Font*)font)->GetHeight()` (its platform font's height).
 fn font_height(font: isize) -> isize {
-    // SAFETY: a live C++ Font (the original dereferenced it too): its platform font at FONT_RUST_AT
-    (unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0) }) as isize
+    (ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0)) as isize
 }
 
 /// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
@@ -254,9 +248,8 @@ pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
     Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
 }
 
-pub(crate) fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Label) }
+pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::EeWonLabel>> {
+    lookup(a)
 }
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
@@ -351,9 +344,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             } else {
                 crate::modelobj::EeWonModelField::GamePassword
             };
-            // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-            let text =
-                unsafe { crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input(b)?) as isize) };
+            let text = crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input_handle(b)?) as isize);
             crate::modelobj::set(a, field, text);
             Some(0)
         }
@@ -372,10 +363,8 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // the label's wrapped text's font and text
         DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a), b)),
         // SAFETY (the metrics): the label's live font
-        DOp::FontCharWidth => {
-            Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) } as isize)
-        }
-        DOp::FontHeight => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) } as isize),
+        DOp::FontCharWidth => Some(ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) as isize),
+        DOp::FontHeight => Some(ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) as isize),
         DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
         DOp::SetVertPad => Some(zero(labelobj(a)?.call(
             ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
@@ -386,8 +375,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // `WONShell::Op(a, GetFrameBorder, 0 or 2)`: the frame's shell kind (0 for a widget that is not a shell)
         DOp::FrameLeft | DOp::FrameRight => {
             let side = if op == DOp::FrameLeft { 0 } else { 2 };
-            // SAFETY: the kind's type; the dialog holds the control for the call
-            let shell = unsafe { get::<ee_won_gui::shell::EeWonShell>(a, Kind::Shell) };
+            let shell = lookup::<ee_won_gui::shell::EeWonShell>(a);
             Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
         }
         DOp::Root => Some(comp(dialog, K::Root, 0, 0)),
@@ -485,13 +473,10 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
         COp::GfxDrawLine => Some(zero(gcall(a, G::DrawLine, lo(b), hi(b), lo(c), hi(c), 0))),
         COp::GfxDrawImage => Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, b))),
         COp::GfxSetFont => {
-            // SAFETY: a live game Graphics; the font live or NULL
-            unsafe {
-                ee_won_gui::gfxrun::ee_won_graphics_set_font(
-                    a as *mut ee_won_gui::gfxrun::EeWonGraphics,
-                    b as *mut std::ffi::c_void,
-                )
-            };
+            ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                a as *mut ee_won_gui::gfxrun::EeWonGraphics,
+                b as *mut std::ffi::c_void,
+            );
             Some(0)
         }
         // the text rows' font and image, the resources' images, a font's and a list's members (R6 WON lobby/net 44)

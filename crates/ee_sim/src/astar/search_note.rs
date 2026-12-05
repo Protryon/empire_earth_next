@@ -70,8 +70,7 @@ fn record_event(kind: u8, values: [i32; 6]) {
 }
 
 /// The C++ view's notes (`EEAIAStarView::Note`): a no-op unless a run is captured on this thread.
-#[no_mangle]
-pub extern "C" fn ee_astar_capture_note(kind: u8, a: i32, b: i32, c: i32, d: i32, e: i32, answer: i32) {
+pub fn ee_astar_capture_note(kind: u8, a: i32, b: i32, c: i32, d: i32, e: i32, answer: i32) {
     record_event(kind, [a, b, c, d, e, answer]);
 }
 

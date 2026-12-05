@@ -84,8 +84,7 @@ fn upper_wide(u: i64) -> i64 {
 ///
 /// # Safety
 /// `bytes` holds `length` writable bytes (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_case_bytes(bytes: *mut u8, length: usize, upper: bool) {
+pub unsafe fn ee_won_case_bytes(bytes: *mut u8, length: usize, upper: bool) {
     if bytes.is_null() || length == 0 {
         return;
     }
@@ -100,8 +99,7 @@ pub unsafe extern "C" fn ee_won_case_bytes(bytes: *mut u8, length: usize, upper:
 ///
 /// # Safety
 /// `units` holds `count` writable units (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_case_units16(units: *mut u16, count: usize, upper: bool) {
+pub unsafe fn ee_won_case_units16(units: *mut u16, count: usize, upper: bool) {
     if units.is_null() || count == 0 {
         return;
     }
@@ -117,8 +115,7 @@ pub unsafe extern "C" fn ee_won_case_units16(units: *mut u16, count: usize, uppe
 ///
 /// # Safety
 /// `units` holds `count` writable units (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_case_units32(units: *mut u32, count: usize, upper: bool) {
+pub unsafe fn ee_won_case_units32(units: *mut u32, count: usize, upper: bool) {
     if units.is_null() || count == 0 {
         return;
     }

@@ -29,7 +29,7 @@ pub struct EeWonPlatCursor {
     system: Option<u32>,
     pixels: Vec<u32>,
     size: [i32; 4],
-    handle: *mut c_void,
+    handle: usize,
     failed: bool,
 }
 
@@ -40,13 +40,13 @@ impl EeWonPlatCursor {
     /// `PlatCursor::Apply`: makes it the pointer's shape (its platform cursor made on first use; a system cursor,
     /// or the hand when the pixels could not be made, otherwise).
     pub fn apply(&mut self) {
-        if self.system.is_none() && self.handle.is_null() && !self.failed {
+        if self.system.is_none() && self.handle == 0 && !self.failed {
             let [w, h, x, y] = self.size;
-            self.handle = (self.fns.create)(self.pixels.as_ptr(), w, h, x, y);
-            self.failed = self.handle.is_null();
+            self.handle = (self.fns.create)(self.pixels.as_ptr(), w, h, x, y) as usize;
+            self.failed = self.handle == 0;
         }
-        if !self.handle.is_null() {
-            (self.fns.set)(self.handle);
+        if self.handle != 0 {
+            (self.fns.set)(self.handle as *mut c_void);
         } else {
             (self.fns.set_system)(self.system.unwrap_or(PLAT_CURSOR_HAND));
         }
@@ -60,66 +60,41 @@ impl Drop for EeWonPlatCursor {
         if APPLIED.compare_exchange(me, std::ptr::null_mut(), Ordering::Relaxed, Ordering::Relaxed).is_ok() {
             (self.fns.set)(std::ptr::null_mut());
         }
-        if !self.handle.is_null() {
-            (self.fns.destroy)(self.handle);
+        if self.handle != 0 {
+            (self.fns.destroy)(self.handle as *mut c_void);
         }
     }
 }
 
 /// A system cursor (`PlatSystemCursor`).
-#[no_mangle]
-pub extern "C" fn ee_won_plat_cursor_system(fns: &EeWonPlatCursorFns, cursor: u32) -> *mut EeWonPlatCursor {
-    Box::into_raw(Box::new(EeWonPlatCursor {
+pub fn new_system(fns: &EeWonPlatCursorFns, cursor: u32) -> Box<EeWonPlatCursor> {
+    Box::new(EeWonPlatCursor {
         fns: *fns,
         system: Some(cursor),
         pixels: Vec::new(),
         size: [0; 4],
-        handle: std::ptr::null_mut(),
+        handle: 0,
         failed: false,
-    }))
+    })
 }
 
 /// A cursor of `width` x `height` pixels (copied) with its hot spot.
-///
-/// # Safety
-/// `pixels` holds `width * height` values (or is NULL with a size of 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_cursor_pixels(
+pub fn new_pixels(
     fns: &EeWonPlatCursorFns,
-    pixels: *const u32,
+    pixels: &[u32],
     width: i32,
     height: i32,
     hot_x: i32,
     hot_y: i32,
-) -> *mut EeWonPlatCursor {
-    let n = (width.max(0) as usize) * (height.max(0) as usize);
-    // SAFETY: the contract
-    let px =
-        if n == 0 || pixels.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(pixels, n) }.to_vec() };
-    Box::into_raw(Box::new(EeWonPlatCursor {
+) -> Box<EeWonPlatCursor> {
+    Box::new(EeWonPlatCursor {
         fns: *fns,
         system: None,
-        pixels: px,
+        pixels: pixels.to_vec(),
         size: [width, height, hot_x, hot_y],
-        handle: std::ptr::null_mut(),
+        handle: 0,
         failed: false,
-    }))
-}
-
-/// # Safety
-/// `c` came from a constructor above, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_cursor_free(c: *mut EeWonPlatCursor) {
-    if !c.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(c) });
-    }
-}
-
-/// `PlatCursor::Apply`.
-#[no_mangle]
-pub extern "C" fn ee_won_plat_cursor_apply(c: &mut EeWonPlatCursor) {
-    c.apply();
+    })
 }
 
 #[cfg(test)]
@@ -176,41 +151,32 @@ mod tests {
     fn a_pixel_cursor_is_made_once_and_destroyed() {
         take();
         let px = [0xff00_00ffu32; 6];
-        // SAFETY: six pixels
-        let c = unsafe { ee_won_plat_cursor_pixels(&FNS, px.as_ptr(), 3, 2, 1, 0) };
-        // SAFETY: the box above
-        let r = unsafe { &mut *c };
-        r.apply();
-        r.apply();
+        let mut c = new_pixels(&FNS, &px, 3, 2, 1, 0);
+        c.apply();
+        c.apply();
         assert_eq!(take(), ["create 3x2 at 1,0", "set 1000", "set 1000"]);
         // the shape it still is goes back to the default before the cursor goes
-        // SAFETY: freed once
-        unsafe { ee_won_plat_cursor_free(c) };
+        drop(c);
         assert_eq!(take(), ["set 0", "destroy 1000"]);
     }
 
     fn system_cursors_and_failed_pixels() {
         take();
-        let a = ee_won_plat_cursor_system(&FNS, 2);
-        // SAFETY: the box above
-        unsafe { &mut *a }.apply();
+        let mut a = new_system(&FNS, 2);
+        a.apply();
         assert_eq!(take(), ["system 2"]);
         plat::FAIL.with(|f| *f.borrow_mut() = true);
         let px = [1u32; 4];
-        // SAFETY: four pixels
-        let b = unsafe { ee_won_plat_cursor_pixels(&FNS, px.as_ptr(), 2, 2, 0, 0) };
-        // SAFETY: the box above
-        let rb = unsafe { &mut *b };
-        rb.apply();
+        let mut b = new_pixels(&FNS, &px, 2, 2, 0, 0);
+        b.apply();
         // a failed create is not tried again: the hand shows
-        rb.apply();
+        b.apply();
         plat::FAIL.with(|f| *f.borrow_mut() = false);
         assert_eq!(take(), ["create 2x2 at 0,0", "system 1", "system 1"]);
         // a cursor that is not the shape any more leaves the shape alone when it goes
-        // SAFETY: freed once each
-        unsafe { ee_won_plat_cursor_free(a) };
+        drop(a);
         assert_eq!(take(), Vec::<String>::new());
-        unsafe { ee_won_plat_cursor_free(b) };
+        drop(b);
         assert_eq!(take(), ["set 0"]);
     }
 }

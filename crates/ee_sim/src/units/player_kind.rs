@@ -50,16 +50,6 @@ pub fn is_computer(p: u64) -> bool {
     kind_of(p) == EeUnitsPlayerKindTag::Computer
 }
 
-/// ee_game's export (the game log's income line)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use std::os::raw::c_long;
-    extern "C" {
-        pub(super) fn ee_game_log_income(player: u64, resource: c_long, amount: c_long);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
@@ -94,10 +84,7 @@ pub fn own_add_resource(p: u64, index: c_long, amount: c_long) {
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
     }
     #[cfg(not(test))]
-    // SAFETY: a live player
-    unsafe {
-        sys::ee_game_log_income(p, index, amount)
-    };
+    (crate::host::game().ee_game_log_income)(p, index, amount);
 }
 
 /// `EEPlayer::TakeResource`.
@@ -231,12 +218,10 @@ pub fn own_units_swapped(p: u64, swaps: *const c_void, n: usize, vector: u64) {
 /// # Safety
 /// `player` is a live player.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_add_resource(player: *mut c_void, index: c_long, amount: c_long) {
+pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: c_long, amount: c_long) {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_add_resource(p, index, amount) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_add_resource(p, index, amount),
         _ => own_add_resource(p, index, amount),
     }
 }
@@ -246,26 +231,19 @@ pub unsafe extern "C" fn ee_units_player_add_resource(player: *mut c_void, index
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_take_resource(player: *mut c_void, index: c_long, amount: c_long) {
+pub unsafe fn ee_units_player_take_resource(player: *mut c_void, index: c_long, amount: c_long) {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_take_resource(p, index, amount) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(p, index, amount),
         _ => own_take_resource(p, index, amount),
     }
 }
 
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_detach_unit(player: *mut c_void, unit: *mut c_void) {
-    match kind_of(player as u64) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_detach_unit(unit as u64) },
+pub fn detach_unit(player: u64, unit: u64) {
+    match kind_of(player) {
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_detach_unit(unit),
         // SAFETY: a live complex unit's record
         _ => unsafe {
             let c = (unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
@@ -295,75 +273,45 @@ pub unsafe extern "C" fn ee_units_player_can_produce(
 ) -> bool {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe {
+        EeUnitsPlayerKindTag::Computer => {
             cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason as u64)
-        },
+        }
         _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason as u64),
     }
 }
 
 /// `UnitPlaced(unit)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit_placed(player: *mut c_void, unit: *mut c_void) {
-    let p = player as u64;
+pub fn unit_placed(p: u64, unit: u64) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_unit_placed(p, unit as u64) },
-        _ => own_unit(p, 1, unit as u64, false),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_placed(p, unit),
+        _ => own_unit(p, 1, unit, false),
     }
 }
 
 /// `UnitTaken(unit, swapped)`.
-///
-/// # Safety
-/// As [`ee_units_player_unit_placed`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit_taken(player: *mut c_void, unit: *mut c_void, swapped: bool) {
-    let p = player as u64;
+pub fn unit_taken(p: u64, unit: u64, swapped: bool) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_unit_taken(p, unit as u64, swapped) },
-        _ => own_unit(p, 2, unit as u64, swapped),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_taken(p, unit, swapped),
+        _ => own_unit(p, 2, unit, swapped),
     }
 }
 
 /// `UnitCompleted(unit)`.
-///
-/// # Safety
-/// As [`ee_units_player_unit_placed`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit_completed(player: *mut c_void, unit: *mut c_void) {
-    let p = player as u64;
+pub fn unit_completed(p: u64, unit: u64) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_unit_completed(p, unit as u64) },
-        _ => own_unit(p, 3, unit as u64, false),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_completed(p, unit),
+        _ => own_unit(p, 3, unit, false),
     }
 }
 
 /// `DamageTaken(attacker, amount, unit)`.
-///
-/// # Safety
-/// As [`ee_units_player_unit_placed`] (`unit` a live unit).
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_damage_taken(
-    player: *mut c_void,
-    attacker: c_long,
-    amount: c_long,
-    unit: *mut c_void,
-) {
-    let p = player as u64;
+pub fn damage_taken(p: u64, attacker: c_long, amount: c_long, unit: u64) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_damage_taken(p, attacker, amount, unit as u64) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_damage_taken(p, attacker, amount, unit),
         _ => own_damage_taken(p, attacker, amount),
     }
 }
@@ -373,12 +321,10 @@ pub unsafe extern "C" fn ee_units_player_damage_taken(
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_epoch_media(player: *mut c_void, epoch: c_long, loaded: bool) {
+pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: c_long, loaded: bool) {
     let p = player as u64;
     if is_computer(p) {
-        // SAFETY: the caller's contract
-        unsafe { cp::ee_cp_pl_epoch_media(p, epoch, loaded) };
+        cp::ee_cp_pl_epoch_media(p, epoch, loaded);
     }
 }
 
@@ -387,12 +333,10 @@ pub unsafe extern "C" fn ee_units_player_epoch_media(player: *mut c_void, epoch:
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_epoch_reached(player: *mut c_void, epoch: c_long) {
+pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: c_long) {
     let p = player as u64;
     if is_computer(p) {
-        // SAFETY: the caller's contract
-        unsafe { cp::ee_cp_pl_epoch_reached(p, epoch) };
+        cp::ee_cp_pl_epoch_reached(p, epoch);
     }
 }
 
@@ -401,12 +345,10 @@ pub unsafe extern "C" fn ee_units_player_epoch_reached(player: *mut c_void, epoc
 /// # Safety
 /// As [`ee_units_player_add_resource`]; `from` is null or a live player.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: c_long, y: c_long) {
+pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: c_long, y: c_long) {
     let p = player as u64;
     if is_computer(p) {
-        // SAFETY: the caller's contract
-        unsafe { cp::ee_cp_pl_flare(p, from as u64, x, y) };
+        cp::ee_cp_pl_flare(p, from as u64, x, y);
     }
 }
 
@@ -415,12 +357,10 @@ pub unsafe extern "C" fn ee_units_player_flare_received(player: *mut c_void, fro
 /// # Safety
 /// As [`ee_units_player_unit_placed`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
+pub unsafe fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
     let p = player as u64;
     if is_computer(p) {
-        // SAFETY: the caller's contract
-        unsafe { cp::ee_cp_pl_unit_stranded(p, unit as u64) };
+        cp::ee_cp_pl_unit_stranded(p, unit as u64);
     }
 }
 
@@ -429,8 +369,7 @@ pub unsafe extern "C" fn ee_units_player_unit_stranded(player: *mut c_void, unit
 /// # Safety
 /// As [`ee_units_player_add_resource`]; `swaps` holds `n` pairs.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_units_swapped_kind(
+pub unsafe fn ee_units_player_units_swapped_kind(
     player: *mut c_void,
     swaps: *const c_void,
     n: usize,
@@ -447,17 +386,11 @@ pub unsafe extern "C" fn ee_units_player_units_swapped_kind(
 }
 
 /// `PayImprovement(class, improvement)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`]; `class` is null or a live unit class.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_pay_improvement(player: *mut c_void, class: *mut c_void, improvement: c_long) {
-    let p = player as u64;
+pub fn pay_improvement(p: u64, class: u64, improvement: c_long) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_pay_improvement(p, class as u64, improvement) },
-        _ => own_pay_improvement(p, class as u64, improvement),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay_improvement(p, class, improvement),
+        _ => own_pay_improvement(p, class, improvement),
     }
 }
 
@@ -470,8 +403,7 @@ pub unsafe extern "C" fn ee_units_player_pay_improvement(player: *mut c_void, cl
 pub unsafe extern "C" fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: c_long, fraction: f32) {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
         _ => own_pay(p, tech as u64, unit_type, fraction),
     }
 }
@@ -481,8 +413,7 @@ pub unsafe extern "C" fn ee_units_player_pay(player: *mut c_void, tech: *mut c_v
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_refresh_town_groups(player: *mut c_void) {
+pub unsafe fn ee_units_player_refresh_town_groups(player: *mut c_void) {
     if !is_computer(player as u64) {
         #[cfg(not(test))]
         // SAFETY: the caller's contract
@@ -499,42 +430,27 @@ pub unsafe extern "C" fn ee_units_player_refresh_town_groups(player: *mut c_void
 }
 
 /// `UnitGoalDone(unit)`.
-///
-/// # Safety
-/// As [`ee_units_player_unit_placed`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit_goal_done(player: *mut c_void, unit: *mut c_void) {
-    let p = player as u64;
+pub fn unit_goal_done(p: u64, unit: u64) {
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_unit_goal_done(p, unit as u64) },
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
+        // SAFETY: live player and unit handles
         _ => unsafe {
             crate::units::player_rest::game::ee_units_player_rest(
-                player,
+                p as usize as *mut c_void,
                 crate::units::player_rest::EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE,
-                unit as u64,
+                unit,
                 0,
                 0,
             );
         },
-        #[cfg(test)]
-        _ => {}
     }
 }
 
 /// `AvoidsEnemies(unit)`: a computer player's only (else false).
-///
-/// # Safety
-/// As [`ee_units_player_unit_placed`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_avoids_enemies(player: *mut c_void, unit: *mut c_void) -> bool {
-    let p = player as u64;
-    // SAFETY: the caller's contract
-    is_computer(p) && unsafe { cp::ee_cp_pl_avoids_enemies(p, unit as u64) }
+pub fn avoids_enemies(p: u64, unit: u64) -> bool {
+    is_computer(p) && cp::ee_cp_pl_avoids_enemies(p, unit)
 }
 
 /// `Clear()`.
@@ -546,8 +462,7 @@ pub unsafe extern "C" fn ee_units_player_avoids_enemies(player: *mut c_void, uni
 pub unsafe extern "C" fn ee_units_player_clear(player: *mut c_void) {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_clear(p) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),
         _ => own_clear(p),
     }
 }
@@ -557,16 +472,10 @@ pub unsafe extern "C" fn ee_units_player_clear(player: *mut c_void) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_repair_pointers(
-    player: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-) -> c_long {
+pub unsafe fn ee_units_player_repair_pointers(player: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe { cp::ee_cp_pl_repair_pointers(p, major, minor) },
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),
         _ => own_repair_pointers(p, major, minor),
     }
 }

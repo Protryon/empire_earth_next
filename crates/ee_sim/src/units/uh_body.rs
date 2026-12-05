@@ -659,10 +659,6 @@ pub(crate) mod game {
     use super::*;
     use std::ffi::c_void;
 
-    extern "C" {
-        fn ee_units_uh_host(op: i32, a: u64, b: u64, c: i64, d: i64, f: *mut f32) -> i64;
-    }
-
     /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
     pub(crate) struct UhGame;
 
@@ -683,7 +679,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
                     return v;
                 }
-                ee_units_uh_host(op, a, b, c, d, f.as_mut_ptr())
+                (crate::host::game().ee_units_uh_host)(op, a, b, c, d, f.as_mut_ptr())
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
@@ -694,12 +690,10 @@ pub(crate) mod game {
             crate::units::patrol_group::ee_units_pg_new() as usize as u64
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
-            // SAFETY: a live patrol group
-            unsafe { crate::units::patrol_group::ee_units_pg_add_point(group as usize as *mut _, x, y, player) }
+            crate::units::patrol_group::game_add_point(group, x, y, player)
         }
         fn pg_dereference(&mut self, group: u64) {
-            // SAFETY: as above
-            unsafe { crate::units::patrol_group::ee_units_pg_dereference(group as usize as *mut _) }
+            crate::units::patrol_group::game_dereference(group)
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64) {
             // SAFETY: a live class and player, the host's new list

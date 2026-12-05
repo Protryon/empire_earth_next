@@ -391,6 +391,30 @@ impl EeAStarFlood {
         self.serials.dedup();
         &self.serials
     }
+
+    pub fn size(&self) -> (i32, i32) {
+        (self.st.width, self.st.height)
+    }
+
+    pub fn state(&self) -> &EeAStarFloodState {
+        &self.state
+    }
+
+    pub fn state_mut(&mut self) -> &mut EeAStarFloodState {
+        &mut self.state
+    }
+
+    pub fn set_check_corners(&mut self, on: bool) {
+        self.m.check_corners = on;
+    }
+
+    pub fn tiles(&self) -> &[EePoint] {
+        &self.tiles
+    }
+
+    pub fn stale(&self) -> &[EePoint] {
+        &self.stale
+    }
 }
 
 // ---- the continental chains (`EEAIContinentManager::NumberContinentChains` with
@@ -641,148 +665,6 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
         let nodes: Vec<EeAStarNodeView> = st.list(list).into_iter().map(|n| graph_view(st, n)).collect();
         cap.nodes(&nodes);
     }
-}
-
-// ---- the C interface
-
-/// A new fill of `kind` (its machine's `mType`) on a map of `map_size`.
-#[no_mangle]
-pub extern "C" fn ee_astar_flood_new(kind: EeAStarFloodKind, machine_type: i32, map_size: i32) -> *mut EeAStarFlood {
-    Box::into_raw(Box::new(EeAStarFlood::new(kind, machine_type, map_size)))
-}
-
-/// # Safety
-/// `f` from `ee_astar_flood_new` (or null), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_free(f: *mut EeAStarFlood) {
-    if !f.is_null() {
-        drop(unsafe { Box::from_raw(f) });
-    }
-}
-
-/// # Safety
-/// `f` from `ee_astar_flood_new`, not in use elsewhere.
-unsafe fn fl<'a>(f: *mut EeAStarFlood) -> &'a mut EeAStarFlood {
-    // SAFETY: the caller's contract
-    unsafe { &mut *f }
-}
-
-/// `Init(width, height)`.
-///
-/// # Safety
-/// As `fl`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_init(f: *mut EeAStarFlood, width: i32, height: i32) {
-    unsafe { fl(f) }.init(width, height);
-}
-
-/// The id the fills gave tile (x, y) (on the grid).
-///
-/// # Safety
-/// `f` from `ee_astar_flood_new`, initialised (a fill's view may ask it while another fill runs).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_id(f: *const EeAStarFlood, x: i32, y: i32) -> u32 {
-    unsafe { &*f }.id_at(x, y)
-}
-
-/// The continent tile's kind, the hill tile's continent.
-///
-/// # Safety
-/// As `ee_astar_flood_id`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_extra(f: *const EeAStarFlood, x: i32, y: i32) -> u16 {
-    unsafe { &*f }.extra_at(x, y)
-}
-
-/// The grid's width and height (`GetWidth`, `GetHeight`).
-///
-/// # Safety
-/// As `fl`; `out` holds two writable values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_size(f: *const EeAStarFlood, out: *mut i32) {
-    let f = unsafe { &*f };
-    unsafe {
-        *out = f.st.width;
-        *out.add(1) = f.st.height;
-    }
-}
-
-/// The goal's members (the next ids, the fill states), read and written by the pass between fills.
-///
-/// # Safety
-/// As `fl`; the pointer lives as long as the fill.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_state(f: *mut EeAStarFlood) -> *mut EeAStarFloodState {
-    &mut unsafe { fl(f) }.state
-}
-
-/// The machine's `mCheckCorners`.
-///
-/// # Safety
-/// As `fl`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_set_check_corners(f: *mut EeAStarFlood, on: bool) {
-    unsafe { fl(f) }.m.check_corners = on;
-}
-
-/// `Run()` from (x, y) towards (goal_x, goal_y) over the view.
-///
-/// # Safety
-/// As `fl`; `view` valid, its functions callable (they may read other fills, never this one).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_run(
-    f: *mut EeAStarFlood,
-    x: i32,
-    y: i32,
-    goal_x: i32,
-    goal_y: i32,
-    cb: *const EeAStarViewCallbacks,
-) {
-    unsafe { fl(f) }.run((x, y), (goal_x, goal_y), unsafe { &*cb });
-}
-
-/// `CollectTiles()` under `id`; the tiles stay readable until `ee_astar_flood_finish`.
-///
-/// # Safety
-/// As `fl`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_collect(f: *mut EeAStarFlood, id: u32, count: *mut usize) -> *const EePoint {
-    let f = unsafe { fl(f) };
-    let n = f.collect(id);
-    unsafe { *count = n };
-    f.tiles.as_ptr()
-}
-
-/// The end of the goal's `Create*`: `hull_bounds` the area's hull bounds (null: the fill's tile bounds).
-///
-/// # Safety
-/// As `fl`; `hull_bounds` null or readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_finish(f: *mut EeAStarFlood, hull_bounds: *const AStarRect) {
-    let bounds = if hull_bounds.is_null() { None } else { Some(unsafe { *hull_bounds }) };
-    unsafe { fl(f) }.finish(bounds);
-}
-
-/// The choke point's area serials, sorted and without repeats.
-///
-/// # Safety
-/// As `fl`; `count` writable; the serials stay readable until `ee_astar_flood_finish`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_serials(f: *mut EeAStarFlood, count: *mut usize) -> *const u32 {
-    let s = unsafe { fl(f) }.unique_serials();
-    unsafe { *count = s.len() };
-    s.as_ptr()
-}
-
-/// `EEAIAStarPathSectorGoal::mStaleTiles`.
-///
-/// # Safety
-/// As `fl`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_flood_stale(f: *mut EeAStarFlood, count: *mut usize) -> *const EePoint {
-    let f = unsafe { fl(f) };
-    unsafe { *count = f.stale.len() };
-    f.stale.as_ptr()
 }
 
 /// The unit tests' C views (a callbacks struct whose every query panics).

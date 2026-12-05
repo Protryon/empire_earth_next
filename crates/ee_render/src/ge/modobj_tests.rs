@@ -867,22 +867,10 @@ fn prepare_transforms_applies_the_graphics_scale() {
     }
 }
 
-/// The physical walks' table reads a model in place (`physical_walk.rs`, `ee_ge_physical_models`).
+/// The physical walks' table reads a model in place (`physical_walk.rs`, `GameModels`).
 #[test]
 fn the_physical_table_reads_the_model_in_place() {
-    use crate::ge::physical_walk::{ee_ge_physical_models, EeGePhysicalModels, GePhysicalMaterial};
-    unsafe extern "C" fn triangle(_: *const c_void, _: c_ulong, _: c_ulong, _: c_ulong, _: c_ulong, _: *mut Ge3DPoint) {
-    }
-    unsafe extern "C" fn retry(
-        _: *const c_void,
-        _: *const GeTransformation,
-        _: c_ulong,
-        _: f32,
-        _: *const ee_base::math::types::Ge3DLine,
-        _: c_ulong,
-    ) -> bool {
-        true
-    }
+    use crate::ge::physical_walk::{GameModels, Models};
     with(|w| *w = World::default());
     let n = testing::new_ustring("p");
     let h = new_object(Kind::Model(std::ptr::null_mut()));
@@ -893,26 +881,19 @@ fn the_physical_table_reads_the_model_in_place() {
         let m: *mut EeGeMat = cppobj::counted(*(ee_ge_mod_ptr(p, EeGeModPtr::Materials) as *const usize));
         ee_ge_mat_set(m, EeGeMatField::VertexStart, 0, 7);
         ee_ge_mat_set(m, EeGeMatField::PolygonLength, 0, 3);
-        let mut table = std::mem::MaybeUninit::<EeGePhysicalModels>::uninit();
-        ee_ge_physical_models(triangle, retry, table.as_mut_ptr());
-        let t = table.assume_init();
         let model = h as *const c_void;
-        assert!(!(t.has_parent)(model));
-        assert_eq!((t.material_count)(model), 1);
-        assert_eq!((t.lod_count)(model), 1);
-        assert_eq!((t.sub_model_count)(model), 0);
-        assert_eq!((t.polygon_count)(model, 0), 3);
-        let mut out = GePhysicalMaterial { vertex_start: 0, polygon_start: 9, polygon_length: 0 };
-        (t.material)(model, 0, 0, &mut out);
+        assert!(!GameModels.has_parent(model));
+        assert_eq!(GameModels.material_count(model), 1);
+        assert_eq!(GameModels.lod_count(model), 1);
+        assert_eq!(GameModels.sub_model_count(model), 0);
+        assert_eq!(GameModels.polygon_count(model, 0), 3);
+        let out = GameModels.material(model, 0, 0);
         assert_eq!((out.vertex_start, out.polygon_start, out.polygon_length), (7, 0, 3));
-        let mut b = GeBoundingBox::default();
-        (t.bbox)(model, 1, &mut b);
+        let b = GameModels.bbox(model, 1);
         assert_eq!((b.width, b.height, b.depth), (1.0, 1.0, 1.0));
-        let mut x = GeTransformation::default();
-        (t.internal_transform)(model, 1, &mut x);
+        let x = GameModels.internal_transform(model, 1);
         assert_eq!(x, GeTransformation::IDENTITY);
-        assert_eq!((t.radius)(model, 0), *(ee_ge_mod_ptr(p, EeGeModPtr::BoundingRadii) as *const f32));
-        assert!((t.retry_line)(model, &x, 0, 1.0, std::ptr::null(), 0));
+        assert_eq!(GameModels.radius(model, 0), *(ee_ge_mod_ptr(p, EeGeModPtr::BoundingRadii) as *const f32));
         EeGeModel::destroy(p);
         testing::delete_ustring(n);
     }

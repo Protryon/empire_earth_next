@@ -77,8 +77,7 @@ extern "C" fn host(op: EeWonImageHost, a: isize, b: isize, c: isize, d: isize) -
         H::Wrap => {
             let rec = EeWonDisplayContextRec { surface: a as *mut EeWonSurface, graphics: 0, pixel_scale: 0.0 };
             let h = fake_rec(What::Img(a as *mut EeWonImage), 0, rec);
-            // SAFETY: a live image
-            unsafe { ee_won_image_bind(a as *const EeWonImage, h) };
+            ee_won_image_bind(a as *const EeWonImage, h);
             h
         }
         H::GfxTrans => {
@@ -156,8 +155,7 @@ fn get(h: isize, field: EeWonImageField) -> isize {
     unsafe { ee_won_image_get(rust(h), field) }
 }
 fn call(h: isize, c: EeWonImageCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
-    // SAFETY: a live handle
-    unsafe { ee_won_image_call(rust(h), c, a, b, cc, d) }
+    ee_won_image_call(rust(h), c, a, b, cc, d)
 }
 fn pixels32<'a>(h: isize) -> &'a mut [u32] {
     let n = (get(h, EeWonImageField::Width) * get(h, EeWonImageField::Height)) as usize;
@@ -265,8 +263,7 @@ fn native_images_scale_mask_and_copy() {
     assert_eq!(call(d, EeWonImageCall::Graphics, 0, 0, 0, 0), g);
     // the native draws onto another's context
     let ctx = get(n, EeWonImageField::Context);
-    // SAFETY: a live image
-    unsafe { ee_won_image_draw(rust(nat), ctx, 1, 0, 0, 0, 2, 2) };
+    ee_won_image_draw(rust(nat), ctx, 1, 0, 0, 0, 2, 2);
     for h in [n, m, r, nat, raw, d] {
         release(h);
     }
@@ -285,16 +282,14 @@ fn program_images_draw_through_the_graphics() {
     unsafe { (*(ctx as *mut Fake)).rec.graphics = g };
     let ms = own(ee_won_image_new_ms(host, 7, 0, 10, 8));
     take_log();
-    // SAFETY: a live image
-    unsafe { ee_won_image_draw(rust(ms), ctx, 3, 4, 0, 0, 10, 8) };
+    ee_won_image_draw(rust(ms), ctx, 3, 4, 0, 0, 10, 8);
     let l = take_log();
     assert_eq!(l.first().unwrap(), "op 11 3 4 0 0 slot false");
     assert_eq!(l.last().unwrap(), "op 11 -3 -4 0 0 slot false");
     // the push button's face between them
     assert!(l.len() > 2, "{l:?}");
     // a part of it: clipped
-    // SAFETY: a live image
-    unsafe { ee_won_image_draw(rust(ms), ctx, 0, 0, 1, 1, 2, 2) };
+    ee_won_image_draw(rust(ms), ctx, 0, 0, 1, 1, 2, 2);
     let l = take_log();
     assert_eq!(l[1], "op 9 1 1 2 2 slot false");
     assert_eq!(l[l.len() - 2], "op 10 0 0 0 0 slot false");
@@ -305,8 +300,7 @@ fn program_images_draw_through_the_graphics() {
     let raw = own(ee_won_image_new_raw32(host, 4, 4));
     let st = own(ee_won_image_new_stretch(host, raw, 1, 1, 1, 1));
     call(st, EeWonImageCall::SetSize, 6, 5, 0, 0);
-    // SAFETY: a live image
-    unsafe { ee_won_image_draw(rust(st), ctx, 0, 0, 0, 0, 6, 5) };
+    ee_won_image_draw(rust(st), ctx, 0, 0, 0, 0, 6, 5);
     let l = take_log();
     assert!(l.iter().any(|s| s.starts_with("op 7 0 ") && s.ends_with("slot true")), "{l:?}");
     // SAFETY: a live image
@@ -345,8 +339,7 @@ fn delay_images_decode_once() {
     let i = own(unsafe { ee_won_image_new_delay(host, p.as_ptr(), p.len(), 4, 5) });
     assert_eq!(get(i, EeWonImageField::Width), 4);
     assert_eq!(call(i, EeWonImageCall::Native, 0, 0, 0, 0), 0);
-    // SAFETY: a live image
-    unsafe { ee_won_image_draw(rust(i), 0, 0, 0, 0, 0, 4, 5) };
+    ee_won_image_draw(rust(i), 0, 0, 0, 0, 0, 4, 5);
     assert_eq!(DECODES.with(Cell::get), 1);
     assert_eq!(call(i, EeWonImageCall::Duplicate, 0, 0, 0, 0), 0);
     release(i);

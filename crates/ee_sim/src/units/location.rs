@@ -354,21 +354,9 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
 ///
 /// # Safety
 /// `out` must point to a writable record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_location_goal_get(goal: u64, out: *mut EeUnitsLocationGoal) {
+pub unsafe fn ee_units_location_goal_get(goal: u64, out: *mut EeUnitsLocationGoal) {
     // SAFETY: the caller's contract
     unsafe { *out = get(goal) };
-}
-
-/// The goal's record replaced by `*record` (the accessors' setters: the location, the group movement flag, the
-/// group path state).
-///
-/// # Safety
-/// `record` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_location_goal_set(goal: u64, record: *const EeUnitsLocationGoal) {
-    // SAFETY: the caller's contract
-    put(goal, unsafe { *record });
 }
 
 #[cfg(test)]

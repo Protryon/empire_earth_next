@@ -189,7 +189,7 @@ fn can_move_on_terrain(u: &UnitView<'_>, terrain: i32) -> bool {
 /// The manager's `GetContinentAt(x, y)`: the continent object, 0 for none.
 fn continent_at(x: i64, y: i64) -> u64 {
     let Some(r) = cm_record() else { return 0 };
-    match crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long) {
+    match r.continent_id_at(x as c_long, y as c_long) {
         0 => 0,
         id => cm_table(EeAStarCmTable::Continents).get(id as usize).copied().unwrap_or(0),
     }
@@ -198,7 +198,7 @@ fn continent_at(x: i64, y: i64) -> u64 {
 /// The manager's `GetPathSubSectorAt(x, y)`: 0 for none.
 pub(crate) fn sub_sector_at(x: i64, y: i64) -> u64 {
     let Some(r) = cm_record() else { return 0 };
-    match crate::astar::cm_io::sub_sector_id_at(r, x as c_long, y as c_long) {
+    match r.sub_sector_id_at(x as c_long, y as c_long) {
         0 => 0,
         id => cm_table(EeAStarCmTable::PathSubSectors).get(id as usize).copied().unwrap_or(0),
     }
@@ -251,8 +251,7 @@ fn resolve(_id: u32) -> u64 {
 
 #[cfg(not(test))]
 fn reference(unit: u64, add: bool) {
-    // SAFETY: a live unit (the C++ host's Reference / Dereference)
-    unsafe { crate::astar::modifier_obj::ee_astar_mod_host_unit_reference(unit, add) }
+    crate::astar::modifier_obj::mod_host_unit_reference(unit, add)
 }
 
 #[cfg(test)]
@@ -282,9 +281,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             let map = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle());
             let region = crate::astar::modifier_obj::influence_region_size() as c_long;
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
-            i64::from(unsafe {
-                crate::astar::cm_passes::ee_astar_cm_rebuild(crate::astar::world_view::cm_ptr(), map, region)
-            })
+            i64::from(unsafe { crate::astar::cm_passes::rebuild(map, region) })
         }
         EE_PATH_GAME_TIME => WorldView::global(&t).map_or(0, |w| i64::from(w.game_time() as u32)),
         EE_PATH_SUB_SECTORS => cm_table(EeAStarCmTable::PathSubSectors).len() as i64,
@@ -339,11 +336,8 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             let u = unit(&t, h)?;
             let (x, y) = u.tile_xy();
             let on = cm_record().is_some_and(|r| (x as c_ulong) < r.width && (y as c_ulong) < r.height);
-            io.i[0] = if on {
-                cm_record().map_or(0, |r| i64::from(crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long)))
-            } else {
-                0
-            };
+            io.i[0] =
+                if on { cm_record().map_or(0, |r| i64::from(r.continent_id_at(x as c_long, y as c_long))) } else { 0 };
             let computer = u.player().is_some_and(|p| p.has_computer_player());
             let transport = u.class().is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
             io.i[1] = i64::from(!(computer && !transport));

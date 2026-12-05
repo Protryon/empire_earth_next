@@ -449,7 +449,6 @@ impl EeTimeTimer {
 ///
 /// # Safety
 /// `user` is a live [`EeTimeTimer`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_time_timer_proc(user: *mut c_void) {
     (*(user as *const EeTimeTimer)).fire(&PlatTimers)
 }
@@ -459,35 +458,30 @@ pub unsafe extern "C" fn ee_time_timer_proc(user: *mut c_void) {
 
 /// `TMInitialize`'s part: the 1 ms timer resolution and the counter's frequencies (C++ registers
 /// [`ee_time_shutdown`]).
-#[no_mangle]
-pub extern "C" fn ee_time_initialize() {
+pub fn ee_time_initialize() {
     plat::PlatTimeBeginPeriod(1);
     TIME.initialize(&PlatClock);
 }
 
 /// `TMInitialize`: [`ee_time_initialize`], then [`ee_time_shutdown`] registered with the engine's shutdown list
 /// (ee_util; always 0, `kErrorOK`).
-#[no_mangle]
-pub extern "C" fn ee_time_system_initialize() -> std::ffi::c_long {
+pub fn ee_time_system_initialize() -> std::ffi::c_long {
     ee_time_initialize();
     crate::util::ee_util_register_shutdown(ee_time_shutdown)
 }
 
 /// The Time Manager's shutdown (`URegisterShutdown`): the timer resolution restored.
-#[no_mangle]
 pub extern "C" fn ee_time_shutdown(_forced: bool) {
     plat::PlatTimeEndPeriod(1);
 }
 
 /// `TMGetTime`: milliseconds (32 bits on every data model), or the time pinned on this thread.
-#[no_mangle]
-pub extern "C" fn ee_time_get() -> u32 {
+pub fn ee_time_get() -> u32 {
     TIME.time(&PlatClock, PINNED.with(Cell::get))
 }
 
 /// Pins `TMGetTime` on the calling thread to `time` (-1: the clock again). TEST ONLY: EE-SIM's scripted editor.
-#[no_mangle]
-pub extern "C" fn ee_time_pin(time: i64) {
+pub fn ee_time_pin(time: i64) {
     PINNED.with(|p| p.set(time))
 }
 
@@ -521,8 +515,7 @@ impl EeTimeOfDay {
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_of_day(out: *mut EeTimeOfDay) {
+pub unsafe fn ee_time_of_day(out: *mut EeTimeOfDay) {
     let mut local = plat::PlatDateTime::default();
     plat::PlatGetLocalTime(&mut local);
     *out = EeTimeOfDay::from_local(&local);
@@ -532,70 +525,60 @@ pub unsafe extern "C" fn ee_time_of_day(out: *mut EeTimeOfDay) {
 ///
 /// # Safety
 /// `poll` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_init(poll: *mut EeTimePoll, delay: u32, unit: u32, start: bool) {
+pub unsafe fn ee_time_poll_init(poll: *mut EeTimePoll, delay: u32, unit: u32, start: bool) {
     *poll = EeTimePoll::new(&TIME, &PlatClock, delay, unit, start);
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_is_running(poll: *const EeTimePoll) -> bool {
+pub unsafe fn ee_time_poll_is_running(poll: *const EeTimePoll) -> bool {
     (*poll).running
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_time_left(poll: *const EeTimePoll) -> u32 {
+pub unsafe fn ee_time_poll_time_left(poll: *const EeTimePoll) -> u32 {
     (*poll).time_left(&TIME, &PlatClock)
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_set_time_delay(poll: *mut EeTimePoll, delay: u32) {
+pub unsafe fn ee_time_poll_set_time_delay(poll: *mut EeTimePoll, delay: u32) {
     (*poll).set_time_delay(delay)
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_start(poll: *mut EeTimePoll) {
+pub unsafe fn ee_time_poll_start(poll: *mut EeTimePoll) {
     (*poll).start(&PlatClock)
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_stop(poll: *mut EeTimePoll) {
+pub unsafe fn ee_time_poll_stop(poll: *mut EeTimePoll) {
     (*poll).running = false;
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_pause(poll: *mut EeTimePoll) {
+pub unsafe fn ee_time_poll_pause(poll: *mut EeTimePoll) {
     (*poll).pause(&TIME, &PlatClock)
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_resume(poll: *mut EeTimePoll) {
+pub unsafe fn ee_time_poll_resume(poll: *mut EeTimePoll) {
     (*poll).resume(&TIME, &PlatClock)
 }
 
 /// # Safety
 /// `poll` is a live poll.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_poll(poll: *mut EeTimePoll) -> u32 {
+pub unsafe fn ee_time_poll_poll(poll: *mut EeTimePoll) -> u32 {
     (*poll).poll(&TIME, &PlatClock)
 }
 
 /// `TMTimer`'s constructor -> the timer ([`ee_time_timer_free`] stops and frees it).
-#[no_mangle]
-pub extern "C" fn ee_time_timer_new(interval: u32, unit: u32, repeating: bool) -> *mut EeTimeTimer {
+pub fn ee_time_timer_new(interval: u32, unit: u32, repeating: bool) -> *mut EeTimeTimer {
     Box::into_raw(Box::new(EeTimeTimer::new(interval, unit, repeating)))
 }
 
@@ -603,8 +586,7 @@ pub extern "C" fn ee_time_timer_new(interval: u32, unit: u32, repeating: bool) -
 ///
 /// # Safety
 /// `timer` came from [`ee_time_timer_new`] and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_free(timer: *mut EeTimeTimer) {
+pub unsafe fn ee_time_timer_free(timer: *mut EeTimeTimer) {
     if !timer.is_null() {
         (*timer).stop(&PlatTimers);
         drop(Box::from_raw(timer));
@@ -615,36 +597,31 @@ pub unsafe extern "C" fn ee_time_timer_free(timer: *mut EeTimeTimer) {
 ///
 /// # Safety
 /// `timer` is a live timer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_set_event(timer: *const EeTimeTimer, event: *mut c_void) -> c_int {
+pub unsafe fn ee_time_timer_set_event(timer: *const EeTimeTimer, event: *mut c_void) -> c_int {
     (*timer).set_event(event)
 }
 
 /// # Safety
 /// `timer` is a live timer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_set_interval(timer: *const EeTimeTimer, interval: u32, unit: u32) -> c_int {
+pub unsafe fn ee_time_timer_set_interval(timer: *const EeTimeTimer, interval: u32, unit: u32) -> c_int {
     (*timer).set_interval(interval, unit)
 }
 
 /// # Safety
 /// `timer` is a live timer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_set_type(timer: *const EeTimeTimer, timer_type: u32) -> c_int {
+pub unsafe fn ee_time_timer_set_type(timer: *const EeTimeTimer, timer_type: u32) -> c_int {
     (*timer).set_timer_type(timer_type)
 }
 
 /// # Safety
 /// `timer` is a live timer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_start(timer: *const EeTimeTimer) -> c_int {
+pub unsafe fn ee_time_timer_start(timer: *const EeTimeTimer) -> c_int {
     (*timer).start(&PlatTimers)
 }
 
 /// # Safety
 /// `timer` is a live timer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_time_timer_stop(timer: *const EeTimeTimer) -> c_int {
+pub unsafe fn ee_time_timer_stop(timer: *const EeTimeTimer) -> c_int {
     (*timer).stop(&PlatTimers)
 }
 

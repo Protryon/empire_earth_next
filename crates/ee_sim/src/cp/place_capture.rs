@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::plat_sys::thread::imp::PlatCurrentThreadId;
 
 use super::fields::EeCpFields;
-use super::lists::{centers_digest, lists, lists_digest};
+use super::lists::{centers_digest, lists_digest};
 use super::placement::{placement_digest, EeCpPlacement};
 use crate::app::capture_record::{self, FNV_BASIS};
 use crate::world::view::{PlayerView, UnitView, WorldRead};
@@ -111,7 +111,7 @@ unsafe fn player_placement(player: u64) -> u64 {
 }
 
 impl EeCpPlaceScope {
-    fn word(&mut self, w: u32) {
+    pub(crate) fn word(&mut self, w: u32) {
         self.words.push(w);
     }
     /// The placement's state: the town centre tile, then its data's digest (placement_digest).
@@ -147,8 +147,7 @@ impl EeCpPlaceScope {
         let h = fields_hash(fields);
         self.word(h as u32);
         self.word((h >> 32) as u32);
-        // SAFETY: a live computer player's lists
-        for w in lists_digest(unsafe { lists(fields) }) {
+        for w in lists_digest(fields.lists()) {
             self.word(w);
         }
         // SAFETY: as above
@@ -163,40 +162,28 @@ impl EeCpPlaceScope {
 }
 
 /// Opens a scope of `method` for the computer player `player` (its `EEPlayer*`; 0: none), CPEV when `events`.
-/// Null when it does not record; close it with [`ee_cp_scope_end`] and the same `events` either way.
-///
-/// # Safety
-/// `player` is 0 or a live `EEComputerPlayer`'s `EEPlayer*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_begin(player: u64, method: u32, events: bool) -> *mut EeCpPlaceScope {
+/// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
+pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
     let active = capture_record::active();
     // SAFETY: the platform's thread id
     let thread = if events && active { unsafe { PlatCurrentThreadId() } } else { 0 };
     if !enter(events, active, thread) {
-        return std::ptr::null_mut();
+        return None;
     }
     let player_id = if player == 0 {
         0xffff_ffff
     } else {
+        // SAFETY: the simulation thread holds the world; `player` is a live player handle
         let t = unsafe { WorldRead::begin() };
-        // SAFETY: the caller's contract
         unsafe { PlayerView::of(&t, player) }.map_or(0xffff_ffff, |p| p.id())
     };
-    Box::into_raw(Box::new(EeCpPlaceScope { player, events, method, player_id, words: Vec::new() }))
+    Some(EeCpPlaceScope { player, events, method, player_id, words: Vec::new() })
 }
 
 /// Closes a scope: a recording one appends the player's state (CPEV) and commits its record.
-///
-/// # Safety
-/// `scope` is null or [`ee_cp_scope_begin`]'s, not closed yet; `events` is the one it was opened with.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_end(scope: *mut EeCpPlaceScope, events: bool) {
+pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
     leave(events);
-    if scope.is_null() {
-        return;
-    }
-    // SAFETY: the caller's contract
-    let mut s = unsafe { Box::from_raw(scope) };
+    let Some(mut s) = scope else { return };
     if s.events {
         // SAFETY: the scope's player is live for the call it wraps
         unsafe { s.player_state() };
@@ -204,66 +191,36 @@ pub unsafe extern "C" fn ee_cp_scope_end(scope: *mut EeCpPlaceScope, events: boo
     record(&s).commit();
 }
 
-/// A word (an input, an output, a flag).
-///
-/// # Safety
-/// `scope` is null or an open scope.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_word(scope: *mut EeCpPlaceScope, word: u32) {
-    // SAFETY: the caller's contract
-    if let Some(s) = unsafe { scope.as_mut() } {
-        s.word(word);
+impl EeCpPlaceScope {
+    /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
+    pub fn record_unit(&mut self, unit: u64) {
+        // SAFETY: the simulation thread holds the world; `unit` is 0 or a live unit
+        let t = unsafe { WorldRead::begin() };
+        let id = unsafe { UnitView::of(&t, unit) }.map_or(0xffff_fffe, |u| u.id());
+        self.word(id);
     }
-}
 
-/// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
-///
-/// # Safety
-/// `scope` is null or an open scope; `unit` is 0 or a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_unit(scope: *mut EeCpPlaceScope, unit: u64) {
-    // SAFETY: the caller's contract
-    let Some(s) = (unsafe { scope.as_mut() }) else { return };
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let id = unsafe { UnitView::of(&t, unit) }.map_or(0xffff_fffe, |u| u.id());
-    s.word(id);
-}
-
-/// The placement's state (`placement` an `EECPPlacement*`; 0: nothing).
-///
-/// # Safety
-/// `scope` is null or an open scope; `placement` is 0 or a live placement.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_state(scope: *mut EeCpPlaceScope, placement: u64) {
-    // SAFETY: the caller's contract
-    if let Some(s) = unsafe { scope.as_mut() } {
-        // SAFETY: as above
-        unsafe { s.state(placement) };
+    /// The placement's state (`placement` an `EECPPlacement*`; 0: nothing).
+    pub fn record_state(&mut self, placement: u64) {
+        // SAFETY: `placement` is 0 or a live placement
+        unsafe { self.state(placement) };
     }
-}
 
-/// Every resource centre of the computer player `player` (its `EEPlayer*`): their count and FNV-1a 64.
-///
-/// # Safety
-/// `scope` is null or an open scope; `player` is 0 or a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scope_centers(scope: *mut EeCpPlaceScope, player: u64) {
-    // SAFETY: the caller's contract
-    let Some(s) = (unsafe { scope.as_mut() }) else { return };
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(p) = (unsafe { PlayerView::of(&t, player) }) else { return };
-    // SAFETY: a computer player's record and its lists
-    for w in centers_digest(unsafe { lists(p.computer_fields().ptr()) }) {
-        s.word(w);
+    /// Every resource centre of the computer player `player` (its `EEPlayer*`): their count and FNV-1a 64.
+    pub fn record_centers(&mut self, player: u64) {
+        // SAFETY: the simulation thread holds the world; `player` is 0 or a live computer player
+        let t = unsafe { WorldRead::begin() };
+        let Some(p) = (unsafe { PlayerView::of(&t, player) }) else { return };
+        // SAFETY: a computer player's record
+        for w in centers_digest(unsafe { &*p.computer_fields().ptr() }.lists()) {
+            self.word(w);
+        }
     }
 }
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-#[no_mangle]
-pub extern "C" fn ee_cp_capture_thread() {
+pub fn ee_cp_capture_thread() {
     if EVENT_THREAD.load(Ordering::Relaxed) == 0 && capture_record::active() {
         // SAFETY: the platform's thread id
         EVENT_THREAD.store(unsafe { PlatCurrentThreadId() }, Ordering::Relaxed);

@@ -9,7 +9,7 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::effect_store::EffectStore;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::farm::{self, EeGfxFarmField, FarmTerrain};
+use crate::gfx::farm::FarmTerrain;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::volcano::{self, EeGfxVolcanoArea, EeGfxVolcanoBuilt, EeGfxVolcanoSizes, VolcanoTerrain};
 
@@ -53,27 +53,6 @@ impl FarmTerrain for CppFarmTerrain {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         // SAFETY: as above
         unsafe { (self.0.mesh_z)(self.0.context, x, y) }
-    }
-}
-
-/// `EEE3DFarm::BuildGroundModel`'s mesh into `vertices` and `triangles`; returns the models' place.
-///
-/// # Safety
-/// `field` is valid; the arrays hold `vertex_count` and `triangle_count` writable records (or are null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_farm_ground(
-    field: *const EeGfxFarmField,
-    terrain: EeGfxFarmTerrain,
-    vertices: *mut EeGfxMeshVertex,
-    vertex_count: usize,
-    triangles: *mut EeGfxMeshTriangle,
-    triangle_count: usize,
-) -> Ge3DPoint {
-    // SAFETY: the function's contract (the field copied first)
-    unsafe {
-        let f = *field;
-        let mut mesh = Mesh::new(slice_mut(vertices, vertex_count), slice_mut(triangles, triangle_count));
-        farm::ground(&f, &mut CppFarmTerrain(terrain), &mut mesh)
     }
 }
 

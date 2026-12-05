@@ -13,7 +13,7 @@ thread_local! {
     static W: RefCell<World> = RefCell::new(World::default());
 }
 
-unsafe extern "C" fn host(_me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize {
+fn host(_me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize {
     use EeWonTipOp::*;
     W.with(|w| {
         let mut w = w.borrow_mut();

@@ -12,8 +12,9 @@
 //! Every method is the original's statements in order with the calls out at the same points (`guitree` and
 //! `guimulti` keep the decisions). The states are behind `RefCell`s never borrowed across a call out.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use crate::guidraw::{
     EeWonDrawOp, EE_WON_DRAW_DOTTED_LINE, EE_WON_DRAW_LINE, EE_WON_DRAW_RECT, EE_WON_DRAW_SET_SYS_COLOR,
@@ -35,8 +36,7 @@ fn call_host(host: EeWonGuiHostFn, comp: *mut c_void, op: Op, a: isize, b: isize
         return r;
     }
     match host {
-        // SAFETY: the host was given with this object's component; no borrow of a state is live here
-        Some(h) => unsafe { h(comp, op, a, b, c, d) },
+        Some(h) => h(comp, op, a, b, c, d),
         None => 0,
     }
 }
@@ -91,10 +91,18 @@ pub enum EeWonTreeCall {
 
 /// The Rust TreeArea.
 pub struct EeWonTree {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    list: *const EeWonList,
+    list: usize,
     st: RefCell<TreeState>,
+}
+
+static TREE_TABLE: HandleTable<EeWonTree> = HandleTable::new(11);
+
+impl Handled for EeWonTree {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &TREE_TABLE
+    }
 }
 
 impl EeWonTree {
@@ -102,9 +110,9 @@ impl EeWonTree {
     /// original left the tree's sort type unset; here it is none until the config or the room control sets it.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
         EeWonTree {
-            comp,
+            comp: comp as usize,
             host,
-            list,
+            list: list as usize,
             st: RefCell::new(TreeState { root: 0, flags: 0, mouse_col_item: 0, sort_type: SORT_NONE }),
         }
     }
@@ -115,7 +123,7 @@ impl EeWonTree {
         {
             return r;
         }
-        call_host(self.host, self.comp, op, a, b, c, d)
+        call_host(self.host, self.comp as *mut c_void, op, a, b, c, d)
     }
     fn op1(&self, op: Op, a: isize) -> isize {
         self.op(op, a, 0, 0, 0)
@@ -124,21 +132,15 @@ impl EeWonTree {
         self.op(Op::Get, f as isize, 0, 0, 0) as i32
     }
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        if self.list.is_null() {
-            return 0;
-        }
-        // SAFETY: the list's Rust object lives as long as the C++ tree (its base's destructor frees it after this
-        // one); a shared reference: the calls out re-enter through it
-        unsafe { (*self.list).call(c, a, b, cc) }
+        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
     }
     fn flag(&self, f: i32) -> bool {
         self.st.borrow().flags & f != 0
     }
     /// A row's Rust state.
-    fn node(&self, item: isize) -> &EeWonTNode {
-        let p = self.op1(Op::NodeOf, item) as *const EeWonTNode;
-        // SAFETY: a row lives while the tree or a parent holds it; a shared reference (the calls out re-enter)
-        unsafe { &*p }
+    fn node(&self, item: isize) -> Arc<EeWonTNode> {
+        let p = self.op1(Op::NodeOf, item) as usize;
+        handles::lookup::<EeWonTNode>(p).expect("live tree node")
     }
 
     pub fn init(&self) {
@@ -358,6 +360,29 @@ pub struct EeWonTNode {
     st: RefCell<NodeState>,
 }
 
+static TNODE_TABLE: HandleTable<EeWonTNode> = HandleTable::new(12);
+
+impl Handled for EeWonTNode {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &TNODE_TABLE
+    }
+}
+
+enum NodeRef<'a> {
+    Borrowed(&'a EeWonTNode),
+    Owned(Arc<EeWonTNode>),
+}
+
+impl std::ops::Deref for NodeRef<'_> {
+    type Target = EeWonTNode;
+    fn deref(&self) -> &EeWonTNode {
+        match self {
+            NodeRef::Borrowed(r) => r,
+            NodeRef::Owned(a) => a,
+        }
+    }
+}
+
 /// The walks' view of the rows (`guitree`'s questions through `NodeOf`).
 struct Walk<'a> {
     from: &'a EeWonTNode,
@@ -397,13 +422,12 @@ impl EeWonTNode {
         call_host(self.host, self.me as *mut c_void, op, a, b, c, 0)
     }
     /// Another row's Rust state (this one's own when `item` is it).
-    fn of(&self, item: isize) -> &EeWonTNode {
+    fn of(&self, item: isize) -> NodeRef<'_> {
         if item == self.me {
-            return self;
+            return NodeRef::Borrowed(self);
         }
-        let p = self.own(Op::NodeOf, item, 0, 0) as *const EeWonTNode;
-        // SAFETY: a row lives while the tree or a parent holds it; a shared reference (the calls out re-enter)
-        unsafe { &*p }
+        let p = self.own(Op::NodeOf, item, 0, 0) as usize;
+        NodeRef::Owned(handles::lookup::<EeWonTNode>(p).expect("live tree node"))
     }
     fn open(&self) -> bool {
         self.st.borrow().open
@@ -827,10 +851,7 @@ impl EeWonTNode {
         }
         0
     }
-}
-
-impl Drop for EeWonTNode {
-    fn drop(&mut self) {
+    pub(crate) fn destroy(&self) {
         // the original's members go in reverse order: the children, then the wrapped item
         self.clear_children();
         let item = std::mem::take(&mut self.st.borrow_mut().item);
@@ -840,74 +861,55 @@ impl Drop for EeWonTNode {
     }
 }
 
+impl Drop for EeWonTNode {
+    fn drop(&mut self) {
+        self.destroy();
+    }
+}
+
 // ---- the C ABI
 
 /// A new Rust TreeArea for the C++ `component`, its calls out through `host`, its base the Rust list `list`.
-#[no_mangle]
-pub extern "C" fn ee_won_tree_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    list: *const EeWonList,
-) -> *mut EeWonTree {
-    let made = Box::into_raw(Box::new(EeWonTree::new(component, host, list)));
+pub fn ee_won_tree_new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> *mut EeWonTree {
+    let made = handles::insert(EeWonTree::new(component, host, list));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Tree, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `tree` came from `ee_won_tree_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tree_free(tree: *mut EeWonTree) {
+/// Frees a Rust TreeArea (`tree` came from `ee_won_tree_new`, or is NULL).
+pub fn ee_won_tree_free(tree: *mut EeWonTree) {
     if !tree.is_null() {
         crate::registry::unregister(tree as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(tree) });
+        drop(handles::remove::<EeWonTree>(tree as usize));
     }
 }
 
 /// One of TreeArea's methods (`EeWonTreeCall`).
-///
-/// # Safety
-/// `tree` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tree_call(
-    tree: *const EeWonTree,
-    call: EeWonTreeCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*tree).call(call, a, b, c) }
+pub fn ee_won_tree_call(tree: *const EeWonTree, call: EeWonTreeCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonTree>(tree as usize).map_or(0, |t| t.call(call, a, b, c))
 }
 
 /// A new Rust TreeItem for the C++ row `component`; `host` answers `NodeOf`, `ItemSetTop`, `ItemSetPosXY`,
 /// `ItemTop`, `ItemContains` and the references.
-#[no_mangle]
-pub extern "C" fn ee_won_tnode_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonTNode {
-    let made = Box::into_raw(Box::new(EeWonTNode::new(component, host)));
+pub fn ee_won_tnode_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonTNode {
+    let made = handles::insert(EeWonTNode::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::TreeNode, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `node` came from `ee_won_tnode_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tnode_free(node: *mut EeWonTNode) {
+/// Frees a Rust TreeItem (`node` came from `ee_won_tnode_new`, or is NULL).
+pub fn ee_won_tnode_free(node: *mut EeWonTNode) {
     if !node.is_null() {
         crate::registry::unregister(node as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(node) });
+        if let Some(n) = handles::remove::<EeWonTNode>(node as usize) {
+            n.destroy();
+        }
     }
 }
 
 /// One of TreeItem's methods (`EeWonTNodeCall`); `tree` is the row's tree's Rust object (NULL for the calls that
 /// need none).
-///
-/// # Safety
-/// `node` is live; `tree` is live or NULL; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tnode_call(
+pub fn ee_won_tnode_call(
     node: *const EeWonTNode,
     tree: *const EeWonTree,
     call: EeWonTNodeCall,
@@ -915,8 +917,9 @@ pub unsafe extern "C" fn ee_won_tnode_call(
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract)
-    unsafe { (*node).call(tree.as_ref(), call, a, b, c) }
+    let Some(n) = handles::lookup::<EeWonTNode>(node as usize) else { return 0 };
+    let t = handles::lookup::<EeWonTree>(tree as usize);
+    n.call(t.as_deref(), call, a, b, c)
 }
 
 #[cfg(test)]

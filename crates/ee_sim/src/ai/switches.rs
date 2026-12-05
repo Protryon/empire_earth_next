@@ -113,8 +113,7 @@ fn env(name: &str) -> Option<String> {
 ///
 /// # Safety
 /// `find` and `out` are callable with a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_switches_init(
+pub unsafe fn ee_ai_switches_init(
     find: unsafe extern "C" fn(*const c_char) -> c_long,
     out: unsafe extern "C" fn(*const c_char),
 ) {
@@ -146,8 +145,7 @@ pub fn experiment_of(id: u64, name: &str) -> bool {
 }
 
 /// `EECPExperimentNames`: the player's set as ",a,b," ("-": none or empty); the text lives as long as the game.
-#[no_mangle]
-pub extern "C" fn ee_ai_switch_experiment_names(id: u64) -> *const c_char {
+pub fn ee_ai_switch_experiment_names(id: u64) -> *const c_char {
     match pick(&switches().experiments, id) {
         Some(set) if set.as_bytes().len() > 2 => set.as_ptr(),
         _ => c"-".as_ptr(),
@@ -155,20 +153,17 @@ pub extern "C" fn ee_ai_switch_experiment_names(id: u64) -> *const c_char {
 }
 
 /// `EE_AI_DEMAND`'s value for the player: 1, 0, or -1 when not set.
-#[no_mangle]
-pub extern "C" fn ee_ai_switch_demand(id: u64) -> i32 {
+pub fn ee_ai_switch_demand(id: u64) -> i32 {
     pick(&switches().demand, id).map_or(-1, |&v| v as i32)
 }
 
 /// `EE_AI_PERSONALITY`'s position for the player (-1: not set).
-#[no_mangle]
-pub extern "C" fn ee_ai_switch_personality(id: u64) -> c_long {
+pub fn ee_ai_switch_personality(id: u64) -> c_long {
     pick(&switches().personalities, id).copied().unwrap_or(-1)
 }
 
 /// `EE_AI_CHEATS`'s set for the player (`kAICheatAll` when not set).
-#[no_mangle]
-pub extern "C" fn ee_ai_switch_cheats(id: u64) -> c_long {
+pub fn ee_ai_switch_cheats(id: u64) -> c_long {
     pick(&switches().cheats, id).copied().unwrap_or(CHEAT_ALL)
 }
 

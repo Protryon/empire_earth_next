@@ -88,6 +88,12 @@ pub fn slot_of(c: Cpp, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
     unsafe { run(r, slot, a, b, f.as_ptr()) }
 }
 
+/// `control->GetHelpString(out)`, the virtual call (`out` a live `UWideString`): the control's own kind answers
+/// first (the command buttons' costs, the upgrades' names), `UIControl`'s string table text last.
+pub fn help_string(c: Cpp, out: isize) -> bool {
+    slot_of(c, S::GetHelpString, out, 0, &NO_F) != 0
+}
+
 /// [`slot_of`] with no arguments, as the C++ member's `long`.
 pub fn slot_long(c: Cpp, slot: S) -> isize {
     slot_of(c, slot, 0, 0, &NO_F) as c_long as isize
@@ -548,5 +554,49 @@ pub(crate) mod cpp {
     /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
     pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> c_long {
         slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, &NO_F) as c_long
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game's overrides in this test: a command button (`EEUIFMGStatusButton`) answers its help string by
+    /// writing a marker into the out text (the cost tooltip), every other slot falls to its base.
+    fn game(k: K, _: *mut EeUiControlFields, slot: S, a: isize, _: isize, _: *mut f32) -> Option<isize> {
+        if k == K::StatusButton && slot == S::GetHelpString {
+            // SAFETY: the test's out word
+            unsafe { *(a as *mut isize) = 0x16 };
+            return Some(1);
+        }
+        None
+    }
+
+    /// Issue #16: the form's help (`FormHelpGet`) asked `UIControl`'s base body, not the control's virtual
+    /// `GetHelpString`, so the command buttons' tooltips (a citizen's "Food: 50") were empty.
+    #[test]
+    fn help_string_reaches_the_kinds_override() {
+        register(game);
+        // SAFETY: an all-zero record is a plain control with no string table text
+        let rec: *mut EeUiControlFields = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiControlFields>() }));
+        let cpp = 0x16_0000 as *const core::ffi::c_void;
+        direct::put(Kind::Control, cpp, rec as *const core::ffi::c_void);
+        // SAFETY: the live record
+        unsafe { (*rec).mControlKind = K::StatusButton };
+        let mut out: isize = 0;
+        assert!(help_string(cpp as Cpp, &mut out as *mut isize as isize));
+        assert_eq!(out, 0x16);
+        // the base body alone (no string table id) has none: what the tooltip showed before the fix
+        out = 0;
+        assert_eq!(direct::control_call(cpp as Cpp, C::HelpString, &mut out as *mut isize as isize, 0), 0);
+        assert_eq!(out, 0);
+        // a plain control with no string table text has no help
+        // SAFETY: the live record
+        unsafe { (*rec).mControlKind = K::Plain };
+        assert!(!help_string(cpp as Cpp, &mut out as *mut isize as isize));
+        assert_eq!(out, 0);
+        direct::forget(Kind::Control, rec as *const core::ffi::c_void);
+        // SAFETY: made above, no longer registered
+        drop(unsafe { Box::from_raw(rec) });
     }
 }

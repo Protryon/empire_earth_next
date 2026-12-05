@@ -146,157 +146,45 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (c_long, EeAreaEffectRunning) {
     (result, r)
 }
 
-// ---- the C ABI (`EEAEManager.cpp`) ---------------------------------------------------------------------------------
+// ---- the running state as the game builds and reads it (`EEAEManager.cpp`) -------------------------------------
 
-/// A new, empty running state (the C++ fills it, then saves and frees it).
-#[no_mangle]
-pub extern "C" fn ee_area_effect_running_new() -> *mut EeAreaEffectRunning {
-    Box::into_raw(Box::default())
-}
-
-/// Frees a running state (NULL: nothing).
-///
-/// # Safety
-/// `r` is NULL or from [`ee_area_effect_running_new`] / [`ee_area_effect_running_load`], freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_free(r: *mut EeAreaEffectRunning) {
-    if !r.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(r) });
+impl EeAreaEffectRunning {
+    /// A unit appended (its effects follow).
+    pub fn add_unit(&mut self, id: c_ulong) {
+        self.units.push(SavedUnit { id, ..SavedUnit::default() });
     }
-}
-
-/// A unit appended (its effects follow).
-///
-/// # Safety
-/// `r` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_unit(r: *mut EeAreaEffectRunning, id: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { &mut *r }.units.push(SavedUnit { id, ..SavedUnit::default() });
-}
-
-/// One of the last unit's own effects appended.
-///
-/// # Safety
-/// `r` valid, with a unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_own(r: *mut EeAreaEffectRunning, own: EeAreaEffectSavedOwn) {
-    // SAFETY: the caller's contract
-    if let Some(u) = unsafe { &mut *r }.units.last_mut() {
-        u.own.push(own);
+    /// One of the last unit's own effects appended (none without a unit).
+    pub fn add_own(&mut self, own: EeAreaEffectSavedOwn) {
+        if let Some(u) = self.units.last_mut() {
+            u.own.push(own);
+        }
     }
-}
-
-/// An effect acting on the last unit appended (`active`: to the active list instead).
-///
-/// # Safety
-/// `r` valid (with a unit unless `active`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_ref(
-    r: *mut EeAreaEffectRunning,
-    reference: EeAreaEffectSavedRef,
-    active: bool,
-) {
-    // SAFETY: the caller's contract
-    let r = unsafe { &mut *r };
-    if active {
-        r.active.push(reference);
-    } else if let Some(u) = r.units.last_mut() {
-        u.affecting.push(reference);
+    /// An effect acting on the last unit appended (none without a unit).
+    pub fn add_affecting(&mut self, reference: EeAreaEffectSavedRef) {
+        if let Some(u) = self.units.last_mut() {
+            u.affecting.push(reference);
+        }
     }
-}
-
-/// [`save`] of `r` over `io`.
-///
-/// # Safety
-/// `r` valid; `io`'s callback valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_save(r: *const EeAreaEffectRunning, io: EeCalamityIoFfi) {
-    // SAFETY: the caller's contract
-    save(&mut FfiIo(io), unsafe { &*r });
-}
-
-/// [`load`] over `io`: the result into `*result`, the state read (free it).
-///
-/// # Safety
-/// `result` valid; `io`'s callback valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_load(
-    io: EeCalamityIoFfi,
-    result: *mut c_long,
-) -> *mut EeAreaEffectRunning {
-    let (code, r) = load(&mut FfiIo(io));
-    // SAFETY: the caller's contract
-    unsafe { *result = code };
-    Box::into_raw(Box::new(r))
-}
-
-/// The number of units (`unit` [`usize::MAX`]: of the active list's refs; else the unit's own effects into
-/// `*own` and its affecting refs into `*affecting`, its id returned).
-///
-/// # Safety
-/// `r` valid; `unit` below the count; `own` and `affecting` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_unit(
-    r: *const EeAreaEffectRunning,
-    unit: usize,
-    own: *mut usize,
-    affecting: *mut usize,
-) -> c_ulong {
-    // SAFETY: the caller's contract
-    let (r, own, affecting) = unsafe { (&*r, &mut *own, &mut *affecting) };
-    let u = &r.units[unit];
-    *own = u.own.len();
-    *affecting = u.affecting.len();
-    u.id
-}
-
-/// The number of units saved (`active`: of the active list's refs).
-///
-/// # Safety
-/// `r` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_count(r: *const EeAreaEffectRunning, active: bool) -> usize {
-    // SAFETY: the caller's contract
-    let r = unsafe { &*r };
-    if active {
-        r.active.len()
-    } else {
-        r.units.len()
+    /// An effect of the active list appended.
+    pub fn add_active(&mut self, reference: EeAreaEffectSavedRef) {
+        self.active.push(reference);
     }
-}
-
-/// Unit `unit`'s own effect `index`.
-///
-/// # Safety
-/// `r` valid; the indexes in range.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_own(
-    r: *const EeAreaEffectRunning,
-    unit: usize,
-    index: usize,
-) -> EeAreaEffectSavedOwn {
-    // SAFETY: the caller's contract
-    unsafe { &*r }.units[unit].own[index]
-}
-
-/// Unit `unit`'s affecting ref `index` (`unit` [`usize::MAX`]: the active list's).
-///
-/// # Safety
-/// `r` valid; the indexes in range.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_ref(
-    r: *const EeAreaEffectRunning,
-    unit: usize,
-    index: usize,
-) -> EeAreaEffectSavedRef {
-    // SAFETY: the caller's contract
-    let r = unsafe { &*r };
-    if unit == usize::MAX {
-        r.active[index]
-    } else {
-        r.units[unit].affecting[index]
+    /// [`save`] over the game's file (`FSFile`'s typed writes).
+    ///
+    /// # Safety
+    /// `io`'s callback is valid with its context.
+    pub unsafe fn save_to(&self, io: EeCalamityIoFfi) {
+        save(&mut FfiIo(io), self);
+    }
+    /// [`load`] over the game's file: the state read, or the read's error.
+    ///
+    /// # Safety
+    /// As [`Self::save_to`].
+    pub unsafe fn load_from(io: EeCalamityIoFfi) -> Result<Self, c_long> {
+        match load(&mut FfiIo(io)) {
+            (0, r) => Ok(r),
+            (code, _) => Err(code),
+        }
     }
 }
 
@@ -414,24 +302,18 @@ mod tests {
     }
 
     #[test]
-    fn the_c_abi_builds_and_reads_a_state() {
-        // SAFETY: a state from new, freed once
-        unsafe {
-            let r = ee_area_effect_running_new();
-            ee_area_effect_running_add_ref(r, EeAreaEffectSavedRef { mOwner: 5, mIndex: 0 }, true);
-            ee_area_effect_running_add_unit(r, 9);
-            ee_area_effect_running_add_own(r, EeAreaEffectSavedOwn { mX: 1.0, ..Default::default() });
-            ee_area_effect_running_add_ref(r, EeAreaEffectSavedRef { mOwner: 5, mIndex: 2 }, false);
-            let (mut own, mut affecting) = (0usize, 0usize);
-            assert_eq!(ee_area_effect_running_count(r, false), 1);
-            assert_eq!(ee_area_effect_running_count(r, true), 1);
-            assert_eq!(ee_area_effect_running_unit(r, 0, &mut own, &mut affecting), 9);
-            assert_eq!((own, affecting), (1, 1));
-            assert_eq!(ee_area_effect_running_own(r, 0, 0).mX, 1.0);
-            assert_eq!(ee_area_effect_running_ref(r, 0, 0).mIndex, 2);
-            assert_eq!(ee_area_effect_running_ref(r, usize::MAX, 0).mOwner, 5);
-            ee_area_effect_running_free(r);
-            ee_area_effect_running_free(std::ptr::null_mut());
-        }
+    fn the_game_builds_a_state() {
+        let mut r = EeAreaEffectRunning::default();
+        r.add_active(EeAreaEffectSavedRef { mOwner: 5, mIndex: 0 });
+        r.add_own(EeAreaEffectSavedOwn::default()); // no unit yet: dropped
+        r.add_unit(9);
+        r.add_own(EeAreaEffectSavedOwn { mX: 1.0, ..Default::default() });
+        r.add_affecting(EeAreaEffectSavedRef { mOwner: 5, mIndex: 2 });
+        assert_eq!(r.units.len(), 1);
+        assert_eq!(r.units[0].id, 9);
+        assert_eq!((r.units[0].own.len(), r.units[0].affecting.len()), (1, 1));
+        assert_eq!(r.units[0].own[0].mX, 1.0);
+        assert_eq!(r.units[0].affecting[0].mIndex, 2);
+        assert_eq!(r.active, [EeAreaEffectSavedRef { mOwner: 5, mIndex: 0 }]);
     }
 }

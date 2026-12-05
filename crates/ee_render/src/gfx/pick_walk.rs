@@ -14,7 +14,7 @@
 
 use std::ffi::{c_ulong, c_void};
 
-use crate::ge::physical_walk::{ee_ge_physical_line_walk, EeGePhysicalModels, GePhysicalMaterial};
+use crate::ge::physical_walk::{ee_ge_physical_line_walk, EeGePhysicalModels, GameModels, GePhysicalMaterial, Models};
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 
@@ -145,13 +145,13 @@ pub trait PickModels {
     fn sub_model(&self, m: *const c_void, index: c_ulong) -> *const c_void;
 }
 
-/// The C++'s table (`GEModel.cpp`'s).
+/// Direct access to live `GEModel*` handles via [`GameModels`].
 struct Table<'a>(&'a EeGePhysicalModels);
 
-// SAFETY (every method): the table's callbacks take the live `GEModel*` the entries hold or the table returned
 impl PickModels for Table<'_> {
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: c_ulong, distance: &mut f32) -> bool {
         let (location, line) = (entry.location, *line);
+        // SAFETY: live model handle and valid pointers
         unsafe {
             ee_ge_physical_line_walk(
                 self.0,
@@ -167,31 +167,25 @@ impl PickModels for Table<'_> {
         }
     }
     fn has_parent(&self, m: *const c_void) -> bool {
-        unsafe { (self.0.has_parent)(m) }
+        GameModels.has_parent(m)
     }
     fn internal_transform(&self, m: *const c_void, frame: c_ulong) -> GeTransformation {
-        let mut out = GeTransformation::default();
-        unsafe { (self.0.internal_transform)(m, frame, &mut out) };
-        out
+        GameModels.internal_transform(m, frame)
     }
     fn center(&self, m: *const c_void) -> Ge3DPoint {
-        let mut out = Ge3DPoint::default();
-        unsafe { (self.0.center)(m, &mut out) };
-        out
+        GameModels.center(m)
     }
     fn radius(&self, m: *const c_void, frame: c_ulong) -> f32 {
-        unsafe { (self.0.radius)(m, frame) }
+        GameModels.radius(m, frame)
     }
     fn lod_count(&self, m: *const c_void) -> c_ulong {
-        unsafe { (self.0.lod_count)(m) }
+        GameModels.lod_count(m)
     }
     fn material_count(&self, m: *const c_void) -> c_ulong {
-        unsafe { (self.0.material_count)(m) }
+        GameModels.material_count(m)
     }
     fn material(&self, m: *const c_void, index: c_ulong, lod: c_ulong) -> GePhysicalMaterial {
-        let mut out = GePhysicalMaterial::default();
-        unsafe { (self.0.material)(m, index, lod, &mut out) };
-        out
+        GameModels.material(m, index, lod)
     }
     fn triangle(
         &self,
@@ -201,15 +195,13 @@ impl PickModels for Table<'_> {
         polygon: c_ulong,
         start: c_ulong,
     ) -> [Ge3DPoint; 3] {
-        let mut out = [Ge3DPoint::default(); 3];
-        unsafe { (self.0.triangle)(m, frame, lod, polygon, start, out.as_mut_ptr()) };
-        out
+        GameModels.triangle(m, frame, lod, polygon, start)
     }
     fn sub_model_count(&self, m: *const c_void) -> c_ulong {
-        unsafe { (self.0.sub_model_count)(m) }
+        GameModels.sub_model_count(m)
     }
     fn sub_model(&self, m: *const c_void, index: c_ulong) -> *const c_void {
-        unsafe { (self.0.sub_model)(m, index) }
+        GameModels.sub_model(m, index)
     }
 }
 

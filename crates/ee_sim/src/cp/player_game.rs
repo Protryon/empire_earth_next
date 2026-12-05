@@ -17,7 +17,7 @@ use std::os::raw::{c_long, c_ulong};
 use std::sync::Mutex;
 
 use super::fields::EeCpFields;
-use super::lists::{self, EeCpDangerZone, EeCpHistoryEntry};
+use super::lists::EeCpDangerZone;
 use super::place_capture::{self as pc, EeCpPlaceScope};
 use super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
 use super::place_host::EeCpUnitInfo;
@@ -116,25 +116,6 @@ pub struct EeCpUnitSwap {
 }
 
 /// The kind-of-host dispatch ([`pg`]'s): the player's operations from 300, the centres' from 100, the placement's.
-/// The AI manifest's flags of a seat (ee_game ai_host.rs: the manifest is ee_game's).
-/// cbindgen:ignore
-mod manifest {
-    use std::ffi::c_void;
-    #[cfg(not(test))]
-    extern "C" {
-        pub(super) fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool;
-        pub(super) fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool;
-    }
-    #[cfg(test)]
-    pub(super) unsafe fn ee_cp_engine_sees_all(_cp: *mut c_void) -> bool {
-        false
-    }
-    #[cfg(test)]
-    pub(super) unsafe fn ee_cp_engine_fills_garrison(_cp: *mut c_void) -> bool {
-        false
-    }
-}
-
 fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the C++ switches read the live objects the bodies hand them
     unsafe { pg::host_call(ctx, op, a, b, io) }
@@ -254,8 +235,8 @@ impl Cp {
         if s.is_null() {
             return name != c"held";
         }
-        // SAFETY: the player's live units state
-        unsafe { crate::ai::units_bind::ee_ai_units_reflex_on(s, name.as_ptr()) }
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::ai::units_bind::reflex_on(s, name) }
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
@@ -264,8 +245,8 @@ impl Cp {
             return false;
         }
         let id = unit_view(unit, |u| u.id()).unwrap_or(0);
-        // SAFETY: as above
-        unsafe { crate::ai::units_bind::ee_ai_units_holds(s, id as c_long) }
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::ai::units_bind::holds_id(s, id as c_long) }
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)
@@ -308,36 +289,37 @@ pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
 
 /// A CPEV or PLCE scope (TEST ONLY), closed when dropped.
 struct Scope {
-    s: *mut EeCpPlaceScope,
+    s: std::cell::RefCell<Option<EeCpPlaceScope>>,
     events: bool,
 }
 
 impl Scope {
     fn open(player: u64, method: u32, events: bool) -> Scope {
-        // SAFETY: a live computer player
-        Scope { s: unsafe { pc::ee_cp_scope_begin(player, method, events) }, events }
+        Scope { s: std::cell::RefCell::new(pc::scope_begin(player, method, events)), events }
     }
     fn i(&self, w: i64) -> &Self {
-        // SAFETY: this open scope
-        unsafe { pc::ee_cp_scope_word(self.s, w as u32) };
+        if let Some(s) = self.s.borrow_mut().as_mut() {
+            s.word(w as u32);
+        }
         self
     }
     fn u(&self, unit: u64) -> &Self {
-        // SAFETY: as above; a live unit
-        unsafe { pc::ee_cp_scope_unit(self.s, unit) };
+        if let Some(s) = self.s.borrow_mut().as_mut() {
+            s.record_unit(unit);
+        }
         self
     }
     fn state(&self, placement: u64) -> &Self {
-        // SAFETY: as above; the player's placement
-        unsafe { pc::ee_cp_scope_state(self.s, placement) };
+        if let Some(s) = self.s.borrow_mut().as_mut() {
+            s.record_state(placement);
+        }
         self
     }
 }
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        // SAFETY: the scope this opened
-        unsafe { pc::ee_cp_scope_end(self.s, self.events) }
+        pc::scope_end(self.s.get_mut().take(), self.events)
     }
 }
 
@@ -368,18 +350,20 @@ fn land_building(unit: u64) -> bool {
 ///
 /// # Safety
 /// `player` is the `EEComputerPlayer` being constructed (its `EEPlayer` base made, `mPlacement` null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_init(player: u64) {
+pub fn ee_cp_pl_init(player: u64) {
     let cp = Cp::of(player);
     let behaviors_guard = ee_data::tables::cp_behaviors();
-    let behaviors = behaviors_guard.as_ptr() as *const super::init::EeCpBehavior;
+    // SAFETY: the table's records are `EECPBehavior`s (EeCpBehavior is their layout), held locked across init
+    let behaviors = unsafe {
+        std::slice::from_raw_parts(
+            behaviors_guard.as_ptr() as *const super::init::EeCpBehavior,
+            super::init::EE_CP_BEHAVIORS,
+        )
+    };
     let level = cp.q(EE_CP_PLAYER_AI_LEVEL, 0, 0, &[]) as c_long;
     let cheat = cp.cheat_on(ops::CHEAT_COST);
-    // SAFETY: the player's record; the behaviour table (held locked across ee_cp_init)
-    unsafe {
-        super::ffi::ee_cp_init(cp.ctx.fields, behaviors, level, cp.ctx.player_id as c_ulong, cheat);
-        pg::ee_cp_lists_new(cp.ctx.fields);
-    }
+    super::init::init(cp.fields(), behaviors, level, cp.ctx.player_id as c_ulong, cheat);
+    cp.fields().mLists = Some(Box::default());
     drop(behaviors_guard);
     placement_new(player);
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
@@ -392,11 +376,10 @@ pub unsafe extern "C" fn ee_cp_pl_init(player: u64) {
 ///
 /// # Safety
 /// `player` is the `EEComputerPlayer` being destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
+pub unsafe fn ee_cp_pl_destroy(player: u64) {
     let cp = Cp::of(player);
     // SAFETY: the player's lists, not used again
-    unsafe { pg::ee_cp_lists_free(&cp.ctx) };
+    pg::lists_free(&cp.ctx);
     // SAFETY: the player's placement, made by `placement_new`
     unsafe { placement_delete(player) };
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
@@ -413,8 +396,7 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
 /// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
 /// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
 /// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
+pub fn ee_cp_pl_alloc() -> *mut c_void {
     let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
     // SAFETY: a non-zero size
     let p = unsafe { std::alloc::alloc_zeroed(layout) };
@@ -429,8 +411,7 @@ pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
 ///
 /// # Safety
 /// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
+pub unsafe fn ee_cp_pl_construct(player: u64) {
     // SAFETY: the caller's contract
     unsafe {
         (*(player as usize as *mut crate::units::player_kind::EeUnitsPlayerKind)).mKind =
@@ -441,40 +422,12 @@ pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
 }
 
 /// A computer player's `EeCpFields` (the C++ reads its members in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
+pub fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
     crate::cp::fields::fields_of(player)
-}
-
-/// A computer player's `EeCpObjects` (the C++ reads its members in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
-    crate::cp::objects::objects_of(player)
-}
-
-/// Releases a computer player's memory (the C++ has run `ee_cp_pl_destroy` and the `EEPlayer` destructor).
-///
-/// # Safety
-/// `player` is from [`ee_cp_pl_alloc`], not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_free(player: *mut c_void) {
-    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
-    // SAFETY: the caller's contract: ee_cp_pl_alloc's block of this layout
-    unsafe { std::alloc::dealloc(player.cast(), layout) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
-
-/// `SetCombatState`: a new state clears the next enable time.
-///
-/// # Safety
-/// `player` is a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_combat_state(player: u64, state: c_ulong) {
-    let cp = Cp::of(player);
-    set_combat_state(&cp, state);
-}
 
 fn set_combat_state(cp: &Cp, state: c_ulong) {
     let saved = cp.saved();
@@ -491,8 +444,7 @@ fn set_combat_state(cp: &Cp, state: c_ulong) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_citizen_percentage(player: u64, value: f32) {
+pub unsafe fn ee_cp_pl_set_citizen_percentage(player: u64, value: f32) {
     let cp = Cp::of(player);
     cp.fields().mCitizenPercentage = value;
     cp.fields().mIsCitizenPercentageSet = true;
@@ -500,37 +452,20 @@ pub unsafe extern "C" fn ee_cp_pl_set_citizen_percentage(player: u64, value: f32
 
 fn set_next_island_expansion_time(cp: &Cp) {
     let now = cp.now();
-    // SAFETY: the player's record
-    let timer = unsafe { super::ffi::ee_cp_island_expansion_timer(cp.ctx.fields) };
+    let timer = cp.fields().island_expansion_timer();
     cp.fields().mNextIslandExpansionTime = timer.wrapping_mul(60000).wrapping_add(now) as _;
-}
-
-unsafe extern "C" fn attack_random(ctx: *mut c_void, min: c_long, max: c_long) -> c_long {
-    // SAFETY: the context SetNextAttackTime hands
-    let cp = unsafe { &*(ctx as *const Cp) };
-    cp.q(EE_CP_PLAYER_RANDOM_RANGE, 0, 0, &[min as i64, max as i64]) as c_long
 }
 
 /// `SetNextAttackTime`.
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulong) {
+pub fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulong) {
     let cp = Cp::of(player);
     let epochs = cp.q(EE_CP_PLAYER_EPOCH_SPAN, 0, 0, &[]) as c_long;
     let deathmatch = is_deathmatch();
-    // SAFETY: the player's record; the context lives for the call
-    unsafe {
-        super::ffi::ee_cp_set_next_attack_time(
-            cp.ctx.fields,
-            time,
-            epochs,
-            deathmatch,
-            attack_random,
-            &cp as *const Cp as *mut c_void,
-        )
-    }
+    let mut draw = |lo: c_long, hi: c_long| cp.q(EE_CP_PLAYER_RANDOM_RANGE, 0, 0, &[lo as i64, hi as i64]) as c_long;
+    cp.fields().set_next_attack_time(time, epochs, deathmatch, &mut draw);
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
@@ -543,8 +478,7 @@ pub fn is_deathmatch() -> bool {
 ///
 /// # Safety
 /// `unit` is a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_detach_unit(unit: u64) {
+pub fn ee_cp_pl_detach_unit(unit: u64) {
     if let Some(c) = complex_mut(unit) {
         // SAFETY: the live unit's record
         unsafe {
@@ -562,8 +496,7 @@ pub unsafe extern "C" fn ee_cp_pl_detach_unit(unit: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_add_resource(player: u64, index: c_long, amount: c_long) {
+pub fn ee_cp_pl_add_resource(player: u64, index: c_long, amount: c_long) {
     let cp = Cp::of(player);
     pk::own_add_resource(player, index, amount);
     if cp.trace_on() {
@@ -571,8 +504,7 @@ pub unsafe extern "C" fn ee_cp_pl_add_resource(player: u64, index: c_long, amoun
     }
     let s = cp.next_state();
     if !s.is_null() {
-        // SAFETY: the player's live next state
-        unsafe { crate::ai::next_game::ee_ai_next_income(s, index - ops::RESOURCE_FOOD, amount) };
+        crate::ai::next_game::next_income(s, index - ops::RESOURCE_FOOD, amount);
     }
 }
 
@@ -580,8 +512,7 @@ pub unsafe extern "C" fn ee_cp_pl_add_resource(player: u64, index: c_long, amoun
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_take_resource(player: u64, index: c_long, amount: c_long) {
+pub fn ee_cp_pl_take_resource(player: u64, index: c_long, amount: c_long) {
     if amount > 0 {
         pk::own_take_resource(player, index, amount);
     }
@@ -591,24 +522,23 @@ pub unsafe extern "C" fn ee_cp_pl_take_resource(player: u64, index: c_long, amou
 fn work_out_population(cp: &Cp) {
     let _s = cp.scope(cpev::WORK_OUT_POPULATION);
     // SAFETY: the player's context
-    unsafe { pg::ee_cp_work_out_population(&cp.ctx) };
+    pg::work_out_population(&cp.ctx);
 }
 
 fn regroup(cp: &Cp) {
     let _s = cp.scope(cpev::REGROUP);
     // SAFETY: as above
-    unsafe { pg::ee_cp_regroup(&cp.ctx) };
+    pg::regroup(&cp.ctx);
 }
 
 fn update_groups(cp: &Cp) {
     let _s = cp.scope(cpev::UPDATE_GROUPS);
     // SAFETY: as above
-    unsafe { pg::ee_cp_update_groups(&cp.ctx) };
+    pg::update_groups(&cp.ctx);
 }
 
 fn center_count(cp: &Cp) -> usize {
-    // SAFETY: the player's record
-    unsafe { pg::ee_cp_center_count(cp.ctx.fields) }
+    cp.fields().lists().centers.len()
 }
 
 /// `RefreshResourceCenters`: a regroup when there is no centre, else the groups updated; a regroup again when none
@@ -616,8 +546,7 @@ fn center_count(cp: &Cp) -> usize {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_refresh_resource_centers(player: u64) {
+pub unsafe fn ee_cp_pl_refresh_resource_centers(player: u64) {
     let cp = Cp::of(player);
     if center_count(&cp) == 0 {
         regroup(&cp);
@@ -634,8 +563,7 @@ pub unsafe extern "C" fn ee_cp_pl_refresh_resource_centers(player: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_population_limit(player: u64, arg: c_long) -> c_long {
+pub fn ee_cp_pl_population_limit(player: u64, arg: c_long) -> c_long {
     let cp = Cp::of(player);
     if cp.fields().mIgnoreOthers {
         return cp.q(EE_CP_PLAYER_BASE_POP_LIMIT_OF, 0, 0, &[arg as i64]) as c_long;
@@ -650,12 +578,11 @@ pub unsafe extern "C" fn ee_cp_pl_population_limit(player: u64, arg: c_long) -> 
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_pending_epoch(player: u64) -> c_long {
+pub unsafe fn ee_cp_pl_pending_epoch(player: u64) -> c_long {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::PENDING_EPOCH);
     // SAFETY: the player's context
-    let r = unsafe { pg::ee_cp_pending_epoch(&cp.ctx) } as c_long;
+    let r = pg::pending_epoch(&cp.ctx) as c_long;
     s.i(r as i64);
     r
 }
@@ -664,13 +591,12 @@ pub unsafe extern "C" fn ee_cp_pl_pending_epoch(player: u64) -> c_long {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `unit` is a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_avoids_enemies(player: u64, unit: u64) -> bool {
+pub fn ee_cp_pl_avoids_enemies(player: u64, unit: u64) -> bool {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::AVOIDS_ENEMIES);
     s.u(unit);
     // SAFETY: as above
-    let r = unsafe { pg::ee_cp_avoids_enemies(&cp.ctx, unit) };
+    let r = pg::avoids_enemies(&cp.ctx, unit);
     s.i(r as i64);
     r
 }
@@ -686,8 +612,7 @@ fn tech_id(node: u64) -> i64 {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: c_long, count: c_long) -> bool {
+pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: c_long, count: c_long) -> bool {
     let cp = Cp::of(player);
     let epoch = node != 0 && cp.is_epoch(tech_id(node));
     if epoch && cp.has_tree() && cp.cheat_on(ops::CHEAT_EPOCHS) {
@@ -700,8 +625,7 @@ pub unsafe extern "C" fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: 
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `reason` is null or a live `UWideString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_can_produce(
+pub fn ee_cp_pl_can_produce(
     player: u64,
     tech: c_long,
     class: c_long,
@@ -742,7 +666,7 @@ fn unit_added(cp: &Cp, unit: u64) {
     let s = cp.place_scope(plce::UNIT_ADDED);
     s.u(unit);
     // SAFETY: the player's context; a live unit
-    unsafe { pg::ee_cp_unit_added(&cp.ctx, unit) };
+    pg::unit_added(&cp.ctx, unit);
     s.state(cp.placement());
 }
 
@@ -750,8 +674,7 @@ fn unit_added(cp: &Cp, unit: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `unit` is a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
+pub fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
@@ -766,8 +689,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_unit_placed`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
+pub fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
@@ -775,7 +697,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
     on_unit(&cp, 4, unit); // built
     if land_building(unit) {
         // SAFETY: the player's context
-        unsafe { pg::ee_cp_centers_adopt(&cp.ctx, unit) };
+        pg::centers_adopt(&cp.ctx, unit);
     }
 }
 
@@ -783,8 +705,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_unit_placed`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
+pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
@@ -806,15 +727,12 @@ pub unsafe extern "C" fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bo
     }
     if !next.is_null() && !swapped {
         if let Some(unit_type) = class_of(unit, |c| c.unit_type()) {
-            // SAFETY: the player's live next state
-            unsafe {
-                crate::ai::next_game::ee_ai_next_event_add(next, ops::NEXT_EVENT_UNIT_LOST, unit_type as c_long, 1)
-            };
+            crate::ai::next_game::next_event_add(next, ops::NEXT_EVENT_UNIT_LOST, unit_type as c_long, 1);
         }
     }
     if land_building(unit) {
         // SAFETY: the player's context
-        unsafe { pg::ee_cp_centers_release(&cp.ctx, unit) };
+        pg::centers_release(&cp.ctx, unit);
     }
 }
 
@@ -823,8 +741,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bo
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `swaps` holds `count` swaps of the vector `vector`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, count: usize, vector: u64) {
+pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, count: usize, vector: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(count as i64);
@@ -849,26 +766,22 @@ pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpU
                 continue;
             }
             let unit_type = new.class().map_or(0, |c| c.unit_type());
-            // SAFETY: the player's live units state
-            unsafe {
-                crate::ai::units_bind::ee_ai_units_on_swap(
-                    units,
-                    old.id() as c_long,
-                    new.id() as c_long,
-                    new_owner == player,
-                    unit_type as c_long,
-                    now,
-                )
-            };
+            crate::ai::units_bind::on_swap(
+                units,
+                old.id() as c_long,
+                new.id() as c_long,
+                new_owner == player,
+                unit_type as c_long,
+                now,
+            );
         }
-        // SAFETY: as above
-        unsafe { crate::ai::units_bind::ee_ai_units_forward_expire(units, now) };
+        crate::ai::units_bind::forward_expire(units, now);
     }
     for w in swaps {
         let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
         if cp.q(EE_CP_PLAYER_CLASS_IS_DROP_SITE, class, 0, &[]) != 0 {
             // SAFETY: the player's context
-            unsafe { pg::ee_cp_centers_adopt(&cp.ctx, w.new) };
+            pg::centers_adopt(&cp.ctx, w.new);
         }
     }
     pk::own_units_swapped(player, swaps.as_ptr() as *const c_void, swaps.len(), vector);
@@ -878,23 +791,20 @@ pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpU
 ///
 /// # Safety
 /// As [`ee_cp_pl_unit_placed`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_unit_stranded(player: u64, unit: u64) {
+pub fn ee_cp_pl_unit_stranded(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_STRANDED);
     s.u(unit);
     cp.q(pg::EE_CP_CENTER_UNIT_REFERENCE, unit, 0, &[]);
     let id = unit_view(unit, |u| u.id()).unwrap_or(0xffff_ffff);
-    // SAFETY: the player's record
-    unsafe { lists::ee_cp_kill_push(cp.ctx.fields, id) };
+    cp.fields().lists_mut().kill.push(id);
 }
 
 /// `FlareReceived`: the seat's Lua AI gets the flare (not in observer mode).
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `from` is 0 or a live player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_flare(player: u64, from: u64, x: c_long, y: c_long) {
+pub fn ee_cp_pl_flare(player: u64, from: u64, x: c_long, y: c_long) {
     let cp = Cp::of(player);
     if cp.observer() {
         return;
@@ -914,8 +824,7 @@ pub unsafe extern "C" fn ee_cp_pl_flare(player: u64, from: u64, x: c_long, y: c_
 ///
 /// # Safety
 /// As [`ee_cp_pl_unit_placed`] (`unit` a live unit).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, amount: c_long, unit: u64) {
+pub fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, amount: c_long, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
@@ -986,8 +895,7 @@ pub unsafe extern "C" fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, am
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_active(player: u64, active: bool) {
+pub unsafe fn ee_cp_pl_set_active(player: u64, active: bool) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::SET_ACTIVE);
     s.i(active as i64);
@@ -1006,8 +914,7 @@ pub unsafe extern "C" fn ee_cp_pl_set_active(player: u64, active: bool) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_pay_improvement(player: u64, class: u64, improvement: c_long) {
+pub fn ee_cp_pl_pay_improvement(player: u64, class: u64, improvement: c_long) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::PAY_IMPROVEMENT);
     let t = unsafe { WorldRead::begin() };
@@ -1021,8 +928,7 @@ pub unsafe extern "C" fn ee_cp_pl_pay_improvement(player: u64, class: u64, impro
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `tech` is a live technology.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long, fraction: f32) {
+pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long, fraction: f32) {
     let cp = Cp::of(player);
     let epoch = cp.is_epoch(tech_id(tech));
     if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
@@ -1105,7 +1011,7 @@ fn transport_idle(cp: &Cp, unit: u64) {
             if cargo() > 0 && detached {
                 // GetUnloadTransport(&x, &y): the goal's own fields
                 // SAFETY: a plain record the call fills
-                let mut gio: crate::units::rust_goal::EeUnitsGoalIo = unsafe { std::mem::zeroed() };
+                let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
                 // SAFETY: the unit's live unload goal
                 unsafe {
                     crate::units::goal_obj::ee_units_goal_call(
@@ -1161,13 +1067,10 @@ fn send_to_nearest_base(cp: &Cp, unit: u64) {
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    // SAFETY: the live class and dock
-    let found =
-        unsafe { crate::units::uu_ffi::ee_units_uu_dock_ship_placement(&point, class, sorted[0].0, 0, 1, &mut m) };
-    if found != 0 {
+    let found = crate::units::uu_ffi::dock_ship_placement(point, class, sorted[0].0, false, true, &mut m);
+    if found {
         cp.qf(EE_CP_PLAYER_QUEUE_LOCATION, unit, &[], &[m[0][3], m[1][3], m[2][3]]);
-        // SAFETY: a live complex unit
-        unsafe { ee_cp_pl_detach_unit(unit) };
+        ee_cp_pl_detach_unit(unit);
     }
 }
 
@@ -1176,8 +1079,7 @@ fn send_to_nearest_base(cp: &Cp, unit: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_unit_placed`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
+pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
@@ -1236,11 +1138,11 @@ fn enter_epoch(cp: &Cp, epoch: c_long) {
         super::events::EE_CP_FAVORITE_SPACE,
     ] {
         // SAFETY: the player's context
-        unsafe { pg::ee_cp_choose_favorite(&cp.ctx, kind) };
+        pg::choose_favorite(&cp.ctx, kind);
     }
     if !cp.loading() {
         // SAFETY: as above
-        unsafe { pg::ee_cp_retire_obsolete_units(&cp.ctx) };
+        pg::retire_obsolete_units(&cp.ctx);
     }
 }
 
@@ -1248,8 +1150,7 @@ fn enter_epoch(cp: &Cp, epoch: c_long) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_epoch_reached(player: u64, epoch: c_long) {
+pub fn ee_cp_pl_epoch_reached(player: u64, epoch: c_long) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::EPOCH_REACHED);
     s.i(epoch as i64);
@@ -1266,8 +1167,7 @@ pub unsafe extern "C" fn ee_cp_pl_epoch_reached(player: u64, epoch: c_long) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_epoch_media(player: u64, epoch: c_long, loaded: bool) {
+pub fn ee_cp_pl_epoch_media(player: u64, epoch: c_long, loaded: bool) {
     let cp = Cp::of(player);
     if cp.is_epoch(epoch as i64) {
         cp.q(EE_CP_PLAYER_EPOCH_MEDIA, 0, 0, &[epoch as i64, loaded as i64]);
@@ -1291,7 +1191,7 @@ fn choose_civilization(cp: &Cp) {
     let waterless = map && i64::from(pg::map_characteristics()) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
     let space = map && cp.on(EE_CP_PLAYER_SPACE_MAP);
     // SAFETY: the player's context
-    let name = unsafe { pg::ee_cp_choose_civilization(&cp.ctx, epoch, waterless, space) };
+    let name = pg::choose_civilization(&cp.ctx, epoch, waterless, space);
     if !name.is_null() {
         cp.q(EE_CP_PLAYER_CIV_APPLY, name as u64, 0, &[]);
     }
@@ -1317,8 +1217,8 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as c_long) { f.mExtraResources } else { 0 };
     let me = cp.me() as usize as *mut c_void;
     let engine = crate::ai::next_game::engine_name(me);
-    // SAFETY: the live computer player (the manifest's flags: ee_game ai_host.rs)
-    let (sees_all, fills) = unsafe { (manifest::ee_cp_engine_sees_all(me), manifest::ee_cp_engine_fills_garrison(me)) };
+    let (sees_all, fills) =
+        ((crate::host::game().ee_cp_engine_sees_all)(me), (crate::host::game().ee_cp_engine_fills_garrison)(me));
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text
@@ -1375,8 +1275,7 @@ fn next_update(cp: &Cp, time: c_ulong) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_update(player: u64, time: c_ulong) {
+pub fn ee_cp_pl_update(player: u64, time: c_ulong) {
     let cp = Cp::of(player);
     let saved = trace_manager(c"cp".as_ptr());
     pc::ee_cp_capture_thread();
@@ -1410,18 +1309,15 @@ pub unsafe extern "C" fn ee_cp_pl_update(player: u64, time: c_ulong) {
         next_update(&cp, time);
         trace_manager(outer);
     }
-    // SAFETY: the player's record
-    let kills = unsafe { lists::ee_cp_kill_count(cp.ctx.fields) };
+    // the list read again at every step: the host's kill reaches the player
+    let kills = cp.fields().lists().kill.len();
     for i in (0..kills).rev() {
-        // SAFETY: as above
-        let unit = resolve(unsafe { lists::ee_cp_kill_at(cp.ctx.fields, i) });
+        let unit = resolve(cp.fields().lists().kill[i]);
         cp.q(pg::EE_CP_PLAYER_KILL, unit, 0, &[]);
-        // SAFETY: as above
-        let unit = resolve(unsafe { lists::ee_cp_kill_at(cp.ctx.fields, i) });
+        let unit = resolve(cp.fields().lists().kill[i]);
         cp.q(pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, 0, &[]);
     }
-    // SAFETY: as above
-    unsafe { lists::ee_cp_kill_clear(cp.ctx.fields) };
+    cp.fields().lists_mut().kill.clear();
     trace_manager(saved);
 }
 
@@ -1438,21 +1334,19 @@ fn resolve(id: u32) -> u64 {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_clear(player: u64) {
+pub fn ee_cp_pl_clear(player: u64) {
     let cp = Cp::of(player);
     pk::own_clear(player);
     // SAFETY: the player's context
-    unsafe { pg::ee_cp_centers_delete(&cp.ctx) };
+    pg::centers_delete(&cp.ctx);
     cp.fields().mIsStarted = false;
     {
         let s = cp.place_scope(plce::RESET);
         // SAFETY: as above
-        unsafe { pg::ee_cp_placement_reset(&cp.ctx) };
+        pg::placement_reset(&cp.ctx);
         s.state(cp.placement());
     }
-    // SAFETY: the player's record
-    unsafe { lists::ee_cp_zones_set(cp.ctx.fields, std::ptr::null(), 0) };
+    cp.fields().lists_mut().zones.clear();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1466,8 +1360,7 @@ static DEFERRED: Mutex<Vec<(u64, c_long)>> = Mutex::new(Vec::new());
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_repair_pointers(player: u64, major: c_ulong, minor: c_ulong) -> c_long {
+pub fn ee_cp_pl_repair_pointers(player: u64, major: c_ulong, minor: c_ulong) -> c_long {
     let cp = Cp::of(player);
     let r = pk::own_repair_pointers(player, major, minor);
     if cp.on(EE_CP_PLAYER_DEFER_RESTORE) {
@@ -1481,8 +1374,7 @@ pub unsafe extern "C" fn ee_cp_pl_repair_pointers(player: u64, major: c_ulong, m
 ///
 /// # Safety
 /// The deferred players are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_restore_deferred(major: c_ulong, minor: c_ulong) {
+pub unsafe fn ee_cp_pl_restore_deferred(major: c_ulong, minor: c_ulong) {
     let list = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(|e| e.into_inner()));
     for (player, r) in list {
         restore_managers(&Cp::of(player), major, minor, r);
@@ -1492,7 +1384,7 @@ pub unsafe extern "C" fn ee_cp_pl_restore_deferred(major: c_ulong, minor: c_ulon
 fn placement_restore(cp: &Cp) -> c_long {
     let s = cp.place_scope(plce::RESTORE);
     // SAFETY: the player's context
-    let r = unsafe { pg::ee_cp_placement_restore(&cp.ctx) } as c_long;
+    let r = pg::placement_restore(&cp.ctx) as c_long;
     s.i(r as i64).state(cp.placement());
     r
 }
@@ -1501,26 +1393,19 @@ fn placement_restore(cp: &Cp) -> c_long {
 fn restore_managers(cp: &Cp, major: c_ulong, minor: c_ulong, result: c_long) -> c_long {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
-    let fields = cp.ctx.fields;
     let mut r = result;
     if r == 0 {
         r = placement_restore(cp);
     }
     if r == 0 {
-        // SAFETY: the player's record and context
-        unsafe {
-            super::ffi::ee_cp_restore_fields(fields, 0, cp.now(), true);
-            r = pg::ee_cp_centers_restore(&cp.ctx, major as u32, minor as u32) as c_long;
-            if r == 0 {
-                super::ffi::ee_cp_restore_fields(fields, 1, cp.now(), true);
-            }
+        cp.fields().rebase_attack_time(cp.now());
+        r = pg::centers_restore(&cp.ctx, major as u32, minor as u32) as c_long;
+        if r == 0 {
+            cp.fields().rebase_expansion_time(cp.now());
         }
     }
-    // SAFETY: as above
-    unsafe {
-        super::ffi::ee_cp_restore_fields(fields, 2, 0, r == 0);
-        pg::ee_cp_restore_favorites(&cp.ctx);
-    }
+    cp.fields().after_restore(r == 0);
+    pg::restore_favorites(&cp.ctx);
     cp.fields().mSeed = (cp.ctx.player_id % 10) as _;
     for unit in cp.own_units() {
         let facts = unit_view(unit, |u| {
@@ -1541,8 +1426,7 @@ fn restore_managers(cp: &Cp, major: c_ulong, minor: c_ulong, result: c_long) -> 
             cp.q(EE_CP_PLAYER_ADD_STRANDED, unit, 0, &[]);
         }
     }
-    // SAFETY: as above
-    unsafe { super::ffi::ee_cp_restore_fields(fields, 3, minor, major > 0) };
+    cp.fields().old_expansion_timers(u32::from(major > 0), minor as u32);
     s.i(r as i64);
     r
 }
@@ -1557,7 +1441,7 @@ fn placement_new(player: u64) {
     let object = Box::new(super::placement::EeCpPlacementObj {
         town: [-10000, -10000],
         player: player as usize as *mut c_void,
-        rust: pg::ee_cp_placement_new(),
+        rust: pg::placement_new(),
     });
     // SAFETY: the player's `mPlacement`
     unsafe { (*super::objects::objects_of(player)).mPlacement = Box::into_raw(object) as *mut _ };
@@ -1573,7 +1457,7 @@ unsafe fn placement_delete(player: u64) {
         let at = (*super::objects::objects_of(player)).mPlacement as usize;
         if at != 0 {
             let object = Box::from_raw(at as *mut super::placement::EeCpPlacementObj);
-            pg::ee_cp_placement_free(object.rust);
+            pg::placement_free(object.rust);
         }
     }
 }
@@ -1653,10 +1537,10 @@ unsafe extern "C" fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeU
             0
         }
         // SAFETY: the player's context and file
-        save::EE_CP_SAVE_CENTER_LOAD => unsafe { pg::ee_cp_center_load(&cp.ctx, file, c.primitive, c.major, c.minor) },
+        save::EE_CP_SAVE_CENTER_LOAD => unsafe { pg::center_load(&cp.ctx, file, c.primitive, c.major, c.minor) },
         // SAFETY: as above
         save::EE_CP_SAVE_CENTER_SAVE => unsafe {
-            pg::ee_cp_center_save_at(&cp.ctx, index as usize, file, c.primitive, c.major, c.minor)
+            pg::center_save_at(&cp.ctx, index as usize, file, c.primitive, c.major, c.minor)
         },
         // SAFETY: the file's primitive
         _ => unsafe { (c.primitive)(file, op, index, io) },
@@ -1667,8 +1551,7 @@ unsafe extern "C" fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeU
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `file` is a live `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
+pub unsafe fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_SAVE, file, 0, &[major as i64, minor as i64]) as i32;
     let now = cp.now() as u32;
@@ -1677,8 +1560,7 @@ pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulo
     let c = SaveCtx { cp, file, major: major as u32, minor: minor as u32, primitive };
     // SAFETY: the record; the context lives for the call
     unsafe {
-        super::ffi::ee_cp_save(&c as *const SaveCtx as *mut c_void, save_op, fields, major as u32, minor as u32, now, r)
-            as c_long
+        save::save(&c as *const SaveCtx as *mut c_void, save_op, fields, major as u32, minor as u32, now, r) as c_long
     }
 }
 
@@ -1687,8 +1569,7 @@ pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulo
 ///
 /// # Safety
 /// As [`ee_cp_pl_save`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
+pub unsafe fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_LOAD, file, 0, &[major as i64, minor as i64]) as i32;
     let fields = cp.ctx.fields;
@@ -1697,15 +1578,7 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
     let mut loaded = EeCpLoaded::default();
     // SAFETY: as above
     let r = unsafe {
-        super::ffi::ee_cp_load(
-            &c as *const SaveCtx as *mut c_void,
-            save_op,
-            fields,
-            major as u32,
-            minor as u32,
-            r,
-            &mut loaded,
-        )
+        save::load(&c as *const SaveCtx as *mut c_void, save_op, fields, major as u32, minor as u32, r, &mut loaded)
     } as c_long;
     // the id the base Load read (the context was made before it)
     // SAFETY: the live computer player
@@ -1714,9 +1587,7 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
     if loaded.favorites_ok && save::has_live_state(major as u32, minor as u32) {
         let f = cp.fields();
         let favorites = (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType);
-        // SAFETY: the player's record
-        let history: Vec<EeCpHistoryEntry> =
-            unsafe { (0..lists::ee_cp_history_count(fields)).map(|i| lists::ee_cp_history_at(fields, i)).collect() };
+        let history = f.lists().history.clone();
         world_after_load(Box::new(move || {
             if !still_computer(id, player) {
                 return;
@@ -1724,8 +1595,7 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
             // SAFETY: the live player's record
             let f = unsafe { &mut *fields };
             (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType) = favorites;
-            // SAFETY: the live player's record
-            unsafe { lists::ee_cp_history_set(fields, history.as_ptr(), history.len()) };
+            f.lists_mut().history = history;
         }));
     }
     if loaded.running {
@@ -1751,17 +1621,24 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
 ///
 /// # Safety
 /// `file` is a live `FSFile`; `player` is 0 or a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlayerSaveFn) -> c_long {
+pub unsafe fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlayerSaveFn) -> c_long {
     let f = file as usize as *mut c_void;
     match what {
-        // SAFETY: the caller's contract
-        0 => unsafe { super::ffi::ee_cp_timers_save(f, primitive) as c_long },
+        0 => {
+            // SAFETY: the caller's contract
+            let mut sf = unsafe { super::file::SaveFile::new(f, primitive) };
+            let running = super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).running;
+            super::timers::save_timers(&mut sf, &running) as c_long
+        }
         1 => {
             // SAFETY: as above
-            let r = unsafe { super::ffi::ee_cp_timers_load(f, primitive) };
+            let mut sf = unsafe { super::file::SaveFile::new(f, primitive) };
+            let (r, t) = super::timers::load_timers(&mut sf);
+            if let Some(t) = t {
+                super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).loaded = Some(t);
+            }
             if r == 0 {
-                world_after_load(Box::new(|| super::ffi::ee_cp_timers_apply(0)));
+                world_after_load(Box::new(super::timers::apply_loaded_timers));
             }
             r as c_long
         }
@@ -1770,24 +1647,27 @@ pub unsafe extern "C" fn ee_cp_pl_state_block(file: u64, what: u32, primitive: E
             let t = unsafe { WorldRead::begin() };
             let n = WorldView::global(&t).map_or(0, |w| w.num_players()) as u32;
             // SAFETY: the context lives for the call
-            unsafe {
-                super::ffi::ee_cp_resource_state_save(&mut c as *mut StateCtx as *mut c_void, state_op, n) as c_long
-            }
+            let mut sf = unsafe { super::file::SaveFile::new(&mut c as *mut StateCtx as *mut c_void, state_op) };
+            let running = super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).running;
+            super::timers::save_resource_state(&mut sf, &running, n) as c_long
         }
         _ => {
             let mut c = StateCtx { file, primitive, zones: Vec::new(), x: 0, y: 0 };
             // SAFETY: as above
-            let r = unsafe { super::ffi::ee_cp_resource_state_load(&mut c as *mut StateCtx as *mut c_void, state_op) };
+            let mut sf = unsafe { super::file::SaveFile::new(&mut c as *mut StateCtx as *mut c_void, state_op) };
+            let (r, claims) = super::timers::load_resource_state(&mut sf);
+            if claims.is_some() {
+                super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).claims = claims;
+            }
             if r == 0 {
                 let zones = std::mem::take(&mut c.zones);
                 // after the experiment timers' fixup, which zeroes the claim ranges
                 world_after_load(Box::new(move || {
-                    super::ffi::ee_cp_timers_apply(1);
-                    for (p, z) in zones.iter().enumerate() {
-                        let fields = computer_fields(p as u32);
-                        if !fields.is_null() {
-                            // SAFETY: the live computer player's record
-                            unsafe { lists::ee_cp_zones_set(fields, z.as_ptr(), z.len()) };
+                    super::timers::apply_loaded_claims();
+                    for (p, z) in zones.into_iter().enumerate() {
+                        // SAFETY: the live computer player's record
+                        if let Some(f) = unsafe { computer_fields(p as u32).as_mut() } {
+                            f.lists_mut().zones = z;
                         }
                     }
                 }));
@@ -1864,12 +1744,12 @@ unsafe extern "C" fn state_op(ctx: *mut c_void, op: i32, index: u32, io: *mut Ee
         EE_CP_STATE_ZONES => {
             let f = computer_fields(index);
             // SAFETY: a live computer player's record
-            io.i = if f.is_null() { 0 } else { unsafe { lists::ee_cp_zone_count(f) as i64 } };
+            io.i = unsafe { f.as_ref() }.map_or(0, |f| f.lists().zones.len() as i64);
             0
         }
         EE_CP_STATE_ZONE => {
             // SAFETY: as above (the save asks a listed zone of a computer player)
-            let z = unsafe { lists::ee_cp_zone_at(computer_fields(index), io.i as usize) };
+            let z = unsafe { &*computer_fields(index) }.lists().zones[io.i as usize];
             io.i = match io.b {
                 0 => z.x as i64,
                 1 => z.y as i64,
@@ -1983,7 +1863,7 @@ fn count_own(cp: &Cp, unit_type: i32) -> i32 {
     let s = cp.place_scope(plce::COUNT_OWN);
     s.i(unit_type as i64);
     // SAFETY: the player's context
-    let r = unsafe { pg::ee_cp_count_own(&cp.ctx, unit_type) };
+    let r = pg::count_own(&cp.ctx, unit_type);
     s.i(r as i64);
     r
 }
@@ -1992,8 +1872,7 @@ fn count_own(cp: &Cp, unit_type: i32) -> i32 {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> c_long {
+pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> c_long {
     let cp = Cp::of(player);
     let t = unsafe { WorldRead::begin() };
     let hero = |class: i64| {

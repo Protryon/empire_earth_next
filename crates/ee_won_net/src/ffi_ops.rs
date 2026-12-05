@@ -25,8 +25,7 @@ pub struct QueueDecision {
 }
 
 /// `QueueSocket::OpCallback` for an op of `kind` (0 the queued op, 1 the repeat op, 2 another).
-#[no_mangle]
-pub extern "C" fn ee_won_queue_socket_callback(
+pub fn ee_won_queue_socket_callback(
     kind: i32,
     status: c_long,
     killed: bool,

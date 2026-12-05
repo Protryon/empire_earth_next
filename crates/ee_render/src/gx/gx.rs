@@ -279,17 +279,9 @@ impl DisplaySettings {
     }
 }
 
-/// What a `GXSurface*` points at: the slot of the surface in [`Gx`].
-pub struct SurfaceHandle {
-    pub id: SurfaceId,
-}
-
-/// The surface in slot `id` of the renderer's table, as C++ names it.
-///
-/// # Safety
-/// `handle` must be a live `GXSurface*` from this crate.
-pub unsafe fn surface_of_handle(handle: *mut c_void) -> SurfaceId {
-    (*(handle as *const SurfaceHandle)).id
+/// The surface in slot `id` of the renderer's table, encoded as a 1-based opaque handle.
+pub fn surface_of_handle(handle: *mut c_void) -> SurfaceId {
+    (handle as usize).checked_sub(1).expect("a live GXSurface handle")
 }
 
 pub struct Gx<B: Backend, P: Platform> {
@@ -385,15 +377,12 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             self.surfaces.push(Some(surface));
             self.surfaces.len() - 1
         };
-        // the C++ `GXSurface*`: a small allocation naming the slot, freed with the surface
-        self.m(id).handle = Box::into_raw(Box::new(SurfaceHandle { id })) as *mut c_void;
+        // the opaque `GXSurface*`: 1-based slot index (non-null)
+        self.m(id).handle = (id + 1) as *mut c_void;
         id
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
-        let handle = self.s(id).handle as *mut SurfaceHandle;
-        // SAFETY: made by Box::into_raw in add_surface and only freed here
-        drop(unsafe { Box::from_raw(handle) });
         self.backend.release_surface(id);
         self.surfaces[id] = None;
         self.free.push(id);

@@ -373,8 +373,7 @@ pub fn document(doc_type: i32, file: Option<Vec<u8>>) -> Vec<u8> {
 ///
 /// # Safety
 /// The texts hold their lengths' bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_httpdoc_new(
+pub unsafe fn ee_won_httpdoc_new(
     doc_type: i32,
     product: *const u8,
     product_len: usize,

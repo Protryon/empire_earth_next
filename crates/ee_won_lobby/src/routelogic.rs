@@ -3183,10 +3183,7 @@ pub(crate) fn utf16le(units: &[u32]) -> Vec<u8> {
 
 // ---- the C ABI
 
-thread_local! {
-    static ROUTE_LOGICS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonRouteLogic>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static ROUTE_LOGICS: ee_won_net::shared::SharedTable<EeWonRouteLogic> = ee_won_net::shared::SharedTable::new();
 
 fn routelogic_insert(l: EeWonRouteLogic) -> *mut EeWonRouteLogic {
     let x = std::rc::Rc::new(l);
@@ -3258,8 +3255,7 @@ pub fn ee_won_routelogic_call(p: *const EeWonRouteLogic, call: EeWonRouteLogicCa
 ///
 /// # Safety
 /// `sink` is the pointer the op was given.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routelogic_push(sink: *mut c_void, value: u64) {
+pub unsafe fn ee_won_routelogic_push(sink: *mut c_void, value: u64) {
     // SAFETY: the caller's: the sink is a `Vec<u64>` of the op's caller.
     unsafe { (*(sink as *mut Vec<u64>)).push(value) };
 }

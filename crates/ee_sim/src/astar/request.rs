@@ -173,27 +173,14 @@ pub fn await_op(io: &EePathIo) -> i64 {
 }
 
 /// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
-#[no_mangle]
 pub extern "C" fn ee_path_resolve_graph_searches() {
     waits(|w| w.queued = false);
-    let p = crate::astar::pm::global();
-    if !p.is_null() {
-        let mut io = EePathIo::default();
-        // SAFETY: the game's live manager
-        unsafe { crate::astar::pm::ee_path_manager_call(p, 19, &mut io) };
-    }
-}
-
-#[cfg(not(test))]
-extern "C" {
-    /// `EEAfterLoadLast(f)` (ee_game path_host.rs)
-    fn ee_path_after_load_last(f: extern "C" fn());
+    crate::astar::pm::call(crate::astar::pm::PathCall::ResolveGraphs);
 }
 
 #[cfg(not(test))]
 fn after_load_last() {
-    // SAFETY: the C++ queue of the loaded game's last fix-ups
-    unsafe { ee_path_after_load_last(ee_path_resolve_graph_searches) }
+    (crate::host::game().ee_path_after_load_last)(ee_path_resolve_graph_searches)
 }
 
 #[cfg(test)]
@@ -205,8 +192,7 @@ fn after_load_last() {}
 ///
 /// # Safety
 /// `h` a live request.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_dereference(h: *mut c_void) {
+pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { dereference(h as u64) }
 }
@@ -215,8 +201,7 @@ pub unsafe extern "C" fn ee_path_request_dereference(h: *mut c_void) {
 ///
 /// # Safety
 /// `h` a live request.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_done(h: *const c_void) -> bool {
+pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
     // SAFETY: the caller's contract
     unsafe { get(h as u64) }.r.done
 }
@@ -225,8 +210,7 @@ pub unsafe extern "C" fn ee_path_request_done(h: *const c_void) -> bool {
 ///
 /// # Safety
 /// `h` a live request; `out` NULL or writable for `cap` pairs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
+pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
     // SAFETY: the caller's contract
     let q = unsafe { get(h as u64) };
     if !out.is_null() {
@@ -241,7 +225,7 @@ pub unsafe extern "C" fn ee_path_request_tiles(h: *const c_void, out: *mut c_lon
     q.path.len() as u32
 }
 
-// ---- the game's manager's calls for a request (pm.rs ee_path_manager_call)
+// ---- the game's manager's calls for a request (pm.rs `call`)
 
 /// `gPathManager.RequestPath(player, from, to, flags, kind, revs, modifier, unlimited)` -> the request (one
 /// reference, the caller's).
@@ -256,21 +240,22 @@ pub fn request_path(
     modifier: u64,
     unlimited: bool,
 ) -> u64 {
-    let mut io = EePathIo::default();
-    io.h[0] = flags as *const EePathAsgFlags as u64;
-    io.h[1] = modifier;
-    let v = [player, from.0, from.1, to.0, to.1, kind, revs, i64::from(unlimited)];
-    io.i[..8].copy_from_slice(&v);
-    // SAFETY: the game's live manager; the flags live for the call
-    unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 14, &mut io) as u64 }
+    crate::astar::pm::call(crate::astar::pm::PathCall::RequestPath {
+        player,
+        from: (from.0 as i32, from.1 as i32),
+        to: (to.0 as i32, to.1 as i32),
+        flags: flags as *const EePathAsgFlags as u64,
+        kind,
+        revs,
+        modifier,
+        unlimited,
+    })
+    .request()
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)`.
 pub fn cancel(h: u64) {
-    let mut io = EePathIo::default();
-    io.h[0] = h;
-    // SAFETY: the game's live manager; `h` a live request
-    unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 8, &mut io) };
+    crate::astar::pm::call(crate::astar::pm::PathCall::CancelAutoPathRequest { request: h });
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
@@ -315,9 +300,7 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
             && unsafe { crate::astar::cm_io::sub(first).lists.as_ref() }.is_some_and(|l| l.neighbors.contains(&second));
         if !reachable && neighbor {
             // SAFETY: as above; the 17 flags
-            reachable = unsafe {
-                crate::astar::modifier_obj::ee_astar_sub_sector_links_blocked(first, second, flags.flags.as_ptr())
-            };
+            reachable = unsafe { crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags) };
         }
     }
     // SAFETY: the reference made above

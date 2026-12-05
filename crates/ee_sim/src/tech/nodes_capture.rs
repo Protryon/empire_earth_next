@@ -197,15 +197,7 @@ pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch:
         return;
     }
     let epochs = h.epochs();
-    // SAFETY: a null buffer asks the size; then a buffer of that size
-    let size = unsafe {
-        capture_rec::ee_tech_capture_research_to_epoch(epoch as c_long, epochs as c_long, local, std::ptr::null_mut())
-    };
-    let mut r = Bytes(vec![0u8; size as usize]);
-    // SAFETY: as above
-    unsafe {
-        capture_rec::ee_tech_capture_research_to_epoch(epoch as c_long, epochs as c_long, local, r.0.as_mut_ptr())
-    };
+    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as c_long, epochs as c_long, local));
     tree_state(&mut r, t, player_index(h));
     for i in 0..epochs {
         let e = h.epoch(i);
@@ -229,19 +221,13 @@ pub fn walk_record(
     if !active() {
         return;
     }
-    let mut size = 0u32;
-    let head = capture_rec::ee_tech_capture_walk(
+    let mut r = Bytes(capture_rec::capture_walk(
         kind as c_long,
         if tree.is_some() { player as c_long } else { -1 },
         a as c_long,
         b as c_long,
         result as c_long,
-        &mut size,
-    );
-    // SAFETY: the buffer and size ee_tech_capture_walk returned
-    let mut r = Bytes(unsafe { std::slice::from_raw_parts(head, size as usize) }.to_vec());
-    // SAFETY: as above
-    unsafe { capture_rec::ee_tech_capture_free(head, size) };
+    ));
     if let Some((n, d, nt)) = node {
         r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as c_long).0);
     }
@@ -274,9 +260,8 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
 ///
 /// # Safety
 /// Each pointer is live or null.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_tech_capture_node_walk(
+pub unsafe fn ee_tech_capture_node_walk(
     kind: i32,
     tree: *const EeTechTreeFields,
     player: i32,

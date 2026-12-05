@@ -33,7 +33,7 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
             EE_UNITS_CLS_MV_MAX_VELOCITY => {
                 use crate::units::pm_flight::{EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY, EE_UNITS_PM_RATE_MAX_VELOCITY};
                 let which = if c != 0 { EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY } else { EE_UNITS_PM_RATE_MAX_VELOCITY };
-                io.p[0] = crate::units::pm_flight::ee_units_pm_unit_rate(a as usize as *const std::ffi::c_void, which);
+                io.p[0] = crate::units::pm_flight::unit_rate(a, which);
                 0
             }
             // `inUnit->mLastAttacker->Dereference()`
@@ -87,7 +87,7 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
                 if r.is_null() {
                     return None;
                 }
-                i64::from(crate::astar::cm_queries::ee_astar_cmq_is_next_to_area(r, c as c_long, d as c_long, a as u16))
+                i64::from(crate::astar::cm_queries::is_next_to_area(&*r, c as c_long, d as c_long, a as u16))
             }
             _ => return None,
         })

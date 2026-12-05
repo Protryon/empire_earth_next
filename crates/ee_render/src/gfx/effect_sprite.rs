@@ -87,23 +87,14 @@ pub struct EeGfx2DPoint {
     pub point: Ge3DPoint,
 }
 
-/// The record's sprite state.
-///
-/// # Safety
-/// `r` is a live record; the reference does not live across a host call.
-unsafe fn sp<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxEffectSprite {
-    // SAFETY: the function's contract
-    unsafe { &mut (*r).sprite }
-}
-
 /// `SetPosition(p)`: the record's position, then the host's `MoveToPoint`.
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn set_position<H: Effect2DHost>(r: *mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
+fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
-    unsafe { (*r).position = p };
-    h.move_to_point();
+    r.position = p;
+    h.move_to_point(r.position);
 }
 
 /// A transformation's translation (`GE3DPoint(const GETransformation&)`).
@@ -142,24 +133,24 @@ fn advance(frame: u32, time: f32, frame_time: u32) -> (u32, f32, bool) {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn sprite<H: Effect2DHost, R: Raster>(
+pub fn sprite<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    let kind = unsafe { (*r).kind };
+    let kind = r.kind;
     match kind {
-        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => unsafe {
+        EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
             impact(op, r, g, h, x)
-        },
-        EE_GFX_EFFECT_KIND_LIGHTNING => unsafe { lightning(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => unsafe { plasma(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => unsafe { pulse_wave(op, r, g, h, x) },
-        crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_RIPPLE => unsafe { ripple(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => unsafe { fire_trail(op, r, g, h, x) },
+        }
+        EE_GFX_EFFECT_KIND_LIGHTNING => lightning(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_PLASMA_PULSE => plasma(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_PULSE_WAVE => pulse_wave(op, r, g, h, x),
+        crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_RIPPLE => ripple(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_FIRE_TRAIL => fire_trail(op, r, g, h, x),
         _ => 0,
     }
 }
@@ -313,16 +304,16 @@ pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn impact_follow<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn impact_follow<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     if !g.has_unit {
         return;
     }
     // SAFETY: the function's contract
-    let index = unsafe { sp(r).tag_index };
+    let index = r.sprite.tag_index;
     let p = h.tag_point(6, index);
     if p.has {
-        unsafe {
-            sp(r).start = p.point;
+        {
+            r.sprite.start = p.point;
             set_position(r, p.point, h);
         }
     }
@@ -332,34 +323,34 @@ unsafe fn impact_follow<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGra
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn impact<H: Effect2DHost, R: Raster>(
+fn impact<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
-    let kind = unsafe { (*r).kind };
+    let kind = r.kind;
     match op {
         // 0xe103d on a unit, 0xe10af at a point (the C++ put the point in `start`): life 0
         EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt => {
-            unsafe { sp(r).life = 0.0 };
+            r.sprite.life = 0.0;
             0
         }
         // 0xe458e: the muzzle flash at the weapon tag point; 0
         EeGfxEffect3DOp::SetUp if kind == EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
             let start = h.weapon_point(3);
-            unsafe { sp(r).start = start };
+            r.sprite.start = start;
             h.object_media();
             let first = h.frames(0).start;
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.time = 0.0;
                 s.draw_frame = 0;
                 s.frame = first;
                 set_position(r, start, h);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             0
         }
@@ -368,8 +359,8 @@ unsafe fn impact<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
             let first = h.frames(0).start;
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.time = 0.0;
                 s.draw_frame = 0;
                 s.frame = first;
@@ -377,22 +368,22 @@ unsafe fn impact<H: Effect2DHost, R: Raster>(
             if g.has_unit {
                 let count = h.tag_count(6);
                 if count > 0 {
-                    unsafe { sp(r).tag_index = g.game_time_bits % count as u32 };
-                    unsafe { impact_follow(r, g, h) };
+                    r.sprite.tag_index = g.game_time_bits % count as u32;
+                    impact_follow(r, g, h);
                 }
             } else {
-                let start = unsafe { sp(r).start };
-                unsafe { set_position(r, start, h) };
+                let start = r.sprite.start;
+                set_position(r, start, h);
             }
-            unsafe { (*r).bounding_radius = g.size };
+            r.bounding_radius = g.size;
             res
         }
         // 0xe11ca: the frame and start for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_frame = s.frame;
                     s.draw_position = s.start;
                 }
@@ -400,9 +391,9 @@ unsafe fn impact<H: Effect2DHost, R: Raster>(
             }
             res
         }
-        EeGfxEffect3DOp::DrawPass6 if kind == EE_GFX_EFFECT_KIND_IMPACT_BLOOD => unsafe { blood_draw(r, g, h, x) },
-        EeGfxEffect3DOp::DrawPass6 => unsafe { impact_draw(r, g, h, x) },
-        EeGfxEffect3DOp::Step => unsafe { impact_step(r, g, h) },
+        EeGfxEffect3DOp::DrawPass6 if kind == EE_GFX_EFFECT_KIND_IMPACT_BLOOD => blood_draw(r, g, h, x),
+        EeGfxEffect3DOp::DrawPass6 => impact_draw(r, g, h, x),
+        EeGfxEffect3DOp::Step => impact_step(r, g, h),
         _ => 0,
     }
 }
@@ -411,8 +402,8 @@ unsafe fn impact<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn impact_draw<H: Effect2DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
+fn impact_draw<H: Effect2DHost, R: Raster>(
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -427,7 +418,7 @@ unsafe fn impact_draw<H: Effect2DHost, R: Raster>(
     x.lighting(EeGfxLighting::White);
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
-    let (frame, p) = unsafe { (sp(r).draw_frame, sp(r).draw_position) };
+    let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
     x.texture_frame(texture, frame);
     x.model_texture(model, texture);
     let value = x.fog_factor(&p, fog);
@@ -453,8 +444,8 @@ unsafe fn impact_draw<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn blood_draw<H: Effect2DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
+fn blood_draw<H: Effect2DHost, R: Raster>(
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -471,7 +462,7 @@ unsafe fn blood_draw<H: Effect2DHost, R: Raster>(
     x.lighting(EeGfxLighting::Unit);
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
-    let (frame, start) = unsafe { (sp(r).draw_frame, sp(r).start) };
+    let (frame, start) = (r.sprite.draw_frame, r.sprite.start);
     x.texture_frame(texture, frame);
     x.model_texture(model, texture);
     x.model_transform(model, &at(camera, &start));
@@ -488,10 +479,10 @@ unsafe fn blood_draw<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn impact_step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+fn impact_step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     // SAFETY (every access below): the function's contract
-    let location = unsafe { (*r).position };
-    let (old, time) = unsafe { (sp(r).frame, sp(r).time) };
+    let location = r.position;
+    let (old, time) = (r.sprite.frame, r.sprite.time);
     let frames = h.frames(0);
     let start = old == frames.start && time == 0.0;
     let time = g.tick_time + time;
@@ -500,7 +491,7 @@ unsafe fn impact_step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraph
         if g.has_unit && g.unit_hit_points <= 0 {
             res = 7;
         } else {
-            let s = unsafe { sp(r) };
+            let s = &mut r.sprite;
             s.life += g.tick_seconds * 1000.0 / g.duration as f32;
             if s.life > 1.0 {
                 res = 7;
@@ -518,15 +509,15 @@ unsafe fn impact_step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraph
                 } else {
                     frame = frames.start;
                     if g.flag2 {
-                        unsafe { impact_follow(r, g, h) };
+                        impact_follow(r, g, h);
                     }
                 }
             }
         }
     }
     if res == 0 {
-        unsafe {
-            let s = sp(r);
+        {
+            let s = &mut r.sprite;
             s.frame = frame;
             s.time = time;
         }
@@ -539,9 +530,9 @@ unsafe fn impact_step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraph
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn lightning<H: Effect2DHost, R: Raster>(
+fn lightning<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -550,16 +541,16 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
     match op {
         // 0xe294b: at the point (the C++ put it in `start`)
         EeGfxEffect3DOp::CreateAt => {
-            let p = unsafe { sp(r).start };
-            unsafe { set_position(r, p, h) };
+            let p = r.sprite.start;
+            set_position(r, p, h);
             0
         }
         // 0xe29a1: the media at its first frame, half its size above the unit's model point (or its own point)
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
             let first = h.frames(0).start;
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.frame = first;
                 s.time = 0.0;
                 s.draw_frame = 0;
@@ -575,12 +566,12 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
                 }
                 t.apply_point(offset)
             } else {
-                unsafe { (*r).position }
+                r.position
             };
             p.z += g.size * 0.5;
-            unsafe {
+            {
                 set_position(r, p, h);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             res
         }
@@ -588,7 +579,7 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe { sp(r).draw_frame = sp(r).frame };
+                r.sprite.draw_frame = r.sprite.frame;
                 h.queue(4);
             }
             res
@@ -600,7 +591,7 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
             let mut res = 0;
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            let frame = unsafe { sp(r).draw_frame };
+            let frame = r.sprite.draw_frame;
             if frame == 0 || frame == 2 {
                 x.set_zbuffer(ZBUFFER_TEST_ONLY);
                 x.set_blending(BLEND_ONE, BLEND_ONE);
@@ -608,7 +599,7 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
                 x.lighting(EeGfxLighting::White);
                 let texture = h.object_texture(0);
                 x.model_texture(model, texture);
-                let p = unsafe { (*r).position };
+                let p = r.position;
                 let value = x.fog_factor(&p, fog);
                 x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
                 x.model_transform(model, &at(camera, &p));
@@ -621,16 +612,16 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
         }
         // 0xe2c95: the animation and its sound; 7 after the last frame
         EeGfxEffect3DOp::Step => {
-            let location = unsafe { (*r).position };
-            let (old, time) = unsafe { (sp(r).frame, sp(r).time) };
+            let location = r.position;
+            let (old, time) = (r.sprite.frame, r.sprite.time);
             let frames = h.frames(0);
             let start = old == frames.start && time == 0.0;
             let (frame, time, moved) = advance(old, g.tick_time + time, frames.time);
             if moved && frame > frames.last {
                 return 7;
             }
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.time = time;
                 s.frame = frame;
             }
@@ -645,9 +636,9 @@ unsafe fn lightning<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn plasma<H: Effect2DHost, R: Raster>(
+fn plasma<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -658,16 +649,16 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
             let first = h.frames(0).start;
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.time = 0.0;
                 s.draw_frame = 0;
                 s.frame = first;
             }
             let p = translation(&h.unit_location());
-            unsafe {
+            {
                 set_position(r, p, h);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             res
         }
@@ -675,10 +666,10 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_frame = s.frame;
-                    s.draw_position = (*r).position;
+                    s.draw_position = r.position;
                 }
                 h.queue(4);
             }
@@ -695,7 +686,7 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
-            let (frame, p) = unsafe { (sp(r).draw_frame, sp(r).draw_position) };
+            let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
             x.texture_frame(texture, frame);
             x.model_texture(model, texture);
             let value = x.fog_factor(&p, fog);
@@ -710,14 +701,14 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
         // 0xe5b6b: follows the unit and loops the animation (frame modulo the count) with its sound; 7 once the unit
         // has no hit points (exactly 0)
         EeGfxEffect3DOp::Step => {
-            let (old, time) = unsafe { (sp(r).frame, sp(r).time) };
+            let (old, time) = (r.sprite.frame, r.sprite.time);
             let frames = h.frames(0);
             let start = old == frames.start && time == 0.0;
             if g.unit_hit_points == 0 {
                 return 7;
             }
             let location = translation(&h.unit_location());
-            unsafe { set_position(r, location, h) };
+            set_position(r, location, h);
             let time = g.tick_time + time;
             let (frame, time) = if time >= frames.time as f32 {
                 let n = um::lrintf(time / frames.time as f32) as u32;
@@ -725,8 +716,8 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
             } else {
                 (old, time)
             };
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.time = time;
                 s.frame = frame;
             }
@@ -741,9 +732,9 @@ unsafe fn plasma<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
+fn pulse_wave<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -752,8 +743,8 @@ unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
     match op {
         // 0xe5ca6: age 0, radius 0, growing
         EeGfxEffect3DOp::Create => {
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.age = 0.0;
                 s.draw_age = 0.0;
                 s.shrinking = false;
@@ -763,17 +754,17 @@ unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
         }
         // 0xe5da0: the radius, the media, the full size (parameter 3)
         EeGfxEffect3DOp::SetUp => {
-            unsafe { (*r).bounding_radius = g.size };
+            r.bounding_radius = g.size;
             let res = h.object_media();
-            unsafe { sp(r).radius = g.param3 };
+            r.sprite.radius = g.param3;
             res
         }
         // 0xe5d39: the age and radius for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_age = s.age;
                     s.draw_radius = s.radius;
                 }
@@ -793,7 +784,7 @@ unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             x.model_texture(model, texture);
-            let (age, radius, p) = unsafe { (sp(r).draw_age, sp(r).draw_radius, (*r).position) };
+            let (age, radius, p) = (r.sprite.draw_age, r.sprite.draw_radius, r.position);
             let scale = (g.size - g.start_size) * radius + g.start_size;
             let mut t = GeTransformation::default();
             t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
@@ -817,16 +808,16 @@ unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
             if g.unit_hit_points <= 0 {
                 return 7;
             }
-            let age = unsafe {
-                sp(r).age += g.tick_time / g.duration as f32;
-                sp(r).age
+            let age = {
+                r.sprite.age += g.tick_time / g.duration as f32;
+                r.sprite.age
             };
             if !(age <= 1.0) {
                 return 7;
             }
             let p = translation(&h.unit_location());
-            unsafe { set_position(r, p, h) };
-            let s = unsafe { sp(r) };
+            set_position(r, p, h);
+            let s = &mut r.sprite;
             if s.shrinking {
                 let shrunk = s.radius - g.param1;
                 s.radius = if g.param2 > shrunk { g.param2 } else { shrunk };
@@ -849,9 +840,9 @@ unsafe fn pulse_wave<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn ripple<H: Effect2DHost, R: Raster>(
+fn ripple<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -861,9 +852,9 @@ unsafe fn ripple<H: Effect2DHost, R: Raster>(
         // 0xe7daa at a point (in `start`) / 0xe7e50 at a transformation (the C++ put it in the aged record): flattened
         // to height 0, age 0
         EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateTransformation => {
-            let a = unsafe { &mut (*r).aged };
+            let a = &mut r.aged;
             if op == EeGfxEffect3DOp::CreateAt {
-                let p = unsafe { (*r).sprite.start };
+                let p = r.sprite.start;
                 a.transformation.m[0][3] = p.x;
                 a.transformation.m[1][3] = p.y;
                 a.transformation.m[2][3] = p.z;
@@ -876,10 +867,10 @@ unsafe fn ripple<H: Effect2DHost, R: Raster>(
         // 0xe7f34: the media; at the transformation's position; the radius
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
-            let p = translation(unsafe { &(*r).aged.transformation });
-            unsafe {
+            let p = translation(&r.aged.transformation);
+            {
                 set_position(r, p, h);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             res
         }
@@ -887,14 +878,14 @@ unsafe fn ripple<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe { (*r).aged.draw_age = (*r).aged.age };
+                r.aged.draw_age = r.aged.age;
                 h.queue(3);
             }
             res
         }
         // 0xe7f90: a flat sprite from the start size to the size, fading over its second half
         EeGfxEffect3DOp::DrawPass5 => {
-            let (age, p) = unsafe { ((*r).aged.draw_age, translation(&(*r).aged.transformation)) };
+            let (age, p) = (r.aged.draw_age, translation(&r.aged.transformation));
             let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
             let size = (g.size - g.start_size) * age + g.start_size;
             let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
@@ -904,9 +895,7 @@ unsafe fn ripple<H: Effect2DHost, R: Raster>(
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
         EeGfxEffect3DOp::Step => {
             let mut tile = [0; 2];
-            let mut local = unsafe { r.read() };
-            let res = aged_step(&mut local, g.tick_seconds, g.duration, &mut tile);
-            unsafe { r.write(local) };
+            let res = aged_step(r, g.tick_seconds, g.duration, &mut tile);
             if res == EE_GFX_EFFECT_ASK_BLOCKED {
                 if h.tile_blocked(tile[0], tile[1]) {
                     0
@@ -925,9 +914,9 @@ unsafe fn ripple<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
+fn fire_trail<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -937,7 +926,7 @@ unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
         // 0xe0d38: age 0, a random rotation
         EeGfxEffect3DOp::Create => {
             let rotation = random() * 6.283_185_5;
-            let s = unsafe { sp(r) };
+            let s = &mut r.sprite;
             s.age = 0.0;
             s.draw_age = 0.0;
             s.rotation = rotation;
@@ -947,9 +936,9 @@ unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             if h.has_complex() {
                 let p = translation(&h.unit_location());
-                unsafe {
+                {
                     set_position(r, p, h);
-                    (*r).bounding_radius = g.start_size;
+                    r.bounding_radius = g.start_size;
                 }
             }
             h.object_media()
@@ -958,25 +947,25 @@ unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_age = s.age;
-                    s.draw_position = (*r).position;
+                    s.draw_position = r.position;
                 }
                 h.queue(4);
             }
             res
         }
         // 0xe0e50: a glow sprite from the start size to the size, fading with age
-        EeGfxEffect3DOp::DrawPass6 => unsafe { fire_trail_draw(r, g, x) },
+        EeGfxEffect3DOp::DrawPass6 => fire_trail_draw(r, g, x),
         // 0xe0f44: drifts with the wind, rising and growing; 7 once over
         EeGfxEffect3DOp::Step => {
-            let mut p = unsafe { (*r).position };
+            let mut p = r.position;
             let wind = h.wind();
             let elapsed = g.tick_time;
-            let age = unsafe {
-                sp(r).age += elapsed / g.duration as f32;
-                sp(r).age
+            let age = {
+                r.sprite.age += elapsed / g.duration as f32;
+                r.sprite.age
             };
             if !(age <= 1.0) {
                 return 7;
@@ -984,9 +973,9 @@ unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
             p.x += wind.x;
             p.y += wind.y;
             p.z += wind.z + elapsed * FIRE_TRAIL_RISE;
-            unsafe {
+            {
                 set_position(r, p, h);
-                (*r).bounding_radius = ((g.size - g.start_size) * age + g.start_size) * 0.5;
+                r.bounding_radius = ((g.size - g.start_size) * age + g.start_size) * 0.5;
             }
             0
         }
@@ -998,9 +987,9 @@ unsafe fn fire_trail<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-unsafe fn fire_trail_draw<R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut R) -> i32 {
+fn fire_trail_draw<R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut R) -> i32 {
     // SAFETY: the function's contract
-    let s = unsafe { *sp(r) };
+    let s = r.sprite;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
     let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
     x.sprite(EE_GFX_SPRITE_GLOW, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, alpha_ref(g));

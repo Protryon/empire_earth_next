@@ -11,9 +11,7 @@ use std::collections::BTreeSet;
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::error::checksum::EeErrorChecksum;
-use ee_sim::tech::capture_rec::{
-    ee_tech_capture_node, ee_tech_capture_tree, EE_TECH_CAPTURE_NODE_SIZE, EE_TECH_CAPTURE_TREE_SIZE,
-};
+use ee_sim::tech::capture_rec::{capture_node, capture_tree};
 use ee_sim::tech::tech_ids::ee_tech_epoch_count;
 
 use super::P;
@@ -29,29 +27,23 @@ const TC_NONE: c_long = 100000;
 
 /// The tree's bytes (EETechCaptureTree): its player index and epochs.
 fn tree_bytes(r: &mut TbRecord, tree: P) {
-    let mut bytes = [0u8; EE_TECH_CAPTURE_TREE_SIZE as usize];
-    // SAFETY: the tree's record and a buffer of the record's size
-    let n = unsafe {
-        ee_tech_capture_tree(tree_fields(tree), crate::tech_tree::load::player_index(tree), bytes.as_mut_ptr())
-    };
-    r.bytes(&bytes[..n as usize]);
+    // SAFETY: the tree's live record
+    r.bytes(&capture_tree(unsafe { &*tree_fields(tree) }, crate::tech_tree::load::player_index(tree)));
 }
 
 /// The node's bytes (EETechCaptureNode): its state and its tree's epochs.
 fn node_bytes(r: &mut TbRecord, node: P) {
-    let mut bytes = [0u8; EE_TECH_CAPTURE_NODE_SIZE as usize];
     let tree = ob::tree_of(node);
-    // SAFETY: the node's, its data's and its tree's records (NULL ones allowed) and a buffer of the record's size
-    let n = unsafe {
-        ee_tech_capture_node(
-            node_fields(node),
-            node_data(node),
-            tree_fields(tree),
+    // SAFETY: the node's, its data's and its tree's live records (NULL ones allowed)
+    let bytes = unsafe {
+        capture_node(
+            &*node_fields(node),
+            node_data(node).as_ref(),
+            tree_fields(tree).as_ref(),
             ee_tech_epoch_count() as c_long,
-            bytes.as_mut_ptr(),
         )
     };
-    r.bytes(&bytes[..n as usize]);
+    r.bytes(&bytes);
 }
 
 /// Whether GetCost and SumCosts index gUnitClassTable and the upgrades in range for the node (the sweep calls them on

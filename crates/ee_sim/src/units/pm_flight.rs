@@ -190,8 +190,7 @@ pub fn trample_min() -> f32 {
 }
 
 /// `EEInitPhysicsModels`: the world table's trample minimum.
-#[no_mangle]
-pub extern "C" fn ee_units_pm_set_trample_min(value: f32) {
+pub fn ee_units_pm_set_trample_min(value: f32) {
     TRAMPLE_MIN.store(value.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -226,14 +225,11 @@ pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUp
 }
 
 /// The live unit's rate `which` (`EEComplexUnit::GetMaxAngularVelocity` ..: `mActiveGroup`'s record, `mStats`'s).
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit` with its stats; the world layout is registered.
 #[cfg(not(test))]
-pub unsafe fn unit_rate(unit: u64, which: i32) -> f32 {
+pub fn unit_rate(unit: u64, which: i32) -> f32 {
     let l = crate::world::layout::layout();
     let at = unit as usize;
-    // SAFETY: the caller's contract: the unit's pointer members and the records they point at
+    // SAFETY: live complex unit handle; the world layout is registered
     unsafe {
         let group = std::ptr::read((at + l.complex_active_group as usize) as *const usize);
         let stats = std::ptr::read((at + l.unit_stats as usize) as *const usize);
@@ -242,17 +238,6 @@ pub unsafe fn unit_rate(unit: u64, which: i32) -> f32 {
             (group != 0).then(|| &*((group + l.active_group_fields as usize) as *const EeUnitsActiveGroupFields));
         rate(group, stats, which)
     }
-}
-
-/// `EEComplexUnit::GetMaxAngularVelocity()` .. `GetInverseAngularAcceleration()` (the `EE_UNITS_PM_RATE_*`).
-///
-/// # Safety
-/// As [`unit_rate`].
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_unit_rate(unit: *const std::ffi::c_void, which: i32) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe { unit_rate(unit as u64, which) }
 }
 
 #[cfg(test)]

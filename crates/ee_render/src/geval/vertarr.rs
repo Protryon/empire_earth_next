@@ -606,18 +606,6 @@ pub unsafe extern "C" fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32
     unsafe { (*p).0.vertex_index(polygon, corner) as c_ulong }
 }
 
-/// `GEVertexArray::GetOpacity(index)`: the vertex's opacity (`ee_ge_va_get`'s).
-///
-/// # Safety
-/// As `ee_ge_va_get`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_opacity(a: *const EeGeVertexArray, index: u32) -> f32 {
-    let mut opacity = 0.0f32;
-    // SAFETY: the caller's contract; the field is one float
-    unsafe { ee_ge_va_get(a, EeGeVaField::Opacity, index, &mut opacity) };
-    opacity
-}
-
 /// `GEPolygonArray::SetVertexIndices(polygon, first, second, third)`: the three corners in turn
 /// (`ee_ge_pa_set_index`'s).
 ///

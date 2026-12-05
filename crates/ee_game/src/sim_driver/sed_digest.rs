@@ -975,7 +975,7 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     use crate::screens::editor_terrain::*;
     let t = x::tab(2); // kEditorTabTerrain
                        // SAFETY: the terrain tab's Rust object
-    let get = |what: u32, k: u32| unsafe { x::ee_screens_setn_get(t, what, k) } as c_long;
+    let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as c_long;
     let mut s =
         format!("  terrain selected={} terrains", get(EE_SCREENS_SETN_GET_SELECTED, 0) as u32 as c_ulong as c_long);
     for k in 0..get(EE_SCREENS_SETN_GET_TERRAIN_COUNT, 0) as u32 {

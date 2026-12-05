@@ -499,7 +499,7 @@ fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
         return Some(class_at(unsafe { (*data).mUnitClass } as i64) as i64);
     }
     // SAFETY: as above
-    Some(i64::from(unsafe { ee_sim::tech::nodes::ee_tech_node_classes_contains(data, i[2] as core::ffi::c_long) }))
+    Some(i64::from(unsafe { &*data }.contains_class(i[2] as core::ffi::c_long)))
 }
 
 impl GaHost for Host {
@@ -523,13 +523,13 @@ impl GaHost for Host {
                 sea::ee_screens_seu_lasso_in_rectangle(action as *mut c_void, rectangle as *const c_void)
             }
             // SAFETY (these): the record's paint and action are the editor modules' boxes, live until their free
-            GaEditorCall::PaintRun(paint) => unsafe { sea::ee_screens_sea_paint_run(paint) },
+            GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(paint),
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
-                return i64::from(unsafe { sea::ee_screens_sea_paint_set_area(paint, l, t, r, b) })
+                return i64::from(sea::ee_screens_sea_paint_set_area(paint, l, t, r, b))
             }
-            GaEditorCall::PaintFree(paint) => unsafe { sea::ee_screens_sea_paint_free(paint) },
-            GaEditorCall::WholeRun(action) => unsafe { sew::ee_screens_sew_run(action) },
-            GaEditorCall::WholeFree(action) => unsafe { sew::ee_screens_sew_free(action) },
+            GaEditorCall::PaintFree(paint) => sea::ee_screens_sea_paint_free(paint),
+            GaEditorCall::WholeRun(action) => sew::ee_screens_sew_run(action),
+            GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(action),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::screens::actions_ffi as actions;
                 return (if undo { actions::ee_screens_actions_undo() } else { actions::ee_screens_actions_redo() })

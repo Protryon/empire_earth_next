@@ -7,8 +7,8 @@
 use std::ffi::c_long;
 
 use crate::app::capture_record::{
-    ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit, ee_sim_capture_geom_enter,
-    ee_sim_capture_geom_leave, ee_sim_capture_geom_point, ee_sim_capture_geom_points,
+    capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
+    ee_sim_capture_geom_enter, ee_sim_capture_geom_leave, ee_sim_capture_geom_point,
     ee_sim_capture_geom_value as value,
 };
 use crate::astar::area_geom;
@@ -22,8 +22,7 @@ const AREA: u32 = 0x4145_5241;
 const CONTINENT: c_long = 1;
 
 fn points(p: &[EeHullPoint]) {
-    // SAFETY: an `EeHullPoint` is two C `long`s, the layout the capture reads
-    unsafe { ee_sim_capture_geom_points(p.as_ptr() as *const c_long, p.len(), false) };
+    capture_geom_points(p.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
 }
 
 fn shore(h: u64) -> Vec<EeHullPoint> {
@@ -34,7 +33,7 @@ fn shore(h: u64) -> Vec<EeHullPoint> {
 /// `EEAIArea::GetClosestPoints` of the two areas (AREA 1).
 unsafe fn area_closest(this: u64, other: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
     let (mut a, mut b) = (EeHullPoint::default(), EeHullPoint::default());
-    let result = area_ops::ee_astar_area_closest_points(
+    let result = area_ops::closest_points(
         cm_io::area(this),
         cm_io::area_tiles(this),
         cm_io::area(other),
@@ -88,8 +87,7 @@ pub unsafe fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, E
 ///
 /// # Safety
 /// `this`, `other` live areas; the outputs writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_closest_points_of(
+pub unsafe fn ee_astar_area_closest_points_of(
     this: u64,
     other: u64,
     out_this: *mut EeHullPoint,

@@ -6,11 +6,10 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_long, c_ulong};
+use std::ffi::c_ulong;
 
-use crate::ge::ffi::*;
 use crate::ge::golden::{Section, SENTINEL};
-use crate::ge::terrain::{GeTerrainView, GeTmPoint, GeTmRow};
+use crate::ge::terrain::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::math::types::*;
 
 const GOLDEN: &str = include_str!("golden_terrain.txt");
@@ -123,9 +122,8 @@ fn build(r: &mut Rng, width: c_ulong, height: c_ulong, normals: &[GeVector]) -> 
         .zip(&ranges)
         .map(|(row, &(start, count))| GeTmRow { start, count, items: row.as_ptr() as *const u8 })
         .collect();
-    let mut planes = [Ge3DPlane::default(); 4];
-    // SAFETY: the tile rows and room for four planes
-    unsafe { ee_ge_terrain_planes(tile_rows.as_ptr(), tile_row_count, planes.as_mut_ptr()) };
+    // SAFETY: the tile rows are valid
+    let planes = unsafe { edge_planes(tile_rows.as_ptr(), tile_row_count) };
     Mesh { _points: points, point_rows, tile_rows, planes }
 }
 
@@ -173,12 +171,11 @@ fn terrain_queries_match_the_cpp() {
             let py = y as f32 + fy;
             z.i(px);
             z.i(py);
-            let mut n = GeVector::new(SENTINEL, SENTINEL, SENTINEL);
             // SAFETY: a valid tile of the mesh
-            unsafe {
-                z.o(ee_ge_terrain_z(&v, px, py));
-                ee_ge_terrain_normal(&v, px, py, &mut n);
-            }
+            let n = unsafe {
+                z.o(v.mesh_z(px, py));
+                v.mesh_normal(px, py)
+            };
             z.ov(n);
             z.end();
         }
@@ -189,9 +186,8 @@ fn terrain_queries_match_the_cpp() {
             closest.i(x);
             closest.i(y);
             closest.i(h);
-            let (mut ox, mut oy): (c_long, c_long) = (-77, -77);
-            // SAFETY: valid pointers
-            unsafe { ee_ge_terrain_closest_tile_point(&v, &Ge3DPoint::new(x, y, h), &mut ox, &mut oy) };
+            // SAFETY: valid view
+            let (ox, oy) = unsafe { v.closest_tile_to_point(Ge3DPoint::new(x, y, h)) };
             closest.ou(ox as u32);
             closest.ou(oy as u32);
             closest.end();
@@ -210,12 +206,11 @@ fn terrain_queries_match_the_cpp() {
             for e in [sx, sy, sz, dx, dy, dz] {
                 lines.i(e);
             }
-            let (mut ox, mut oy): (c_long, c_long) = (-77, -77);
-            let mut d = SENTINEL;
-            // SAFETY: valid pointers
-            let hit = unsafe {
-                ee_ge_terrain_closest_tile_line(&v, &l, &mut ox, &mut oy);
-                ee_ge_terrain_intersects(&v, &l, &mut d)
+            // SAFETY: valid view
+            let (ox, oy, hit, d) = unsafe {
+                let (ox, oy) = v.closest_tile_to_line(&l);
+                let (hit, dist) = v.intersects(&l);
+                (ox, oy, hit, dist.unwrap_or(SENTINEL))
             };
             hits += hit as u32;
             lines.ou(ox as u32);

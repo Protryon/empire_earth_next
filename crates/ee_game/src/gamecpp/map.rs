@@ -21,8 +21,9 @@ use ee_render::ge::tmobj::{
     ee_ge_tm_register_color_set_out, ee_ge_tm_register_texture_set_out, ee_ge_tm_set_color_table,
     ee_ge_tm_set_global_water_state, ee_ge_tm_tile, ee_ge_tm_tile_edit, EeGeTerrainMesh, EeGeTmVal,
 };
+use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_point, ee_ge_tm_point_edit};
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
-use ee_sim::app::map::{tile_count, EeAppMapDims};
+use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
 #[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
@@ -33,12 +34,6 @@ use ee_sim::world::map_fields::{EeMapObjects, EeMapTileRun, EeUnitsMapFields, Ee
 use ee_sim::world::unit_arrays::RawArray;
 use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView};
 
-use crate::app::map_ffi::{
-    ee_app_map_checksum, ee_app_map_edit, ee_app_map_sight, EeAppMapHost, EeAppMapIo, EE_APP_MAP_OP_CLIFF,
-    EE_APP_MAP_OP_COLOR_SET, EE_APP_MAP_OP_COUNT_CELL, EE_APP_MAP_OP_LOCAL_SEES, EE_APP_MAP_OP_SET_TERRAIN_TYPE,
-    EE_APP_MAP_OP_SET_TILE_TERRAIN, EE_APP_MAP_OP_SIGHT_AT, EE_APP_MAP_OP_SIGHT_ENABLED, EE_APP_MAP_OP_TERRAIN,
-    EE_APP_MAP_OP_TERRAIN_TYPE, EE_APP_MAP_OP_TILE, EE_APP_MAP_OP_TILES_NEAR, EE_APP_MAP_OP_TILE_CHECKSUM,
-};
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
 use crate::sight_capture::ee_app_sight_record;
 
@@ -495,8 +490,7 @@ pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
     count: usize,
 ) {
     extern "C" fn continent(_: *mut c_void, x: c_long, y: c_long) -> u16 {
-        // SAFETY: the registered gContinentManager's record (`GetContinent(tile, kAIPathNonSpace)`)
-        unsafe { ee_sim::astar::cm_queries::ee_astar_cmq_region_id(ee_sim::astar::world_view::cm_ptr(), x, y, 4) }
+        ee_sim::astar::world_view::registered().region_id(x, y, 4)
     }
     extern "C" fn run(map: *mut c_void, at: *const c_long) {
         // SAFETY: the run's four longs (start x, y, end x, y)
@@ -1023,85 +1017,6 @@ pub extern "C" fn ee_gamecpp_map_save_finish(map: *mut c_void) -> i32 {
     0
 }
 
-// ---- the map host's compound operations (EEMapHostOp)
-
-/// TERRAIN: a terrain's texture set, type and colour type.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_terrain(io: *mut EeAppMapIo) {
-    // SAFETY: the host's io
-    let io = unsafe { &mut *io };
-    let t = db_media::terrain_get(io.a);
-    io.a = h(O::MpTerrainTextureSetOf, t, &[]) as c_long;
-    io.b = (crate::gamecpp::records::terrain(t).mTerrainType as i64) as c_long;
-    io.c = (crate::gamecpp::records::terrain(t).mColorType as i64) as c_long;
-}
-
-/// CLIFF: a cliff terrain's first and last terrain.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_cliff(io: *mut EeAppMapIo) {
-    // SAFETY: the host's io
-    let io = unsafe { &mut *io };
-    let cliff = db_media::cliff_fields(io.a as c_ulong).unwrap_or_default();
-    io.b = cliff.mLastTerrain;
-    io.a = cliff.mFirstTerrain;
-}
-
-/// LOCAL_SEES: the local player sees through the player (itself, or with shared sight between allies).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_local_sees(player: *mut c_void, io: *mut EeAppMapIo) {
-    let pl = player as P;
-    let local = super::map::local_player();
-    // SAFETY: the host's io
-    let flag = unsafe { (*io).flag };
-    let sees = local == pl
-        || (flag
-            // SAFETY: the live local player and player
-            && unsafe { ee_sim::world::player_fields::allied_with(local as u64, pl as u64) }
-            && (super::map::shared_los(local) as i64) != 0
-            && (super::map::shared_los(pl) as i64) != 0);
-    // SAFETY: as above
-    unsafe { (*io).flag = sees };
-}
-
-/// TILES_NEAR: the tiles near a point (the context's vector), their coordinates and number.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_tiles_near(tiles: *mut c_void, io: *mut EeAppMapIo) {
-    // SAFETY: the host's io
-    let io = unsafe { &mut *io };
-    let point: [f32; 3] = [io.f[0], io.f[1], 0.0];
-    h(O::MpTileVecClear, tiles as P, &[]);
-    // SAFETY: a live std::vector<EETileCoordinate>
-    unsafe { ee_units_uu_get_tiles_near_point(&point, io.f[2], tiles) };
-    io.tiles = hp(O::MpTileVecData, tiles as P, &[]) as *const c_long;
-    io.a = h(O::MpTileVecSize, tiles as P, &[]) as c_long;
-}
-
-/// SIGHT_AT: the player's own or shared sight added at or removed from the tile (`a` shared, `flag` added).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_sight_at(player: *mut c_void, io: *const EeAppMapIo) {
-    // SAFETY: the host's io
-    let io = unsafe { &*io };
-    use ee_sim::units::tile_sight_host as ts;
-    let scope = if io.a != 0 && io.flag {
-        ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED
-    } else if io.a != 0 {
-        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED
-    } else if io.flag {
-        ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN
-    } else {
-        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN
-    };
-    ts::player_sight_at(scope, player as u64, io.x as i64, io.y as i64);
-}
-
-/// COUNT_CELL: the mini map's cell counted on or off.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_map_host_count_cell(io: *const EeAppMapIo) {
-    // SAFETY: the host's io
-    let io = unsafe { &*io };
-    super::minimap::count_cell(io.x as c_long, io.y as c_long, io.flag);
-}
-
 // ---- TSGT (TEST ONLY)
 
 /// The sight capture's record for the world's map, with the tile's index in the map's tile array (-1: not one of
@@ -1143,81 +1058,127 @@ fn tile_index(tile: u64, array: u64, count: u64, size: u64) -> c_long {
 
 // ---- the map's host for ee_app map.rs (was EEMapHostOp, EEMapHost, EEMapEdit)
 
-/// A call's context: the map, the sight's player and TILES_NEAR's answer (a C++ vector made on first use).
-struct MapContext {
+/// Direct Rust [`MapHost`] implementation for `EEMap`.
+struct MapIoHost {
     map: P,
     player: P,
+    mesh: *mut EeGeTerrainMesh,
     tiles: Option<Owned>,
 }
 
-unsafe extern "C" fn map_host_op(context: *mut c_void, op: i32, io: *mut EeAppMapIo) {
-    // SAFETY: the context of the call (map_host() below)
-    let ctx = unsafe { &mut *(context as *mut MapContext) };
-    let (m, pl) = (ctx.map, ctx.player);
-    // SAFETY: the caller's io
-    let (x, y) = unsafe { ((*io).x, (*io).y) };
-    match op {
-        EE_APP_MAP_OP_TILE => {
-            let tile = super::map::map_tile(m, x as i64, y as i64);
-            // SAFETY: as above
-            unsafe { (*io).flag = tile != 0 };
-        }
-        EE_APP_MAP_OP_TERRAIN_TYPE => {
-            let kind = h(O::FxTileTerrainType, super::map::map_tile(m, x as i64, y as i64), &[]);
-            // SAFETY: as above
-            unsafe { (*io).a = kind as c_long };
-        }
-        // SAFETY: as above
-        EE_APP_MAP_OP_SET_TERRAIN_TYPE => {
-            ee_gamecpp_map_set_terrain_type(m as *mut c_void, x, y, unsafe { (*io).a });
-        }
-        EE_APP_MAP_OP_SET_TILE_TERRAIN => {
-            // SAFETY: as above
-            let (set, unload) = unsafe { ((*io).a, (*io).flag) };
-            ee_gamecpp_map_set_tile_terrain(m as *mut c_void, x, y, set, unload);
-        }
-        EE_APP_MAP_OP_TERRAIN => ee_gamecpp_map_host_terrain(io),
-        EE_APP_MAP_OP_COLOR_SET => {
-            // SAFETY: as above
-            unsafe { (*io).a = h(O::MpTypeColorSet, 0, &[(*io).a as i64]) as c_long };
-        }
-        EE_APP_MAP_OP_CLIFF => ee_gamecpp_map_host_cliff(io),
-        EE_APP_MAP_OP_TILE_CHECKSUM => {
-            let tile = super::map::map_tile(m, x as i64, y as i64);
-            let sum =
-                super::tile::ee_gamecpp_tile_checksum(tile as *const std::ffi::c_void, rts(m).mU19561C as c_ulong);
-            // SAFETY: as above
-            unsafe { (*io).a = sum };
-        }
-        EE_APP_MAP_OP_SIGHT_ENABLED => {
-            let on = crate::gamecpp::globals::get!(gSightUpdatesEnabled);
-            // SAFETY: as above
-            unsafe { (*io).flag = on };
-        }
-        EE_APP_MAP_OP_LOCAL_SEES => ee_gamecpp_map_host_local_sees(pl as *mut c_void, io),
-        EE_APP_MAP_OP_TILES_NEAR => {
-            let tiles = ctx.tiles.get_or_insert_with(|| Owned::new(O::MpTileVecNew, O::MpTileVecDelete)).0;
-            ee_gamecpp_map_host_tiles_near(tiles as *mut c_void, io);
-        }
-        EE_APP_MAP_OP_SIGHT_AT => ee_gamecpp_map_host_sight_at(pl as *mut c_void, io),
-        EE_APP_MAP_OP_COUNT_CELL => ee_gamecpp_map_host_count_cell(io),
-        _ => {}
+impl MapIoHost {
+    fn new(map: P, player: P) -> Self {
+        Self { map, player, mesh: super::rast::mesh_of(map).cast_mut(), tiles: None }
     }
 }
 
-/// The map's host over a call's context.
-fn map_host(ctx: &mut MapContext) -> EeAppMapHost {
-    let m = ctx.map;
-    EeAppMapHost {
-        call: map_host_op,
-        ctx: ctx as *mut MapContext as *mut c_void,
-        mesh: super::rast::mesh_of(m) as *mut c_void,
-        dims: dims(m),
+impl MapHost for MapIoHost {
+    fn tile(&mut self, x: c_long, y: c_long) -> bool {
+        super::map::map_tile(self.map, x as i64, y as i64) != 0
+    }
+    fn terrain_type(&mut self, x: c_long, y: c_long) -> c_long {
+        h(O::FxTileTerrainType, super::map::map_tile(self.map, x as i64, y as i64), &[]) as c_long
+    }
+    fn set_terrain_type(&mut self, x: c_long, y: c_long, terrain_type: c_long) {
+        ee_gamecpp_map_set_terrain_type(self.map as *mut c_void, x, y, terrain_type);
+    }
+    fn set_tile_terrain(&mut self, x: c_long, y: c_long, texture_set: c_long, unload: bool) {
+        ee_gamecpp_map_set_tile_terrain(self.map as *mut c_void, x, y, texture_set, unload);
+    }
+    fn terrain(&mut self, id: c_long) -> Terrain {
+        let t = db_media::terrain_get(id);
+        Terrain {
+            texture_set: h(O::MpTerrainTextureSetOf, t, &[]) as c_long,
+            terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as c_long,
+            color_type: (crate::gamecpp::records::terrain(t).mColorType as i64) as c_long,
+        }
+    }
+    fn color_set(&mut self, color_type: c_long) -> c_ulong {
+        h(O::MpTypeColorSet, 0, &[color_type as i64]) as c_ulong
+    }
+    fn cliff(&mut self, id: c_long) -> (c_long, c_long) {
+        let cliff = db_media::cliff_fields(id as c_ulong).unwrap_or_default();
+        (cliff.mFirstTerrain, cliff.mLastTerrain)
+    }
+    fn tile_checksum(&mut self, x: c_long, y: c_long) -> c_long {
+        let tile = super::map::map_tile(self.map, x as i64, y as i64);
+        super::tile::ee_gamecpp_tile_checksum(tile as *const std::ffi::c_void, rts(self.map).mU19561C as c_ulong)
+    }
+    fn z(&mut self, x: c_ulong, y: c_ulong) -> f32 {
+        unsafe { (*ee_ge_tm_point(self.mesh, x, y)).z }
+    }
+    fn normal(&mut self, x: c_ulong, y: c_ulong) -> GeVector {
+        unsafe { *(*ee_ge_tm_point(self.mesh, x, y)).normal }
+    }
+    fn texture_set(&mut self, x: c_ulong, y: c_ulong) -> c_ulong {
+        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as c_ulong }
+    }
+    fn valid_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, true) }
+    }
+    fn valid_point(&mut self, x: c_ulong, y: c_ulong) -> bool {
+        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, false) }
+    }
+    fn water_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).water_info & 0x7f != 0 }
+    }
+    fn space_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+        unsafe { ee_ge_tm_is_space_tile(self.mesh, x, y) }
+    }
+    fn set_color_set(&mut self, x: c_ulong, y: c_ulong, set: c_ulong) {
+        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 2, set, 0.0) }
+    }
+    fn set_water_color_set(&mut self, x: c_ulong, y: c_ulong) {
+        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 3, 0, 0.0) }
+    }
+    fn reference_tile(&mut self, x: c_ulong, y: c_ulong, on: bool) {
+        unsafe { ee_ge_tm_tile_edit(self.mesh, x, y, if on { 0 } else { 1 }, 0) }
+    }
+    fn sight_enabled(&mut self) -> bool {
+        crate::gamecpp::globals::get!(gSightUpdatesEnabled)
+    }
+    fn local_sees(&mut self, shared: bool) -> bool {
+        let local = super::map::local_player();
+        local == self.player
+            || (shared
+                // SAFETY: the live local player and player
+                && unsafe { ee_sim::world::player_fields::allied_with(local as u64, self.player as u64) }
+                && (super::map::shared_los(local) as i64) != 0
+                && (super::map::shared_los(self.player) as i64) != 0)
+    }
+    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(c_long, c_long)>) {
+        let tiles = self.tiles.get_or_insert_with(|| Owned::new(O::MpTileVecNew, O::MpTileVecDelete)).0;
+        let point: [f32; 3] = [x, y, 0.0];
+        h(O::MpTileVecClear, tiles, &[]);
+        // SAFETY: a live std::vector<EETileCoordinate>
+        unsafe { ee_units_uu_get_tiles_near_point(&point, radius, tiles as *mut c_void) };
+        let data = hp(O::MpTileVecData, tiles, &[]) as *const c_long;
+        let count = h(O::MpTileVecSize, tiles, &[]) as c_long;
+        for i in 0..count.max(0) as usize {
+            // SAFETY: vector data holds `count` coordinate pairs
+            unsafe { out.push((*data.add(2 * i), *data.add(2 * i + 1))) };
+        }
+    }
+    fn sight_at(&mut self, x: c_long, y: c_long, add: bool, shared: bool) {
+        use ee_sim::units::tile_sight_host as ts;
+        let scope = if shared && add {
+            ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED
+        } else if shared {
+            ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED
+        } else if add {
+            ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN
+        } else {
+            ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN
+        };
+        ts::player_sight_at(scope, self.player as u64, x as i64, y as i64);
+    }
+    fn count_cell(&mut self, x: c_long, y: c_long, on: bool) {
+        super::minimap::count_cell(x, y, on);
     }
 }
 
-/// One of the map's edits (ee_app_map_edit's entries: 0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the
-/// flat cliffs, 4 a tile's paint, 5 a rectangle's).
+/// One of the map's edits (0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the flat cliffs, 4 a tile's
+/// paint, 5 a rectangle's, 6 cliff color sets).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn ee_gamecpp_map_edit(
@@ -1230,11 +1191,18 @@ pub extern "C" fn ee_gamecpp_map_edit(
     e: c_long,
     f: c_long,
 ) {
-    let args: [c_long; 6] = [a, b, c, d, e, f];
-    let mut ctx = MapContext { map: map as P, player: 0, tiles: None };
-    let host = map_host(&mut ctx);
-    // SAFETY: the host over the live context, the six arguments
-    unsafe { ee_app_map_edit(&host, what, args.as_ptr()) };
+    let m = map as P;
+    let dm = dims(m);
+    let mut host = MapIoHost::new(m, 0);
+    match what {
+        0 => app_map::update_water(&mut host, &dm, a, b),
+        1 => app_map::fill_base_terrain(&mut host, &dm),
+        2 => app_map::update_cliffs(&mut host, &dm, a, b, c, d),
+        3 => app_map::remove_flat_cliffs(&mut host, &dm, a as c_ulong, b as c_ulong, c as c_ulong, d as c_ulong),
+        4 => app_map::paint_terrain(&mut host, &dm, a, b, c),
+        5 => app_map::paint_terrain_rect(&mut host, &dm, a, b, c, d, e, f),
+        _ => app_map::set_cliff_color_sets(&mut host, &dm, a, b, c, d, e),
+    }
 }
 
 /// EEMap::AddSight / RemoveSight's body (between their capture scopes): a player's own or shared sight of the
@@ -1249,10 +1217,8 @@ pub extern "C" fn ee_gamecpp_map_sight(
     shared: bool,
     add: bool,
 ) {
-    let mut ctx = MapContext { map: map as P, player: player as P, tiles: None };
-    let host = map_host(&mut ctx);
-    // SAFETY: the host over the live context
-    unsafe { ee_app_map_sight(&host, x, y, radius, shared, add) };
+    let mut host = MapIoHost::new(map as P, player as P);
+    app_map::sight(&mut host, x, y, radius, shared, add);
 }
 
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
@@ -1260,12 +1226,10 @@ pub extern "C" fn ee_gamecpp_map_sight(
 pub extern "C" fn ee_gamecpp_map_checksum(map: *mut c_void) -> c_long {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
-    // SAFETY: the map's record (read and written by the checksum in place, as the C++ passed it)
-    let cursor = unsafe { &mut (*super::map::map_fields(m)).mChecksumCursor as *mut c_ulong };
-    let mut ctx = MapContext { map: m, player: 0, tiles: None };
-    let host = map_host(&mut ctx);
-    // SAFETY: the host over the live context, the record's cursor
-    let sum = unsafe { ee_app_map_checksum(&host, cursor) };
+    let dm = dims(m);
+    let mut host = MapIoHost::new(m, 0);
+    // SAFETY: the map's record (read and written by the checksum in place)
+    let sum = app_map::compute_checksum(&mut host, &dm, unsafe { &mut (*super::map::map_fields(m)).mChecksumCursor });
     ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
     sum
 }

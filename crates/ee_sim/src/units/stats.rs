@@ -187,11 +187,7 @@ pub fn set_max_velocity(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitCl
 ///
 /// # Safety
 /// `upgrade` and `class` point to live records; no other reference to them is held during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_upgrade_init(
-    upgrade: *mut EeUnitsUnitClassUpgradeFields,
-    class: *const EeUnitsUnitClassFields,
-) {
+pub unsafe fn ee_units_upgrade_init(upgrade: *mut EeUnitsUnitClassUpgradeFields, class: *const EeUnitsUnitClassFields) {
     // SAFETY: the caller's contract
     unsafe { init(&mut *upgrade, &*class) }
 }
@@ -200,8 +196,7 @@ pub unsafe extern "C" fn ee_units_upgrade_init(
 ///
 /// # Safety
 /// As [`ee_units_upgrade_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_upgrade_init_finish(
+pub unsafe fn ee_units_upgrade_init_finish(
     upgrade: *mut EeUnitsUnitClassUpgradeFields,
     class: *const EeUnitsUnitClassFields,
 ) {
@@ -213,8 +208,7 @@ pub unsafe extern "C" fn ee_units_upgrade_init_finish(
 ///
 /// # Safety
 /// As [`ee_units_upgrade_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_upgrade_set_max_velocity(
+pub unsafe fn ee_units_upgrade_set_max_velocity(
     upgrade: *mut EeUnitsUnitClassUpgradeFields,
     class: *const EeUnitsUnitClassFields,
     value: f32,

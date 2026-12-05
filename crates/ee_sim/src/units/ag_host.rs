@@ -141,8 +141,7 @@ impl AgHost for AgGame {
             t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
             f.mOrientation = t.m;
         }
-        // SAFETY: the group's live formation and units
-        let slots = unsafe { formation_arrange(formation, g) };
+        let slots = formation_arrange(formation, g);
         slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
     }
     fn new_group(&mut self, g: u64) -> u64 {
@@ -193,7 +192,7 @@ impl AgHost for AgGame {
         let t = unsafe { WorldRead::begin() };
         let regions = WorldView::global(&t).and_then(|w| w.map()).map_or(std::ptr::null(), |m| m.unit_regions());
         // SAFETY: the map's unit regions (`ee_combat_regions_size(gWorld.mMap->mUnitRegions)`)
-        unsafe { crate::combat::regions::ee_combat_regions_size(regions) }
+        unsafe { &*regions }.size()
     }
     fn cap_factor(&mut self) -> f32 {
         ee_data::tables::ee_data_world_entry(
@@ -230,10 +229,8 @@ impl AgHost for AgGame {
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
-        // SAFETY: the unit's live queue (the C++ indexed it unchecked)
-        unsafe {
-            crate::units::goals::ee_units_gq_goal_op(crate::units::goals::unit_queues(u)[q as usize], 0, 0, goal)
-        };
+        // SAFETY: live objects (the caller's)
+        unsafe { (*crate::units::goals::unit_queues(u)[q as usize]).add_goal(usize::MAX, goal) };
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }
@@ -512,12 +509,7 @@ impl AgHost for AgGame {
     fn patrol_point(&mut self, goal: u64) -> u64 {
         // `GetPatrolTarget()`, else `ee_units_pg_last(GetPatrolGroup())` (a patrol goal's)
         match crate::units::patrol::target(goal) {
-            0 => {
-                let group =
-                    crate::units::patrol::group(goal) as usize as *mut crate::units::patrol_group::EeUnitsPatrolGroup;
-                // SAFETY: the goal's live patrol group
-                unsafe { crate::units::patrol_group::ee_units_pg_last(group) as usize as u64 }
-            }
+            0 => crate::units::patrol_group::game_last(crate::units::patrol::group(goal)),
             t => t,
         }
     }
@@ -560,56 +552,47 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_plan(group: u64) {
+pub fn ee_units_ag_plan(group: u64) {
     ag::plan(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_attackers(group: u64) {
+pub fn ee_units_ag_keep_attackers(group: u64) {
     ag::keep_attackers(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_mobile(group: u64) {
+pub fn ee_units_ag_keep_mobile(group: u64) {
     ag::keep_mobile(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
+pub fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
     ag::spread_around_unit(&mut AgGame, group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
+pub fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
     ag::spread_around_resource(&mut AgGame, group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
+pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
     ag::spread_around_tile(&mut AgGame, group, x, y, for_unload != 0)
 }
 
 /// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
+pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
     ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
 }
 
 /// `EEActiveGroup::IsReserved(point)` (`which` 0) and `IsCellTaken(point)` (1).
-///
-/// # Safety
-/// `point` is three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ag_reserved(group: u64, point: *const [f32; 3], which: u8) -> u8 {
-    // SAFETY: the caller's contract
-    let p = unsafe { *point };
-    (if which == 0 { ag::is_reserved(&mut AgGame, group, p) } else { ag::is_cell_taken(&mut AgGame, group, p) }) as u8
+pub fn ee_units_ag_reserved(group: u64, point: &[f32; 3], which: u8) -> u8 {
+    (if which == 0 {
+        ag::is_reserved(&mut AgGame, group, *point)
+    } else {
+        ag::is_cell_taken(&mut AgGame, group, *point)
+    }) as u8
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
@@ -660,7 +643,7 @@ fn goal_kind_of(goal: u64) -> i32 {
         return -1;
     }
     // SAFETY: a live group's goal (the C++ deletes it only through ClearGoal, which clears the member)
-    i32::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
+    i32::from(crate::units::goal_obj::goal_kind_at(goal as usize))
 }
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
@@ -751,7 +734,7 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 pub(crate) fn queue_goal(unit: u64, goal: u64, item: std::os::raw::c_long) {
     use crate::units::goals;
     // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
-    unsafe { goals::ee_units_gq_goal_op(goals::unit_queues(unit)[item as usize], 0, 0, goal) };
+    unsafe { (*goals::unit_queues(unit)[item as usize]).add_goal(usize::MAX, goal) };
     goals::ee_units_unit_refresh_goals(unit);
     goals::ee_units_unit_refresh_active_goal(unit);
 }

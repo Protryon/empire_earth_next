@@ -31,26 +31,12 @@ pub(crate) mod c_text {
     }
 
     /// `text` and a terminator, cut at its first NUL (a C string cannot go further).
+    #[cfg(any(test, unix))]
     pub(crate) fn terminated(text: &[u8]) -> Vec<u8> {
         let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
         let mut out = text[..end].to_vec();
         out.push(0);
         out
-    }
-}
-
-/// The calls this crate makes into `ee_plat_sys` (POSIX only; Windows has `SetLastError`). They are link-time symbols,
-/// because `ee_plat_sys` depends on this crate's path functions and cargo refuses a dependency cycle.
-#[cfg(unix)]
-pub(crate) mod seam {
-    use std::ffi::{c_int, c_void};
-
-    extern "C" {
-        /// Sets the calling thread's last error (`PlatGetLastError`) to a Win32 error code.
-        pub fn ee_plat_posix_set_last_error(error: u32);
-        /// Sets the last error from an errno value (`PlatPosix::ErrorFromErrno`).
-        pub fn ee_plat_posix_set_last_error_errno(error: c_int);
-        pub fn PlatEventSet(event: *mut c_void) -> c_int;
     }
 }
 

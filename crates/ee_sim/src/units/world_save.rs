@@ -1006,8 +1006,7 @@ impl WorldHost for FfiHost {
 ///
 /// # Safety
 /// `f` is valid with `ctx` for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
+pub unsafe fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     load_live(&mut FfiHost { ctx, f });
 }
 
@@ -1015,8 +1014,7 @@ pub unsafe extern "C" fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWo
 ///
 /// # Safety
 /// As [`ee_units_world_load_live`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
+pub unsafe fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     save_live(&mut FfiHost { ctx, f });
 }
 
@@ -1024,8 +1022,7 @@ pub unsafe extern "C" fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWo
 ///
 /// # Safety
 /// `pending` is an `EE_UNITS_WORLD_AFTER_LOAD` record not restored before; `f` is valid with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_world_restore(pending: *mut c_void, ctx: *mut c_void, f: EeUnitsWorldFn) {
+pub unsafe fn ee_units_world_restore(pending: *mut c_void, ctx: *mut c_void, f: EeUnitsWorldFn) {
     if pending.is_null() {
         return;
     }
@@ -1038,8 +1035,7 @@ pub unsafe extern "C" fn ee_units_world_restore(pending: *mut c_void, ctx: *mut 
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_world_ghost_find(id: c_ulong, out: *mut EeUnitsWorldGhost) -> bool {
+pub unsafe fn ee_units_world_ghost_find(id: c_ulong, out: *mut EeUnitsWorldGhost) -> bool {
     let g = ghosts();
     let Some(record) = g.records.iter().find(|r| r.id == id) else {
         return false;
@@ -1050,8 +1046,7 @@ pub unsafe extern "C" fn ee_units_world_ghost_find(id: c_ulong, out: *mut EeUnit
 }
 
 /// A unit made from a loaded ghost (one reference, dropped at the first tick).
-#[no_mangle]
-pub extern "C" fn ee_units_world_ghost_made(unit: *mut c_void) {
+pub fn ee_units_world_ghost_made(unit: *mut c_void) {
     ghosts().made.push(unit as usize);
 }
 
@@ -1059,8 +1054,7 @@ pub extern "C" fn ee_units_world_ghost_made(unit: *mut c_void) {
 ///
 /// # Safety
 /// `unit_id` is valid for every made unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_world_ghost_made_find(
+pub unsafe fn ee_units_world_ghost_made_find(
     id: c_ulong,
     unit_id: unsafe extern "C" fn(*mut c_void) -> c_ulong,
 ) -> *mut c_void {

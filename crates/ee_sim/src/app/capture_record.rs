@@ -102,8 +102,7 @@ pub fn geom_points_hash(points: impl IntoIterator<Item = (i32, i32)>) -> u32 {
 
 /// `EEGeomCaptureScope`'s constructor: whether this scope is the outer one (the capture is on and no other scope is
 /// alive on this thread).
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_enter() -> bool {
+pub fn ee_sim_capture_geom_enter() -> bool {
     let depth = GEOM_DEPTH.with(|d| {
         let v = d.get();
         d.set(v + 1);
@@ -113,71 +112,58 @@ pub extern "C" fn ee_sim_capture_geom_enter() -> bool {
 }
 
 /// `EEGeomCaptureScope`'s destructor.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_leave() {
+pub fn ee_sim_capture_geom_leave() {
     GEOM_DEPTH.with(|d| d.set(d.get() - 1));
 }
 
 /// `EEGeomCaptureBegin`: a new record of `tag` (an open one is dropped), its first word `kind`.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_begin(tag: u32, kind: u32) {
+pub fn ee_sim_capture_geom_begin(tag: u32, kind: u32) {
     let mut rec = Record::new(tag);
     rec.u32(kind);
     GEOM_RECORD.with(|r| *r.borrow_mut() = Some(rec));
 }
 
 /// `EEGeomCaptureValue`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_value(value: i32) {
+pub fn ee_sim_capture_geom_value(value: i32) {
     geom(|r| r.i32(value));
 }
 
 /// `EEGeomCaptureFloat`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_float(value: f32) {
+pub fn ee_sim_capture_geom_float(value: f32) {
     geom(|r| r.f32(value));
 }
 
 /// `EEGeomCapturePoint`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_point(x: i32, y: i32) {
+pub fn ee_sim_capture_geom_point(x: i32, y: i32) {
     geom(|r| {
         r.i32(x);
         r.i32(y);
     });
 }
 
-/// `EEGeomCapturePoints`: the count, then (`whole`) every point or the FNV-1a 32 of the points. `xy` holds `count`
-/// points as two C `long`s each (`U2DPoint<long>`).
-///
-/// # Safety
-/// `xy` is readable for `2 * count` longs (or null with `count` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_capture_geom_points(xy: *const std::ffi::c_long, count: usize, whole: bool) {
-    let values: &[std::ffi::c_long] = if xy.is_null() || count == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller's points
-        unsafe { std::slice::from_raw_parts(xy, count * 2) }
-    };
-    // (a long as its low 32 bits, as the C++ `(int)` casts)
-    let points = (0..values.len() / 2).map(|k| (values[2 * k] as i64 as i32, values[2 * k + 1] as i64 as i32));
+/// `EEGeomCapturePoints`: the count, then (`whole`) every point or the FNV-1a 32 of the points.
+pub fn capture_geom_points<I>(points: I, whole: bool)
+where
+    I: IntoIterator<Item = (i32, i32)>,
+    I::IntoIter: ExactSizeIterator,
+{
+    let iter = points.into_iter();
+    let count = iter.len();
     geom(|r| {
         r.i32(count as i32);
         if whole {
-            for (x, y) in points {
+            for (x, y) in iter {
                 r.i32(x);
                 r.i32(y);
             }
         } else {
-            r.u32(geom_points_hash(points));
+            r.u32(geom_points_hash(iter));
         }
     });
 }
 
 /// `EEGeomCaptureCommit`: writes the open record and closes it.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_commit() {
+pub fn ee_sim_capture_geom_commit() {
     if let Some(rec) = GEOM_RECORD.with(|r| r.borrow_mut().take()) {
         rec.commit();
     }
@@ -206,13 +192,11 @@ mod tests {
 
     #[test]
     fn geometry_records_hash_or_list_points() {
-        let pts: [std::ffi::c_long; 4] = [1, 2, -3, 4];
+        let pts = [(1, 2), (-3, 4)];
         ee_sim_capture_geom_begin(0x4c4c_5548, 6);
         ee_sim_capture_geom_value(-1);
-        // SAFETY: two points
-        unsafe { ee_sim_capture_geom_points(pts.as_ptr(), 2, false) };
-        // SAFETY: two points
-        unsafe { ee_sim_capture_geom_points(pts.as_ptr(), 2, true) };
+        capture_geom_points(pts, false);
+        capture_geom_points(pts, true);
         ee_sim_capture_geom_point(5, 6);
         let rec = GEOM_RECORD.with(|r| r.borrow_mut().take()).unwrap();
         let mut want = Record::new(0x4c4c_5548);

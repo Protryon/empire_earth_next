@@ -353,14 +353,6 @@ pub(crate) mod ffi {
 
     /// `RTSWorld::~RTSWorld`.
     ///
-    /// # Safety
-    /// `world` is the C++ object being destroyed.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_destruct(world: *mut c_void) {
-        let mut free = |l: *mut c_void| unsafe { ee_base::ts::ee_ts_lock_free(l.cast()) };
-        unsafe { destruct(&mut Ffi, world as usize, &mut free) }
-    }
-
     /// `RTSWorld::UpdatePlayerPopulationLimit`.
     ///
     /// # Safety

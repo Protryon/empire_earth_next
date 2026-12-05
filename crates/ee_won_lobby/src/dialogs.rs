@@ -100,60 +100,49 @@ pub fn growth(new: i32, old: i32) -> i32 {
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_create_enabled(name_len: u32, password_shown: bool, password_len: u32) -> bool {
+pub fn ee_won_dlg_create_enabled(name_len: u32, password_shown: bool, password_len: u32) -> bool {
     create_enabled(name_len, password_shown, password_len)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_name_enabled(name_len: u32) -> bool {
+pub fn ee_won_dlg_name_enabled(name_len: u32) -> bool {
     name_enabled(name_len)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_skill_level(sel: i32) -> i32 {
+pub fn ee_won_dlg_skill_level(sel: i32) -> i32 {
     skill_level(sel)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_internet_access(game_type: i32) -> bool {
+pub fn ee_won_dlg_internet_access(game_type: i32) -> bool {
     internet_access(game_type)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_lan_port_ok(port: i32, game_port: u16) -> bool {
+pub fn ee_won_dlg_lan_port_ok(port: i32, game_port: u16) -> bool {
     lan_port_ok(port, game_port)
 }
 
 /// `adapter_order`: the order, or 2 when the columns decide.
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_adapter_order(host: i32, other: i32) -> i32 {
+pub fn ee_won_dlg_adapter_order(host: i32, other: i32) -> i32 {
     adapter_order(host, other).unwrap_or(2)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_selected_address(has_selection: bool, selected: u32, local_host: u32) -> u32 {
+pub fn ee_won_dlg_selected_address(has_selection: bool, selected: u32, local_host: u32) -> u32 {
     selected_address(has_selection.then_some(selected), local_host)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_status_body_width(text_width: i32, m_width: i32, root_width: i32) -> i32 {
+pub fn ee_won_dlg_status_body_width(text_width: i32, m_width: i32, root_width: i32) -> i32 {
     status_body_width(text_width, m_width, root_width)
 }
 
 /// `status_pad`: -1 for 5 lines or more.
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_status_pad(label_height: i32, line_height: i32) -> i32 {
+pub fn ee_won_dlg_status_pad(label_height: i32, line_height: i32) -> i32 {
     status_pad(label_height, line_height).unwrap_or(-1)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_status_young(now: u32, start: u32) -> bool {
+pub fn ee_won_dlg_status_young(now: u32, start: u32) -> bool {
     status_young(now, start)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_growth(new: i32, old: i32) -> i32 {
+pub fn ee_won_dlg_growth(new: i32, old: i32) -> i32 {
     growth(new, old)
 }
 

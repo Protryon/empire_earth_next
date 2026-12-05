@@ -452,8 +452,7 @@ pub(crate) fn server_list() -> Option<isize> {
 
 /// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
 /// without a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_staging_slot(slot: i32) -> *mut c_void {
+pub fn ee_won_lobbyprv_staging_slot(slot: i32) -> *mut c_void {
     staging_slot(slot).unwrap_or(0) as *mut c_void
 }
 
@@ -501,8 +500,7 @@ pub(crate) fn firewall_flag(behind: bool) -> isize {
 }
 
 /// A member's value (without a lobby: `WS_None` for the version status, else 0).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_get(f: EeWonLobbyPrvField) -> i64 {
+pub fn ee_won_lobbyprv_get(f: EeWonLobbyPrvField) -> i64 {
     use EeWonLobbyPrvField as F;
     let g = vals();
     let Some(v) = g.as_ref() else {
@@ -525,8 +523,7 @@ pub extern "C" fn ee_won_lobbyprv_get(f: EeWonLobbyPrvField) -> i64 {
 }
 
 /// A member set (nothing without a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_set(f: EeWonLobbyPrvField, x: i64) {
+pub fn ee_won_lobbyprv_set(f: EeWonLobbyPrvField, x: i64) {
     use EeWonLobbyPrvField as F;
     let mut g = vals();
     let Some(v) = g.as_mut() else { return };
@@ -586,14 +583,12 @@ pub unsafe fn hash_login(login: *const ee_won_net::authlogin::EeWonAuthLogin, co
 
 /// LobbyIsTOUNewer: whether the recorded system or game terms of use are newer than the times given (false without
 /// a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_tou_newer(sys: c_long, game: c_long) -> bool {
+pub fn ee_won_lobbyprv_tou_newer(sys: c_long, game: c_long) -> bool {
     vals().as_ref().is_some_and(|v| v.sys_tou > sys as i64 || v.game_tou > game as i64)
 }
 
 /// LobbySetTOUTimes (nothing without a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_set_tou(sys: c_long, game: c_long) {
+pub fn ee_won_lobbyprv_set_tou(sys: c_long, game: c_long) {
     if let Some(v) = vals().as_mut() {
         v.sys_tou = sys as i64;
         v.game_tou = game as i64;
@@ -606,8 +601,7 @@ pub fn tou_times() -> Option<(c_long, c_long)> {
 }
 
 /// LobbyResetFirewallTest: the test not done, the public address forgotten (nothing without a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_reset_firewall() {
+pub fn ee_won_lobbyprv_reset_firewall() {
     if let Some(v) = vals().as_mut() {
         v.firewall_test_done = false;
         v.public_addr = EeWonIpAddr::default();
@@ -622,16 +616,14 @@ pub fn set_public_addr(a: &EeWonIpAddr) {
 }
 
 /// LobbyGetPublicAddress: a new copy (an empty address without a lobby).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_public_addr() -> *mut EeWonIpAddr {
+pub fn ee_won_lobbyprv_public_addr() -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(vals().as_ref().map_or_else(EeWonIpAddr::default, |v| v.public_addr.clone())))
 }
 
 /// LobbyGetMyAddress: the address to give peers, a new value: the public address unless room spec 1, no valid
 /// public address or the config's UseLocalIP (`use_local_ip`), else the local one; on the lobby port. An empty
 /// address without a lobby.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_my_address(room_spec: i32) -> *mut EeWonIpAddr {
+pub fn ee_won_lobbyprv_my_address(room_spec: i32) -> *mut EeWonIpAddr {
     let use_local_ip = crate::lobbyconf::current().is_some_and(|c| c.use_local_ip);
     // (the lock is not held over the local address's look-up)
     let Some((public, port)) = vals().as_ref().map(|v| (v.public_addr.clone(), v.lobby_port)) else {
@@ -643,8 +635,7 @@ pub extern "C" fn ee_won_lobbyprv_my_address(room_spec: i32) -> *mut EeWonIpAddr
 }
 
 /// `~WONLobbyPrv`: the lobby `prv` gone, its members with it (a newer lobby's stay).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyprv_drop(prv: *mut core::ffi::c_void) {
+pub fn ee_won_lobbyprv_drop(prv: *mut core::ffi::c_void) {
     let mut g = vals();
     if g.as_ref().is_some_and(|v| v.owner == prv as usize) {
         *g = None;

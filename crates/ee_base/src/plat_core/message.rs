@@ -315,28 +315,23 @@ mod imp {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn PlatSystemLanguageId() -> u16 {
+pub fn PlatSystemLanguageId() -> u16 {
     imp::language()
 }
 
-#[no_mangle]
-pub extern "C" fn PlatSystemVersion() -> u32 {
+pub fn PlatSystemVersion() -> u32 {
     imp::version()
 }
 
-#[no_mangle]
-pub extern "C" fn PlatSystemShutdown() {
+pub fn PlatSystemShutdown() {
     imp::shutdown()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSystemMachineId(ok: *mut c_int) -> u32 {
+pub unsafe fn PlatSystemMachineId(ok: *mut c_int) -> u32 {
     imp::machine_id(ok)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSystemSingleInstance(name: *const c_char) -> c_int {
+pub unsafe fn PlatSystemSingleInstance(name: *const c_char) -> c_int {
     imp::single_instance(name)
 }
 
@@ -345,13 +340,11 @@ pub unsafe extern "C" fn PlatMessageShow(title: *const c_char, text: *const c_ch
     imp::show(title, text, flags)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatMessageSetHandler(handler: PlatMessageHandler) {
+pub fn PlatMessageSetHandler(handler: PlatMessageHandler) {
     imp::set_handler(handler)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatDebugOutput(text: *const c_char) {
+pub unsafe fn PlatDebugOutput(text: *const c_char) {
     if let Some(handler) = PlatDebugGetHandler() {
         handler(text);
         return;

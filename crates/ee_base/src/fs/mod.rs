@@ -25,7 +25,7 @@ pub mod spec;
 
 pub use archive::{tokenize_star, Archive, FatEntry, ARCHIVE_IDENTIFIER, ARCHIVE_RESERVED, ARCHIVE_VERSION};
 pub use chunk::EeFsChunk;
-pub use cppfile::{CppFile, EeFsFileCalls};
+pub use cppfile::CppFile;
 pub use file::{EeFsFileOps, FsFile, FsWrite};
 pub use memfile::EeFsMemFile;
 

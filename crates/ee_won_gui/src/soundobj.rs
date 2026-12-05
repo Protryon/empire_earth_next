@@ -153,8 +153,7 @@ pub fn decode(flags: i32, path: &[u8]) -> *mut EeWonSound {
 ///
 /// # Safety
 /// `s` is null or a live sound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_sound_call(s: *const EeWonSound, call: EeWonSoundCall, a: isize) -> isize {
+pub unsafe fn ee_won_sound_call(s: *const EeWonSound, call: EeWonSoundCall, a: isize) -> isize {
     // SAFETY: the contract; a hook does not come back into its sound
     match unsafe { s.as_ref() } {
         Some(s) => s.call(call, a),

@@ -32,7 +32,7 @@ impl Effect2DHost for Host {
         self.calls.push(format!("frames {index}"));
         self.frames
     }
-    fn move_to_point(&mut self) {
+    fn move_to_point(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -91,7 +91,7 @@ fn host() -> Host {
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
     let mut x = LogRaster::default();
     // SAFETY: a live record, no other reference during the call
-    let res = unsafe { effect2d(op, r, g, h, &mut x) };
+    let res = effect2d(op, r, g, h, &mut x);
     (res, x.calls)
 }
 
