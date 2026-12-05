@@ -14,17 +14,17 @@ use crate::screens::game_actions_host::*;
 
 /// The headers the C++ names come from.
 const HEADERS: [&str; 7] = [
-    "rust/crates/ee_sim/src/message_ids.rs",
-    "rust/crates/ee_sim/src/unit_ids.rs",
-    "rust/crates/ee_sim/src/game_ids.rs",
-    "rust/crates/ee_sim/src/tech_tree_ids.rs",
-    "rust/crates/ee_net/src/msgid.rs",
-    "rust/crates/ee_base/src/lle_enums.rs",
-    "rust/crates/ee_base/src/string_ids.rs",
+    "crates/ee_sim/src/message_ids.rs",
+    "crates/ee_sim/src/unit_ids.rs",
+    "crates/ee_sim/src/game_ids.rs",
+    "crates/ee_sim/src/tech_tree_ids.rs",
+    "crates/ee_net/src/msgid.rs",
+    "crates/ee_base/src/lle_enums.rs",
+    "crates/ee_base/src/string_ids.rs",
 ];
 
 fn text(h: &str) -> String {
-    let path = format!("{}/../../../{h}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../{h}", env!("CARGO_MANIFEST_DIR"));
     String::from_utf8_lossy(&std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).into_owned()
 }
 

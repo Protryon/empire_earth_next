@@ -92,7 +92,7 @@ impl Host for PlatHost {
         crate::error::ee_error_record_native(error as c_ulong);
     }
     fn verify(&self, line: u32, expression: &str) {
-        let file = CString::new("rust/crates/ee_base/src/ts/mod.rs").unwrap_or_default();
+        let file = CString::new("crates/ee_base/src/ts/mod.rs").unwrap_or_default();
         let expression = CString::new(expression).unwrap_or_default();
         unsafe { crate::error::ee_error_verify(file.as_ptr(), line as c_ulong, expression.as_ptr()) }
     }

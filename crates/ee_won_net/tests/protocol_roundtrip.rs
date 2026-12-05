@@ -63,7 +63,7 @@ fn config_parser_defines_and_real_cfg_resources() {
     assert_eq!(p.get_define(b"MY_COLOR"), None);
 
     // 2. If the open_data tree is staged locally, parse every real WONLobby .cfg file cleanly.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let res_dir = root.join("build/open_data/tree/Data/WONLobby/Resources");
     if !res_dir.is_dir() {
         return;

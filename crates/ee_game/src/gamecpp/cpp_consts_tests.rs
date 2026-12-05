@@ -7,12 +7,12 @@ use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
 const HEADERS: [&str; 6] = [
-    "rust/crates/ee_sim/src/unit_ids.rs",
-    "rust/crates/ee_sim/src/game_ids.rs",
-    "rust/crates/ee_sim/src/tech_consts.rs",
-    "rust/crates/ee_render/src/gestate.rs",
-    "rust/crates/ee_sim/src/tech_tree_ids.rs",
-    "rust/crates/ee_base/src/string_ids.rs",
+    "crates/ee_sim/src/unit_ids.rs",
+    "crates/ee_sim/src/game_ids.rs",
+    "crates/ee_sim/src/tech_consts.rs",
+    "crates/ee_render/src/gestate.rs",
+    "crates/ee_sim/src/tech_tree_ids.rs",
+    "crates/ee_base/src/string_ids.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
@@ -21,7 +21,7 @@ fn c(name: &str) -> i64 {
     let table = TABLE.get_or_init(|| {
         let mut t = HashMap::new();
         for h in HEADERS {
-            let path = format!("{}/../../../{h}", env!("CARGO_MANIFEST_DIR"));
+            let path = format!("{}/../../{h}", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
             for line in String::from_utf8_lossy(&text).lines() {
                 let words: Vec<&str> = line.split_whitespace().collect();

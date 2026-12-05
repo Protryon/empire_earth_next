@@ -727,7 +727,7 @@ mod tests {
     /// them: every reference's offset, and every object's size within its storage.
     #[test]
     fn offsets_match_the_build_layout() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../build/clang/layout.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/clang/layout.json");
         let Ok(text) = std::fs::read_to_string(&path) else {
             eprintln!("{}: no build layout, not checked", path.display());
             return;

@@ -26,9 +26,9 @@ jobs:
       - name: Fetch built-in fonts
         run: python -I tools/fetch_posix.py fonts
 
-      # rustup is on the runner; rust/rust-toolchain.toml pins the version
+      # rustup is on the runner; rust-toolchain.toml pins the version
       - name: Rust gate (tests, clippy, rustfmt)
         run: python -I tools/rust_build.py gate
 
       - name: Build ee-aoc and ee-sim
-        run: cargo build --manifest-path rust/Cargo.toml --release -p ee_game --bin ee-aoc --bin ee-sim
+        run: cargo build --release -p ee_game --bin ee-aoc --bin ee-sim

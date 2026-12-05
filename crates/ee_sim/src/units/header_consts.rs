@@ -132,20 +132,20 @@ mod tests {
     }
 
     fn root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
     /// every `kName = expr` (enumerators and `const` definitions) of include/ee/*.h, unevaluated
     fn header_definitions() -> BTreeMap<String, Vec<String>> {
         let mut defs: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let files = [
-            "rust/crates/ee_sim/src/unit_ids.rs",
-            "rust/crates/ee_sim/src/game_ids.rs",
-            "rust/crates/ee_sim/src/rmap_ids.rs",
-            "rust/crates/ee_data/src/world_constants.rs",
-            "rust/crates/ee_sim/src/tech_consts.rs",
-            "rust/crates/ee_sim/src/message_ids.rs",
-            "rust/crates/ee_sim/src/tech_tree_ids.rs",
+            "crates/ee_sim/src/unit_ids.rs",
+            "crates/ee_sim/src/game_ids.rs",
+            "crates/ee_sim/src/rmap_ids.rs",
+            "crates/ee_data/src/world_constants.rs",
+            "crates/ee_sim/src/tech_consts.rs",
+            "crates/ee_sim/src/message_ids.rs",
+            "crates/ee_sim/src/tech_tree_ids.rs",
         ];
         for rel in files {
             let path = root().join(rel);

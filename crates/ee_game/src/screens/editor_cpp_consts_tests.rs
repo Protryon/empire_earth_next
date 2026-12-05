@@ -23,10 +23,10 @@ use crate::screens::editor_unit::*;
 
 /// The headers the C++ names come from.
 const EE_SCREENS_SECC_HEADERS: [&str; 4] = [
-    "rust/crates/ee_base/src/string_ids.rs",
-    "rust/crates/ee_render/src/gestate.rs",
-    "rust/crates/ee_ui/src/ids.rs",
-    "rust/crates/ee_sim/src/unit_ids.rs",
+    "crates/ee_base/src/string_ids.rs",
+    "crates/ee_render/src/gestate.rs",
+    "crates/ee_ui/src/ids.rs",
+    "crates/ee_sim/src/unit_ids.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
@@ -35,7 +35,7 @@ fn c(name: &str) -> i64 {
     let table = TABLE.get_or_init(|| {
         let mut t = HashMap::new();
         for h in EE_SCREENS_SECC_HEADERS {
-            let path = format!("{}/../../../{h}", env!("CARGO_MANIFEST_DIR"));
+            let path = format!("{}/../../{h}", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
             for line in String::from_utf8_lossy(&text).lines() {
                 let words: Vec<&str> = line.split_whitespace().collect();

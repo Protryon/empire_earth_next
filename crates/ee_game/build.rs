@@ -82,7 +82,7 @@ fn windows_link_setup() {
 /// the `.res` to the `ee-aoc` binary link.
 fn compile_ee_aoc_rc() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let Some(root) = manifest.parent().and_then(Path::parent).and_then(Path::parent) else {
+    let Some(root) = manifest.parent().and_then(Path::parent) else {
         return;
     };
     let rc_path = root.join("src").join("Empire Earth").join("EE-AOC.rc");

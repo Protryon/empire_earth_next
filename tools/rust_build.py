@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RUST = ROOT / "rust"
+RUST = ROOT
 # Per checkout, always: cargo gives path crates the same hash in every worktree, so in a shared target directory a
 # checkout can run or link what another checkout built (PORT_LEARNINGS "A shared CARGO_TARGET_DIR")
 TARGET_DIR = ROOT / "build" / "rust"

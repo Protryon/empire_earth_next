@@ -41,12 +41,7 @@ fn um_tables(out_dir: &Path) {
 
 fn repo_root() -> PathBuf {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-    Path::new(&manifest)
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .expect("ee_base is under rust/crates/ee_base")
-        .to_path_buf()
+    Path::new(&manifest).parent().and_then(Path::parent).expect("ee_base is under crates/ee_base").to_path_buf()
 }
 
 fn main_checkout(root: &Path) -> PathBuf {
