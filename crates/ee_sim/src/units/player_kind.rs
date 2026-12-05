@@ -465,7 +465,8 @@ pub fn avoids_enemies(p: u64, unit: u64) -> bool {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_clear(player: *mut c_void) {
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_player_clear(player: *mut c_void) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),

@@ -95,7 +95,8 @@ fn keeps(tag: u32) -> bool {
 }
 
 /// `EESimCaptureRecord::Active()`: `EE_SIM_CAPTURE` is set and the file opened.
-pub fn ee_app_capture_active() -> bool {
+#[no_mangle]
+pub extern "C" fn ee_app_capture_active() -> bool {
     stream().is_some()
 }
 
