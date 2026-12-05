@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::guihost::EeWonGuiOp as Op;
-use crate::registry::{get, lookup, EeWonGuiKind as Kind};
+use crate::registry::{lookup, EeWonGuiKind as Kind};
 
 /// The areas' members leafpaint.rs's record lacks: where a `ListArea` keeps its sort function, a `TextArea` its fonts
 /// and colours and a `ScrollArea` its viewport (a SmartPtr) (GuiHost.cpp; the list's font and colour are
@@ -184,8 +184,7 @@ pub(crate) fn area_op(
             }
             Op::AddSegmentOf => {
                 // `AddSegment(seg)`: the area's Rust area's
-                // SAFETY: the area's Rust area lives as long as the area
-                let t = unsafe { get::<crate::textobj::EeWonText>(me) }?;
+                let t = lookup::<crate::textobj::EeWonText>(me)?;
                 t.call(crate::textobj::EeWonTextCall::AddSegment, a, 0, 0);
             }
             Op::TextAddPart => {
@@ -215,8 +214,7 @@ pub(crate) fn area_op(
                 );
             }
             Op::CtorReset => {
-                // SAFETY: the area's Rust area lives as long as the area
-                let t = unsafe { get::<crate::textobj::EeWonText>(me) }?;
+                let t = lookup::<crate::textobj::EeWonText>(me)?;
                 t.call(crate::textobj::EeWonTextCall::Reset, 0, 0, 0);
             }
             _ => return None,

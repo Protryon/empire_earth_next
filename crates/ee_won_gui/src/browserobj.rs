@@ -337,7 +337,6 @@ impl EeWonBrowser {
     /// The game's calls on the view (`mHTMLView`, read in place) and on the scroller `a` (R6 WON GUI round 41:
     /// GuiHost.cpp's cases went): each the method's own Rust object, found by the widget in the registry.
     fn view_op(&self, o: EeWonBrowserOp, a: isize, b: isize) -> Option<isize> {
-        use crate::registry::get;
         use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
         use crate::textobj::{EeWonText, EeWonTextCall as T};
         use EeWonBrowserOp as B;
@@ -348,7 +347,7 @@ impl EeWonBrowser {
         // SAFETY: the game's live browser, its view SmartPtr at the registered offset
         let view = unsafe { *((self.me + off) as *const isize) };
         // SAFETY (the look-ups): the game's live widgets hold their Rust objects
-        let text = || unsafe { get::<EeWonText>(view) };
+        let text = || crate::registry::lookup::<EeWonText>(view);
         let scroller = || crate::registry::lookup::<EeWonScroller>(a);
         Some(match o {
             B::ViewNoScrollOnBottom => z(text()?.call(T::SetTextFlags, 4, 0, 0)),

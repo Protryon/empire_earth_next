@@ -776,7 +776,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                 crate::inputobj::ee_won_input_call(obj.cast(), tr::<u32, EeWonInputCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Text => {
-                crate::textobj::ee_won_text_call(obj.cast(), tr::<u32, EeWonTextCall>(c.op), a[0], a[1], a[2]);
+                crate::textobj::ee_won_text_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonTextCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::Tree => {
                 crate::treeobj::ee_won_tree_call(obj.cast(), tr::<u32, EeWonTreeCall>(c.op), a[0], a[1], a[2]);

@@ -807,7 +807,9 @@ pub(crate) fn new_text_area() -> isize {
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_text_game);
     let t = crate::textobj::ee_won_text_new(c as *mut c_void, host);
     // SAFETY: the new component's `mRust` and its Rust text area
-    unsafe { made_construct_at(c, text_at::RUST, t as *mut c_void, host, crate::guictor::EeWonGuiCtor::TextArea) };
+    unsafe {
+        made_construct_at(c, text_at::RUST, t.raw() as *mut c_void, host, crate::guictor::EeWonGuiCtor::TextArea)
+    };
     c
 }
 
@@ -848,7 +850,7 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
     }
     // SAFETY: a live Rust-made text area's tail words
     let word = |i: usize| unsafe { *(tail_at(c, i) as *const isize) };
-    let text = word(text_at::RUST) as *const crate::textobj::EeWonText;
+    let text = Handle::<crate::textobj::EeWonText>::from_raw(word(text_at::RUST) as usize);
     match op {
         O::Font => word(text_at::FONT),
         O::LinkFont => word(text_at::LINK_FONT),
@@ -865,11 +867,8 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
             );
             0
         }
-        // SAFETY (both): its own Rust text area
-        O::LineBreak => unsafe {
-            crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0)
-        },
-        O::Reset => unsafe { crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0) },
+        O::LineBreak => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0),
+        O::Reset => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0),
         O::SetOffsets => crate::paneobj::ee_won_pane_call(
             word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
             crate::paneobj::EeWonPaneCall::SetOffsets,
@@ -1664,7 +1663,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         // component and image and the viewport
         M::TextArea => {
             // SAFETY: its own Rust text area and Rust scroll area, freed once
-            unsafe { crate::textobj::ee_won_text_free(m.tail[text_at::RUST] as *mut crate::textobj::EeWonText) };
+            crate::textobj::ee_won_text_free(Handle::from_raw(std::mem::take(&mut m.tail[text_at::RUST]) as usize));
             for i in [text_at::LINK_FONT, text_at::FONT] {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);

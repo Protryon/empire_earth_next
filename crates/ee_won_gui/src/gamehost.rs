@@ -123,12 +123,6 @@ fn hobj<T: crate::handles::Handled + crate::registry::Registered>(c: isize) -> O
     crate::registry::lookup::<T>(c)
 }
 
-/// `c`'s Rust object of `kind` as its type.
-fn obj<'a, T: crate::registry::Boxed>(c: isize) -> Option<&'a T> {
-    // SAFETY: the game's live widget `c` (the ops' contracts)
-    unsafe { crate::registry::get::<T>(c) }
-}
-
 /// The call `k` on the game's component `c` (its dispatch).
 fn kc(c: isize, k: KC, a: isize, b: isize, cc: isize) -> isize {
     // SAFETY: the game's live component (the ops' contracts); the call re-enters through Component's entry
@@ -359,7 +353,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(m) = multi {
                 return m.call(if adjust { M::AdjustPosition } else { M::ScrollPaint }, a, 0, 0);
             }
-            if let Some(t) = obj::<crate::textobj::EeWonText>(c) {
+            if let Some(t) = hobj::<crate::textobj::EeWonText>(c) {
                 use crate::textobj::EeWonTextCall as T;
                 return t.call(if adjust { T::AdjustPosition } else { T::ScrollPaint }, a, 0, 0);
             }

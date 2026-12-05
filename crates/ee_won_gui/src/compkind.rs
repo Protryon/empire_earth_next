@@ -110,35 +110,8 @@ pub fn push_game(me: *mut c_void, f: EeWonLayerFn, obj: *const c_void) {
     }
 }
 
-/// A Rust widget family's layer function `$name` over its object type: the component calls its class overrides, each
-/// mapped to the family's call (`$v`) and run by `$body` with the same arguments (the C++ forwards' order).
-macro_rules! comp_layer {
-    ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($k:ident => $call:expr),* $(,)? }) => {
-        pub(crate) fn $name(
-            _me: *mut ::std::ffi::c_void,
-            obj: *mut ::std::ffi::c_void,
-            k: $crate::compobj::EeWonCompCall,
-            $a: isize,
-            $b: isize,
-            $c: isize,
-            done: &mut bool,
-        ) -> isize {
-            use $crate::compobj::EeWonCompCall as K;
-            let $v = match k {
-                $(K::$k => $call,)*
-                _ => {
-                    *done = false;
-                    return 0;
-                }
-            };
-            let $o = obj as *const $obj;
-            let _ = ($a, $b, $c);
-            // SAFETY: the layer's object, live while its layer is pushed
-            unsafe { $body }
-        }
-    };
-}
-
+/// A Rust widget family's layer function `$name` over its object type (a handle): the component calls its class
+/// overrides, each mapped to the family's call (`$v`) and run by `$body` with the same arguments.
 macro_rules! comp_layer_safe {
     ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($call:ident => $var:expr),+ $(,)? }) => {
         pub(crate) fn $name(
@@ -238,7 +211,7 @@ comp_layer_safe!(dlg_layer, EeWonDialog, |o, v, a, b, c| dlg_call(o, v, a, b, c)
     MouseDrag => Dlg::MouseDrag, GotFocus => Dlg::GotFocus, LostFocus => Dlg::LostFocus, KeyDown => Dlg::KeyDown,
     CanClose => Dlg::CanClose, HandleEvent => Dlg::HandleComponentEvent,
 });
-comp_layer!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(o, v, a, b, c), {
+comp_layer_safe!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(crate::handles::Handle::from_raw(o as usize), v, a, b, c), {
     SizeChanged => Text::SizeChanged, MouseEnter => Text::MouseEnter, MouseExit => Text::MouseExit,
     MouseDown => Text::MouseDown, MouseUp => Text::MouseUp, MouseMove => Text::MouseMove, MouseDrag => Text::MouseDrag,
     TimerEvent => Text::TimerEvent, KeyChar => Text::KeyChar, KeyDown => Text::KeyDown,
