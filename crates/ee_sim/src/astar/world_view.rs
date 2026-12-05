@@ -17,7 +17,7 @@ use crate::astar::area_goals::{EeAStarBlocker, EeAStarContinentInfo, EeAStarPath
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
 use crate::astar::ffi::EeAStarViewCallbacks;
-use crate::astar::modifier_obj::{self, EeAStarModifier};
+use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
 use crate::astar::search_note;
 use crate::world::{MapView, TileView, UnitView, WorldRead, WorldView};
@@ -31,16 +31,16 @@ use crate::units::pm_host::{passable_by, physics_random};
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
-pub(crate) unsafe fn ee_astar_view_cm_path_area_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 3, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+pub(crate) fn view_path_area_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
 }
 
-pub(crate) unsafe fn ee_astar_view_cm_hill_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 2, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+pub(crate) fn view_hill_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::Hill, x, y)
+}
+
+fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
+    cm().map_or(0, |r| r.area_at(kind, x as std::ffi::c_long, y as std::ffi::c_long))
 }
 
 #[cfg(test)]
@@ -70,8 +70,7 @@ static CM_RECORD: AtomicPtr<EeAStarCmRecord> = AtomicPtr::new(std::ptr::null_mut
 ///
 /// # Safety
 /// `r` the global manager's record, live for the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
+pub unsafe fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
     CM_RECORD.store(r, Ordering::Release);
 }
 
@@ -84,6 +83,11 @@ pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
     // SAFETY: the registered global record (it outlives every search)
     unsafe { p.as_ref() }
+}
+
+/// The registered record, once the game has made it (its queries' callers run after).
+pub fn registered() -> &'static EeAStarCmRecord {
+    cm().expect("the continent manager's record is registered")
 }
 
 // ---- the query numbers the capture notes (the C++ view's enum)
@@ -372,8 +376,7 @@ fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
 ///
 /// # Safety
 /// `tile` 0 or a live `EETile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
+pub unsafe fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
     let t = token();
     tile_resource_kind(TileView::of(&t, tile))
 }
@@ -384,7 +387,7 @@ fn continent_id(x: i32, y: i32) -> u16 {
     match r.grid_continent_id(x as c_long, y as c_long) {
         Some(id) => id,
         None => {
-            let c = cm_io::find_continent(r, x as c_long, y as c_long);
+            let c = r.find_continent(x as c_long, y as c_long);
             // SAFETY: a listed continent is a live object
             if c == 0 {
                 0
@@ -406,8 +409,7 @@ fn tile_flag(x: i32, y: i32) -> i32 {
 }
 
 /// `EEAIContinentManager::GetTileFlag(x, y)`: the map tile's `mAIValue`, 0 off the map.
-#[no_mangle]
-pub extern "C" fn ee_astar_tile_flag(x: std::ffi::c_long, y: std::ffi::c_long) -> std::ffi::c_long {
+pub fn ee_astar_tile_flag(x: std::ffi::c_long, y: std::ffi::c_long) -> std::ffi::c_long {
     let t = token();
     world_map(&t).and_then(|m| m.tile(x as i64, y as i64)).map_or(0, |tl| tl.ai_value() as std::ffi::c_long)
 }
@@ -501,10 +503,10 @@ extern "C" fn tile_flag_cb(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let v = view(ctx);
     let a = match cm() {
-        Some(r) if !r.tile_values.is_null() => {
+        Some(r) if r.tile_values.is_some() => {
             let at = (r.width as c_long).wrapping_mul(x as c_long).wrapping_add(y as c_long);
-            // SAFETY: the manager's value grid, as the C++ indexed it
-            unsafe { *r.tile_values.offset(at as isize) as i32 }
+            // the manager's value grid, as the C++ indexed it
+            r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&v| v as i32)
         }
         _ => tile_flag(x, y),
     };
@@ -513,8 +515,7 @@ extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 
 extern "C" fn path_area_at(ctx: *mut c_void, x: i32, y: i32, out: *mut EeAStarPathAreaInfo) {
     let v = view(ctx);
-    // SAFETY: the manager's query (its CNTQ record)
-    let info = path_area_info(unsafe { ee_astar_view_cm_path_area_at(x, y) });
+    let info = path_area_info(view_path_area_at(x, y));
     note(v, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
     note(v, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
     // SAFETY: the caller's out record
@@ -757,8 +758,8 @@ extern "C" fn can_enter(ctx: *mut c_void, modifier: *mut c_void, x: i32, y: i32,
         let t = token();
         tile(&t, v, x, y).map_or(0, |tl| tl.handle())
     };
-    // SAFETY: the goal's live modifier
-    let a = unsafe { modifier_obj::can_enter(modifier as *mut EeAStarModifier, tl, x, y, at_goal) };
+    // SAFETY: the goal's live modifier, attached to it
+    let a = unsafe { modifier_obj::from_handle(modifier) }.is_some_and(|m| unsafe { m.can_enter(tl, x, y, at_goal) });
     note_bool(v, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
 }
 
@@ -774,8 +775,8 @@ extern "C" fn modifier_cost(
     py: i32,
 ) -> i32 {
     let v = view(ctx);
-    // SAFETY: the goal's live modifier
-    let cost = unsafe { modifier_obj::cost(modifier as *mut EeAStarModifier, fx, fy, x, y, px, py) };
+    // SAFETY: the goal's live modifier, attached to it
+    let cost = unsafe { modifier_obj::from_handle(modifier) }.map_or(0, |m| unsafe { m.cost(fx, fy, x, y, px, py) });
     note(v, Q_MODIFIER_COST, x, y, cost, fx, fy);
     note(v, Q_MODIFIER_COST, x, y, cost, px, py)
 }
@@ -847,8 +848,7 @@ extern "C" fn is_sea_going(_ctx: *mut c_void, walker: Unit) -> bool {
 }
 
 extern "C" fn has_hill(_ctx: *mut c_void, x: i32, y: i32) -> bool {
-    // SAFETY: the manager's query (its CNTQ record)
-    unsafe { ee_astar_view_cm_hill_at(x, y) != 0 }
+    view_hill_at(x, y) != 0
 }
 
 extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
@@ -860,8 +860,7 @@ extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
 ///
 /// # Safety
 /// `view` outlives every call of the callbacks.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
+pub unsafe fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
     EeAStarViewCallbacks {
         ctx: view as *mut c_void,
         has_tile,

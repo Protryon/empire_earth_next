@@ -1,5 +1,6 @@
 use super::*;
 use crate::tech::contagion::EE_CONTAGION_SKIPS_SPREAD;
+use crate::tech::contagion_save::ContagionNumber;
 use std::collections::BTreeMap;
 
 /// A fake world: units by handle, a log of the world calls, a byte file.
@@ -83,24 +84,28 @@ impl ContagionWorld for World {
     fn text(&mut self, _file: u64, text: &str) {
         self.text += text;
     }
-    fn file(&mut self, _file: u64, op: u32, value: *mut c_void) -> c_long {
-        // SAFETY: the ops' types (contagion_save.rs); c_long, c_ulong and f32 are 4 bytes here
-        unsafe {
-            match op {
-                EE_CONTAGION_IO_READ_ULONG | EE_CONTAGION_IO_READ_LONG | EE_CONTAGION_IO_READ_FLOAT => {
-                    if self.at + 4 > self.file.len() {
-                        return 1;
-                    }
-                    let bytes: [u8; 4] = self.file[self.at..self.at + 4].try_into().unwrap();
-                    self.at += 4;
-                    match op {
-                        EE_CONTAGION_IO_READ_FLOAT => *(value as *mut f32) = f32::from_le_bytes(bytes),
-                        _ => *(value as *mut u32) = u32::from_le_bytes(bytes),
-                    }
-                }
-                EE_CONTAGION_IO_WRITE_FLOAT => self.file.extend_from_slice(&(*(value as *const f32)).to_le_bytes()),
-                _ => self.file.extend_from_slice(&(*(value as *const u32)).to_le_bytes()),
-            }
+    fn number(&mut self, _file: u64, number: ContagionNumber<'_>) -> c_long {
+        let mut read = || {
+            let bytes: [u8; 4] = self.file.get(self.at..self.at + 4)?.try_into().unwrap();
+            self.at += 4;
+            Some(u32::from_le_bytes(bytes))
+        };
+        match number {
+            ContagionNumber::ReadUlong(v) => match read() {
+                Some(word) => *v = word as c_ulong,
+                None => return 1,
+            },
+            ContagionNumber::ReadLong(v) => match read() {
+                Some(word) => *v = word as i32 as c_long,
+                None => return 1,
+            },
+            ContagionNumber::ReadFloat(v) => match read() {
+                Some(word) => *v = f32::from_bits(word),
+                None => return 1,
+            },
+            ContagionNumber::WriteUlong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
+            ContagionNumber::WriteLong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
+            ContagionNumber::WriteFloat(v) => self.file.extend_from_slice(&v.to_le_bytes()),
         }
         0
     }
@@ -124,7 +129,7 @@ fn a_helper_holds_live_units_once_and_releases_them_with_a_cure() {
     let mut m = EeContagionManager::default();
     let id = m.create(&mut w, 50, 9, 1);
     assert_eq!(id, 1);
-    let h = m.at(0);
+    let h = m.helper_mut(1).unwrap();
     assert!(h.add_unit(&mut w, 2, true));
     assert!(!h.add_unit(&mut w, 2, true), "held already");
     assert!(!h.add_unit(&mut w, 3, true), "dead");
@@ -151,8 +156,8 @@ fn ids_go_on_from_the_last_and_a_loaded_game_keeps_its_helpers() {
     assert_eq!(m.helpers.len(), 2, "nothing is destroyed while the loaded game awaits its pointers");
     m.calamity_indexes.clear();
     m.destroy(&mut w, 1);
-    assert_eq!(m.find(1), None);
-    assert!(m.find(2).is_some());
+    assert_eq!(m.helper(1).map(|h| h.fields.mHelperID), None);
+    assert!(m.helper(2).is_some());
 }
 
 #[test]
@@ -173,10 +178,10 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     let mut w = world();
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 2, 1);
-    m.at(0).add_unit(&mut w, 2, false);
-    m.at(0).fields.mTimeSinceLastSpread = 1.5;
+    m.helper_mut(1).unwrap().add_unit(&mut w, 2, false);
+    m.helper_mut(1).unwrap().fields.mTimeSinceLastSpread = 1.5;
     let expected = 1 + (1.5f32.to_bits() as i32 as c_long) + 0x11 + 0x22 + 2000;
-    assert_eq!(m.at(0).checksum(&mut w), expected);
+    assert_eq!(m.helper_mut(1).unwrap().checksum(&mut w), expected);
     assert_eq!(m.checksum(&mut w), expected + 1);
 }
 
@@ -201,8 +206,8 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     w.active = vec![30, 40];
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 40, 1);
-    m.at(0).add_unit(&mut w, 2, false);
-    m.at(0).fields.mTimeSinceLastUpdate = 2.5;
+    m.helper_mut(1).unwrap().add_unit(&mut w, 2, false);
+    m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
     m.create(&mut w, 50, 30, 0);
     assert_eq!(m.save(&mut w, 0, true), 0);
     let words: Vec<u32> = w.file.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
@@ -212,15 +217,15 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     w.at = 0;
     assert_eq!(loaded.load(&mut w, 0, 0, 0x111, true), 0);
     assert_eq!((loaded.next_id, loaded.calamity_indexes.clone()), (2, vec![1, 0]));
-    assert_eq!(loaded.at(0).unit_ids, vec![0x11, 0x22]);
-    assert_eq!(loaded.at(0).fields.mTimeSinceLastUpdate, 2.5);
-    assert!(loaded.at(0).units.is_empty());
+    assert_eq!(loaded.helper_mut(1).unwrap().unit_ids, vec![0x11, 0x22]);
+    assert_eq!(loaded.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate, 2.5);
+    assert!(loaded.helper_mut(1).unwrap().units.is_empty());
 
     // unit 0x22 is gone; the second helper's calamity (index 0) too
     w.units.remove(&2);
     loaded.restore(&mut w, &[0, 40]);
     assert_eq!(loaded.helpers.len(), 1);
-    let h = loaded.at(0);
+    let h = loaded.helper_mut(1).unwrap();
     assert_eq!((h.units.clone(), h.calamity, h.functor), (vec![1], 40, 140));
     assert!(h.unit_ids.is_empty() && loaded.calamity_indexes.is_empty());
 }

@@ -155,7 +155,7 @@ mod game {
 /// (`ee_units_player_body_host`), the computer player's and the herds' (`ee_cp_player_host`, `ee_cp_animal_host`),
 /// the player's load and save with their units, and the share bonus. A C++ callee is one gamecpp op.
 #[cfg(not(test))]
-mod hosts {
+pub(crate) mod hosts {
     use crate::gamecpp::{h, pa, records, O, P};
     use ee_base::math::types::GeTransformation;
     use ee_sim::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};

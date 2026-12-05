@@ -10,41 +10,8 @@
 use std::ffi::c_long;
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::cm_io;
-use crate::astar::cm_queries;
+use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::continent_grid::EePoint;
-
-/// The handle at `id` of table `t` (0 past its end).
-fn table_at(r: &EeAStarCmRecord, t: EeAStarCmTable, id: usize) -> u64 {
-    r.tables().tables[t as usize].get(id).copied().unwrap_or(0)
-}
-
-/// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
-pub fn continent_of_id(r: &EeAStarCmRecord, id: u16) -> u64 {
-    if id == 0 {
-        0
-    } else {
-        table_at(r, EeAStarCmTable::Continents, id as usize)
-    }
-}
-
-/// The path sector at tile (x, y) (`GetPathSector(tile)`): 0 off the map.
-pub fn sector_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    r.sector_index(x, y).map_or(0, |i| table_at(r, EeAStarCmTable::PathSectors, i))
-}
-
-/// The sub sector of id `id` (`GetPathSubSectorAt`'s second half): 0 for id 0.
-pub fn sub_sector_of_id(r: &EeAStarCmRecord, id: u16) -> u64 {
-    if id == 0 {
-        0
-    } else {
-        table_at(r, EeAStarCmTable::PathSubSectors, id as usize)
-    }
-}
-
-unsafe fn rec<'a>(r: *const EeAStarCmRecord) -> &'a EeAStarCmRecord {
-    &*r
-}
 
 /// A unit's tile (the C++ `ee_astar_unit_tile`).
 fn unit_tile(unit: u64) -> (c_long, c_long) {
@@ -52,107 +19,91 @@ fn unit_tile(unit: u64) -> (c_long, c_long) {
     (t.x as c_long, t.y as c_long)
 }
 
-/// `GetContinentID(x, y)`: the grid's id, `FindContinentID` without the grid, 0 off the map.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_continent_id_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u16 {
-    cm_io::continent_id_at(rec(r), x, y)
-}
-
-/// `GetContinentID(unit)`: the id at the unit's tile (0 off the grid).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_astar_cm_unit_continent_id(r: *const EeAStarCmRecord, unit: u64) -> u16 {
-    let (x, y) = unit_tile(unit);
-    // SAFETY: live continent manager record
-    unsafe { cm_io::continent_id_at(rec(r), x, y) }
-}
-
-/// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_astar_cm_continent_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    // SAFETY: live continent manager record
-    unsafe {
-        let r = rec(r);
-        continent_of_id(r, cm_io::continent_id_at(r, x, y))
+impl EeAStarCmRecord {
+    /// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
+    pub fn continent_of_id(&self, id: u16) -> u64 {
+        if id == 0 {
+            0
+        } else {
+            self.table_at(EeAStarCmTable::Continents, id as usize)
+        }
     }
-}
 
-/// `GetContinentAt(unit)`: the continent at the unit's tile (0 off the grid or none).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_astar_cm_unit_continent_at(r: *const EeAStarCmRecord, unit: u64) -> u64 {
-    let (x, y) = unit_tile(unit);
-    // SAFETY: live objects (the caller's)
-    unsafe { ee_astar_cm_continent_at(r, x, y) }
-}
+    /// The path sector at tile (x, y) (`GetPathSector(tile)`): 0 off the map.
+    pub fn sector_at(&self, x: c_long, y: c_long) -> u64 {
+        self.sector_index(x, y).map_or(0, |i| self.table_at(EeAStarCmTable::PathSectors, i))
+    }
 
-/// `GetContinent(unit, kind)`: the region id of kind `kind` at the unit's tile (with its CNTQ record).
-///
-/// # Safety
-/// `r` a live record; `unit` 0 or a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_unit_region_id(r: *const EeAStarCmRecord, unit: u64, kind: c_long) -> u16 {
-    let (x, y) = unit_tile(unit);
-    cm_queries::ee_astar_cmq_region_id(r, x, y, kind)
-}
+    /// The sub sector of id `id` (`GetPathSubSectorAt`'s second half): 0 for id 0.
+    pub fn sub_sector_of_id(&self, id: u16) -> u64 {
+        if id == 0 {
+            0
+        } else {
+            self.table_at(EeAStarCmTable::PathSubSectors, id as usize)
+        }
+    }
 
-/// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit: kinds 0, 1, 3 of
-/// `ee_astar_cmq_area_at`) at its tile.
-///
-/// # Safety
-/// `r` a live record; `unit` 0 or a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_unit_area_at(r: *const EeAStarCmRecord, kind: i32, unit: u64) -> u64 {
-    let (x, y) = unit_tile(unit);
-    cm_queries::ee_astar_cmq_area_at(r, kind, x, y)
-}
+    /// `GetContinentID(unit)`: the id at the unit's tile (0 off the grid).
+    pub fn unit_continent_id(&self, unit: u64) -> u16 {
+        let (x, y) = unit_tile(unit);
+        self.continent_id_at(x, y)
+    }
 
-/// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_astar_cm_sub_sector_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    // SAFETY: live continent manager record
-    unsafe {
-        let r = rec(r);
-        sub_sector_of_id(r, cm_io::sub_sector_id_at(r, x, y))
+    /// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
+    pub fn continent_at(&self, x: c_long, y: c_long) -> u64 {
+        self.continent_of_id(self.continent_id_at(x, y))
+    }
+
+    /// `GetContinentAt(unit)`: the continent at the unit's tile (0 off the grid or none).
+    pub fn unit_continent_at(&self, unit: u64) -> u64 {
+        let (x, y) = unit_tile(unit);
+        self.continent_at(x, y)
+    }
+
+    /// `GetContinent(unit, kind)`: the region id of kind `kind` at the unit's tile (with its CNTQ record).
+    pub fn unit_region_id(&self, unit: u64, kind: c_long) -> u16 {
+        let (x, y) = unit_tile(unit);
+        self.region_id(x, y, kind)
+    }
+
+    /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
+    pub fn unit_area_at(&self, kind: CmArea, unit: u64) -> u64 {
+        let (x, y) = unit_tile(unit);
+        self.area_at(kind, x, y)
+    }
+
+    /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
+    pub fn sub_sector_at(&self, x: c_long, y: c_long) -> u64 {
+        self.sub_sector_of_id(self.sub_sector_id_at(x, y))
     }
 }
 
 /// `CanGetToUnit(unit, target)`: `CanGetTo(unit, the target's tile)`.
 #[cfg(not(test))]
-pub fn ee_astar_cm_can_get_to_unit(unit: u64, target: u64) -> bool {
+pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
     let (x, y) = unit_tile(target);
     // SAFETY: live unit handle
     unsafe { crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x, y) }
 }
 
-/// `EEAIContinentManager::Clear(map)`: with the world's influence region size (0 without the table; was
-/// EEAIContinentSave.cpp's).
+/// `EEAIContinentManager::Clear(map)` of the registered manager: with the world's influence region size (0 without
+/// the table; was EEAIContinentSave.cpp's).
 ///
 /// # Safety
-/// As `ee_astar_cm_clear`.
+/// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_clear_world(r: *mut EeAStarCmRecord, map: u64) {
-    crate::astar::cm_passes::ee_astar_cm_clear(r, map, crate::astar::modifier_obj::influence_region_size() as c_long);
+pub unsafe fn clear_world(map: u64) {
+    crate::astar::cm_passes::clear(map, crate::astar::modifier_obj::influence_region_size() as c_long);
 }
 
-/// `EEAIContinentManager::BuildRegions(map)`: the world's region size; the continent ids are kept but in a small game
-/// (the map's `mL195610` under 0x4b, under 5 players and a population limit under 1000).
+/// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
+/// are kept but in a small game (the map's `mL195610` under 0x4b, under 5 players and a population limit under
+/// 1000).
 ///
 /// # Safety
-/// As `ee_astar_cm_build_regions`; `map` is the live `EEMap*`.
+/// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord, map: u64) {
+pub unsafe fn build_regions_world(map: u64) {
     let small = {
         // SAFETY: a read of the world and the caller's map
         let t = unsafe { crate::world::WorldRead::begin() };
@@ -162,13 +113,11 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord
             .is_some_and(|w| side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000)
     };
     let (inputs, ids) = crate::scenario::entry::region_inputs();
-    crate::astar::cm_passes::ee_astar_cm_build_regions(
-        r,
+    crate::astar::cm_passes::build_regions(
         map,
         crate::astar::modifier_obj::influence_region_size() as c_long,
-        if inputs.is_empty() { std::ptr::null() } else { inputs.as_ptr() },
-        if ids.is_empty() { std::ptr::null() } else { ids.as_ptr() },
-        inputs.len(),
+        &inputs,
+        &ids,
         !small,
     );
 }
@@ -191,12 +140,7 @@ mod tests {
     use super::*;
 
     fn record() -> EeAStarCmRecord {
-        let mut r = std::mem::MaybeUninit::<EeAStarCmRecord>::uninit();
-        // SAFETY: ee_astar_cm_init writes the whole record
-        unsafe {
-            crate::astar::cm::ee_astar_cm_init(r.as_mut_ptr());
-            r.assume_init()
-        }
+        EeAStarCmRecord::new()
     }
 
     #[test]
@@ -225,16 +169,12 @@ mod tests {
 
     #[test]
     fn lookups_of_an_empty_manager_are_none() {
-        let mut r = record();
-        // SAFETY: the live record
-        unsafe {
-            assert_eq!(ee_astar_cm_continent_id_at(&r, 3, 4), 0);
-            assert_eq!(ee_astar_cm_continent_at(&r, -1, 4), 0);
-            assert_eq!(sector_at(&r, 0, 0), 0);
-            assert_eq!(cm_io::sub_sector_id_at(&r, 0, 0), 0);
-            assert_eq!(ee_astar_cm_sub_sector_at(&r, 0, 0), 0);
-        }
-        r.free();
+        let r = record();
+        assert_eq!(r.continent_id_at(3, 4), 0);
+        assert_eq!(r.continent_at(-1, 4), 0);
+        assert_eq!(r.sector_at(0, 0), 0);
+        assert_eq!(r.sub_sector_id_at(0, 0), 0);
+        assert_eq!(r.sub_sector_at(0, 0), 0);
     }
 
     #[test]
@@ -242,10 +182,9 @@ mod tests {
         let mut r = record();
         r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, 0);
         r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = 0x50;
-        assert_eq!(continent_of_id(&r, 2), 0x50);
-        assert_eq!(continent_of_id(&r, 0), 0);
-        assert_eq!(continent_of_id(&r, 7), 0);
-        assert_eq!(sub_sector_of_id(&r, 0), 0);
-        r.free();
+        assert_eq!(r.continent_of_id(2), 0x50);
+        assert_eq!(r.continent_of_id(0), 0);
+        assert_eq!(r.continent_of_id(7), 0);
+        assert_eq!(r.sub_sector_of_id(0), 0);
     }
 }

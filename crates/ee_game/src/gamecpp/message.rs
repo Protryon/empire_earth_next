@@ -767,7 +767,7 @@ fn queue_add_time(cx: P, i: i64, ms: c_long) {
     unsafe {
         let begin = *((cx + ee_sim::world::layout::layout().complex_goal_queues as usize) as *const *const usize);
         let queue = *begin.add(i as usize) as *mut ee_sim::units::goals::EeUnitsGoalQueue;
-        ee_sim::units::goals::ee_units_gq_timer(queue, 1, ms);
+        (*queue).add_time_now(ms);
     }
 }
 

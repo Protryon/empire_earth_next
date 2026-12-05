@@ -197,14 +197,12 @@ pub fn field(message_type: u8, index: u32) -> EeNetMsgNeField {
 
 /// What an engine message type is: its codec class, member counts, record size, flags, send-to-all-and-wait member,
 /// response rule, label (`class_id` = `u32::MAX` for a type the engine does not build).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_ne_type(message_type: u8) -> EeNetMsgNeType {
+pub fn ee_netmsg_ne_type(message_type: u8) -> EeNetMsgNeType {
     type_info(message_type)
 }
 
 /// Member `index` (0 = the first after the header) of an engine type's record; NONE past the last.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
+pub fn ee_netmsg_ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
     field(message_type, index)
 }
 
@@ -235,8 +233,7 @@ pub extern "C" fn ee_netmsg_register_builder(
 ///
 /// # Safety
 /// `ty` points at the four consecutive header bytes; `out` has room for four slots.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_header_slots(ty: *mut u8, out: *mut crate::netmsg::ffi::EeNetMsgSlot) {
+pub unsafe fn ee_netmsg_header_slots(ty: *mut u8, out: *mut crate::netmsg::ffi::EeNetMsgSlot) {
     for (k, member) in [3usize, 0, 1, 2].into_iter().enumerate() {
         // SAFETY: the function's contract
         unsafe {
@@ -250,8 +247,7 @@ pub unsafe extern "C" fn ee_netmsg_header_slots(ty: *mut u8, out: *mut crate::ne
 ///
 /// # Safety
 /// `data` holds a received message; the registered builder is safe to call with it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_build(data: *mut u8) -> *mut c_void {
+pub unsafe fn ee_netmsg_build(data: *mut u8) -> *mut c_void {
     let builder = BUILDERS[*data.add(1) as usize].load(Ordering::Acquire);
     if builder == 0 {
         return std::ptr::null_mut();

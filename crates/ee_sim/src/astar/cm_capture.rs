@@ -168,16 +168,8 @@ pub fn next_to(x: c_long, y: c_long, id: u16, result: bool, tiles: &[(c_long, c_
     r.commit();
 }
 
-/// A C++ query's scope opens (the queries left in C++: CanGetTo, AreConnectedForUnit, UpdateWallUnit); whether it
-/// records.
-#[no_mangle]
-pub extern "C" fn ee_astar_cntq_enter(kind: u32) -> bool {
-    enter(kind)
-}
-
 /// A value of the open record (only a scope that records calls it).
-#[no_mangle]
-pub extern "C" fn ee_astar_cntq_i(v: i32) {
+pub fn ee_astar_cntq_i(v: i32) {
     push(v)
 }
 

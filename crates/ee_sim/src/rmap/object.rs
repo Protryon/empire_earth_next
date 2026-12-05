@@ -1260,15 +1260,13 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 }
 
 /// `EERMGetNumberOfGenerators`.
-#[no_mangle]
-pub extern "C" fn ee_rmap_generator_count() -> c_ulong {
+pub fn ee_rmap_generator_count() -> c_ulong {
     generators().len() as c_ulong
 }
 
 /// A generator's name (`display` false) or display name as a C string ("" past the end); valid until the list
 /// changes.
-#[no_mangle]
-pub extern "C" fn ee_rmap_generator_text(index: c_ulong, display: bool) -> *const c_char {
+pub fn ee_rmap_generator_text(index: c_ulong, display: bool) -> *const c_char {
     match generators().get(index as usize) {
         Some(g) => if display { &g.display } else { &g.name }.as_ptr().cast(),
         None => c"".as_ptr(),
@@ -1279,8 +1277,7 @@ pub extern "C" fn ee_rmap_generator_text(index: c_ulong, display: bool) -> *cons
 ///
 /// # Safety
 /// `name` is a C string; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_find_generator(name: *const c_char, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut c_ulong) -> c_long {
     // SAFETY: the caller's guarantee
     match find_generator(&generators(), unsafe { CStr::from_ptr(name) }.to_bytes()) {
         Some(index) => {
@@ -1296,8 +1293,7 @@ pub unsafe extern "C" fn ee_rmap_find_generator(name: *const c_char, out: *mut c
 ///
 /// # Safety
 /// `name` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_generator_display(name: *const c_char) -> *const c_char {
+pub unsafe fn ee_rmap_generator_display(name: *const c_char) -> *const c_char {
     let list = generators();
     // SAFETY: the caller's guarantee
     match find_generator(&list, unsafe { CStr::from_ptr(name) }.to_bytes()) {
@@ -1307,15 +1303,13 @@ pub unsafe extern "C" fn ee_rmap_generator_display(name: *const c_char) -> *cons
 }
 
 /// `EEClearRandomMapGenerators` (the shutdown's): 0.
-#[no_mangle]
-pub extern "C" fn ee_rmap_generators_clear() -> c_long {
+pub fn ee_rmap_generators_clear() -> c_long {
     generators().clear();
     0
 }
 
 /// `EERandomMap::Initialize` (its directory argument is unused, as the original's).
-#[no_mangle]
-pub extern "C" fn ee_rmap_initialize_generators() {
+pub fn ee_rmap_initialize_generators() {
     initialize_generators()
 }
 
@@ -1326,8 +1320,7 @@ pub extern "C" fn ee_rmap_initialize_generators() {
 /// # Safety
 /// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
 /// `options` the game's live `EEGameOptions`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_create_random_map(
+pub unsafe fn ee_rmap_create_random_map(
     context: *mut c_void,
     map: *mut c_void,
     options: *mut c_void,

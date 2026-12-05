@@ -1020,10 +1020,6 @@ pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    extern "C" {
-        pub fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
-    }
-
     /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)
     ///
     /// # Safety
@@ -1031,7 +1027,7 @@ pub mod game {
     pub unsafe fn citizen_queue_len(unit: u64) -> i64 {
         // SAFETY: the caller's contract
         unsafe {
-            ee_units_cu_host(
+            (crate::host::game().ee_units_cu_host)(
                 EE_UNITS_CU_BUILD_TARGET_COUNT,
                 unit as usize as *mut c_void,
                 0,
@@ -1082,7 +1078,9 @@ pub mod game {
             // SAFETY: the body runs inside the C++ member that handed over its live unit (the plain record reads
             // and stores first: cu_view.rs)
             unsafe {
-                let host = |op: i32, b: i64| ee_units_cu_host(op, unit as usize as *mut c_void, 0, b, 0, &mut [0.0; 4]);
+                let host = |op: i32, b: i64| {
+                    (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut c_void, 0, b, 0, &mut [0.0; 4])
+                };
                 match op {
                     // units round 14: std::find over mCitizenBuildQueue (was EECuFind; units round 18: the record's
                     // Rust-owned array)
@@ -1125,7 +1123,7 @@ pub mod game {
                 if let Some(v) = crate::units::cu_view::cu_view(op, unit, a, b, c, f) {
                     return v;
                 }
-                ee_units_cu_host(op, unit as usize as *mut c_void, a, b, c, f)
+                (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut c_void, a, b, c, f)
             }
         }
     }

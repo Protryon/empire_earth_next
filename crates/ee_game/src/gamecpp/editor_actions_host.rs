@@ -154,13 +154,11 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
     let fv = |idx: usize| *f.add(idx);
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_CLEAR => {
-            let cm = addr_of!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-            ee_sim::astar::cm_inline::ee_astar_cm_clear_world(cm, rec::g_rts().mMap as usize as u64);
+            ee_sim::astar::cm_inline::clear_world(rec::g_rts().mMap as usize as u64);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_BUILD => {
-            let cm = addr_of!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-            ee_sim::astar::cm_inline::ee_astar_cm_build_regions_world(cm, rec::g_rts().mMap as usize as u64);
+            ee_sim::astar::cm_inline::build_regions_world(rec::g_rts().mMap as usize as u64);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {

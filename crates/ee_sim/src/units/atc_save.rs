@@ -117,8 +117,7 @@ impl PlayerSaveHost for FfiHost {
 ///
 /// # Safety
 /// `p` is a live state; `f` is valid with `ctx` for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_load(p: *mut EeUnitsAtc, ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
+pub unsafe fn ee_units_atc_load(p: *mut EeUnitsAtc, ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
     // SAFETY: the contract; the file's primitives never call back into the control
     load(unsafe { &mut *p }, &mut FfiHost { ctx, f })
 }
@@ -130,8 +129,7 @@ pub type EeUnitsAtcUnitIdFn = unsafe extern "C" fn(*mut c_void) -> c_ulong;
 ///
 /// # Safety
 /// As [`ee_units_atc_load`]; `unit_id` is valid for every unit listed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_save(
+pub unsafe fn ee_units_atc_save(
     p: *const EeUnitsAtc,
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,

@@ -27,37 +27,9 @@ use crate::world::player_fields::objects_of as objects;
 
 /// cbindgen:ignore
 mod game_calls {
-    use std::ffi::c_void;
-    use std::os::raw::{c_long, c_ulong};
+
     // ee_game's and ee_render's bodies (resolved in the game's library: they are above ee_sim)
-    extern "C" {
-        #[link_name = "ee_gamecpp_civ_load"]
-        pub(super) fn g_civ_load(
-            civilization: *mut c_void,
-            major: c_ulong,
-            minor: c_ulong,
-            file: *mut c_void,
-        ) -> c_long;
-        #[link_name = "ee_gamecpp_civ_save"]
-        pub(super) fn g_civ_save(civilization: *mut c_void, file: *mut c_void) -> c_long;
-        #[link_name = "ee_ge_color_load"]
-        pub(super) fn g_color_load(value: *mut c_void, file: *mut c_void) -> c_long;
-        #[link_name = "ee_ge_color_save"]
-        pub(super) fn g_color_save(value: *const c_void, file: *mut c_void) -> c_long;
-        #[link_name = "ee_rts_eeplayer_add_pending_units"]
-        pub(super) fn g_add_pending_units(player: *mut c_void, groups: *mut c_void, keep_id: bool, release: bool);
-        #[link_name = "EEPlayerUnitOperation"]
-        pub(super) fn g_unit_operation(
-            ctx: *mut c_void,
-            op: i32,
-            index: u32,
-            io: *mut crate::units::player_save::EeUnitsPlayerSaveIo,
-        ) -> i32;
-        #[link_name = "ee_rts_player_save_units"]
-        pub(super) fn g_save_units(player: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long;
-    }
 }
-use game_calls::*;
 
 /// `EESaveFilePrimitive`: the file's primitives over the C++ `FSFile` in `file`.
 ///
@@ -151,10 +123,13 @@ pub unsafe fn answer(
                 let g = (*o).mGroups[index as usize].cast();
                 crate::units::group_host::ee_units_group_file(g, save, f, file_primitive) as i32
             }
-            EE_UNITS_PLAYER_SAVE_CIV_LOAD => {
-                g_civ_load(civilization_of(p).cast(), major as c_ulong, minor as c_ulong, f) as i32
-            }
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => g_civ_save(civilization_of(p).cast(), f) as i32,
+            EE_UNITS_PLAYER_SAVE_CIV_LOAD => (crate::host::game().ee_gamecpp_civ_load)(
+                civilization_of(p).cast(),
+                major as c_ulong,
+                minor as c_ulong,
+                f,
+            ),
+            EE_UNITS_PLAYER_SAVE_CIV_SAVE => (crate::host::game().ee_gamecpp_civ_save)(civilization_of(p).cast(), f),
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => {
                 ee_base::ustring::ee_ustring_load_file((*names_of(p)).mCivilizationFile.rec, f) as i32
             }
@@ -174,12 +149,12 @@ pub unsafe fn answer(
             // the base player's load and save (rts_player_save.rs), a unit's load through the C++
             EE_UNITS_PLAYER_SAVE_RTS_LOAD => {
                 let rts = std::ptr::addr_of_mut!((*crate::units::player_objects::head_of(p)).rts);
-                ee_units_rts_player_load(ctx, g_unit_operation, rts, major, minor, f);
+                ee_units_rts_player_load(ctx, crate::host::game().EEPlayerUnitOperation, rts, major, minor, f);
                 0
             }
             EE_UNITS_PLAYER_SAVE_RTS_SAVE => {
                 let rts = std::ptr::addr_of_mut!((*crate::units::player_objects::head_of(p)).rts);
-                ee_units_rts_player_save(ctx, g_unit_operation, rts, major, minor, f);
+                ee_units_rts_player_save(ctx, crate::host::game().EEPlayerUnitOperation, rts, major, minor, f);
                 0
             }
             _ => return None,
@@ -200,8 +175,8 @@ pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: Sa
         let color = std::ptr::addr_of_mut!((*o).mColor).cast::<c_void>();
         let name = (*names_of(p)).mName.rec;
         Some(match op {
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => g_color_load(color, f) as i32,
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => g_color_save(color, f) as i32,
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color.cast(), f),
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color.cast(), f),
             EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
                 let c = (*o).mColor;
                 (*o).mShadeColor.red = c.red * 0.6;
@@ -212,11 +187,11 @@ pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: Sa
             EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => ee_base::ustring::ee_uwstring_load_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => ee_base::ustring::ee_uwstring_save_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING => {
-                g_add_pending_units(pv, (*o).mGroupLists.cast(), true, false);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, (*o).mGroupLists.cast(), true, false);
                 0
             }
             EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
-                g_save_units(pv, file.major as c_ulong, file.minor as c_ulong, f) as i32
+                (crate::host::game().ee_rts_player_save_units)(pv, file.major as c_ulong, file.minor as c_ulong, f)
             }
             EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,
             _ => crate::units::save_prim::game::ee_units_save_primitive(f, op, io),

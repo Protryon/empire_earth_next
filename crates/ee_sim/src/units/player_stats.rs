@@ -286,15 +286,13 @@ fn index(series: c_long) -> usize {
 }
 
 /// A new player's statistics (cleared).
-#[no_mangle]
-pub extern "C" fn ee_units_stats_new() -> *mut EeUnitsPlayerStats {
+pub fn ee_units_stats_new() -> *mut EeUnitsPlayerStats {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `s` came from [`ee_units_stats_new`] (or is null) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
+pub unsafe fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
     if !s.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(s) });
@@ -306,8 +304,7 @@ pub unsafe extern "C" fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
 ///
 /// # Safety
 /// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_set(
+pub unsafe fn ee_units_stats_set(
     s: *mut EeUnitsPlayerStats,
     op: u32,
     series: c_long,
@@ -332,20 +329,8 @@ pub unsafe extern "C" fn ee_units_stats_set(
 /// # Safety
 /// `s` is a live statistics object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_record(
-    s: *mut EeUnitsPlayerStatistics,
-    op: u32,
-    series: c_long,
-    value: c_long,
-) {
-    extern "C" {
-        // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
-        #[link_name = "ee_screens_ui_in_scenario_editor"]
-        fn g_in_scenario_editor() -> bool;
-    }
-    // SAFETY: ee_game's read of the UI manager's record (false without one)
-    let in_editor = || unsafe { g_in_scenario_editor() };
+pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
+    let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::layout::get().is_some() {
         // SAFETY: the statistics are recorded on the thread that holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
@@ -383,8 +368,7 @@ pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
 ///
 /// # Safety
 /// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong, what: u32) -> c_ulong {
+pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong, what: u32) -> c_ulong {
     // SAFETY: the caller's contract
     let s = unsafe { &*s };
     let i = series as usize;

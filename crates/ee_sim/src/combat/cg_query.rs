@@ -40,8 +40,7 @@ thread_local! {
 }
 
 /// `EECombatHostReadScope(slot)`: one more nesting of the slot; whether it is the outermost (`depth++ == 0`).
-#[no_mangle]
-pub extern "C" fn ee_combat_host_read_enter(slot: i32) -> bool {
+pub fn ee_combat_host_read_enter(slot: i32) -> bool {
     HOST_READ_DEPTH.with(|d| {
         let c = &d[slot as usize];
         let v = c.get();
@@ -51,8 +50,7 @@ pub extern "C" fn ee_combat_host_read_enter(slot: i32) -> bool {
 }
 
 /// `~EECombatHostReadScope`: `depth--`.
-#[no_mangle]
-pub extern "C" fn ee_combat_host_read_leave(slot: i32) {
+pub fn ee_combat_host_read_leave(slot: i32) {
     HOST_READ_DEPTH.with(|d| {
         let c = &d[slot as usize];
         c.set(c.get() - 1);
@@ -115,29 +113,13 @@ pub const EE_COMBAT_XA_APPLY_HIT: u32 = 3;
 /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
 pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
 
-/// cbindgen:ignore
 #[cfg(not(test))]
-mod capture_ffi {
-    extern "C" {
-        /// ee_sim combat capture_units.rs (the CBQR and CBXR folds)
-        pub fn ee_combat_capture_read(
-            which: u32,
-            func: u32,
-            unit: u64,
-            target: u64,
-            result: i32,
-            extra: *const [u32; 3],
-        );
-    }
-}
-#[cfg(not(test))]
-use capture_ffi::ee_combat_capture_read;
+use crate::combat::capture_units::game::ee_combat_capture_read;
 
 /// `EECombatCaptureHostRead` (`which` 0, three extras) and `EECombatCaptureXRead` (1, two) with the extras as
 /// arguments.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_combat_capture_read_of(
+pub fn ee_combat_capture_read_of(
     which: u32,
     func: u32,
     unit: u64,
@@ -148,8 +130,7 @@ pub extern "C" fn ee_combat_capture_read_of(
     e2: u32,
 ) {
     #[cfg(not(test))]
-    // SAFETY: a local array of three extras
-    unsafe {
+    {
         ee_combat_capture_read(which, func, unit, target, result, &[e0, e1, e2]);
     }
     #[cfg(test)]
@@ -507,7 +488,7 @@ mod facing {
             // SAFETY: the caller's live unit
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
-                crate::units::host_fwd::sys::gobj_vec_len(model as usize as *const std::ffi::c_void, 0) as i32
+                (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const std::ffi::c_void, 0) as i32
             }
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
@@ -521,7 +502,7 @@ mod facing {
             // SAFETY: an index below the model's part count; a local record's arrays
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
-                crate::units::host_fwd::sys::gobj_turret_part(
+                (crate::host::game().ee_units_gobj_turret_part)(
                     model as usize as *const std::ffi::c_void,
                     index as usize,
                     &mut out.position,
@@ -539,26 +520,8 @@ mod facing {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod rust_calls {
-    use core::ffi::c_long;
-    extern "C" {
-        /// eu_body.rs's entry point (`EEUnit::GetNearestFootprintTile`)
-        pub fn ee_units_eu_nearest_footprint_tile(
-            unit: *mut std::ffi::c_void,
-            other: *mut std::ffi::c_void,
-            out_x: *mut c_long,
-            out_y: *mut c_long,
-        ) -> f32;
-        /// uc_rest.rs's entry point (`EEUnitClass`'s rest: `BaseGetSurroundingTiles` and the others)
-        pub fn ee_units_uc_rest(
-            what: i32,
-            class: *mut std::ffi::c_void,
-            unit: *mut std::ffi::c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut [f32; 4],
-        ) -> i64;
-    }
+    pub use crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile;
+    pub use crate::units::uc_rest::game::ee_units_uc_rest;
 }
 
 /// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
@@ -567,7 +530,6 @@ pub(crate) mod rust_calls {
 /// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit;
 /// `out` two ints.
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64, out: *mut [i32; 2]) {
     use rust_calls::ee_units_eu_nearest_footprint_tile;
     let (mut x, mut y): (c_long, c_long) = (0, 0);
@@ -583,8 +545,7 @@ pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_v
 /// # Safety
 /// Inside the game's call; the class and unit live.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
+pub unsafe fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
     faces_point(&mut facing::Game, class, unit, x, y, use_tolerance)
 }
 
@@ -740,8 +701,7 @@ mod game {
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             let e = [extra[0], extra[1], 0];
-            // SAFETY: a local array of three extras
-            unsafe { ee_combat_capture_read(which, func, unit, target, i32::from(result), &e) };
+            ee_combat_capture_read(which, func, unit, target, i32::from(result), &e);
         }
     }
 }

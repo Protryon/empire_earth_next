@@ -182,7 +182,6 @@ impl SightHost for Game {
 }
 
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
-#[no_mangle]
-pub extern "C" fn ee_units_sight(unit: u64, x: u32, y: u32, on: u8) {
+pub fn ee_units_sight(unit: u64, x: u32, y: u32, on: u8) {
     sight(&mut Game, unit, x, y, on != 0)
 }

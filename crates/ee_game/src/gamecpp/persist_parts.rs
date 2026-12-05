@@ -833,16 +833,14 @@ pub fn ee_gamecpp_pch_load(helper: *mut c_void, major: c_ulong, minor: c_ulong, 
         unsafe { super::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, true) };
         list.push(calamity);
     }
-    // SAFETY: the chunk's contagion manager and the open file (EEContagionManager::Load)
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_load(
-            pch(helper).contagion_manager(),
-            file.0 as u64,
-            major,
-            minor,
-            ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
-        )
-    }
+    // the chunk's contagion manager and the open file (EEContagionManager::Load)
+    pch(helper).contagion_manager().load(
+        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        file.0 as u64,
+        major,
+        minor,
+        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+    )
 }
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
@@ -901,14 +899,9 @@ pub fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         }
     }
     let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
-    // SAFETY: the chunk's contagion manager (EEContagionManager::RestorePointers)
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_restore(
-            pch(helper).contagion_manager(),
-            ids.as_ptr(),
-            ids.len(),
-        )
-    }
+    // the chunk's contagion manager (EEContagionManager::RestorePointers)
+    pch(helper).contagion_manager().restore(&mut ee_sim::tech::contagion_store_ffi::CppWorld, &ids);
+    0
 }
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
@@ -955,27 +948,24 @@ pub fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut c_void) ->
     }
     // the world's contagions (gWorld.GetContagionManager(): its calamity chunk's)
     let world_helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    // SAFETY: the world's chunk's contagion manager and the open file (EEContagionManager::Save)
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_save(
-            pch(world_helper).contagion_manager(),
-            file.0 as u64,
-            ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
-        ) as c_long
-    }
+    // the world's chunk's contagion manager and the open file (EEContagionManager::Save)
+    pch(world_helper).contagion_manager().save(
+        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        file.0 as u64,
+        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
 /// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; units round 22: its C++ header and the world's
 /// GetContagionManager went, the C++ names it only as `class EEPCalamityHelper*`): the tag, the loaded calamities (null until a load; were a C++
-/// `std::vector<EECalamity*>*`) and the contagion manager (an `EEContagionManager`: its Rust manager's pointer, the
-/// C++ class's one member).
+/// `std::vector<EECalamity*>*`) and the contagion manager (the chunk's own; None only while it is deleted).
 #[repr(C)]
 pub(super) struct PchRecord {
     tag: c_long,
     calamities: *mut Vec<P>,
-    contagion: *mut *mut ContagionManager,
+    contagion: Option<Box<ContagionManager>>,
 }
 
 type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
@@ -996,10 +986,9 @@ impl PchRecord {
         // SAFETY: just made
         unsafe { &mut *self.calamities }
     }
-    /// The contagion manager's Rust manager (`mContagionManager->mRust`).
-    pub(super) fn contagion_manager(&self) -> *mut ContagionManager {
-        // SAFETY: a chunk always holds its manager
-        unsafe { *self.contagion }
+    /// The contagion manager (`mContagionManager`).
+    pub(super) fn contagion_manager(&mut self) -> &mut ContagionManager {
+        self.contagion.as_mut().expect("a chunk always holds its manager")
     }
     /// The destructor's part (`clear`: the calamity list and the contagion manager deleted) and the constructor's
     /// (`fresh`: a new contagion manager); Reset does both.
@@ -1010,17 +999,10 @@ impl PchRecord {
                 drop(unsafe { Box::from_raw(self.calamities) });
             }
             self.calamities = std::ptr::null_mut();
-            if !self.contagion.is_null() {
-                // SAFETY: the chunk's own manager
-                unsafe {
-                    ee_sim::tech::contagion_store_ffi::ee_contagion_manager_free(*self.contagion);
-                    drop(Box::from_raw(self.contagion));
-                }
-            }
-            self.contagion = std::ptr::null_mut();
+            self.contagion = None;
         }
         if fresh {
-            self.contagion = Box::into_raw(Box::new(ee_sim::tech::contagion_store_ffi::ee_contagion_manager_new()));
+            self.contagion = Some(Box::default());
         }
     }
 }
@@ -1030,7 +1012,7 @@ pub(super) fn new_calamities() -> P {
     let mut c = Box::new(PchRecord {
         tag: super::persist_save::PS_TAG_CALAMITIES as c_long,
         calamities: std::ptr::null_mut(),
-        contagion: std::ptr::null_mut(),
+        contagion: None,
     });
     c.reset(false, true);
     Box::into_raw(c) as P

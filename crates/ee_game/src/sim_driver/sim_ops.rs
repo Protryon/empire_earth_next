@@ -316,9 +316,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
         O::DmPathDump => {
             // SAFETY: the game's path manager; the dump file the caller holds (gPathManager.DumpSim's call)
-            unsafe {
-                ee_sim::astar::pm::ee_path_manager_dump_file(ee_sim::astar::pm::global(), 0, a[0] as *mut c_void)
-            };
+            unsafe { ee_sim::astar::pm::dump_file(ee_sim::astar::pm::PathDump::Sim, a[0] as *mut c_void) };
             0
         }
         O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),

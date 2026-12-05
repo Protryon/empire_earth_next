@@ -1,7 +1,7 @@
 //! The computer player's lists as Rust's (the AI Thread cluster, round 2): the resource centres (`EECPResourceCenter`
 //! whole: its members are [`CpCenter`], its members' bodies the forwarders below with their PLCE records), the
-//! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record holds them
-//! ([`super::fields::EeCpFields::mLists`], made by `ee_cp_lists_new` after `Init`).
+//! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record owns them
+//! ([`super::fields::EeCpFields::mLists`], made after `Init`).
 //!
 //! A centre is a box at a fixed address: its address is the handle the bodies (`resource_center`) and the C++ hand
 //! round, as the `EECPResourceCenter*` was. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
@@ -12,7 +12,6 @@
 
 use std::os::raw::{c_long, c_ulong};
 
-use super::fields::EeCpFields;
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
@@ -58,7 +57,7 @@ pub struct EeCpDangerZone {
 }
 
 /// The computer player's lists.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeCpLists {
     /// `mResourceCenters`
     pub centers: Vec<Box<CpCenter>>,
@@ -68,16 +67,6 @@ pub struct EeCpLists {
     pub kill: Vec<u32>,
     /// `mDangerZones`
     pub zones: Vec<EeCpDangerZone>,
-}
-
-/// The record's lists.
-///
-/// # Safety
-/// `p` is a live record whose lists were made; no other borrow of them is live.
-#[allow(clippy::mut_from_ref)]
-pub unsafe fn lists<'a>(p: *const EeCpFields) -> &'a mut EeCpLists {
-    // SAFETY: the caller's contract
-    unsafe { &mut *((*p).mLists as usize as *mut EeCpLists) }
 }
 
 /// A centre by its handle.
@@ -99,27 +88,30 @@ pub fn new_center() -> u64 {
     Box::into_raw(Box::<CpCenter>::default()) as usize as u64
 }
 
-/// Lists a centre made by [`new_center`] at the end or the front.
-///
-/// # Safety
-/// `c` came from [`new_center`] and is not listed yet; `p` as [`lists`].
-pub unsafe fn list_center(p: *const EeCpFields, c: u64, front: bool) {
-    // SAFETY: the caller's contract
-    let (l, b) = unsafe { (lists(p), Box::from_raw(c as usize as *mut CpCenter)) };
-    if front {
-        l.centers.insert(0, b);
-    } else {
-        l.centers.push(b);
+impl EeCpLists {
+    /// Lists a centre made by [`new_center`] at the end or the front.
+    ///
+    /// # Safety
+    /// `c` came from [`new_center`] and is not listed yet.
+    pub unsafe fn list_center(&mut self, c: u64, front: bool) {
+        // SAFETY: the caller's contract: the box new_center leaked
+        let b = unsafe { Box::from_raw(c as usize as *mut CpCenter) };
+        if front {
+            self.centers.insert(0, b);
+        } else {
+            self.centers.push(b);
+        }
     }
-}
 
-/// The centres' handles, in order.
-///
-/// # Safety
-/// As [`lists`].
-pub unsafe fn handles(p: *const EeCpFields) -> Vec<u64> {
-    // SAFETY: the caller's contract
-    unsafe { lists(p) }.centers.iter().map(|c| handle_of(c)).collect()
+    /// The centres' handles, in order.
+    pub fn handles(&self) -> impl Iterator<Item = u64> + '_ {
+        self.centers.iter().map(|c| handle_of(c))
+    }
+
+    /// Centre `i`'s handle.
+    pub fn handle_at(&self, i: usize) -> u64 {
+        handle_of(&self.centers[i])
+    }
 }
 
 // ---- the forwarders (the C++ members' PLCE scopes: the scope's words only when it records)
@@ -299,91 +291,53 @@ pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f:
     r
 }
 
-/// `Load` into a new centre (listed loaded or not, as the C++ pushed it): the read's result.
-///
-/// # Safety
-/// `p` as [`lists`].
-pub unsafe fn load<H: PlaceHost + ?Sized>(
-    h: &mut H,
-    p: *const EeCpFields,
-    major: u32,
-    minor: u32,
-    f: &mut SaveFile,
-) -> i32 {
-    let c = new_center();
+/// `Load` into a new centre: the read's result and the centre, which the caller lists loaded or not (as the C++
+/// pushed it).
+pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut SaveFile) -> (i32, Box<CpCenter>) {
+    let mut c = Box::<CpCenter>::default();
     let s = open(h, EE_CP_PLCE_CENTER_LOAD);
     word(h, &s, i64::from(major));
     word(h, &s, i64::from(minor));
-    // SAFETY: the new centre
-    let r = rc::load_into(f, minor, unsafe { center(c) });
+    let r = rc::load_into(f, minor, &mut c);
     word(h, &s, i64::from(r));
-    state(h, &s, c);
-    // SAFETY: as above
-    let active = unsafe { center(c) }.active;
-    word(h, &s, if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { i64::from(active) } else { 2 });
+    state(h, &s, handle_of(&c));
+    word(h, &s, if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { i64::from(c.active) } else { 2 });
     close(h, s);
-    // SAFETY: the caller's contract
-    unsafe { list_center(p, c, false) };
-    r
+    (r, c)
 }
 
-// ---- the player's loops over its centres
+// ---- the player's loops over its centres (the handles taken first: the forwarders change the centres, never the
+// list)
 
 /// `AdoptDropSite` by every centre (`UnitCompleted`, `UnitsSwapped`).
-///
-/// # Safety
-/// As [`lists`].
-pub unsafe fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, p: *const EeCpFields, unit: u64) {
-    // SAFETY: the caller's contract (the count read once, the centre at i read each time)
-    let n = unsafe { lists(p) }.centers.len();
-    for i in 0..n {
-        // SAFETY: as above
-        let c = handle_of(&unsafe { lists(p) }.centers[i]);
+pub fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
+    for &c in centers {
         adopt_drop_site(h, c, unit);
     }
 }
 
 /// `ReleaseUnit` by every centre (`UnitTaken`).
-///
-/// # Safety
-/// As [`lists`].
-pub unsafe fn release_by_all<H: PlaceHost + ?Sized>(h: &mut H, p: *const EeCpFields, unit: u64) {
-    // SAFETY: the caller's contract
-    let n = unsafe { lists(p) }.centers.len();
-    for i in 0..n {
-        // SAFETY: as above
-        let c = handle_of(&unsafe { lists(p) }.centers[i]);
+pub fn release_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
+    for &c in centers {
         release_unit(h, c, unit);
     }
 }
 
 /// `Restore` of every centre until one fails (`RestoreManagers`).
-///
-/// # Safety
-/// As [`lists`].
-pub unsafe fn restore_all<H: PlaceHost + ?Sized>(h: &mut H, p: *const EeCpFields, major: u32, minor: u32) -> i32 {
+pub fn restore_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], major: u32, minor: u32) -> i32 {
     let mut r = OK;
-    // SAFETY: the caller's contract
-    let n = unsafe { lists(p) }.centers.len();
-    for i in 0..n {
+    for &c in centers {
         if r != OK {
             break;
         }
-        // SAFETY: as above
-        let c = handle_of(&unsafe { lists(p) }.centers[i]);
         r = restore(h, c, major, minor);
     }
     r
 }
 
-/// `DeleteVectorContents(mResourceCenters)`: every centre's units dereferenced (not its main unit, as the
-/// destructor did), in order.
-///
-/// # Safety
-/// As [`lists`].
-pub unsafe fn delete_centers<H: PlaceHost + ?Sized>(h: &mut H, p: *const EeCpFields) {
-    // SAFETY: the caller's contract
-    let centers = std::mem::take(&mut unsafe { lists(p) }.centers);
+/// `DeleteVectorContents(mResourceCenters)` on the centres taken from the lists: every centre's units dereferenced
+/// (not its main unit, as the destructor did), in order.
+pub fn delete_centers<H: PlaceHost + ?Sized>(h: &mut H, centers: Vec<Box<CpCenter>>) {
     for c in centers {
         for &id in &c.units {
             let u = h.resolve(id);

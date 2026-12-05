@@ -970,9 +970,7 @@ unsafe fn message_bytes<'a>(m: &Msg) -> &'a [u8] {
 
 // ---- Safe 1-based handle table for EeWonLan
 
-thread_local! {
-    static LANS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLan>>>> = const { std::cell::RefCell::new(Vec::new()) };
-}
+static LANS: ee_won_net::shared::SharedTable<EeWonLan> = ee_won_net::shared::SharedTable::new();
 
 fn lan_insert(l: EeWonLan) -> *mut EeWonLan {
     let x = std::rc::Rc::new(l);

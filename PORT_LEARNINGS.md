@@ -46309,3 +46309,30 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   of ee_game's unsafe is reaching C-layout records by address. Making those fns safe with the same shape is unsound;
   the count only falls with the object model (phase 3) or a subsystem rewritten whole (the unit hack: a typed host
   trait instead of 19 integer op codes, the form owning the object instead of a handle table).
+
+## Unsafe burndown round 1, sim lane (us-sim1, 2026-12-05)
+
+- **A `#[no_mangle]` export can be imported by a macro, not only by an `extern "C" {}` block.** ee_base's
+  `cpp_shims!` (`fn name(args) = symbol;`) declares its imports inside the macro; a census of extern blocks misses
+  them. Stripping `#[no_mangle]` from `ee_units_player_clear` and `ee_app_capture_active` left them unresolved in
+  ee_game's test link (hidden by /FORCE:UNRESOLVED, a hard error in the release link). Grep `= symbol;` lines too
+  before dropping an export.
+- **Link-time imports of a higher crate become a registered table.** ee_sim's 200 imports of ee_game/ee_render
+  functions and 9 globals are the fields of `ee_sim::host::GameHost` (C-ABI fn pointers, the functions' own
+  safety), filled by path in `ee_game/src/sim_host.rs` and registered by `ee_rust_init`. A missing function is a
+  compile error in the struct literal; a call before registration panics with the table's name. ee_sim's test
+  programs then link without /FORCE:UNRESOLVED (ee_game's still need it for ee_ui's imports).
+- **The table showed eleven declarations whose pointer types differed from the definition** (e.g. `*const f32` for
+  a `*const Ge3DPoint`, a `bool` return for an `i32` one: `ee_preload_find_turret_part`). The linker never checked
+  them; the struct literal does. The field takes the definition's type and the caller casts; records ee_sim cannot
+  name go through five small adapters in sim_host.rs.
+- **Rewriting call sites by regex needs three guards**: skip comment lines (doc comments were rewritten too), skip
+  files that alias the name (`use x::cond_host as ee_units_cls_cond_host` points the name at a wrapper), and accept
+  any path prefix (`crate::units::host_fwd::sys::name`), with a check that no other fn of the same name exists.
+- **`/FORCE:UNRESOLVED` prints `error LNK2019` lines and still links**: a test log full of them is not a failed
+  link; count `test result:` lines instead.
+- **`&raw mut STATIC_MUT` is safe code** (rustc 1.82+): the globals' accessors in the table are plain closures
+  `|| &raw mut gFreeCamera`, no unsafe.
+- **Holding `&mut self` across a host call can alias** (the continent passes, the path manager, the computer
+  player's save, the tech walks, patrol groups): a callee reaches the same object through a global or a pointer.
+  Those keep a raw-pointer form (or a `NonNull` wrapper handing out brief borrows) until phase 3 owns the state.

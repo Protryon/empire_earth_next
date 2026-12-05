@@ -72,14 +72,12 @@ pub fn attack_frame_set(special_attack: bool, unit_type: u32, fires_over_walls: 
 }
 
 /// `EEWheel::Update`'s new angle (see [`wheel_angle`]).
-#[no_mangle]
-pub extern "C" fn ee_units_cu_wheel_angle(input: EeUnitsWheelIn) -> f32 {
+pub fn ee_units_cu_wheel_angle(input: EeUnitsWheelIn) -> f32 {
     wheel_angle(&input)
 }
 
 /// `EEGetAttackFrameSet`'s choice (see [`attack_frame_set`]).
-#[no_mangle]
-pub extern "C" fn ee_units_cu_attack_frame_set(
+pub fn ee_units_cu_attack_frame_set(
     special_attack: bool,
     unit_type: u32,
     fires_over_walls: bool,

@@ -120,8 +120,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit`, `text` a live `UWideString`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_eu_describe(unit: *mut c_void, text: *mut c_void, long: bool) {
+    pub unsafe fn ee_units_eu_describe(unit: *mut c_void, text: *mut c_void, long: bool) {
         let (u, t) = (unit as usize as u64, text as usize as u64);
         // SAFETY: the caller's contract
         unsafe {

@@ -51,12 +51,10 @@ impl CzHost for Game {
     }
     fn tile_continent(&mut self, x: i32, y: i32) -> u16 {
         // `gContinentManager.GetContinent(U2DPoint(x, y), kAIPathLandMass)` (cm_queries.rs)
-        // SAFETY: the registered manager's record
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_region_id(crate::units::group_host::cm(), x as _, y as _, 2) }
+        crate::units::group_host::cm().region_id(x as _, y as _, 2)
     }
     fn unit_continent(&mut self, u: u64) -> u16 {
-        // SAFETY: as above; a live unit
-        unsafe { crate::astar::cm_inline::ee_astar_cmq_unit_region_id(crate::units::group_host::cm(), u, 2) }
+        crate::units::group_host::cm().unit_region_id(u, 2)
     }
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_unit_block_takes(u, unit_type, x, y, size, size, 0) != 0
@@ -93,7 +91,7 @@ impl CzHost for Game {
     }
     fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
         // SAFETY: two live units
-        crate::astar::cm_inline::ee_astar_cm_can_get_to_unit(a, b)
+        crate::astar::cm_inline::can_get_to_unit(a, b)
     }
     fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
         // the unit's complex unit's DistanceSquared2D
@@ -199,14 +197,12 @@ pub unsafe extern "C" fn ee_units_cz_find_resource_of_kind(
 }
 
 /// `EEUnitClass::FindStorage(unit, any storage)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cz_find_storage(unit: u64, any_storage: u8) -> u64 {
+pub fn ee_units_cz_find_storage(unit: u64, any_storage: u8) -> u64 {
     citizen::find_storage(&mut Game, unit, any_storage != 0)
 }
 
 /// `EEUnitClass::HasGatherPoint(unit, resource)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cz_has_gather_point(unit: u64, resource: u64) -> u8 {
+pub fn ee_units_cz_has_gather_point(unit: u64, resource: u64) -> u8 {
     citizen::has_gather_point(&mut Game, unit, resource) as u8
 }
 

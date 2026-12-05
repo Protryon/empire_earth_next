@@ -126,10 +126,6 @@ pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
-extern "C" {
-    fn ee_ai_next_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64;
-}
-
 /// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
 pub(crate) fn units_state_of(me: *mut c_void) -> *mut c_void {
     // SAFETY: a live computer player (the engine's callers hold it)
@@ -187,7 +183,7 @@ fn host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
     unsafe {
         crate::ai::units_bind::tech_ops::next(op, a, b)
             .or_else(|| next_host::op(op, me, a, b, c, std::ptr::null_mut()))
-            .unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, std::ptr::null_mut()))
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, std::ptr::null_mut()))
     }
 }
 
@@ -197,7 +193,7 @@ fn host_out<T>(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: &mut T) ->
     unsafe {
         crate::ai::units_bind::tech_ops::next(op, a, b)
             .or_else(|| next_host::op(op, me, a, b, c, out))
-            .unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, out))
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, out))
     }
 }
 
@@ -209,8 +205,7 @@ pub mod next_host;
 ///
 /// # Safety
 /// `out` is a live `Vec<u8>`, `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_append(out: *mut c_void, data: *const u8, len: usize) {
+pub unsafe fn ee_ai_next_append(out: *mut c_void, data: *const u8, len: usize) {
     if len > 0 {
         (*(out as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(data, len));
     }
@@ -220,8 +215,7 @@ pub unsafe extern "C" fn ee_ai_next_append(out: *mut c_void, data: *const u8, le
 ///
 /// # Safety
 /// `out` is a live `Vec<u64>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_push_handle(out: *mut c_void, handle: u64) {
+pub unsafe fn ee_ai_next_push_handle(out: *mut c_void, handle: u64) {
     (*(out as *mut Vec<u64>)).push(handle);
 }
 
@@ -568,8 +562,7 @@ fn state_of(me: *mut c_void) -> *mut NextState {
 }
 
 /// A new state (`new EECPNextState`).
-#[no_mangle]
-pub extern "C" fn ee_ai_next_state_new() -> *mut c_void {
+pub fn ee_ai_next_state_new() -> *mut c_void {
     Box::into_raw(Box::new(NextState::default())) as *mut c_void
 }
 
@@ -577,8 +570,7 @@ pub extern "C" fn ee_ai_next_state_new() -> *mut c_void {
 ///
 /// # Safety
 /// `s` came from `ee_ai_next_state_new` (or is null) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_state_free(s: *mut c_void) {
+pub unsafe fn ee_ai_next_state_free(s: *mut c_void) {
     if !s.is_null() {
         drop(Box::from_raw(s as *mut NextState));
     }
@@ -588,8 +580,7 @@ pub unsafe extern "C" fn ee_ai_next_state_free(s: *mut c_void) {
 ///
 /// # Safety
 /// `s` is a live state; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_state_set_ai(s: *mut c_void, data: *const u8, len: usize) {
+pub unsafe fn ee_ai_next_state_set_ai(s: *mut c_void, data: *const u8, len: usize) {
     let s = &mut *(s as *mut NextState);
     s.ai = if len == 0 { Vec::new() } else { std::slice::from_raw_parts(data, len).to_vec() };
 }
@@ -1699,8 +1690,7 @@ fn has_state(me: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `me` is a live computer player, `unit` a live unit or 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_trace_hit(me: *mut c_void, attacker: c_long, unit: u64) {
+pub unsafe fn ee_ai_next_trace_hit(me: *mut c_void, attacker: c_long, unit: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
@@ -1761,8 +1751,7 @@ pub unsafe extern "C" fn ee_ai_next_trace_hit(me: *mut c_void, attacker: c_long,
 ///
 /// # Safety
 /// `me` is a live computer player, `unit` a live unit or 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
+pub unsafe fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
@@ -2130,8 +2119,7 @@ unsafe fn open(me: *mut c_void, p: *mut NextState, id: c_ulong) -> bool {
 ///
 /// # Safety
 /// `me` is a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_prepare(me: *mut c_void) -> bool {
+pub unsafe fn ee_ai_next_prepare(me: *mut c_void) -> bool {
     let saved = scope(c"next");
     let ok = prepare(me, state_of(me));
     scope_end(saved);
@@ -2293,8 +2281,7 @@ unsafe fn shadow_step(me: *mut c_void, p: *mut NextState, view: &Value, orders: 
 ///
 /// # Safety
 /// `me` is a live computer player with a placement and a tech tree; the simulation thread.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
+pub unsafe fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
     let p = state_of(me);
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
@@ -2475,8 +2462,7 @@ pub unsafe fn next_save(me: *mut c_void, out: &mut Vec<u8>) -> bool {
 ///
 /// # Safety
 /// `me` is a live computer player; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
+pub unsafe fn ee_ai_next_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
     if len == 0 {
         return true;
     }
@@ -2514,8 +2500,7 @@ const MICRO_NONE: c_long = 0x7fffffff;
 ///
 /// # Safety
 /// The simulation thread, with the world.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_micro_tick(time: c_ulong) {
+pub unsafe fn ee_ai_next_micro_tick(time: c_ulong) {
     let players = {
         let t = WorldRead::begin();
         WorldView::global(&t).map_or(0, |w| w.num_players())

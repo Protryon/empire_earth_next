@@ -143,16 +143,6 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> c_long {
     crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, io)
 }
 
-/// The running state's fix-up after a load (`aes_after_load`'s registered call; `state` the record).
-///
-/// # Safety
-/// `state` is a live `EeAreaEffectRunning`.
-pub unsafe extern "C" fn ee_screens_aes_restore(state: *const c_void) {
-    let state = state as *const ee_sim::tech::area_effect_save::EeAreaEffectRunning;
-    // SAFETY: the caller's record
-    unsafe { crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, state) }
-}
-
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_apply_modifiers(

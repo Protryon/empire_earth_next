@@ -318,8 +318,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 ///
 /// # Safety
 /// `me` is a live computer player, `citizen` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_ulong) {
+pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_ulong) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let Some(citizen) = g.unit(citizen) else { return };
@@ -397,8 +396,7 @@ pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, a
 ///
 /// # Safety
 /// `me` is a live computer player, `victim` a live unit, `attacker` 0 or a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
+pub unsafe fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };

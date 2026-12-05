@@ -103,9 +103,16 @@ pub(crate) unsafe fn find_passenger(unit: u64, id: c_ulong) -> i64 {
 pub(crate) unsafe fn next_waypoint_point(unit: u64, point: *mut f32) -> i64 {
     // SAFETY: the unit's waypoint list handle (its member's first word, never null)
     let list = unsafe { crate::units::uc_view::word(unit, layout().complex_waypoints) };
-    let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
     // SAFETY: the live list
-    i64::from(unsafe { crate::units::waypoints::ee_units_waypoints_start(list, point, null_mut()) })
+    let list = unsafe { &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints) };
+    match list.path_start() {
+        Some((p, _)) => {
+            // SAFETY: the caller's contract: three writable floats
+            unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), point, 3) };
+            0
+        }
+        None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
+    }
 }
 
 /// `unit->DistanceSquared3D(point)`
@@ -207,7 +214,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             crate::units::uai_cond::EE_UNITS_UAI_GROUND_POINT => {
                 let input = io.as_ref()?.p;
                 let mut pt = [0.0f32; 3];
-                crate::units::host_fwd::sys::map_ground_point(0, input.as_ptr(), pt.as_mut_ptr());
+                (crate::host::game().ee_units_map_ground_point)(0, input.as_ptr(), pt.as_mut_ptr());
                 COND_POINT.set(pt);
                 0
             }
@@ -358,7 +365,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 let gm = crate::units::host_fwd::unit_pm_model(a);
                 let frame = crate::units::host_fwd::unit_frame(a);
                 let mut internal = [[0.0f32; 4]; 4];
-                crate::units::host_fwd::sys::gemod_internal_transform(gm, frame, &mut internal);
+                (crate::host::game().ee_units_gemod_internal_transform)(gm, frame, &mut internal);
                 let loc = ee_base::math::types::GeTransformation { m: crate::units::host_fwd::unit_transform(a) };
                 let applied = loc.compose(&ee_base::math::types::GeTransformation { m: internal });
                 COND_SUNK_XFORM.with(|cell| cell.set(applied));
@@ -404,7 +411,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 let gm = crate::units::host_fwd::unit_pm_model(a);
                 let frame = crate::units::host_fwd::unit_frame(a);
                 let t = COND_SUNK_XFORM.with(|cell| cell.get());
-                let z = crate::units::host_fwd::sys::gemod_box_transform_top_z(gm, frame, &t.m);
+                let z = (crate::host::game().ee_units_gemod_box_transform_top_z)(gm, frame, &t.m);
                 COND_SUNK_TOP_Z.with(|cell| cell.set(z));
                 0
             }
@@ -442,10 +449,9 @@ pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
             i64::from(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
         }
         // the calamity manager's `IsCalamityActive(0x17)`
-        // SAFETY: the game's export
-        crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => unsafe {
-            i64::from(crate::units::host_fwd::sys::g_calamity_active(0x17))
-        },
+        crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
+            i64::from((crate::host::game().ee_units_g_calamity_active)(0x17))
+        }
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         crate::units::update::EE_UNITS_UPD_R_WORK_TIME_FACTOR => {
@@ -467,7 +473,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
         let (class, unit) = ((*x).mClass as usize as u64, (*x).mUnit as usize as u64);
         Some(match code {
             crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
-                crate::units::host_fwd::sys::gamecpp_fx_place_track_decal(p(unit));
+                (crate::host::game().ee_gamecpp_fx_place_track_decal)(p(unit));
                 0
             }
             crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
@@ -484,15 +490,16 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             }
             EE_UNITS_UPD_X_PLAY_SAMPLE => {
                 let fp = b as usize as *const f32;
-                crate::units::host_fwd::sys::snd_play_sample(p(a as u64), *fp, *fp.add(1), *fp.add(2), false, true);
+                (crate::host::game().ee_units_snd_play_sample)(p(a as u64), *fp, *fp.add(1), *fp.add(2), false, true);
                 0
             }
             EE_UNITS_UPD_X_GATE_SOUND => {
-                crate::units::host_fwd::sys::snd_get(crate::game_ids::EESoundID::kSoundGate as c_ulong) as usize as i64
+                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as c_ulong) as usize
+                    as i64
             }
             EE_UNITS_UPD_X_PLAY_SOUND => {
                 let fp = b as usize as *const f32;
-                crate::units::host_fwd::sys::snd_play(p(a as u64), *fp, *fp.add(1), *fp.add(2));
+                (crate::host::game().ee_units_snd_play)(p(a as u64), *fp, *fp.add(1), *fp.add(2));
                 0
             }
             crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
@@ -506,7 +513,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
                 let player = (*crate::units::rec::rts(unit)).mPlayer;
-                crate::units::host_fwd::sys::rts_player_kill_unit(player.cast(), p(a as u64), false);
+                (crate::host::game().ee_rts_player_kill_unit)(player.cast(), p(a as u64), false);
                 0
             }
             EE_UNITS_UPD_REGENERATE_POWER => {

@@ -308,8 +308,7 @@ mod game {
             // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
             pg::EE_CP_PLAYER_PATH_AREA_ID => {
                 let Some(r) = crate::astar::world_view::cm() else { return Some(0) };
-                // SAFETY: the manager's live record
-                let area = unsafe { crate::astar::cm_queries::ee_astar_cmq_area_at(r, 3, v0 as c_long, v1 as c_long) };
+                let area = r.area_at(crate::astar::cm_queries::CmArea::PathArea, v0 as c_long, v1 as c_long);
                 if area == 0 {
                     0
                 } else {
@@ -414,8 +413,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit, `other` a live unit.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
+    pub unsafe fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
         distance_squared_to_unit(unit, other)
     }
 }

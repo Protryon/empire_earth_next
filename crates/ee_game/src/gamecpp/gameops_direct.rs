@@ -606,8 +606,6 @@ mod imp {
     use ee_render::ge::tmobj::ee_ge_tm_is_valid;
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
-    use ee_sim::astar::cm_inline::ee_astar_cmq_unit_region_id;
-    use ee_sim::astar::cm_queries::ee_astar_cmq_region_id;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_body::game::ee_units_cu_body;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
@@ -628,9 +626,7 @@ mod imp {
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
-    use ee_sim::units::waypoints::ee_units_waypoints_len;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
-    use ee_sim::units::waypoints::ee_units_waypoints_start;
     extern "C" {
         fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64);
@@ -802,8 +798,9 @@ mod imp {
     }
 
     /// `gContinentManager.mRecord` (its only member).
-    fn continents() -> *const c_void {
-        std::ptr::addr_of!(super::super::global_objects::gContinentManager) as *const c_void
+    fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
+        // SAFETY: the storage holds the record the game made at its start (global_objects.rs)
+        unsafe { &*std::ptr::addr_of!(super::super::global_objects::gContinentManager).cast() }
     }
 
     fn physics() -> usize {
@@ -1271,8 +1268,9 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_len(list.cast()) as i64
+                let list = *((p + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                (*list).len() as i64
             }
         }
     }
@@ -1292,9 +1290,20 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_start(list.cast(), &mut at::<Ge3DPoint>(a[0]).x, a[1] as usize as *mut f32) as c_long
-                    as i64
+                let list = *((p + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                match (*list).path_start() {
+                    Some((point, length)) => {
+                        let out = at::<Ge3DPoint>(a[0]);
+                        (out.x, out.y, out.z) = (point[0], point[1], point[2]);
+                        let out_length = a[1] as usize as *mut f32;
+                        if !out_length.is_null() {
+                            *out_length = length;
+                        }
+                        0
+                    }
+                    None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as c_long as i64,
+                }
             }
         }
     }
@@ -2109,16 +2118,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn continent_of_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_astar_cmq_unit_region_id(continents().cast(), p as u64, AI_PATH_NON_SPACE) as i64 }
+        i64::from(continents().unit_region_id(p as u64, AI_PATH_NON_SPACE))
     }
 
     /// `ContinentOfTile`.
     #[allow(unused_variables)]
     pub(crate) fn continent_of_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_astar_cmq_region_id(continents().cast(), l(a[0]), l(a[1]), AI_PATH_NON_SPACE) as i64 }
+        i64::from(continents().region_id(l(a[0]), l(a[1]), AI_PATH_NON_SPACE))
     }
 
     /// `ViewportInverseApply`.

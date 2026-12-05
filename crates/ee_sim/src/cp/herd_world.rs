@@ -120,11 +120,6 @@ pub(crate) mod game {
     use crate::world::{ClassView, TileView, UnitView, WorldRead, WorldView};
     use crate::world_field;
 
-    extern "C" {
-        /// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
-        fn ee_cp_animal_host(op: i32, v: u64) -> u64;
-    }
-
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: c_ulong = 0x11;
     const FAMILY_FISH: c_ulong = 0x12;
@@ -138,20 +133,11 @@ pub(crate) mod game {
             let c = &*crate::units::rec::class(unit);
             let u = &*crate::units::rec::rts(unit);
             (c.mFamily == FAMILY_ANIMAL || c.mFamily == FAMILY_FISH)
-                && ee_cp_animal_host(EE_CP_ANIMAL_FIND, c.mUnitType as c_long as i64 as u64) != 0
+                && (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIND, c.mUnitType as c_long as i64 as u64) != 0
                 && u.mTileX != -10000
                 && u.mTileY != -10000
         }
     }
-
-    /// cbindgen:ignore
-    mod media {
-        extern "C" {
-            /// `EEMedia::LoadMedia()` / `UnloadMedia()` (ee_game preload_media.rs: its header declares it)
-            pub(super) fn ee_media_load(media: *mut std::ffi::c_void, load: bool) -> std::os::raw::c_long;
-        }
-    }
-    use media::ee_media_load;
 
     /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
     ///
@@ -160,7 +146,7 @@ pub(crate) mod game {
     pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
         let f = crate::cp::herd_game::ee_cp_herd_record(herd);
         // SAFETY: the caller's contract
-        unsafe { ee_cp_animal_host(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize as *const _ }
+        unsafe { (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize as *const _ }
     }
 
     /// `gPhysics->GetRandom(min, max)` (ee_game rts physics.rs `random_range`): one draw scaled to `min..=max`,
@@ -222,13 +208,7 @@ pub(crate) mod game {
                     // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
                     let l = crate::world::layout::layout();
                     let random = crate::units::uc_view::word(l.physics_pointer, 0) + l.physics_random;
-                    return crate::astar::cm_queries::ee_astar_cmq_random_area(
-                        crate::astar::world_view::cm_ptr(),
-                        true,
-                        5,
-                        random,
-                        0,
-                    ) as i64;
+                    return crate::astar::world_view::registered().random_continent(5, random) as i64;
                 }
                 EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
                 EE_CP_HERD_UNIT_MODEL => {
@@ -340,9 +320,11 @@ pub(crate) mod game {
                     );
                 }
                 EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
-                EE_CP_HERD_ANIMAL_CLASS => return ee_cp_animal_host(EE_CP_ANIMAL_CLASS, a) as i64,
+                EE_CP_HERD_ANIMAL_CLASS => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64
+                }
                 EE_CP_HERD_NEWBORN_GROWTH => {
-                    let f = ee_cp_animal_host(EE_CP_ANIMAL_FIELDS, a) as usize
+                    let f = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as usize
                         as *const ee_data::tables::EeDataAnimalFields;
                     io.f[0] = (*f).mNewbornGrowth;
                 }
@@ -376,11 +358,18 @@ pub(crate) mod game {
                     );
                 }
                 EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
-                    ee_media_load(p(a), op == EE_CP_HERD_MEDIA_LOAD);
+                    (crate::host::game().ee_media_load)(p(a), op == EE_CP_HERD_MEDIA_LOAD);
                 }
-                EE_CP_HERD_ANIMAL => return ee_cp_animal_host(EE_CP_ANIMAL_GET, v[0] as c_long as i64 as u64) as i64,
-                EE_CP_HERD_ANIMAL_FIELDS => return ee_cp_animal_host(EE_CP_ANIMAL_FIELDS, a) as i64,
-                EE_CP_HERD_ANIMAL_MEDIA => return ee_cp_animal_host(EE_CP_ANIMAL_MEDIA, a) as i64,
+                EE_CP_HERD_ANIMAL => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_GET, v[0] as c_long as i64 as u64)
+                        as i64
+                }
+                EE_CP_HERD_ANIMAL_FIELDS => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as i64
+                }
+                EE_CP_HERD_ANIMAL_MEDIA => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_MEDIA, a) as i64
+                }
                 EE_CP_HERD_FLEE => {
                     crate::units::cls_move_host::ee_units_mv_flee((*rec::unit(a)).mUnitClass as usize as u64, a)
                 }
@@ -826,7 +815,7 @@ pub(crate) mod game {
             let unit_continent = || {
                 crate::astar::world_view::cm().map_or(0, |r| {
                     if (x as c_ulong) < r.width && (y as c_ulong) < r.height {
-                        crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long)
+                        r.continent_id_at(x as c_long, y as c_long)
                     } else {
                         0
                     }

@@ -600,8 +600,7 @@ pub fn step(rec: &mut EeCombatStepIn, host: impl StepHost) {
 ///
 /// # Safety
 /// `input` must point to a valid record and `host` to a valid table whose function may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_condition(
+pub unsafe fn ee_combat_condition(
     input: *mut EeCombatConditionIn,
     host: *const EeCombatConditionHost,
 ) -> EeCombatConditionOut {
@@ -616,8 +615,7 @@ pub unsafe extern "C" fn ee_combat_condition(
 ///
 /// # Safety
 /// As [`ee_combat_condition`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_goal_step(input: *mut EeCombatStepIn, host: *const EeCombatStepHost) {
+pub unsafe fn ee_combat_goal_step(input: *mut EeCombatStepIn, host: *const EeCombatStepHost) {
     let mut record = unsafe { *input };
     step(&mut record, unsafe { &*host });
     unsafe { *input = record };

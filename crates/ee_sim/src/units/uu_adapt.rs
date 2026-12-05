@@ -230,15 +230,7 @@ mod game {
 /// # Safety
 /// `unit` a live unit with a complex unit; `pitch` writable.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_doppler_pitch_of(
-    unit: u64,
-    volume: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
-    pitch: *mut f32,
-) {
+pub unsafe fn ee_units_uu_doppler_pitch_of(unit: u64, volume: f32, cx: f32, cy: f32, cz: f32, pitch: *mut f32) {
     let (velocity, location) = crate::units::unit_geom::with_unit(unit, |u| {
         let c = u.complex_unit().expect("a unit's complex unit");
         (crate::world_field!(c.complex(), mVelocity), c.transform())
@@ -252,8 +244,7 @@ pub unsafe extern "C" fn ee_units_uu_doppler_pitch_of(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut c_long) -> u64 {
+pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut c_long) -> u64 {
     find_free_farm(&mut game::Game, unit, free_only, unsafe { &mut *ring })
 }
 
@@ -261,8 +252,7 @@ pub unsafe extern "C" fn ee_units_uu_find_free_farm_at(unit: u64, free_only: boo
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_footprint_distance(
+pub unsafe fn ee_units_uu_footprint_distance(
     unit: u64,
     x: c_long,
     y: c_long,
@@ -276,8 +266,7 @@ pub unsafe extern "C" fn ee_units_uu_footprint_distance(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_next_tile(
+pub unsafe fn ee_units_uu_next_tile(
     x: c_long,
     y: c_long,
     direction: c_long,
@@ -297,9 +286,8 @@ pub unsafe extern "C" fn ee_units_uu_next_tile(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_line_blocked_at(
+pub unsafe fn ee_units_uu_line_blocked_at(
     x1: c_long,
     y1: c_long,
     x2: c_long,
@@ -315,9 +303,8 @@ pub unsafe extern "C" fn ee_units_uu_line_blocked_at(
 /// # Safety
 /// As above; `at` three readable floats.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_can_place_at(
+pub unsafe fn ee_units_uu_can_place_at(
     free_camera: bool,
     player: u64,
     unit_type: c_long,

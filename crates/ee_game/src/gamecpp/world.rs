@@ -484,7 +484,7 @@ pub fn ee_gamecpp_world_clear(w: *mut c_void) {
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     active_clear();
-    ee_sim::units::patrol_group::ee_units_pg_reset_ids();
+    ee_sim::units::patrol_group::reset_ids();
     super::globals::set!(gCollisionDetectionUnit, 2000);
     super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
     wf(w).mCalamityHelper = core::ptr::null_mut();

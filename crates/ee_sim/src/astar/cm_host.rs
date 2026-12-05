@@ -68,8 +68,7 @@ pub unsafe fn update_hull(h: u64) {
 ///
 /// # Safety
 /// `h` a live area (an `EEAIArea*`); `points` holds `n` points.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usize) {
+pub unsafe fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usize) {
     let points: Vec<EePoint> = if n == 0 || points.is_null() {
         Vec::new()
     } else {
@@ -100,7 +99,7 @@ pub fn tile_kind(x: c_long, y: c_long) -> i32 {
     let t = token();
     let Some(tl) = tile(&t, x as i64, y as i64) else { return 0 };
     let r = crate::astar::world_view::cm().expect("the continent manager");
-    let c = crate::astar::cm_query::continent_at(r, x, y);
+    let c = r.continent_at(x, y);
     // SAFETY: the tile's continent (the C++ read it without a test)
     let category = unsafe { cm_io::continent(c).category };
     let flag = tl.ai_value() as i32;

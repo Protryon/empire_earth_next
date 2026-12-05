@@ -155,8 +155,6 @@ mod runtime {
     use ee_sim::units::goals::ee_units_gq_free;
     use ee_sim::units::goals::ee_units_gq_new;
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
-    use ee_sim::units::waypoints::ee_units_waypoints_free;
-    use ee_sim::units::waypoints::ee_units_waypoints_new;
     use ee_sim::world::heads::ee_world_record_bases_check;
     use ee_sim::world::unit_arrays::ee_units_cu_arrays_free;
     extern "C" {
@@ -211,7 +209,7 @@ mod runtime {
     unsafe fn init_complex(u: *mut EeComplexUnitObj) {
         init_unit(addr_of_mut!((*u).unit));
         core::ptr::write_bytes(addr_of_mut!((*u).complex), 0, 1);
-        (*u).waypoints = ee_units_waypoints_new().cast();
+        (*u).waypoints = Box::into_raw(Box::<ee_sim::units::waypoints::EeUnitsWaypoints>::default()).cast();
         (*u).goal_queues = RawVec::empty();
         (*u).contacts = EeUtilList { head: null_mut(), count: 0 };
         (*u).physical_model = EeGePhysicalModel::new();
@@ -226,7 +224,9 @@ mod runtime {
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
         ee_units_cu_arrays_free(u.cast());
-        ee_units_waypoints_free((*u).waypoints.cast());
+        if !(*u).waypoints.is_null() {
+            drop(Box::from_raw((*u).waypoints.cast::<ee_sim::units::waypoints::EeUnitsWaypoints>()));
+        }
         (*u).waypoints = null_mut();
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model), null_mut());
@@ -257,7 +257,7 @@ mod runtime {
             v.reserve_exact_or_grow(new_len);
             let proto = ee_units_gq_new(u as usize as u64);
             for i in cur..new_len {
-                *v.first.add(i) = ee_units_gq_copy(proto.cast()).cast();
+                *v.first.add(i) = ee_units_gq_copy(proto).cast();
             }
             ee_units_gq_free(proto);
             v.last = v.first.add(new_len);

@@ -36,8 +36,9 @@ use super::{cptr, pa, position, ptr, set_position, P};
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(helper: P, unit: P) {
-    // SAFETY: the calamity's live helper and unit
-    unsafe { ee_sim::tech::contagion_store_ffi::ee_contagion_helper_add_unit(helper as *mut _, unit as u64, true) };
+    // SAFETY: the calamity's live helper (the world's manager's, by address)
+    let helper = unsafe { &mut *(helper as *mut ee_sim::tech::contagion_store::EeContagionHelper) };
+    helper.add_unit(&mut ee_sim::tech::contagion_store_ffi::CppWorld, unit as u64, true);
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -1329,13 +1330,8 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             super::calamity_objects::ee_gamecpp_calamity_stop_sound(c as *mut std::ffi::c_void, call.index != 0);
         }
         C::DestroyHelper => {
-            // SAFETY: the world's live manager
-            let done = unsafe {
-                ee_sim::tech::contagion_store_ffi::ee_contagion_manager_destroy(
-                    super::calamity_objects::contagion_rust(),
-                    call.index as c_long,
-                )
-            };
+            let done = super::calamity_objects::contagion_rust()
+                .destroy(&mut ee_sim::tech::contagion_store_ffi::CppWorld, call.index as c_long);
             crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
         }
         C::StartHelper => {

@@ -307,11 +307,8 @@ pub(crate) mod calls {
     use crate::units::uu_body::game::ee_units_ub_body;
     use crate::units::uu_fill::game::{ee_units_lf_attach_point, ee_units_lf_ballistic_pitch};
 
-    extern "C" {
-        // (uu_line.rs' and uu_search.rs' exports: their game modules are private)
-        fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: *mut u64, x: *mut c_long, y: *mut c_long) -> u8;
-        fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
-    }
+    use crate::units::uu_line::game::ee_units_lf_line_blocked;
+    use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
         handle as usize as *mut c_void

@@ -479,7 +479,7 @@ fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
         return Some(class_at(unsafe { (*data).mUnitClass } as i64) as i64);
     }
     // SAFETY: as above
-    Some(i64::from(unsafe { ee_sim::tech::nodes::ee_tech_node_classes_contains(data, i[2] as core::ffi::c_long) }))
+    Some(i64::from(unsafe { &*data }.contains_class(i[2] as core::ffi::c_long)))
 }
 
 impl GaHost for Host {

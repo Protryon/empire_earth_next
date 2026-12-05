@@ -1433,8 +1433,7 @@ pub struct EeRmapScriptOutput {
 ///
 /// # Safety
 /// `sink` is the sink the host's `read` received; `bytes` holds `length` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_script_bytes_push(sink: *mut EeRmapScriptBytes, bytes: *const u8, length: usize) {
+pub unsafe fn ee_rmap_script_bytes_push(sink: *mut EeRmapScriptBytes, bytes: *const u8, length: usize) {
     if length != 0 {
         (*sink).0.extend_from_slice(std::slice::from_raw_parts(bytes, length));
     }

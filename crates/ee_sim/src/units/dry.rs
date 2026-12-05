@@ -504,7 +504,7 @@ impl<G: Host> Host for DryHost<G> {
         h
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
-        keep(group, KEEP_GROUND, |u| crate::units::ffi::ee_units_keeps_ground_attacker(u), |u| reads::class(u).2);
+        keep(group, KEEP_GROUND, crate::units::ffi::ee_units_keeps_ground_attacker, |u| reads::class(u).2);
     }
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
         log(&[SEND_COMMAND, tag(group) as u32, target, pid(player), command as u32, queue as u32]);
@@ -549,15 +549,10 @@ impl<G: Host> Host for DryHost<G> {
         log(&[ADD_MEMBER, tag(group) as u32, unit]);
     }
     fn group_keep_non_citizens(&mut self, group: HostRef) {
-        keep(
-            group,
-            KEEP_NON_CITIZENS,
-            |u| crate::units::ffi::ee_units_keeps_non_citizen(u),
-            |u| {
-                let c = reads::class(u).0;
-                reads::live_commandable(u) && c != CATEGORY_LAND_CITIZEN && c != CATEGORY_NAVAL_CITIZEN
-            },
-        );
+        keep(group, KEEP_NON_CITIZENS, crate::units::ffi::ee_units_keeps_non_citizen, |u| {
+            let c = reads::class(u).0;
+            reads::live_commandable(u) && c != CATEGORY_LAND_CITIZEN && c != CATEGORY_NAVAL_CITIZEN
+        });
     }
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
         log(&[LONE_PATROL, pid(player), bits(x), bits(y)]);
@@ -596,15 +591,10 @@ impl<G: Host> Host for DryHost<G> {
         log(&[RESET_PATHS, tag(group) as u32]);
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
-        keep(
-            group,
-            KEEP_CITIZENS,
-            |u| crate::units::ffi::ee_units_keeps_citizen(u),
-            |u| {
-                let c = reads::class(u).0;
-                reads::live_commandable(u) && (c == CATEGORY_LAND_CITIZEN || c == CATEGORY_NAVAL_CITIZEN)
-            },
-        );
+        keep(group, KEEP_CITIZENS, crate::units::ffi::ee_units_keeps_citizen, |u| {
+            let c = reads::class(u).0;
+            reads::live_commandable(u) && (c == CATEGORY_LAND_CITIZEN || c == CATEGORY_NAVAL_CITIZEN)
+        });
     }
     fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> (HostRef, usize) {
         log(&[WALL_PLAN, pid(player), technology as u32, bits(start.0), bits(start.1), bits(end.0), bits(end.1)]);

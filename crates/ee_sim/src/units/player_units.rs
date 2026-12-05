@@ -944,8 +944,7 @@ pub fn share_change(balance: i32, remove: bool, bonus: f32, bonus2: f32, limit: 
 ///
 /// # Safety
 /// As player.rs's `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_apply_improvement(
+pub unsafe fn ee_units_player_apply_improvement(
     refs: *const EeUnitsPlayerRefs,
     unit_type: c_long,
     improvement: c_long,
@@ -1000,8 +999,7 @@ pub unsafe extern "C" fn ee_units_player_units(
 ///
 /// # Safety
 /// `players` holds `count` entries whose records (and the wonder states of the present ones) are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_share_bonus(
+pub unsafe fn ee_units_player_share_bonus(
     players: *const EeUnitsPlayerRefs,
     count: u32,
     remove: bool,
@@ -1033,15 +1031,13 @@ pub unsafe extern "C" fn ee_units_player_share_bonus(
 }
 
 /// A new, empty wonder state (the constructors').
-#[no_mangle]
-pub extern "C" fn ee_units_wonders_new() -> *mut EeUnitsPlayerWonders {
+pub fn ee_units_wonders_new() -> *mut EeUnitsPlayerWonders {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `wonders` came from [`ee_units_wonders_new`] (or is null) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_wonders_free(wonders: *mut EeUnitsPlayerWonders) {
+pub unsafe fn ee_units_wonders_free(wonders: *mut EeUnitsPlayerWonders) {
     if !wonders.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(wonders) });
@@ -1052,8 +1048,7 @@ pub unsafe extern "C" fn ee_units_wonders_free(wonders: *mut EeUnitsPlayerWonder
 ///
 /// # Safety
 /// `wonders` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_wonders_count(wonders: *const EeUnitsPlayerWonders, power: c_long) -> u32 {
+pub unsafe fn ee_units_wonders_count(wonders: *const EeUnitsPlayerWonders, power: c_long) -> u32 {
     // SAFETY: the caller's contract
     unsafe { (*wonders).powers.iter().filter(|&&p| p == power).count() as u32 }
 }

@@ -523,8 +523,7 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> c_long {
 ///
 /// # Safety
 /// `out` is a writable `EeUnitsUnitClassFields`; `row` a readable `EEUnitClassRecord`; `input` readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_class_fill(
+pub unsafe fn ee_units_unit_class_fill(
     out: *mut EeUnitsUnitClassFields,
     row: *const std::ffi::c_void,
     input: *const EeUnitsUnitClassFillIn,

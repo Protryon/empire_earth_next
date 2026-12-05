@@ -109,7 +109,6 @@ mod imp {
     };
     use ee_sim::units::goal_calls::{ee_units_goal_point, ee_units_location_goal_of};
     use ee_sim::units::goal_obj::ee_units_goal_call;
-    use ee_sim::units::goals::{ee_units_gq_get, ee_units_gq_len};
     use ee_sim::units::group_host::ee_units_group_unit;
     use ee_sim::units::rust_goal::{EE_UNITS_GOAL_LOAD_FIELDS, EE_UNITS_GOAL_LOCATION};
     use ee_ui::direct::manager_call;
@@ -1300,9 +1299,9 @@ mod imp {
                     a[4] != 0,
                 ) as i64,
                 // the units' goal queues and goals
-                O::FxQueueGoalCount => ee_units_gq_len(goal_queue(p, a[0])) as i64,
-                O::FxQueueGoalAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as usize) as i64,
-                O::FxQueueGoalGetAt => ee_units_gq_get(goal_queue(p, a[0]), a[1] as c_ulong as usize) as i64,
+                O::FxQueueGoalCount => (*goal_queue(p, a[0])).len() as i64,
+                O::FxQueueGoalAt => (*goal_queue(p, a[0])).goal(a[1] as usize).unwrap_or(0) as i64,
+                O::FxQueueGoalGetAt => (*goal_queue(p, a[0])).goal(a[1] as c_ulong as usize).unwrap_or(0) as i64,
                 O::FxLocationGoalCast => goal_cast(p, 1),  // kGoalLocation
                 O::FxAttackUnitCast => goal_cast(p, 2),    // kGoalAttackUnit
                 O::FxLoadGarrisonCast => goal_cast(p, 12), // kGoalLoadGarrison

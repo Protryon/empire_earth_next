@@ -366,14 +366,12 @@ pub unsafe fn dealloc(goal: u64) {
 }
 
 /// `new EEUnitGoal(inKind, inArg)` (`EEUnitGoal::Make`): see [`goal_new`].
-#[no_mangle]
-pub extern "C" fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
+pub fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
     goal_new(kind, arg) as usize as *mut EeUnitsGoalBase
 }
 
 /// `EEUnitGoal::CreateGoal`'s id hand-back: the counter one lower (a loaded goal's id is its record's).
-#[no_mangle]
-pub extern "C" fn ee_units_goal_counter_back() -> c_ulong {
+pub fn ee_units_goal_counter_back() -> c_ulong {
     counter(|c| {
         *c = c.wrapping_sub(1);
         *c
@@ -381,14 +379,12 @@ pub extern "C" fn ee_units_goal_counter_back() -> c_ulong {
 }
 
 /// `sGoalCounter` (the player's save).
-#[no_mangle]
-pub extern "C" fn ee_units_goal_counter() -> c_ulong {
+pub fn ee_units_goal_counter() -> c_ulong {
     counter(|c| *c)
 }
 
 /// `sGoalCounter = value` (the player's load).
-#[no_mangle]
-pub extern "C" fn ee_units_goal_counter_set(value: c_ulong) {
+pub fn ee_units_goal_counter_set(value: c_ulong) {
     counter(|c| *c = value);
 }
 
@@ -396,15 +392,13 @@ pub extern "C" fn ee_units_goal_counter_set(value: c_ulong) {
 ///
 /// # Safety
 /// `goal` is a goal object made by [`ee_units_goal_new`] or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
+pub unsafe fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
     // SAFETY: the caller's contract
     unsafe { dealloc(goal as usize as u64) }
 }
 
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
-#[no_mangle]
-pub extern "C" fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
+pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
     *REGISTERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(op);
 }
 
@@ -413,14 +407,7 @@ pub extern "C" fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
 ///
 /// # Safety
 /// `goal` is a live goal object, `io` null or a valid block.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_call(
-    op: i32,
-    goal: *const EeUnitsGoalBase,
-    a: u64,
-    b: u64,
-    io: *mut EeUnitsGoalIo,
-) -> i64 {
+pub unsafe fn ee_units_goal_call(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe { call(op, goal as usize as u64, a, b, io) }
 }

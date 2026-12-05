@@ -415,8 +415,7 @@ impl PlayerTickHost for FnHost {
 ///
 /// # Safety
 /// `rec` is the player's record (as [`update_player`]), `fields` the same player's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_update(rec: *mut EeUnitsPlayerSaved, fields: *mut EeUnitsPlayerFields) {
+pub unsafe fn ee_units_player_update(rec: *mut EeUnitsPlayerSaved, fields: *mut EeUnitsPlayerFields) {
     let at = std::mem::offset_of!(crate::world::player_fields::EePlayerHead, fields);
     let player = (fields as usize).wrapping_sub(at) as u64;
     // SAFETY: the caller's contract
@@ -427,8 +426,7 @@ pub unsafe extern "C" fn ee_units_player_update(rec: *mut EeUnitsPlayerSaved, fi
 ///
 /// # Safety
 /// `rec` points to the record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_reset(rec: *mut EeUnitsPlayerSaved, player_id: u32, part: u32) {
+pub unsafe fn ee_units_player_reset(rec: *mut EeUnitsPlayerSaved, player_id: u32, part: u32) {
     // SAFETY: the caller's contract
     unsafe { reset(&mut *rec, player_id, part) };
 }

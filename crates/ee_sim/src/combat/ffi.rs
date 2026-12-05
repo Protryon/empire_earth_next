@@ -14,8 +14,7 @@ unsafe fn read<'a, T>(input: *const T) -> &'a T {
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_damage_effect(input: *const EeCombatDamageEffectIn) -> i32 {
+pub unsafe fn ee_combat_damage_effect(input: *const EeCombatDamageEffectIn) -> i32 {
     damage_effect(unsafe { read(input) })
 }
 
@@ -23,8 +22,7 @@ pub unsafe extern "C" fn ee_combat_damage_effect(input: *const EeCombatDamageEff
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regenerate(input: *const EeCombatRegenerateIn) -> EeCombatRegenerateOut {
+pub unsafe fn ee_combat_regenerate(input: *const EeCombatRegenerateIn) -> EeCombatRegenerateOut {
     regenerate(unsafe { read(input) })
 }
 
@@ -32,8 +30,7 @@ pub unsafe extern "C" fn ee_combat_regenerate(input: *const EeCombatRegenerateIn
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_timer(input: *const EeCombatTimerIn) -> EeCombatTimerOut {
+pub unsafe fn ee_combat_timer(input: *const EeCombatTimerIn) -> EeCombatTimerOut {
     timer(unsafe { read(input) })
 }
 
@@ -41,8 +38,7 @@ pub unsafe extern "C" fn ee_combat_timer(input: *const EeCombatTimerIn) -> EeCom
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_heal(input: *const EeCombatHealIn) -> EeCombatHealOut {
+pub unsafe fn ee_combat_heal(input: *const EeCombatHealIn) -> EeCombatHealOut {
     heal(unsafe { read(input) })
 }
 
@@ -50,8 +46,7 @@ pub unsafe extern "C" fn ee_combat_heal(input: *const EeCombatHealIn) -> EeComba
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_heal_step(input: *const EeCombatHealStepIn) -> EeCombatHealStepOut {
+pub unsafe fn ee_combat_heal_step(input: *const EeCombatHealStepIn) -> EeCombatHealStepOut {
     heal_step(unsafe { read(input) })
 }
 
@@ -59,8 +54,7 @@ pub unsafe extern "C" fn ee_combat_heal_step(input: *const EeCombatHealStepIn) -
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_conversion_cost(input: *const EeCombatConversionCostIn) -> i32 {
+pub unsafe fn ee_combat_conversion_cost(input: *const EeCombatConversionCostIn) -> i32 {
     conversion_cost(unsafe { read(input) })
 }
 
@@ -68,8 +62,7 @@ pub unsafe extern "C" fn ee_combat_conversion_cost(input: *const EeCombatConvers
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_conversion(input: *const EeCombatConversionIn) -> EeCombatConversionOut {
+pub unsafe fn ee_combat_conversion(input: *const EeCombatConversionIn) -> EeCombatConversionOut {
     conversion(unsafe { read(input) })
 }
 
@@ -77,8 +70,7 @@ pub unsafe extern "C" fn ee_combat_conversion(input: *const EeCombatConversionIn
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_ballistic(input: *const EeCombatBallisticIn) -> EeCombatBallisticOut {
+pub unsafe fn ee_combat_ballistic(input: *const EeCombatBallisticIn) -> EeCombatBallisticOut {
     ballistic(unsafe { read(input) })
 }
 
@@ -86,8 +78,7 @@ pub unsafe extern "C" fn ee_combat_ballistic(input: *const EeCombatBallisticIn) 
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_range(input: *const EeCombatRangeIn) -> i32 {
+pub unsafe fn ee_combat_range(input: *const EeCombatRangeIn) -> i32 {
     range(unsafe { read(input) })
 }
 
@@ -95,8 +86,7 @@ pub unsafe extern "C" fn ee_combat_range(input: *const EeCombatRangeIn) -> i32 {
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_work_reach(input: *const EeCombatReachIn) -> i32 {
+pub unsafe fn ee_combat_work_reach(input: *const EeCombatReachIn) -> i32 {
     work_reach(unsafe { read(input) })
 }
 
@@ -104,13 +94,11 @@ pub unsafe extern "C" fn ee_combat_work_reach(input: *const EeCombatReachIn) -> 
 ///
 /// # Safety
 /// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_gather_reach(input: *const EeCombatReachIn) -> i32 {
+pub unsafe fn ee_combat_gather_reach(input: *const EeCombatReachIn) -> i32 {
     gather_reach(unsafe { read(input) })
 }
 
 /// `EEUGHealUnit::IsInRange`.
-#[no_mangle]
-pub extern "C" fn ee_combat_within_range(distance_squared: f32, range: f32) -> i32 {
+pub fn ee_combat_within_range(distance_squared: f32, range: f32) -> i32 {
     within_range(distance_squared, range)
 }

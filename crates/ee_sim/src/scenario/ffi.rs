@@ -8,8 +8,7 @@ use crate::scenario::manager::{EeScenarioTimedEntry, EeScenarioTimedQueue};
 pub const EE_SCENARIO_MAX_PLAYERS: usize = 64;
 
 /// A new, empty timed effects' queue.
-#[no_mangle]
-pub extern "C" fn ee_scenario_timed_new() -> *mut EeScenarioTimedQueue {
+pub fn ee_scenario_timed_new() -> *mut EeScenarioTimedQueue {
     Box::into_raw(Box::default())
 }
 
@@ -17,8 +16,7 @@ pub extern "C" fn ee_scenario_timed_new() -> *mut EeScenarioTimedQueue {
 ///
 /// # Safety
 /// `queue` must be null or a queue of `ee_scenario_timed_new` not freed before.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_timed_free(queue: *mut EeScenarioTimedQueue) {
+pub unsafe fn ee_scenario_timed_free(queue: *mut EeScenarioTimedQueue) {
     if !queue.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(queue) });
@@ -29,8 +27,7 @@ pub unsafe extern "C" fn ee_scenario_timed_free(queue: *mut EeScenarioTimedQueue
 ///
 /// # Safety
 /// `queue` must be a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_timed_count(queue: *mut EeScenarioTimedQueue) -> usize {
+pub unsafe fn ee_scenario_timed_count(queue: *mut EeScenarioTimedQueue) -> usize {
     // SAFETY: the caller's contract
     unsafe { &*queue }.entries.len()
 }
@@ -39,8 +36,7 @@ pub unsafe extern "C" fn ee_scenario_timed_count(queue: *mut EeScenarioTimedQueu
 ///
 /// # Safety
 /// `queue` must be a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_timed_at(queue: *mut EeScenarioTimedQueue, index: usize) -> EeScenarioTimedEntry {
+pub unsafe fn ee_scenario_timed_at(queue: *mut EeScenarioTimedQueue, index: usize) -> EeScenarioTimedEntry {
     // SAFETY: the caller's contract
     unsafe { &*queue }.entries[index]
 }
@@ -49,13 +45,7 @@ pub unsafe extern "C" fn ee_scenario_timed_at(queue: *mut EeScenarioTimedQueue, 
 ///
 /// # Safety
 /// `queue` must be a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_timed_add(
-    queue: *mut EeScenarioTimedQueue,
-    effect: c_long,
-    time: c_ulong,
-    cinematic: bool,
-) {
+pub unsafe fn ee_scenario_timed_add(queue: *mut EeScenarioTimedQueue, effect: c_long, time: c_ulong, cinematic: bool) {
     // SAFETY: the caller's contract
     unsafe { &mut *queue }.add(effect, time, cinematic);
 }

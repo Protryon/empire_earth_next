@@ -289,6 +289,9 @@ pub extern "C" fn ee_rust_abi_version() -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
     ee_base::panic::install(log);
+    // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
+    #[cfg(not(test))]
+    sim_host::register();
     // the combat goals' bodies behind ee_units' goal dispatch (attack unit, attack ground: ee_combat goal_dispatch.rs)
     #[cfg(not(test))]
     ee_sim::units::rust_goal::register_other_goal_kinds(ee_sim::combat::goal_dispatch::rust_goal);
@@ -566,6 +569,9 @@ pub mod campaign;
 pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
+// the table of the game's functions the simulation calls (ee_sim host.rs), registered by ee_rust_init
+#[cfg(not(test))]
+mod sim_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
 pub mod continent_host;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)

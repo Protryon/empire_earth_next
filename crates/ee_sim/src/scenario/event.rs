@@ -1145,14 +1145,12 @@ fn table() -> &'static mut EvTable {
 }
 
 /// `EEEvent::GetEventEffect(index)`: the effect record `index` (null past the table).
-#[no_mangle]
-pub extern "C" fn ee_scenario_ev_effect_at(index: c_ulong) -> *mut EeScenarioEvEffect {
+pub fn ee_scenario_ev_effect_at(index: c_ulong) -> *mut EeScenarioEvEffect {
     table().effect_at(index)
 }
 
 /// `EEEvent::Get(id)`: the event of id `id` (null off the table).
-#[no_mangle]
-pub extern "C" fn ee_scenario_ev_event(id: c_long) -> *mut EeScenarioEvent {
+pub fn ee_scenario_ev_event(id: c_long) -> *mut EeScenarioEvent {
     table().event(id)
 }
 
@@ -1256,8 +1254,7 @@ impl EvHost for EeScenarioEvGame {
 
 /// `EEEvent::Trigger`: runs every effect of event `event` for a player (a given player's own index wins); the last
 /// effect's result.
-#[no_mangle]
-pub extern "C" fn ee_scenario_ev_trigger(
+pub fn ee_scenario_ev_trigger(
     event: c_long,
     index: c_long,
     id: c_long,
@@ -1268,8 +1265,7 @@ pub extern "C" fn ee_scenario_ev_trigger(
 }
 
 /// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_ev_load(events: *mut std::ffi::c_void, effects: *mut std::ffi::c_void) -> c_long {
+pub fn ee_scenario_ev_load(events: *mut std::ffi::c_void, effects: *mut std::ffi::c_void) -> c_long {
     load(&mut EeScenarioEvGame, events as usize as i64, effects as usize as i64)
 }
 

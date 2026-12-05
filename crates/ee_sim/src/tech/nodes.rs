@@ -102,37 +102,23 @@ impl EeTechNodeDataFields {
     pub fn class_costs(&self, class: c_long) -> Option<&[c_long; 7]> {
         self.class_table()?.costs.iter().find(|(k, _)| *k == class).map(|(_, c)| c)
     }
-}
-
-/// `~RTSTechTreeNodeData`: the class table freed.
-///
-/// # Safety
-/// `d` is a live record whose table no one uses after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_free(d: *mut EeTechNodeDataFields) {
-    let d = &mut *d;
-    if d.mClassTable != 0 {
-        drop(Box::from_raw(d.mClassTable as *mut EeTechClassTable));
-        d.mClassTable = 0;
+    /// `GetNumUnitClasses`: the unit class count.
+    pub fn class_count(&self) -> c_ulong {
+        self.unit_classes().len() as c_ulong
     }
-}
-
-/// `GetNumUnitClasses`: the node data's unit class count.
-///
-/// # Safety
-/// `d` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_count(d: *const EeTechNodeDataFields) -> c_ulong {
-    (*d).unit_classes().len() as c_ulong
-}
-
-/// `Contains`: whether the unit class is one of the node data's (compared as the list's `unsigned long`).
-///
-/// # Safety
-/// `d` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_contains(d: *const EeTechNodeDataFields, class: c_long) -> bool {
-    (*d).unit_classes().contains(&(class as c_ulong))
+    /// `Contains`: whether the unit class is one of the data's (compared as the list's `unsigned long`).
+    pub fn contains_class(&self, class: c_long) -> bool {
+        self.unit_classes().contains(&(class as c_ulong))
+    }
+    /// `~RTSTechTreeNodeData`'s part: the class table freed (the record is plain data otherwise, copied by value:
+    /// only its owner frees it, once).
+    pub fn free_class_table(&mut self) {
+        if self.mClassTable != 0 {
+            // SAFETY: the table class_table_mut boxed for this record
+            drop(unsafe { Box::from_raw(self.mClassTable as *mut EeTechClassTable) });
+            self.mClassTable = 0;
+        }
+    }
 }
 
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
@@ -208,14 +194,15 @@ pub struct EeTechTreeFields {
     /// the epoch name the interface shows (a string id)
     pub mEpochNameID: c_long,
     pub mIsLoaded: bool,
-    /// the saved game's lists (null until a load; freed by [`ee_tech_tree_fields_free`])
-    pub mSaved: *mut EeTechTreeSaved,
+    /// the saved game's lists (None until a load; pointer-sized, None when zeroed)
+    pub mSaved: Option<Box<EeTechTreeSaved>>,
     /// the player's index (`SetPlayerIndex`; the original RTSTechTree's +0x04)
     pub mPlayerIndex: c_long,
     /// the player (`SetPlayer`; null: `GetPlayer` finds it by index)
     pub mPlayer: *mut crate::units::obj_fields::EeCxxPlayer,
-    /// the epochs, one per epoch of the tech tree file (a `Vec` of nodes: tree_objects.rs; 0 before the first)
-    pub mEpochs: usize,
+    /// the epochs, one per epoch of the tech tree file (the nodes' addresses, tree_objects.rs; None before the
+    /// first; pointer-sized, None when zeroed: `gTechTree`'s storage)
+    pub mEpochs: Option<Box<Vec<usize>>>,
 }
 
 impl Default for EeTechTreeFields {
@@ -228,10 +215,10 @@ impl Default for EeTechTreeFields {
             mMediaID: 0,
             mEpochNameID: 0,
             mIsLoaded: false,
-            mSaved: ptr::null_mut(),
+            mSaved: None,
             mPlayerIndex: 0,
             mPlayer: ptr::null_mut(),
-            mEpochs: 0,
+            mEpochs: None,
         }
     }
 }
@@ -492,24 +479,11 @@ impl Tree {
     }
     /// The saved lists, made on first use.
     fn saved(self, f: impl FnOnce(&mut EeTechTreeSaved)) {
-        self.set(|t| {
-            if t.mSaved.is_null() {
-                t.mSaved = Box::into_raw(Box::default());
-            }
-            // SAFETY: a box this module made
-            f(unsafe { &mut *t.mSaved })
-        })
+        self.set(|t| f(t.mSaved.get_or_insert_with(Box::default)))
     }
     fn saved_copy(self) -> EeTechTreeSaved {
         // SAFETY: as get
-        unsafe {
-            let p = (*self.0).mSaved;
-            if p.is_null() {
-                EeTechTreeSaved::default()
-            } else {
-                (*p).clone()
-            }
-        }
+        unsafe { (*self.0).mSaved.as_deref().cloned().unwrap_or_default() }
     }
 }
 
@@ -1582,34 +1556,13 @@ impl TechHost for FfiHost {
     }
 }
 
-/// Frees a tree record's saved lists (the C++ destructor).
-///
-/// # Safety
-/// `t` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
-    let p = std::mem::replace(&mut (*t).mSaved, ptr::null_mut());
-    if !p.is_null() {
-        drop(Box::from_raw(p));
-    }
-}
-
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).
-///
-/// # Safety
-/// The three pointers are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_fill_from_record(
-    n: *mut EeTechNodeFields,
-    d: *mut EeTechNodeDataFields,
-    r: *const EeTechTreeRecord,
-    epoch: bool,
-) {
-    fill_data(&mut *d, &*r);
+pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord, epoch: bool) {
+    fill_data(d, r);
     if epoch {
-        fill_epoch(&mut *n, &*r);
+        fill_epoch(n, r);
     } else {
-        fill_node(&mut *n, &*r);
+        fill_node(n, r);
     }
 }
 
@@ -1640,8 +1593,8 @@ pub enum EeTechNodeOp {
 ///
 /// # Safety
 /// `f` is valid with `ctx`; `t` and `n`'s records are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_node(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_tech_walk_node(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechNodeOp,
@@ -1694,8 +1647,8 @@ pub enum EeTechEpochOp {
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_epoch(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_tech_walk_epoch(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechEpochOp,
@@ -1760,8 +1713,7 @@ pub enum EeTechTreeOp {
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_tree(
+pub unsafe fn ee_tech_walk_tree(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechTreeOp,
@@ -1799,8 +1751,7 @@ pub unsafe extern "C" fn ee_tech_walk_tree(
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_is_latest_effect(
+pub unsafe fn ee_tech_is_latest_effect(
     ctx: *mut c_void,
     f: EeTechHostFn,
     t: *mut EeTechTreeFields,
@@ -1846,8 +1797,7 @@ pub fn assign(dst: &mut EeTechNodeFields, src: &EeTechNodeFields, epoch: bool) {
 ///
 /// # Safety
 /// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTechNodeFields, epoch: bool) {
+pub unsafe fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTechNodeFields, epoch: bool) {
     if std::ptr::eq(dst, src) {
         return;
     }

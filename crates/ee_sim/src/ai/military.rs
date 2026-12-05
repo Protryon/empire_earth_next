@@ -33,8 +33,7 @@ pub fn military_class(category: u64, unit_type: u64, max_velocity: f32, projecti
 ///
 /// # Safety
 /// `class` is 0 or a live unit class.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_military_class(class: u64) -> bool {
+pub unsafe fn ee_ai_military_class(class: u64) -> bool {
     let t = WorldRead::begin();
     let Some(c) = ClassView::of(&t, class) else { return false };
     let v: f32 = crate::world_field!(c.fields(), mMaxVelocity);

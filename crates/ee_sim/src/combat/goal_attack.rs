@@ -463,20 +463,17 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
 ///
 /// # Safety
 /// `value` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_attack_set(goal: u64, value: *const EeCombatAttackGoal) {
+pub unsafe fn ee_combat_attack_set(goal: u64, value: *const EeCombatAttackGoal) {
     put(goal, unsafe { *value });
 }
 
 /// The attack goal's record by value (`EEUnitGoal::Attack()`).
-#[no_mangle]
-pub extern "C" fn ee_combat_attack_of(goal: u64) -> EeCombatAttackGoal {
+pub fn ee_combat_attack_of(goal: u64) -> EeCombatAttackGoal {
     attack_of(goal)
 }
 
 /// `SetAttacker(attacker)` (`which` 0) or `SetSidestepCount(count)` (1): one field of the record.
-#[no_mangle]
-pub extern "C" fn ee_combat_attack_set_field(goal: u64, which: i32, value: u64) {
+pub fn ee_combat_attack_set_field(goal: u64, which: i32, value: u64) {
     let mut r = attack_of(goal);
     if which == 0 {
         r.attacker = value;

@@ -92,8 +92,7 @@ impl EeScenarioRunState {
 ///
 /// # Safety
 /// `s` is a live run's record, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_run_state_free(s: *mut EeScenarioRunState) {
+pub unsafe fn ee_scenario_run_state_free(s: *mut EeScenarioRunState) {
     // SAFETY: the caller's contract
     unsafe {
         if !(*s).mLists.is_null() {
@@ -139,8 +138,7 @@ impl Default for EeScenarioRunState {
 }
 
 /// A new run's values (`EESMEffectRun`'s constructor).
-#[no_mangle]
-pub extern "C" fn ee_scenario_run_state_new() -> EeScenarioRunState {
+pub fn ee_scenario_run_state_new() -> EeScenarioRunState {
     EeScenarioRunState::default()
 }
 

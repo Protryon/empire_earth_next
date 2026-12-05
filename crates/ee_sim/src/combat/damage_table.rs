@@ -93,8 +93,7 @@ fn capture(t: &DamageTables, rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: 
 /// # Safety
 /// `percent` must point to `count` rows (or be NULL with `count` 0). Every row pointer handed out before is invalid
 /// afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_damage_table_load(
+pub unsafe fn ee_combat_damage_table_load(
     percent: *const [i32; DAMAGE_COLUMNS],
     count: u32,
     scale: f32,
@@ -114,27 +113,23 @@ pub unsafe extern "C" fn ee_combat_damage_table_load(
 }
 
 /// Frees the tables (`ClearDamageTables`). Every row pointer handed out before is invalid afterwards.
-#[no_mangle]
-pub extern "C" fn ee_combat_damage_table_clear() {
+pub fn ee_combat_damage_table_clear() {
     *TABLES.write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// The loaded row count (0 when none).
-#[no_mangle]
-pub extern "C" fn ee_combat_damage_table_rows() -> u32 {
+pub fn ee_combat_damage_table_rows() -> u32 {
     with(|t| t.rows() as u32, 0)
 }
 
 /// Row `row` of table `table` (`EE_COMBAT_DAMAGE_*`): `DAMAGE_COLUMNS` floats, valid until the next load or clear;
 /// NULL out of range.
-#[no_mangle]
-pub extern "C" fn ee_combat_damage_table_row(table: u32, row: u32) -> *const f32 {
+pub fn ee_combat_damage_table_row(table: u32, row: u32) -> *const f32 {
     with(|t| t.row(table, row as usize).map_or(std::ptr::null(), |r| r.as_ptr()), std::ptr::null())
 }
 
 /// `gDamageTable[row][column]` (the base table): 0 out of range or before a load.
-#[no_mangle]
-pub extern "C" fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
+pub fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
     with(|t| t.factor(row, column), 0.0)
 }
 

@@ -175,9 +175,8 @@ pub(crate) mod game {
                 match op {
                     EE_UNITS_GT_FOREST_ID => {
                         let Some(r) = crate::astar::world_view::cm() else { return 0 };
-                        let forest = crate::astar::cm_queries::ee_astar_cmq_area_at(
-                            r,
-                            1,
+                        let forest = r.area_at(
+                            crate::astar::cm_queries::CmArea::Forest,
                             c as std::os::raw::c_long,
                             d as std::os::raw::c_long,
                         );
@@ -205,8 +204,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// Both are live units, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
+    pub unsafe fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
         gather_next_tree(&mut Game, unit, resource)
     }
 }

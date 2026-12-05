@@ -362,10 +362,8 @@ pub fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, unit: *mut c
         return;
     }
     // gContinentManager.GetForestAt(unit)
-    // SAFETY: the continent manager's record, a live unit
-    let forest = unsafe {
-        ee_sim::astar::cm_inline::ee_astar_cmq_unit_area_at(ee_sim::astar::world_view::cm_ptr(), 1, unit as u64)
-    };
+    let forest =
+        ee_sim::astar::world_view::registered().unit_area_at(ee_sim::astar::cm_queries::CmArea::Forest, unit as u64);
     if forest != 0 {
         c.mForestType = ee_sim::astar::cm_io::forest_resource_kind(forest) as c_long;
     }

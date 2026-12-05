@@ -491,8 +491,7 @@ pub extern "C" fn ee_units_script_find(script: u64, id: i32) -> u64 {
 }
 
 /// Every script freed (the game's end).
-#[no_mangle]
-pub extern "C" fn ee_units_script_delete_all() {
+pub fn ee_units_script_delete_all() {
     delete_all()
 }
 

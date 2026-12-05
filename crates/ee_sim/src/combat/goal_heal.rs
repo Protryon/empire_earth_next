@@ -254,28 +254,24 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 ///
 /// # Safety
 /// `out` must point to a writable record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_heal_get(goal: u64, out: *mut EeCombatHealGoal) {
+pub unsafe fn ee_combat_heal_get(goal: u64, out: *mut EeCombatHealGoal) {
     // SAFETY: the caller's contract
     unsafe { *out = heal_of(goal) };
 }
 
 /// The heal goal's location replaced by `location` (float bits; the location goal's `SetLocation`, which the carrier
 /// landing applies to any goal of the location class).
-#[no_mangle]
-pub extern "C" fn ee_combat_heal_set_location(goal: u64, x: u32, y: u32, z: u32) {
+pub fn ee_combat_heal_set_location(goal: u64, x: u32, y: u32, z: u32) {
     put(goal, EeCombatHealGoal { location: [x, y, z], ..heal_of(goal) });
 }
 
 /// The heal goal's healee (`GetHealTarget()`).
-#[no_mangle]
-pub extern "C" fn ee_combat_heal_target(goal: u64) -> u64 {
+pub fn ee_combat_heal_target(goal: u64) -> u64 {
     heal_of(goal).target
 }
 
 /// The heal goal's location as a point (`GetHealLocation()`).
-#[no_mangle]
-pub extern "C" fn ee_combat_heal_location(goal: u64) -> ee_base::math::types::Ge3DPoint {
+pub fn ee_combat_heal_location(goal: u64) -> ee_base::math::types::Ge3DPoint {
     let l = heal_of(goal).location;
     ee_base::math::types::Ge3DPoint { x: f32::from_bits(l[0]), y: f32::from_bits(l[1]), z: f32::from_bits(l[2]) }
 }

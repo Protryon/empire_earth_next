@@ -96,25 +96,24 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             if (x as c_ulong) >= r.width || (y as c_ulong) >= r.height {
                 return Some(0);
             }
-            match crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long) {
+            match r.continent_id_at(x as c_long, y as c_long) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
             }
         }
         EE_COMBAT_W_CONTINENT_LINK => {
             let r = r?;
-            // SAFETY: the operation's live continents; the flags grid is mFlagsWidth squared
-            unsafe {
-                let (from, to) = (crate::astar::cm_io::continent(object).id, crate::astar::cm_io::continent(other).id);
-                u64::from(*r.tile_flags.add(from as usize * r.flags_width as usize + to as usize))
-            }
+            // SAFETY: the operation's live continents
+            let (from, to) =
+                unsafe { (crate::astar::cm_io::continent(object).id, crate::astar::cm_io::continent(other).id) };
+            u64::from(r.adjacent(from as usize, to as usize))
         }
         EE_COMBAT_W_FIND_PATH => {
             // FindPath(object, the map, a0 a1, a2 a3, the window a4..a7, kind 0xb, revs a8, an attackable modifier):
             // the first tile into a0 a1, the path's length
             let map = WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle());
             // SAFETY: the operation's live units
-            let modifier = crate::astar::modifier_obj::modifier_new_attackable(object, other);
+            let modifier = unsafe { crate::astar::modifier_obj::new_attackable(object, other) };
             let window = crate::astar::pm_entry::EePathWindow {
                 top: a[4] as c_long as i32,
                 left: a[5] as c_long as i32,
@@ -133,15 +132,14 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
                     window,
                     0xb,
                     a[8] as c_long as i32,
-                    modifier as u64,
+                    crate::astar::modifier_obj::handle(&modifier),
                 )
             };
             if let Some(p) = path.first() {
                 a[0] = i64::from(p.x);
                 a[1] = i64::from(p.y);
             }
-            // SAFETY: made above
-            unsafe { crate::astar::modifier_obj::ee_astar_modifier_release(modifier) };
+            drop(modifier);
             path.len() as u64
         }
         // SAFETY: as above (the unit in a[0])

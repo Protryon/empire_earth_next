@@ -135,12 +135,7 @@ pub fn turn_turrets(input: &EeUnitsTurretsIn, parts: &mut [EeUnitsTurretPart]) {
 ///
 /// # Safety
 /// `input` is valid; `parts` holds `count` parts (NULL when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_turn_turrets(
-    input: *const EeUnitsTurretsIn,
-    parts: *mut EeUnitsTurretPart,
-    count: u32,
-) {
+pub unsafe fn ee_units_turn_turrets(input: *const EeUnitsTurretsIn, parts: *mut EeUnitsTurretPart, count: u32) {
     if count == 0 {
         return;
     }

@@ -66,12 +66,12 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             let Some(r) = cm else { return Some(0) };
             let (ux, uy) = crate::world::UnitView::of(&t, a).map_or((0, 0), |u| u.tile_xy());
             if (ux as c_ulong) < r.width && (uy as c_ulong) < r.height {
-                i64::from(cm_io::continent_id_at(r, ux as c_long, uy as c_long))
+                i64::from(r.continent_id_at(ux as c_long, uy as c_long))
             } else {
                 0
             }
         }
-        EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(cm_io::continent_id_at(r, x as c_long, y as c_long))),
+        EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as c_long, y as c_long))),
         EE_CP_HERD_CONTINENT => {
             let c = cm
                 .and_then(|r| {
@@ -218,8 +218,7 @@ pub unsafe fn delete_herd(h: u64) {
 }
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
+pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
     parts(h).1
 }
 

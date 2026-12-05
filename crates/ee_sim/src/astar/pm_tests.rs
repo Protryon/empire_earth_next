@@ -162,7 +162,7 @@ fn tile_search_runs_until_done() {
     assert_eq!(m.record.history.len(), 1);
     assert_eq!(host.count(crate::astar::pm_bounded::EE_PATH_BM_RUN), 1);
     assert!(!m.is_path_done(&mut host, unit(7)));
-    assert_eq!(m.path_goal(&mut host, unit(7)), (false, (5, 6)));
+    assert_eq!(m.path_goal(&mut host, unit(7)), Some((5, 6)));
     m.update(&mut host);
     // the second run is still running: the step limit grew from 0xf to 0x10, back in the queue
     let mach = m.node(m.paths[0]).path_machine;

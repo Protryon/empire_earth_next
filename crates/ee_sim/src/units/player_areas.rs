@@ -301,8 +301,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 ///
 /// # Safety
 /// As player.rs's `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_areas(refs: *const EeUnitsPlayerRefs, what: u32, unit: *mut c_void) -> bool {
+pub unsafe fn ee_units_player_areas(refs: *const EeUnitsPlayerRefs, what: u32, unit: *mut c_void) -> bool {
     let x = unit as i64;
     // SAFETY: the caller's contract
     unsafe {

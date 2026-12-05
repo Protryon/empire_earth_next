@@ -33,7 +33,7 @@ use ee_sim::tech::calamity_class::{
 };
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
-use ee_sim::tech::contagion_functor::{self as cf, EeContagionFunctorFields};
+use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -410,28 +410,19 @@ pub fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_void, secondar
 
 /// `gWorld.GetContagionManager()->mRust` (the world's calamity helper's contagion manager; `mRust` is its only
 /// member).
-pub fn contagion_rust() -> *mut ee_sim::tech::contagion_store::EeContagionManager {
+pub fn contagion_rust<'a>() -> &'a mut ee_sim::tech::contagion_store::EeContagionManager {
     let helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    super::persist_parts::pch(helper).contagion_manager() as *mut _
+    super::persist_parts::pch(helper).contagion_manager()
 }
 
 /// `GetContagionHelper(id)` (NULL for none).
 pub fn contagion_helper(id: c_long) -> P {
-    // SAFETY: the world's live manager
-    unsafe { ee_sim::tech::contagion_store_ffi::ee_contagion_manager_helper(contagion_rust(), id) as P }
+    contagion_rust().helper_mut(id).map_or(0, |h| h as *mut ee_sim::tech::contagion_store::EeContagionHelper as P)
 }
 
 /// `CreateContagionHelper(functor, calamity, target)`: the new id.
 pub fn contagion_create(functor: P, c: P, target: P) -> c_long {
-    // SAFETY: as contagion_helper
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_create(
-            contagion_rust(),
-            functor as u64,
-            c as u64,
-            target as u64,
-        )
-    }
+    contagion_rust().create(&mut ee_sim::tech::contagion_store_ffi::CppWorld, functor as u64, c as u64, target as u64)
 }
 
 // ---- EECalamityManager
@@ -1371,8 +1362,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_voi
 fn functor_new(kl: P, kind: u32) -> P {
     let fu =
         Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
-    // SAFETY: the new functor's and the live class's records
-    unsafe { cf::ee_contagion_functor_init(&mut fobj(fu).fields, super::records::kl_fields(kl), kind) };
+    fobj(fu).fields = EeContagionFunctorFields::new(klass(kl), kind);
     let k = klass(kl);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         fobj(fu).effects[0] = k.mGraphicEffect2 as P;
@@ -1401,8 +1391,7 @@ fn functor_delete(fu: P) {
 /// `Update`: the whole discrete update periods elapsed on the calamity for this update's damage.
 pub fn ee_gamecpp_functor_update(fu: *mut c_void, elapsed: f32, c: *mut c_void) {
     let (fu, c) = (fu as P, c as P);
-    // SAFETY: the live functor's record
-    cal(c).mDiscreteUpdateTime = unsafe { cf::ee_contagion_functor_discrete_time(functor(fu)) };
+    cal(c).mDiscreteUpdateTime = functor(fu).discrete_time();
     cal(c).mTimeElapsedSinceLastUpdate += elapsed;
     functor(fu).mUpdates = ee_gamecpp_calamity_discrete_updates(c as *mut c_void);
 }
@@ -1593,8 +1582,7 @@ pub fn ee_gamecpp_functor_apply(fu: *mut c_void, u: *mut c_void, elapsed: f32, c
     } else {
         0.0
     };
-    // SAFETY: the live functor's record
-    let hit = unsafe { cf::ee_contagion_functor_apply_damage(functor(fu), uf(u).mHitPoints as i32, attack) };
+    let hit = functor(fu).apply_damage(uf(u).mHitPoints as i32, attack);
     if hit.hits
         && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE
             || cx == 0

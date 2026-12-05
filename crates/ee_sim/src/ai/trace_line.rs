@@ -72,8 +72,7 @@ pub fn trace_out(player: *mut c_void, event: &[u8], text: &[u8]) {
 ///
 /// # Safety
 /// `player` is a live computer player's `EEPlayer*`; `event` and `text` NUL-terminated strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_trace_out(player: *mut c_void, event: *const c_char, text: *const c_char) {
+pub unsafe fn ee_ai_trace_out(player: *mut c_void, event: *const c_char, text: *const c_char) {
     // SAFETY: the caller's contract
     let (e, x) = unsafe { (CStr::from_ptr(event), CStr::from_ptr(text)) };
     trace_out(player, e.to_bytes(), x.to_bytes());
