@@ -913,7 +913,7 @@ pub(crate) fn numeric_filter(text: &[u32], sel_start: i32) -> bool {
 /// The game's input box `widget` filters its typed text with `InputBox::NumericFilter` (the original's
 /// `mInputFilter = InputBox::NumericFilter`; lobbydlg.rs's LAN port box). Nothing for a widget with no Rust box.
 pub fn set_numeric(widget: isize) {
-    if let Some(b) = crate::registry::lookup::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input) {
+    if let Some(b) = crate::registry::lookup::<EeWonInput>(widget) {
         b.numeric.store(true, Ordering::Relaxed);
     }
 }
@@ -921,7 +921,7 @@ pub fn set_numeric(widget: isize) {
 /// The game's input box `widget`'s `GetText()`: its Rust box's real text (a `GUIString`'s text pointer, the box's
 /// reference). None for a widget with no Rust box.
 pub fn game_real_text(widget: isize) -> Option<isize> {
-    let b = crate::registry::lookup::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input)?;
+    let b = crate::registry::lookup::<EeWonInput>(widget)?;
     Some(b.real_gstr.load(Ordering::Acquire) as isize)
 }
 
@@ -998,7 +998,7 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     let icon = || unsafe { crate::imgobj::image_of(word(at.icon)) };
     // SAFETY: as above: the box's record (no reference outlives its statement)
     let rec = || unsafe { &mut *crate::records::input_box(me) };
-    let rust = || crate::registry::lookup::<EeWonInput>(me, crate::registry::EeWonGuiKind::Input);
+    let rust = || crate::registry::lookup::<EeWonInput>(me);
     Some(match op {
         Op::FontHeight => font_metric(font(), 0) as isize,
         Op::FontCharWidth => font_char_width(font(), a as i32) as isize,

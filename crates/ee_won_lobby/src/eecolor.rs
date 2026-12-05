@@ -683,9 +683,9 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
         // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
         Op::IsPressed => {
             use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
-            use ee_won_gui::registry::{get, EeWonGuiKind};
+            use ee_won_gui::registry::get;
             // SAFETY: the kind's type; the op's live button
-            let btn = unsafe { get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            let btn = unsafe { get::<EeWonButton>(a) }?;
             ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
         }
         Op::BasePaint => base(K::Paint, b),

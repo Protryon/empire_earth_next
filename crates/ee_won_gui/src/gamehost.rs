@@ -119,14 +119,14 @@ fn clip_fns() -> crate::clipobj::EeWonClipFns {
 }
 
 /// `c`'s Rust object of `kind` as its type (handle-table backed, safe).
-fn hobj<T: crate::handles::Handled>(c: isize, kind: G) -> Option<std::sync::Arc<T>> {
-    crate::registry::lookup::<T>(c, kind)
+fn hobj<T: crate::handles::Handled + crate::registry::Registered>(c: isize) -> Option<std::sync::Arc<T>> {
+    crate::registry::lookup::<T>(c)
 }
 
 /// `c`'s Rust object of `kind` as its type.
-fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
-    // SAFETY: the game's live widget `c` (the ops' contracts); `T` is the type `kind` names
-    unsafe { crate::registry::get::<T>(c, kind) }
+fn obj<'a, T: crate::registry::Boxed>(c: isize) -> Option<&'a T> {
+    // SAFETY: the game's live widget `c` (the ops' contracts)
+    unsafe { crate::registry::get::<T>(c) }
 }
 
 /// The call `k` on the game's component `c` (its dispatch).
@@ -156,14 +156,14 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `a->SetEnabled(b != 0)`
         Op::ChildSetEnabled => z(kc(a, KC::SetEnabled, isize::from(b != 0), 0, 0)),
         // `static_cast<Button*>(a)->Fn2F3440()`: the click
-        Op::DlgClick => z(obj::<EeWonButton>(a, G::Button)?.call(B::Click, 0, 0, 0)),
+        Op::DlgClick => z(obj::<EeWonButton>(a)?.call(B::Click, 0, 0, 0)),
         // `t->Component::HandleComponentEvent(a)` from the control's override: below it
         // SAFETY: the game's live component
         Op::ComponentHandleEvent => {
             z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0) })
         }
         // `((ScrollArea*)a)->IsRectVisible(*b)` (a viewport whose area was never set: none, not visible)
-        Op::VpAreaRectVisible => match hobj::<crate::paneobj::EeWonScrollPane>(a, G::Pane) {
+        Op::VpAreaRectVisible => match hobj::<crate::paneobj::EeWonScrollPane>(a) {
             Some(p) => isize::from(p.call(crate::paneobj::EeWonPaneCall::IsRectVisible, b, 0, 0) != 0),
             None => 0,
         },
@@ -189,11 +189,11 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             z(crate::gamewin::wm3(crate::wmobj::EeWonWmCall::EndDialog, a, w, b)?)
         }
         Op::DlgIsModal => isize::from(crate::gamewin::wm_field(crate::wmobj::EeWonWmField::ModalComponent)? == comp),
-        Op::DlgIsDefault => obj::<EeWonButton>(a, G::Button)?.call(B::IsDefaultButton, 0, 0, 0),
+        Op::DlgIsDefault => obj::<EeWonButton>(a)?.call(B::IsDefaultButton, 0, 0, 0),
         // ---- the WON button's base (`Button::CopyAttributes((Button*)a)`)
         Op::WbBaseCopy => {
             let from = crate::registry::find(a, G::Button) as isize;
-            z(obj::<EeWonButton>(comp, G::Button)?.call(B::CopyAttributes, from, 0, 0))
+            z(obj::<EeWonButton>(comp)?.call(B::CopyAttributes, from, 0, 0))
         }
         // ---- the scroll family's parts, Rust-made (R6 WON GUI round 49: the scroll area's and list's hosts' cases)
         Op::NewScrollbarScroller => crate::compmade::new_scrollbar_scroller(),
@@ -351,22 +351,22 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
     if c == 0 {
         return 0;
     }
-    let multi = hobj::<EeWonMulti>(c, G::Multi);
-    let list = hobj::<EeWonList>(c, G::List);
+    let multi = hobj::<EeWonMulti>(c);
+    let list = hobj::<EeWonList>(c);
     match v {
         V::AdjustPosition | V::ScrollPaint => {
             let adjust = v == V::AdjustPosition;
             if let Some(m) = multi {
                 return m.call(if adjust { M::AdjustPosition } else { M::ScrollPaint }, a, 0, 0);
             }
-            if let Some(t) = obj::<crate::textobj::EeWonText>(c, G::Text) {
+            if let Some(t) = obj::<crate::textobj::EeWonText>(c) {
                 use crate::textobj::EeWonTextCall as T;
                 return t.call(if adjust { T::AdjustPosition } else { T::ScrollPaint }, a, 0, 0);
             }
             if let Some(l) = list {
                 return l.call(if adjust { L::AdjustPosition } else { L::ScrollPaint }, a, 0, 0);
             }
-            match hobj::<crate::paneobj::EeWonScrollPane>(c, G::Pane) {
+            match hobj::<crate::paneobj::EeWonScrollPane>(c) {
                 Some(p) if adjust => p.call(crate::paneobj::EeWonPaneCall::AdjustPosition, a, 0, 0),
                 _ => 0,
             }
@@ -375,12 +375,12 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(m) = multi {
                 return m.call(M::NotifyMouseItemGone, 0, 0, 0);
             }
-            if let Some(t) = hobj::<crate::treeobj::EeWonTree>(c, G::Tree) {
+            if let Some(t) = hobj::<crate::treeobj::EeWonTree>(c) {
                 return t.call(crate::treeobj::EeWonTreeCall::NotifyMouseItemGone, 0, 0, 0);
             }
             list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))
         }
-        V::ListSelChangedHook => hobj::<crate::menuobj::EeWonMenu>(c, G::Menu)
+        V::ListSelChangedHook => hobj::<crate::menuobj::EeWonMenu>(c)
             .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
         V::Sort => {
             if !find(c, G::Tree).is_null() {
@@ -388,7 +388,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             }
             list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))
         }
-        V::NotifyScrollChange => hobj::<crate::scrollerobj::EeWonScroller>(c, G::Scroller)
+        V::NotifyScrollChange => hobj::<crate::scrollerobj::EeWonScroller>(c)
             .map_or(0, |s| s.call(crate::scrollerobj::EeWonScrollerCall::NotifyScrollChange, a, 0, 0)),
     }
 }

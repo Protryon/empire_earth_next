@@ -409,8 +409,7 @@ impl EeWonLeaf {
         let me = self.me as isize;
         let item = item_rec(me);
         // SAFETY: the game's live button (the Btn ops' `t`, its Rust button registered by btnobj.rs)
-        let btn =
-            || unsafe { crate::registry::get::<crate::btnobj::EeWonButton>(me, crate::registry::EeWonGuiKind::Button) };
+        let btn = || unsafe { crate::registry::get::<crate::btnobj::EeWonButton>(me) };
         let flags = || btn().map_or(0, |b| b.field(crate::btnobj::EeWonBtnField::Flags as i32) as u32);
         Some(match o {
             BtnDisabled => isize::from(crate::compmem::bits(me) & EE_WON_COMP_FLAG_DISABLED != 0),

@@ -108,18 +108,71 @@ pub fn find(widget: isize, kind: EeWonGuiKind) -> *const c_void {
     maps().by_widget.get(&(widget as usize, kind)).map_or(std::ptr::null(), |&o| o as *const c_void)
 }
 
-/// `widget`'s object of `kind` as a safe handle-table `Arc`.
-pub fn lookup<T: crate::handles::Handled>(widget: isize, kind: EeWonGuiKind) -> Option<std::sync::Arc<T>> {
-    crate::handles::lookup::<T>(find(widget, kind) as usize)
+/// A type the registry records: its kind. Every registered type is either [`crate::handles::Handled`] (its
+/// object is a handle-table value: [`lookup`]) or [`Boxed`] (its object is a `Box` address: [`get`]), never both,
+/// so looking a kind up the wrong way is a compile error.
+pub trait Registered: 'static {
+    /// The kind the type is registered under.
+    const KIND: EeWonGuiKind;
 }
 
-/// `widget`'s object of `kind` as its type.
+/// A registered type whose object is a `Box` address (not a handle).
+pub trait Boxed: Registered {}
+
+macro_rules! registered {
+    ($($ty:path => $kind:ident),* $(,)?) => {
+        $(impl Registered for $ty {
+            const KIND: EeWonGuiKind = EeWonGuiKind::$kind;
+        })*
+    };
+}
+
+registered! {
+    crate::inputobj::EeWonInput => Input,
+    crate::labelobj::EeWonLabel => Label,
+    crate::btnobj::EeWonButton => Button,
+    crate::msbtnobj::EeWonMsButton => MsButton,
+    crate::comboobj::EeWonComboBox => Combo,
+    crate::listobj::EeWonList => List,
+    crate::multiobj::EeWonMulti => Multi,
+    crate::treeobj::EeWonTree => Tree,
+    crate::ctobj::EeWonContainer => Container,
+    crate::dialogobj::EeWonDialog => Dialog,
+    crate::textobj::EeWonText => Text,
+    crate::menuobj::EeWonMenu => Menu,
+    crate::wonbtnobj::EeWonWonButton => WonButton,
+    crate::paneobj::EeWonScrollPane => Pane,
+    crate::treeobj::EeWonTNode => TreeNode,
+    crate::scrollerobj::EeWonScroller => Scroller,
+    crate::barobj::EeWonScrollbar => Bar,
+    crate::multiobj::EeWonMHead => MHead,
+    crate::tabobj::EeWonTabCtrl => Tab,
+    crate::shell::EeWonShell => Shell,
+    crate::splitobj::EeWonSplitter => Splitter,
+    crate::multiobj::EeWonMRow => MRow,
+}
+
+impl Boxed for crate::btnobj::EeWonButton {}
+impl Boxed for crate::textobj::EeWonText {}
+impl Boxed for crate::shell::EeWonShell {}
+
+/// `widget`'s object of `T`'s kind as a safe handle-table `Arc`.
+pub fn lookup<T: crate::handles::Handled + Registered>(widget: isize) -> Option<std::sync::Arc<T>> {
+    crate::handles::lookup::<T>(find(widget, T::KIND) as usize)
+}
+
+/// `widget`'s handle-table object of `T`'s kind as its raw handle value (0: none).
+pub fn handle_of<T: crate::handles::Handled + Registered>(widget: isize) -> usize {
+    find(widget, T::KIND) as usize
+}
+
+/// `widget`'s `Box`ed object of `T`'s kind.
 ///
 /// # Safety
-/// `T` is the type `kind` names; the reference is used only while the object lives (the widget is held).
-pub unsafe fn get<'a, T>(widget: isize, kind: EeWonGuiKind) -> Option<&'a T> {
-    let p = find(widget, kind) as *const T;
-    // SAFETY: the contract
+/// The reference is used only while the object lives (the widget is held).
+pub unsafe fn get<'a, T: Boxed>(widget: isize) -> Option<&'a T> {
+    let p = find(widget, T::KIND) as *const T;
+    // SAFETY: the contract; a `Boxed` kind's object is the `Box` address `register` recorded
     unsafe { p.as_ref() }
 }
 
@@ -179,7 +232,7 @@ pub fn base_op(
     let z = |_: isize| 0isize;
     if base == EeWonGuiBase::ScrollArea {
         let pane = |call: P, x: isize| -> Option<isize> {
-            let p = lookup::<EeWonScrollPane>(comp, EeWonGuiKind::Pane)?;
+            let p = lookup::<EeWonScrollPane>(comp)?;
             Some(p.call(call, x, 0, 0))
         };
         match op {
@@ -204,7 +257,7 @@ pub fn base_op(
     if op == O::BaseHandleEvent {
         return Some(z(k(K::HandleEvent, a)));
     }
-    let ct = lookup::<EeWonContainer>(comp, EeWonGuiKind::Container)?;
+    let ct = lookup::<EeWonContainer>(comp)?;
     let r = match op {
         O::BaseSizeChanged => z(ct.call(C::SizeChanged, 0, 0, 0)),
         O::BaseMouseDown => z(ct.call(C::MouseDown, ai, bi, ci)),

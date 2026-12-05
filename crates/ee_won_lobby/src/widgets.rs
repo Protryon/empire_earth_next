@@ -31,7 +31,7 @@ use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 use crate::scrolltext::EeWonScrollTextCall as ST;
 
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
-    lookup(a, Kind::Input)
+    lookup(a)
 }
 /// The input box's handle as the inputobj entry points take it (`None` for another component).
 pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
@@ -40,10 +40,10 @@ pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
 }
 pub(crate) fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
     // SAFETY: as `input`
-    unsafe { get(a, Kind::Button) }
+    unsafe { get(a) }
 }
 pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
-    lookup(a, Kind::Combo)
+    lookup(a)
 }
 /// `((ComboBox*)combo)->InsertItem(item, pos)` on the combo box's Rust object (None for another component).
 pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<()> {
@@ -51,25 +51,25 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
     Some(())
 }
 pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
-    lookup(a, Kind::List)
+    lookup(a)
 }
 pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
-    lookup(a, Kind::Multi)
+    lookup(a)
 }
 fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
-    lookup(a, Kind::Pane)
+    lookup(a)
 }
 fn tree(a: isize) -> Option<std::sync::Arc<EeWonTree>> {
-    lookup(a, Kind::Tree)
+    lookup(a)
 }
 fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
-    lookup(a, Kind::TreeNode)
+    lookup(a)
 }
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
-    lookup(a, Kind::Dialog)
+    lookup(a)
 }
 pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
-    lookup(a, Kind::Container)
+    lookup(a)
 }
 
 /// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).
@@ -251,7 +251,7 @@ pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
 }
 
 pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::EeWonLabel>> {
-    lookup(a, Kind::Label)
+    lookup(a)
 }
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
@@ -383,7 +383,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::FrameLeft | DOp::FrameRight => {
             let side = if op == DOp::FrameLeft { 0 } else { 2 };
             // SAFETY: the kind's type; the dialog holds the control for the call
-            let shell = unsafe { get::<ee_won_gui::shell::EeWonShell>(a, Kind::Shell) };
+            let shell = unsafe { get::<ee_won_gui::shell::EeWonShell>(a) };
             Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
         }
         DOp::Root => Some(comp(dialog, K::Root, 0, 0)),

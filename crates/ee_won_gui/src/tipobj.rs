@@ -227,11 +227,10 @@ impl EeWonTip {
                 ListVertOffset => crate::leafpaint::list_field(list, F::VertOffset)?,
                 // the list's ScrollPaint (its virtual: a multi-column list's, else ListArea's; R6 WON GUI round 41)
                 ScrollPaint => {
-                    use crate::registry::EeWonGuiKind as Kind;
-                    if let Some(m) = crate::registry::lookup::<crate::multiobj::EeWonMulti>(list, Kind::Multi) {
+                    if let Some(m) = crate::registry::lookup::<crate::multiobj::EeWonMulti>(list) {
                         m.call(crate::multiobj::EeWonMultiCall::ScrollPaint, a, 0, 0);
                     } else {
-                        crate::registry::lookup::<crate::listobj::EeWonList>(list, Kind::List)?.call(
+                        crate::registry::lookup::<crate::listobj::EeWonList>(list)?.call(
                             crate::listobj::EeWonListCall::ScrollPaint,
                             a,
                             0,

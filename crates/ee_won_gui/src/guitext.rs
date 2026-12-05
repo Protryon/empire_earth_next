@@ -665,7 +665,7 @@ pub unsafe fn ee_won_gui_add_formatted(
 /// The game's text area `area`'s Rust area (None for a driver's).
 fn game_area<'a>(area: *mut c_void) -> Option<&'a crate::textobj::EeWonText> {
     // SAFETY: a live text area (the sinks' contract)
-    unsafe { crate::registry::get::<crate::textobj::EeWonText>(area as isize, crate::registry::EeWonGuiKind::Text) }
+    unsafe { crate::registry::get::<crate::textobj::EeWonText>(area as isize) }
 }
 /// `area->AddSegment(GUIString(units, len), color, font, line_break)` in the game.
 unsafe extern "C" fn game_add_text(

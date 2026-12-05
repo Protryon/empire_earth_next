@@ -631,7 +631,7 @@ impl Sh {
             // `((Label*)a)->SetText(*(const GUIString*)b)`: its wrapped text's, then the label's own
             EeWonShellHostOp::LabelSetText if crate::compobj::is_game() => {
                 let w = crate::wrapobj::label_text(a);
-                let l = registry::lookup::<crate::labelobj::EeWonLabel>(a, EeWonGuiKind::Label);
+                let l = registry::lookup::<crate::labelobj::EeWonLabel>(a);
                 match (w, l) {
                     (Some(w), Some(l)) => {
                         crate::wrapobj::game_wrap_op(w, T::SetText, b);
@@ -692,7 +692,7 @@ impl Sh {
 /// button `a`'s Rust button. None without one.
 fn game_wonbtn(op: EeWonShellHostOp, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::wonbtnobj::{EeWonWbCall, EeWonWonButton};
-    let w = registry::lookup::<EeWonWonButton>(a, EeWonGuiKind::WonButton)?;
+    let w = registry::lookup::<EeWonWonButton>(a)?;
     Some(match op {
         EeWonShellHostOp::WonBtn => {
             // SAFETY: `b` an EeWonWbCall, `c` four words (the op's contract)
@@ -706,7 +706,7 @@ fn game_wonbtn(op: EeWonShellHostOp, a: isize, b: isize, c: isize) -> Option<isi
             0
         }
         _ => {
-            let f = registry::lookup::<EeWonWonButton>(b, EeWonGuiKind::WonButton)?;
+            let f = registry::lookup::<EeWonWonButton>(b)?;
             w.copy_attributes(&f, b);
             0
         }
@@ -733,39 +733,38 @@ impl Sh {
     /// Button's call `k` (the C++ `BCall`).
     pub fn btn(&self, k: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
         // SAFETY: the kind's type; the widget is live for its own call
-        match unsafe { registry::get::<EeWonButton>(self.comp, EeWonGuiKind::Button) } {
+        match unsafe { registry::get::<EeWonButton>(self.comp) } {
             Some(o) => o.call(k, a, b, c),
             None => self.host(EeWonShellHostOp::Btn, k as isize, a, b, c),
         }
     }
     /// MSButtonBase's call `k` (the C++ `MCall`).
     pub fn msb(&self, k: EeWonMsBtnCall, a: isize, b: isize, c: isize) -> isize {
-        match registry::lookup::<EeWonMsButton>(self.comp, EeWonGuiKind::MsButton) {
+        match registry::lookup::<EeWonMsButton>(self.comp) {
             Some(o) => o.call(k, a, b, c),
             None => self.host(EeWonShellHostOp::MsBtn, k as isize, a, b, c),
         }
     }
     /// A handle-table Rust widget object's call on another component `p` (the registry's `kind`).
-    fn call_on_h<T: CallObject + crate::handles::Handled>(
+    fn call_on_h<T: CallObject + crate::handles::Handled + registry::Registered>(
         &self,
         p: isize,
-        kind: EeWonGuiKind,
         k: T::Call,
         a: isize,
         b: isize,
     ) -> isize {
-        match registry::lookup::<T>(p, kind) {
+        match registry::lookup::<T>(p) {
             Some(o) => o.call_obj(k, a, b),
-            None => self.host(EeWonShellHostOp::Call, p, ((kind as isize) << 16) | T::code(k), a, b),
+            None => self.host(EeWonShellHostOp::Call, p, ((T::KIND as isize) << 16) | T::code(k), a, b),
         }
     }
-    /// A Rust widget object's call on another component `p` (the registry's `kind`): the object's in the game, else the
-    /// host's `Call` op.
-    fn call_on<T: CallObject>(&self, p: isize, kind: EeWonGuiKind, k: T::Call, a: isize, b: isize) -> isize {
-        // SAFETY: the kind's type; the component is live for the call
-        match unsafe { registry::get::<T>(p, kind) } {
+    /// A `Box`ed Rust widget object's call on another component `p` (the registry's kind of `T`): the object's in the
+    /// game, else the host's `Call` op.
+    fn call_on<T: CallObject + registry::Boxed>(&self, p: isize, k: T::Call, a: isize, b: isize) -> isize {
+        // SAFETY: the component is live for the call
+        match unsafe { registry::get::<T>(p) } {
             Some(o) => o.call_obj(k, a, b),
-            None => self.host(EeWonShellHostOp::Call, p, ((kind as isize) << 16) | T::code(k), a, b),
+            None => self.host(EeWonShellHostOp::Call, p, ((T::KIND as isize) << 16) | T::code(k), a, b),
         }
     }
     /// Component's call on `p` (`p->SetSize(..)`, ...).
@@ -776,38 +775,38 @@ impl Sh {
         self.host(EeWonShellHostOp::Call, p, k as isize, a, b)
     }
     pub fn btn_on(&self, p: isize, k: EeWonBtnCall, a: isize, b: isize) -> isize {
-        self.call_on::<EeWonButton>(p, EeWonGuiKind::Button, k, a, b)
+        self.call_on::<EeWonButton>(p, k, a, b)
     }
     pub fn list_on(&self, p: isize, k: crate::listobj::EeWonListCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::listobj::EeWonList>(p, EeWonGuiKind::List, k, a, b)
+        self.call_on_h::<crate::listobj::EeWonList>(p, k, a, b)
     }
     pub fn ct_on(&self, p: isize, k: crate::ctobj::EeWonCtCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::ctobj::EeWonContainer>(p, EeWonGuiKind::Container, k, a, b)
+        self.call_on_h::<crate::ctobj::EeWonContainer>(p, k, a, b)
     }
     pub fn label_on(&self, p: isize, k: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::labelobj::EeWonLabel>(p, EeWonGuiKind::Label, k, a, b)
+        self.call_on_h::<crate::labelobj::EeWonLabel>(p, k, a, b)
     }
     pub fn scroller_on(&self, p: isize, k: crate::scrollerobj::EeWonScrollerCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::scrollerobj::EeWonScroller>(p, EeWonGuiKind::Scroller, k, a, b)
+        self.call_on_h::<crate::scrollerobj::EeWonScroller>(p, k, a, b)
     }
     pub fn bar_on(&self, p: isize, k: crate::barobj::EeWonBarCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::barobj::EeWonScrollbar>(p, EeWonGuiKind::Bar, k, a, b)
+        self.call_on_h::<crate::barobj::EeWonScrollbar>(p, k, a, b)
     }
     pub fn mhead_on(&self, p: isize, k: crate::multiobj::EeWonMHeadCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::multiobj::EeWonMHead>(p, EeWonGuiKind::MHead, k, a, b)
+        self.call_on_h::<crate::multiobj::EeWonMHead>(p, k, a, b)
     }
     pub fn msb_on(&self, p: isize, k: EeWonMsBtnCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<EeWonMsButton>(p, EeWonGuiKind::MsButton, k, a, b)
+        self.call_on_h::<EeWonMsButton>(p, k, a, b)
     }
     pub fn dlg_on(&self, p: isize, k: crate::dialogobj::EeWonDlgCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::dialogobj::EeWonDialog>(p, EeWonGuiKind::Dialog, k, a, b)
+        self.call_on_h::<crate::dialogobj::EeWonDialog>(p, k, a, b)
     }
     pub fn tab_on(&self, p: isize, k: crate::tabobj::EeWonTabCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::tabobj::EeWonTabCtrl>(p, EeWonGuiKind::Tab, k, a, b)
+        self.call_on_h::<crate::tabobj::EeWonTabCtrl>(p, k, a, b)
     }
     /// Another shell's own method (`WONShell::Op(p, op, a, b)`).
     pub fn shell_on(&self, p: isize, op: EeWonShellOp, a: isize, b: isize) -> isize {
-        self.call_on::<EeWonShell>(p, EeWonGuiKind::Shell, op, a, b)
+        self.call_on::<EeWonShell>(p, op, a, b)
     }
     /// The shell's own container's `Fn2F6140(child, flags, reference, r[0..5])`.
     pub fn layout(&self, child: isize, flags: i32, reference: isize, r: [i32; 5]) {
@@ -910,7 +909,7 @@ impl Sh {
     /// WONButton's call `k` on `p` (its Rust object in the game, else the host's `WonBtn` op).
     pub fn wb(&self, p: isize, k: crate::wonbtnobj::EeWonWbCall, a: [isize; 4]) -> isize {
         use crate::wonbtnobj::EeWonWonButton;
-        match registry::lookup::<EeWonWonButton>(p, EeWonGuiKind::WonButton) {
+        match registry::lookup::<EeWonWonButton>(p) {
             Some(o) => o.call(k, a[0], a[1], a[2], a[3]),
             None => self.host(EeWonShellHostOp::WonBtn, p, k as isize, a.as_ptr() as isize, 0),
         }
@@ -922,7 +921,7 @@ impl Sh {
     /// `((WONButton*)p)->SetButtonState(s, image, color, font, checked)`.
     pub fn wb_state(&self, p: isize, s: i32, image: isize, color: i32, font: isize, checked: bool) {
         use crate::wonbtnobj::EeWonWonButton;
-        match registry::lookup::<EeWonWonButton>(p, EeWonGuiKind::WonButton) {
+        match registry::lookup::<EeWonWonButton>(p) {
             Some(o) => o.set_button_state(s, image, color, font, checked),
             None => {
                 let a = [s as isize, image, color as isize, font, checked as isize];
@@ -933,8 +932,8 @@ impl Sh {
     /// `((WONButton*)to)->CopyAttributes((WONButton*)from)`.
     pub fn wb_copy(&self, to: isize, from: isize) {
         use crate::wonbtnobj::EeWonWonButton;
-        let t = registry::lookup::<EeWonWonButton>(to, EeWonGuiKind::WonButton);
-        let f = registry::lookup::<EeWonWonButton>(from, EeWonGuiKind::WonButton);
+        let t = registry::lookup::<EeWonWonButton>(to);
+        let f = registry::lookup::<EeWonWonButton>(from);
         match (t, f) {
             (Some(t), Some(f)) => t.copy_attributes(&f, from),
             _ => {
@@ -950,7 +949,7 @@ impl Sh {
     }
     /// ComboBox's call `k` on `p`.
     pub fn combo_on(&self, p: isize, k: crate::comboobj::EeWonComboCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::comboobj::EeWonComboBox>(p, EeWonGuiKind::Combo, k, a, b)
+        self.call_on_h::<crate::comboobj::EeWonComboBox>(p, k, a, b)
     }
     /// The Windows skin's paint `p` (`WONMsPaint(g, p, text)`): its plan's operations, the text call the MS button
     /// base's `DrawButtonText` when `text`.
@@ -1073,7 +1072,7 @@ unsafe extern "C" fn shell_skin_host(
 ) -> isize {
     use crate::skinlay::EeWonSkinLay as L;
     // SAFETY: the widget whose layout runs is live
-    let Some(s) = (unsafe { registry::get::<EeWonShell>(me as isize, EeWonGuiKind::Shell) }) else {
+    let Some(s) = (unsafe { registry::get::<EeWonShell>(me as isize) }) else {
         return 0;
     };
     if op != crate::guihost::EeWonGuiOp::SkinLay {
@@ -1433,7 +1432,7 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         // `((Button*)a)->CopyAttributes((Button*)b)`, `((Button*)a)->SetClickSound((Sound*)b)`
         EeWonShellHostOp::BtnCopy | EeWonShellHostOp::ClickSound => {
             // SAFETY: the game's live button holds its Rust button
-            let btn = unsafe { registry::get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            let btn = unsafe { registry::get::<EeWonButton>(a) }?;
             if op == EeWonShellHostOp::BtnCopy {
                 btn.call(EeWonBtnCall::CopyAttributes, registry::find(b, EeWonGuiKind::Button) as isize, 0, 0);
             } else {

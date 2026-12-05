@@ -596,9 +596,7 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
 /// `TextArea`'s Rust area call (its registered object).
 fn text_call(area: isize, call: ee_won_gui::textobj::EeWonTextCall, x: isize) -> Option<isize> {
     // SAFETY: the kind's type; the caller holds the area for the call
-    let t = unsafe {
-        ee_won_gui::registry::get::<ee_won_gui::textobj::EeWonText>(area, ee_won_gui::registry::EeWonGuiKind::Text)
-    }?;
+    let t = unsafe { ee_won_gui::registry::get::<ee_won_gui::textobj::EeWonText>(area) }?;
     // SAFETY: the area's live Rust object
     Some(unsafe { ee_won_gui::textobj::ee_won_text_call(t, call, x, 0, 0) })
 }

@@ -198,14 +198,14 @@ fn kc(c: isize, k: K, a: isize, b: isize, cc: isize) -> isize {
 }
 
 /// `c`'s Rust object of `kind` as its type (handle-table backed, safe).
-fn hobj<T: crate::handles::Handled>(c: isize, kind: G) -> Option<std::sync::Arc<T>> {
-    crate::registry::lookup::<T>(c, kind)
+fn hobj<T: crate::handles::Handled + crate::registry::Registered>(c: isize) -> Option<std::sync::Arc<T>> {
+    crate::registry::lookup::<T>(c)
 }
 
 /// `c`'s Rust object of `kind` as its type.
-fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
-    // SAFETY: the game's live widget `c`; `T` is the type `kind` names
-    unsafe { crate::registry::get::<T>(c, kind) }
+fn obj<'a, T: crate::registry::Boxed>(c: isize) -> Option<&'a T> {
+    // SAFETY: the game's live widget `c`
+    unsafe { crate::registry::get::<T>(c) }
 }
 
 /// A pointer member of the game's object `c` at `at`.
@@ -229,8 +229,8 @@ fn shell_op(c: isize, op: crate::shell::EeWonShellOp, a: isize) -> isize {
 fn part(c: isize, p: P) -> isize {
     use crate::barobj::{EeWonBarCall as B, EeWonScrollbar};
     use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-    let bar = |i: isize| hobj::<EeWonScrollbar>(c, G::Bar).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
-    let scroller = |s: S, a: isize| hobj::<EeWonScroller>(c, G::Scroller).map_or(0, |x| x.call(s, a, 0, 0));
+    let bar = |i: isize| hobj::<EeWonScrollbar>(c).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
+    let scroller = |s: S, a: isize| hobj::<EeWonScroller>(c).map_or(0, |x| x.call(s, a, 0, 0));
     match p {
         P::ComboList => crate::comboobj::game_part(c, crate::comboobj::PART_LIST_AREA).unwrap_or(0),
         P::ComboEdit => crate::comboobj::game_part(c, 0).unwrap_or(0),
@@ -751,7 +751,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `static_cast<Button*>(c)->SetClickSound(snd.get())` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 3) => {
-            let Some(b) = obj::<crate::btnobj::EeWonButton>(c, G::Button) else { return false };
+            let Some(b) = obj::<crate::btnobj::EeWonButton>(c) else { return false };
             b.call(crate::btnobj::EeWonBtnCall::SetClickSound, arg(A::Sound, 0), 0, 0);
         }
         // `mComponent->SetDefaultCursor(cur)` (R6 WON round 52)
@@ -760,7 +760,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `static_cast<Button*>(c)->SetText(s[0], true)` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 1) => {
-            let Some(b) = obj::<crate::btnobj::EeWonButton>(c, G::Button) else { return false };
+            let Some(b) = obj::<crate::btnobj::EeWonButton>(c) else { return false };
             b.call(crate::btnobj::EeWonBtnCall::SetText, arg(A::StrPtr, 0), 1, 0);
         }
         // the container config's `mContainer->Relayout()`, `SetIsolateTabFocus(i[0] != 0)`,
@@ -908,7 +908,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         _ if s == key(EE_WON_CFG_T_COMBO, 7) => {
             let edit = member(c, crate::records::EE_WON_COMBO_PARTS_AT);
-            let Some(e) = hobj::<crate::inputobj::EeWonInput>(edit, G::Input) else { return false };
+            let Some(e) = hobj::<crate::inputobj::EeWonInput>(edit) else { return false };
             e.call(crate::inputobj::EeWonInputCall::SetMaxChars, i(0) as isize, 0, 0);
         }
         // the text colours and the disabled-colour flag of the list, input box and text area records
@@ -948,7 +948,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `SetDefaultButton(static_cast<Button*>(c[0]))`
         _ if s == key(EE_WON_CFG_T_DIALOG, 4) => {
-            let Some(d) = hobj::<crate::dialogobj::EeWonDialog>(c, G::Dialog) else { return false };
+            let Some(d) = hobj::<crate::dialogobj::EeWonDialog>(c) else { return false };
             d.call(crate::dialogobj::EeWonDlgCall::SetDefaultButton, arg(A::Comp, 0), 0, 0);
         }
         // the WON list control's list (its scroll area, a MultiListArea)
@@ -957,14 +957,14 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             || s == key(EE_WON_CFG_T_WLISTCTRL, 3) =>
         {
             use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Sc};
-            let Some(sc) = hobj::<EeWonScroller>(c, G::Scroller) else { return false };
+            let Some(sc) = hobj::<EeWonScroller>(c) else { return false };
             let area = sc.call(Sc::GetScrollArea, 0, 0, 0);
             if s & 0xff == 3 {
-                let Some(l) = hobj::<crate::listobj::EeWonList>(area, G::List) else { return false };
+                let Some(l) = hobj::<crate::listobj::EeWonList>(area) else { return false };
                 l.call(crate::listobj::EeWonListCall::SetListFlags, i(1) as isize, on(0), 0);
             } else {
                 use crate::multiobj::EeWonMultiCall as M;
-                let Some(m) = hobj::<crate::multiobj::EeWonMulti>(area, G::Multi) else { return false };
+                let Some(m) = hobj::<crate::multiobj::EeWonMulti>(area) else { return false };
                 m.call(if s & 0xff == 1 { M::SetNumColumns } else { M::SetDynamicSizeColumn }, i(0) as isize, 0, 0);
             }
         }
@@ -1320,13 +1320,13 @@ pub(crate) fn tab_op(
         }
         // `((WONButton*)x)->SetButtonFlags(8, true)`
         T::RadioFlag => {
-            obj::<crate::btnobj::EeWonButton>(x, G::Button)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
+            obj::<crate::btnobj::EeWonButton>(x)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
             0
         }
         // the WON button's `GetRightTextPad()` and `SetHorzTextPad(x, y)` (R6 WON round 52: WONButton has no view)
         T::RightTextPad | T::SetHorzTextPad => {
             use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as F};
-            let wb = hobj::<crate::wonbtnobj::EeWonWonButton>(comp()?, G::WonButton)?;
+            let wb = hobj::<crate::wonbtnobj::EeWonWonButton>(comp()?)?;
             if op == T::RightTextPad {
                 wb.call(Wb::Get, F::RightTextPad as isize, 0, 0, 0)
             } else {
@@ -1368,7 +1368,7 @@ pub(crate) fn tab_op(
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
         // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
         T::NewScrollRect => {
-            let bar = hobj::<crate::barobj::EeWonScrollbar>(comp()?, G::Bar)?;
+            let bar = hobj::<crate::barobj::EeWonScrollbar>(comp()?)?;
             bar.call(crate::barobj::EeWonBarCall::SetPart, 2, crate::compmade::new_button(), 0);
             0
         }
@@ -1530,7 +1530,7 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
         }
         // `CFG_BTN->SetText(*(GUIString*)x, true)` (R6 WON round 52)
         B::BtnSetText => {
-            obj::<crate::btnobj::EeWonButton>(btn(), G::Button)?.call(crate::btnobj::EeWonBtnCall::SetText, x, 1, 0);
+            obj::<crate::btnobj::EeWonButton>(btn())?.call(crate::btnobj::EeWonBtnCall::SetText, x, 1, 0);
             0
         }
         // `((Component*)x)->GetOwnColorScheme()`
