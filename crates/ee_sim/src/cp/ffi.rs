@@ -5,21 +5,11 @@
 
 use std::os::raw::c_long;
 
-use super::fields::EeCpFields;
 use super::influence::{self, EeCpInfluence, EeCpRect};
 use super::timers;
 
 /// The last save version whose computer players hold the deleted C++ managers' blocks in the original's layout.
 pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
-
-/// `ScaleCost`.
-///
-/// # Safety
-/// `p` is a computer player's record.
-pub unsafe fn ee_cp_scale_cost(p: *const EeCpFields, cost: c_long) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { (*p).scale_cost(cost) }
-}
 
 // ---- the influence table (cp::influence; ee/EEInfluenceTable.h is its shim)
 

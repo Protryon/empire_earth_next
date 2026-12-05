@@ -157,9 +157,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
             ) as c_ulong as i64,
             // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-            EE_AI_UNITS_HOST_SCALE_COST => {
-                crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(me as u64), a as c_long) as i64
-            }
+            EE_AI_UNITS_HOST_SCALE_COST => (*crate::cp::fields::fields_of(me as u64)).scale_cost(a as c_long) as i64,
             // CanProduce(a, b, 1, c, 3, NULL): the computer player's (EEComputerPlayer::CanProduce)
             EE_AI_UNITS_HOST_CAN_PRODUCE_AS => i64::from(crate::cp::player_game::ee_cp_pl_can_produce(
                 me as u64,

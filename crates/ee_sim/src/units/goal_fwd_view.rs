@@ -157,7 +157,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 let cost =
                     (crate::host::game().ee_gamecpp_tech_obj_cost)(p(b), io.i[0] as c_ulong as c_long, 0x20, 1.0);
                 if !(*crate::units::player_objects::objects_of(player)).mComputerPlayer.is_null() {
-                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(player) as *const _, cost) as i64
+                    (*crate::cp::fields::fields_of(player)).scale_cost(cost) as i64
                 } else {
                     cost as i64
                 }

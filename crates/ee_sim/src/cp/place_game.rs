@@ -36,6 +36,19 @@ pub struct EeCpPlaceCtx {
     pub capture: u8,
 }
 
+impl EeCpPlaceCtx {
+    /// The player's record (the game object's, not this context's: a short-lived `&mut` per access).
+    #[allow(clippy::mut_from_ref)]
+    pub fn record(&self) -> &mut EeCpFields {
+        // SAFETY: `fields` is the live player's record (`ctx_of`); never held across a call that could reach it again
+        unsafe { &mut *self.fields }
+    }
+    /// The record's centres' handles, in order (taken before the forwarders run).
+    pub fn center_handles(&self) -> Vec<u64> {
+        self.record().lists().handles().collect()
+    }
+}
+
 /// One host operation's values.
 #[repr(C)]
 pub struct EeCpPlaceIo {
@@ -329,8 +342,7 @@ impl PlaceHost for Game {
             .collect()
     }
     fn centers(&mut self) -> Vec<u64> {
-        // SAFETY: the player's record with its lists
-        unsafe { lists::handles(self.ctx().fields) }
+        self.ctx().center_handles()
     }
     fn center_units(&mut self, center: u64) -> Vec<u32> {
         if center == 0 {
@@ -679,7 +691,7 @@ impl PlayerHost for Game {
     }
     fn center_list(&mut self, center: u64, front: bool) {
         // SAFETY: a centre made by center_create, not listed yet
-        unsafe { lists::list_center(self.ctx().fields, center, front) }
+        unsafe { self.ctx().record().lists_mut().list_center(center, front) }
     }
     fn center_is_within(&mut self, center: u64, unit: u64) -> bool {
         lists::is_within_radius(self, center, unit)
@@ -703,7 +715,6 @@ impl PlayerHost for Game {
         lists::set_active(self, center, active, 0);
     }
     fn centers_sort(&mut self, from: Tile) {
-        let p = self.ctx().fields;
         let centers = self.centers();
         // the original's std::sort by the centres' GetCenter (each with its PLCE record): MSVC's, the same order of ties
         let mut order = centers.clone();
@@ -716,8 +727,8 @@ impl PlayerHost for Game {
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
-        // SAFETY: the player's lists (the sort only read the centres)
-        let l = unsafe { lists::lists(p) };
+        // the sort only read the centres
+        let l = self.ctx().record().lists_mut();
         let mut boxes: Vec<Option<Box<lists::CpCenter>>> =
             std::mem::take(&mut l.centers).into_iter().map(Some).collect();
         for c in order {
@@ -735,8 +746,7 @@ impl PlayerHost for Game {
             .then_some((ai_kind as i32, unit_type as i32))
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        // SAFETY: the player's lists
-        unsafe { lists::lists(self.ctx().fields) }.history.push((unit_type as c_ulong, epoch as c_long));
+        self.ctx().record().lists_mut().history.push((unit_type as c_ulong, epoch as c_long));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
         self.q(EE_CP_PLAYER_IS_EPOCH, 0, &[id as i64]) != 0
@@ -865,66 +875,40 @@ pub fn ee_cp_wall_class(epoch: i32) -> i32 {
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
-/// The player's lists made (`EEComputerPlayer::Init`, after `ee_cp_init`).
-///
-/// # Safety
-/// `p` is a live record without lists.
-pub unsafe fn lists_new(p: *mut EeCpFields) {
-    // SAFETY: the caller's contract
-    unsafe { (*p).mLists = Box::into_raw(Box::<lists::EeCpLists>::default()) as usize as u64 };
-}
-
 /// The destructor's: the units to kill dereferenced (from the last), the centres deleted, the lists dropped.
 pub fn lists_free(ctx: &EeCpPlaceCtx) {
     let mut h = game(ctx);
-    let p = ctx.fields;
-    // SAFETY: the player's live lists
-    let kill = std::mem::take(&mut unsafe { lists::lists(p) }.kill);
+    let kill = std::mem::take(&mut ctx.record().lists_mut().kill);
     for &id in kill.iter().rev() {
         let u = h.resolve(id);
         if u != 0 {
             h.unit_dereference(u);
         }
     }
-    // SAFETY: as above
-    unsafe {
-        lists::delete_centers(&mut h, p);
-        drop(Box::from_raw((*p).mLists as usize as *mut lists::EeCpLists));
-        (*p).mLists = 0;
-    }
+    let centers = std::mem::take(&mut ctx.record().lists_mut().centers);
+    lists::delete_centers(&mut h, centers);
+    ctx.record().mLists = None;
 }
 
 /// `DeleteVectorContents(mResourceCenters)` (`Clear`).
 pub fn centers_delete(ctx: &EeCpPlaceCtx) {
-    // SAFETY: the player's live lists
-    unsafe { lists::delete_centers(&mut game(ctx), ctx.fields) };
-}
-
-/// The centres' count.
-///
-/// # Safety
-/// `p` is a live record with lists.
-pub unsafe fn center_count(p: *const EeCpFields) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { lists::lists(p) }.centers.len()
+    let centers = std::mem::take(&mut ctx.record().lists_mut().centers);
+    lists::delete_centers(&mut game(ctx), centers);
 }
 
 /// Every centre's `AdoptDropSite(unit)` (`UnitCompleted`, `UnitsSwapped`; `unit` an `EEUnit*`).
 pub fn centers_adopt(ctx: &EeCpPlaceCtx, unit: u64) {
-    // SAFETY: the player's live lists
-    unsafe { lists::adopt_by_all(&mut game(ctx), ctx.fields, unit) };
+    lists::adopt_by_all(&mut game(ctx), &ctx.center_handles(), unit);
 }
 
 /// Every centre's `ReleaseUnit(unit)` (`UnitTaken`).
 pub fn centers_release(ctx: &EeCpPlaceCtx, unit: u64) {
-    // SAFETY: the player's live lists
-    unsafe { lists::release_by_all(&mut game(ctx), ctx.fields, unit) };
+    lists::release_by_all(&mut game(ctx), &ctx.center_handles(), unit);
 }
 
 /// Every centre's `Restore` until one fails (`RestoreManagers`): the result.
 pub fn centers_restore(ctx: &EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
-    // SAFETY: the player's live lists
-    unsafe { lists::restore_all(&mut game(ctx), ctx.fields, major, minor) }
+    lists::restore_all(&mut game(ctx), &ctx.center_handles(), major, minor)
 }
 
 /// A new centre loaded from the file and listed (`cp::save`'s CENTER_LOAD): the read's result.
@@ -941,8 +925,9 @@ pub unsafe fn center_load(
     let mut h = game(ctx);
     // SAFETY: the caller's contract
     let mut f = unsafe { SaveFile::new(file, host) };
-    // SAFETY: the player's live lists
-    unsafe { lists::load(&mut h, ctx.fields, major, minor, &mut f) }
+    let (r, c) = lists::load(&mut h, major, minor, &mut f);
+    ctx.record().lists_mut().centers.push(c);
+    r
 }
 
 /// Centre `i`'s `Save` (`cp::save`'s CENTER_SAVE).
@@ -960,17 +945,15 @@ pub unsafe fn center_save_at(
     let mut h = game(ctx);
     // SAFETY: the caller's contract
     let mut f = unsafe { SaveFile::new(file, host) };
-    // SAFETY: the player's live lists
-    let c = lists::handle_of(&unsafe { lists::lists(ctx.fields) }.centers[i]);
+    let c = ctx.record().lists().handle_at(i);
     lists::save(&mut h, c, major, minor, &mut f)
 }
 
 /// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).
 pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
     let mut h = game(ctx);
-    // SAFETY: the player's live lists
     let (main, active, n) = {
-        let c = &unsafe { lists::lists(ctx.fields) }.centers[i];
+        let c = &ctx.record().lists().centers[i];
         (c.main, c.active, c.units.len())
     };
     let main = h.resolve(main);
@@ -980,16 +963,14 @@ pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
 /// Centre `i`'s unit `j` (`EEUnit*`, 0 freed).
 pub fn center_unit(ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
     let mut h = game(ctx);
-    // SAFETY: the player's live lists
-    let id = unsafe { lists::lists(ctx.fields) }.centers[i].units[j];
+    let id = ctx.record().lists().centers[i].units[j];
     h.resolve(id)
 }
 
 /// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
 pub fn center_get_center_at(ctx: &EeCpPlaceCtx, i: usize, tile: &mut Tile) {
     let mut h = game(ctx);
-    // SAFETY: the player's live lists
-    let c = lists::handle_of(&unsafe { lists::lists(ctx.fields) }.centers[i]);
+    let c = ctx.record().lists().handle_at(i);
     lists::get_center(&mut h, c, tile);
 }
 

@@ -96,7 +96,7 @@ fn the_setters_write_the_difficulty_s_slot() {
         (9.0, 8.0, 7)
     );
     let mut q = player(5);
-    let before = q;
+    let before = q.clone();
     q.set_dm_attack_frequency_modifier(9.0);
     q.set_island_expansion_timer(7);
     assert_eq!(q, before, "no slot for another difficulty");

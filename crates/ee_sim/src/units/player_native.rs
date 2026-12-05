@@ -1073,8 +1073,7 @@ pub unsafe fn player(
             }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
                 return Some(if !(*objects(p)).mComputerPlayer.is_null() {
-                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(p as u64) as *const _, a0 as c_long)
-                        as i64
+                    (*crate::cp::fields::fields_of(p as u64)).scale_cost(a0 as c_long) as i64
                 } else {
                     a0
                 });
