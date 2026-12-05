@@ -191,8 +191,7 @@ pub fn check_op(what: &str, op: u32) {
 ///
 /// # Safety
 /// `rec` is the live record of `cpp`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_direct_background(rec: *mut EeUiBackgroundFields, cpp: *mut c_void) {
+pub unsafe fn ee_ui_direct_background(rec: *mut EeUiBackgroundFields, cpp: *mut c_void) {
     put(Kind::Background, cpp, rec as *const c_void);
 }
 

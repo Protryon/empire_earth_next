@@ -1174,12 +1174,7 @@ impl EeGeTexture {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_tex_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_new(
-    host: EeGeTexHostFn,
-    owner: *mut c_void,
-    manager: *mut c_void,
-) -> *mut EeGeTexture {
+pub unsafe fn ee_ge_tex_new(host: EeGeTexHostFn, owner: *mut c_void, manager: *mut c_void) -> *mut EeGeTexture {
     RASTERIZER.store(crate::ge::rastobj::ee_ge_rast_active() as usize, std::sync::atomic::Ordering::SeqCst);
     let p = EeGeTexture::create(host, owner as usize, manager as usize);
     // SAFETY: just made
@@ -1192,8 +1187,7 @@ pub unsafe extern "C" fn ee_ge_tex_new(
 ///
 /// # Safety
 /// As `ee_ge_tex_new`; `surface` a surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_new_on_surface(
+pub unsafe fn ee_ge_tex_new_on_surface(
     host: EeGeTexHostFn,
     owner: *mut c_void,
     manager: *mut c_void,
@@ -1211,8 +1205,7 @@ pub unsafe extern "C" fn ee_ge_tex_new_on_surface(
 ///
 /// # Safety
 /// `p` is live; it is freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_destroy(p: *mut EeGeTexture) {
+pub unsafe fn ee_ge_tex_destroy(p: *mut EeGeTexture) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::destroy(p) }
 }
@@ -1221,8 +1214,7 @@ pub unsafe extern "C" fn ee_ge_tex_destroy(p: *mut EeGeTexture) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_dereference(p: *mut EeGeTexture) {
+pub unsafe fn ee_ge_tex_dereference(p: *mut EeGeTexture) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::dereference(p) }
 }
@@ -1231,8 +1223,7 @@ pub unsafe extern "C" fn ee_ge_tex_dereference(p: *mut EeGeTexture) {
 ///
 /// # Safety
 /// `p` is live with a surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_allocated_size(p: *mut EeGeTexture) -> c_ulong {
+pub unsafe fn ee_ge_tex_allocated_size(p: *mut EeGeTexture) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::allocated_size(p) }
 }
@@ -1241,8 +1232,7 @@ pub unsafe extern "C" fn ee_ge_tex_allocated_size(p: *mut EeGeTexture) -> c_ulon
 ///
 /// # Safety
 /// `p` is live; `description` valid; `file` a decoded file; `screen` a screen.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_load(
+pub unsafe fn ee_ge_tex_load(
     p: *mut EeGeTexture,
     file: *const c_void,
     description: *mut EeGeSurfaceDescription,
@@ -1265,45 +1255,11 @@ pub unsafe extern "C" fn ee_ge_tex_load(
     }
 }
 
-/// `Lock(memory, bytes_per_row)`.
-///
-/// # Safety
-/// `p` is live with a surface; the out pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_lock(
-    p: *mut EeGeTexture,
-    memory: *mut *mut u8,
-    bytes_per_row: *mut c_ulong,
-) -> c_long {
-    let mut m = 0usize;
-    let mut b: c_ulong = 0;
-    // SAFETY: the caller's contract
-    unsafe {
-        let result = EeGeTexture::lock(p, &mut m, &mut b);
-        if result == OK {
-            *memory = m as *mut u8;
-            *bytes_per_row = b;
-        }
-        result
-    }
-}
-
-/// `Unlock`.
-///
-/// # Safety
-/// `p` is live with a surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_unlock(p: *mut EeGeTexture) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::unlock(p) }
-}
-
 /// `Recreate(screen)`.
 ///
 /// # Safety
 /// `p` is live with a surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_recreate(p: *mut EeGeTexture, screen: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_tex_recreate(p: *mut EeGeTexture, screen: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::recreate(p, screen as usize) }
 }
@@ -1312,8 +1268,7 @@ pub unsafe extern "C" fn ee_ge_tex_recreate(p: *mut EeGeTexture, screen: *mut c_
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set_logical_shift(p: *mut EeGeTexture, shift: c_ulong) {
+pub unsafe fn ee_ge_tex_set_logical_shift(p: *mut EeGeTexture, shift: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set_logical_shift(p, shift) }
 }
@@ -1322,8 +1277,7 @@ pub unsafe extern "C" fn ee_ge_tex_set_logical_shift(p: *mut EeGeTexture, shift:
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set_stage(p: *mut EeGeTexture, which: EeGeTexStageField, mode: c_ulong) {
+pub unsafe fn ee_ge_tex_set_stage(p: *mut EeGeTexture, which: EeGeTexStageField, mode: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set_stage(p, which, mode) }
 }
@@ -1332,8 +1286,7 @@ pub unsafe extern "C" fn ee_ge_tex_set_stage(p: *mut EeGeTexture, which: EeGeTex
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set_stage_bias(p: *mut EeGeTexture, bias: f32) {
+pub unsafe fn ee_ge_tex_set_stage_bias(p: *mut EeGeTexture, bias: f32) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set_stage_with(p, bias, |s| &mut s.mip_map_bias) }
 }
@@ -1342,8 +1295,7 @@ pub unsafe extern "C" fn ee_ge_tex_set_stage_bias(p: *mut EeGeTexture, bias: f32
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set_stage_texture(p: *mut EeGeTexture, texture: *mut c_void) {
+pub unsafe fn ee_ge_tex_set_stage_texture(p: *mut EeGeTexture, texture: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set_stage_with(p, texture, |s| &mut s.texture) }
 }
@@ -1352,8 +1304,7 @@ pub unsafe extern "C" fn ee_ge_tex_set_stage_texture(p: *mut EeGeTexture, textur
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: c_ulong) {
+pub unsafe fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set_frame(p, frame) }
 }
@@ -1362,8 +1313,7 @@ pub unsafe extern "C" fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: c_ulong
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_promote(p: *mut EeGeTexture) -> c_long {
+pub unsafe fn ee_ge_tex_promote(p: *mut EeGeTexture) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::promote(p) }
 }
@@ -1372,8 +1322,7 @@ pub unsafe extern "C" fn ee_ge_tex_promote(p: *mut EeGeTexture) -> c_long {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -> isize {
+pub unsafe fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -> isize {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::get(p, field) }
 }
@@ -1382,8 +1331,7 @@ pub unsafe extern "C" fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_set(p: *mut EeGeTexture, field: EeGeTexVal, value: isize) {
+pub unsafe fn ee_ge_tex_set(p: *mut EeGeTexture, field: EeGeTexVal, value: isize) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::set(p, field, value) }
 }
@@ -1392,8 +1340,7 @@ pub unsafe extern "C" fn ee_ge_tex_set(p: *mut EeGeTexture, field: EeGeTexVal, v
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_stage(p: *mut EeGeTexture) -> *const EeGeTStage {
+pub unsafe fn ee_ge_tex_stage(p: *mut EeGeTexture) -> *const EeGeTStage {
     // SAFETY: the caller's contract
     unsafe { &tx(p).stage }
 }
@@ -1402,8 +1349,7 @@ pub unsafe extern "C" fn ee_ge_tex_stage(p: *mut EeGeTexture) -> *const EeGeTSta
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_corner(p: *mut EeGeTexture) -> *const EeGeTexCoord {
+pub unsafe fn ee_ge_tex_corner(p: *mut EeGeTexture) -> *const EeGeTexCoord {
     // SAFETY: the caller's contract
     unsafe { &tx(p).corner }
 }
@@ -1412,8 +1358,7 @@ pub unsafe extern "C" fn ee_ge_tex_corner(p: *mut EeGeTexture) -> *const EeGeTex
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_frame_uv_size(p: *mut EeGeTexture) -> f32 {
+pub unsafe fn ee_ge_tex_frame_uv_size(p: *mut EeGeTexture) -> f32 {
     // SAFETY: the caller's contract
     unsafe { tx(p).frame_uv_size }
 }
@@ -1422,8 +1367,7 @@ pub unsafe extern "C" fn ee_ge_tex_frame_uv_size(p: *mut EeGeTexture) -> f32 {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_frames(p: *mut EeGeTexture) -> *const *mut c_void {
+pub unsafe fn ee_ge_tex_frames(p: *mut EeGeTexture) -> *const *mut c_void {
     // SAFETY: the caller's contract
     unsafe { tx(p).frames.as_ref().map_or(std::ptr::null(), |f| f.as_ptr() as *const *mut c_void) }
 }
@@ -1433,8 +1377,7 @@ pub unsafe extern "C" fn ee_ge_tex_frames(p: *mut EeGeTexture) -> *const *mut c_
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tex_frame_texture(p: *mut EeGeTexture, frame: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_tex_frame_texture(p: *mut EeGeTexture, frame: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe {
         let i = if tx(p).frame_format == 0 { frame } else { 0 };

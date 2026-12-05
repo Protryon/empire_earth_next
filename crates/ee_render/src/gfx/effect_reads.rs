@@ -101,8 +101,7 @@ static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
 ///
 /// # Safety
 /// `layout` points to a layout the C++ filled.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_object_layout_set(layout: *const EeGfxObjectLayout) {
+pub unsafe fn ee_gfx_object_layout_set(layout: *const EeGfxObjectLayout) {
     // SAFETY: the caller's contract
     let l = unsafe { *layout };
     assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");

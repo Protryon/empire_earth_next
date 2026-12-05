@@ -661,8 +661,7 @@ unsafe fn c_name<'a>(name: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// `name` is NULL or NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_orbital_speed(name: *const c_char) -> f32 {
+pub unsafe fn ee_gfx_orbital_speed(name: *const c_char) -> f32 {
     // SAFETY: the caller's contract
     orbital_speed(unsafe { c_name(name) })
 }

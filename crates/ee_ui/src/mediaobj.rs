@@ -136,13 +136,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
 ///
 /// # Safety
 /// As [`bitmap_call`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bitmap_call(
-    rec: *mut EeUiBitmapFields,
-    host: EeUiHostFn,
-    call: EeUiBitmapCall,
-    a: isize,
-) -> isize {
+pub unsafe fn ee_ui_bitmap_call(rec: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUiBitmapCall, a: isize) -> isize {
     // SAFETY: the contract
     unsafe { bitmap_call(rec, host, call, a) }
 }

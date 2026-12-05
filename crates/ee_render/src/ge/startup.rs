@@ -136,8 +136,7 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> c
 
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_ge_initialize(_instance: *mut c_void) -> c_long {
+pub fn ee_ge_initialize(_instance: *mut c_void) -> c_long {
     initialize(&mut ee_base::shim::ShimFfi, &mut Lists)
 }
 

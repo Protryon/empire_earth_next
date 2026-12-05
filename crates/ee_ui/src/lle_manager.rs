@@ -196,8 +196,7 @@ pub(crate) fn event_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_host(
+pub unsafe fn ee_ui_event_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
     a: isize,
@@ -347,21 +346,18 @@ pub unsafe extern "C" fn ee_ui_manager_destroy(manager: *mut crate::managerobj::
 static MOUSE_LEFT_HANDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// `UIManager::sMouseLeftHanded`.
-#[no_mangle]
-pub extern "C" fn ee_ui_mouse_left_handed() -> bool {
+pub fn ee_ui_mouse_left_handed() -> bool {
     MOUSE_LEFT_HANDED.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// `UIManager::sMouseLeftHanded = left`.
-#[no_mangle]
-pub extern "C" fn ee_ui_mouse_set_left_handed(left: bool) {
+pub fn ee_ui_mouse_set_left_handed(left: bool) {
     MOUSE_LEFT_HANDED.store(left, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// `UIManager::SetMouseLeftHanded` (the C++ member's body).
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub extern "C" fn ee_ui_manager_set_mouse_left_handed(left: bool) {
+pub fn ee_ui_manager_set_mouse_left_handed(left: bool) {
     set_mouse_left_handed(&mut crate::lle_cpp::Ffi, left);
 }
 

@@ -93,8 +93,7 @@ impl VolcanoTerrain for CppVolcanoTerrain {
 }
 
 /// The volcano mesh's sizes for an area `width` wide.
-#[no_mangle]
-pub extern "C" fn ee_gfx_volcano_sizes(width: f32) -> EeGfxVolcanoSizes {
+pub fn ee_gfx_volcano_sizes(width: f32) -> EeGfxVolcanoSizes {
     volcano::sizes(width)
 }
 
@@ -104,8 +103,7 @@ pub extern "C" fn ee_gfx_volcano_sizes(width: f32) -> EeGfxVolcanoSizes {
 ///
 /// # Safety
 /// `pixels` holds `18 row + 19` pixels (or is null); the arrays hold `count` each (or are null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_volcano_image(
+pub unsafe fn ee_gfx_volcano_image(
     height_scale: f32,
     side: i32,
     pixels: *const u32,
@@ -128,8 +126,7 @@ pub unsafe extern "C" fn ee_gfx_volcano_image(
 ///
 /// # Safety
 /// `area` is valid; the arrays hold their counts (or are null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_volcano_build(
+pub unsafe fn ee_gfx_volcano_build(
     area: *const EeGfxVolcanoArea,
     colors: *const EeGfxColor,
     terrain: EeGfxVolcanoTerrain,

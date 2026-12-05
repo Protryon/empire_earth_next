@@ -501,8 +501,7 @@ unsafe fn side_planes(planes: *const Ge3DPlane) -> Option<[Ge3DPlane; 4]> {
 ///
 /// # Safety
 /// `host`, `models`, `view` and `point` are valid; `entries` holds `count` entries the callbacks do not touch.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_pick_find_unit(
+pub unsafe fn ee_gfx_pick_find_unit(
     host: *const EeGfxPickHost,
     models: *const EeGePhysicalModels,
     entries: *mut EeGfxPickEntry,
@@ -525,9 +524,8 @@ pub unsafe extern "C" fn ee_gfx_pick_find_unit(
 ///
 /// # Safety
 /// `host` and `models` are valid; `entries` holds `count` entries; `planes` as said.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_gfx_pick_box(
+pub unsafe fn ee_gfx_pick_box(
     host: *const EeGfxPickHost,
     models: *const EeGePhysicalModels,
     entries: *mut EeGfxPickEntry,

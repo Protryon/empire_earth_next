@@ -45,8 +45,7 @@ static VIEWPORT: Mutex<Option<ViewportAt>> = Mutex::new(None);
 ///
 /// # Safety
 /// `view` is NULL or its pointers are a live mouse's members until the next call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_input_mouse_set(view: *const EeGfxMouseView) {
+pub unsafe fn ee_gfx_input_mouse_set(view: *const EeGfxMouseView) {
     // SAFETY: the caller's contract
     *MOUSE.lock().unwrap() = (!view.is_null()).then(|| unsafe { *view });
 }
@@ -55,8 +54,7 @@ pub unsafe extern "C" fn ee_gfx_input_mouse_set(view: *const EeGfxMouseView) {
 ///
 /// # Safety
 /// `viewport` is NULL or a `GEViewport` that lives until the next call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_main_viewport_set(viewport: *mut GeViewport) {
+pub unsafe fn ee_gfx_main_viewport_set(viewport: *mut GeViewport) {
     *VIEWPORT.lock().unwrap() = (!viewport.is_null()).then_some(ViewportAt(viewport));
 }
 

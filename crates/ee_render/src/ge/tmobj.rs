@@ -1056,8 +1056,7 @@ impl EeGeTerrainMesh {
 ///
 /// # Safety
 /// `host` serves `owner` (the C++ mesh) for the object's life.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_new(host: EeGeTmHostFn, owner: *mut c_void) -> *mut EeGeTerrainMesh {
+pub unsafe fn ee_ge_tm_new(host: EeGeTmHostFn, owner: *mut c_void) -> *mut EeGeTerrainMesh {
     // SAFETY: the function's contract
     unsafe { EeGeTerrainMesh::create(host, owner as usize) }
 }
@@ -1066,8 +1065,7 @@ pub unsafe extern "C" fn ee_ge_tm_new(host: EeGeTmHostFn, owner: *mut c_void) ->
 ///
 /// # Safety
 /// `p` came from `ee_ge_tm_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_destroy(p: *mut EeGeTerrainMesh) {
+pub unsafe fn ee_ge_tm_destroy(p: *mut EeGeTerrainMesh) {
     // SAFETY: the function's contract
     unsafe { EeGeTerrainMesh::destroy(p) }
 }
@@ -1076,8 +1074,7 @@ pub unsafe extern "C" fn ee_ge_tm_destroy(p: *mut EeGeTerrainMesh) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_get(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> c_ulong {
+pub unsafe fn ee_ge_tm_get(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> c_ulong {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     match what {
@@ -1104,8 +1101,7 @@ pub unsafe extern "C" fn ee_ge_tm_get(p: *const EeGeTerrainMesh, what: EeGeTmVal
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 {
+pub unsafe fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     match what {
@@ -1121,8 +1117,7 @@ pub unsafe extern "C" fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmV
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_set_water_percentage(p: *mut EeGeTerrainMesh, percentage: f32) {
+pub unsafe fn ee_ge_tm_set_water_percentage(p: *mut EeGeTerrainMesh, percentage: f32) {
     // SAFETY: the function's contract
     unsafe { (*p).visible_water_percentage = percentage };
 }
@@ -1131,8 +1126,7 @@ pub unsafe extern "C" fn ee_ge_tm_set_water_percentage(p: *mut EeGeTerrainMesh, 
 ///
 /// # Safety
 /// `p` is live; `which` < 4.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_plane(p: *const EeGeTerrainMesh, which: u32) -> *const Ge3DPlane {
+pub unsafe fn ee_ge_tm_plane(p: *const EeGeTerrainMesh, which: u32) -> *const Ge3DPlane {
     // SAFETY: the function's contract
     unsafe { &(*p).a.planes[which as usize] }
 }
@@ -1142,8 +1136,7 @@ pub unsafe extern "C" fn ee_ge_tm_plane(p: *const EeGeTerrainMesh, which: u32) -
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_is_edge_tile(p: *const EeGeTerrainMesh, x: c_long, y: c_long, which: u32) -> bool {
+pub unsafe fn ee_ge_tm_is_edge_tile(p: *const EeGeTerrainMesh, x: c_long, y: c_long, which: u32) -> bool {
     // SAFETY: the function's contract
     let e = unsafe { &(*p).edges };
     let left = x.wrapping_add(y) == e[0];
@@ -1178,8 +1171,7 @@ pub unsafe extern "C" fn ee_ge_tm_is_valid(p: *const EeGeTerrainMesh, x: c_ulong
 ///
 /// # Safety
 /// `p` is live and the point exists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_point(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const GeTmPoint {
+pub unsafe fn ee_ge_tm_point(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const GeTmPoint {
     // SAFETY: the function's contract
     unsafe { (*p).point(x, y) }
 }
@@ -1188,8 +1180,7 @@ pub unsafe extern "C" fn ee_ge_tm_point(p: *const EeGeTerrainMesh, x: c_ulong, y
 ///
 /// # Safety
 /// `p` is live and the point exists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_vertex_color(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const f32 {
+pub unsafe fn ee_ge_tm_vertex_color(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const f32 {
     // SAFETY: the function's contract
     unsafe {
         let index = (*(*p).point(x, y)).color_table_index;
@@ -1201,8 +1192,7 @@ pub unsafe extern "C" fn ee_ge_tm_vertex_color(p: *const EeGeTerrainMesh, x: c_u
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_water_color(p: *const EeGeTerrainMesh) -> *const f32 {
+pub unsafe fn ee_ge_tm_water_color(p: *const EeGeTerrainMesh) -> *const f32 {
     // SAFETY: the function's contract
     unsafe { (*p).a.water_color.as_ptr() }
 }
@@ -1211,8 +1201,7 @@ pub unsafe extern "C" fn ee_ge_tm_water_color(p: *const EeGeTerrainMesh) -> *con
 ///
 /// # Safety
 /// `p` is live and the tile exists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_tile(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const GeTmTile {
+pub unsafe fn ee_ge_tm_tile(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> *const GeTmTile {
     // SAFETY: the function's contract
     unsafe { (*p).tile(x, y) }
 }
@@ -1223,14 +1212,7 @@ pub unsafe extern "C" fn ee_ge_tm_tile(p: *const EeGeTerrainMesh, x: c_ulong, y:
 ///
 /// # Safety
 /// `p` is live and the tile exists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_tile_edit(
-    p: *mut EeGeTerrainMesh,
-    x: c_ulong,
-    y: c_ulong,
-    what: u32,
-    value: c_ulong,
-) {
+pub unsafe fn ee_ge_tm_tile_edit(p: *mut EeGeTerrainMesh, x: c_ulong, y: c_ulong, what: u32, value: c_ulong) {
     // SAFETY: the function's contract
     unsafe {
         let m = &mut *p;
@@ -1254,8 +1236,7 @@ pub unsafe extern "C" fn ee_ge_tm_tile_edit(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_is_space_tile(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> bool {
+pub unsafe fn ee_ge_tm_is_space_tile(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong) -> bool {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     // SAFETY: the tile is valid
@@ -1267,15 +1248,7 @@ pub unsafe extern "C" fn ee_ge_tm_is_space_tile(p: *const EeGeTerrainMesh, x: c_
 ///
 /// # Safety
 /// `p` is live and the point exists (and for 2 and 3 the colour set).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_point_edit(
-    p: *mut EeGeTerrainMesh,
-    x: c_ulong,
-    y: c_ulong,
-    what: u32,
-    value: c_ulong,
-    z: f32,
-) {
+pub unsafe fn ee_ge_tm_point_edit(p: *mut EeGeTerrainMesh, x: c_ulong, y: c_ulong, what: u32, value: c_ulong, z: f32) {
     // SAFETY: the function's contract
     unsafe {
         match what {
@@ -1292,8 +1265,7 @@ pub unsafe extern "C" fn ee_ge_tm_point_edit(
 ///
 /// # Safety
 /// `p` is live; the size makes at least one tile row.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_create_flat_mesh(p: *mut EeGeTerrainMesh, width: c_long, height: c_long) {
+pub unsafe fn ee_ge_tm_create_flat_mesh(p: *mut EeGeTerrainMesh, width: c_long, height: c_long) {
     // SAFETY: the function's contract
     unsafe { EeGeTerrainMesh::create_flat_mesh(p, width, height) }
 }
@@ -1302,8 +1274,7 @@ pub unsafe extern "C" fn ee_ge_tm_create_flat_mesh(p: *mut EeGeTerrainMesh, widt
 ///
 /// # Safety
 /// `p` is live; the tile under the position exists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_mesh_z(p: *const EeGeTerrainMesh, x: f32, y: f32) -> f32 {
+pub unsafe fn ee_ge_tm_mesh_z(p: *const EeGeTerrainMesh, x: f32, y: f32) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).view().mesh_z(x, y) }
 }
@@ -1312,8 +1283,7 @@ pub unsafe extern "C" fn ee_ge_tm_mesh_z(p: *const EeGeTerrainMesh, x: f32, y: f
 ///
 /// # Safety
 /// As `ee_ge_tm_mesh_z`; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_mesh_normal(p: *const EeGeTerrainMesh, x: f32, y: f32, out: *mut GeVector) {
+pub unsafe fn ee_ge_tm_mesh_normal(p: *const EeGeTerrainMesh, x: f32, y: f32, out: *mut GeVector) {
     // SAFETY: the function's contract
     unsafe { *out = (*p).view().mesh_normal(x, y) };
 }
@@ -1322,8 +1292,7 @@ pub unsafe extern "C" fn ee_ge_tm_mesh_normal(p: *const EeGeTerrainMesh, x: f32,
 ///
 /// # Safety
 /// `p` is live; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_closest_tile_line(
+pub unsafe fn ee_ge_tm_closest_tile_line(
     p: *const EeGeTerrainMesh,
     line: *const Ge3DLine,
     out_x: *mut c_long,
@@ -1342,8 +1311,7 @@ pub unsafe extern "C" fn ee_ge_tm_closest_tile_line(
 ///
 /// # Safety
 /// `p` is live; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_closest_tile_point(
+pub unsafe fn ee_ge_tm_closest_tile_point(
     p: *const EeGeTerrainMesh,
     point: *const Ge3DPoint,
     out_x: *mut c_long,
@@ -1361,12 +1329,7 @@ pub unsafe extern "C" fn ee_ge_tm_closest_tile_point(
 ///
 /// # Safety
 /// `p` is live; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_intersects(
-    p: *const EeGeTerrainMesh,
-    line: *const Ge3DLine,
-    distance: *mut f32,
-) -> bool {
+pub unsafe fn ee_ge_tm_intersects(p: *const EeGeTerrainMesh, line: *const Ge3DLine, distance: *mut f32) -> bool {
     // SAFETY: the function's contract
     unsafe {
         let line = *line;
@@ -1383,8 +1346,7 @@ pub unsafe extern "C" fn ee_ge_tm_intersects(
 ///
 /// # Safety
 /// `p` is live; the pointers are valid for those sizes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_rows_in_volume(
+pub unsafe fn ee_ge_tm_rows_in_volume(
     p: *const EeGeTerrainMesh,
     volume: *const Ge3DPoint,
     count: usize,
@@ -1414,12 +1376,7 @@ pub unsafe extern "C" fn ee_ge_tm_rows_in_volume(
 ///
 /// # Safety
 /// `p` is live; `colors` holds `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_register_color_set(
-    p: *mut EeGeTerrainMesh,
-    colors: *const c_ulong,
-    count: usize,
-) -> c_ulong {
+pub unsafe fn ee_ge_tm_register_color_set(p: *mut EeGeTerrainMesh, colors: *const c_ulong, count: usize) -> c_ulong {
     // SAFETY: the function's contract
     unsafe {
         let m = &mut *p;
@@ -1434,8 +1391,7 @@ pub unsafe extern "C" fn ee_ge_tm_register_color_set(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_register_texture_set(p: *mut EeGeTerrainMesh, set: *mut c_void) -> c_ulong {
+pub unsafe fn ee_ge_tm_register_texture_set(p: *mut EeGeTerrainMesh, set: *mut c_void) -> c_ulong {
     // SAFETY: the function's contract
     let m = unsafe { &mut *p };
     m.texture_sets.push(set as usize);
@@ -1446,8 +1402,7 @@ pub unsafe extern "C" fn ee_ge_tm_register_texture_set(p: *mut EeGeTerrainMesh, 
 ///
 /// # Safety
 /// `p` is live; `colors` holds `count` values; `out` is valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_register_color_set_out(
+pub unsafe fn ee_ge_tm_register_color_set_out(
     p: *mut EeGeTerrainMesh,
     colors: *const c_ulong,
     count: usize,
@@ -1462,8 +1417,7 @@ pub unsafe extern "C" fn ee_ge_tm_register_color_set_out(
 ///
 /// # Safety
 /// `p` is live; `out` is valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_register_texture_set_out(
+pub unsafe fn ee_ge_tm_register_texture_set_out(
     p: *mut EeGeTerrainMesh,
     set: *mut c_void,
     out: *mut c_ulong,
@@ -1477,8 +1431,7 @@ pub unsafe extern "C" fn ee_ge_tm_register_texture_set_out(
 ///
 /// # Safety
 /// `p` is live; the outs are valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_get_pair(
+pub unsafe fn ee_ge_tm_get_pair(
     p: *const EeGeTerrainMesh,
     a: EeGeTmVal,
     b: EeGeTmVal,
@@ -1496,8 +1449,7 @@ pub unsafe extern "C" fn ee_ge_tm_get_pair(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_texture_set(p: *const EeGeTerrainMesh, id: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_tm_texture_set(p: *const EeGeTerrainMesh, id: c_ulong) -> *mut c_void {
     // SAFETY: the function's contract
     let sets = unsafe { &(*p).texture_sets };
     sets.get(id as usize).copied().unwrap_or(0) as *mut c_void
@@ -1507,8 +1459,7 @@ pub unsafe extern "C" fn ee_ge_tm_texture_set(p: *const EeGeTerrainMesh, id: c_u
 ///
 /// # Safety
 /// `p` is live; `colors` holds `count` colours.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_set_color_table(p: *mut EeGeTerrainMesh, colors: *const [f32; 3], count: usize) {
+pub unsafe fn ee_ge_tm_set_color_table(p: *mut EeGeTerrainMesh, colors: *const [f32; 3], count: usize) {
     // SAFETY: the function's contract
     unsafe {
         let colors = if count == 0 { &[][..] } else { std::slice::from_raw_parts(colors, count) };
@@ -1520,8 +1471,7 @@ pub unsafe extern "C" fn ee_ge_tm_set_color_table(p: *mut EeGeTerrainMesh, color
 ///
 /// # Safety
 /// `p` is live; the texture set and colour set exist.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_set_global_water_state(
+pub unsafe fn ee_ge_tm_set_global_water_state(
     p: *mut EeGeTerrainMesh,
     set: c_ulong,
     colors: c_ulong,
@@ -1536,12 +1486,7 @@ pub unsafe extern "C" fn ee_ge_tm_set_global_water_state(
 ///
 /// # Safety
 /// `p` is live; `textures` holds `count` pointers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_set_space_cliff_textures(
-    p: *mut EeGeTerrainMesh,
-    textures: *const *mut c_void,
-    count: usize,
-) {
+pub unsafe fn ee_ge_tm_set_space_cliff_textures(p: *mut EeGeTerrainMesh, textures: *const *mut c_void, count: usize) {
     // SAFETY: the function's contract
     unsafe {
         (*p).space_cliff_textures = if count == 0 {
@@ -1556,8 +1501,7 @@ pub unsafe extern "C" fn ee_ge_tm_set_space_cliff_textures(
 ///
 /// # Safety
 /// `p` is live and has rows.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_update_fog_of_war(p: *mut EeGeTerrainMesh, all_visible: bool) {
+pub unsafe fn ee_ge_tm_update_fog_of_war(p: *mut EeGeTerrainMesh, all_visible: bool) {
     // SAFETY: the function's contract
     unsafe { (*p).update_fog_of_war(all_visible) }
 }
@@ -1566,8 +1510,7 @@ pub unsafe extern "C" fn ee_ge_tm_update_fog_of_war(p: *mut EeGeTerrainMesh, all
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_update_water_animation(p: *mut EeGeTerrainMesh) {
+pub unsafe fn ee_ge_tm_update_water_animation(p: *mut EeGeTerrainMesh) {
     // SAFETY: the function's contract
     unsafe { EeGeTerrainMesh::update_water_animation(p) }
 }
@@ -1577,8 +1520,7 @@ pub unsafe extern "C" fn ee_ge_tm_update_water_animation(p: *mut EeGeTerrainMesh
 ///
 /// # Safety
 /// `p` is live and has rows; `viewport` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_update_visible_terrain(
+pub unsafe fn ee_ge_tm_update_visible_terrain(
     p: *mut EeGeTerrainMesh,
     viewport: *const GeViewport,
     orthographic: bool,
@@ -1591,8 +1533,7 @@ pub unsafe extern "C" fn ee_ge_tm_update_visible_terrain(
 ///
 /// # Safety
 /// `p` is live; `file` is a live C++ `FSFile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_load(p: *mut EeGeTerrainMesh, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_tm_load(p: *mut EeGeTerrainMesh, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { EeGeTerrainMesh::load(p, &mut CppFileIo::from_raw(file)) }
 }
@@ -1601,8 +1542,7 @@ pub unsafe extern "C" fn ee_ge_tm_load(p: *mut EeGeTerrainMesh, file: *mut c_voi
 ///
 /// # Safety
 /// `p` is live; `file` is a live C++ `FSFile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_save(p: *const EeGeTerrainMesh, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_tm_save(p: *const EeGeTerrainMesh, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { (*p).save(&mut CppFileIo::from_raw(file)) }
 }
@@ -1611,8 +1551,7 @@ pub unsafe extern "C" fn ee_ge_tm_save(p: *const EeGeTerrainMesh, file: *mut c_v
 ///
 /// # Safety
 /// `p` is live; the row exists; `out` holds three values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_visible_row(p: *const EeGeTerrainMesh, index: c_ulong, out: *mut c_long) {
+pub unsafe fn ee_ge_tm_visible_row(p: *const EeGeTerrainMesh, index: c_ulong, out: *mut c_long) {
     // SAFETY: the function's contract
     unsafe {
         let rows = &(*p).visible_rows;
@@ -1625,8 +1564,7 @@ pub unsafe extern "C" fn ee_ge_tm_visible_row(p: *const EeGeTerrainMesh, index: 
 ///
 /// # Safety
 /// `p` is live, `index` one of its rows; the outs are valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_visible_row_parts(
+pub unsafe fn ee_ge_tm_visible_row_parts(
     p: *const EeGeTerrainMesh,
     index: c_ulong,
     out_y: *mut c_long,
@@ -1645,8 +1583,7 @@ pub unsafe extern "C" fn ee_ge_tm_visible_row_parts(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_render_vertices(p: *mut EeGeTerrainMesh, water: bool) -> *mut EeGeTmRenderVertex {
+pub unsafe fn ee_ge_tm_render_vertices(p: *mut EeGeTerrainMesh, water: bool) -> *mut EeGeTmRenderVertex {
     // SAFETY: the function's contract
     let a = unsafe { &mut (*p).a };
     if water {
@@ -1660,8 +1597,7 @@ pub unsafe extern "C" fn ee_ge_tm_render_vertices(p: *mut EeGeTerrainMesh, water
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_point_visibility(p: *mut EeGeTerrainMesh, water: bool) -> *mut u8 {
+pub unsafe fn ee_ge_tm_point_visibility(p: *mut EeGeTerrainMesh, water: bool) -> *mut u8 {
     // SAFETY: the function's contract
     let a = unsafe { &mut (*p).a };
     if water {
@@ -1675,13 +1611,7 @@ pub unsafe extern "C" fn ee_ge_tm_point_visibility(p: *mut EeGeTerrainMesh, wate
 ///
 /// # Safety
 /// `p` is live; the material exists; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_material(
-    p: *mut EeGeTerrainMesh,
-    water: bool,
-    index: c_ulong,
-    out: *mut EeGeTmMaterialView,
-) {
+pub unsafe fn ee_ge_tm_material(p: *mut EeGeTerrainMesh, water: bool, index: c_ulong, out: *mut EeGeTmMaterialView) {
     // SAFETY: the function's contract
     unsafe {
         let m = &mut (*p).materials(water)[index as usize];
@@ -1701,8 +1631,7 @@ pub unsafe extern "C" fn ee_ge_tm_material(
 ///
 /// # Safety
 /// `p` is live; the out arrays hold `capacity` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_material_map(
+pub unsafe fn ee_ge_tm_material_map(
     p: *const EeGeTerrainMesh,
     textures: *mut *mut c_void,
     indices: *mut c_ulong,
@@ -1724,11 +1653,7 @@ pub unsafe extern "C" fn ee_ge_tm_material_map(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_edge_vertices(
-    p: *const EeGeTerrainMesh,
-    cliff: bool,
-) -> *const *mut EeGeTmRenderVertex {
+pub unsafe fn ee_ge_tm_edge_vertices(p: *const EeGeTerrainMesh, cliff: bool) -> *const *mut EeGeTmRenderVertex {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     if cliff {
@@ -1742,8 +1667,7 @@ pub unsafe extern "C" fn ee_ge_tm_edge_vertices(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_edge_points(p: *const EeGeTerrainMesh, cliff: bool) -> *const Ge3DPoint {
+pub unsafe fn ee_ge_tm_edge_points(p: *const EeGeTerrainMesh, cliff: bool) -> *const Ge3DPoint {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     if cliff {

@@ -444,8 +444,7 @@ pub mod made {
     }
 
     /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
-    #[no_mangle]
-    pub extern "C" fn ee_ge_bitmap_make() -> *mut c_void {
+    pub fn ee_ge_bitmap_make() -> *mut c_void {
         // SAFETY: the deletion frees exactly what this makes
         let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
@@ -458,8 +457,7 @@ pub mod made {
     ///
     /// # Safety
     /// `font` is NULL or a live `GEFont`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
+    pub unsafe fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
         let b = Box::into_raw(Box::new(core::ptr::null_mut::<EeGeText>()));
         // SAFETY: the caller's contract; the box is live until [`ee_ge_text_free`]
         unsafe { *b = ee_ge_game_text_new(b.cast(), font) };
@@ -470,8 +468,7 @@ pub mod made {
     ///
     /// # Safety
     /// `text` is NULL or from [`ee_ge_text_make`], not used again.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ge_text_free(text: *mut c_void) {
+    pub unsafe fn ee_ge_text_free(text: *mut c_void) {
         if text.is_null() {
             return;
         }

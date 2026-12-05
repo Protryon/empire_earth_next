@@ -1957,8 +1957,7 @@ fn mouse_event(ev: FormMouseEvent) -> usize {
 // ---- the C ABI
 
 /// A new Rust form for the C++ `form`: `UIForm(controls, groups, manager, id, gdi)`.
-#[no_mangle]
-pub extern "C" fn ee_ui_form_new(
+pub fn ee_ui_form_new(
     form: *mut c_void,
     host: EeUiHostFn,
     controls: c_ulong,

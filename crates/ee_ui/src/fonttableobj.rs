@@ -150,8 +150,7 @@ fn delete_all(h: Host) {
 ///
 /// # Safety
 /// The host answers the ops; the arguments are the call's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_font_tables(
+pub unsafe fn ee_ui_font_tables(
     call: EeUiFontsCall,
     a: isize,
     b: isize,

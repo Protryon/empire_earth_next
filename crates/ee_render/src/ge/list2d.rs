@@ -78,16 +78,14 @@ static DIRECT: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 /// The game's executor and the primitives' vertex host (`GEVertexHost`), set once by the C++ (`GERasterizer`'s
 /// constructor).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
+pub unsafe fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
     EXEC.store(exec.map_or(0, |f| f as usize), Ordering::Release);
     VERTEX_HOST.store(vertex_host.map_or(0, |f| f as usize), Ordering::Release);
 }
 
 /// `rasterizer` (a `GERasterizer*`) draws through `dx7` (its `EeDx7Rasterizer*`); null `dx7` forgets it (the
 /// rasterizer's destructor).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_draw2d_direct(rasterizer: *mut c_void, dx7: *mut c_void) {
+pub unsafe fn ee_ge_draw2d_direct(rasterizer: *mut c_void, dx7: *mut c_void) {
     let mut d = DIRECT.lock().unwrap_or_else(|e| e.into_inner());
     if dx7.is_null() {
         d.remove(&(rasterizer as usize));
@@ -470,8 +468,7 @@ pub unsafe fn bitmap_set_opacity(handle: usize, opacity: f32) {
 
 /// A rectangle filled with a colour at an opacity (`GERhombus r; r.SetColor; r.SetRectangle; r.SetOpacity;
 /// Draw(&r)`) -> the draw's result.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_draw2d_fill(
+pub unsafe fn ee_ge_draw2d_fill(
     rasterizer: *mut c_void,
     screen: c_ulong,
     rect: *const GeRectangle,

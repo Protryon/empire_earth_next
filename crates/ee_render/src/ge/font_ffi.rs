@@ -59,8 +59,7 @@ unsafe fn terminated<'a>(text: *const c_char) -> &'a [u8] {
 ///
 /// # Safety
 /// The pointers are valid; `text` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_extent(
+pub unsafe fn ee_ge_text_extent(
     ops: *const GeTextOps,
     font: *const c_void,
     text: *const c_char,

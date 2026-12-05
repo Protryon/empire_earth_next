@@ -441,8 +441,7 @@ impl TagModels for CppModels {
 // ---- the C interface (EEGraphicObject.cpp; the readers through ee/EEGraphicObject.h)
 
 /// A new, empty store (the first load).
-#[no_mangle]
-pub extern "C" fn ee_gfx_tags_new() -> *mut EeGfxGraphicTags {
+pub fn ee_gfx_tags_new() -> *mut EeGfxGraphicTags {
     Box::into_raw(Box::default())
 }
 
@@ -450,8 +449,7 @@ pub extern "C" fn ee_gfx_tags_new() -> *mut EeGfxGraphicTags {
 ///
 /// # Safety
 /// `p` is NULL or a store of [`ee_gfx_tags_new`], not used again; its models are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
+pub unsafe fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
     if p.is_null() {
         return;
     }
@@ -465,8 +463,7 @@ pub unsafe extern "C" fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
 ///
 /// # Safety
 /// `p` is a live store; `model` and `part0` live models (or `part0` NULL); the pointers valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_collect(
+pub unsafe fn ee_gfx_tags_collect(
     p: *mut EeGfxGraphicTags,
     part: c_ulong,
     model: *mut c_void,
@@ -494,12 +491,7 @@ pub unsafe extern "C" fn ee_gfx_tags_collect(
 ///
 /// # Safety
 /// `p` is NULL or a live store.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_find(
-    p: *const EeGfxGraphicTags,
-    model: *const c_void,
-    kind: c_long,
-) -> *mut EeGfxTagList {
+pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: *const c_void, kind: c_long) -> *mut EeGfxTagList {
     if p.is_null() {
         return std::ptr::null_mut();
     }
@@ -511,8 +503,7 @@ pub unsafe extern "C" fn ee_gfx_tags_find(
 ///
 /// # Safety
 /// `p` is NULL or a live store.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: c_long) -> *const Ge3DPoint {
+pub unsafe fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: c_long) -> *const Ge3DPoint {
     if p.is_null() {
         return std::ptr::null();
     }
@@ -527,8 +518,7 @@ pub unsafe extern "C" fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: c_lo
 ///
 /// # Safety
 /// `p` is NULL or a live store whose models are live; `color` is three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: c_ulong, color: *const f32) {
+pub unsafe fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: c_ulong, color: *const f32) {
     if p.is_null() {
         return;
     }
@@ -540,8 +530,7 @@ pub unsafe extern "C" fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part:
 ///
 /// # Safety
 /// `p` is NULL or a live store whose models are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: c_ulong) {
+pub unsafe fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: c_ulong) {
     if p.is_null() {
         return;
     }

@@ -354,8 +354,7 @@ impl TerrainHost for Host {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: c_ulong, bitmap: Handle) -> c_long {
+pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: c_ulong, bitmap: Handle) -> c_long {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_bitmap(&mut h, bitmap);
     if digest2d::enabled() {
@@ -382,13 +381,7 @@ fn digest_texture(h: &mut Host, texture: Handle) -> Option<(f32, [f32; 2], isize
     Some((size, corner, frame, count))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_lines(
-    rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
-    lines: Handle,
-    count: c_ulong,
-) -> c_long {
+pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: c_ulong, lines: Handle, count: c_ulong) -> c_long {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_lines(&mut h, lines, count as u32);
     if digest2d::enabled() {
@@ -403,8 +396,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_lines(
     r
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: c_ulong, rhombus: Handle) -> c_long {
+pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: c_ulong, rhombus: Handle) -> c_long {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_rhombus(&mut h, rhombus);
     if digest2d::enabled() {
@@ -416,9 +408,8 @@ pub unsafe extern "C" fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen
 }
 
 /// `Draw(GEPolygonArray&, ...)`: `vertex_type` 1 is coloured.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_dx7r_draw_polygon_array(
+pub unsafe fn ee_dx7r_draw_polygon_array(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     indices: *const u16,
@@ -439,8 +430,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_polygon_array(
     )
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_model(
+pub unsafe fn ee_dx7r_draw_model(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     model: Handle,
@@ -451,9 +441,8 @@ pub unsafe extern "C" fn ee_dx7r_draw_model(
 }
 
 /// `Draw3DLine`: `points` is `count` `(x, y, z, advance)` records.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_dx7r_draw_3d_line(
+pub unsafe fn ee_dx7r_draw_3d_line(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     points: *const [f32; 4],
@@ -474,8 +463,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_3d_line(
 }
 
 /// `Draw(GETerrainMesh&)`: `mesh` is the mesh's Rust object (`GETerrainMesh::GetRust`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_terrain(
+pub unsafe fn ee_dx7r_draw_terrain(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     mesh: *mut EeGeTerrainMesh,
@@ -491,8 +479,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_terrain(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_water(
+pub unsafe fn ee_dx7r_draw_water(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     mesh: *mut EeGeTerrainMesh,
@@ -508,9 +495,8 @@ pub unsafe extern "C" fn ee_dx7r_draw_water(
 }
 
 /// `DrawGridLines`: `lines` is `count` `(x1, y1, x2, y2)` records.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_dx7r_draw_grid_lines(
+pub unsafe fn ee_dx7r_draw_grid_lines(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     mesh: *mut EeGeTerrainMesh,
@@ -537,8 +523,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_grid_lines(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_terrain_grid(
+pub unsafe fn ee_dx7r_draw_terrain_grid(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     mesh: *mut EeGeTerrainMesh,
@@ -553,9 +538,8 @@ pub unsafe extern "C" fn ee_dx7r_draw_terrain_grid(
 }
 
 /// `DrawTerrainHighlight`: `color` is a `GEColor`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_dx7r_draw_terrain_highlight(
+pub unsafe fn ee_dx7r_draw_terrain_highlight(
     rast: *mut EeDx7Rasterizer,
     screen: c_ulong,
     mesh: *mut EeGeTerrainMesh,
@@ -577,12 +561,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_terrain_highlight(
 }
 
 /// `Light`: the base's computed ambient colour.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_light_terrain(
-    rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
-    mesh: *mut EeGeTerrainMesh,
-) {
+pub unsafe fn ee_dx7r_light_terrain(rast: *mut EeDx7Rasterizer, screen: c_ulong, mesh: *mut EeGeTerrainMesh) {
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
@@ -592,8 +571,7 @@ pub unsafe extern "C" fn ee_dx7r_light_terrain(
 }
 
 /// `TransformToCamera`: `viewport` is the `GEViewport` given; the base's water ripple and the water clock.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_transform_to_camera(
+pub unsafe fn ee_dx7r_transform_to_camera(
     rast: *mut EeDx7Rasterizer,
     mesh: *mut EeGeTerrainMesh,
     viewport: *const c_void,
@@ -827,8 +805,7 @@ unsafe fn text_info(text: Handle) -> TextInfo {
 }
 
 /// `DX7TextBounds` of a `GEText*`: `clip` may be null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect, out: *mut TextRect) {
+pub unsafe fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect, out: *mut TextRect) {
     let info = unsafe { text_info(text) };
     let bounds = draw2d::text_bounds(&mut TextPlat { target: core::ptr::null() }, &info, unsafe { clip.as_ref() });
     unsafe { *out = bounds };
@@ -868,8 +845,7 @@ pub unsafe extern "C" fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect
 
 /// `DX7DrawTextPlat` (the `GXSurface::DrawText` callback) of a `GEText*`. `target` is the `PlatFontTarget*`. Returns false when the
 /// font has no OS font.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_text_draw(
+pub unsafe fn ee_dx7r_text_draw(
     text: Handle,
     clip: *const TextRect,
     origin_x: c_long,
@@ -935,8 +911,7 @@ extern "C" fn text_job_draw(
 ///
 /// # Safety
 /// `text` is a live `GEText*`, `clip` null or valid, `surface` a live GX surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, surface: *mut c_void) -> c_long {
+pub unsafe fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, surface: *mut c_void) -> c_long {
     let mut job = TextJob { text, clip, result: 0 };
     let mut bounds = TextRect { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: the caller's contract

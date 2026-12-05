@@ -459,8 +459,7 @@ pub type EeGeBmpQuad = [*mut c_void; 4];
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_bmp_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_new(host: EeGeBmpHostFn, owner: *mut c_void) -> *mut EeGeBitmap {
+pub unsafe fn ee_ge_bmp_new(host: EeGeBmpHostFn, owner: *mut c_void) -> *mut EeGeBitmap {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::create(host, owner as usize) }
 }
@@ -469,8 +468,7 @@ pub unsafe extern "C" fn ee_ge_bmp_new(host: EeGeBmpHostFn, owner: *mut c_void) 
 ///
 /// # Safety
 /// `p` is live (freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_destroy(p: *mut EeGeBitmap) {
+pub unsafe fn ee_ge_bmp_destroy(p: *mut EeGeBitmap) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::destroy(p) }
 }
@@ -479,8 +477,7 @@ pub unsafe extern "C" fn ee_ge_bmp_destroy(p: *mut EeGeBitmap) {
 ///
 /// # Safety
 /// `p` is live; the rectangles are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_stretch(
+pub unsafe fn ee_ge_bmp_stretch(
     p: *mut EeGeBitmap,
     texture: *const GeRectangle,
     source: *const GeRectangle,
@@ -495,8 +492,7 @@ pub unsafe extern "C" fn ee_ge_bmp_stretch(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_flip(p: *mut EeGeBitmap, vertical: bool) {
+pub unsafe fn ee_ge_bmp_flip(p: *mut EeGeBitmap, vertical: bool) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::set_uvs(p, if vertical { &UVS_FLIP_VERTICALLY } else { &UVS_FLIP_HORIZONTALLY }) }
 }
@@ -505,8 +501,7 @@ pub unsafe extern "C" fn ee_ge_bmp_flip(p: *mut EeGeBitmap, vertical: bool) {
 ///
 /// # Safety
 /// `p` is live; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_colors(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_colors(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         for (i, o) in (*out).iter().enumerate() {
@@ -519,8 +514,7 @@ pub unsafe extern "C" fn ee_ge_bmp_colors(p: *mut EeGeBitmap, out: *const EeGeBm
 ///
 /// # Safety
 /// `p` is live; the inputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_colors(p: *mut EeGeBitmap, colors: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_set_colors(p: *mut EeGeBitmap, colors: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         for (i, c) in (*colors).iter().enumerate() {
@@ -550,8 +544,7 @@ pub enum EeGeBmpQuadCall {
 ///
 /// # Safety
 /// `p` is live; the corners are valid for what `call` reads or writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_quad(
+pub unsafe fn ee_ge_bmp_quad(
     p: *mut EeGeBitmap,
     call: EeGeBmpQuadCall,
     a: *const c_void,
@@ -576,8 +569,7 @@ pub unsafe extern "C" fn ee_ge_bmp_quad(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_values(p: *mut EeGeBitmap, z: bool, a: f32, b: f32, c: f32, d: f32) {
+pub unsafe fn ee_ge_bmp_set_values(p: *mut EeGeBitmap, z: bool, a: f32, b: f32, c: f32, d: f32) {
     // SAFETY: the caller's contract
     unsafe {
         if z {
@@ -592,8 +584,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_values(p: *mut EeGeBitmap, z: bool, a: f3
 ///
 /// # Safety
 /// `p` is live; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_locations(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_locations(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         let points = EeGeBitmap::points(p);
@@ -607,8 +598,7 @@ pub unsafe extern "C" fn ee_ge_bmp_locations(p: *mut EeGeBitmap, out: *const EeG
 ///
 /// # Safety
 /// `p` is live; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_depths(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_depths(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         let points = EeGeBitmap::points(p);
@@ -622,8 +612,7 @@ pub unsafe extern "C" fn ee_ge_bmp_depths(p: *mut EeGeBitmap, out: *const EeGeBm
 ///
 /// # Safety
 /// `p` is live; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_opacities(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_opacities(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         let vertices = bm(p).vertices;
@@ -637,8 +626,7 @@ pub unsafe extern "C" fn ee_ge_bmp_opacities(p: *mut EeGeBitmap, out: *const EeG
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_opacities(p: *mut EeGeBitmap, opacities: *const [f32; 4]) {
+pub unsafe fn ee_ge_bmp_set_opacities(p: *mut EeGeBitmap, opacities: *const [f32; 4]) {
     // SAFETY: the caller's contract
     unsafe {
         let vertices = bm(p).vertices;
@@ -652,8 +640,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_opacities(p: *mut EeGeBitmap, opacities: 
 ///
 /// # Safety
 /// `p` is live; the outputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_uvs(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_uvs(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         for (i, o) in (*out).iter().enumerate() {
@@ -666,8 +653,7 @@ pub unsafe extern "C" fn ee_ge_bmp_uvs(p: *mut EeGeBitmap, out: *const EeGeBmpQu
 ///
 /// # Safety
 /// `p` is live; the inputs are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_uvs(p: *mut EeGeBitmap, uvs: *const EeGeBmpQuad) {
+pub unsafe fn ee_ge_bmp_set_uvs(p: *mut EeGeBitmap, uvs: *const EeGeBmpQuad) {
     // SAFETY: the caller's contract
     unsafe {
         for (i, uv) in (*uvs).iter().enumerate() {
@@ -680,8 +666,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_uvs(p: *mut EeGeBitmap, uvs: *const EeGeB
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_depths(p: *mut EeGeBitmap, z: *const [f32; 4]) {
+pub unsafe fn ee_ge_bmp_set_depths(p: *mut EeGeBitmap, z: *const [f32; 4]) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::set_z_per_vertex(p, *z) }
 }
@@ -690,8 +675,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_depths(p: *mut EeGeBitmap, z: *const [f32
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_location(p: *mut EeGeBitmap, location: *const Ge2DPoint) {
+pub unsafe fn ee_ge_bmp_set_location(p: *mut EeGeBitmap, location: *const Ge2DPoint) {
     // SAFETY: the caller's contract
     unsafe {
         bm(p).location = *location;
@@ -703,8 +687,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_location(p: *mut EeGeBitmap, location: *c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_rotation(p: *mut EeGeBitmap, rotation: f32) {
+pub unsafe fn ee_ge_bmp_set_rotation(p: *mut EeGeBitmap, rotation: f32) {
     // SAFETY: the caller's contract
     unsafe {
         bm(p).rotation = rotation;
@@ -716,8 +699,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_rotation(p: *mut EeGeBitmap, rotation: f3
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_xy_scale(p: *mut EeGeBitmap, x: f32, y: f32) {
+pub unsafe fn ee_ge_bmp_set_xy_scale(p: *mut EeGeBitmap, x: f32, y: f32) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::set_xy_scale(p, x, y) }
 }
@@ -726,8 +708,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_xy_scale(p: *mut EeGeBitmap, x: f32, y: f
 ///
 /// # Safety
 /// `p` is live; `texture` a texture or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_set_texture(p: *mut EeGeBitmap, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_bmp_set_texture(p: *mut EeGeBitmap, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::set_texture(p, texture as usize, screen) }
 }
@@ -736,8 +717,7 @@ pub unsafe extern "C" fn ee_ge_bmp_set_texture(p: *mut EeGeBitmap, texture: *mut
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_getf(p: *mut EeGeBitmap, field: EeGeBmpFloat) -> f32 {
+pub unsafe fn ee_ge_bmp_getf(p: *mut EeGeBitmap, field: EeGeBmpFloat) -> f32 {
     // SAFETY: the caller's contract
     let b = unsafe { bm(p) };
     match field {
@@ -753,8 +733,7 @@ pub unsafe extern "C" fn ee_ge_bmp_getf(p: *mut EeGeBitmap, field: EeGeBmpFloat)
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_location(p: *mut EeGeBitmap) -> *const Ge2DPoint {
+pub unsafe fn ee_ge_bmp_location(p: *mut EeGeBitmap) -> *const Ge2DPoint {
     // SAFETY: the caller's contract
     unsafe { &bm(p).location }
 }
@@ -763,8 +742,7 @@ pub unsafe extern "C" fn ee_ge_bmp_location(p: *mut EeGeBitmap) -> *const Ge2DPo
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_texture(p: *mut EeGeBitmap, screen: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_bmp_texture(p: *mut EeGeBitmap, screen: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { bm(p).textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void }
 }
@@ -773,8 +751,7 @@ pub unsafe extern "C" fn ee_ge_bmp_texture(p: *mut EeGeBitmap, screen: c_ulong) 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bmp_vertices(p: *mut EeGeBitmap) -> *mut c_void {
+pub unsafe fn ee_ge_bmp_vertices(p: *mut EeGeBitmap) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { bm(p).vertices as *mut c_void }
 }

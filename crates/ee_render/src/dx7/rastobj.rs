@@ -1350,8 +1350,7 @@ pub enum EeDx7RastColor {
 }
 
 /// `DX7Rasterizer(inName)`: `base` is the `GERasterizer`'s object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_new(
+pub unsafe fn ee_dx7r_new(
     host: EeDx7RastHostFn,
     owner: *mut c_void,
     base: *mut EeGeRasterizer,
@@ -1365,8 +1364,7 @@ pub unsafe extern "C" fn ee_dx7r_new(
 ///
 /// # Safety
 /// As [`ee_dx7r_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_new_direct(
+pub unsafe fn ee_dx7r_new_direct(
     host: EeDx7RastHostFn,
     owner: *mut c_void,
     base: *mut EeGeRasterizer,
@@ -1380,39 +1378,19 @@ pub unsafe extern "C" fn ee_dx7r_new_direct(
     }
 }
 
-/// `~GERasterizer()` whole: with a DX7 rasterizer the 2D draw list forgets `owner` and the DX7 records go; then the
-/// base (its debug font and text, the drawing lock).
-///
-/// # Safety
-/// `base` is live, `dx7` live or null; neither is used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_destroy_all(owner: *mut c_void, base: *mut EeGeRasterizer, dx7: *mut EeDx7Rasterizer) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if !dx7.is_null() {
-            crate::ge::list2d::ee_ge_draw2d_direct(owner, core::ptr::null_mut());
-            ee_dx7r_destroy(dx7);
-        }
-        crate::ge::rastobj::ee_ge_rast_destroy(base);
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_destroy(p: *mut EeDx7Rasterizer) {
+pub unsafe fn ee_dx7r_destroy(p: *mut EeDx7Rasterizer) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::destroy(p) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_activate_rasterizer(p: *mut EeDx7Rasterizer) -> i32 {
+pub unsafe fn ee_dx7r_activate_rasterizer(p: *mut EeDx7Rasterizer) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::activate_rasterizer(p) }
 }
 
 /// `ActivateScreen`: `width`, `height` are the window's.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_dx7r_activate_screen(
+pub unsafe fn ee_dx7r_activate_screen(
     p: *mut EeDx7Rasterizer,
     screen: c_ulong,
     manager: *mut c_void,
@@ -1430,28 +1408,24 @@ pub unsafe extern "C" fn ee_dx7r_activate_screen(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_deactivate(p: *mut EeDx7Rasterizer) -> i32 {
+pub unsafe fn ee_dx7r_deactivate(p: *mut EeDx7Rasterizer) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::deactivate(p) };
     K_OK
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_begin_scene(p: *mut EeDx7Rasterizer, target: *mut c_void, screen: c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_begin_scene(p: *mut EeDx7Rasterizer, target: *mut c_void, screen: c_ulong) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::begin_scene(p, target, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_end_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_end_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::end_scene(p, screen) }
 }
 
 /// `Clear` (`color` a `GEColor`) or, `color` NULL, `ClearZBuffer` to `z`; `rect` is left, top, right, bottom.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_clear(
+pub unsafe fn ee_dx7r_clear(
     p: *mut EeDx7Rasterizer,
     ge_rect: *const [f32; 4],
     color: *const EeGeRastColor,
@@ -1471,13 +1445,7 @@ pub unsafe extern "C" fn ee_dx7r_clear(
 }
 
 /// `GetTotalVideoMemory` (`total`) or `GetAvailableVideoMemory`: `out` is written on success only.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_video_memory(
-    p: *mut EeDx7Rasterizer,
-    screen: c_ulong,
-    total: bool,
-    out: *mut c_ulong,
-) -> i32 {
+pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: c_ulong, total: bool, out: *mut c_ulong) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let (result, t, f) = EeDx7Rasterizer::video_memory(p, screen);
@@ -1489,8 +1457,7 @@ pub unsafe extern "C" fn ee_dx7r_video_memory(
 }
 
 /// `GetDirtyRectangleSupport` (`dirty`) or `GetCanModulateTextureAlpha`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: c_ulong, dirty: bool) -> bool {
+pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: c_ulong, dirty: bool) -> bool {
     // SAFETY: the caller's contract
     let (modulate, dirty_rectangles) = unsafe { EeDx7Rasterizer::card_flags(p, screen) };
     if dirty {
@@ -1501,8 +1468,7 @@ pub unsafe extern "C" fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: c_ul
 }
 
 /// `AddLight`: `light` is a `GELight`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_add_light(
+pub unsafe fn ee_dx7r_add_light(
     p: *mut EeDx7Rasterizer,
     light: *mut c_void,
     screen: c_ulong,
@@ -1516,25 +1482,17 @@ pub unsafe extern "C" fn ee_dx7r_add_light(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_update_light(
-    p: *mut EeDx7Rasterizer,
-    index: u32,
-    light: *mut c_void,
-    screen: c_ulong,
-) -> i32 {
+pub unsafe fn ee_dx7r_update_light(p: *mut EeDx7Rasterizer, index: u32, light: *mut c_void, screen: c_ulong) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::update_light(p, index, light, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_remove_all_lights(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_remove_all_lights(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::remove_all_lights(p, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: c_ulong, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: c_ulong, screen: c_ulong) {
     type R = EeDx7Rasterizer;
     // SAFETY: the caller's contract
     unsafe {
@@ -1557,8 +1515,7 @@ pub unsafe extern "C" fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSe
 }
 
 /// `SetAmbientIntensity` (`intensity`) or `SetAlphaTestingRefValue`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_float(p: *mut EeDx7Rasterizer, intensity: bool, value: f32, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_float(p: *mut EeDx7Rasterizer, intensity: bool, value: f32, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe {
         if intensity {
@@ -1570,8 +1527,7 @@ pub unsafe extern "C" fn ee_dx7r_set_float(p: *mut EeDx7Rasterizer, intensity: b
 }
 
 /// `SetAmbientColor`, `SetFogColor`, `SetDebugColor`: `color` is a `GEColor`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_color(
+pub unsafe fn ee_dx7r_set_color(
     p: *mut EeDx7Rasterizer,
     which: EeDx7RastColor,
     color: *const EeGeRastColor,
@@ -1590,44 +1546,28 @@ pub unsafe extern "C" fn ee_dx7r_set_color(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_blending(
-    p: *mut EeDx7Rasterizer,
-    source: c_ulong,
-    destination: c_ulong,
-    screen: c_ulong,
-) {
+pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: c_ulong, destination: c_ulong, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_blending(p, source, destination, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_culling(p: *mut EeDx7Rasterizer, value: c_ulong) {
+pub unsafe fn ee_dx7r_set_culling(p: *mut EeDx7Rasterizer, value: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_culling(p, value) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f32, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f32, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_fog_range(p, start, end, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_texture(p: *mut EeDx7Rasterizer, texture: *mut c_void, screen: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::set_texture(p, texture, screen) }
-}
-
 /// `SetViewport`: `viewport` is a `GEViewport`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_viewport(p: *mut EeDx7Rasterizer, viewport: *const c_void, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_viewport(p: *mut EeDx7Rasterizer, viewport: *const c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_viewport(p, viewport as *const GeViewport, screen) }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
     if crate::dx7::digest2d::enabled() {
         crate::dx7::digest2d::frame();
     }

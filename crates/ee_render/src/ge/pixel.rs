@@ -201,8 +201,7 @@ pub fn pack_bgrx(format: c_ulong, b: u32, g: u32, r: u32) -> u32 {
 ///
 /// # Safety
 /// `source` holds `width` pixels and `row` has room for them in the format.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pack_bgrx_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) {
+pub unsafe fn ee_ge_pack_bgrx_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) {
     let wide = format <= crate::gestate::GEPixelFormatID::kPixelFormatX8R8G8B8 as c_ulong;
     for x in 0..width as usize {
         // SAFETY: the function's contract

@@ -473,8 +473,7 @@ fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
 ///
 /// # Safety
 /// `r` a live control's record; `f` NULL or four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_slot(
+pub unsafe fn ee_ui_control_slot(
     r: *mut EeUiControlFields,
     slot: EeUiControlSlot,
     a: isize,
@@ -489,8 +488,7 @@ pub unsafe extern "C" fn ee_ui_control_slot(
 ///
 /// # Safety
 /// As [`ee_ui_control_slot`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_base_slot(
+pub unsafe fn ee_ui_control_base_slot(
     r: *mut EeUiControlFields,
     base: EeUiControlKind,
     slot: EeUiControlSlot,

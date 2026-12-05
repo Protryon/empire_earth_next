@@ -218,7 +218,6 @@ pub mod wrap;
 mod hotkey_ffi;
 // imports nothing: the clipped text draw takes the C++'s draw as a function
 mod draw_ffi;
-mod layout_ffi;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(any(test, feature = "no_cpp")))]
 mod mouse_ffi;

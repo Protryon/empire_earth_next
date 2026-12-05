@@ -965,8 +965,7 @@ impl ImeHost for Media<'_> {
 
 /// A new Rust manager for the C++ `manager`: `UIManager(rasterizer, sound, surfaces, depth, string table, screen)`'s
 /// members; the C++ constructor then sets `mRust` and calls [`EeUiManagerCall::Init`].
-#[no_mangle]
-pub extern "C" fn ee_ui_manager_new(
+pub fn ee_ui_manager_new(
     manager: *mut c_void,
     host: EeUiHostFn,
     rasterizer: *mut c_void,

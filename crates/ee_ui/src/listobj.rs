@@ -186,8 +186,7 @@ pub enum EeUiListKind {
 
 /// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
 /// `EeUiControlKind`; a file list's constructor its own after).
-#[no_mangle]
-pub extern "C" fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiControlKind {
+pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiControlKind {
     use crate::controlobj::EeUiControlKind as C;
     match kind {
         EeUiListKind::Plain => C::ListBox,
@@ -1341,30 +1340,6 @@ pub unsafe extern "C" fn ee_ui_list_delete_all(list: *const EeUiList) {
     }
 }
 
-/// `FindString(*line, *out)`: true with the index in `out` when a line equals `line` (`eq`).
-///
-/// # Safety
-/// `line` is a live line; `eq` takes two live lines; `out` is writable.
-pub unsafe extern "C" fn ee_ui_list_find(
-    list: *const EeUiList,
-    line: *const c_void,
-    eq: EeUiLineEq,
-    out: *mut c_ulong,
-) -> bool {
-    let Some(o) = LISTS.get(list) else {
-        return false;
-    };
-    // SAFETY: the contract
-    match unsafe { o.find(line, eq) } {
-        Some(i) => {
-            // SAFETY: the contract
-            unsafe { *out = i as c_ulong };
-            true
-        }
-        None => false,
-    }
-}
-
 /// `GetCurrentSelection(*out)`: the selection in `out`; OK when there are lines and a selection, else 0xd.
 ///
 /// # Safety
@@ -1374,21 +1349,6 @@ pub unsafe extern "C" fn ee_ui_list_current_selection(list: *const EeUiList, out
     // SAFETY: the contract
     unsafe { *out = s };
     r as c_long
-}
-
-/// `UILBString::DrawTextA`.
-pub fn ee_ui_string_list_draw(list: *const EeUiList) -> c_long {
-    LISTS.get(list).map_or(0, |o| o.string_draw() as c_long)
-}
-
-/// `UILBString::UpdateTranslatedKey(key)`: OK, or kErrorNotFound when no line starts with the key's letter.
-///
-/// # Safety
-/// `key` is NULL or NUL-terminated.
-pub unsafe extern "C" fn ee_ui_string_list_key(list: *const EeUiList, key: *const c_char) -> c_long {
-    // SAFETY: the contract
-    let key = if key.is_null() { &[][..] } else { unsafe { CStr::from_ptr(key) }.to_bytes() };
-    LISTS.get(list).map_or(0, |o| o.string_key(key) as c_long)
 }
 
 /// The class of the list box (its constructor's).
@@ -1466,8 +1426,7 @@ pub unsafe extern "C" fn ee_ui_list_call(
 ///
 /// # Safety
 /// Both are NUL-terminated bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_text_less_no_case(left: *const c_char, right: *const c_char) -> bool {
+pub unsafe fn ee_ui_text_less_no_case(left: *const c_char, right: *const c_char) -> bool {
     // SAFETY: the contract
     let (l, r) = unsafe { (CStr::from_ptr(left), CStr::from_ptr(right)) };
     less_no_case(&Platform, l.to_bytes_with_nul(), r.to_bytes_with_nul())

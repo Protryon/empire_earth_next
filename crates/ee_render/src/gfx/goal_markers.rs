@@ -445,8 +445,7 @@ fn add(a: Ge3DPoint, b: Ge3DPoint) -> Ge3DPoint {
 }
 
 /// `EEGraphicalGoalManager`'s constructor: no markers.
-#[no_mangle]
-pub extern "C" fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
+pub fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
     Box::into_raw(Box::new(EeGfxGoalMarkers::new()))
 }
 
@@ -454,8 +453,7 @@ pub extern "C" fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`] (or is null) and is not used again; `host` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_goals_free(markers: *mut EeGfxGoalMarkers, host: *const EeGfxGoalHost) {
+pub unsafe fn ee_gfx_goals_free(markers: *mut EeGfxGoalMarkers, host: *const EeGfxGoalHost) {
     if markers.is_null() {
         return;
     }
@@ -469,8 +467,7 @@ pub unsafe extern "C" fn ee_gfx_goals_free(markers: *mut EeGfxGoalMarkers, host:
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`]; `host` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_goals_update(markers: *mut EeGfxGoalMarkers, host: *const EeGfxGoalHost) {
+pub unsafe fn ee_gfx_goals_update(markers: *mut EeGfxGoalMarkers, host: *const EeGfxGoalHost) {
     // SAFETY: the function's contract
     unsafe { (*markers).update(&mut &*host) }
 }

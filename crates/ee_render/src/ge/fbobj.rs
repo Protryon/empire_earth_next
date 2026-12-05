@@ -686,8 +686,7 @@ impl EeGeFontBitmap {
 ///
 /// # Safety
 /// `host` serves `owner` (a constructed `UReferenceCounter`) from now on; the pointers are live C++ objects.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_fb_new(
+pub unsafe fn ee_ge_fb_new(
     host: EeGeFbHostFn,
     owner: *mut c_void,
     raster: *mut c_void,
@@ -702,8 +701,7 @@ pub unsafe extern "C" fn ee_ge_fb_new(
 ///
 /// # Safety
 /// `p` is live or NULL; it is freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_fb_destroy(p: *mut EeGeFontBitmap) {
+pub unsafe fn ee_ge_fb_destroy(p: *mut EeGeFontBitmap) {
     if !p.is_null() {
         // SAFETY: the function's contract
         unsafe { EeGeFontBitmap::destroy(p) }
@@ -714,8 +712,7 @@ pub unsafe extern "C" fn ee_ge_fb_destroy(p: *mut EeGeFontBitmap) {
 ///
 /// # Safety
 /// `p` is live; `text`, `raster` live C++ objects; `clip` NULL or valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_fb_draw(
+pub unsafe fn ee_ge_fb_draw(
     p: *mut EeGeFontBitmap,
     text: *mut c_void,
     clip: *const GeRectangle,

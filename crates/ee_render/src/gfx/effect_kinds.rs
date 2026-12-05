@@ -37,14 +37,12 @@ pub fn loadable(kind: i32) -> bool {
 }
 
 /// `is_2d` for the C++ (`EEEffect::mIs2D`).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_is_2d(kind: i32) -> bool {
+pub fn ee_gfx_effect_is_2d(kind: i32) -> bool {
     is_2d(kind)
 }
 
 /// `loadable` for the C++ (the manager's load-time effects).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_loadable(kind: i32) -> bool {
+pub fn ee_gfx_effect_loadable(kind: i32) -> bool {
     loadable(kind)
 }
 

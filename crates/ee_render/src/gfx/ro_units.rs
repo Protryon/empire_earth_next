@@ -896,8 +896,7 @@ pub fn draw_labels<R: Raster>(x: &mut R, s: &EeGfxUnitsScene) {
 ///
 /// # Safety
 /// `raster` is readable and its functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_units_load(raster: *const crate::gfx::raster::EeGfxRaster, detail: i32) {
+pub unsafe fn ee_gfx_ro_units_load(raster: *const crate::gfx::raster::EeGfxRaster, detail: i32) {
     // SAFETY: the function's contract
     let mut x = unsafe { &*raster };
     load_media(&mut x, detail);
@@ -907,22 +906,19 @@ pub unsafe extern "C" fn ee_gfx_ro_units_load(raster: *const crate::gfx::raster:
 ///
 /// # Safety
 /// `raster` is readable and its functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_units_release(raster: *const crate::gfx::raster::EeGfxRaster) {
+pub unsafe fn ee_gfx_ro_units_release(raster: *const crate::gfx::raster::EeGfxRaster) {
     // SAFETY: the function's contract
     let mut x = unsafe { &*raster };
     release_media(&mut x);
 }
 
 /// A command confirmation texture (0 unit, 1 path, 2 click).
-#[no_mangle]
-pub extern "C" fn ee_gfx_ro_units_command_texture(index: u32) -> EeGfxModel {
+pub fn ee_gfx_ro_units_command_texture(index: u32) -> EeGfxModel {
     command_texture(index)
 }
 
 /// The placement lines' texture.
-#[no_mangle]
-pub extern "C" fn ee_gfx_ro_units_line_texture() -> EeGfxModel {
+pub fn ee_gfx_ro_units_line_texture() -> EeGfxModel {
     line_texture()
 }
 

@@ -59,8 +59,7 @@ unsafe fn write(row: *mut u8, depth32: bool, x: usize, value: c_ulong) {
 ///
 /// # Safety
 /// `row` holds `width` pixels; `out` has room for `width * 3` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_surf_row_out(
+pub unsafe fn ee_ge_surf_row_out(
     format: c_ulong,
     depth: c_ulong,
     row: *const u8,
@@ -102,8 +101,7 @@ pub unsafe extern "C" fn ee_ge_surf_row_out(
 ///
 /// # Safety
 /// `src` holds `stride` bytes; the surface holds the row's pixels and the skip from `dst`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_surf_row_in(
+pub unsafe fn ee_ge_surf_row_in(
     format: c_ulong,
     depth: c_ulong,
     src: *const u8,
@@ -151,8 +149,7 @@ pub unsafe extern "C" fn ee_ge_surf_row_in(
 ///
 /// # Safety
 /// `src` holds the picture; the surface (`bytes_per_row` a row) holds its rows.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_surf_png_store(
+pub unsafe fn ee_ge_surf_png_store(
     format: c_ulong,
     depth: c_ulong,
     no_alpha: bool,

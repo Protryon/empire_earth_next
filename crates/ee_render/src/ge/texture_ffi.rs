@@ -7,45 +7,28 @@ use std::ffi::c_ulong;
 use crate::ge::pixel;
 use crate::ge::texture;
 
-/// `GEPackColor(format, red, green, blue, alpha)`.
-#[no_mangle]
-pub extern "C" fn ee_ge_pack_color(
-    format: c_ulong,
-    red: c_ulong,
-    green: c_ulong,
-    blue: c_ulong,
-    alpha: c_ulong,
-) -> c_ulong {
-    pixel::pack(format, red, green, blue, alpha)
-}
-
 /// `GEPackColor(format, color, alpha)` with the colour's channels.
-#[no_mangle]
-pub extern "C" fn ee_ge_pack_color_float(format: c_ulong, red: f32, green: f32, blue: f32, alpha: f32) -> c_ulong {
+pub fn ee_ge_pack_color_float(format: c_ulong, red: f32, green: f32, blue: f32, alpha: f32) -> c_ulong {
     pixel::pack_float(format, red, green, blue, alpha)
 }
 
 /// `GEUnpackRed`.
-#[no_mangle]
-pub extern "C" fn ee_ge_unpack_red(format: c_ulong, color: c_ulong) -> u8 {
+pub fn ee_ge_unpack_red(format: c_ulong, color: c_ulong) -> u8 {
     pixel::unpack_red(format, color)
 }
 
 /// `GEUnpackGreen`.
-#[no_mangle]
-pub extern "C" fn ee_ge_unpack_green(format: c_ulong, color: c_ulong) -> u8 {
+pub fn ee_ge_unpack_green(format: c_ulong, color: c_ulong) -> u8 {
     pixel::unpack_green(format, color)
 }
 
 /// `GEUnpackBlue`.
-#[no_mangle]
-pub extern "C" fn ee_ge_unpack_blue(format: c_ulong, color: c_ulong) -> u8 {
+pub fn ee_ge_unpack_blue(format: c_ulong, color: c_ulong) -> u8 {
     pixel::unpack_blue(format, color)
 }
 
 /// `GEMaterial::SizeOf` from the C++'s sizes.
-#[no_mangle]
-pub extern "C" fn ee_ge_material_size_of(
+pub fn ee_ge_material_size_of(
     object_size: usize,
     string_size: usize,
     name_size: c_ulong,

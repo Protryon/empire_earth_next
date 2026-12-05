@@ -357,8 +357,7 @@ impl CreateHost for Create {
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeUiHostFn, cpp: *mut c_void) {
+pub unsafe fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeUiHostFn, cpp: *mut c_void) {
     crate::direct::put(crate::direct::Kind::HotKey, cpp, rec as *const c_void);
     // SAFETY: the contract
     unsafe { Hk::new(rec) }.init(host)
@@ -368,8 +367,7 @@ pub unsafe extern "C" fn ee_ui_hotkey_init(rec: *mut EeUiHotKeyFields, host: EeU
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base, `other` a live hot key's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_copy(
+pub unsafe fn ee_ui_hotkey_copy(
     rec: *mut EeUiHotKeyFields,
     host: EeUiHostFn,
     other: *mut EeUiHotKeyFields,
@@ -385,13 +383,7 @@ pub unsafe extern "C" fn ee_ui_hotkey_copy(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_hotkey_init`] or [`ee_ui_hotkey_copy`] set up.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_call(
-    rec: *mut EeUiHotKeyFields,
-    call: EeUiHotKeyCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub unsafe fn ee_ui_hotkey_call(rec: *mut EeUiHotKeyFields, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
     if call == EeUiHotKeyCall::Release {
         crate::direct::forget(crate::direct::Kind::HotKey, rec as *const c_void);
     }
@@ -427,8 +419,7 @@ pub extern "C" fn ee_ui_hotkey_count() -> c_ulong {
 }
 
 /// `UIHotKey::GetHotKey(i)`: its record (NULL for an unused record).
-#[no_mangle]
-pub extern "C" fn ee_ui_hotkey_at(i: c_ulong) -> *mut EeUiHotKeyFields {
+pub fn ee_ui_hotkey_at(i: c_ulong) -> *mut EeUiHotKeyFields {
     table()[i as usize] as *mut EeUiHotKeyFields
 }
 

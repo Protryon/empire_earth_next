@@ -1520,9 +1520,8 @@ impl EeGeModel {
 ///
 /// # Safety
 /// `model` is a live C++ `GEModel*` with arrays at `frame` and `lod`; `out` holds three points.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-pub unsafe extern "C" fn ee_ge_mod_triangle(
+pub unsafe fn ee_ge_mod_triangle(
     model: *const c_void,
     frame: c_ulong,
     lod: c_ulong,
@@ -1549,12 +1548,7 @@ pub unsafe extern "C" fn ee_ge_mod_triangle(
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_mod_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_new(
-    host: EeGeModHostFn,
-    owner: *mut c_void,
-    manager: *mut c_void,
-) -> *mut EeGeModel {
+pub unsafe fn ee_ge_mod_new(host: EeGeModHostFn, owner: *mut c_void, manager: *mut c_void) -> *mut EeGeModel {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::create(host, owner as usize, manager as usize) }
 }
@@ -1563,8 +1557,7 @@ pub unsafe extern "C" fn ee_ge_mod_new(
 ///
 /// # Safety
 /// As `ee_ge_mod_new`; `name` a `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_new_with_counts(
+pub unsafe fn ee_ge_mod_new_with_counts(
     host: EeGeModHostFn,
     owner: *mut c_void,
     counts: *const c_ulong,
@@ -1584,8 +1577,7 @@ pub unsafe extern "C" fn ee_ge_mod_new_with_counts(
 ///
 /// # Safety
 /// `p` is live (freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_destroy(p: *mut EeGeModel) {
+pub unsafe fn ee_ge_mod_destroy(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::destroy(p) }
 }
@@ -1594,8 +1586,7 @@ pub unsafe extern "C" fn ee_ge_mod_destroy(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `p` is live; `model` a decoded model; `shared` is NULL or its frames hold its count of entries.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_store_loaded(
+pub unsafe fn ee_ge_mod_store_loaded(
     p: *mut EeGeModel,
     model: *const CemModel,
     shared: *const EeGeSharedFrames,
@@ -1612,8 +1603,7 @@ pub unsafe extern "C" fn ee_ge_mod_store_loaded(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_compute_bounding_volumes(p: *mut EeGeModel) {
+pub unsafe fn ee_ge_mod_compute_bounding_volumes(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::compute_bounding_volumes(p) }
 }
@@ -1622,8 +1612,7 @@ pub unsafe extern "C" fn ee_ge_mod_compute_bounding_volumes(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_compute_normals(p: *mut EeGeModel) {
+pub unsafe fn ee_ge_mod_compute_normals(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::compute_normals(p) }
 }
@@ -1632,8 +1621,7 @@ pub unsafe extern "C" fn ee_ge_mod_compute_normals(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `p` is live; it may be freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_dereference(p: *mut EeGeModel) {
+pub unsafe fn ee_ge_mod_dereference(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::dereference(p) }
 }
@@ -1673,8 +1661,7 @@ pub struct PlacedModel {
 ///
 /// # Safety
 /// `p` and `from` are live `GEPhysicalModel`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
+pub unsafe fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
     let (p, from) = (p as *mut PlacedModel, from as *const PlacedModel);
     // SAFETY: the caller's contract (the old model may be freed by its release: no reference lives across it)
     unsafe {
@@ -1691,8 +1678,7 @@ pub unsafe extern "C" fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
 ///
 /// # Safety
 /// `p` is a live `GEPhysicalModel` with a model; `viewport` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, orthographic: bool) -> bool {
+pub unsafe fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, orthographic: bool) -> bool {
     // SAFETY: the caller's contract (the model is a live GEModel: its Rust object, cppobj.rs)
     unsafe {
         let p = &*(p as *const PlacedModel);
@@ -1717,8 +1703,7 @@ pub unsafe extern "C" fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeV
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_polygon_count(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
+pub unsafe fn ee_ge_mod_polygon_count(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::polygon_count_at(p, lod) }
 }
@@ -1727,8 +1712,7 @@ pub unsafe extern "C" fn ee_ge_mod_polygon_count(p: *mut EeGeModel, lod: c_ulong
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_polygon_count_of_hierarchy(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
+pub unsafe fn ee_ge_mod_polygon_count_of_hierarchy(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::polygon_count_of_hierarchy(p, lod) }
 }
@@ -1737,8 +1721,7 @@ pub unsafe extern "C" fn ee_ge_mod_polygon_count_of_hierarchy(p: *mut EeGeModel,
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
+pub unsafe fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::prepare_transforms(p) }
 }
@@ -1747,8 +1730,7 @@ pub unsafe extern "C" fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_fractional(p: *mut EeGeModel, position: f32) {
+pub unsafe fn ee_ge_mod_set_fractional(p: *mut EeGeModel, position: f32) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_fractional(p, position) }
 }
@@ -1757,8 +1739,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_fractional(p: *mut EeGeModel, position: f
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c_ulong) {
+pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_current_frame(p, frame) }
 }
@@ -1767,8 +1748,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_next_frame(p: *mut EeGeModel, frame: c_ulong) {
+pub unsafe fn ee_ge_mod_set_next_frame(p: *mut EeGeModel, frame: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_next_frame(p, frame) }
 }
@@ -1777,8 +1757,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_next_frame(p: *mut EeGeModel, frame: c_ul
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_opacity(p: *mut EeGeModel, opacity: f32) {
+pub unsafe fn ee_ge_mod_set_opacity(p: *mut EeGeModel, opacity: f32) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_opacity(p, opacity) }
 }
@@ -1787,8 +1766,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_opacity(p: *mut EeGeModel, opacity: f32) 
 ///
 /// # Safety
 /// `p` is live; `model` a live model or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, index: c_ulong) {
+pub unsafe fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, index: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_sub_model(p, model as usize, index) }
 }
@@ -1797,8 +1775,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_texture(p, texture as usize, screen) }
 }
@@ -1807,8 +1784,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_size_of(p: *mut EeGeModel) -> c_ulong {
+pub unsafe fn ee_ge_mod_size_of(p: *mut EeGeModel) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::size_of(p) }
 }
@@ -1817,8 +1793,7 @@ pub unsafe extern "C" fn ee_ge_mod_size_of(p: *mut EeGeModel) -> c_ulong {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_verify(p: *mut EeGeModel) -> bool {
+pub unsafe fn ee_ge_mod_verify(p: *mut EeGeModel) -> bool {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::verify(p) }
 }
@@ -1827,8 +1802,7 @@ pub unsafe extern "C" fn ee_ge_mod_verify(p: *mut EeGeModel) -> bool {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_get(p: *mut EeGeModel, field: EeGeModVal) -> isize {
+pub unsafe fn ee_ge_mod_get(p: *mut EeGeModel, field: EeGeModVal) -> isize {
     // SAFETY: the caller's contract
     let m = unsafe { md(p) };
     (match field {
@@ -1851,8 +1825,7 @@ pub unsafe extern "C" fn ee_ge_mod_get(p: *mut EeGeModel, field: EeGeModVal) -> 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_getf(p: *mut EeGeModel, field: EeGeModFloat) -> f32 {
+pub unsafe fn ee_ge_mod_getf(p: *mut EeGeModel, field: EeGeModFloat) -> f32 {
     // SAFETY: the caller's contract
     let m = unsafe { md(p) };
     match field {
@@ -1866,8 +1839,7 @@ pub unsafe extern "C" fn ee_ge_mod_getf(p: *mut EeGeModel, field: EeGeModFloat) 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_graphics_scale(p: *mut EeGeModel, scale: f32) {
+pub unsafe fn ee_ge_mod_set_graphics_scale(p: *mut EeGeModel, scale: f32) {
     // SAFETY: the caller's contract
     unsafe { md(p).graphics_scale = scale };
 }
@@ -1876,8 +1848,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_graphics_scale(p: *mut EeGeModel, scale: 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_ptr(p: *mut EeGeModel, field: EeGeModPtr) -> *mut c_void {
+pub unsafe fn ee_ge_mod_ptr(p: *mut EeGeModel, field: EeGeModPtr) -> *mut c_void {
     // SAFETY: the caller's contract
     let m = unsafe { md(p) };
     match field {
@@ -1905,13 +1876,7 @@ pub unsafe extern "C" fn ee_ge_mod_ptr(p: *mut EeGeModel, field: EeGeModPtr) -> 
 ///
 /// # Safety
 /// `p` is live; the outputs are valid for writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_shared_frame(
-    p: *mut EeGeModel,
-    index: c_ulong,
-    frame: *mut c_ulong,
-    offset: *mut c_long,
-) {
+pub unsafe fn ee_ge_mod_shared_frame(p: *mut EeGeModel, index: c_ulong, frame: *mut c_ulong, offset: *mut c_long) {
     // SAFETY: the caller's contract
     unsafe {
         let (f, o) = md(p).shared.get(index as usize).copied().unwrap_or((0, 0));
@@ -1924,8 +1889,7 @@ pub unsafe extern "C" fn ee_ge_mod_shared_frame(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_clip(p: *mut EeGeModel, plane: c_ulong) -> bool {
+pub unsafe fn ee_ge_mod_clip(p: *mut EeGeModel, plane: c_ulong) -> bool {
     // SAFETY: the caller's contract
     unsafe { md(p).clip.get(plane as usize).copied().unwrap_or(false) }
 }
@@ -1934,8 +1898,7 @@ pub unsafe extern "C" fn ee_ge_mod_clip(p: *mut EeGeModel, plane: c_ulong) -> bo
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: c_ulong, clip: bool) {
+pub unsafe fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: c_ulong, clip: bool) {
     // SAFETY: the caller's contract
     if let Some(slot) = unsafe { md(p).clip.get_mut(plane as usize) } {
         *slot = clip;
@@ -1946,13 +1909,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: c_ulong, c
 ///
 /// # Safety
 /// `p` is live; `t` a transform.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_transform(
-    p: *mut EeGeModel,
-    which: EeGeModXf,
-    frame: c_ulong,
-    t: *const GeTransformation,
-) {
+pub unsafe fn ee_ge_mod_set_transform(p: *mut EeGeModel, which: EeGeModXf, frame: c_ulong, t: *const GeTransformation) {
     // SAFETY: the caller's contract
     unsafe {
         let t = *t;
@@ -1969,13 +1926,7 @@ pub unsafe extern "C" fn ee_ge_mod_set_transform(
 ///
 /// # Safety
 /// `p` is live; `point` a point.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_set_tag_point(
-    p: *mut EeGeModel,
-    frame: c_long,
-    index: c_ulong,
-    point: *const Ge3DPoint,
-) {
+pub unsafe fn ee_ge_mod_set_tag_point(p: *mut EeGeModel, frame: c_long, index: c_ulong, point: *const Ge3DPoint) {
     // SAFETY: the caller's contract
     unsafe {
         let m = md(p);

@@ -26,8 +26,7 @@ impl EeGeTextureSet {
 }
 
 /// `GETextureSet(inNumTexturesInWidth, inNumTexturesInHeight, inTextureTileCoverage)`: every slot empty.
-#[no_mangle]
-pub extern "C" fn ee_ge_tset_new(
+pub fn ee_ge_tset_new(
     width: c_ulong,
     height: c_ulong,
     coverage: c_ulong,
@@ -41,8 +40,7 @@ pub extern "C" fn ee_ge_tset_new(
 ///
 /// # Safety
 /// `p` is live and not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tset_free(p: *mut EeGeTextureSet) {
+pub unsafe fn ee_ge_tset_free(p: *mut EeGeTextureSet) {
     // SAFETY: the caller's contract
     let p = unsafe { Box::from_raw(p) };
     for &t in p.textures.iter().filter(|t| !t.is_null()) {
@@ -55,8 +53,7 @@ pub unsafe extern "C" fn ee_ge_tset_free(p: *mut EeGeTextureSet) {
 ///
 /// # Safety
 /// `p` is live, the slot inside the grid, `texture` null or a live `GETexture`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: c_ulong, y: c_ulong, texture: *mut c_void) {
+pub unsafe fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: c_ulong, y: c_ulong, texture: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         let p = &mut *p;
@@ -75,8 +72,7 @@ pub unsafe extern "C" fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: c_ulong, y: c
 ///
 /// # Safety
 /// `p` is live, the slot inside the grid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tset_get(p: *const EeGeTextureSet, x: c_ulong, y: c_ulong, slot: bool) -> *mut c_void {
+pub unsafe fn ee_ge_tset_get(p: *const EeGeTextureSet, x: c_ulong, y: c_ulong, slot: bool) -> *mut c_void {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     let (x, y) = if slot { texture::texture_set_slot(x, y, p.coverage, p.width, p.height) } else { (x, y) };
@@ -87,8 +83,7 @@ pub unsafe extern "C" fn ee_ge_tset_get(p: *const EeGeTextureSet, x: c_ulong, y:
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tset_size(p: *const EeGeTextureSet, which: u32) -> c_ulong {
+pub unsafe fn ee_ge_tset_size(p: *const EeGeTextureSet, which: u32) -> c_ulong {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     [p.width, p.height, p.coverage][which as usize]

@@ -415,8 +415,7 @@ mod ffi {
     use crate::dx7::gx::{RawGx, RawHost};
 
     /// The screen's fields and name (`name` a `UString*`); [`ee_dx7sc_start`] follows.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_new(
+    pub unsafe fn ee_dx7sc_new(
         host: EeDx7ObjHostFn,
         owner: *mut c_void,
         monitor: *mut c_void,
@@ -428,30 +427,25 @@ mod ffi {
         unsafe { EeDx7Screen::create(host, owner, monitor, dd, name as H, attached_to_desktop, shares_primary) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_start(p: *mut EeDx7Screen) {
+    pub unsafe fn ee_dx7sc_start(p: *mut EeDx7Screen) {
         unsafe { EeDx7Screen::start(p, &mut RawGx, &mut RawHost) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_destroy(p: *mut EeDx7Screen) {
+    pub unsafe fn ee_dx7sc_destroy(p: *mut EeDx7Screen) {
         unsafe { EeDx7Screen::destroy(p, &mut RawGx) }
     }
 
     /// `Capture` (`window` a `GEWindow*`).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_capture(p: *mut EeDx7Screen, window: *mut c_void, exclusive: bool) -> i32 {
+    pub unsafe fn ee_dx7sc_capture(p: *mut EeDx7Screen, window: *mut c_void, exclusive: bool) -> i32 {
         unsafe { EeDx7Screen::capture(p, &mut RawGx, &mut RawHost, window, exclusive) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_release(p: *mut EeDx7Screen, window: *mut c_void) -> i32 {
+    pub unsafe fn ee_dx7sc_release(p: *mut EeDx7Screen, window: *mut c_void) -> i32 {
         unsafe { EeDx7Screen::release(p, &mut RawGx, &mut RawHost, window) }
     }
 
     /// `CreateSurface`: the description is the C++ reference argument (its updates kept).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_create_surface(
+    pub unsafe fn ee_dx7sc_create_surface(
         p: *mut EeDx7Screen,
         description: *mut SurfaceDescription,
         out: *mut *mut c_void,
@@ -467,13 +461,11 @@ mod ffi {
     }
 
     /// `GetDesktopRectangle`: a `GERectangle`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_desktop_rectangle(p: *mut EeDx7Screen) -> *const f32 {
+    pub unsafe fn ee_dx7sc_desktop_rectangle(p: *mut EeDx7Screen) -> *const f32 {
         unsafe { EeDx7Screen::desktop_rectangle(p) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_restore_all(p: *mut EeDx7Screen) -> i32 {
+    pub unsafe fn ee_dx7sc_restore_all(p: *mut EeDx7Screen) -> i32 {
         if unsafe { sc(p).store } {
             return K_OK;
         }
@@ -483,14 +475,12 @@ mod ffi {
     /// The store gate's screen has no modes: a zero mode.
     static NO_MODE: VideoMode = VideoMode { mWidth: 0, mHeight: 0, mRefreshRate: 0, mBitCount: 0, mPixelFormat: 0 };
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: c_ulong) -> i32 {
+    pub unsafe fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: c_ulong) -> i32 {
         unsafe { EeDx7Screen::set_mode(p, &mut RawGx, &mut RawHost, index) }
     }
 
     /// `&mModes[index]` (unchecked, as the vector's index).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: c_ulong) -> *const VideoMode {
+    pub unsafe fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: c_ulong) -> *const VideoMode {
         if unsafe { sc(p).store } {
             return &NO_MODE;
         }
@@ -498,40 +488,34 @@ mod ffi {
     }
 
     /// `GetCurrentMode`: `&mModes[mCurrentModeIndex]`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_current_mode(p: *mut EeDx7Screen) -> *const VideoMode {
+    pub unsafe fn ee_dx7sc_current_mode(p: *mut EeDx7Screen) -> *const VideoMode {
         if unsafe { sc(p).store } {
             return &NO_MODE;
         }
         unsafe { sc(p).modes.as_ptr().wrapping_add(sc(p).current_mode as usize) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_current_mode_index(p: *mut EeDx7Screen) -> c_ulong {
+    pub unsafe fn ee_dx7sc_current_mode_index(p: *mut EeDx7Screen) -> c_ulong {
         unsafe { sc(p).current_mode }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_mode_count(p: *mut EeDx7Screen) -> c_ulong {
+    pub unsafe fn ee_dx7sc_mode_count(p: *mut EeDx7Screen) -> c_ulong {
         unsafe { sc(p).modes.len() as c_ulong }
     }
 
     /// `*mName` (a `UString*`).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_name(p: *mut EeDx7Screen) -> *const c_void {
+    pub unsafe fn ee_dx7sc_name(p: *mut EeDx7Screen) -> *const c_void {
         unsafe { sc(p).name }
     }
 
     /// `mDirectDraw`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_direct_draw(p: *mut EeDx7Screen) -> *mut c_void {
+    pub unsafe fn ee_dx7sc_direct_draw(p: *mut EeDx7Screen) -> *mut c_void {
         unsafe { sc(p).dd }
     }
 
     /// The flags by number: 0 attached to the desktop, 1 full screen, 2 shares the primary, 3 mag filter, 4 min filter,
     /// 5 32-bit device, 6 32-bit textures.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sc_flag(p: *mut EeDx7Screen, which: u32) -> bool {
+    pub unsafe fn ee_dx7sc_flag(p: *mut EeDx7Screen, which: u32) -> bool {
         let s = unsafe { sc(p) };
         [
             s.attached_to_desktop,
@@ -608,9 +592,8 @@ mod ffi {
 
     /// `DX7Screen::CreateAWindow(inOrigin, inWidth, inHeight, inClassName, inTitle, outWindow, inStyle, inParent)` (the
     /// class name and the parent are unused, as they were).
-    #[no_mangle]
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_dx7sc_create_window(
+    pub unsafe fn ee_dx7sc_create_window(
         sim: bool,
         x: f32,
         y: f32,

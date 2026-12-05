@@ -478,9 +478,8 @@ impl Models for GameModels {
 ///
 /// # Safety
 /// `model` is a live `GEModel*` or null; the other pointers are valid.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_physical_line_walk(
+pub unsafe fn ee_ge_physical_line_walk(
     _table: *const EeGePhysicalModels,
     scale: f32,
     location: *const GeTransformation,
@@ -507,9 +506,8 @@ pub unsafe extern "C" fn ee_ge_physical_line_walk(
 ///
 /// # Safety
 /// As `ee_ge_physical_line_walk`; `model` and `this_model` are live `GEModel*`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ge_physical_scaled_walk(
+pub unsafe fn ee_ge_physical_scaled_walk(
     _table: *const EeGePhysicalModels,
     this_location: *const GeTransformation,
     this_model: *const c_void,
@@ -537,8 +535,7 @@ static GAME_TABLE: EeGePhysicalModels = EeGePhysicalModels { _private: 0 };
 
 /// The game's table of the walks over C++ models (`GEPhysicalModel`'s walks, the unit picker's: ee_gfx
 /// pick_walk.rs).
-#[no_mangle]
-pub extern "C" fn ee_ge_physical_table() -> *const EeGePhysicalModels {
+pub fn ee_ge_physical_table() -> *const EeGePhysicalModels {
     &GAME_TABLE
 }
 

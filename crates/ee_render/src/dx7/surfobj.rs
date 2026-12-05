@@ -650,8 +650,7 @@ mod ffi {
     use super::*;
     use crate::dx7::gx::{RawGx, RawHost};
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_new(
+    pub unsafe fn ee_dx7sf_new(
         host: EeDx7ObjHostFn,
         owner: *mut c_void,
         gx: *mut c_void,
@@ -665,30 +664,21 @@ mod ffi {
         p
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
+    pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
         unsafe { EeDx7Surface::destroy(p, &mut RawGx) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_attach(p: *mut EeDx7Surface, surface: *mut c_void) -> i32 {
+    pub unsafe fn ee_dx7sf_attach(p: *mut EeDx7Surface, surface: *mut c_void) -> i32 {
         unsafe { EeDx7Surface::attach(p, &mut RawGx, &mut RawHost, surface) }
     }
 
     /// `rect`: a `GERectangle` or NULL (the whole surface); `color`: a `GEColor`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_clear(
-        p: *mut EeDx7Surface,
-        rect: *const f32,
-        color: *const f32,
-        alpha: f32,
-    ) -> i32 {
+    pub unsafe fn ee_dx7sf_clear(p: *mut EeDx7Surface, rect: *const f32, color: *const f32, alpha: f32) -> i32 {
         let color = unsafe { [*color, *color.add(1), *color.add(2)] };
         unsafe { EeDx7Surface::clear(p, &mut RawGx, &mut RawHost, rect, color, alpha) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_copy_to(
+    pub unsafe fn ee_dx7sf_copy_to(
         p: *mut EeDx7Surface,
         target: *mut c_void,
         source: *const f32,
@@ -698,8 +688,7 @@ mod ffi {
         unsafe { EeDx7Surface::copy_to(p, &mut RawGx, &mut RawHost, target, source, destination, transparent) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_copy_with_filter(
+    pub unsafe fn ee_dx7sf_copy_with_filter(
         p: *mut EeDx7Surface,
         target: *mut c_void,
         source: *const f32,
@@ -708,34 +697,28 @@ mod ffi {
         unsafe { EeDx7Surface::copy_with_filter(p, &mut RawGx, &mut RawHost, target, source, destination) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_flip(p: *mut EeDx7Surface, wait: bool) -> i32 {
+    pub unsafe fn ee_dx7sf_flip(p: *mut EeDx7Surface, wait: bool) -> i32 {
         unsafe { EeDx7Surface::flip(p, &mut RawGx, &mut RawHost, wait) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_allocated_size(p: *mut EeDx7Surface) -> c_ulong {
+    pub unsafe fn ee_dx7sf_allocated_size(p: *mut EeDx7Surface) -> c_ulong {
         unsafe { EeDx7Surface::allocated_size(p) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_lock(p: *mut EeDx7Surface) -> i32 {
+    pub unsafe fn ee_dx7sf_lock(p: *mut EeDx7Surface) -> i32 {
         unsafe { EeDx7Surface::lock(p, &mut RawGx, &mut RawHost) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_unlock(p: *mut EeDx7Surface) -> i32 {
+    pub unsafe fn ee_dx7sf_unlock(p: *mut EeDx7Surface) -> i32 {
         unsafe { EeDx7Surface::unlock(p, &mut RawGx, &mut RawHost) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_set_transparency_color(p: *mut EeDx7Surface, color: *const f32) {
+    pub unsafe fn ee_dx7sf_set_transparency_color(p: *mut EeDx7Surface, color: *const f32) {
         let color = unsafe { [*color, *color.add(1), *color.add(2)] };
         unsafe { EeDx7Surface::set_transparency_color(p, &mut RawGx, color) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_text_lock(p: *mut EeDx7Surface, lock: bool) -> i32 {
+    pub unsafe fn ee_dx7sf_text_lock(p: *mut EeDx7Surface, lock: bool) -> i32 {
         unsafe {
             if lock {
                 EeDx7Surface::text_lock(p)
@@ -746,8 +729,7 @@ mod ffi {
     }
 
     /// `GetRenderScale`: the GX surface's (1 without one).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_render_scale(p: *mut EeDx7Surface) -> f32 {
+    pub unsafe fn ee_dx7sf_render_scale(p: *mut EeDx7Surface) -> f32 {
         let s = unsafe { sf(p).gx };
         if s.is_null() {
             1.0
@@ -756,52 +738,34 @@ mod ffi {
         }
     }
 
-    /// `GetWidth` (`height` false) / `GetHeight`: `set` and `shift` are the base's logical members.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_logical_size(
-        p: *mut EeDx7Surface,
-        set: c_ulong,
-        shift: c_ulong,
-        height: bool,
-    ) -> c_ulong {
-        unsafe { EeDx7Surface::logical_size(p, set, shift, height) }
-    }
-
     /// `mDescription` (`GetSurfaceDescription` and the getters of its fields).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_description(p: *mut EeDx7Surface) -> *const SurfaceDescription {
+    pub unsafe fn ee_dx7sf_description(p: *mut EeDx7Surface) -> *const SurfaceDescription {
         unsafe { &sf(p).desc }
     }
 
     /// `mAttachedSurfaces[index]` (NULL past the list).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_attached(p: *mut EeDx7Surface, index: c_ulong) -> *mut c_void {
+    pub unsafe fn ee_dx7sf_attached(p: *mut EeDx7Surface, index: c_ulong) -> *mut c_void {
         unsafe { sf(p).attached.get(index as usize).copied().unwrap_or(NULL) }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_attached_count(p: *mut EeDx7Surface) -> c_ulong {
+    pub unsafe fn ee_dx7sf_attached_count(p: *mut EeDx7Surface) -> c_ulong {
         unsafe { sf(p).attached.len() as c_ulong }
     }
 
     /// `mSurface` (the `GXSurface*`).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_gx(p: *mut EeDx7Surface) -> *mut c_void {
+    pub unsafe fn ee_dx7sf_gx(p: *mut EeDx7Surface) -> *mut c_void {
         unsafe { sf(p).gx }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_parent(p: *mut EeDx7Surface) -> *mut c_void {
+    pub unsafe fn ee_dx7sf_parent(p: *mut EeDx7Surface) -> *mut c_void {
         unsafe { sf(p).parent }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_memory(p: *mut EeDx7Surface) -> *mut u8 {
+    pub unsafe fn ee_dx7sf_memory(p: *mut EeDx7Surface) -> *mut u8 {
         unsafe { sf(p).memory as *mut u8 }
     }
 
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_dx7sf_bytes_per_row(p: *mut EeDx7Surface) -> c_ulong {
+    pub unsafe fn ee_dx7sf_bytes_per_row(p: *mut EeDx7Surface) -> c_ulong {
         unsafe { sf(p).bytes_per_row }
     }
 }

@@ -154,8 +154,7 @@ fn directory_of(name: &[u8]) -> &[u8] {
 /// # Safety
 /// `host` serves `path`; `name` is a C string; `shared` is NULL or its frames hold its count of entries; `out` is
 /// valid for writing.
-#[no_mangle]
-pub unsafe extern "C" fn ee_of_find_model(
+pub unsafe fn ee_of_find_model(
     host: EeOfFileHostFn,
     path: *mut c_void,
     name: *const c_char,
@@ -199,8 +198,7 @@ pub unsafe extern "C" fn ee_of_find_model(
 ///
 /// # Safety
 /// `host` serves `path`; `name` is a C string; `out` is valid for writing.
-#[no_mangle]
-pub unsafe extern "C" fn ee_of_find_texture(
+pub unsafe fn ee_of_find_texture(
     host: EeOfFileHostFn,
     path: *mut c_void,
     name: *const c_char,

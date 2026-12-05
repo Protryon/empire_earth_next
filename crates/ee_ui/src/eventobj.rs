@@ -115,12 +115,7 @@ pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_vo
 ///
 /// # Safety
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_process(
-    rec: *mut EeUiEventFields,
-    form: *mut c_void,
-    entity: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> c_long {
     // SAFETY: the contract
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
@@ -139,8 +134,7 @@ pub unsafe extern "C" fn ee_ui_event_process(
 ///
 /// # Safety
 /// `rec` a live event's record, not processed again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
+pub unsafe fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
     // SAFETY: the contract
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
@@ -223,8 +217,7 @@ impl EventsHost for Events {
 ///
 /// # Safety
 /// `rec` is a live record (a C++ event's base) for the call; the host's object is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call: EeUiEventCall) -> c_long {
+pub unsafe fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call: EeUiEventCall) -> c_long {
     let mut c = Count { rec, host: Host::new(rec.cast(), host) };
     match call {
         EeUiEventCall::Initialize => event::initialize(&mut c),

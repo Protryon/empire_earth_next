@@ -850,9 +850,8 @@ impl FullHost for Grid {
 ///
 /// # Safety
 /// `rec` is the C++ background's base, `layout` a live layout.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_bg_init(
+pub unsafe fn ee_ui_bg_init(
     rec: *mut EeUiBackgroundFields,
     cpp: *mut c_void,
     host: EeUiHostFn,
@@ -877,8 +876,7 @@ pub unsafe extern "C" fn ee_ui_bg_init(
 ///
 /// # Safety
 /// `rec` is a record [`ee_ui_bg_init`] set up; the pointers live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_texture(
+pub unsafe fn ee_ui_bg_texture(
     rec: *mut EeUiBackgroundFields,
     rect: *const f32,
     description: *const EeUiTextureDescription,
@@ -895,9 +893,8 @@ pub unsafe extern "C" fn ee_ui_bg_texture(
 ///
 /// # Safety
 /// `rec` is the C++ background's base; `name` NUL-terminated.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_bg_full_init(
+pub unsafe fn ee_ui_bg_full_init(
     rec: *mut EeUiBackgroundFields,
     cpp: *mut c_void,
     host: EeUiHostFn,
@@ -919,8 +916,7 @@ pub unsafe extern "C" fn ee_ui_bg_full_init(
 ///
 /// # Safety
 /// `rec` is a record [`ee_ui_bg_init`] or [`ee_ui_bg_full_init`] set up.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_free(rec: *mut EeUiBackgroundFields) {
+pub unsafe fn ee_ui_bg_free(rec: *mut EeUiBackgroundFields) {
     // SAFETY: the contract
     unsafe { bg_free(rec) }
 }
@@ -969,8 +965,7 @@ pub unsafe fn full_background_free(bg: *mut EeUiBackgroundFields) {
 ///
 /// # Safety
 /// As [`ee_ui_bg_free`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_full_free(rec: *mut EeUiBackgroundFields) {
+pub unsafe fn ee_ui_bg_full_free(rec: *mut EeUiBackgroundFields) {
     // SAFETY: the contract
     unsafe {
         Bg::new(rec).call(EeUiBgCall::FullRelease, 0, 0, core::ptr::null_mut());
@@ -993,8 +988,7 @@ unsafe fn bg_free(rec: *mut EeUiBackgroundFields) {
 /// # Safety
 /// `rec` is a live record set up by an init; `f` four live floats (twelve for the wide calls) or NULL for the calls
 /// that read none.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_call(
+pub unsafe fn ee_ui_bg_call(
     rec: *mut EeUiBackgroundFields,
     call: EeUiBgCall,
     a: isize,
@@ -1010,8 +1004,7 @@ pub unsafe extern "C" fn ee_ui_bg_call(
 ///
 /// # Safety
 /// `rec` is a live record set up by an init; `f` NULL or four live floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_virtual(rec: *mut EeUiBackgroundFields, slot: EeUiBgSlot, f: *const f32) -> isize {
+pub unsafe fn ee_ui_bg_virtual(rec: *mut EeUiBackgroundFields, slot: EeUiBgSlot, f: *const f32) -> isize {
     // SAFETY: the contract
     let rect = if slot == EeUiBgSlot::Draw && !f.is_null() { unsafe { read_buf(f) } } else { [0.0; 4] };
     // SAFETY: the contract
