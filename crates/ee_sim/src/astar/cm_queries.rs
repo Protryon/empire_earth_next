@@ -5,7 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_long;
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
@@ -40,16 +40,17 @@ pub fn unit_tile(unit: u64) -> EeHullPoint {
     EeHullPoint::new(x, y)
 }
 
-unsafe fn rec<'a>(r: *const EeAStarCmRecord) -> &'a EeAStarCmRecord {
-    &*r
-}
-
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p, n)
-    }
+/// Which area a tile or unit lookup asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CmArea {
+    /// `GetChokePointAt`
+    ChokePoint,
+    /// `GetForestAt`
+    Forest,
+    /// `GetHillAt`
+    Hill,
+    /// `GetPathAreaAt`
+    PathArea,
 }
 
 fn pairs(p: &[EeHullPoint]) -> Vec<(c_long, c_long)> {
@@ -81,7 +82,7 @@ pub fn in_same_continent(r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
     let (b, bx, by) = unit_facts(second);
     q.i(a);
     q.i(b);
-    let result = cm_io::continent_id_at(r, ax, ay) == cm_io::continent_id_at(r, bx, by);
+    let result = r.continent_id_at(ax, ay) == r.continent_id_at(bx, by);
     q.i(result as i64);
     result
 }
@@ -93,30 +94,6 @@ pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: c_long) ->
     q.i(kind as i64);
     let result = cm_query::in_same_area(r, tiles, kind);
     q.i(result as i64);
-    result
-}
-
-/// The area lookups by a tile: 0 the choke point (`GetChokePointAt`), 1 the forest, 2 the hill, 3 the path area.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_area_at(r: *const EeAStarCmRecord, kind: i32, x: c_long, y: c_long) -> u64 {
-    let r = rec(r);
-    let q = Query::new(match kind {
-        0 => cap::Q_CHOKE_POINT_AT,
-        1 => cap::Q_FOREST_AT,
-        2 => cap::Q_HILL_AT,
-        _ => cap::Q_PATH_AREA_AT,
-    });
-    q.tile(x as i64, y as i64);
-    let result = match kind {
-        0 => cm_query::choke_point_at(r, x, y),
-        1 => cm_query::forest_at(r, x, y),
-        2 => cm_query::hill_at(r, x, y),
-        _ => cm_query::path_area_at(r, x, y),
-    };
-    q.area(result);
     result
 }
 
@@ -135,54 +112,6 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64
     q.areas(out);
 }
 
-/// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_continent_center(r: *const EeAStarCmRecord, id: u16) -> EeHullPoint {
-    let r = rec(r);
-    let q = Query::new(cap::Q_CONTINENT_CENTER);
-    q.i(id as i64);
-    let c = r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0);
-    let p = if c == 0 { EeHullPoint::default() } else { cm_io::area(c).hull_center };
-    q.tile(p.x as i64, p.y as i64);
-    p
-}
-
-/// `GetContinentTiles(id, out)`: `push(ctx, x, y)` for each of continent `id`'s tiles after the caller's
-/// `count_before` (the list is rebuilt: `clear(ctx)` first; nothing for an unknown id).
-///
-/// # Safety
-/// `r` a live record; the callbacks accept `ctx`; `before` holds `count_before` points (the list on entry).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_continent_tiles(
-    r: *const EeAStarCmRecord,
-    id: u16,
-    before: *const EeHullPoint,
-    count_before: usize,
-    ctx: *mut c_void,
-    clear: extern "C" fn(*mut c_void),
-    push: extern "C" fn(*mut c_void, c_long, c_long),
-) {
-    let r = rec(r);
-    let q = Query::new(cap::Q_CONTINENT_TILES);
-    q.i(id as i64);
-    q.i(count_before as i64);
-    let c = r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0);
-    if c == 0 {
-        q.points(&pairs(slice(before, count_before)));
-        return;
-    }
-    let mut points = Vec::new();
-    cm_io::area_tiles(c).set.points(crate::astar::sparse::PointList::All(1), &mut points);
-    clear(ctx);
-    for p in &points {
-        push(ctx, p.x as c_long, p.y as c_long);
-    }
-    q.points(&points.iter().map(|p| (p.x as c_long, p.y as c_long)).collect::<Vec<_>>());
-}
-
 /// `AreConnected(first, second, flags)`.
 pub fn are_connected(first: u64, second: u64, flags: c_long) -> bool {
     let q = Query::new(cap::Q_CONNECTED);
@@ -194,41 +123,12 @@ pub fn are_connected(first: u64, second: u64, flags: c_long) -> bool {
     result
 }
 
-/// `GetLargestContinent(kind)`.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_largest_continent(r: *const EeAStarCmRecord, kind: c_long) -> c_long {
-    let r = rec(r);
-    let q = Query::new(cap::Q_LARGEST_CONTINENT);
-    q.i(kind as i64);
-    let result = cm_query::largest_continent(r, kind as i8) as c_long;
-    q.i(result as i64);
-    result
-}
-
-/// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_region_id(r: *const EeAStarCmRecord, x: c_long, y: c_long, kind: c_long) -> u16 {
-    let r = rec(r);
-    let q = Query::new(cap::Q_CONTINENT);
-    q.tile(x as i64, y as i64);
-    q.i(kind as i64);
-    let result = cm_query::region_id_at(r, x, y, kind);
-    q.i(result as i64);
-    result
-}
-
 /// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile (0 if none).
 pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
     let q = Query::new(cap::Q_SUB_SECTOR_AT);
     let (id, x, y) = unit_facts(unit);
     q.i(id);
-    let sid = cm_io::sub_sector_id_at(r, x, y);
+    let sid = r.sub_sector_id_at(x, y);
     let h = if sid == 0 {
         0
     } else {
@@ -239,42 +139,14 @@ pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
     h
 }
 
-/// `GetRandomArea(kind, random, continent)` (`continents` false) / `GetRandomContinent(kind, random)`.
-///
-/// # Safety
-/// `r` a live record; `random` a live `URandom*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_random_area(
-    r: *const EeAStarCmRecord,
-    continents: bool,
-    kind: c_long,
-    random: u64,
-    continent: u16,
-) -> u64 {
-    let r = rec(r);
-    let q = Query::new(if continents { cap::Q_RANDOM_CONTINENT } else { cap::Q_RANDOM_AREA });
-    q.i(kind as i64);
-    if !continents {
-        q.i(continent as i64);
-    }
-    let result = if continents {
-        cm_query::random_continent(r, kind as u8, random)
-    } else {
-        cm_query::random_area(r, kind, random, continent)
-    };
-    q.area(result);
-    result
-}
-
 /// `GetTilesNextTo(x, y, out, id)` without a CNTQ scope (its CNTN record): whether tile (x, y) is on continent
 /// `id` or on an adjacent one with a neighbour tile on `id`; `out` gets those neighbours.
 pub fn tiles_next_to(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16, out: &mut Vec<EePoint>) -> bool {
-    let flags: &[bool] = if r.tile_flags.is_null() {
-        &[]
-    } else {
-        // SAFETY: the matrix's flags_width x flags_width entries
-        unsafe { std::slice::from_raw_parts(r.tile_flags, (r.flags_width * r.flags_width) as usize) }
-    };
+    // the matrix's flags_width x flags_width entries
+    let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
+        let n = (r.flags_width * r.flags_width) as usize;
+        g.get(..n).unwrap_or(g)
+    });
     let result = manager::tiles_next_to(
         x as i32,
         y as i32,
@@ -283,7 +155,7 @@ pub fn tiles_next_to(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16, out: &m
         r.height as u32,
         flags,
         r.flags_width as i32,
-        &mut |tx, ty| cm_io::continent_id_at(r, tx as c_long, ty as c_long),
+        &mut |tx, ty| r.continent_id_at(tx as c_long, ty as c_long),
         out,
     );
     let tiles: Vec<(c_long, c_long)> = out.iter().map(|p| (p.x as c_long, p.y as c_long)).collect();
@@ -354,27 +226,118 @@ pub fn cntq_state(r: &EeAStarCmRecord) {
     cap_i((d >> 32) as u32 as i32 as i64);
 }
 
-/// `AddArea(area)`: the serial table gets the area under its serial.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-pub unsafe fn ee_astar_cm_add_object_area(r: *mut EeAStarCmRecord, area: u64) {
-    let serial = cm_io::area(area).serial;
-    (*r).tables_mut().add_area(serial, area);
-}
-
-/// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-pub unsafe fn ee_astar_cm_remove_object_area(r: *mut EeAStarCmRecord, area: u64) -> bool {
-    let serial = cm_io::area(area).serial;
-    (*r).tables_mut().remove_area(serial)
-}
-
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped.
 pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
     // SAFETY: live sector handle
     let id = unsafe { cm_io::sector(sector).id };
     r.tables_mut().remove_sector_tiles(id);
+}
+
+impl EeAStarCmRecord {
+    /// The area lookups by a tile (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`), with their
+    /// CNTQ records: the area's handle, 0 for none.
+    pub fn area_at(&self, kind: CmArea, x: c_long, y: c_long) -> u64 {
+        let q = Query::new(match kind {
+            CmArea::ChokePoint => cap::Q_CHOKE_POINT_AT,
+            CmArea::Forest => cap::Q_FOREST_AT,
+            CmArea::Hill => cap::Q_HILL_AT,
+            CmArea::PathArea => cap::Q_PATH_AREA_AT,
+        });
+        q.tile(x as i64, y as i64);
+        let result = match kind {
+            CmArea::ChokePoint => cm_query::choke_point_at(self, x, y),
+            CmArea::Forest => cm_query::forest_at(self, x, y),
+            CmArea::Hill => cm_query::hill_at(self, x, y),
+            CmArea::PathArea => cm_query::path_area_at(self, x, y),
+        };
+        q.area(result);
+        result
+    }
+
+    /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
+    pub fn continent_center(&self, id: u16) -> EeHullPoint {
+        let q = Query::new(cap::Q_CONTINENT_CENTER);
+        q.i(id as i64);
+        let p = match self.table_at(EeAStarCmTable::Continents, id as usize) {
+            0 => EeHullPoint::default(),
+            // SAFETY: a listed continent is a live object
+            c => unsafe { cm_io::area(c).hull_center },
+        };
+        q.tile(p.x as i64, p.y as i64);
+        p
+    }
+
+    /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
+    /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
+    pub fn continent_tiles(&self, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
+        let q = Query::new(cap::Q_CONTINENT_TILES);
+        q.i(id as i64);
+        q.i(before.len() as i64);
+        let c = self.table_at(EeAStarCmTable::Continents, id as usize);
+        if c == 0 {
+            q.points(&pairs(before));
+            return None;
+        }
+        let mut points = Vec::new();
+        // SAFETY: a listed continent is a live object
+        unsafe { cm_io::area_tiles(c) }.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+        q.points(&points.iter().map(|p| (p.x as c_long, p.y as c_long)).collect::<Vec<_>>());
+        Some(points)
+    }
+
+    /// `GetLargestContinent(kind)`.
+    pub fn largest_continent(&self, kind: c_long) -> c_long {
+        let q = Query::new(cap::Q_LARGEST_CONTINENT);
+        q.i(kind as i64);
+        let result = cm_query::largest_continent(self, kind as i8) as c_long;
+        q.i(result as i64);
+        result
+    }
+
+    /// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
+    pub fn region_id(&self, x: c_long, y: c_long, kind: c_long) -> u16 {
+        let q = Query::new(cap::Q_CONTINENT);
+        q.tile(x as i64, y as i64);
+        q.i(kind as i64);
+        let result = cm_query::region_id_at(self, x, y, kind);
+        q.i(result as i64);
+        result
+    }
+
+    /// `GetRandomArea(kind, random, continent)` (`random` the caller's `URandom*`).
+    pub fn random_area(&self, kind: c_long, random: u64, continent: u16) -> u64 {
+        let q = Query::new(cap::Q_RANDOM_AREA);
+        q.i(kind as i64);
+        q.i(continent as i64);
+        let result = cm_query::random_area(self, kind, random, continent);
+        q.area(result);
+        result
+    }
+
+    /// `GetRandomContinent(kind, random)` (`random` the caller's `URandom*`).
+    pub fn random_continent(&self, kind: c_long, random: u64) -> u64 {
+        let q = Query::new(cap::Q_RANDOM_CONTINENT);
+        q.i(kind as i64);
+        let result = cm_query::random_continent(self, kind as u8, random);
+        q.area(result);
+        result
+    }
+
+    /// `AddArea(area)`: the serial table gets the area under its serial.
+    ///
+    /// # Safety
+    /// `area` a live area.
+    pub unsafe fn add_object_area(&mut self, area: u64) {
+        let serial = cm_io::area(area).serial;
+        self.tables_mut().add_area(serial, area);
+    }
+
+    /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
+    ///
+    /// # Safety
+    /// `area` a live area.
+    pub unsafe fn remove_object_area(&mut self, area: u64) -> bool {
+        let serial = cm_io::area(area).serial;
+        self.tables_mut().remove_area(serial)
+    }
 }

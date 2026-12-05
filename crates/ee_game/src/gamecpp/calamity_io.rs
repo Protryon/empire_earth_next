@@ -221,7 +221,7 @@ unsafe fn contagion_file(f: Pf, op: u64, value: *mut c_void) -> i64 {
 
 /// The contagion world's export, out of the generated headers (ee_sim's tech.h declares it: the Rust store calls it).
 /// cbindgen:ignore
-mod world {
+pub(crate) mod world {
     use super::*;
 
     /// The world under the Rust contagion manager and helpers (ee_sim contagion_store.rs `EE_CONTAGION_WORLD_*`): each

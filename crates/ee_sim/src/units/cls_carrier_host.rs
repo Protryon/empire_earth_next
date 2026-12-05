@@ -197,43 +197,36 @@ fn game() -> ClsGame {
 }
 
 /// `EEUnitClass::LandableReturnToAirport(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_return_to_airport(class: u64, unit: u64) -> u8 {
+pub fn ee_units_cr_return_to_airport(class: u64, unit: u64) -> u8 {
     u8::from(cr::return_to_airport(&mut game(), class, unit))
 }
 
 /// `EEUnitClass::RouteDockWaypoint(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_route_dock_waypoint(unit: u64) {
+pub fn ee_units_cr_route_dock_waypoint(unit: u64) {
     cr::route_dock_waypoint(&mut game(), unit);
 }
 
 /// `EEUnitClass::ApproachCarrier(unit, steep)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_approach_carrier(class: u64, unit: u64, steep: u8) {
+pub fn ee_units_cr_approach_carrier(class: u64, unit: u64, steep: u8) {
     cr::approach_carrier(&mut game(), class, unit, steep != 0);
 }
 
 /// `EEUnitClass::TakeOffFromCarrier(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_take_off_from_carrier(class: u64, unit: u64) {
+pub fn ee_units_cr_take_off_from_carrier(class: u64, unit: u64) {
     cr::take_off_from_carrier(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::IsAwayFromGoal(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_is_away_from_goal(unit: u64) -> u8 {
+pub fn ee_units_cr_is_away_from_goal(unit: u64) -> u8 {
     u8::from(cr::is_away_from_goal(&mut game(), unit))
 }
 
 /// `EEAirplaneCircleSide(class, unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_circle_side(unit: u64) {
+pub fn ee_units_cr_circle_side(unit: u64) {
     cr::circle_side(&mut game(), unit);
 }
 
 /// `EEAirplaneHoldingPattern(class, unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_cr_holding_pattern(class: u64, unit: u64) {
+pub fn ee_units_cr_holding_pattern(class: u64, unit: u64) {
     cr::holding_pattern(&mut game(), class, unit);
 }

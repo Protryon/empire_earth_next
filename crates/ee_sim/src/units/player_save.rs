@@ -972,17 +972,16 @@ fn lists_answer(
         | EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE
         | EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE
         | EE_UNITS_PLAYER_SAVE_OFFMAP_LOAD => {
+            use crate::units::player_lists::OffMapFile;
             let what = match op {
-                EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT => 0,
-                EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE => 1,
-                EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE => 2,
-                _ => 3,
+                EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT => OffMapFile::Count,
+                EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE => OffMapFile::Save(index),
+                EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE => OffMapFile::Resize,
+                _ => OffMapFile::Load(index),
             };
             let lists = crate::units::player_lists::player_lists(p);
             // SAFETY: the live player's lists; the save's primitives with their context
-            return Some(unsafe {
-                crate::units::player_lists::ee_units_off_map_file(lists, what, index, file.0, file.1, io)
-            });
+            return Some(unsafe { (*lists).off_map_file(what, file.0, file.1, &mut *io) });
         }
         // the member objects' loads and saves (player_save_members.rs)
         // SAFETY: the live player's load or save (its file)
@@ -1099,8 +1098,7 @@ fn player_of(rec: *mut EeUnitsPlayerSaved) -> u64 {
 /// # Safety
 /// `rec` points to the player's live record, `queued` to its queue (or is null: `f` answers it); `f` is valid with
 /// `ctx` for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_load(
+pub unsafe fn ee_units_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1117,8 +1115,7 @@ pub unsafe extern "C" fn ee_units_player_load(
 ///
 /// # Safety
 /// As [`ee_units_player_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_save(
+pub unsafe fn ee_units_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1136,8 +1133,7 @@ pub unsafe extern "C" fn ee_units_player_save(
 ///
 /// # Safety
 /// `f` is valid with `ctx` for the call; `player` is the live `EEPlayer`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit(
+pub unsafe fn ee_units_player_unit(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: *mut c_void,

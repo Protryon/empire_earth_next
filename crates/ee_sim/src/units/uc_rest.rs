@@ -133,14 +133,12 @@ pub(crate) fn unit_types_sort(name: impl Fn(u32) -> Vec<u8>) {
 }
 
 /// `EEUnitClass::GetUnitTypes().size()`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_type_count() -> u32 {
+pub fn ee_units_unit_type_count() -> u32 {
     unit_types().len() as u32
 }
 
 /// `EEUnitClass::GetUnitTypes()[index]`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_type_at(index: u32) -> u32 {
+pub fn ee_units_unit_type_at(index: u32) -> u32 {
     unit_types()[index as usize]
 }
 /// `--class->mNumUnits` (its new value)
@@ -969,8 +967,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class`, `unit` live; `sound` a live `EESoundObject` or NULL; the outs live floats.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_rest_sound(
+    pub unsafe fn ee_units_uc_rest_sound(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

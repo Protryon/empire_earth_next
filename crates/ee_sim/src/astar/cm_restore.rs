@@ -81,16 +81,13 @@ pub(crate) fn owner(h: u64, io: &mut EeAStarCmIo) {
     }
 }
 
-/// `EERestoreContinentRegions`: the regions of the save being loaded put back (its block taken: `cm_file.rs`); false
-/// without one.
-///
-/// # Safety
-/// `r` is the manager's live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_restore_loaded(r: *mut EeAStarCmRecord) -> bool {
-    let bytes = crate::astar::cm_file::take_loaded();
-    // SAFETY: the caller's contract
-    !bytes.is_empty() && restore_regions(unsafe { &mut *r }, &bytes)
+impl EeAStarCmRecord {
+    /// `EERestoreContinentRegions`: the regions of the save being loaded put back (its block taken: `cm_file.rs`);
+    /// false without one.
+    pub fn restore_loaded(&mut self) -> bool {
+        let bytes = crate::astar::cm_file::take_loaded();
+        !bytes.is_empty() && restore_regions(self, &bytes)
+    }
 }
 
 /// `EERestoreContinentRegions` after its block was taken: false when the block could not be read (the regions are
@@ -137,7 +134,7 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
                     None => unmatched += 1,
                 }
                 // SAFETY: the manager's record, a live area
-                unsafe { crate::astar::cm_queries::ee_astar_cm_add_object_area(r, area) };
+                unsafe { r.add_object_area(area) };
             }
         }
     }

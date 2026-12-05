@@ -19,6 +19,8 @@ pub mod cp;
 pub mod formations;
 /// The game's named constants (effect kinds, table indices, improvements, save tags, resources, storms, AI kinds, terrain types, calamities) for the C++ headers.
 pub mod game_ids;
+/// The game's functions the simulation calls: a table ee_game registers at startup.
+pub mod host;
 /// The game network message type ids for the C++ headers.
 pub mod message_ids;
 /// The crate ee_netmsg before the restructure.

@@ -87,8 +87,7 @@ pub unsafe fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, E
 ///
 /// # Safety
 /// `this`, `other` live areas; the outputs writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_closest_points_of(
+pub unsafe fn ee_astar_area_closest_points_of(
     this: u64,
     other: u64,
     out_this: *mut EeHullPoint,

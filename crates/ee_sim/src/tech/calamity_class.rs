@@ -827,14 +827,12 @@ pub fn cast_fields(
 // records are copied in and out, so no reference into C++ memory lives past the call.
 
 /// [`get_mode`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_get_mode(class_enum: i32, slot: u32) -> u32 {
+pub fn ee_calamity_class_get_mode(class_enum: i32, slot: u32) -> u32 {
     get_mode(class_enum, slot)
 }
 
 /// [`fetches`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_fetches(mode: u32, id: i32) -> bool {
+pub fn ee_calamity_class_fetches(mode: u32, id: i32) -> bool {
     fetches(mode, id)
 }
 
@@ -842,11 +840,7 @@ pub extern "C" fn ee_calamity_class_fetches(mode: u32, id: i32) -> bool {
 ///
 /// # Safety
 /// `fields` valid for reads and writes, `data` for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_class_initialize_base(
-    fields: *mut EeCalamityClassFields,
-    data: *const EeCalamityData,
-) {
+pub unsafe fn ee_calamity_class_initialize_base(fields: *mut EeCalamityClassFields, data: *const EeCalamityData) {
     // SAFETY: the caller's contract
     let (mut f, d) = unsafe { (*fields, *data) };
     initialize_base(&mut f, &d);
@@ -858,8 +852,7 @@ pub unsafe extern "C" fn ee_calamity_class_initialize_base(
 ///
 /// # Safety
 /// `fields` valid for reads and writes, `data` and `media` for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_class_fill(
+pub unsafe fn ee_calamity_class_fill(
     fields: *mut EeCalamityClassFields,
     data: *const EeCalamityData,
     media: *const EeCalamityClassMedia,
@@ -872,26 +865,22 @@ pub unsafe extern "C" fn ee_calamity_class_fill(
 }
 
 /// [`functor_kind`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_functor_kind(class_enum: i32) -> u32 {
+pub fn ee_calamity_class_functor_kind(class_enum: i32) -> u32 {
     functor_kind(class_enum)
 }
 
 /// [`target_kind`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_target_kind(class_enum: i32) -> u32 {
+pub fn ee_calamity_class_target_kind(class_enum: i32) -> u32 {
     target_kind(class_enum)
 }
 
 /// [`media_step`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_media_step(class_enum: i32, list: u32, index: u32) -> u32 {
+pub fn ee_calamity_class_media_step(class_enum: i32, list: u32, index: u32) -> u32 {
     media_step(class_enum, list, index)
 }
 
 /// [`sound_mode`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_sound_mode(class_enum: i32) -> u32 {
+pub fn ee_calamity_class_sound_mode(class_enum: i32) -> u32 {
     sound_mode(class_enum)
 }
 
@@ -899,8 +888,7 @@ pub extern "C" fn ee_calamity_class_sound_mode(class_enum: i32) -> u32 {
 ///
 /// # Safety
 /// `fields` and `media` valid for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_class_run(
+pub unsafe fn ee_calamity_class_run(
     fields: *const EeCalamityClassFields,
     media: *const EeCalamityClassMedia,
     which: u32,
@@ -914,8 +902,7 @@ pub unsafe extern "C" fn ee_calamity_class_run(
 ///
 /// # Safety
 /// `state` valid for reads and writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_class_reset(class_enum: i32, state: *mut EeCalamityReset) {
+pub unsafe fn ee_calamity_class_reset(class_enum: i32, state: *mut EeCalamityReset) {
     // SAFETY: the caller's contract
     let mut r = unsafe { *state };
     reset(class_enum, &mut r);
@@ -924,8 +911,7 @@ pub unsafe extern "C" fn ee_calamity_class_reset(class_enum: i32, state: *mut Ee
 }
 
 /// [`targets_by_functor`].
-#[no_mangle]
-pub extern "C" fn ee_calamity_class_targets_by_functor(class_enum: i32) -> bool {
+pub fn ee_calamity_class_targets_by_functor(class_enum: i32) -> bool {
     targets_by_functor(class_enum)
 }
 
@@ -933,8 +919,7 @@ pub extern "C" fn ee_calamity_class_targets_by_functor(class_enum: i32) -> bool 
 ///
 /// # Safety
 /// `fields` valid for reads, `cast` for reads and writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_class_cast_fields(
+pub unsafe fn ee_calamity_class_cast_fields(
     fields: *const EeCalamityClassFields,
     cast: *mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: i32,

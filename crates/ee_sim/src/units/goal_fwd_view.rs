@@ -57,7 +57,7 @@ unsafe fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWay
 /// A live complex unit.
 unsafe fn waypoint_count(unit: u64) -> usize {
     // SAFETY: the caller's contract
-    unsafe { crate::units::waypoints::ee_units_waypoints_len(waypoint_list(unit)) }
+    unsafe { (*waypoint_list(unit)).len() }
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -76,7 +76,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CALAMITY_PLACE => {
-                crate::units::host_fwd::sys::gamecpp_calamity_class_place(
+                (crate::host::game().ee_gamecpp_calamity_class_place)(
                     p(a),
                     p(b),
                     io.i[0] as c_ulong,
@@ -84,45 +84,42 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 );
                 0
             }
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => {
-                i64::from(crate::units::host_fwd::sys::g_calamity_create(
-                    2,
-                    io.i[0] as c_ulong,
-                    io.i[1] as c_ulong,
-                    io.i[2] as c_ulong,
-                    0,
-                    0,
-                    io.i[3] as c_ulong,
-                ))
-            }
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => {
-                i64::from(crate::units::host_fwd::sys::g_calamity_create(
-                    1,
-                    io.i[0] as c_ulong,
-                    io.i[1] as c_ulong,
-                    0,
-                    io.i[2] as c_long,
-                    io.i[3] as c_long,
-                    io.i[4] as c_ulong,
-                ))
-            }
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => {
-                i64::from(crate::units::host_fwd::sys::g_calamity_create(
-                    0,
-                    io.i[0] as c_ulong,
-                    io.i[1] as c_ulong,
-                    0,
-                    0,
-                    0,
-                    io.i[3] as c_ulong,
-                ))
-            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => i64::from((crate::host::game()
+                .ee_units_g_calamity_create)(
+                2,
+                io.i[0] as c_ulong,
+                io.i[1] as c_ulong,
+                io.i[2] as c_ulong,
+                0,
+                0,
+                io.i[3] as c_ulong,
+            )),
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => i64::from((crate::host::game()
+                .ee_units_g_calamity_create)(
+                1,
+                io.i[0] as c_ulong,
+                io.i[1] as c_ulong,
+                0,
+                io.i[2] as c_long,
+                io.i[3] as c_long,
+                io.i[4] as c_ulong,
+            )),
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => i64::from((crate::host::game()
+                .ee_units_g_calamity_create)(
+                0,
+                io.i[0] as c_ulong,
+                io.i[1] as c_ulong,
+                0,
+                0,
+                0,
+                io.i[3] as c_ulong,
+            )),
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
                 crate::units::player_stats::player_record((*rec::rts(a)).mPlayer as u64, 1, 6, 1);
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CAN_CAST_AT => i64::from(
-                crate::units::host_fwd::sys::gamecpp_calamity_class_can_cast(
+                (crate::host::game().ee_gamecpp_calamity_class_can_cast)(
                     p(a),
                     p(b),
                     io.i[7] as usize as *const [f32; 3],
@@ -158,9 +155,9 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
                 let player = (*rec::rts(a)).mPlayer as u64;
                 let cost =
-                    crate::units::host_fwd::sys::gamecpp_tech_obj_cost(p(b), io.i[0] as c_ulong as c_long, 0x20, 1.0);
+                    (crate::host::game().ee_gamecpp_tech_obj_cost)(p(b), io.i[0] as c_ulong as c_long, 0x20, 1.0);
                 if !(*crate::units::player_objects::objects_of(player)).mComputerPlayer.is_null() {
-                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(player) as *const _, cost) as i64
+                    (*crate::cp::fields::fields_of(player)).scale_cost(cost) as i64
                 } else {
                     cost as i64
                 }
@@ -185,18 +182,18 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
-                crate::units::host_fwd::sys::snd_get(io.i[0] as c_long as c_ulong) as usize as i64
+                (crate::host::game().ee_units_snd_get)(io.i[0] as c_long as c_ulong) as usize as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
-                crate::units::host_fwd::sys::snd_play(p(a), io.f[0], io.f[1], io.f[2]);
+                (crate::host::game().ee_units_snd_play)(p(a), io.f[0], io.f[1], io.f[2]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
-                crate::units::host_fwd::sys::snd_play(p(a), 1.0, 0.0, 1.0);
+                (crate::host::game().ee_units_snd_play)(p(a), 1.0, 0.0, 1.0);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
-                crate::units::host_fwd::sys::snd_play_sample(p(a), 0.0, 0.0, 1.0, true, false);
+                (crate::host::game().ee_units_snd_play_sample)(p(a), 0.0, 0.0, 1.0, true, false);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
@@ -228,11 +225,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // `gContinentManager.GetPathAreaAt(unit)`
             EE_UNITS_GOAL_HOST_X_PATH_AREA_AT => {
-                let r = crate::astar::world_view::cm_ptr();
-                if r.is_null() {
-                    return None;
-                }
-                crate::astar::cm_inline::ee_astar_cmq_unit_area_at(r, 3, a) as i64
+                let r = crate::astar::world_view::cm()?;
+                r.unit_area_at(crate::astar::cm_queries::CmArea::PathArea, a) as i64
             }
             // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (the tiles at `text`)
             EE_UNITS_GOAL_HOST_X_TRANSPORT_UNLOAD_TILES | EE_UNITS_GOAL_HOST_X_AIRPLANE_UNLOAD_TILES => {
@@ -325,9 +319,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`
             rust_goal::EE_UNITS_GOAL_HOST_LAST_WAYPOINT => {
-                let list = waypoint_list(a);
-                let n = crate::units::waypoints::ee_units_waypoints_len(list);
-                let w = &*crate::units::waypoints::ee_units_waypoints_at(list, n - 1);
+                let w = (*waypoint_list(a)).back().expect("the unit's path has a last waypoint");
                 io.f[..3].copy_from_slice(&w.location);
                 0
             }
@@ -543,9 +535,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => area_bounds(a).bottom as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => area_bounds(a).left as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => area_bounds(a).right as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => {
-                crate::astar::cm_inline::ee_astar_cm_unit_continent_at(crate::units::host_fwd::cm(), a) as i64
-            }
+            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
                 i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
             }
@@ -564,7 +554,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // the calamity manager's class of the enum i[0]
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
-                crate::units::host_fwd::sys::g_calamity_class(io.i[0] as std::os::raw::c_ulong) as usize as i64
+                (crate::host::game().ee_units_g_calamity_class)(io.i[0] as std::os::raw::c_ulong) as usize as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
@@ -572,7 +562,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 crate::units::host_fwd::find_loaded_ghost(a as c_ulong) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
-                crate::units::host_fwd::sys::gamecpp_find_loaded_ghost_unit(a as c_ulong) as usize as i64
+                (crate::host::game().ee_gamecpp_find_loaded_ghost_unit)(a as c_ulong) as usize as i64
             }
             _ => return None,
         })

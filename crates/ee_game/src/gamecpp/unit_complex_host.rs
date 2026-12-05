@@ -5,7 +5,6 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
-use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::cppfile::ee_fs_file_write;
 use ee_base::fs::spec::EeFsSpec;
@@ -13,7 +12,6 @@ use ee_base::math::types::GeTransformation;
 use ee_base::ustring::{ee_ustring_text, EeUStringObj};
 use ee_sim::world::layout::layout;
 
-use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::wstr;
 
@@ -46,8 +44,6 @@ mod sys {
             write: unsafe extern "C" fn(*mut c_void, *const c_char, usize),
             file: *mut c_void,
         );
-        pub fn ee_units_gq_get(q: *const c_void, i: usize) -> usize;
-        pub fn ee_units_waypoints_at(wp: *const c_void, i: usize) -> *const ee_sim::units::waypoints::EeUnitsWaypoint;
         pub fn ee_screens_aem_collect(
             radius: f32,
             x: f32,
@@ -56,15 +52,6 @@ mod sys {
             list: *mut c_void,
             unit: *mut c_void,
         );
-        pub fn ee_path_manager_call_values(
-            pm: *mut c_void,
-            what: i32,
-            h0: u64,
-            h1: u64,
-            values: *const i64,
-            count: usize,
-            out: *mut i64,
-        ) -> i64;
     }
 }
 
@@ -175,9 +162,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_CANCEL_PATHS => {
             #[cfg(not(test))]
             {
-                let pm_rust = *(addr_of!(gobj::gPathManager) as *const *mut c_void);
-                let args = [1i64];
-                sys::ee_path_manager_call_values(pm_rust, 7, u as u64, 0, args.as_ptr(), 1, null_mut());
+                ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::CancelPaths { unit: u as u64, auto_paths: true });
             }
             0
         }
@@ -266,9 +251,11 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_GOAL => {
             #[cfg(not(test))]
             {
-                let qvec = (u + layout().complex_goal_queues as usize) as *const *const *const c_void;
+                let qvec = (u + layout().complex_goal_queues as usize)
+                    as *const *const *const ee_sim::units::goals::EeUnitsGoalQueue;
                 let q = *(*qvec).add(b as usize);
-                let goal = sys::ee_units_gq_get(q, c as usize) as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
+                let goal =
+                    (*q).goal(c as usize).unwrap_or(0) as usize as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
                 crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(goal, a as usize as *mut c_void);
             }
             0
@@ -276,8 +263,9 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_WAYPOINT => {
             #[cfg(not(test))]
             {
-                let wp_ptr = *((u + layout().complex_waypoints as usize) as *const *const c_void);
-                let wp = &*sys::ee_units_waypoints_at(wp_ptr, b as usize);
+                let wp_ptr = *((u + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let wp = &(&*wp_ptr)[b as usize];
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
                     b as c_long, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64

@@ -438,21 +438,12 @@ pub(crate) mod game {
     }
 
     /// `EECombatCondition`
-    #[no_mangle]
-    pub extern "C" fn ee_units_cg_condition(
-        kind: i32,
-        unit: u64,
-        event: u32,
-        target: u64,
-        goal: u64,
-        class: u64,
-    ) -> i32 {
+    pub fn ee_units_cg_condition(kind: i32, unit: u64, event: u32, target: u64, goal: u64, class: u64) -> i32 {
         condition(&mut Game, kind, unit, event, target, goal, class)
     }
 
     /// `EECombatStep`
-    #[no_mangle]
-    pub extern "C" fn ee_units_cg_step(kind: i32, unit: u64, goal: u64, target: u64) {
+    pub fn ee_units_cg_step(kind: i32, unit: u64, goal: u64, target: u64) {
         step(&mut Game, kind, unit, goal, target)
     }
 }

@@ -76,8 +76,7 @@ pub fn tech_by_name(name: &[u8]) -> i64 {
 ///
 /// # Safety
 /// `buf` holds `cap` writable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_name_copy(op: u8, key: i64, buf: *mut u8, cap: usize) -> usize {
+pub unsafe fn ee_ai_name_copy(op: u8, key: i64, buf: *mut u8, cap: usize) -> usize {
     let name = if op != 0 { tech_name(key) } else { class_name(key) };
     let n = name.len().min(cap);
     if n > 0 {

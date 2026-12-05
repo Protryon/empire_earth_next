@@ -113,8 +113,7 @@ fn fields_digest(p: &PlayerView) -> u64 {
 ///
 /// # Safety
 /// The caller holds the player (its physics tick); the pointers are its live members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_player_state(
+pub unsafe fn ee_app_capture_player_state(
     player: u64,
     game_time: u32,
     stats: *const EeUnitsPlayerStats,

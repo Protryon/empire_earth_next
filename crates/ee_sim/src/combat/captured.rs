@@ -46,14 +46,7 @@ fn record<I, O>(name: &[u8; 4], input: &I, output: &O) {
 ///
 /// # Safety
 /// `input` points to `input_size` bytes and `output` to `output_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_capture(
-    tag: u32,
-    input: *const u8,
-    input_size: usize,
-    output: *const u8,
-    output_size: usize,
-) {
+pub unsafe fn ee_combat_capture(tag: u32, input: *const u8, input_size: usize, output: *const u8, output_size: usize) {
     if !capture::ee_app_capture_active() {
         return;
     }
@@ -67,8 +60,7 @@ pub unsafe extern "C" fn ee_combat_capture(
 /// # Safety
 /// `input` points to `input_size` bytes, `chain` to `chain_floats` floats (or the count is 0) and `output` to
 /// `output_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_chain_capture(
+pub unsafe fn ee_combat_chain_capture(
     tag: u32,
     input: *const u8,
     input_size: usize,
@@ -92,8 +84,7 @@ pub unsafe extern "C" fn ee_combat_chain_capture(
 /// # Safety
 /// `input` must point to a valid record, `chain` to `input.chain` matrices (or be NULL when it is 0) and `out` to
 /// three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_effect_weapon_point(
+pub unsafe fn ee_combat_effect_weapon_point(
     site: i32,
     input: *const EeCombatWeaponIn,
     chain: *const [f32; 16],

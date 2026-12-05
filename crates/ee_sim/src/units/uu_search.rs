@@ -778,8 +778,7 @@ pub(crate) mod game {
     }
 
     /// `EEGetPursuerOf`
-    #[no_mangle]
-    pub extern "C" fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
+    pub fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
         pursuer_of(&mut Game, unit, &mut |u, x, y, calls| {
             crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: std::ptr::null(), calls })
         })

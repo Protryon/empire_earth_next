@@ -116,7 +116,6 @@ pub unsafe extern "C" fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64,
 }
 
 /// `EEUnitClass::CreateRunways(airport, player, foundation)`.
-#[no_mangle]
-pub extern "C" fn ee_units_lv_create_runways(class: u64, unit: u64, player: i64, foundation: u8) {
+pub fn ee_units_lv_create_runways(class: u64, unit: u64, player: i64, foundation: u8) {
     lv::create_runways(&mut game(), class, unit, player, foundation != 0);
 }

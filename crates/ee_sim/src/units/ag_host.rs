@@ -230,9 +230,7 @@ impl AgHost for AgGame {
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
         // SAFETY: live objects (the caller's)
-        unsafe {
-            crate::units::goals::ee_units_gq_goal_op(crate::units::goals::unit_queues(u)[q as usize], 0, 0, goal)
-        };
+        unsafe { (*crate::units::goals::unit_queues(u)[q as usize]).add_goal(usize::MAX, goal) };
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }
@@ -554,44 +552,37 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_plan(group: u64) {
+pub fn ee_units_ag_plan(group: u64) {
     ag::plan(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_attackers(group: u64) {
+pub fn ee_units_ag_keep_attackers(group: u64) {
     ag::keep_attackers(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_mobile(group: u64) {
+pub fn ee_units_ag_keep_mobile(group: u64) {
     ag::keep_mobile(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
+pub fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
     ag::spread_around_unit(&mut AgGame, group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
+pub fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
     ag::spread_around_resource(&mut AgGame, group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
+pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
     ag::spread_around_tile(&mut AgGame, group, x, y, for_unload != 0)
 }
 
 /// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
+pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
     ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
 }
 
@@ -743,7 +734,7 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 pub(crate) fn queue_goal(unit: u64, goal: u64, item: std::os::raw::c_long) {
     use crate::units::goals;
     // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
-    unsafe { goals::ee_units_gq_goal_op(goals::unit_queues(unit)[item as usize], 0, 0, goal) };
+    unsafe { (*goals::unit_queues(unit)[item as usize]).add_goal(usize::MAX, goal) };
     goals::ee_units_unit_refresh_goals(unit);
     goals::ee_units_unit_refresh_active_goal(unit);
 }

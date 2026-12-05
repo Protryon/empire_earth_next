@@ -2,10 +2,11 @@
 //! tile modifiers (the path manager's sea and space modifiers, the bounded goal's `EEAIBPGModifierSea` / `Space`,
 //! `EnemyIsAttackableByUnit`, `WallsDoNotBlock`, the computer player's wall pather, the storm's shaper) and
 //! `EEAIGraphPathGoalModifierBase` with its route planners (`EEAIGPModifierEnemyAvoidance`, the computer player's
-//! wall planner, the storms' rain and snow planners), as one Rust object, `EeAStarModifier`: a reference count, the
-//! goal records it was attached to (the searches' `EeAStarPathGoalRec` / `EeAStarGraphGoalRec`) and its kind with its
-//! members. A modifier's address is its handle (the C++ makers take one: `ee_astar_modifier_new_*`, and drop it with
-//! `ee_astar_modifier_release`); the searches call it directly.
+//! wall planner, the storms' rain and snow planners), as one Rust object, `EeAStarModifier`: the goal records it
+//! was attached to (the searches' `EeAStarPathGoalRec` / `EeAStarGraphGoalRec`) and its kind with its members. It
+//! is counted ([`Modifier`], an `Rc`): the makers (`new_*`) give the caller one reference, dropped with it; a goal
+//! record holds its own through the modifier's address, its handle ([`handle`], [`reference`], [`release`]); the
+//! searches call it directly.
 //!
 //! The slots' bodies are `modifiers.rs` (the tile tests and costs, over a quiet world view) and the route planners'
 //! below, over the sub sectors' records: their gates (`IsPassable`, `IsGateOpen`, the tiles' units through the world
@@ -25,8 +26,10 @@ use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::world_view::{self, EeAStarWorldView, CATEGORY_GATE};
 use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
+use std::cell::Cell;
 use std::ffi::{c_long, c_void};
 use std::ptr;
+use std::rc::Rc;
 
 /// `EEInfluenceTable`'s members (ee/EEInfluenceTable.h: no vtable): the Rust table and the region size.
 #[cfg(not(test))]
@@ -62,7 +65,7 @@ pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
         crate::units::group_host::GameGroups.dereference_unit(unit);
     }
 }
-use crate::astar::world_view::ee_astar_view_cm_hill_at;
+use crate::astar::world_view::view_hill_at;
 
 /// The world's influence table's region size (0 without one).
 pub(crate) fn influence_region_size() -> i32 {
@@ -150,16 +153,28 @@ impl Kind {
     }
 }
 
-/// A modifier (opaque to C++).
+/// A modifier.
 pub struct EeAStarModifier {
-    refs: u32,
     /// `mGoal` (a tile modifier's)
-    goal: *mut EeAStarPathGoalRec,
+    goal: Cell<*mut EeAStarPathGoalRec>,
     /// `mBoundedGoal`
-    bounded_goal: *mut EeAStarPathGoalRec,
+    bounded_goal: Cell<*mut EeAStarPathGoalRec>,
     /// `mGoal` (a route planner's)
-    graph_goal: *mut EeAStarGraphGoalRec,
+    graph_goal: Cell<*mut EeAStarGraphGoalRec>,
     pub(crate) kind: Kind,
+}
+
+/// A counted reference to a modifier (`Reference()` a clone, `Dereference()` a drop).
+pub type Modifier = Rc<EeAStarModifier>;
+
+impl Drop for EeAStarModifier {
+    /// The last reference gone: the attackable modifier drops its units.
+    fn drop(&mut self) {
+        if let Kind::Attackable { unit, target, .. } = self.kind {
+            mod_host_unit_reference(unit, false);
+            mod_host_unit_reference(target, false);
+        }
+    }
 }
 
 /// The saved graph modifier kinds (pm.rs `EE_PATH_MODIFIER_*`; 3..8 were the deleted attack sub groups' planners).
@@ -178,87 +193,73 @@ const TILE_LAND: c_long = 1;
 const TILE_WALL: c_long = 0xd;
 const TILE_GATE: c_long = 0xe;
 
-pub(crate) fn new(kind: Kind) -> *mut EeAStarModifier {
-    Box::into_raw(Box::new(EeAStarModifier {
-        refs: 1,
-        goal: ptr::null_mut(),
-        bounded_goal: ptr::null_mut(),
-        graph_goal: ptr::null_mut(),
+pub(crate) fn new(kind: Kind) -> Modifier {
+    Rc::new(EeAStarModifier {
+        goal: Cell::new(ptr::null_mut()),
+        bounded_goal: Cell::new(ptr::null_mut()),
+        graph_goal: Cell::new(ptr::null_mut()),
         kind,
-    }))
+    })
 }
 
-/// `Reference()`.
+/// The modifier's handle (its address): what a goal record and the path manager's calls hold.
+pub fn handle(m: &Modifier) -> u64 {
+    Rc::as_ptr(m) as u64
+}
+
+/// [`handle`] of an optional modifier, 0 for none.
+pub fn handle_of(m: Option<&Modifier>) -> u64 {
+    m.map_or(0, handle)
+}
+
+/// The modifier at handle `m` (null for none).
 ///
 /// # Safety
-/// `m` null or a live modifier.
-pub(crate) unsafe fn reference(m: *mut EeAStarModifier) {
-    if let Some(m) = unsafe { m.as_mut() } {
-        m.refs += 1;
+/// `m` null or the handle of a live modifier, which outlives `'a`.
+pub(crate) unsafe fn from_handle<'a>(m: *const c_void) -> Option<&'a EeAStarModifier> {
+    // SAFETY: the caller's contract
+    unsafe { m.cast::<EeAStarModifier>().as_ref() }
+}
+
+/// `Reference()` through the handle: one more reference, the holder's.
+///
+/// # Safety
+/// `m` null or the handle of a live modifier.
+pub(crate) unsafe fn reference(m: *const c_void) {
+    if !m.is_null() {
+        // SAFETY: a live modifier's handle is an `Rc`'s pointer
+        unsafe { Rc::increment_strong_count(m.cast::<EeAStarModifier>()) };
     }
 }
 
-/// `Dereference()`: the last reference frees it (the attackable modifier drops its units).
+/// `Dereference()` through the handle: the holder's reference dropped (the last one frees it).
 ///
 /// # Safety
-/// `m` null or a live modifier; not used after its last reference.
-pub(crate) unsafe fn release(m: *mut EeAStarModifier) {
-    let Some(r) = (unsafe { m.as_mut() }) else { return };
-    r.refs -= 1;
-    if r.refs != 0 {
-        return;
-    }
-    // SAFETY: made by `new`, its last reference
-    let b = unsafe { Box::from_raw(m) };
-    if let Kind::Attackable { unit, target, .. } = b.kind {
-        mod_host_unit_reference(unit, false);
-        mod_host_unit_reference(target, false);
+/// `m` null or the handle of a live modifier whose reference the caller holds; not used after its last one.
+pub(crate) unsafe fn release(m: *const c_void) {
+    if !m.is_null() {
+        // SAFETY: as `reference`; the caller's counted reference
+        unsafe { Rc::decrement_strong_count(m.cast::<EeAStarModifier>()) };
     }
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)
 
-/// `EE_PATH_TILE_MODIFIER_NEW` before: the machine type's modifier over `goal` (one reference, the caller's), null
-/// for a type without one.
-pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: *mut EeAStarPathGoalRec) -> *mut EeAStarModifier {
+/// `EE_PATH_TILE_MODIFIER_NEW` before: the machine type's modifier over `goal`, none for a type without one.
+pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: *mut EeAStarPathGoalRec) -> Option<Modifier> {
     let kind = match (machine_type, bounded) {
         (MACHINE_WATER, false) => Kind::PlainSea,
         (MACHINE_WATER, true) => Kind::BoundedSea,
         (MACHINE_SPACE, false) => Kind::PlainSpace,
         (MACHINE_SPACE, true) => Kind::BoundedSpace,
-        _ => return ptr::null_mut(),
+        _ => return None,
     };
     let m = new(kind);
-    // SAFETY: just made
-    let r = unsafe { &mut *m };
-    r.goal = goal;
+    m.goal.set(goal);
     if bounded {
-        r.bounded_goal = goal;
+        m.bounded_goal.set(goal);
     }
-    m
-}
-
-/// `SetModifier`'s attach: the goal (`mGoal`); as the bounded goal's (`SetGoal`, after its `dynamic_cast`) both
-/// goals, and the bounded modifier (null for one that is not).
-///
-/// # Safety
-/// `m` a live modifier.
-pub(crate) unsafe fn attach(
-    m: *mut EeAStarModifier,
-    goal: *mut EeAStarPathGoalRec,
-    as_bounded: bool,
-) -> *mut EeAStarModifier {
-    let r = unsafe { &mut *m };
-    if !as_bounded {
-        r.goal = goal;
-        return m;
-    }
-    if !r.kind.bounded() {
-        return ptr::null_mut();
-    }
-    r.bounded_goal = goal;
-    r.goal = goal;
-    m
+    Some(m)
 }
 
 /// A quiet view of the world map (the modifiers' `EEAIAStarView(gWorld.GetMap(), true)`).
@@ -285,7 +286,7 @@ fn goal_unit(g: *mut EeAStarPathGoalRec) -> Unit {
 #[allow(clippy::too_many_arguments)]
 fn step_cost(r: &EeAStarModifier, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
     // SAFETY: as `goal_unit`
-    let g = unsafe { &*r.goal };
+    let g = unsafe { &*r.goal.get() };
     let goal = EeAStarStepGoal {
         walker: g.unit,
         avoid_units: g.avoid_units,
@@ -309,59 +310,6 @@ fn storm_state(s: &StormShaper, bounded_goal: *mut EeAStarPathGoalRec) -> EeASta
     }
 }
 
-/// The tile modifier's `GetCost` (slot +0x04).
-///
-/// # Safety
-/// `m` a live tile modifier attached to a live goal.
-pub(crate) unsafe fn cost(m: *mut EeAStarModifier, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-    let r = unsafe { &*m };
-    match r.kind {
-        Kind::PlainSea => step_cost(r, true, fx, fy, x, y, px, py),
-        // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
-        Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(r, false, fx, fy, x, y, px, py),
-        Kind::Attackable { .. } => 10,
-        Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
-        Kind::Storm(s) => {
-            let st = storm_state(&s, r.bounded_goal);
-            with_view(|v| modifiers::storm_cost(v, &st, x, y))
-        }
-        // (a route planner is no tile modifier: the base's cost)
-        _ => 1,
-    }
-}
-
-/// The tile modifier's `CanEnter` (slot +0x08; `tile` the search map's tile, 0 off it).
-///
-/// # Safety
-/// As [`cost`].
-pub(crate) unsafe fn can_enter(m: *mut EeAStarModifier, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
-    let r = unsafe { &*m };
-    match r.kind {
-        Kind::PlainSea | Kind::PlainSpace => {
-            let w = goal_unit(r.goal);
-            with_view(|v| modifiers::is_passable(v, w, x, y))
-        }
-        Kind::BoundedSea | Kind::BoundedSpace => {
-            let w = goal_unit(r.bounded_goal);
-            with_view(|v| modifiers::is_passable(v, w, x, y))
-        }
-        Kind::Attackable { unit, .. } => with_view(|v| modifiers::attacker_can_enter(v, unit as Unit, x, y)),
-        Kind::WallsDoNotBlock => {
-            let w = goal_unit(r.bounded_goal);
-            with_view(|v| modifiers::walls_can_enter(v, w, x, y))
-        }
-        Kind::WallPather => {
-            let w = goal_unit(r.bounded_goal);
-            with_view(|v| modifiers::wall_pather_can_enter(v, w, x, y))
-        }
-        Kind::Storm(s) => {
-            let st = storm_state(&s, r.bounded_goal);
-            with_view(|v| modifiers::storm_can_enter(v, &st, x, y))
-        }
-        _ => tile != 0,
-    }
-}
-
 /// `U2DPoint<long>::DistanceToSquaredF`: the x term squared as a float plus the y term's.
 pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
     let dx = ax.wrapping_sub(bx);
@@ -369,40 +317,105 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
     dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32
 }
 
-/// The bounded modifier's `CheckNode` (slot +0x0c; its result unused): the attackable modifier moves the
-/// destination and the goal tile onto a node within range of the destination.
-///
-/// # Safety
-/// `m` null or a live bounded modifier attached to a live goal.
-pub(crate) unsafe fn check_node(m: *mut EeAStarModifier, node: Option<(i32, i32)>) -> bool {
-    let Some(r) = (unsafe { m.as_mut() }) else { return node.is_none() };
-    match r.kind {
-        Kind::Attackable { range_squared, .. } => {
-            let Some((x, y)) = node else { return true };
-            // SAFETY: as `goal_unit`
-            let g = unsafe { &mut *r.bounded_goal };
-            if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
-                g.destination.x = x;
-                g.destination.y = y;
-                g.goal = g.destination;
-                return true;
-            }
-            false
+impl EeAStarModifier {
+    /// `SetModifier`'s attach: the goal (`mGoal`); as the bounded goal's (`SetGoal`, after its `dynamic_cast`) both
+    /// goals, and whether it is a bounded modifier (a modifier that is not stays unattached).
+    pub(crate) fn attach(&self, goal: *mut EeAStarPathGoalRec, as_bounded: bool) -> bool {
+        if !as_bounded {
+            self.goal.set(goal);
+            return true;
         }
-        Kind::Storm(s) => node.is_none() || s.steps >= s.max_steps,
-        _ => node.is_none(),
+        if !self.kind.bounded() {
+            return false;
+        }
+        self.bounded_goal.set(goal);
+        self.goal.set(goal);
+        true
+    }
+
+    /// The tile modifier's `GetCost` (slot +0x04).
+    ///
+    /// # Safety
+    /// A tile modifier attached to a live goal.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+        match self.kind {
+            Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
+            // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
+            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, fx, fy, x, y, px, py),
+            Kind::Attackable { .. } => 10,
+            Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
+            Kind::Storm(s) => {
+                let st = storm_state(&s, self.bounded_goal.get());
+                with_view(|v| modifiers::storm_cost(v, &st, x, y))
+            }
+            // (a route planner is no tile modifier: the base's cost)
+            _ => 1,
+        }
+    }
+
+    /// The tile modifier's `CanEnter` (slot +0x08; `tile` the search map's tile, 0 off it).
+    ///
+    /// # Safety
+    /// As [`Self::cost`].
+    pub(crate) unsafe fn can_enter(&self, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
+        match self.kind {
+            Kind::PlainSea | Kind::PlainSpace => {
+                let w = goal_unit(self.goal.get());
+                with_view(|v| modifiers::is_passable(v, w, x, y))
+            }
+            Kind::BoundedSea | Kind::BoundedSpace => {
+                let w = goal_unit(self.bounded_goal.get());
+                with_view(|v| modifiers::is_passable(v, w, x, y))
+            }
+            Kind::Attackable { unit, .. } => with_view(|v| modifiers::attacker_can_enter(v, unit as Unit, x, y)),
+            Kind::WallsDoNotBlock => {
+                let w = goal_unit(self.bounded_goal.get());
+                with_view(|v| modifiers::walls_can_enter(v, w, x, y))
+            }
+            Kind::WallPather => {
+                let w = goal_unit(self.bounded_goal.get());
+                with_view(|v| modifiers::wall_pather_can_enter(v, w, x, y))
+            }
+            Kind::Storm(s) => {
+                let st = storm_state(&s, self.bounded_goal.get());
+                with_view(|v| modifiers::storm_can_enter(v, &st, x, y))
+            }
+            _ => tile != 0,
+        }
+    }
+
+    /// The bounded modifier's `CheckNode` (slot +0x0c; its result unused): the attackable modifier moves the
+    /// destination and the goal tile onto a node within range of the destination.
+    ///
+    /// # Safety
+    /// A bounded modifier attached to a live goal.
+    pub(crate) unsafe fn check_node(&self, node: Option<(i32, i32)>) -> bool {
+        match self.kind {
+            Kind::Attackable { range_squared, .. } => {
+                let Some((x, y)) = node else { return true };
+                // SAFETY: as `goal_unit`
+                let g = unsafe { &mut *self.bounded_goal.get() };
+                if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
+                    g.destination.x = x;
+                    g.destination.y = y;
+                    g.goal = g.destination;
+                    return true;
+                }
+                false
+            }
+            Kind::Storm(s) => node.is_none() || s.steps >= s.max_steps,
+            _ => node.is_none(),
+        }
+    }
+
+    /// The route planner takes the graph goal `goal` (`mGoal`).
+    pub(crate) fn attach_graph(&self, goal: *mut EeAStarGraphGoalRec) {
+        self.graph_goal.set(goal);
     }
 }
 
 // ---- the route planners (the graph searches: graph_search.rs)
-
-/// The route planner takes the graph goal `goal` (`mGoal`).
-///
-/// # Safety
-/// `m` a live modifier.
-pub(crate) unsafe fn attach_graph(m: *mut EeAStarModifier, goal: *mut EeAStarGraphGoalRec) {
-    unsafe { (*m).graph_goal = goal };
-}
 
 /// A sub sector's record (`EEAIPathSubSector*` `h`).
 fn sub<'a>(h: u64) -> &'a crate::astar::sector_rec::EeAStarSubSectorRecord {
@@ -571,17 +584,71 @@ fn planner_can_enter(goal: *const EeAStarGraphGoalRec, sector: u64, from: u64, o
     result
 }
 
-/// The route planner's `CanEnter(sector, from)` (slot +0x08).
-///
-/// # Safety
-/// `m` a live route planner attached to a live graph goal; `sector` and `from` (0: none) live sub sectors.
-pub(crate) unsafe fn graph_can_enter(m: *mut EeAStarModifier, sector: u64, from: u64) -> bool {
-    let r = unsafe { &*m };
-    match r.kind {
-        Kind::EnemyAvoidance(i) => planner_can_enter(r.graph_goal, sector, from, || gate_passable(sector, i.player)),
-        Kind::WallPlanner(i) => planner_can_enter(r.graph_goal, sector, from, || gate_open(sector, i.player)),
-        Kind::StormRain | Kind::StormSnow => true,
-        _ => sector != 0,
+impl EeAStarModifier {
+    /// The route planner's `CanEnter(sector, from)` (slot +0x08).
+    ///
+    /// # Safety
+    /// A route planner attached to a live graph goal; `sector` and `from` (0: none) live sub sectors.
+    pub(crate) unsafe fn graph_can_enter(&self, sector: u64, from: u64) -> bool {
+        let goal = self.graph_goal.get();
+        match self.kind {
+            Kind::EnemyAvoidance(i) => planner_can_enter(goal, sector, from, || gate_passable(sector, i.player)),
+            Kind::WallPlanner(i) => planner_can_enter(goal, sector, from, || gate_open(sector, i.player)),
+            Kind::StormRain | Kind::StormSnow => true,
+            _ => sector != 0,
+        }
+    }
+
+    /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
+    ///
+    /// # Safety
+    /// As [`Self::graph_can_enter`].
+    pub(crate) unsafe fn graph_cost(&self, from: u64, to: u64) -> i32 {
+        match self.kind {
+            Kind::EnemyAvoidance(i) => {
+                let loc = sub(to).location;
+                let mut cost = sector_step(from, to);
+                if enemy_near(i.player, loc.x, loc.y) > 0 {
+                    cost += 350;
+                }
+                cost.max(1)
+            }
+            Kind::WallPlanner(_) => sector_step(from, to),
+            Kind::StormRain | Kind::StormSnow => {
+                let snow = self.kind == Kind::StormSnow;
+                let other = sub(from).sector != sub(to).sector;
+                let (a, b) = (sector_center(from), sector_center(to));
+                let straight = a.0 == b.0 || a.1 == b.1;
+                let kind = sub(to).kind;
+                let loc = sub(to).location;
+                let hill = snow
+                    && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
+                    && view_hill_at(loc.x as i32, loc.y as i32) != 0;
+                let cost = if snow {
+                    crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
+                } else {
+                    crate::app::storm::rain_cost(other, straight, kind)
+                };
+                cost as i32
+            }
+            _ => 1,
+        }
+    }
+
+    /// The route planner's kind in a saved game, with an influence planner's members into `out`; none for a kind
+    /// a saved game cannot hold.
+    pub(crate) fn save(&self, out: &mut EePathSavedGraph) -> Option<i64> {
+        let (kind, i) = match self.kind {
+            Kind::EnemyAvoidance(i) => (SAVED_ENEMY_AVOIDANCE, i),
+            Kind::WallPlanner(i) => (SAVED_WALL_PLANNER, i),
+            Kind::StormRain => return Some(SAVED_STORM_RAIN),
+            Kind::StormSnow => return Some(SAVED_STORM_SNOW),
+            _ => return None,
+        };
+        out.weights = i.weights;
+        out.modifier_player = i.player;
+        out.modifier_enemy = i.enemy;
+        Some(kind)
     }
 }
 
@@ -608,72 +675,15 @@ fn enemy_near(player: u32, x: c_long, y: c_long) -> c_long {
     unsafe { crate::cp::ffi::influence_enemies(&*t, world, player, rect, true, true) }
 }
 
-/// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
-///
-/// # Safety
-/// As [`graph_can_enter`].
-pub(crate) unsafe fn graph_cost(m: *mut EeAStarModifier, from: u64, to: u64) -> i32 {
-    let r = unsafe { &*m };
-    match r.kind {
-        Kind::EnemyAvoidance(i) => {
-            let loc = sub(to).location;
-            let mut cost = sector_step(from, to);
-            if enemy_near(i.player, loc.x, loc.y) > 0 {
-                cost += 350;
-            }
-            cost.max(1)
-        }
-        Kind::WallPlanner(_) => sector_step(from, to),
-        Kind::StormRain | Kind::StormSnow => {
-            let snow = r.kind == Kind::StormSnow;
-            let other = sub(from).sector != sub(to).sector;
-            let (a, b) = (sector_center(from), sector_center(to));
-            let straight = a.0 == b.0 || a.1 == b.1;
-            let kind = sub(to).kind;
-            let loc = sub(to).location;
-            // SAFETY: the manager's query (its CNTQ record)
-            let hill = snow
-                && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                && unsafe { ee_astar_view_cm_hill_at(loc.x as i32, loc.y as i32) } != 0;
-            let cost = if snow {
-                crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
-            } else {
-                crate::app::storm::rain_cost(other, straight, kind)
-            };
-            cost as i32
-        }
-        _ => 1,
-    }
-}
-
-/// The route planner's kind in a saved game, with an influence planner's members into `out`.
-///
-/// # Safety
-/// `m` null or a live modifier.
-pub(crate) unsafe fn save(m: *mut EeAStarModifier, out: &mut EePathSavedGraph) -> i64 {
-    let Some(r) = (unsafe { m.as_ref() }) else { return SAVED_NONE };
-    let (kind, i) = match r.kind {
-        Kind::EnemyAvoidance(i) => (SAVED_ENEMY_AVOIDANCE, i),
-        Kind::WallPlanner(i) => (SAVED_WALL_PLANNER, i),
-        Kind::StormRain => return SAVED_STORM_RAIN,
-        Kind::StormSnow => return SAVED_STORM_SNOW,
-        _ => return -1,
-    };
-    out.weights = i.weights;
-    out.modifier_player = i.player;
-    out.modifier_enemy = i.enemy;
-    kind
-}
-
-/// A saved route planner back (one reference, the caller's), null for a kind that cannot be made.
-pub(crate) fn from_saved(s: &EePathSavedGraph) -> *mut EeAStarModifier {
+/// A saved route planner back, none for a kind that cannot be made.
+pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<Modifier> {
     let i = Influence { weights: s.weights, player: s.modifier_player, enemy: s.modifier_enemy };
     match i64::from(s.modifier) {
-        SAVED_ENEMY_AVOIDANCE => new(Kind::EnemyAvoidance(i)),
-        SAVED_WALL_PLANNER => new(Kind::WallPlanner(i)),
-        SAVED_STORM_RAIN => new(Kind::StormRain),
-        SAVED_STORM_SNOW => new(Kind::StormSnow),
-        _ => ptr::null_mut(),
+        SAVED_ENEMY_AVOIDANCE => Some(new(Kind::EnemyAvoidance(i))),
+        SAVED_WALL_PLANNER => Some(new(Kind::WallPlanner(i))),
+        SAVED_STORM_RAIN => Some(new(Kind::StormRain)),
+        SAVED_STORM_SNOW => Some(new(Kind::StormSnow)),
+        _ => None,
     }
 }
 
@@ -681,10 +691,9 @@ pub(crate) fn from_saved(s: &EePathSavedGraph) -> *mut EeAStarModifier {
 /// (not `this`) with links to `this` and none of them has an end of a kind `flags` passes.
 ///
 /// # Safety
-/// `this` a live sub sector; `other` null or one; `flags` the 17 flags of an `EECPASGFlags`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_links_blocked(this: u64, other: u64, flags: *const bool) -> bool {
-    let flags = unsafe { std::slice::from_raw_parts(flags, 17) };
+/// `this` a live sub sector; `other` null or one.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) unsafe fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]) -> bool {
     // SAFETY: a sub sector's lists
     let neighbor = unsafe { sub(this).lists.as_ref() }.is_some_and(|l| l.neighbors.contains(&other));
     if other == 0 || !neighbor || other == this {
@@ -706,18 +715,18 @@ pub unsafe extern "C" fn ee_astar_sub_sector_links_blocked(this: u64, other: u64
     result
 }
 
-// ---- the C makers
+// ---- the makers (one reference, the caller's)
 
 /// `new EEAIBPGModifierEnemyIsAttackableByUnit(unit, target)`: both units referenced, the range the walker's
 /// stats' squared.
 ///
 /// # Safety
 /// `unit` and `target` live complex units.
-pub fn modifier_new_attackable(unit: u64, target: u64) -> *mut EeAStarModifier {
+pub unsafe fn new_attackable(unit: u64, target: u64) -> Modifier {
     mod_host_unit_reference(unit, true);
     mod_host_unit_reference(target, true);
     let range = {
-        // SAFETY: live complex unit handle
+        // SAFETY: the simulation thread holds the world; the caller's live unit
         let t = unsafe { WorldRead::begin() };
         unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0.0, |s| s.range())
     };
@@ -725,54 +734,33 @@ pub fn modifier_new_attackable(unit: u64, target: u64) -> *mut EeAStarModifier {
 }
 
 /// `new EEAIBPGModifierWallsDoNotBlock`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_walls() -> *mut EeAStarModifier {
+pub fn new_walls() -> Modifier {
     new(Kind::WallsDoNotBlock)
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPather`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_wall_pather() -> *mut EeAStarModifier {
+pub fn new_wall_pather() -> Modifier {
     new(Kind::WallPather)
 }
 
 /// `new EEAIBPGModifierStormShaper` with its rectangles, step limit and kind (no steps, a near radius of 8).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_storm_shaper(
-    inner: AStarRect,
-    outer: AStarRect,
-    max_steps: i32,
-    rain: bool,
-    snow: bool,
-) -> *mut EeAStarModifier {
+pub fn new_storm_shaper(inner: AStarRect, outer: AStarRect, max_steps: i32, rain: bool, snow: bool) -> Modifier {
     new(Kind::Storm(StormShaper { inner, outer, distance_squared: 0x40, steps: 0, max_steps, snow, rain }))
 }
 
 /// `new EEAIGPModifierEnemyAvoidance(player)` (no weights, no enemy).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_enemy_avoidance(player: u32) -> *mut EeAStarModifier {
+pub fn new_enemy_avoidance(player: u32) -> Modifier {
     new(Kind::EnemyAvoidance(Influence { player, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPlanner(player, enemy)` (no weights).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_wall_planner(player: u32, enemy: u32) -> *mut EeAStarModifier {
+pub fn new_wall_planner(player: u32, enemy: u32) -> Modifier {
     new(Kind::WallPlanner(Influence { player, enemy, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierStormRoutePlannerRain` (`rain`) or `Snow`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_storm_planner(rain: bool) -> *mut EeAStarModifier {
+pub fn new_storm_planner(rain: bool) -> Modifier {
     new(if rain { Kind::StormRain } else { Kind::StormSnow })
-}
-
-/// `Dereference()` of the maker's reference.
-///
-/// # Safety
-/// `m` null or a live modifier.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_modifier_release(m: *mut EeAStarModifier) {
-    unsafe { release(m) };
 }
 
 #[cfg(test)]

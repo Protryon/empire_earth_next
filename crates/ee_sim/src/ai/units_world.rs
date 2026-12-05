@@ -28,7 +28,10 @@ pub const EE_AI_UNITS_HOST_ADD_TRIBUTE: i32 = 140;
 
 fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe { super::tech_ops::op(op, me, a, b).unwrap_or_else(|| ee_ai_units_host_cpp(op, me, a, b, c, out)) }
+    unsafe {
+        super::tech_ops::op(op, me, a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
+    }
 }
 
 /// The operations whose bodies are Rust (None: the others').
@@ -92,7 +95,7 @@ impl Drop for Plce {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(me: *mut c_void, method: u32, class: extern "C" fn(i32) -> i32) -> i64 {
+fn epoch_class(me: *mut c_void, method: u32, class: fn(i32) -> i32) -> i64 {
     let scope = Plce::open(me, method);
     let epoch = {
         let t = unsafe { WorldRead::begin() };

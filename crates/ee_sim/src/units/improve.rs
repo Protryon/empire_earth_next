@@ -264,8 +264,7 @@ pub fn gain(c: &EeUnitsImproveClass, s: &EeUnitsImproveStats, levels: &[i32; 16]
 // ---- the C++ seam
 
 /// `GetCost`
-#[no_mangle]
-pub extern "C" fn ee_units_improve_cost(improvement: i32) -> i32 {
+pub fn ee_units_improve_cost(improvement: i32) -> i32 {
     cost(improvement)
 }
 
@@ -407,11 +406,7 @@ pub fn change_level_records(
 ///
 /// # Safety
 /// `class` points to a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_improve_can_upgrade_class(
-    class: *const EeUnitsUnitClassFields,
-    improvement: i32,
-) -> bool {
+pub unsafe fn ee_units_improve_can_upgrade_class(class: *const EeUnitsUnitClassFields, improvement: i32) -> bool {
     // SAFETY: the caller's contract
     can_upgrade(&improve_class(unsafe { &*class }, None), improvement)
 }
@@ -420,8 +415,7 @@ pub unsafe extern "C" fn ee_units_improve_can_upgrade_class(
 ///
 /// # Safety
 /// `upgrade` and `own` point to live records, `projectile` to one or null; no other reference to them is held.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_upgrade_set_range(
+pub unsafe fn ee_units_upgrade_set_range(
     upgrade: *mut EeUnitsUnitClassUpgradeFields,
     own: *const EeUnitsUnitClassFields,
     projectile: *const EeUnitsUnitClassFields,
@@ -446,8 +440,7 @@ unsafe fn step_factors(table: *const ee_data::tables::EeDataUpgradeFields) -> Op
 ///
 /// # Safety
 /// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_improvement_name(
+pub unsafe fn ee_units_improvement_name(
     class: *const EeUnitsUnitClassFields,
     improvement: std::ffi::c_long,
     assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char),
@@ -533,8 +526,7 @@ pub unsafe extern "C" fn ee_units_improve_change_level_records(
 ///
 /// # Safety
 /// As [`ee_units_improve_change_level_records`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_improve_gain_records(
+pub unsafe fn ee_units_improve_gain_records(
     class: *const EeUnitsUnitClassFields,
     table: *const ee_data::tables::EeDataUpgradeFields,
     upgrade: *const EeUnitsUnitClassUpgradeFields,

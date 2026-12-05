@@ -806,7 +806,7 @@ pub mod game {
             let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
             p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
                 // SAFETY: the node's live data record
-                unsafe { crate::tech::nodes::ee_tech_node_classes_contains(d.ptr(), unit_type as std::os::raw::c_long) }
+                unsafe { &*d.ptr() }.contains_class(unit_type as std::os::raw::c_long)
             })
         }
         fn unit_power(&mut self, unit: u32) -> i64 {
@@ -941,10 +941,9 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe {
-                    crate::units::goals::ee_units_gq_timer(*q, 2, 0);
-                    crate::units::goals::ee_units_gq_timer(*q, 1, ms as i32 as std::os::raw::c_long);
-                }
+                let q = unsafe { &mut **q };
+                q.reset_timer();
+                q.add_time_now(ms as i32 as std::os::raw::c_long);
             }
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
@@ -989,7 +988,7 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe { crate::units::goals::ee_units_gq_clear(*q) };
+                unsafe { crate::units::goals::EeUnitsGoalQueue::clear(*q, &mut crate::units::goals::Goals) };
             }
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {

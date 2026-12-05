@@ -509,8 +509,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `a` a live `EEUnit` (or 0) or the
     /// body's out tile, `f` the body's point or transformation, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucg_sea(
+    pub unsafe fn ee_units_ucg_sea(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

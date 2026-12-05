@@ -15,24 +15,20 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
 fn pg_id(group: usize) -> i64 {
     // SAFETY: the group the player or town holds
-    unsafe { pg::ee_units_pg_id(group as *const _) as i64 }
+    i64::from(unsafe { pg::group_ref(group as u64) }.id())
 }
 
 /// A patrol group's town and loop flags.
 fn pg_flags(group: usize) -> (i64, i64) {
     // SAFETY: as pg_id
-    unsafe {
-        (pg::ee_units_pg_is_town_patrol(group as *const _) as i64, pg::ee_units_pg_is_loop(group as *const _) as i64)
-    }
+    let g = unsafe { pg::group_ref(group as u64) };
+    (i64::from(g.is_town_patrol()), i64::from(g.is_loop()))
 }
 
 /// A patrol group's points (complex units; 0: none).
 fn pg_points(group: usize) -> Vec<usize> {
     // SAFETY: as pg_id
-    unsafe {
-        let n = pg::ee_units_pg_point_count(group as *const _) as usize;
-        (0..n).map(|k| pg::ee_units_pg_point(group as *const _, k) as usize).collect()
-    }
+    unsafe { pg::group_ref(group as u64) }.points().iter().map(|&p| p as usize).collect()
 }
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,

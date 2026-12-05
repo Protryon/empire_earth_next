@@ -75,8 +75,7 @@ fn capture_set_points(r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
+pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
     // SAFETY: the caller's contract
     let r = unsafe { &*r };
     if !r.hull_bounds.contains(p) {

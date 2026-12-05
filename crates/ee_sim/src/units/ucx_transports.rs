@@ -415,15 +415,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `a` a live unit (or 0), on the
     /// simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucx_call(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        b: i64,
-        c: i64,
-    ) -> i64 {
+    pub unsafe fn ee_units_ucx_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
         run(&mut GameX, what, class as usize as u64, unit as usize as u64, a, b, c)
     }
 
@@ -431,8 +423,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class` a live `EEUnitClass`, the units live `EEComplexUnit`s, `location` and `out` three floats each.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucx_boarding(
+    pub unsafe fn ee_units_ucx_boarding(
         class: *mut c_void,
         transport: *mut c_void,
         cargo: *mut c_void,

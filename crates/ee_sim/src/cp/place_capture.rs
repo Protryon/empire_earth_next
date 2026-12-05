@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::plat_sys::thread::imp::PlatCurrentThreadId;
 
 use super::fields::EeCpFields;
-use super::lists::{centers_digest, lists, lists_digest};
+use super::lists::{centers_digest, lists_digest};
 use super::placement::{placement_digest, EeCpPlacement};
 use crate::app::capture_record::{self, FNV_BASIS};
 use crate::world::view::{PlayerView, UnitView, WorldRead};
@@ -147,8 +147,7 @@ impl EeCpPlaceScope {
         let h = fields_hash(fields);
         self.word(h as u32);
         self.word((h >> 32) as u32);
-        // SAFETY: a live computer player's lists
-        for w in lists_digest(unsafe { lists(fields) }) {
+        for w in lists_digest(fields.lists()) {
             self.word(w);
         }
         // SAFETY: as above
@@ -212,8 +211,8 @@ impl EeCpPlaceScope {
         // SAFETY: the simulation thread holds the world; `player` is 0 or a live computer player
         let t = unsafe { WorldRead::begin() };
         let Some(p) = (unsafe { PlayerView::of(&t, player) }) else { return };
-        // SAFETY: a computer player's record and its lists
-        for w in centers_digest(unsafe { lists(p.computer_fields().ptr()) }) {
+        // SAFETY: a computer player's record
+        for w in centers_digest(unsafe { &*p.computer_fields().ptr() }.lists()) {
             self.word(w);
         }
     }
@@ -221,8 +220,7 @@ impl EeCpPlaceScope {
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-#[no_mangle]
-pub extern "C" fn ee_cp_capture_thread() {
+pub fn ee_cp_capture_thread() {
     if EVENT_THREAD.load(Ordering::Relaxed) == 0 && capture_record::active() {
         // SAFETY: the platform's thread id
         EVENT_THREAD.store(unsafe { PlatCurrentThreadId() }, Ordering::Relaxed);

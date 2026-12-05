@@ -168,6 +168,14 @@ impl EeUnitsWaypoints {
     }
 }
 
+impl std::ops::Index<usize> for EeUnitsWaypoints {
+    type Output = EeUnitsWaypoint;
+
+    fn index(&self, i: usize) -> &EeUnitsWaypoint {
+        &self.list[i]
+    }
+}
+
 /// `SnapLastWaypoint`'s goal kinds: location, attack unit, build/repair, 6, load transport, load garrison.
 pub fn snaps_to_goal(kind: u8) -> bool {
     !(kind == 0 || (kind > 2 && kind != 4 && (kind <= 5 || (kind > 7 && kind != 12))))
@@ -205,6 +213,7 @@ pub use game::*;
 #[cfg(not(test))]
 mod game {
     use super::*;
+    use crate::astar::pm::{self, PathCall};
     use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
     use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
@@ -223,7 +232,7 @@ mod game {
             if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut *f) {
                 return v;
             }
-            crate::units::cu_body::game::ee_units_cu_host(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
+            (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
         }
     }
 
@@ -275,15 +284,6 @@ mod game {
         unsafe { ee_units_wp_host(op, unit, arg, std::ptr::null_mut()) }
     }
 
-    /// The path manager's call `what` on unit `unit` (`gPathManager.Call`: its PMRQ scope).
-    fn manager_call(what: i32, unit: u64, values: &[i64]) -> i64 {
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.h[0] = unit;
-        io.i[..values.len()].copy_from_slice(values);
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), what, &mut io) }
-    }
-
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
     /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
     ///
@@ -302,24 +302,24 @@ mod game {
                 unsafe { crate::units::group_host::ee_units_group_get(group as *mut _, 6, i64::from(id)) } as u64;
             // SAFETY: the group's live request
             if path != 0 && !unsafe { crate::astar::request::get(path) }.r.done {
-                manager_call(10, path, &[]);
+                pm::call(PathCall::CompleteAutoPath { request: path });
             }
         }
         // SAFETY: the caller's contract
         if unsafe { list(unit) }.len() <= 2 {
-            manager_call(9, unit, &[]);
+            pm::call(PathCall::CompletePath { unit });
         }
     }
 
     /// `gPathManager.IsPathDone(unit)`, `HasAutoPath(unit)`, `CancelPaths(unit, true)`
     pub fn is_path_done(unit: u64) -> bool {
-        manager_call(12, unit, &[]) != 0
+        pm::call(PathCall::IsPathDone { unit }).flag()
     }
     pub fn has_auto_path(unit: u64) -> bool {
-        manager_call(11, unit, &[]) != 0
+        pm::call(PathCall::HasAutoPath { unit }).flag()
     }
     pub fn cancel_paths(unit: u64) {
-        manager_call(7, unit, &[1]);
+        pm::call(PathCall::CancelPaths { unit, auto_paths: true });
     }
 
     /// The path sector at a tile (`GetPathSector`: 0 off the map) and its centre.
@@ -456,7 +456,7 @@ mod game {
                 }
                 let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
                 // SAFETY: the record's floats and longs
-                unsafe { crate::units::host_fwd::sys::map_closest_tile(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
+                unsafe { (crate::host::game().ee_units_map_closest_tile)(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
                 wx = i64::from(q.xy[0] as u32 as i32);
                 wy = i64::from(q.xy[1] as u32 as i32);
             }
@@ -808,102 +808,7 @@ mod game {
     }
 }
 
-// ---- the C interface (`EEWaypointList` and EEComplexUnit's inline members)
-
-/// A new empty list.
-#[no_mangle]
-pub extern "C" fn ee_units_waypoints_new() -> *mut EeUnitsWaypoints {
-    Box::into_raw(Box::default())
-}
-
-/// Frees a list.
-///
-/// # Safety
-/// `list` was made by [`ee_units_waypoints_new`] (or is null) and is not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_free(list: *mut EeUnitsWaypoints) {
-    if !list.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(list) });
-    }
-}
-
-/// `*to = *from` (the deque's assignment).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_waypoints_assign(to: *mut EeUnitsWaypoints, from: *const EeUnitsWaypoints) {
-    if !std::ptr::eq(to, from) {
-        // SAFETY: live waypoint lists
-        unsafe { (*to).list.clone_from(&(*from).list) };
-    }
-}
-
-/// The waypoints' count.
-///
-/// # Safety
-/// A live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_len(list: *const EeUnitsWaypoints) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*list).len() }
-}
-
-/// Waypoint `i` in place (null past the end): valid until the list changes.
-///
-/// # Safety
-/// A live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_at(list: *const EeUnitsWaypoints, i: usize) -> *const EeUnitsWaypoint {
-    // SAFETY: the caller's contract
-    unsafe { (*list).get(i) }.map_or(std::ptr::null(), |w| w as *const EeUnitsWaypoint)
-}
-
-/// Appends a waypoint as it is (a load's).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_waypoints_push(list: *mut EeUnitsWaypoints, w: &EeUnitsWaypoint) {
-    // SAFETY: live waypoint list
-    unsafe { (*list).push_back(*w) }
-}
-
-/// Empties the list (the unit's reset; `DropPath` is [`ee_units_waypoints_drop`]).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_waypoints_clear(list: *mut EeUnitsWaypoints) {
-    // SAFETY: live waypoint list
-    unsafe { (*list).clear() }
-}
-
-/// `GetPathStart(out, length)` (`length` null: `GetPathLength`'s; `out` null: only the length), 0, or 7 without a
-/// path (the outputs untouched).
-///
-/// # Safety
-/// A live list; `out` null or three floats, `length` null or one.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_start(
-    list: *const EeUnitsWaypoints,
-    out: *mut f32,
-    length: *mut f32,
-) -> i32 {
-    // SAFETY: the caller's contract
-    match unsafe { (*list).path_start() } {
-        Some((p, l)) => {
-            unsafe {
-                if !out.is_null() {
-                    std::ptr::copy_nonoverlapping(p.as_ptr(), out, 3);
-                }
-                if !length.is_null() {
-                    *length = l;
-                }
-            }
-            0
-        }
-        None => EE_UNITS_WAYPOINTS_NONE,
-    }
-}
+// ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
 
 /// `NextWaypoint()` of the complex unit `unit`: 0, or 7 without one.
 ///
@@ -934,27 +839,16 @@ pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
     unsafe { group_path_goals(unit, path) }
 }
 
-/// `FindWaypointAtTile(x, y)` of complex unit `unit`: whether found, the waypoint in `out` (valid until the list
-/// changes).
+/// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
 ///
 /// # Safety
-/// `unit` is a live complex unit; `out` writable.
+/// `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_at_tile(
-    unit: u64,
-    x: std::os::raw::c_long,
-    y: std::os::raw::c_long,
-    out: *mut *const EeUnitsWaypoint,
-) -> bool {
+pub unsafe fn waypoint_at_tile(unit: u64, x: std::os::raw::c_long, y: std::os::raw::c_long) -> Option<EeUnitsWaypoint> {
     // SAFETY: the caller's contract
-    match unsafe { at_tile(unit, x as i64, y as i64) } {
-        Some(i) => {
-            unsafe { *out = list(unit).get(i).map_or(std::ptr::null(), |w| w as *const EeUnitsWaypoint) };
-            true
-        }
-        None => false,
-    }
+    let i = unsafe { at_tile(unit, x as i64, y as i64) }?;
+    // SAFETY: as above
+    unsafe { list(unit) }.get(i).copied()
 }
 
 #[cfg(test)]

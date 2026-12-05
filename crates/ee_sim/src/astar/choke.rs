@@ -176,8 +176,7 @@ pub(crate) fn grid_choke_tile(index: i32) -> Option<u32> {
 ///
 /// # Safety
 /// `infos` valid for `size * size` records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_grids_build(size: i32, passes: i32, infos: *const EeChokeTileInfo) {
+pub unsafe fn ee_astar_choke_grids_build(size: i32, passes: i32, infos: *const EeChokeTileInfo) {
     let n = (size.max(0) as usize) * (size.max(0) as usize);
     // SAFETY: the caller's contract
     let infos = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(infos, n) } };
@@ -191,8 +190,7 @@ pub unsafe extern "C" fn ee_astar_choke_grids_build(size: i32, passes: i32, info
 ///
 /// # Safety
 /// `serial` a valid pointer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_choke_grids_tile(index: i32, serial: *mut u32) -> bool {
+pub unsafe fn ee_astar_choke_grids_tile(index: i32, serial: *mut u32) -> bool {
     let s = grid_choke_tile(index);
     // SAFETY: the caller's contract
     unsafe { *serial = s.unwrap_or(0) };
@@ -200,8 +198,7 @@ pub unsafe extern "C" fn ee_astar_choke_grids_tile(index: i32, serial: *mut u32)
 }
 
 /// Frees the pass's grids.
-#[no_mangle]
-pub extern "C" fn ee_astar_choke_grids_free() {
+pub fn ee_astar_choke_grids_free() {
     *GRIDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 

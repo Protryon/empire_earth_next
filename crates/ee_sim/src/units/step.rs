@@ -446,8 +446,7 @@ pub fn step_camouflage(
 }
 
 /// `UpdateRottingAwayTime` over the store: the new time (the C++ writes it through the holder).
-#[no_mangle]
-pub extern "C" fn ee_units_step_rotting(id: u32, object: u64, member: i64, tick_ms: i64) -> i64 {
+pub fn ee_units_step_rotting(id: u32, object: u64, member: i64, tick_ms: i64) -> i64 {
     crate::units::store::with_store(|s| with_reads(|reads| step_rotting(s, reads, id, object, member, tick_ms)))
 }
 
@@ -479,14 +478,7 @@ pub fn store_step_camouflage(
 }
 
 /// `UpdateCamouflageTimer`'s cloak opacity (the pulse test and the game time handed in).
-#[no_mangle]
-pub extern "C" fn ee_units_step_cloak_fade(
-    opacity: f32,
-    cloaked: u8,
-    tick_time: f32,
-    pulse: u8,
-    game_time: i64,
-) -> f32 {
+pub fn ee_units_step_cloak_fade(opacity: f32, cloaked: u8, tick_time: f32, pulse: u8, game_time: i64) -> f32 {
     cloak_fade(opacity, cloaked != 0, tick_time, pulse != 0, game_time)
 }
 

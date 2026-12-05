@@ -218,8 +218,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, `file` an open `FILE*`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_out_of_synch_dump(unit: *mut c_void, file: *mut c_void) {
+    pub unsafe fn ee_units_cu_out_of_synch_dump(unit: *mut c_void, file: *mut c_void) {
         out_of_synch_dump(&mut Game, unit as usize as u64, file as usize as u64);
     }
 
@@ -227,8 +226,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, `text` a live `UWideString`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_describe(unit: *mut c_void, text: *mut c_void) {
+    pub unsafe fn ee_units_cu_describe(unit: *mut c_void, text: *mut c_void) {
         use crate::units::eu_describe::game::{append, ee_units_eu_describe};
         let (u, t) = (unit as usize as u64, text as usize as u64);
         // SAFETY: the caller's contract: a live complex unit's records, its live action

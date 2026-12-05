@@ -212,8 +212,7 @@ impl PlayerSaveHost for FfiHost {
 ///
 /// # Safety
 /// `rec` points to the physics' live record; `f` is valid with `ctx` for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_physics_load(
+pub unsafe fn ee_units_physics_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPhysicsSaved,
@@ -227,12 +226,7 @@ pub unsafe extern "C" fn ee_units_physics_load(
 ///
 /// # Safety
 /// As [`ee_units_physics_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_physics_save(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    rec: *mut EeUnitsPhysicsSaved,
-) -> i32 {
+pub unsafe fn ee_units_physics_save(ctx: *mut c_void, f: EeUnitsPlayerSaveFn, rec: *mut EeUnitsPhysicsSaved) -> i32 {
     save(&mut FfiHost { ctx, f }, &Rec(rec))
 }
 

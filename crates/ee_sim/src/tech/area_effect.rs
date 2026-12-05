@@ -832,8 +832,7 @@ pub fn checksum(e: &EeAreaEffectFields, location: Ge2DPoint, unit_id: c_long) ->
 ///
 /// # Safety
 /// `e` must be valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_mark_dirty(e: *mut EeAreaEffectFields) {
+pub unsafe fn ee_area_effect_mark_dirty(e: *mut EeAreaEffectFields) {
     // SAFETY: the caller's contract
     mark_dirty(unsafe { &mut *e });
 }

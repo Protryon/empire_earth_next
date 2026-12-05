@@ -1,5 +1,6 @@
-"""The gate of the Rust text compiler (eedata.py cppgate): build tools/eedata/cppgate/eedata_gate.exe (the game's C++
-seam, EEDataText.h and EERules.h, linked with the Rust library ee_data through its C API) and run it over every table:
+"""The gate of the Rust text compiler (eedata.py cppgate): build ee_data's gate tool (crates/ee_data/src/gate.rs, bin
+ee_data_gate: the compiler, rules loader and content dump the game calls; until the C++ was deleted, a C++ program
+through the game's C++ seam, EEDataText.h and EERules.h) and run it over every table:
 the text must compile to the bytes the Python importer (an independent implementation) makes of it, and the edited
 texts of parity.py must give the same bytes or an error in both. The content dumps, the parity and rules cases that
 compile and a float sweep are also compared with the digests recorded from the C++ compiler before it was deleted
@@ -29,51 +30,13 @@ YAML_BEYOND_SUBSET = {'y_anchor'}
 
 
 def cargo_build():
-    """Builds the Rust side: the C ABI staticlib for the C++ gate, and the float-sweep tool -> their paths."""
+    """Builds the gate tool (ee_data's bin ee_data_gate: the game's text compiler, rules loader and content dump,
+    called as the game calls them) -> its path."""
     import rust_build
-    target = rust_build.TRIPLES[rust_build.host_target()]
-    if rust_build.run_cargo(['build', '--release', '--target', target, '-p', 'ee_data', '--lib']):
-        sys.exit('cargo build of the ee_data staticlib failed')
     if rust_build.run_cargo(['build', '--release', '-p', 'ee_data', '--bin', 'ee_data_gate']):
         sys.exit('cargo build of ee_data_gate failed')
-    name = 'ee_data.lib' if sys.platform == 'win32' else 'libee_data.a'
     tool = 'ee_data_gate.exe' if sys.platform == 'win32' else 'ee_data_gate'
-    return rust_build.TARGET_DIR / target / 'release' / name, rust_build.TARGET_DIR / 'release' / tool
-
-
-def build(out, rust_lib):
-    import clang_build
-    import verify
-    from ee import CLANG, LLD_LINK, lib_paths, RUNTIME_LIBS
-    db = ROOT / 'src' / 'Empire Earth' / 'Database'
-    out.mkdir(parents=True, exist_ok=True)
-    _, inc = verify.include_paths(None)
-    objs = []
-    for src in (HERE / 'cppgate' / 'eedata_gate.cpp',):
-        obj = out / (src.stem + '.obj')
-        cmd = [str(CLANG), *clang_build.CLANG_FLAGS, '/std:c++17', '-EHsc', '-MT', '-O1',
-               *verify.DEFINES.split(), f'/I{db}', f'/Fo{obj}', str(src)]
-        r = subprocess.run(cmd, env=dict(__import__('os').environ, INCLUDE=inc), capture_output=True, text=True)
-        if r.returncode:
-            sys.exit(f'{src.name}: {r.stdout}{r.stderr}')
-        objs.append(str(obj))
-    exe = out / 'eedata_gate.exe'
-    # ee_data reads YAML through ee_base (ee_base::yaml): the objects of ee_base it pulls in also hold parts of the
-    # platform layer, so the link takes what the game's takes for them (tools/build.py static_libs): SDL3, static,
-    # and the system libraries it and the platform layer import
-    from ee import sdl3_dir
-    sdl3 = sdl3_dir() / 'lib' / 'SDL3-static.lib'
-    if not sdl3.exists():
-        sys.exit(f'{sdl3} is missing: build the game once (python -I build.py) or python -I tools/xbuild.py sdl3')
-    system = ['advapi32.lib', 'ws2_32.lib', 'userenv.lib', 'ntdll.lib', 'bcrypt.lib', 'synchronization.lib',
-              'user32.lib', 'gdi32.lib', 'ole32.lib', 'oleaut32.lib', 'winmm.lib', 'imm32.lib', 'setupapi.lib',
-              'version.lib', 'cfgmgr32.lib', 'iphlpapi.lib', 'shell32.lib', 'uuid.lib']
-    r = subprocess.run([str(LLD_LINK), '/nologo', '/subsystem:console', '/machine:x64', f'/out:{exe}', *objs,
-                        str(rust_lib), str(sdl3), *system, *lib_paths(), *RUNTIME_LIBS],
-                       capture_output=True, text=True)
-    if r.returncode:
-        sys.exit(f'link: {r.stdout}{r.stderr}')
-    return exe
+    return rust_build.TARGET_DIR / 'release' / tool
 
 
 def texts_digest(texts):
@@ -92,8 +55,9 @@ def sha(b):
 
 def run(a, spec, load_db):
     out = pathlib.Path(a.out or ROOT / 'build' / 'eedata-cppgate').resolve()
-    rust_lib, rust_tool = cargo_build()
-    exe = build(out, rust_lib)
+    out.mkdir(parents=True, exist_ok=True)
+    rust_tool = cargo_build()
+    exe = rust_tool   # (once a C++ program through the game's C++ seam; with no C++ left, the Rust gate tool)
     db = load_db(a, spec)
     golden = json.loads(GOLDEN.read_text())
     status = 0

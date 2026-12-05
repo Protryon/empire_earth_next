@@ -598,8 +598,7 @@ fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: *const EeUnitsComplexUnitFie
 ///
 /// # Safety
 /// The record pointers name the live records of the unit the callback saves (null where noted); `inp` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_save(
+pub unsafe fn ee_units_unit_save(
     ctx: *mut c_void,
     f: EeUnitsUnitSaveFn,
     rts: *const EeUnitsRtsUnitFields,

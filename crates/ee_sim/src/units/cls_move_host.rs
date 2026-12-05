@@ -380,21 +380,22 @@ impl MoveHost for ClsGame {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, revs: i32, graph: bool, arg8: bool) {
         // `PathToGoal`'s request: an enemy avoidance modifier for a unit its player keeps from enemies, the goal's
         // attempt counted, `RequestUnitPath(unit, its tile, to, false, revs, graph, modifier, arg8)`
-        use crate::astar::modifier_obj::{ee_astar_modifier_new_enemy_avoidance, ee_astar_modifier_release};
+        use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         let avoids = self.mv(EE_UNITS_CLS_MV_AVOIDS_ENEMIES, unit, 0, 0).0 != 0;
-        let modifier =
-            if avoids { ee_astar_modifier_new_enemy_avoidance(player_of(unit) as u32) } else { std::ptr::null_mut() };
+        let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
         self.add_path_attempts(goal, 1);
         let from = tile_of(unit);
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.h[0] = unit;
-        io.h[1] = modifier as u64;
-        let v = [from.0 as i64, from.1 as i64, to[0] as i64, to[1] as i64, 0, revs as i64, graph as i64, arg8 as i64];
-        io.i[..8].copy_from_slice(&v);
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), 15, &mut io) };
-        // SAFETY: the maker's reference (or null)
-        unsafe { ee_astar_modifier_release(modifier) };
+        crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
+            unit,
+            from: (from.0 as i32, from.1 as i32),
+            to: (to[0], to[1]),
+            unlimited: false,
+            revs: i64::from(revs),
+            graph,
+            modifier: handle_of(modifier.as_ref()),
+            arg8,
+        });
+        drop(modifier);
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool) {
         self.mv_p(EE_UNITS_CLS_MV_FLEE_GOAL, unit, 0, i64::from(keep), Ge3DPoint { x: to[0], y: to[1], z: 0.0 });
@@ -406,26 +407,22 @@ fn game() -> ClsGame {
 }
 
 /// `EEUnitClass::FindPath(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_find_path(class: u64, unit: u64) {
+pub fn ee_units_mv_find_path(class: u64, unit: u64) {
     mv::find_path(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::NextWaypoint(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
+pub fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
     mv::next_waypoint(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::BaseHasArrived(unit, value)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
+pub fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
     u8::from(mv::base_has_arrived(&mut game(), class, unit, value))
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) {
+pub fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) {
     mv::add_waypoint_at(&mut game(), unit, x, y, z, snap != 0);
 }
 
@@ -438,19 +435,16 @@ pub extern "C" fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, 
 }
 
 /// `EEUnitClass::PathToGoal(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_path_to_goal(class: u64, unit: u64) {
+pub fn ee_units_mv_path_to_goal(class: u64, unit: u64) {
     mv::path_to_goal(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::Flee(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_flee(class: u64, unit: u64) {
+pub fn ee_units_mv_flee(class: u64, unit: u64) {
     mv::flee(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::FleeAttacker(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_flee_attacker(class: u64, unit: u64) {
+pub fn ee_units_mv_flee_attacker(class: u64, unit: u64) {
     mv::flee_attacker(&mut game(), class, unit);
 }

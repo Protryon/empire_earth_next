@@ -1670,8 +1670,8 @@ pub fn run<H: SessHost + ?Sized>(h: &mut H, server: bool, what: u32, a: i64, b: 
 /// # Safety
 /// `host` is the C++ host and `frame` its frame; a message argument is a live message; the laggers' slots are
 /// `b` bytes at `a`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_session(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_netmsg_session(
     host: EeNetSessHostFn,
     frame: *mut c_void,
     server: bool,

@@ -707,10 +707,6 @@ pub(crate) mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    extern "C" {
-        fn ee_units_dop_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
-    }
-
     /// the game's host (dop_load.rs's live state uses it too: one module declares the import)
     pub(crate) struct Game;
 
@@ -740,7 +736,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::host_fwd::dop(op, unit, a, b, c) {
                     return v;
                 }
-                ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)
+                (crate::host::game().ee_units_dop_host)(op, unit as usize as *mut c_void, a, b, c)
             }
         }
     }
@@ -751,7 +747,7 @@ pub(crate) mod game {
         // SAFETY: a live complex unit (the statement reads its model)
         unsafe {
             let m = crate::units::host_fwd::unit_model(unit);
-            crate::units::host_fwd::sys::gobj_vec_len(m as usize as *const c_void, 0) as i64
+            (crate::host::game().ee_units_gobj_vec_len)(m as usize as *const c_void, 0) as i64
         }
     }
 
@@ -759,8 +755,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit` being loaded, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dop_repair_pointers(unit: *mut c_void, major: u32, minor: u32) -> i64 {
+    pub unsafe fn ee_units_dop_repair_pointers(unit: *mut c_void, major: u32, minor: u32) -> i64 {
         repair_pointers(&mut Game, unit as usize as u64, i64::from(major), i64::from(minor))
     }
 }

@@ -110,8 +110,7 @@ mod game {
     }
 
     /// TEST ONLY: the condition record's call (`EECombatCaptureCondition`: the record's inputs, then its outputs).
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_condition(
+    pub fn ee_combat_capture_condition(
         input: &crate::combat::goals::EeCombatConditionIn,
         output: &crate::combat::goals::EeCombatConditionOut,
     ) {

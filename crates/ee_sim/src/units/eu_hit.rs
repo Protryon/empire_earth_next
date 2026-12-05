@@ -343,11 +343,6 @@ pub(crate) mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    extern "C" {
-        /// (eu_more.rs's statements too: units round 14 merged `ee_units_eum_host` into it)
-        pub(crate) fn ee_units_eu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
-    }
-
     /// the game's host (eu_body.rs's extern functions use it too)
     pub(crate) struct Game;
 
@@ -362,7 +357,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::cu_view::eu_view(op, unit, a, b, c) {
                     return v;
                 }
-                ee_units_eu_host(op, unit as usize as *mut c_void, a, b, c)
+                (crate::host::game().ee_units_eu_host)(op, unit as usize as *mut c_void, a, b, c)
             }
         }
     }

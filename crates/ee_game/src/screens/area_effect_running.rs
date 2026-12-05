@@ -85,7 +85,7 @@ fn effect_of<C: Cpp + ?Sized>(c: &mut C, r: EeAreaEffectSavedRef) -> usize {
 
 /// `EEAESaveRunningState`: the record built from the players' units and the active list, written through `io`.
 pub(crate) fn save<C: Cpp + ?Sized>(c: &mut C, io: EeCalamityIoFfi) {
-    let state = ee_area_effect_running_new();
+    let mut state = EeAreaEffectRunning::default();
     let players = c.cbh_num_players();
     for p in 1..players {
         if c.aeh_player(p as i32) == 0 {
@@ -95,8 +95,7 @@ pub(crate) fn save<C: Cpp + ?Sized>(c: &mut C, io: EeCalamityIoFfi) {
         while unit != 0 {
             let u = c.aes_unit_complex(unit);
             if u != 0 && !(c.aes_own_count(u) == 0 && c.aes_affecting_count(u) == 0) {
-                // SAFETY: the record made above
-                unsafe { ee_area_effect_running_add_unit(state, c.aes_unit_id(u) as c_ulong) };
+                state.add_unit(c.aes_unit_id(u) as c_ulong);
                 for i in 0..c.aes_own_count(u) {
                     let e = c.aes_own_at(u, i);
                     let f = fields(c, e);
@@ -109,14 +108,12 @@ pub(crate) fn save<C: Cpp + ?Sized>(c: &mut C, io: EeCalamityIoFfi) {
                         mDirty: morale && dirty,
                         mCount: if morale { count } else { 0 },
                     };
-                    // SAFETY: the record made above
-                    unsafe { ee_area_effect_running_add_own(state, own) };
+                    state.add_own(own);
                 }
                 for i in 0..c.aes_affecting_count(u) {
                     let e = c.aes_affecting_at(u, i);
                     let r = reference(c, e);
-                    // SAFETY: the record made above
-                    unsafe { ee_area_effect_running_add_ref(state, r, false) };
+                    state.add_affecting(r);
                 }
             }
             unit = c.civh_next_unit(unit);
@@ -126,54 +123,38 @@ pub(crate) fn save<C: Cpp + ?Sized>(c: &mut C, io: EeCalamityIoFfi) {
     for i in 0..c.aem_effects_count(manager) {
         let e = c.aem_effects_at(manager, i);
         let r = reference(c, e);
-        // SAFETY: the record made above
-        unsafe { ee_area_effect_running_add_ref(state, r, true) };
+        state.add_active(r);
     }
-    // SAFETY: the record made above, freed once written
-    unsafe {
-        ee_area_effect_running_save(state, io);
-        ee_area_effect_running_free(state);
-    }
+    // SAFETY: the caller's I/O
+    unsafe { state.save_to(io) };
 }
 
 #[cfg_attr(test, allow(dead_code))]
 /// `EEAELoadRunningState`: the record read through `io`; when read, its fix-up registered for the loaded game's
-/// first tick (the record freed after it). The read's result.
+/// first tick (the record, boxed, owned by it). The read's result.
 pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, io: EeCalamityIoFfi) -> c_long {
-    let mut result: c_long = 0;
     // SAFETY: the caller's I/O
-    let state = unsafe { ee_area_effect_running_load(io, &mut result) };
-    if result == 0 {
-        c.aes_after_load(state as usize);
-    } else {
-        // SAFETY: the record just read, not handed on
-        unsafe { ee_area_effect_running_free(state) };
+    match unsafe { EeAreaEffectRunning::load_from(io) } {
+        Ok(state) => {
+            c.aes_after_load(Box::into_raw(Box::new(state)) as usize);
+            0
+        }
+        Err(result) => result,
     }
-    result
 }
 
 /// The fix-up after a load: each saved unit's own effects' location and morale count (when the unit and its count
 /// of effects are the saved ones), then the effects acting on each unit, then the active list, in their saved
 /// order; the lost references logged.
-///
-/// # Safety
-/// `s` is a live running-state record.
-pub(crate) unsafe fn restore<C: Cpp + ?Sized>(c: &mut C, s: *const EeAreaEffectRunning) {
+pub(crate) fn restore<C: Cpp + ?Sized>(c: &mut C, s: &EeAreaEffectRunning) {
     let mut lost: u64 = 0;
-    // SAFETY: the caller's record
-    let units = unsafe { ee_area_effect_running_count(s, false) };
-    let (mut own, mut affecting) = (0usize, 0usize);
-    for u in 0..units {
-        // SAFETY: the caller's record
-        let id = unsafe { ee_area_effect_running_unit(s, u, &mut own, &mut affecting) };
-        let unit = complex_unit(c, id as u64);
-        if unit == 0 || c.aes_own_count(unit) != own {
+    for saved_unit in &s.units {
+        let unit = complex_unit(c, saved_unit.id as u64);
+        if unit == 0 || c.aes_own_count(unit) != saved_unit.own.len() {
             lost += 1;
             continue;
         }
-        for i in 0..own {
-            // SAFETY: the caller's record
-            let saved = unsafe { ee_area_effect_running_own(s, u, i) };
+        for (i, saved) in saved_unit.own.iter().enumerate() {
             let effect = c.aes_own_at(unit, i);
             c.aes_set_x(effect, saved.mX);
             c.aes_set_y(effect, saved.mY);
@@ -185,17 +166,14 @@ pub(crate) unsafe fn restore<C: Cpp + ?Sized>(c: &mut C, s: *const EeAreaEffectR
         }
     }
     // the effects acting on each unit (every list is empty after a load), in their saved order
-    for u in 0..units {
-        // SAFETY: the caller's record
-        let id = unsafe { ee_area_effect_running_unit(s, u, &mut own, &mut affecting) };
-        let unit = complex_unit(c, id as u64);
+    for saved_unit in &s.units {
+        let unit = complex_unit(c, saved_unit.id as u64);
         if unit == 0 {
             continue;
         }
         c.aes_affecting_clear(unit);
-        for i in 0..affecting {
-            // SAFETY: the caller's record
-            let effect = effect_of(c, unsafe { ee_area_effect_running_ref(s, u, i) });
+        for &r in &saved_unit.affecting {
+            let effect = effect_of(c, r);
             if effect != 0 {
                 c.aem_affecting_add(unit, effect);
             } else {
@@ -204,11 +182,8 @@ pub(crate) unsafe fn restore<C: Cpp + ?Sized>(c: &mut C, s: *const EeAreaEffectR
         }
     }
     c.aes_clear_effects();
-    // SAFETY: the caller's record
-    let active = unsafe { ee_area_effect_running_count(s, true) };
-    for i in 0..active {
-        // SAFETY: the caller's record
-        let effect = effect_of(c, unsafe { ee_area_effect_running_ref(s, usize::MAX, i) });
+    for &r in &s.active {
+        let effect = effect_of(c, r);
         if effect != 0 {
             c.aes_add_active(effect);
         } else {
@@ -332,21 +307,15 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("aes_after_load", &[0]);
         let io = EeCalamityIoFfi { ctx: &mut buf as *mut Buf as *mut core::ffi::c_void, call: Some(buf_io) };
-        let mut result: c_long = 0;
         // SAFETY: the buffer's I/O
-        let state = unsafe { ee_area_effect_running_load(io, &mut result) };
-        assert_eq!(result, 0);
+        let state = unsafe { EeAreaEffectRunning::load_from(io) }.expect("the saved state");
         fake.answer("aes_world_unit", &[10; 4]).answer("aes_unit_complex", &[11; 4]).answer("aes_own_count", &[1; 3]);
         let mut loaded = ee_sim::tech::area_effect::EeAreaEffectFields {
             mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS as c_long,
             ..Default::default()
         };
         fake.answer("aes_own_at", &[50; 3]).answer("ae_fields", &[&mut loaded as *mut _ as i64]);
-        // SAFETY: the record just read
-        unsafe {
-            restore(&mut fake, state);
-            ee_area_effect_running_free(state);
-        }
+        restore(&mut fake, &state);
         let calls = fake.calls();
         assert!(calls.contains("aes_set_x(50, 2.0)\naes_set_y(50, 3.0)\nae_fields(50)"));
         assert_eq!((loaded.mDirty, loaded.mCount), (true, 4));

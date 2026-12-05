@@ -337,11 +337,7 @@ pub fn dump(
 ///
 /// # Safety
 /// `cx` is the unit's live record; `input` readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_complex_reset(
-    cx: *mut EeUnitsComplexUnitFields,
-    input: *const EeUnitsComplexResetIn,
-) {
+pub unsafe fn ee_units_complex_reset(cx: *mut EeUnitsComplexUnitFields, input: *const EeUnitsComplexResetIn) {
     // SAFETY: the caller's contract; no host call while the references live
     unsafe { reset(&mut *cx, &*input) };
 }
@@ -350,8 +346,7 @@ pub unsafe extern "C" fn ee_units_complex_reset(
 ///
 /// # Safety
 /// `cx` and `other` are two live units' records (not the same); `input` readable for block 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_complex_copy(
+pub unsafe fn ee_units_complex_copy(
     block: u32,
     cx: *mut EeUnitsComplexUnitFields,
     other: *const EeUnitsComplexUnitFields,

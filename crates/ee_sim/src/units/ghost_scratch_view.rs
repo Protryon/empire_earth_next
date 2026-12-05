@@ -13,7 +13,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_long, c_ulong, c_void};
 
-use crate::units::ghost_body::game::ee_units_ghost_host;
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
@@ -61,7 +60,7 @@ fn transform(ghost: u64) -> *mut GeTransformation {
 
 fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     // SAFETY: the C++ host's statement on the live ghost, with the cells' addresses
-    unsafe { ee_units_ghost_host(op, ghost as usize as *mut c_void, a, b, c) }
+    unsafe { (crate::host::game().ee_units_ghost_host)(op, ghost as usize as *mut c_void, a, b, c) }
 }
 
 /// ghost_more.rs's body `what` on the ghost (`b` its value)

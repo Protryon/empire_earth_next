@@ -205,8 +205,7 @@ fn record(kind: u32, values: &[i64]) {
 ///
 /// # Safety
 /// `values` points to `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u32) {
+pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u32) {
     if !capture::ee_app_capture_active() {
         return;
     }

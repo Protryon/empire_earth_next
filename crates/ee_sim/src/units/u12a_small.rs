@@ -302,12 +302,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_set_transformation(
-        unit: *mut c_void,
-        transformation: *const c_void,
-        update_tiles: bool,
-    ) {
+    pub unsafe fn ee_units_cu_set_transformation(unit: *mut c_void, transformation: *const c_void, update_tiles: bool) {
         // SAFETY: the caller's contract (the matrix is the transformation's first member)
         let m = unsafe { &*(transformation as *const [[f32; 4]; 4]) };
         set_transformation(

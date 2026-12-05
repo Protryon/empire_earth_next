@@ -663,10 +663,6 @@ pub(crate) mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    extern "C" {
-        pub(crate) fn ee_units_ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64, c: i64) -> i64;
-    }
-
     /// the game's host (ghost_make.rs's extern functions use it too)
     pub(crate) struct Game;
 
@@ -697,7 +693,7 @@ pub(crate) mod game {
                 return v;
             }
             // SAFETY: the ghosts are the world's, under its ghost lock or the caller's own
-            unsafe { ee_units_ghost_host(op, ghost as usize as *mut c_void, a, b, c) }
+            unsafe { (crate::host::game().ee_units_ghost_host)(op, ghost as usize as *mut c_void, a, b, c) }
         }
     }
 

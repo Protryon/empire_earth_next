@@ -656,8 +656,7 @@ fn load_to_late<H: SaveHost>(rd: &mut R<'_, H>, cx: *mut EeUnitsComplexUnitField
 ///
 /// # Safety
 /// The record pointers name the live records of the unit the callback loads (null where noted); `inp` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_load(
+pub unsafe fn ee_units_unit_load(
     ctx: *mut c_void,
     f: EeUnitsUnitSaveFn,
     rts: *mut EeUnitsRtsUnitFields,
@@ -764,11 +763,7 @@ pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: std::os::
 ///
 /// # Safety
 /// `cx` is the unit's live record; `input` readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_finish_fractions(
-    cx: *mut EeUnitsComplexUnitFields,
-    input: *const EeUnitsFinishLoadIn,
-) {
+pub unsafe fn ee_units_unit_finish_fractions(cx: *mut EeUnitsComplexUnitFields, input: *const EeUnitsFinishLoadIn) {
     // SAFETY: the caller's contract; no host call while the references live
     unsafe { finish_fractions(&mut *cx, &*input) };
 }
@@ -777,11 +772,7 @@ pub unsafe extern "C" fn ee_units_unit_finish_fractions(
 ///
 /// # Safety
 /// `unit` is the unit's live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_finish_hit_points(
-    unit: *mut EeUnitsUnitFields,
-    max_hit_points: std::os::raw::c_long,
-) {
+pub unsafe fn ee_units_unit_finish_hit_points(unit: *mut EeUnitsUnitFields, max_hit_points: std::os::raw::c_long) {
     // SAFETY: the caller's contract
     unsafe { finish_hit_points(&mut *unit, max_hit_points) };
 }

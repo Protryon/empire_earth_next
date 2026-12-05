@@ -585,8 +585,14 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCB_NEXT_WAYPOINT) | (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
                 // SAFETY: the unit's waypoint list handle (its member's first word, never null)
                 let list = crate::units::uc_view::word(unit, crate::world::layout::layout().complex_waypoints);
-                let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
-                i64::from(crate::units::waypoints::ee_units_waypoints_start(list, f.as_mut_ptr(), null_mut()))
+                let list = &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints);
+                match list.path_start() {
+                    Some((point, _)) => {
+                        f[..3].copy_from_slice(&point);
+                        0
+                    }
+                    None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
+                }
             }
             (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
                 let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;

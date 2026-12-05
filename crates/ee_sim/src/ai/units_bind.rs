@@ -100,11 +100,6 @@ impl EeAiUnitsFacts {
     }
 }
 
-extern "C" {
-    /// The operations on the game's objects (EECPNextUnits.cpp).
-    fn ee_ai_units_host_cpp(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64;
-}
-
 /// The host: the world's and the continent manager's reads in Rust ([`world_op`]), the rest the C++'s.
 ///
 /// # Safety
@@ -124,7 +119,7 @@ unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64,
     }
     match world_op(op, a, b, c, out) {
         Some(r) => r,
-        None => ee_ai_units_host_cpp(op, player, a, b, c, out),
+        None => (crate::host::game().ee_ai_units_host_cpp)(op, player, a, b, c, out),
     }
 }
 
@@ -144,12 +139,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
         EE_AI_UNITS_HOST_CONTINENT => {
             // `GetContinent(tile, c ? kAIPathWaterBody : kAIPathLandMass)`, its CNTQ record and all
             let Some(r) = cm else { return Some(0) };
-            i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
-                r,
-                a as c_long,
-                b as c_long,
-                if c != 0 { 1 } else { 2 },
-            ))
+            i64::from(r.region_id(a as c_long, b as c_long, if c != 0 { 1 } else { 2 }))
         }
         EE_AI_UNITS_HOST_LAST_ATTACKER => {
             crate::world::UnitView::of(&t, a as u64).map_or(0, |u| u.last_attacker_handle() as i64)
@@ -159,7 +149,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
             i64::from([0x10, 0x11, 0x12, 0x21, 0x1d].contains(&category))
         }
         more::EE_AI_UNITS_HOST_AREA_AT => {
-            let id = cm.map_or(0, |r| cm_io::continent_id_at(r, a as c_long, b as c_long));
+            let id = cm.map_or(0, |r| r.continent_id_at(a as c_long, b as c_long));
             if id == 0 {
                 0
             } else {
@@ -183,7 +173,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
         }
         more::EE_AI_UNITS_HOST_FOREST_AT => {
             let Some(r) = cm else { return Some(0) };
-            i64::from(crate::astar::cm_queries::ee_astar_cmq_area_at(r, 1, a as c_long, b as c_long) != 0)
+            i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as c_long, b as c_long) != 0)
         }
         _ => return None,
     })
@@ -653,8 +643,7 @@ fn cell_open(cx: c_long, cy: c_long, sea: bool, area: u16) -> bool {
 // The C ABI of the state (the C++'s hooks and accessors)
 
 /// A new state (`EEComputerPlayer::mUnitsState`).
-#[no_mangle]
-pub extern "C" fn ee_ai_units_state_new() -> *mut c_void {
+pub fn ee_ai_units_state_new() -> *mut c_void {
     Box::into_raw(Box::<UnitsState>::default()).cast()
 }
 
@@ -662,8 +651,7 @@ pub extern "C" fn ee_ai_units_state_new() -> *mut c_void {
 ///
 /// # Safety
 /// `s` is NULL or a live state, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_state_free(s: *mut c_void) {
+pub unsafe fn ee_ai_units_state_free(s: *mut c_void) {
     if !s.is_null() {
         more::routes_clear(s as *mut UnitsState);
         drop(Box::from_raw(s as *mut UnitsState));
@@ -687,8 +675,7 @@ pub unsafe fn holds_id(s: *mut c_void, id: c_long) -> bool {
 ///
 /// # Safety
 /// `s` is a live state; `out` has room for `cap`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_held(s: *mut c_void, out: *mut c_long, cap: usize) -> usize {
+pub unsafe fn ee_ai_units_held(s: *mut c_void, out: *mut c_long, cap: usize) -> usize {
     let s = st(s);
     for (k, &id) in s.held.iter().enumerate().take(cap) {
         *out.add(k) = id;
@@ -716,8 +703,7 @@ pub unsafe fn reflex_on(s: *mut c_void, name: &CStr) -> bool {
 ///
 /// # Safety
 /// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_used(s: *mut c_void) -> bool {
+pub unsafe fn ee_ai_units_used(s: *mut c_void) -> bool {
     st(s).used
 }
 
@@ -725,8 +711,7 @@ pub unsafe extern "C" fn ee_ai_units_used(s: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_micro_next(s: *mut c_void) -> c_long {
+pub unsafe fn ee_ai_units_micro_next(s: *mut c_void) -> c_long {
     st(s).micro_next
 }
 
@@ -734,8 +719,7 @@ pub unsafe extern "C" fn ee_ai_units_micro_next(s: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_set_micro_next(s: *mut c_void, v: c_long) {
+pub unsafe fn ee_ai_units_set_micro_next(s: *mut c_void, v: c_long) {
     st(s).micro_next = v;
 }
 
@@ -743,8 +727,7 @@ pub unsafe extern "C" fn ee_ai_units_set_micro_next(s: *mut c_void, v: c_long) {
 ///
 /// # Safety
 /// `s` is a live state, `me` its live player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_second(s: *mut c_void, me: *mut c_void, now: c_long) {
+pub unsafe fn ee_ai_units_second(s: *mut c_void, me: *mut c_void, now: c_long) {
     let s = st(s);
     if now < s.memory_next {
         return;
@@ -761,8 +744,7 @@ pub unsafe extern "C" fn ee_ai_units_second(s: *mut c_void, me: *mut c_void, now
 ///
 /// # Safety
 /// `s` is a live state, `me` its live player, `unit` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_damage(
+pub unsafe fn ee_ai_units_on_damage(
     s: *mut c_void,
     me: *mut c_void,
     attacker_player: c_long,
@@ -808,8 +790,7 @@ pub unsafe extern "C" fn ee_ai_units_on_damage(
 ///
 /// # Safety
 /// As [`ee_ai_units_on_damage`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: c_long, victim: u64) {
+pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: c_long, victim: u64) {
     let t = WorldRead::begin();
     let Some(g) = Game::new(&t, me) else { return };
     let Some(v) = g.unit(victim) else { return };
@@ -826,8 +807,7 @@ pub unsafe extern "C" fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, a
 ///
 /// # Safety
 /// `s` is a live state, `unit` a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_unit(s: *mut c_void, kind: c_long, unit: u64) {
+pub unsafe fn ee_ai_units_on_unit(s: *mut c_void, kind: c_long, unit: u64) {
     let t = WorldRead::begin();
     let Some(u) = UnitView::of(&t, unit) else { return };
     let s = st(s);
@@ -855,8 +835,7 @@ pub unsafe extern "C" fn ee_ai_units_on_unit(s: *mut c_void, kind: c_long, unit:
 ///
 /// # Safety
 /// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_player(s: *mut c_void, kind: c_long, player: c_long, x: c_long, y: c_long) {
+pub unsafe fn ee_ai_units_on_player(s: *mut c_void, kind: c_long, player: c_long, x: c_long, y: c_long) {
     let s = st(s);
     if kind == EV_FLARE {
         s.event_add(EV_FLARE, 0, player, x, y, now());
@@ -869,8 +848,7 @@ pub unsafe extern "C" fn ee_ai_units_on_player(s: *mut c_void, kind: c_long, pla
 ///
 /// # Safety
 /// As [`ee_ai_units_on_damage`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, unit: u64) {
+pub unsafe fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, unit: u64) {
     let t = WorldRead::begin();
     let Some(g) = Game::new(&t, me) else { return };
     let Some(u) = g.unit(unit) else { return };
@@ -1050,7 +1028,6 @@ macro_rules! game {
 }
 
 /// `ai.me()`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_me(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let t = WorldRead::begin();
@@ -1060,7 +1037,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_me(l: *mut c_void) -> c_int {
 }
 
 /// `ai.time()`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_time(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     lua_pushinteger(l, now() as lua_Integer);
@@ -1068,7 +1044,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_time(l: *mut c_void) -> c_int {
 }
 
 /// `ai.players()`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1116,7 +1091,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
 }
 
 /// `ai.map()`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_map(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1129,7 +1103,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_map(l: *mut c_void) -> c_int {
 }
 
 /// `ai.units(filter)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_units(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1163,7 +1136,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_units(l: *mut c_void) -> c_int {
 }
 
 /// `ai.seen(filter)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_seen(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1194,7 +1166,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_seen(l: *mut c_void) -> c_int {
 }
 
 /// `ai.resources(filter)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_resources(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1342,7 +1313,6 @@ unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &U
 }
 
 /// `ai.unit(id)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_unit(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -1365,7 +1335,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_unit(l: *mut c_void) -> c_int {
 }
 
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_get(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1400,7 +1369,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_get(l: *mut c_void) -> c_int {
 }
 
 /// `ai.memory(filter)`: the enemy memory
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1467,7 +1435,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int 
 }
 
 /// `ai.tile(x, y)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_tile(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1496,7 +1463,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_tile(l: *mut c_void) -> c_int {
 }
 
 /// `ai.events()`: the events since the last call
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_events(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -1554,7 +1520,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_events(l: *mut c_void) -> c_int 
 }
 
 /// `ai.reach(x1, y1, x2, y2)`: both tiles on one land mass (a tile on none takes its nearest within 3)
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_reach(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1572,7 +1537,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_reach(l: *mut c_void) -> c_int {
 }
 
 /// `ai.strength(ids)`: hit points x attack of the units the player may know of
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_strength(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -1609,19 +1573,16 @@ unsafe fn hold(l: *mut lua_State, take_it: bool) -> c_int {
 }
 
 /// `ai.take(ids)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_take(l: *mut c_void) -> c_int {
     hold(l as *mut lua_State, true)
 }
 
 /// `ai.release(ids)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_release(l: *mut c_void) -> c_int {
     hold(l as *mut lua_State, false)
 }
 
 /// `ai.reflex{naval_flee, danger, militia, held, memory_ms}`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_reflex(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1638,7 +1599,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_reflex(l: *mut c_void) -> c_int 
 }
 
 /// `ai.config{memory_ms}` -> memory_ms (30 s to 30 minutes)
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_config(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1662,7 +1622,6 @@ unsafe fn layer_arg(l: *mut lua_State, index: c_int) -> Option<Layer> {
 }
 
 /// `ai.danger(x, y[, layer])`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1678,7 +1637,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger(l: *mut c_void) -> c_int 
 }
 
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger_box(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1699,7 +1657,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger_box(l: *mut c_void) -> c_
 }
 
 /// `ai.mark(x, y, r, value, ms)`: the script's own danger (at most 64)
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_mark(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let s = state_of(me_of(l));
@@ -1764,7 +1721,6 @@ unsafe fn route(s: *mut UnitsState, a: &[c_long; 7], avoid: c_long, avoid_lost: 
 }
 
 /// `ai.route(x1, y1, x2, y2, {avoid, avoid_lost, sea})` -> waypoints and the cost; nil: no way
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_route(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -1798,7 +1754,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_route(l: *mut c_void) -> c_int {
 }
 
 /// `ai.path_len(x1, y1, x2, y2, {sea})` -> the way's length in tiles over the cells (no danger), nil: none
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_path_len(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -1822,7 +1777,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_path_len(l: *mut c_void) -> c_in
 }
 
 /// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_gatherers(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     game!(l, t, g, s);
@@ -2180,7 +2134,6 @@ unsafe fn done(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, verb: &str, 
 }
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_move(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Mobile, "move");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
@@ -2205,7 +2158,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_move(l: *mut c_void) -> c_int {
 }
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::CanAttack, "attack");
     let id = forwarded_arg(l, s, 2);
@@ -2226,7 +2178,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack(l: *mut c_void) -> c_int 
 }
 
 /// `ai.attack_ground(ids, x, y)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack_ground(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::CanAttack, "attack_ground");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
@@ -2235,7 +2186,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack_ground(l: *mut c_void) ->
 }
 
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_gather(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Citizen, "gather");
     let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
@@ -2293,7 +2243,6 @@ fn class_at<'t>(g: &Game<'t>, t: c_long) -> Option<ClassView<'t>> {
 }
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_build(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Citizen, "build");
     let unit_type = class_arg(l, 2);
@@ -2344,13 +2293,11 @@ unsafe fn repair_heal(l: *mut c_void, heal: bool) -> c_int {
 }
 
 /// `ai.repair(ids, target)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_repair(l: *mut c_void) -> c_int {
     repair_heal(l, false)
 }
 
 /// `ai.heal(ids, target)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_heal(l: *mut c_void) -> c_int {
     repair_heal(l, true)
 }
@@ -2378,19 +2325,16 @@ unsafe fn load_into(l: *mut c_void, garrison: bool) -> c_int {
 }
 
 /// `ai.garrison(ids, building)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_garrison(l: *mut c_void) -> c_int {
     load_into(l, true)
 }
 
 /// `ai.load(ids, transport)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_load(l: *mut c_void) -> c_int {
     load_into(l, false)
 }
 
 /// `ai.unload(containers, x, y)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_unload(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Any, "unload");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
@@ -2443,19 +2387,16 @@ unsafe fn queue(l: *mut c_void, train: bool) -> c_int {
 }
 
 /// `ai.train(buildings, type, n)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_train(l: *mut c_void) -> c_int {
     queue(l, true)
 }
 
 /// `ai.research(buildings, tech)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_research(l: *mut c_void) -> c_int {
     queue(l, false)
 }
 
 /// `ai.stance(ids, n)`: the behaviour table's index
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_stance(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Any, "stance");
     if !is_int(l, 2)
@@ -2483,19 +2424,16 @@ unsafe fn plain(l: *mut c_void, verb: &'static str) -> c_int {
 }
 
 /// `ai.stop(ids)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_stop(l: *mut c_void) -> c_int {
     plain(l, "stop")
 }
 
 /// `ai.explore(ids)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_explore(l: *mut c_void) -> c_int {
     plain(l, "explore")
 }
 
 /// `ai.delete(ids)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_delete(l: *mut c_void) -> c_int {
     plain(l, "delete")
 }
@@ -2525,7 +2463,6 @@ unsafe fn place_or_unit(
 }
 
 /// `ai.rally(buildings, x, y)` or `ai.rally(buildings, target)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_rally(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Building, "rally");
     let (target, x, y) = match place_or_unit(l, &g, s, 2, true) {
@@ -2545,7 +2482,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_rally(l: *mut c_void) -> c_int {
 }
 
 /// `ai.cancel(buildings, type or tech)`: one of it out of their queues
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_cancel(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Building, "cancel");
     let mut tech: c_long = -1;
@@ -2566,7 +2502,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_cancel(l: *mut c_void) -> c_int 
 }
 
 /// `ai.formation(ids, kind)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_formation(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Mobile, "formation");
     if !is_int(l, 2) || !(0..=16).contains(&lua_tointeger(l, 2)) {
@@ -2588,13 +2523,11 @@ unsafe fn switch(l: *mut c_void, lock: bool) -> c_int {
 }
 
 /// `ai.pack(ids, on)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_pack(l: *mut c_void) -> c_int {
     switch(l, false)
 }
 
 /// `ai.lock(ids, on)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_lock(l: *mut c_void) -> c_int {
     switch(l, true)
 }
@@ -2622,19 +2555,16 @@ unsafe fn to_building(l: *mut c_void, farm: bool) -> c_int {
 }
 
 /// `ai.dropoff(ids, building)`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_dropoff(l: *mut c_void) -> c_int {
     to_building(l, false)
 }
 
 /// `ai.farm(ids, granary or farm, {queue})`
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_farm(l: *mut c_void) -> c_int {
     to_building(l, true)
 }
 
 /// `ai.replant(granary)` -> ok: the granary's missing field foundations laid again
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_replant(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -2661,7 +2591,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_replant(l: *mut c_void) -> c_int
 }
 
 /// `ai.cast(ids, tech, target)` / `ai.cast(ids, tech, x, y)`: a power or calamity by the first caster that can
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_cast(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Any, "cast");
     let tech = if lua_type(l, 2) == LUA_TSTRING {
@@ -2688,7 +2617,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_cast(l: *mut c_void) -> c_int {
 }
 
 /// `ai.patrol(ids, {{x, y}, ...})`: the mobile units patrol through 2..8 points
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_patrol(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Mobile, "patrol");
     if lua_type(l, 2) != LUA_TTABLE {
@@ -2733,7 +2661,6 @@ const NOT_IN_EPOCH: c_long = 10;
 
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall(l: *mut c_void) -> c_int {
     command!(l, g, s, false, Test::Citizen, "wall");
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
@@ -2796,7 +2723,6 @@ fn tile_size(c: &ClassView<'_>) -> c_long {
 
 /// `ai.drop_site(x, y[, kind])` -> the id of the player's nearest finished drop site for the resource kind ("food":
 /// a granary too), its tile distance and its centre x, y; nil when it has none
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_drop_site(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -2841,7 +2767,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_drop_site(l: *mut c_void) -> c_i
 
 /// `ai.enemy_force(player, x, y, r)` -> n, hp, attack: the player's land soldiers within r tiles, seen or not;
 /// only for an AI that "sees_all"
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_enemy_force(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -2891,7 +2816,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_enemy_force(l: *mut c_void) -> c
 
 /// `ai.player_file(player)` -> {gatherers, types, military, strength}: the classic's intelligence file of a player
 /// (every unit alive, seen or not); only for an AI that "sees_all"
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_player_file(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -2982,7 +2906,6 @@ fn test_spawn_on() -> bool {
 
 /// TEST ONLY (EE_AI_TEST_SPAWN=1): `ai.test_town(player)` -> x, y of the player's first town centre or capitol
 /// (fog ignored); off: nil
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_test_town(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -3013,7 +2936,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_test_town(l: *mut c_void) -> c_i
 
 /// `ai.find_site(type, x, y, {min, max, safe, margin, far})` -> x, y: the nearest explored tile where the class
 /// can be placed, ring by ring; nil: none
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_find_site(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -3083,7 +3005,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_find_site(l: *mut c_void) -> c_i
 
 /// `ai.shore(x, y, {sea, land, max})` -> x, y, sea, land: the nearest explored land tile, ring by ring, that
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
     let l = l as *mut lua_State;
     let me_ptr = me_of(l);
@@ -3413,8 +3334,7 @@ pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>)
 ///
 /// # Safety
 /// `me` is a live computer player; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
+pub unsafe fn ee_ai_units_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
     if len == 0 {
         return true;
     }

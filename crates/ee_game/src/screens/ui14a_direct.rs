@@ -1013,7 +1013,7 @@ pub(crate) fn mf_node_load(rec: usize, technology: i64) {
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(node: usize, unit: i64) -> bool {
     // SAFETY: the live node's data
-    unsafe { ee_sim::tech::nodes::ee_tech_node_classes_contains(tt::node_data(node), unit as c_long) }
+    unsafe { &*tt::node_data(node) }.contains_class(unit as c_long)
 }
 pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
     let object = tt::button(tt::get(current_tree(), technology as c_long)) as *mut c_void;
@@ -1321,15 +1321,15 @@ fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnit
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     // SAFETY: the unit's live queue
-    unsafe { ee_sim::units::goals::ee_units_gq_timer(goal_queue(complex_of(unit), queue as usize), 0, 0) as i64 }
+    unsafe { (*goal_queue(complex_of(unit), queue as usize)).time_left_now() as i64 }
 }
 pub(crate) fn ib_goals_empty(unit: usize) -> bool {
     // SAFETY: the unit's live queue
-    unsafe { ee_sim::units::goals::ee_units_gq_len(goal_queue(unit, 1)) == 0 }
+    unsafe { (*goal_queue(unit, 1)).is_empty() }
 }
 pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
     // SAFETY: the unit's live queue
-    unsafe { ee_sim::units::goals::ee_units_gq_get(goal_queue(unit, 1), 0) == 0 }
+    unsafe { (*goal_queue(unit, 1)).goal(0).unwrap_or(0) == 0 }
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
