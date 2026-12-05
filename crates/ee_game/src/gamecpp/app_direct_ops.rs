@@ -1604,7 +1604,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     ee_sim::app::unit_sets::ee_unit_sets_record_size(),
                     &mut |_| true,
                     &mut |_| {},
-                    &mut |_, rec| ee_sim::app::unit_sets::ee_unit_sets_load(rec.as_ptr()),
+                    &mut |_, rec| ee_sim::app::unit_sets::load_record(rec),
                     false,
                 );
                 ee_sim::app::unit_sets::ee_unit_sets_link();

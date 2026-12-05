@@ -169,13 +169,12 @@ pub fn ee_unit_sets_clear() {
     t.links.clear();
 }
 
-/// Record `index`'s set (an empty slot for an unused record), appended; linked by [`ee_unit_sets_link`].
-///
-/// # Safety
-/// `bytes` holds a whole record.
-pub unsafe fn ee_unit_sets_load(bytes: *const u8) {
-    // SAFETY: the caller's guarantee; the record is plain bytes
-    let r: DbUnitSet = unsafe { std::ptr::read_unaligned(bytes as *const DbUnitSet) };
+/// The next record's set (an empty slot for an unused record), appended; linked by [`ee_unit_sets_link`].
+/// `bytes` is a whole record (a shorter slice panics).
+pub fn load_record(bytes: &[u8]) {
+    assert!(bytes.len() >= std::mem::size_of::<DbUnitSet>(), "a dbunitset record");
+    // SAFETY: a whole record's bytes (checked above); the record is plain integers and bytes, any bits valid
+    let r: DbUnitSet = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const DbUnitSet) };
     let families = crate::combat::damage_table::ee_combat_damage_table_rows();
     let mut t = write();
     if r.mID > 0 {
@@ -320,8 +319,10 @@ mod tests {
         // (the only test of the table)
         ee_unit_sets_clear();
         for r in [record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)] {
-            // SAFETY: one record's bytes
-            unsafe { ee_unit_sets_load(&r as *const DbUnitSet as *const u8) };
+            // SAFETY: the record's own bytes
+            load_record(unsafe {
+                std::slice::from_raw_parts(&r as *const DbUnitSet as *const u8, std::mem::size_of::<DbUnitSet>())
+            });
         }
         ee_unit_sets_link();
         assert_eq!(ee_unit_sets_count(), 3);
