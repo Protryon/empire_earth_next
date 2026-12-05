@@ -133,6 +133,7 @@ use EeSimDriverSim as O;
 mod sys {
     use std::ffi::c_void;
 
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     extern "C" {
         // ee_sim units (exports of private modules)
         pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
@@ -146,7 +147,6 @@ mod sys {
             c: i64,
             f: *mut f32,
         ) -> i64;
-        pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
     }
 }
 

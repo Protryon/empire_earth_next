@@ -19,10 +19,10 @@ use super::sim_ops::{h, hd, hf, ht, EeSimDriverSim as O, UiLock};
 
 /// cbindgen:ignore
 mod sys {
+    pub(crate) use ee_sim::netmsg::decisions::ee_netmsg_capture_decision_sweep;
     extern "C" {
         pub fn ee_units_select_pick_sweep();
         pub fn ee_units_fill_sweep();
-        pub fn ee_netmsg_capture_decision_sweep(rates: *const f32);
         pub fn ee_combat_capture_fold_flush();
     }
 }

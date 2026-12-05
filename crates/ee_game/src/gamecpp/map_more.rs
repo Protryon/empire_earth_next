@@ -43,14 +43,7 @@ use super::{ptr, P};
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_units_save_primitive(
-            file: *mut c_void,
-            op: i32,
-            io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
-        ) -> i32;
-    }
+    pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
 }
 
 /// The MAPC kinds (tools/sim_capture.py reads them as numbers).

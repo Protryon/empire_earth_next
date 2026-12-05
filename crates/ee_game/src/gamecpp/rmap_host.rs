@@ -27,6 +27,7 @@ use super::records as rec;
 #[cfg(not(test))]
 mod sys {
     use core::ffi::c_void;
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     extern "C" {
         pub fn ee_units_uc_create_at(
             class: *mut c_void,
@@ -38,7 +39,6 @@ mod sys {
             map: *mut c_void,
             angle: f32,
         ) -> *mut c_void;
-        pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
     }
 }
 #[cfg(not(test))]

@@ -4,7 +4,7 @@
 #![allow(non_snake_case)]
 #![cfg_attr(test, allow(unused_imports, dead_code))]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_long, c_ulong, c_void};
 use core::mem::{align_of, offset_of, size_of};
 use core::ptr::{addr_of_mut, null_mut};
 use std::alloc::{alloc, dealloc, realloc, Layout};
@@ -147,18 +147,21 @@ pub(crate) struct EeUnitClassObj {
 mod runtime {
     use super::*;
 
+    use crate::rts::units::ffi::ee_rts_unit_construct;
+    use crate::screens::area_effect_ffi::ee_screens_ael_clear;
+    use ee_base::error::ee_error_verify;
+    use ee_sim::units::goals::ee_units_gq_copy;
+    use ee_sim::units::goals::ee_units_gq_free;
+    use ee_sim::units::goals::ee_units_gq_new;
+    use ee_sim::units::us_fill::game::ee_units_store_remove_object;
+    use ee_sim::units::waypoints::ee_units_waypoints_free;
+    use ee_sim::units::waypoints::ee_units_waypoints_new;
+    use ee_sim::world::heads::ee_world_record_bases_check;
+    use ee_sim::world::unit_arrays::ee_units_cu_arrays_free;
     extern "C" {
-        fn ee_rts_unit_construct(unit: *mut c_void);
         fn ee_rtsucpp_link_delete(link: usize);
         fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
         fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        fn ee_units_store_remove_object(unit: u64);
-        fn ee_units_waypoints_new() -> *mut c_void;
-        fn ee_units_waypoints_free(wp: *mut c_void);
-        fn ee_units_cu_arrays_free(unit: *mut c_void);
-        fn ee_units_gq_new(unit: u64) -> *mut c_void;
-        fn ee_units_gq_copy(src: *mut c_void) -> *mut c_void;
-        fn ee_units_gq_free(q: *mut c_void);
         fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void);
         fn ee_units_uc_call(
             what: i32,
@@ -170,10 +173,7 @@ mod runtime {
             v: *const [f32; 3],
             m: *const [[f32; 4]; 4],
         ) -> i64;
-        fn ee_screens_ael_clear(list: *mut c_void);
         fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void);
-        fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
-        fn ee_world_record_bases_check(bases: *const EeRecordBase, count: usize) -> bool;
         fn ee_units_cu_leaked_push(unit: usize);
     }
 
@@ -211,7 +211,7 @@ mod runtime {
     unsafe fn init_complex(u: *mut EeComplexUnitObj) {
         init_unit(addr_of_mut!((*u).unit));
         core::ptr::write_bytes(addr_of_mut!((*u).complex), 0, 1);
-        (*u).waypoints = ee_units_waypoints_new();
+        (*u).waypoints = ee_units_waypoints_new().cast();
         (*u).goal_queues = RawVec::empty();
         (*u).contacts = EeUtilList { head: null_mut(), count: 0 };
         (*u).physical_model = EeGePhysicalModel::new();
@@ -226,7 +226,7 @@ mod runtime {
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
         ee_units_cu_arrays_free(u.cast());
-        ee_units_waypoints_free((*u).waypoints);
+        ee_units_waypoints_free((*u).waypoints.cast());
         (*u).waypoints = null_mut();
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model), null_mut());
@@ -240,7 +240,7 @@ mod runtime {
         let v = &mut (*u).goal_queues;
         let len = v.len();
         for i in 0..len {
-            ee_units_gq_free(*v.first.add(i));
+            ee_units_gq_free((*v.first.add(i)).cast());
         }
         v.last = v.first;
     }
@@ -250,14 +250,14 @@ mod runtime {
         let cur = v.len();
         if new_len < cur {
             for i in new_len..cur {
-                ee_units_gq_free(*v.first.add(i));
+                ee_units_gq_free((*v.first.add(i)).cast());
             }
             v.last = v.first.add(new_len);
         } else if new_len > cur {
             v.reserve_exact_or_grow(new_len);
             let proto = ee_units_gq_new(u as usize as u64);
             for i in cur..new_len {
-                *v.first.add(i) = ee_units_gq_copy(proto);
+                *v.first.add(i) = ee_units_gq_copy(proto.cast()).cast();
             }
             ee_units_gq_free(proto);
             v.last = v.first.add(new_len);

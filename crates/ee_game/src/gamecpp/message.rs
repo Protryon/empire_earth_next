@@ -331,6 +331,7 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
 /// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
 mod units_sys {
+    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     use std::ffi::c_void;
     extern "C" {
         pub fn ee_units_uck_dispatch(
@@ -343,15 +344,6 @@ mod units_sys {
             f: *mut f32,
         ) -> i64;
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        pub fn ee_units_ucb_gate(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: f32,
-        ) -> i64;
         pub fn ee_units_uc_rest(
             what: i32,
             class: *mut c_void,

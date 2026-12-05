@@ -1763,9 +1763,7 @@ pub(crate) mod direct {
     use std::ffi::{c_ulong, c_void};
 
     #[cfg(not(test))]
-    extern "C" {
-        fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-    }
+    use ee_sim::units::cu_body::game::ee_units_cu_body;
 
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
     pub fn pending_unit(player: P, index: i64) -> P {

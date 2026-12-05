@@ -177,10 +177,13 @@ mod hosts {
 
     /// cbindgen:ignore
     mod sys {
+        pub(crate) use crate::gamecpp::unit_class_host::upgrade_call as ee_units_upgrade_call;
+        pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
+        pub(crate) use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
+        pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
         use std::ffi::{c_long, c_ulong, c_void};
         extern "C" {
             // EEUnitClass.cpp: the upgrade's C++ (3 Load, 4 Save, 5 new, 6 delete, 7 ChangeLevel), the complex units'
-            pub fn ee_units_upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
             // the Rust exports of ee_sim's private modules
             pub fn ee_units_unit_file(
                 load: bool,
@@ -200,23 +203,7 @@ mod hosts {
                 map: *mut c_void,
                 heading: f32,
             ) -> *mut c_void;
-            pub fn ee_units_cu_tiny(
-                what: i32,
-                unit: *mut c_void,
-                a: *const c_void,
-                b: i64,
-                c: i64,
-                x: f32,
-                y: f32,
-                z: f32,
-            ) -> i64;
             pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-            pub fn ee_units_save_primitive(
-                file: *mut c_void,
-                op: i32,
-                io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
-            ) -> i32;
-            pub fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64);
         }
     }
     use sys::*;
@@ -583,8 +570,7 @@ mod hosts {
             EE_CP_PLAYER_EXPLORE_UNSEEN => {
                 let map = crate::gamecpp::map::world_map();
                 crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(p));
-                // SAFETY: the world, its map and the live player
-                unsafe { ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, p as u64) };
+                ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, p as u64);
                 crate::sight_capture::ee_app_sight_close();
             }
             _ => {}
