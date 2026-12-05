@@ -19,7 +19,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOBBY = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONLobby"
 GUI = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONGUI"
-HDR = ROOT / "include" / "rust"
 RS = ROOT / "crates"
 
 # (the C enum, its generated header, the C++ host files, the Rust answering files and function, values allowed
@@ -395,17 +394,20 @@ CHECKS = [
 ]
 
 
+_ENUMS = {}
+
+
 def enum_values(header, name):
-    text = (HDR / header).read_text(encoding="utf-8")
-    # a type another module's header names lives in its crate's records header (xtask split.rs)
-    records = (HDR / header).with_name("records.h")
-    if records.exists():
-        text += records.read_text(encoding="utf-8")
-    m = re.search(r"enum class " + name + r"\b[^{]*\{(.*?)\n\};", text, re.S)
-    if not m:
-        return None
-    body = re.sub(r"///[^\n]*", "", m.group(1))
-    return [v for v in re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,", body, re.M)]
+    """The variants of the Rust enum `name` (its `pub enum` under crates/; once read from the cbindgen header
+    `header` under include/rust, deleted with the C++)."""
+    if not _ENUMS:
+        for path in sorted(RS.rglob("*.rs")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for m in re.finditer(r"^\s*pub enum (\w+)\s*\{(.*?)^\s*\}", text, re.S | re.M):
+                body = re.sub(r"//[^\n]*", "", m.group(2))
+                body = re.sub(r"#\[[^\]]*\]", "", body)
+                _ENUMS.setdefault(m.group(1), re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,?\s*$", body, re.M))
+    return _ENUMS.get(name)
 
 
 def host_cases(paths, mentions=False):
@@ -441,7 +443,7 @@ def rust_arms(path, fn, mentions=False):
     body = text[i:j]
     if mentions:  # a table's entries (`S::Value` anywhere in the function)
         return set(re.findall(r"\b\w+::(\w+)\b", body))
-    return set(re.findall(r"\b\w+::(\w+)\s*(?:\|[^=]*)?(?:\{[^}]*\})?\s*=>", body)) | \
+    return set(re.findall(r"\b\w+::(\w+)\s*(?:\|[^=;{}]*)?(?:\{[^}]*\})?\s*=>", body)) | \
         set(re.findall(r"\|\s*\w+::(\w+)", body))
 
 
@@ -453,7 +455,7 @@ def main():
     for c in CHECKS:
         values = enum_values(c["header"], c["enum"])
         if values is None:
-            print(f"{c['enum']}: not in include/rust/{c['header']}")
+            print(f"{c['enum']}: no pub enum {c['enum']} under crates/")
             bad += 1
             continue
         if "since" in c:
