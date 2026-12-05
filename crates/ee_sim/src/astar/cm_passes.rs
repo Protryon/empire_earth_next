@@ -848,7 +848,7 @@ impl Cm {
                 area_ops::update_hull_captured(cm_io::area(h), tile_set, region);
                 // `AddRectangleArea`
                 self.set(EeAStarCmTable::RectangleAreas, e.id as usize, h);
-                crate::astar::cm_build::rect_update_continents(self.rec(), h);
+                self.rec().rect_update_continents(h);
                 self.add_area(h);
             }
         }
@@ -1206,12 +1206,12 @@ pub unsafe fn build_regions(
         let n = (rec.height * rec.width) as usize;
         rec.set_grid(EeAStarCmGrid::TileValues, Some(n));
     }
-    crate::astar::cm_build::update_tile_values(cm.rec_mut(), true);
+    cm.rec_mut().update_tile_values(true);
     cm.create_path_areas(&p);
     // `Build(map)`: the choke points, then the pruning
     cm.build_choke_points(&p, crate::astar::sectors::choke_passes(p.size_class()));
     cm.prune_choke_points();
-    crate::astar::cm_build::update_tile_values(cm.rec_mut(), false);
+    cm.rec_mut().update_tile_values(false);
     for kind in [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE] {
         cm.create_path_area_kind(&p, kind);
     }
