@@ -550,8 +550,6 @@ pub mod ui_thread;
 pub(crate) mod ui_thread_ffi;
 pub mod unit_hack;
 pub(crate) mod unit_hack_calls;
-#[cfg(not(test))]
-mod unit_hack_ffi;
 pub mod upgrade;
 pub(crate) mod upgrade_calls;
 #[cfg(not(test))]

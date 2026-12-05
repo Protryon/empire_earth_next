@@ -651,50 +651,49 @@ pub(crate) fn sh_unit_id(unit: usize) -> u32 {
     r::rts(unit).mUnitID as u32
 }
 
-// ---- the unit hack (`EEUIFMGUnitHack`: its form and its Rust record; Rust-made since UI round 14)
+// ---- the unit hack (`EEUIFMGUnitHack`: the form's [`UnitHack`], Rust-made since UI round 14)
 
-use crate::screens::hud_fields::EeScreensUnitHackFields as HackF;
-use crate::screens::unit_hack::{
-    EE_SCREENS_UH_FILL_COMBO_BOX, EE_SCREENS_UH_LOAD_UNIT_DATA, EE_SCREENS_UH_PLACE_UNIT, EE_SCREENS_UH_UPDATE,
-};
-use crate::screens::unit_hack_ffi::{ee_screens_unit_hack_call, ee_screens_unit_hack_free, ee_screens_unit_hack_new};
+use crate::screens::game_cpp::Ffi;
+use crate::screens::unit_hack::UnitHack;
+use crate::screens::unit_hack_calls::FormHost;
 
 /// `mUnitHack = new EEUIFMGUnitHack(form)`.
 pub(crate) fn mf_new_unit_hack(rec: usize) {
     let form = form(rec);
-    let hack = HackF { mForm: form, mRecord: ee_screens_unit_hack_new(form).cast() };
-    objects(form).mUnitHack = Box::into_raw(Box::new(hack)).cast();
+    let hack = UnitHack::new(&mut FormHost { c: &mut Ffi, form: form as usize });
+    objects(form).mUnitHack = Box::into_raw(Box::new(hack));
 }
 /// `delete mUnitHack`.
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    let hack = objects(form as *mut c_void).mUnitHack as *mut HackF;
+    let hack = core::mem::replace(&mut objects(form as *mut c_void).mUnitHack, core::ptr::null_mut());
     if !hack.is_null() {
-        // SAFETY: the hack mf_new_unit_hack made, deleted once (the form's destructor)
-        unsafe {
-            ee_screens_unit_hack_free((*hack).mRecord.cast());
-            drop(Box::from_raw(hack));
-        }
+        // SAFETY: the Box mf_new_unit_hack made, taken out of the form once (its destructor)
+        drop(unsafe { Box::from_raw(hack) });
     }
 }
-/// One of the form's hack's methods (`EE_SCREENS_UH_*`).
-fn hack_call(form: *mut c_void, call: u32, x: f32, y: f32) {
-    let hack = objects(form).mUnitHack as *const HackF;
-    // SAFETY: the form's live hack
-    unsafe { ee_screens_unit_hack_call((*hack).mRecord.cast(), (*hack).mForm, call, x, y) }
+/// The form's hack with its host, taken out of the form for the call (a call the host's ops re-enter finds none,
+/// as the handle table's `with` had it).
+fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
+    let hack = core::mem::replace(&mut objects(form).mUnitHack, core::ptr::null_mut());
+    // SAFETY: the Box mf_new_unit_hack made, out of the form while it is borrowed here
+    if let Some(h) = unsafe { hack.as_ref() } {
+        f(h, &mut FormHost { c: &mut Ffi, form: form as usize });
+        objects(form).mUnitHack = hack;
+    }
 }
 pub(crate) fn hack_update(rec: usize, x: f32, y: f32) {
-    hack_call(form(rec), EE_SCREENS_UH_UPDATE, x, y)
+    with_hack(form(rec), |hack, host| hack.update(host, [x, y]))
 }
 /// (`EEUIFMGUnitHack::Fn157269`: an empty body)
 pub(crate) fn hack_point(_rec: usize, _x: f32, _y: f32) {}
 pub(crate) fn hack_place(rec: usize, x: f32, y: f32) {
-    hack_call(form(rec), EE_SCREENS_UH_PLACE_UNIT, x, y)
+    with_hack(form(rec), |hack, host| hack.place_unit(host, [x, y]))
 }
 pub(crate) fn mf_fill_hack(rec: usize) {
-    hack_call(form(rec), EE_SCREENS_UH_FILL_COMBO_BOX, 0.0, 0.0)
+    with_hack(form(rec), |hack, host| hack.fill_combo_box(host))
 }
 pub(crate) fn ev_load_unit(form: usize) {
-    hack_call(form as *mut c_void, EE_SCREENS_UH_LOAD_UNIT_DATA, 0.0, 0.0)
+    with_hack(form as *mut c_void, |hack, host| hack.load_unit_data(host))
 }
 
 // ---- the session's and the local player's

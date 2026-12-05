@@ -57,8 +57,8 @@ pub struct EeScreensMainFormObjects {
     pub mGrabScroll: *mut c_void,
     /// a `TSCriticalSection*` guarding the error strings
     pub mErrorCriticalSection: *mut c_void,
-    /// an `EEUIFMGUnitHack*`
-    pub mUnitHack: *mut c_void,
+    /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
+    pub mUnitHack: *mut crate::screens::unit_hack::UnitHack,
     /// a `TMPoll*` (200 ms)
     pub mPoll: *mut c_void,
     /// the actions: `EEAScroll*`, `EEAMouseClick*`, `EEALasso*`, `EEABuild*`, `EEACalamity*`

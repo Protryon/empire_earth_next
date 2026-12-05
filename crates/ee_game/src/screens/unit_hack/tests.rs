@@ -29,81 +29,87 @@ struct Fake {
     list_calls: u32,
 }
 
+impl Fake {
+    fn class_of(&self, id: i32) -> &Class {
+        &self.classes[id as usize]
+    }
+}
+
 impl UnitHackHost for Fake {
-    fn op(&mut self, op: u32, a: i32, b: i32, f: &mut [f32; 2], out: &mut u32, text: &mut [u8]) -> i32 {
-        let c = |i: i32| &self.classes[i as usize];
-        match op {
-            EE_SCREENS_UH_OP_CLASS_COUNT => self.classes.len() as i32,
-            EE_SCREENS_UH_OP_CLASS => {
-                let k = c(a);
-                if k.exists {
-                    1 | (k.enabled as i32) << 1 | (k.placeable as i32) << 2
-                } else {
-                    0
-                }
+    fn class_count(&mut self) -> i32 {
+        self.classes.len() as i32
+    }
+    fn class(&mut self, id: i32) -> Option<ClassFlags> {
+        let k = self.class_of(id);
+        k.exists.then_some(ClassFlags { enabled: k.enabled, placeable: k.placeable })
+    }
+    fn class_category(&mut self, id: i32) -> i32 {
+        self.class_of(id).category
+    }
+    fn class_type(&mut self, id: i32) -> i32 {
+        self.class_of(id).unit_type
+    }
+    fn class_name(&mut self, id: i32) -> Vec<u8> {
+        self.class_of(id).name.to_vec()
+    }
+    fn combo_clear(&mut self) {
+        self.log.push("clear".into());
+    }
+    fn combo_append(&mut self, line: &[u8]) {
+        self.log.push(format!("append {}", String::from_utf8_lossy(line)));
+    }
+    fn combo_select_first(&mut self) {
+        self.log.push("select 0".into());
+    }
+    fn combo_selection(&mut self) -> Option<u32> {
+        (self.combo_selection != u32::MAX).then_some(self.combo_selection)
+    }
+    fn list_selection(&mut self, list: HackList, selection: &mut u32) -> i32 {
+        self.list_calls += 1;
+        let index = match list {
+            HackList::Objects => 1,
+            HackList::Players => 2,
+        };
+        let (code, chosen) = self.lists[index];
+        *selection = chosen;
+        if list == HackList::Players && self.list_calls > 1 {
+            if let Some(second) = self.second_player_code {
+                return second;
             }
-            EE_SCREENS_UH_OP_CLASS_CATEGORY => c(a).category,
-            EE_SCREENS_UH_OP_CLASS_TYPE => c(a).unit_type,
-            EE_SCREENS_UH_OP_CLASS_NAME => {
-                let name = c(a).name;
-                if name.len() <= text.len() {
-                    text[..name.len()].copy_from_slice(name);
-                }
-                name.len() as i32
-            }
-            EE_SCREENS_UH_OP_COMBO_CLEAR => {
-                self.log.push("clear".into());
-                0
-            }
-            EE_SCREENS_UH_OP_COMBO_APPEND => {
-                self.log.push(format!("append {}", String::from_utf8_lossy(text)));
-                0
-            }
-            EE_SCREENS_UH_OP_COMBO_SELECT_FIRST => {
-                self.log.push("select 0".into());
-                0
-            }
-            EE_SCREENS_UH_OP_COMBO_SELECTION => self.combo_selection as i32,
-            EE_SCREENS_UH_OP_LIST_SELECTION => {
-                self.list_calls += 1;
-                let (code, selection) = self.lists[a as usize];
-                *out = selection;
-                if a == 2 && self.list_calls > 1 {
-                    if let Some(second) = self.second_player_code {
-                        return second;
-                    }
-                }
-                code
-            }
-            EE_SCREENS_UH_OP_TILE => {
-                self.log.push(format!("tile {} {}", f[0], f[1]));
-                self.tile as i32
-            }
-            EE_SCREENS_UH_OP_KEY => self.keys[a as usize],
-            EE_SCREENS_UH_OP_PLAYER_SKIPPED => self.skipped.contains(&a) as i32,
-            EE_SCREENS_UH_OP_LOCAL_PLAYER => 1,
-            EE_SCREENS_UH_OP_SEND_PLACE => {
-                self.log.push(format!("place {a} {} {} {b}", f[0], f[1]));
-                0
-            }
-            EE_SCREENS_UH_OP_SEND_LOAD => {
-                self.log.push(format!("load {a}"));
-                0
-            }
-            EE_SCREENS_UH_OP_IN_VIEW => self.in_view as i32,
-            EE_SCREENS_UH_OP_LEFT_BUTTON => self.buttons[a as usize] as i32,
-            EE_SCREENS_UH_OP_POINT => {
-                self.log.push(format!("point {} {}", f[0], f[1]));
-                match self.point {
-                    Some(p) => {
-                        *f = p;
-                        1
-                    }
-                    None => 0,
-                }
-            }
-            _ => panic!("op {op}"),
         }
+        code
+    }
+    fn has_tile(&mut self, point: [f32; 2]) -> bool {
+        self.log.push(format!("tile {} {}", point[0], point[1]));
+        self.tile
+    }
+    fn key(&mut self, key: HackKey) -> i32 {
+        self.keys[key as usize]
+    }
+    fn player_skipped(&mut self, player: i32) -> bool {
+        self.skipped.contains(&player)
+    }
+    fn local_player(&mut self) -> i32 {
+        1
+    }
+    fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]) {
+        self.log.push(format!("place {unit_type} {} {} {player}", tile[0], tile[1]));
+    }
+    fn send_load(&mut self, class: i32) {
+        self.log.push(format!("load {class}"));
+    }
+    fn in_view(&mut self, _: [f32; 2]) -> bool {
+        self.in_view
+    }
+    fn left_just_pressed(&mut self) -> bool {
+        self.buttons[0]
+    }
+    fn left_just_released(&mut self) -> bool {
+        self.buttons[1]
+    }
+    fn point_under(&mut self, point: [f32; 2]) -> Option<[f32; 2]> {
+        self.log.push(format!("point {} {}", point[0], point[1]));
+        self.point
     }
 }
 

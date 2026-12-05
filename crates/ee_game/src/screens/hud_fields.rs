@@ -150,14 +150,6 @@ pub struct EeScreensBackgroundFields {
     pub mColor: [f32; 3],
 }
 
-/// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensUnitHackFields {
-    pub mForm: *mut c_void,
-    pub mRecord: *mut c_void,
-}
-
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
 /// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
 /// `GETexture*`.
