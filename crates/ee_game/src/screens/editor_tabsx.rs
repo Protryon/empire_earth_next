@@ -924,15 +924,11 @@ pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32
 
 /// cbindgen:ignore
 mod sys {
-    #[cfg(not(test))]
-    use core::ffi::c_void;
 
-    extern "C" {
-        #[cfg(not(test))]
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        #[cfg(not(test))]
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-    }
+    #[cfg(not(test))]
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    #[cfg(not(test))]
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
 /// The map tab's statements answered in Rust (`gUserInterface->mRandomSeed`, `PROCESS_SELECTION`).

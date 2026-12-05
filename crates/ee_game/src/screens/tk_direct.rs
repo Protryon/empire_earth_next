@@ -381,13 +381,9 @@ fn mb_name(b: usize) -> Vec<u8> {
 }
 /// `EEOpenSaveGameFile(GetTextureFileName(), "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 pub(crate) fn mb_open_save_game_file(b: usize) -> i64 {
+    use crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file;
     extern "C" {
         // UI Events/EEScreens.cpp's
-        fn ee_screenscpp_open_save_game_file(
-            name: EeScreensShimText,
-            directory: EeScreensShimText,
-            spec: *mut usize,
-        ) -> i32;
     }
     let name = mb_name(b);
     let t = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };

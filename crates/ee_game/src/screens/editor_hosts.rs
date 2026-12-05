@@ -33,12 +33,9 @@ use crate::screens::hud_direct::{label_set_text, label_text};
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
 
-    extern "C" {
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-    }
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
 /// Text-alignment notes for EE-SIM editor labels (was EEGraphics.cpp's `gSeetAlignments`, read by `sed_host.rs`).

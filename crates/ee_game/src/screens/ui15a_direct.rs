@@ -61,13 +61,16 @@ use crate::screens::uit_direct::{rec, with_rec, Rec};
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_char, c_ulong, c_void};
+    use core::ffi::{c_ulong, c_void};
 
+    pub(crate) use crate::campaign_host::ee_campaign_vec_op;
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     extern "C" {
-        pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut core::ffi::c_long);
         pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        /// `new EESEARust(kind, obj, args[0..4])` as its `EEAction*` (EESEARust.cpp).
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
         pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
         /// `UIControlsTable::SetupStringArray` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
@@ -96,8 +99,6 @@ mod sys {
             d: isize,
             f: *mut f32,
         ) -> isize;
-        /// `ee_campaign_vec_op` (`Empire Earth.cpp`): 2 = clear, 3 = push_back(UWideString(text)).
-        pub fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64;
         /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
         /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
@@ -108,16 +109,6 @@ mod sys {
         pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
         /// `ee_units_ghost_create` (`ee_sim::units::ghost_make`).
         pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        /// `ee_units_ucb_gate` (`ee_sim::units::ucb_gate`).
-        pub fn ee_units_ucb_gate(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: f32,
-        ) -> i64;
         /// `ee_units_uc_rest_f` (`ee_sim::units::uc_rest`).
         pub fn ee_units_uc_rest_f(
             what: i32,
@@ -128,17 +119,6 @@ mod sys {
             f1: f32,
             f2: f32,
         ) -> f32;
-        /// `ee_units_player_virtual` (`ee_sim::units::player_econ`).
-        pub fn ee_units_player_virtual(
-            refs: *const c_void,
-            op: i32,
-            object: *mut c_void,
-            a: i64,
-            b: i64,
-            base: bool,
-        ) -> i64;
-        /// `ee_rts_player_unit` (`ee_game::rts::units`).
-        pub fn ee_rts_player_unit(player: *mut c_void, id: c_ulong) -> *mut c_void;
     }
 }
 
@@ -2421,8 +2401,7 @@ pub(crate) fn mf_grab_scroll_new(call: usize, code: u32) {
 
 pub(crate) fn mf_unit_load(call: usize, unit: u32) {
     let pl = es_direct::current_player() as *mut c_void;
-    // SAFETY: live current player
-    fc(call).o.mUnit = unsafe { sys::ee_rts_player_unit(pl, unit as c_ulong) };
+    fc(call).o.mUnit = sys::ee_rts_player_unit(pl, unit as c_ulong);
 }
 
 pub(crate) fn mf_ghost_of_node(call: usize) {
@@ -2983,8 +2962,7 @@ pub(crate) fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText)
 
 pub(crate) fn mg_player_unit(id: u32) -> usize {
     let pl = es_direct::current_player() as *mut c_void;
-    // SAFETY: live current player
-    unsafe { sys::ee_rts_player_unit(pl, id as c_ulong) as usize }
+    sys::ee_rts_player_unit(pl, id as c_ulong) as usize
 }
 
 pub(crate) fn mg_verify(line: i64) {

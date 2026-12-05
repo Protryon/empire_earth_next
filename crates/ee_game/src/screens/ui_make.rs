@@ -719,9 +719,7 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
         ee_screens_cu_construct(ctl as usize, listener);
         if editor {
-            extern "C" {
-                fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-            }
+            use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
             let zero = [0i32; 4];
             (*ctl).fields.mEditor = true;
             (*ctl).objects.mRotateAction = ee_screenscpp_sea_new(EE_SCREENS_SEW_ROTATE, ptr::null_mut(), zero.as_ptr());
