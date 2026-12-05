@@ -54,7 +54,7 @@ fn nums(s: &str) -> Vec<isize> {
     s.split(' ').map(|x| x.parse().unwrap()).collect()
 }
 
-unsafe extern "C" fn replay_host(_p: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(_p: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     let Some(line) = next_line() else {
         fail(format!("op {} past the end", op as u32));
         return 0;
@@ -88,7 +88,7 @@ unsafe extern "C" fn replay_host(_p: *mut c_void, op: EeWonEeGameOp, a: isize, b
             let n = nums(rest);
             let game = REPLAY.with(|r| r.borrow().as_ref().unwrap().game);
             // SAFETY: the live object (re-entry through a shared reference, as the C++ does)
-            let r = unsafe { ee_won_eegame_call(game, call_of(n[0]), n[1], n[2], n[3], 0) };
+            let r = ee_won_eegame_call(game, call_of(n[0]), n[1], n[2], n[3], 0);
             let back = next_line().unwrap_or("-");
             if back != format!("back {r}") {
                 fail(format!("{next}: expected '{back}', the re-entry returned {r}"));
@@ -131,7 +131,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     let mut taken = [false; 16];
                     let a = if call == EeWonEeGameCall::GetTakenColors { taken.as_mut_ptr() as isize } else { n[1] };
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_eegame_call(p, call, a, n[2], n[3], n[4]) };
+                    let r = ee_won_eegame_call(p, call, a, n[2], n[3], n[4]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
@@ -145,7 +145,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_eegame_free(p) },
+                "free" => ee_won_eegame_free(p),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());
@@ -182,7 +182,7 @@ thread_local! {
     static ANSWER: RefCell<Answer> = RefCell::new(Box::new(|_, _| 0));
 }
 
-unsafe extern "C" fn log_host(_p: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, _c: isize, _d: isize) -> isize {
+fn log_host(_p: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, _c: isize, _d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b)));
     if op == EeWonEeGameOp::NumMapTypes {
         return 12;

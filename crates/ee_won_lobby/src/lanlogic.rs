@@ -300,27 +300,6 @@ pub extern "C" fn ee_won_lanlogic_send_to_captain(
     send_to_captain(connected, is_captain, has_server_socket)
 }
 
-/// `broadcast` over `count` sockets: `send[i]` set for each socket sent to; returns whether it is handled locally.
-///
-/// # Safety
-/// Both arrays hold `count` entries (or are NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lanlogic_broadcast(
-    is_captain: bool,
-    deliver_local: bool,
-    socket_has_client: *const bool,
-    send: *mut bool,
-    count: usize,
-) -> bool {
-    if count == 0 || socket_has_client.is_null() || send.is_null() {
-        return broadcast(is_captain, deliver_local, &[], &mut []);
-    }
-    // SAFETY: `count` entries each (the contract)
-    let (has, out) =
-        unsafe { (std::slice::from_raw_parts(socket_has_client, count), std::slice::from_raw_parts_mut(send, count)) };
-    broadcast(is_captain, deliver_local, has, out)
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_lanlogic_socket_closed(
     have_socket: bool,

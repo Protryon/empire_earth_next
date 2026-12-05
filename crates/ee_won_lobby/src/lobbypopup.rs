@@ -229,7 +229,7 @@ pub enum EeWonLobbyPopupCall {
 
 /// The host: `(popup, op, a, b, c) -> result`.
 pub type EeWonLobbyPopupHostFn =
-    Option<unsafe extern "C" fn(popup: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize>;
+    Option<fn(popup: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize>;
 
 use EeWonLobbyPopupKind as Kind;
 use EeWonLobbyPopupOp as Op;
@@ -292,8 +292,7 @@ impl EeWonLobbyPopup {
             }
         }
         match self.host {
-            // SAFETY: the host is the C++ popup's (or a test's), called with the popup it was given for
-            Some(f) => unsafe { f(self.popup, op, a, b, c) },
+            Some(f) => f(self.popup, op, a, b, c),
             None => 0,
         }
     }
@@ -555,47 +554,61 @@ impl EeWonLobbyPopup {
     }
 }
 
-/// A new popup object for the C++ `popup` of `kind`.
+thread_local! {
+    static POPUPS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLobbyPopup>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn popup_insert(p: EeWonLobbyPopup) -> *mut EeWonLobbyPopup {
+    let x = std::rc::Rc::new(p);
+    let idx = POPUPS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+            g[pos] = Some(x);
+            pos + 1
+        } else {
+            g.push(Some(x));
+            g.len()
+        }
+    });
+    idx as *mut EeWonLobbyPopup
+}
+
 /// As `ee_won_lobbypopup_new`, with the model's ops answered by its Rust objects (the game's).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_new_model(
+pub fn ee_won_lobbypopup_new_model(
     popup: *mut c_void,
     kind: EeWonLobbyPopupKind,
     host: EeWonLobbyPopupHostFn,
 ) -> *mut EeWonLobbyPopup {
     let p = EeWonLobbyPopup::new(popup, kind, host);
     p.model.set(true);
-    Box::into_raw(Box::new(p))
+    popup_insert(p)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_new(
+pub fn ee_won_lobbypopup_new(
     popup: *mut c_void,
     kind: EeWonLobbyPopupKind,
     host: EeWonLobbyPopupHostFn,
 ) -> *mut EeWonLobbyPopup {
-    Box::into_raw(Box::new(EeWonLobbyPopup::new(popup, kind, host)))
+    popup_insert(EeWonLobbyPopup::new(popup, kind, host))
 }
 
 /// Releases the members (reverse member order) and frees the object.
-///
-/// # Safety
-/// `p` came from `ee_won_lobbypopup_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbypopup_free(p: *mut EeWonLobbyPopup) {
-    if !p.is_null() {
-        // SAFETY: the contract; the releases run through a shared reference before the box is dropped
-        unsafe { (*p).release_all() };
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(p) });
+pub fn ee_won_lobbypopup_free(p: *mut EeWonLobbyPopup) {
+    let id = p as usize;
+    let x = POPUPS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    });
+    if let Some(x) = x {
+        x.release_all();
     }
 }
 
-/// The options popup's layer on its Rust-made Container (R6 WON round 52: the C++ `LobbyRustPopup` shell's one
-/// override): HandleComponentEvent hands the event and its type to the Rust popup.
+/// The options popup's layer on its Rust-made Container.
 ///
 /// # Safety
-/// `obj` the popup's live Rust object; `a` a live ComponentEvent for the event.
+/// `a` a live ComponentEvent for the event.
 unsafe extern "C" fn popup_layer(
     _me: *mut c_void,
     obj: *mut c_void,
@@ -614,56 +627,48 @@ unsafe extern "C" fn popup_layer(
     let r = unsafe {
         *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
     };
-    // SAFETY: the layer's object (the contract)
-    unsafe {
-        ee_won_lobbypopup_call(obj as *const EeWonLobbyPopup, EeWonLobbyPopupCall::RawEvent, a, r.kind as isize, 0)
-    };
+    ee_won_lobbypopup_call(obj as *const EeWonLobbyPopup, EeWonLobbyPopupCall::RawEvent, a, r.kind as isize, 0);
     0
 }
 
 /// The popup's free at its component's end: its layer popped, then its Rust object.
-///
-/// # Safety
-/// `obj` the popup's Rust object, freed once.
 unsafe fn popup_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(popup_layer));
-    // SAFETY: the contract
-    unsafe { ee_won_lobbypopup_free(obj as *mut EeWonLobbyPopup) };
+    ee_won_lobbypopup_free(obj as *mut EeWonLobbyPopup);
 }
 
-/// `new LobbyRustPopup(kind)` (R6 WON round 52: no C++ class): a Rust-made Container with the kind's Rust object
-/// over `host` (constructed), its layer. No reference to it yet.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_make(kind: EeWonLobbyPopupKind, host: EeWonLobbyPopupHostFn) -> *mut c_void {
+/// `new LobbyRustPopup(kind)`: a Rust-made Container with the kind's Rust object over `host`.
+pub fn ee_won_lobbypopup_make(kind: EeWonLobbyPopupKind, host: EeWonLobbyPopupHostFn) -> *mut c_void {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
     let p = ee_won_lobbypopup_new_model(c, kind, host);
     ee_won_gui::compmade::set_sub(c as isize, p as isize, popup_sub_free);
     ee_won_gui::compkind::push(c as isize, Some(popup_layer), p as isize);
-    // SAFETY: the new popup
-    unsafe { ee_won_lobbypopup_call(p, EeWonLobbyPopupCall::Construct, 0, 0, 0) };
+    ee_won_lobbypopup_call(p, EeWonLobbyPopupCall::Construct, 0, 0, 0);
     c
 }
 
 /// The options popup's Rust object of the component `c`, NULL for any other component.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_of(c: *const c_void) -> *mut EeWonLobbyPopup {
+pub fn ee_won_lobbypopup_of(c: *const c_void) -> *mut EeWonLobbyPopup {
     ee_won_gui::compmade::sub_of(c as isize, popup_sub_free) as *mut EeWonLobbyPopup
 }
 
 /// One inward call (`EeWonLobbyPopupCall`).
-///
-/// # Safety
-/// `p` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbypopup_call(
+pub fn ee_won_lobbypopup_call(
     p: *const EeWonLobbyPopup,
     call: EeWonLobbyPopupCall,
     a: isize,
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out may re-enter
-    unsafe { (*p).call(call, a, b, c) }
+    let id = p as usize;
+    let x = POPUPS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    });
+    match x {
+        Some(x) => x.call(call, a, b, c),
+        None => 0,
+    }
 }
 
 #[cfg(test)]

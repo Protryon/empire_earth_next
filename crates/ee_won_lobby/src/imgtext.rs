@@ -149,17 +149,13 @@ impl EeWonImgText {
     /// image; then repainted.
     fn set_cross_promotion(&mut self, c: isize, event: isize) {
         use crate::lobbyevt::EeWonLobbyEvtField as F;
-        let evt = crate::lobbyevt::of(event);
-        // SAFETY: a bound event is live while its shell is
-        let image = evt.map_or(0, |e| unsafe { (*e).get(F::Image) });
+        let image = crate::lobbyevt::shell_get(event, F::Image);
         if image != 0 {
             Self::set_normal_image(c, image);
-            // SAFETY: the bound event's link bytes (a std::string copy)
-            let (p, n) = evt.map_or((std::ptr::null(), 0), |e| unsafe {
-                ((*e).get(F::Link) as *const c_void, crate::lobbyevt::ee_won_lobbyevt_len(e, F::Link))
-            });
-            // SAFETY: `n` bytes of UTF-8 at `p` (`GUIString(const std::string&)`)
-            let t = unsafe { ee_won_gstr_new(EeWonGstrOp::AssignNarrow, p, n as i32, 0) } as isize;
+            let link = crate::lobbyevt::shell_bytes(event, F::Link);
+            // SAFETY: `link.len()` bytes of UTF-8 at `link.as_ptr()` (`GUIString(const std::string&)`)
+            let t = unsafe { ee_won_gstr_new(EeWonGstrOp::AssignNarrow, link.as_ptr().cast(), link.len() as i32, 0) }
+                as isize;
             assign(&mut self.browse, t);
         } else {
             Self::set_normal_image(c, self.default_image);

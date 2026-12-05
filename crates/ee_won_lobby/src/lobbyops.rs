@@ -507,29 +507,6 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
     Some(r)
 }
 
-/// The drivers' entry: `lobby_op` with the host `host` for the calls out, made with the logic `logic`
-/// (`INTPTR_MIN`: not an op answered here).
-///
-/// # Safety
-/// `host` answers the ops (a driver's world); `b` is a status slot for `LanNewDiscovery`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_lobbyops_op(
-    logic: *mut c_void,
-    op: crate::lobbyhost::EeWonLobbyOp,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: isize,
-    d: isize,
-    host: crate::lobbyhost::EeWonLobbyHostFn,
-) -> isize {
-    let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(logic, op, a, b, c, d) },
-        None => 0,
-    };
-    lobby_op(op, a, b, c, d, &out).unwrap_or(isize::MIN)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

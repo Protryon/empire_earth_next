@@ -8,9 +8,10 @@
 //! (`HandleMessage` finishing the join): the state is `Cell`s behind a shared reference, read again after every
 //! call out.
 
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicI16, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::flow;
 use crate::lobbyhost::{EeWonLobbyHostFn, EeWonLobbyOp as Op, EeWonLobbyResult, EeWonLobbySound, EeWonLobbyText};
@@ -75,11 +76,11 @@ pub enum EeWonStagingCall {
 /// StagingLogic's state (the original's members 0x4c..0x54).
 pub struct EeWonStaging {
     host: Host,
-    join_status: Cell<i16>,
-    in_staging: Cell<bool>,
-    last_ready: Cell<bool>,
-    last_all_ready: Cell<bool>,
-    last_ready_time: Cell<i64>,
+    join_status: AtomicI16,
+    in_staging: AtomicBool,
+    last_ready: AtomicBool,
+    last_all_ready: AtomicBool,
+    last_ready_time: AtomicI64,
 }
 
 /// Leaves the half-joined or half-hosted game when dropped unless disarmed (the original's StagingLeaveOnError:
@@ -104,18 +105,18 @@ fn room(kind: u8, id: u16, flag: bool, ping: u16) -> Vec<u8> {
 impl EeWonStaging {
     pub fn new(logic: *mut c_void, call: EeWonLobbyHostFn) -> Self {
         EeWonStaging {
-            host: Host { logic, call, model: false },
-            join_status: Cell::new(0),
-            in_staging: Cell::new(false),
-            last_ready: Cell::new(false),
-            last_all_ready: Cell::new(false),
-            last_ready_time: Cell::new(0),
+            host: Host { logic: logic as usize, call, model: false },
+            join_status: AtomicI16::new(0),
+            in_staging: AtomicBool::new(false),
+            last_ready: AtomicBool::new(false),
+            last_all_ready: AtomicBool::new(false),
+            last_ready_time: AtomicI64::new(0),
         }
     }
 
     /// The C++ shell (the lobby's `RustLogic`) this object belongs to.
     pub(crate) fn shell(&self) -> *mut c_void {
-        self.host.logic
+        self.host.logic as *mut c_void
     }
     fn h(&self) -> &Host {
         &self.host
@@ -182,7 +183,7 @@ impl EeWonStaging {
     fn handle_join_reply(&self, buffer: *mut c_void) -> Result<(), Threw> {
         let g = self.game();
         let status = threw(self.h().op(Op::GameHandleJoinReply, g, buffer, 0, 0))?;
-        self.join_status.set(status as i16);
+        self.join_status.store(status as i16, Ordering::Relaxed);
         self.h().get(Op::StJoinOpFinish);
         Ok(())
     }
@@ -213,9 +214,9 @@ impl EeWonStaging {
         if self.h().get(Op::StagingSoundEffects) != 0 {
             self.h().int(Op::PlaySound, EeWonLobbySound::PlayerJoined as isize);
         }
-        if self.last_all_ready.get() {
+        if self.last_all_ready.load(Ordering::Relaxed) {
             let ready = self.h().on_bool(Op::ClientIsReady, client);
-            self.last_all_ready.set(flow::joined_keeps_all_ready(true, ready));
+            self.last_all_ready.store(flow::joined_keeps_all_ready(true, ready), Ordering::Relaxed);
         }
         self.notify_staging_change();
         Ok(())
@@ -315,7 +316,7 @@ impl EeWonStaging {
                 // SAFETY: the contract; the slice ends before any call out
                 unsafe { std::slice::from_raw_parts(data, length) }
             };
-            staging::read_room(bytes, self.join_status.get() == 1)
+            staging::read_room(bytes, self.join_status.load(Ordering::Relaxed) == 1)
         };
         let m = match read {
             Ok(Some(m)) => m,
@@ -496,7 +497,7 @@ impl EeWonStaging {
                     return;
                 }
             }
-            self.last_ready.set(t.want_ready);
+            self.last_ready.store(t.want_ready, Ordering::Relaxed);
             self.send_ready(t.want_ready);
         }
     }
@@ -525,7 +526,7 @@ impl EeWonStaging {
         }
         let game = HeldGame::new(*self.h(), self.h().int(Op::StTakeDialogGame, kind) as *mut c_void);
         let g = game.game;
-        self.join_status.set(0);
+        self.join_status.store(0, Ordering::Relaxed);
         let mut cleanup = LeaveOnError { staging: self, leave: true };
         if !self.h().on_bool(Op::GamePreNetCreate, g) || !self.h().on_bool(Op::NetHostGame, g) {
             return;
@@ -541,10 +542,10 @@ impl EeWonStaging {
         let me = self.my_client();
         self.h().op(Op::GameAddHostClient, g, me, 0, 0);
         cleanup.leave = false;
-        self.in_staging.set(true);
-        self.last_ready_time.set(0);
-        self.last_all_ready.set(self.h().on_bool(Op::GameAreAllReady, g));
-        self.last_ready.set(self.i_am_ready());
+        self.in_staging.store(true, Ordering::Relaxed);
+        self.last_ready_time.store(0, Ordering::Relaxed);
+        self.last_all_ready.store(self.h().on_bool(Op::GameAreAllReady, g), Ordering::Relaxed);
+        self.last_ready.store(self.i_am_ready(), Ordering::Relaxed);
         self.h().get(Op::NetAdvertiseGame);
         self.lobby_event(LOBBY_EVENT_ENTERED_STAGING);
     }
@@ -606,7 +607,7 @@ impl EeWonStaging {
         let game = HeldGame::new(*self.h(), self.h().on_ptr(Op::GameNewCopy, in_game));
         let g = game.game;
         self.h().on(Op::StSetGame, g);
-        self.join_status.set(1);
+        self.join_status.store(1, Ordering::Relaxed);
         if !self.h().on_bool(Op::GamePreNetJoin, g) || !self.h().on_bool(Op::NetJoinGame, g) {
             return;
         }
@@ -616,7 +617,7 @@ impl EeWonStaging {
         self.h().get(Op::StJoinOpNew);
         self.h().get(Op::StSendJoinRequest);
         self.h().get(Op::StJoinOpRun);
-        let status = self.join_status.get();
+        let status = self.join_status.load(Ordering::Relaxed);
         if status != 0 {
             if flow::join_status_shown(status) {
                 self.show_status(in_game, status);
@@ -624,10 +625,10 @@ impl EeWonStaging {
             return;
         }
         cleanup.leave = false;
-        self.in_staging.set(true);
-        self.last_ready_time.set(0);
-        self.last_all_ready.set(self.h().on_bool(Op::GameAreAllReady, g));
-        self.last_ready.set(self.i_am_ready());
+        self.in_staging.store(true, Ordering::Relaxed);
+        self.last_ready_time.store(0, Ordering::Relaxed);
+        self.last_all_ready.store(self.h().on_bool(Op::GameAreAllReady, g), Ordering::Relaxed);
+        self.last_ready.store(self.i_am_ready(), Ordering::Relaxed);
         self.lobby_event(LOBBY_EVENT_ENTERED_STAGING);
         drop(game);
     }
@@ -661,10 +662,10 @@ impl EeWonStaging {
         let game = HeldGame::new(*self.h(), self.h().on_ptr(Op::GameHold, g));
         self.h().on(Op::StSetGame, null_mut());
         self.h().on(Op::GameLeaveNet, game.game);
-        self.last_ready_time.set(0);
-        if self.in_staging.get() {
+        self.last_ready_time.store(0, Ordering::Relaxed);
+        if self.in_staging.load(Ordering::Relaxed) {
             self.lobby_event(LOBBY_EVENT_LEFT_STAGING);
-            self.in_staging.set(false);
+            self.in_staging.store(false, Ordering::Relaxed);
         }
         drop(game);
         true
@@ -760,16 +761,16 @@ impl EeWonStaging {
         let now = self.h().get(Op::Now) as i64;
         let o = staging::ready_state(&staging::ReadyInput {
             all_ready,
-            last_all_ready: self.last_all_ready.get(),
+            last_all_ready: self.last_all_ready.load(Ordering::Relaxed),
             now,
-            last_ready_time: self.last_ready_time.get(),
+            last_ready_time: self.last_ready_time.load(Ordering::Relaxed),
             is_host,
-            last_ready: self.last_ready.get(),
+            last_ready: self.last_ready.load(Ordering::Relaxed),
             i_am_ready,
         });
-        self.last_all_ready.set(o.last_all_ready);
-        self.last_ready.set(o.last_ready);
-        self.last_ready_time.set(o.last_ready_time);
+        self.last_all_ready.store(o.last_all_ready, Ordering::Relaxed);
+        self.last_ready.store(o.last_ready, Ordering::Relaxed);
+        self.last_ready_time.store(o.last_ready_time, Ordering::Relaxed);
         if o.sound != staging::EeWonReadySound::Silent && self.h().get(Op::StagingSoundEffects) != 0 {
             let sound = if o.sound == staging::EeWonReadySound::AllReady {
                 EeWonLobbySound::AllReady
@@ -781,15 +782,13 @@ impl EeWonStaging {
     }
 
     /// One inward call.
-    ///
-    /// # Safety
-    /// The call's arguments as `EeWonStagingCall` documents (a message's bytes valid for the call).
-    pub unsafe fn call(&self, call: EeWonStagingCall, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    pub fn call(&self, call: EeWonStagingCall, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonStagingCall::Control => self.control(c),
             EeWonStagingCall::ComponentEvent => self.component_event(c, a),
-            // SAFETY: the contract
+            // SAFETY: HandleMessage's caller passes valid bytes for the call
             EeWonStagingCall::HandleMessage => unsafe { self.handle_message(a, b, m.data, m.length) },
             EeWonStagingCall::SendToCaptain => self.send_to_captain(m),
             EeWonStagingCall::BroadcastToGame => self.broadcast_to_game(m),
@@ -813,38 +812,55 @@ impl EeWonStaging {
     }
 }
 
-// ---- the C ABI (WONLobbyStaging.h)
+static STAGINGS: OnceLock<Mutex<Vec<Option<Arc<EeWonStaging>>>>> = OnceLock::new();
 
-/// A new StagingLogic state for the C++ shell `logic`, calling out through `host`.
+fn stagings() -> std::sync::MutexGuard<'static, Vec<Option<Arc<EeWonStaging>>>> {
+    STAGINGS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap()
+}
+
+fn staging_insert(s: EeWonStaging) -> *mut EeWonStaging {
+    let x = Arc::new(s);
+    let mut g = stagings();
+    let idx = if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+        g[pos] = Some(x);
+        pos + 1
+    } else {
+        g.push(Some(x));
+        g.len()
+    };
+    idx as *mut EeWonStaging
+}
+
+pub(crate) fn shell_of(staging: *const EeWonStaging) -> *mut c_void {
+    let id = staging as usize;
+    let x = {
+        let g = stagings();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    };
+    x.map_or(null_mut(), |s| s.shell())
+}
+
 /// As `ee_won_staging_new`, with the model's ops answered by its Rust objects (the game's).
-#[no_mangle]
-pub extern "C" fn ee_won_staging_new_model(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonStaging {
+pub fn ee_won_staging_new_model(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonStaging {
     let mut l = EeWonStaging::new(logic, host);
     l.host.model = true;
-    Box::into_raw(Box::new(l))
+    staging_insert(l)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_staging_new(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonStaging {
-    Box::into_raw(Box::new(EeWonStaging::new(logic, host)))
+pub fn ee_won_staging_new(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonStaging {
+    staging_insert(EeWonStaging::new(logic, host))
 }
 
-/// # Safety
-/// `staging` came from `ee_won_staging_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_staging_free(staging: *mut EeWonStaging) {
-    if !staging.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(staging) });
+pub fn ee_won_staging_free(staging: *mut EeWonStaging) {
+    let id = staging as usize;
+    let mut g = stagings();
+    if let Some(slot) = id.checked_sub(1).and_then(|i| g.get_mut(i)) {
+        *slot = None;
     }
 }
 
 /// One of StagingLogic's methods (`EeWonStagingCall`).
-///
-/// # Safety
-/// `staging` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_staging_call(
+pub fn ee_won_staging_call(
     staging: *const EeWonStaging,
     call: EeWonStagingCall,
     a: *mut c_void,
@@ -852,8 +868,15 @@ pub unsafe extern "C" fn ee_won_staging_call(
     c: isize,
     d: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*staging).call(call, a, b, c, d) }
+    let id = staging as usize;
+    let x = {
+        let g = stagings();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    };
+    match x {
+        Some(s) => s.call(call, a, b, c, d),
+        None => 0,
+    }
 }
 
 #[cfg(test)]
@@ -883,14 +906,7 @@ mod tests {
         matches!(op, Op::HandleBytes | Op::NetSendToCaptain | Op::NetBroadcastToGame | Op::NetSendToClient)
     }
 
-    unsafe extern "C" fn replay(
-        _logic: *mut c_void,
-        op: Op,
-        a: *mut c_void,
-        b: *mut c_void,
-        c: isize,
-        d: isize,
-    ) -> isize {
+    fn replay(_logic: *mut c_void, op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
         let got = if is_message_op(op) {
             format!("{} {:x} {:x} m:{}", op as u32, a as usize, b as usize, hex(c as *const u8, d))
         } else {
@@ -973,8 +989,7 @@ mod tests {
                 }
                 ops += expect.len();
                 EXPECT.with(|e| *e.borrow_mut() = expect);
-                // SAFETY: the message's bytes live through the call
-                let got = unsafe { staging.call(call, a, b, c, d) };
+                let got = staging.call(call, a, b, c, d);
                 let left = EXPECT.with(|e| e.borrow().len());
                 let mismatch = MISMATCH.with(|m| m.borrow_mut().take());
                 assert_eq!(mismatch, None, "sequence {name}: {line}");
@@ -987,7 +1002,7 @@ mod tests {
         assert!(sequences >= 100 && calls >= 600 && ops >= 3000, "{sequences} {calls} {ops}");
     }
 
-    unsafe extern "C" fn none(_: *mut c_void, _: Op, _: *mut c_void, _: *mut c_void, _: isize, _: isize) -> isize {
+    fn none(_: *mut c_void, _: Op, _: *mut c_void, _: *mut c_void, _: isize, _: isize) -> isize {
         0
     }
 
@@ -996,10 +1011,8 @@ mod tests {
         let s = EeWonStaging::new(null_mut(), Some(none));
         assert!(s.leave_game(true));
         assert!(!s.i_am_captain() && !s.i_am_ready());
-        // SAFETY: no message
-        assert_eq!(unsafe { s.call(EeWonStagingCall::Logout, null_mut(), null_mut(), 1, 0) }, 1);
+        assert_eq!(s.call(EeWonStagingCall::Logout, null_mut(), null_mut(), 1, 0), 1);
         let p = ee_won_staging_new(null_mut(), None);
-        // SAFETY: from ee_won_staging_new
-        unsafe { ee_won_staging_free(p) };
+        ee_won_staging_free(p);
     }
 }

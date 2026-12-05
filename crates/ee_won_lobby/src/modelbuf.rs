@@ -17,11 +17,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_won_net::buffer::{EeWonReadBuffer, EeWonWriteBuffer};
 
-/// The host: `(obj, op, a, b, c) -> result`.
-pub type EeWonModelBufHostFn =
-    Option<unsafe extern "C" fn(obj: *mut c_void, op: EeWonModelBufOp, a: isize, b: isize, c: isize) -> isize>;
-
-/// The host's ops: each one C++ statement.
+/// The host's ops: each one statement.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonModelBufOp {
@@ -214,20 +210,6 @@ const THREW: isize = isize::MIN;
 /// The ops, `(op, a, b, c) -> result`.
 type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 
-unsafe extern "C" fn bytes_to_vec(context: *mut c_void, bytes: *const u8, length: usize) {
-    if !bytes.is_null() && length != 0 {
-        // SAFETY: the sink's contract: `context` is the Vec, `bytes` holds `length` bytes
-        unsafe { (*(context as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(bytes, length)) };
-    }
-}
-
-unsafe extern "C" fn units_to_vec(context: *mut c_void, units: *const u16, count: usize) {
-    if !units.is_null() && count != 0 {
-        // SAFETY: as above, for units
-        unsafe { (*(context as *mut Vec<u16>)).extend_from_slice(std::slice::from_raw_parts(units, count)) };
-    }
-}
-
 fn append(o: Out, buffer: isize, bytes: &[u8]) {
     o(Op::AppendBytes, buffer, bytes.as_ptr() as isize, bytes.len() as isize);
 }
@@ -251,17 +233,7 @@ fn write_summary(o: Out, out: isize) {
     if s.game_type != 2 {
         o(Op::NameUtf16, &mut name as *mut Vec<u8> as isize, 0, 0);
     }
-    let mut bytes: Vec<u8> = Vec::new();
-    // SAFETY: the summary and the name live across the call; the sink appends to `bytes`
-    unsafe {
-        crate::staging::ee_won_game_write_summary(
-            &s,
-            name.as_ptr(),
-            name.len(),
-            bytes_to_vec,
-            &mut bytes as *mut Vec<u8> as *mut c_void,
-        )
-    };
+    let bytes = crate::staging::write_summary_fields(&s, &name);
     append(o, out, &bytes);
     o(Op::WriteSummaryHook, out, 0, 0);
 }
@@ -271,22 +243,15 @@ fn read_summary(o: Out, buffer: isize) -> isize {
     let start = o(Op::BufPos, buffer, 0, 0) as i32;
     let data = o(Op::BufData, buffer, 0, 0) as *const u8;
     let length = o(Op::BufLength, buffer, 0, 0) as i32;
-    let mut s = EeWonGameSummary::default();
-    let mut name: Vec<u16> = Vec::new();
     let game_type = o(Op::GameType, 0, 0, 0) as i32;
     let product_id = o(Op::ProductId, 0, 0, 0) as u16;
-    // SAFETY: the buffer's bytes from `start` on; the sink appends to `name`
-    unsafe {
-        crate::staging::ee_won_game_read_summary(
-            data.wrapping_add(start as usize),
-            (length - start) as usize,
-            game_type,
-            product_id,
-            &mut s,
-            units_to_vec,
-            &mut name as *mut Vec<u16> as *mut c_void,
-        )
+    let slice = if data.is_null() || length <= start {
+        &[][..]
+    } else {
+        // SAFETY: the buffer's bytes from `start` on
+        unsafe { std::slice::from_raw_parts(data.wrapping_add(start as usize), (length - start) as usize) }
     };
+    let (s, name) = crate::staging::read_summary_fields(slice, game_type, product_id);
     // the name's text when read, else an empty GUIString's (a default `GUIString` holds the empty data)
     let named = s.read & crate::staging::SUMMARY_NAME != 0;
     let text = if named {
@@ -477,13 +442,13 @@ fn player_read_from(o: Out, buffer: isize) -> isize {
     }
     o(Op::SelfSetReady, ready, 0, 0);
     // EELobbyPlayer::ReadData: the slot's byte (R6 WON lobby and network round 38)
-    // SAFETY: the host answers the player's model (or 0)
-    if let Some(slot) = unsafe { crate::modelobj::ee_player_slot(o(Op::SelfModel, 0, 0, 0)) } {
+    let model = o(Op::SelfModel, 0, 0, 0);
+    if crate::modelobj::get_ee_player_slot(model).is_some() {
         let s = o(Op::ReadByte, buffer, 0, 0);
         if s == THREW {
             return 0;
         }
-        slot.set(s as u8);
+        crate::modelobj::set_ee_player_slot(model, s as u8);
         return 1;
     }
     match o(Op::PlayerReadData, buffer, 0, 0) {
@@ -497,9 +462,8 @@ fn player_write_to(o: Out, buffer: isize) {
     let ready = o(Op::PlayerReady, 0, 0, 0) != 0;
     append(o, buffer, &crate::staging::player_head(ping, ready));
     // EELobbyPlayer::WriteData: the slot's byte
-    // SAFETY: the host answers the player's model (or 0)
-    if let Some(slot) = unsafe { crate::modelobj::ee_player_slot(o(Op::SelfModel, 0, 0, 0)) } {
-        o(Op::AppendByte, buffer, slot.get() as isize, 0);
+    if let Some(slot) = crate::modelobj::get_ee_player_slot(o(Op::SelfModel, 0, 0, 0)) {
+        o(Op::AppendByte, buffer, slot as isize, 0);
         return;
     }
     o(Op::PlayerWriteData, buffer, 0, 0);
@@ -525,28 +489,6 @@ fn call(which: EeWonModelBufCall, a: isize, b: isize, c: isize, o: Out) -> isize
             0
         }
     }
-}
-
-/// One of the model's buffer methods on `obj` over the host `host`.
-///
-/// # Safety
-/// `host` answers the ops for `obj` (LobbyModelHost.cpp's BufHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_modelbuf_call(
-    obj: *mut c_void,
-    host: EeWonModelBufHostFn,
-    which: EeWonModelBufCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    let o = |op: Op, a: isize, b: isize, c: isize| match (crate::lobbytext::buf_op(op, a, b), host) {
-        (Some(r), _) => r,
-        // SAFETY: the contract
-        (None, Some(f)) => unsafe { f(obj, op, a, b, c) },
-        (None, None) => 0,
-    };
-    call(which, a, b, c, &o)
 }
 
 /// A `WriteBuffer` the game's Rust makes (`new WriteBuffer(0, true)`): the C++ class's layout, its vtable pointer
@@ -647,7 +589,7 @@ fn ee_status_text(status: isize) -> isize {
         _ => return crate::lobbytext::held(ee_won_gui::guistrobj::ee_won_gstr_empty()),
     };
     // SAFETY: a name of the table
-    held_text(unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) })
+    held_text(crate::eeresource::named(name))
 }
 
 /// A hook's read (the Rust game's, None for the base's `plain`): THREW when it threw, else `f` of its answer.
@@ -759,7 +701,8 @@ fn game_op(obj: isize, op: Op, a: isize, b: isize, c: isize) -> isize {
         Op::NameUtf16 => {
             let bytes = utf16le(&crate::lobbytext::units(mo::get(obj, MF::GameName)));
             // SAFETY: the sink is the caller's Vec
-            unsafe { bytes_to_vec(a as *mut c_void, bytes.as_ptr(), bytes.len()) };
+            // SAFETY: `a` is `&mut Vec<u8>` from `write_summary`
+            unsafe { (*(a as *mut Vec<u8>)).extend_from_slice(&bytes) };
             0
         }
         Op::WriteSummaryHook => {
@@ -874,22 +817,6 @@ pub(crate) fn summary_bytes(game: *mut c_void) -> Option<Vec<u8>> {
         ee_won_net::buffer::ee_won_writer_free(w.writer);
         Some(v)
     }
-}
-
-/// The game's shells' buffer methods (WONLobbyModelObj.h: LobbyGame's WriteSummary .. GetStatusString, LobbyPlayer's
-/// ReadFromBuffer and WriteToBuffer): `game_call` on the shell.
-///
-/// # Safety
-/// `obj` is a live game (a player for the player's calls); the arguments as `EeWonModelBufCall` documents.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_modelbuf_game_call(
-    obj: *mut c_void,
-    which: EeWonModelBufCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    game_call(obj as isize, which, a, b, c)
 }
 
 #[cfg(test)]

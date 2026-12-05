@@ -381,18 +381,11 @@ fn a_completion_of_another_kind_does_nothing() {
 
 #[test]
 fn the_routes_as_numbers() {
-    let x = ee_won_logicshell_route(K::Lan, V::SendToClient, 1, 2, 3, 4);
-    assert_eq!((x.target, x.call, x.args, x.answer), (5, Nc::SendToClient as u32, [1, 2, 3, 4], 0));
-    let x = ee_won_logicshell_route(K::Lan, V::Resume, 1, 2, 3, 4);
-    assert_eq!((x.target, x.call, x.args, x.answer), (0, 0, [0; 4], 1));
-    let x = ee_won_logicshell_done_route(K::Routing, D::RouteNotify, 21, 7);
-    assert_eq!((x.target, x.call, x.args, x.checked), (3, Rc::Notify as u32, [21, 7, 0, 0], false));
-    let x = ee_won_logicshell_done_route(K::Account, D::RouteNotify, 21, 7);
-    assert_eq!(x.target, -1);
-    let (mut slot, mut kind, mut name, mut file, mut line) = (0, Dk::LanName, std::ptr::null(), std::ptr::null(), 0);
-    // SAFETY: the outs are the locals
-    assert!(unsafe { ee_won_logicshell_dialog(K::Routing, 4, &mut slot, &mut kind, &mut name, &mut file, &mut line) });
-    assert_eq!((slot, kind, line), (5, Dk::Password, 129));
-    // SAFETY: as above
-    assert!(!unsafe { ee_won_logicshell_dialog(K::Routing, 6, &mut slot, &mut kind, &mut name, &mut file, &mut line) });
+    assert_eq!(route(K::Lan, V::SendToClient, 1, 2, 3, 4), Route::Lan(Nc::SendToClient, 1, 2, 3, 4));
+    assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
+    assert_eq!(done_route(K::Routing, D::RouteNotify, 21, 7), Some((Route::Routing(Rc::Notify, 21, 7), false)));
+    assert_eq!(done_route(K::Account, D::RouteNotify, 21, 7), None);
+    let r = &dialogs(K::Routing)[4];
+    assert_eq!((r.slot, r.kind, r.line), (5, Dk::Password, 129));
+    assert!(dialogs(K::Routing).get(6).is_none());
 }

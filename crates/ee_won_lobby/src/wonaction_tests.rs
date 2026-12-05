@@ -101,11 +101,7 @@ fn world(f: impl FnOnce(&mut World)) {
 }
 
 fn statics(reset: bool) -> String {
-    let mut out = [0 as c_char; 256];
-    unsafe {
-        ee_won_action_statics(out.as_mut_ptr(), out.len(), reset);
-        CStr::from_ptr(out.as_ptr()).to_string_lossy().into_owned()
-    }
+    statics_text(reset)
 }
 
 fn game(text: &[u8]) -> EeWonAction {

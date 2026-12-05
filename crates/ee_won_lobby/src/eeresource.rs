@@ -128,46 +128,14 @@ pub struct EeWonEeResource {
 }
 
 /// The number of game lobby strings.
-#[no_mangle]
-pub extern "C" fn ee_won_eeresource_count() -> usize {
+pub fn ee_won_eeresource_count() -> usize {
     EE_RESOURCES.len()
 }
 
-/// Row `index` (below `ee_won_eeresource_count`) into `out`; false past the end.
-///
-/// # Safety
-/// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eeresource_row(index: usize, out: *mut EeWonEeResource) -> bool {
-    let Some(row) = EE_RESOURCES.get(index) else {
-        return false;
-    };
-    let new_section = index == 0 || EE_RESOURCES[index - 1].section != row.section;
-    // SAFETY: writable (the contract); the texts are 'static
-    unsafe {
-        *out = EeWonEeResource {
-            section: row.section.as_ptr(),
-            key: row.key.as_ptr(),
-            name: row.name.as_ptr(),
-            new_section,
-        }
-    };
-    true
-}
-
-/// The row of a global's name (`EE_LOBBY_STRING`: the lobby's code names a string by its original global), -1 when
+/// The row of a global's name (`EE_LOBBY_STRING`: the lobby's code names a string by its original global), `None` when
 /// the table has none.
-///
-/// # Safety
-/// `name` is NULL or a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eeresource_find(name: *const c_char) -> isize {
-    if name.is_null() {
-        return -1;
-    }
-    // SAFETY: the contract
-    let name = unsafe { CStr::from_ptr(name) };
-    EE_RESOURCES.iter().position(|r| r.name == name).map_or(-1, |i| i as isize)
+pub fn find(name: &CStr) -> Option<usize> {
+    EE_RESOURCES.iter().position(|r| r.name == name)
 }
 
 // ---- the loader, the reset and the look-up (R6 WON round 34: EELobbyResource.cpp's bodies; its host keeps the
@@ -189,32 +157,36 @@ pub enum EeWonEeResOp {
 static STRINGS: [crate::lobbytext::Slot; 73] = [const { crate::lobbytext::Slot::new() }; 73];
 
 /// String `index`'s `GUIString` (`EELobbyResource_GetString`), the empty text until it is read.
-#[no_mangle]
-pub extern "C" fn ee_won_eeresource_string(index: usize) -> *mut c_void {
+pub fn ee_won_eeresource_string(index: usize) -> *mut c_void {
     let Some(slot) = STRINGS.get(index) else {
         eprintln!("EELobbyResource: no string {}", index as u32);
         std::process::abort();
     };
-    // SAFETY: the slot's own pointer (the lobby's thread)
-    if unsafe { *slot.ptr() }.is_null() {
+    if slot.get().is_null() {
         slot.set(0);
     }
     slot.ptr().cast()
 }
 
+/// String `index`'s current `EeWonGstr*` (initializing to the empty text if unset).
+pub(crate) fn string_data(index: usize) -> *mut ee_won_gui::guistrobj::EeWonGstr {
+    let Some(slot) = STRINGS.get(index) else {
+        eprintln!("EELobbyResource: no string {}", index as u32);
+        std::process::abort();
+    };
+    if slot.get().is_null() {
+        slot.set(0);
+    }
+    slot.get()
+}
+
 /// The string of a global's name (`EELobbyResource_Named`); the program stops for a name the table lacks.
-///
-/// # Safety
-/// `name` is NULL or a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eeresource_named(name: *const c_char) -> *mut c_void {
-    // SAFETY: the contract
-    ee_won_eeresource_string(unsafe { ee_won_eeresource_index(name, STRINGS.len()) })
+pub fn named(name: &CStr) -> *mut c_void {
+    ee_won_eeresource_string(index(name, STRINGS.len()))
 }
 
 /// The host: `(op, table, a, b, c) -> result`.
-pub type EeWonEeResHostFn =
-    Option<unsafe extern "C" fn(op: EeWonEeResOp, table: *mut c_void, a: isize, b: isize, c: isize) -> isize>;
+pub type EeWonEeResHostFn = Option<fn(op: EeWonEeResOp, table: *mut c_void, a: isize, b: isize, c: isize) -> isize>;
 
 /// A host op's answer when its statement threw (WonGuard's `kWonThrown`).
 pub const EE_WON_EERES_THROWN: isize = isize::MIN;
@@ -229,16 +201,14 @@ fn check_count(strings: usize) {
 
 fn call(host: EeWonEeResHostFn, op: EeWonEeResOp, table: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     match host {
-        // SAFETY: the host's contract
-        Some(f) => unsafe { f(op, table, a, b, c) },
+        Some(f) => f(op, table, a, b, c),
         None => 0,
     }
 }
 
 /// EELobbyResource_Load: every row's string read from its section's config (a section looked up where it changes,
 /// as the original's statements did); `EE_WON_EERES_THROWN` when a read threw (the rest not read).
-#[no_mangle]
-pub extern "C" fn ee_won_eeresource_load(table: *mut c_void, strings: usize, host: EeWonEeResHostFn) -> isize {
+pub fn ee_won_eeresource_load(table: *mut c_void, strings: usize, host: EeWonEeResHostFn) -> isize {
     let mut config = 0;
     for (i, row) in EE_RESOURCES.iter().enumerate() {
         check_count(strings);
@@ -256,7 +226,6 @@ pub extern "C" fn ee_won_eeresource_load(table: *mut c_void, strings: usize, hos
 }
 
 /// EELobbyResource_Destroy: every string reset to the empty one (`= GetEmptyGUIStringData()`), in the rows' order.
-#[no_mangle]
 pub extern "C" fn ee_won_eeresource_destroy() {
     check_count(STRINGS.len());
     for slot in &STRINGS {
@@ -265,24 +234,16 @@ pub extern "C" fn ee_won_eeresource_destroy() {
 }
 
 /// EELobbyResource_Named's row: the string of a global's name; the program stops for a name the table lacks.
-///
-/// # Safety
-/// `name` is NULL or a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eeresource_index(name: *const c_char, strings: usize) -> usize {
-    // SAFETY: the contract
-    let index = unsafe { ee_won_eeresource_find(name) };
-    if index < 0 || index as usize >= strings {
-        let text = if name.is_null() {
-            String::new()
-        } else {
-            // SAFETY: the contract
-            unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
-        };
-        eprintln!("EELobbyResource: no string {text}");
+pub fn index(name: &CStr, strings: usize) -> usize {
+    let Some(idx) = find(name) else {
+        eprintln!("EELobbyResource: no string {}", name.to_string_lossy());
+        std::process::abort();
+    };
+    if idx >= strings {
+        eprintln!("EELobbyResource: no string {}", name.to_string_lossy());
         std::process::abort();
     }
-    index as usize
+    idx
 }
 
 /// EELobbyResource_Load in the game (R6 WON round 54: its C++ host went): every row's string read from its
@@ -322,7 +283,7 @@ mod tests {
         static THROW_AT: std::cell::Cell<isize> = const { std::cell::Cell::new(-1) };
     }
 
-    unsafe extern "C" fn host(op: EeWonEeResOp, _: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+    fn host(op: EeWonEeResOp, _: *mut c_void, a: isize, b: isize, c: isize) -> isize {
         let text = |p: isize| unsafe { CStr::from_ptr(p as *const c_char) }.to_str().unwrap().to_string();
         let line = match op {
             EeWonEeResOp::Config => format!("config {}", text(a)),
@@ -350,11 +311,7 @@ mod tests {
         ee_won_eeresource_destroy();
         let empty = ee_won_gui::guistrobj::ee_won_gstr_empty();
         for i in 0..EE_RESOURCES.len() {
-            // SAFETY: a string's GUIString
-            assert_eq!(
-                unsafe { *(ee_won_eeresource_string(i) as *const *mut ee_won_gui::guistrobj::EeWonGstr) },
-                empty
-            );
+            assert_eq!(string_data(i), empty);
         }
     }
 
@@ -369,8 +326,7 @@ mod tests {
 
     #[test]
     fn a_name_finds_its_row() {
-        // SAFETY: a NUL-terminated name
-        assert_eq!(unsafe { ee_won_eeresource_index(c"gEELobbyGame_StartGameError".as_ptr(), EE_RESOURCES.len()) }, 71);
+        assert_eq!(index(c"gEELobbyGame_StartGameError", EE_RESOURCES.len()), 71);
     }
 
     #[test]
@@ -393,33 +349,16 @@ mod tests {
             let name = row.name.to_str().unwrap();
             assert!(name.starts_with("gEELobby") && name.ends_with(&format!("_{}", row.key.to_str().unwrap())));
         }
-        let mut out = EeWonEeResource {
-            section: std::ptr::null(),
-            key: std::ptr::null(),
-            name: std::ptr::null(),
-            new_section: false,
-        };
-        // SAFETY: a writable row
-        assert!(unsafe { ee_won_eeresource_row(0, &mut out) });
-        assert!(out.new_section);
-        // SAFETY: the row's static text
-        assert_eq!(unsafe { CStr::from_ptr(out.name) }, c"gEELobbyGameOptionsCtrl_Epoch1");
-        // SAFETY: a writable row
-        assert!(unsafe { ee_won_eeresource_row(1, &mut out) });
-        assert!(!out.new_section);
-        // SAFETY: a writable row
-        assert!(!unsafe { ee_won_eeresource_row(73, &mut out) });
+        assert_eq!(EE_RESOURCES[0].name, c"gEELobbyGameOptionsCtrl_Epoch1");
+        assert_eq!(EE_RESOURCES[0].section, EE_RESOURCES[1].section);
+        assert!(EE_RESOURCES.get(73).is_none());
     }
 
     #[test]
     fn a_global_is_found_by_its_name() {
-        // SAFETY: static C strings and NULL
-        unsafe {
-            assert_eq!(ee_won_eeresource_find(c"gEELobbyGameOptionsCtrl_Epoch1".as_ptr()), 0);
-            assert_eq!(ee_won_eeresource_find(c"gEELobbyInterface_LoadGameError".as_ptr()), 67);
-            assert_eq!(ee_won_eeresource_find(c"gEELobbyGame_EveryoneOnSameTeam".as_ptr()), 72);
-            assert_eq!(ee_won_eeresource_find(c"gEELobbyGame_Nothing".as_ptr()), -1);
-            assert_eq!(ee_won_eeresource_find(std::ptr::null()), -1);
-        }
+        assert_eq!(find(c"gEELobbyGameOptionsCtrl_Epoch1"), Some(0));
+        assert_eq!(find(c"gEELobbyInterface_LoadGameError"), Some(67));
+        assert_eq!(find(c"gEELobbyGame_EveryoneOnSameTeam"), Some(72));
+        assert_eq!(find(c"gEELobbyGame_Nothing"), None);
     }
 }

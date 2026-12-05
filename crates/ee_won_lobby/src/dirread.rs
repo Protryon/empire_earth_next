@@ -34,9 +34,8 @@ pub enum EeWonDirReadOp {
     ServerAddressAdd,
 }
 
-/// The host: `(op, obj, a, b)`; NULL in the game, whose statements are the model's own calls ([`game_op`]).
-pub type EeWonDirReadHost =
-    Option<unsafe extern "C" fn(op: EeWonDirReadOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
+/// The host: `(op, obj, a, b)`; None in the game, whose statements are the model's own calls ([`game_op`]).
+pub type EeWonDirReadHost = Option<fn(op: EeWonDirReadOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
 
 /// The game's statements on the list's and the servers' model objects (R6 WON GUI round 40: LobbyModelHost.cpp's
 /// host until then). The model is the shell's member after its vtable and count (LobbyModelHost.cpp asserts it).
@@ -109,17 +108,15 @@ pub fn update_from_directory(
     }
 }
 
-/// `LobbyServerList::UpdateFromDirectory(dir)` for the C++ list `list`.
+/// `LobbyServerList::UpdateFromDirectory(dir)` for `list`.
 ///
 /// # Safety
-/// `dir` is NULL or a live listing; `host` answers the ops for `list` and its servers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_dir_update(list: *mut c_void, dir: *const EeWonDirList, host: EeWonDirReadHost) {
+/// `dir` is NULL or a live listing.
+pub unsafe fn ee_won_lobby_dir_update(list: *mut c_void, dir: *const EeWonDirList, host: EeWonDirReadHost) {
     // SAFETY: the contract
     let Some(dir) = (unsafe { dir.as_ref() }) else { return };
     update_from_directory(list, dir, &mut |op, obj, a, b| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(op, obj, a, b) },
+        Some(f) => f(op, obj, a, b),
         None => game_op(op, obj, a, b),
     });
 }

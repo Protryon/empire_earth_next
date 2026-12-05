@@ -68,13 +68,10 @@ fn expect(made: String) -> isize {
             next_line();
             let (button, chooser) = with(|r| (r.button, r.chooser));
             let t: Vec<&str> = rest.split(' ').collect();
-            // SAFETY: the replay's live objects; re-entry through shared references, as the C++ does
-            let got = unsafe {
-                match t[0] {
-                    "end" => ee_won_eecolor_call(button, EeWonEeColorCall::Event, 0xE1, 1, 0),
-                    "added" => ee_won_eecolor_call(chooser, EeWonEeColorCall::AddedToParent, 0, 0, 0),
-                    _ => ee_won_eecolor_call(button, EeWonEeColorCall::SetColor, t[1].parse().unwrap(), 0, 0),
-                }
+            let got = match t[0] {
+                "end" => ee_won_eecolor_call(button, EeWonEeColorCall::Event, 0xE1, 1, 0),
+                "added" => ee_won_eecolor_call(chooser, EeWonEeColorCall::AddedToParent, 0, 0, 0),
+                _ => ee_won_eecolor_call(button, EeWonEeColorCall::SetColor, t[1].parse().unwrap(), 0, 0),
             };
             let back = next_line().unwrap_or("-");
             if back != format!("back {got}") {
@@ -85,7 +82,8 @@ fn expect(made: String) -> isize {
     answer
 }
 
-unsafe extern "C" fn replay_host(
+#[allow(clippy::too_many_arguments)]
+fn replay_host(
     _obj: *mut c_void,
     op: EeWonEeColorOp,
     a: isize,
@@ -150,21 +148,17 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     let p = if n[0] != 0 { chooser } else { button };
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_eecolor_call(p, call_of(n[1]), n[2], n[3], 0) };
+                    let r = ee_won_eecolor_call(p, call_of(n[1]), n[2], n[3], 0);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 "free" => {
-                    // SAFETY: the live objects, freed once
-                    unsafe {
-                        ee_won_eecolor_free(button);
-                        ee_won_eecolor_free(chooser);
-                    }
+                    ee_won_eecolor_free(button);
+                    ee_won_eecolor_free(chooser);
                 }
-                // SAFETY: the live game, freed once
-                "gfree" => unsafe { crate::eegame::ee_won_eegame_free(game) },
+                "gfree" => crate::eegame::ee_won_eegame_free(game),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             if let Some(f) = with(|r| r.failed.clone()) {
@@ -218,7 +212,8 @@ thread_local! {
     static LOG: RefCell<Vec<(EeWonEeColorOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn log_host(
+#[allow(clippy::too_many_arguments)]
+fn log_host(
     _o: *mut c_void,
     op: EeWonEeColorOp,
     a: isize,
@@ -272,7 +267,8 @@ fn a_taken_colour_cannot_be_chosen() {
     let g = testgame::new(none);
     // slot 1 plays colour 2; slot 3 observes with colour 5 (not taken)
     testgame::setup(g, &[], &[(1, 0, 3), (1, 2, 2), (3, 0, 3), (3, 2, 5), (3, 4, 1)]);
-    unsafe extern "C" fn game_host(
+    #[allow(clippy::too_many_arguments)]
+    fn game_host(
         _o: *mut c_void,
         op: EeWonEeColorOp,
         _a: isize,
@@ -306,5 +302,5 @@ fn a_taken_colour_cannot_be_chosen() {
     c.call(EeWonEeColorCall::MouseDown, 0, 0, 0);
     assert_eq!(c.call(EeWonEeColorCall::Field, 1, 0, 0), 5);
     // SAFETY: the test's game, freed once
-    unsafe { crate::eegame::ee_won_eegame_free(g) };
+    crate::eegame::ee_won_eegame_free(g);
 }

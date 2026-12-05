@@ -38,7 +38,7 @@ fn edit(i: isize, f: impl FnOnce(&mut Item)) {
     ITEMS.with(|m| f(m.borrow_mut().entry(i).or_default()));
 }
 
-unsafe extern "C" fn world(_: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
+fn world(_: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     let d = 0;
     match op {
         Op::RowShellNew => {

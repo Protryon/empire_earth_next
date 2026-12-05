@@ -95,7 +95,7 @@ fn units(bytes: &[u8]) -> Vec<u16> {
 impl EeWonLan {
     pub fn new(logic: *mut c_void, call: EeWonLobbyHostFn) -> Self {
         EeWonLan {
-            host: Host { logic, call, model: false },
+            host: Host { logic: logic as usize, call, model: false },
             next_client_id: Cell::new(0),
             is_captain: Cell::new(false),
             require_peer_auth: Cell::new(false),
@@ -895,10 +895,7 @@ impl EeWonLan {
     }
 
     /// One inward call.
-    ///
-    /// # Safety
-    /// The call's arguments as `EeWonLanCall` documents (a message's bytes valid for the call).
-    pub unsafe fn call(&self, call: EeWonLanCall, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
+    pub fn call(&self, call: EeWonLanCall, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonLanCall::Control => self.control(c),
@@ -971,16 +968,30 @@ unsafe fn message_bytes<'a>(m: &Msg) -> &'a [u8] {
     }
 }
 
-// ---- the C ABI (WONLobbyLan.h)
+// ---- Safe 1-based handle table for EeWonLan
 
-/// The game's LanLogic for the C++ shell `logic`: as `ee_won_lan_new`, with the model's ops answered by its Rust
-/// objects and the shell's members held here (lanown.rs): the shell's new client list and LAN (type 1) and
-/// direct-connect (type 3) game lists, a reference taken on each.
-///
-/// # Safety
-/// The lists are live model shells.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lan_new_model(
+thread_local! {
+    static LANS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLan>>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn lan_insert(l: EeWonLan) -> *mut EeWonLan {
+    let x = std::rc::Rc::new(l);
+    let idx = LANS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+            g[pos] = Some(x);
+            pos + 1
+        } else {
+            g.push(Some(x));
+            g.len()
+        }
+    });
+    idx as *mut EeWonLan
+}
+
+/// The game's LanLogic for `logic`: as `ee_won_lan_new`, with the model's ops answered by its Rust
+/// objects and the shell's members held here (lanown.rs).
+pub fn ee_won_lan_new_model(
     logic: *mut c_void,
     host: EeWonLobbyHostFn,
     clients: *mut c_void,
@@ -990,7 +1001,7 @@ pub unsafe extern "C" fn ee_won_lan_new_model(
     let mut l = EeWonLan::new(logic, host);
     l.host.model = true;
     l.owned = Some(LanOwned::new(clients as isize, lan_games as isize, direct_games as isize));
-    Box::into_raw(Box::new(l))
+    lan_insert(l)
 }
 
 impl Drop for EeWonLan {
@@ -1001,27 +1012,21 @@ impl Drop for EeWonLan {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lan_new(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonLan {
-    Box::into_raw(Box::new(EeWonLan::new(logic, host)))
+pub fn ee_won_lan_new(logic: *mut c_void, host: EeWonLobbyHostFn) -> *mut EeWonLan {
+    lan_insert(EeWonLan::new(logic, host))
 }
 
-/// # Safety
-/// `lan` came from `ee_won_lan_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lan_free(lan: *mut EeWonLan) {
-    if !lan.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(lan) });
-    }
+pub fn ee_won_lan_free(lan: *mut EeWonLan) {
+    let id = lan as usize;
+    let x = LANS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    });
+    drop(x);
 }
 
 /// One of LanLogic's methods (`EeWonLanCall`).
-///
-/// # Safety
-/// `lan` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lan_call(
+pub fn ee_won_lan_call(
     lan: *const EeWonLan,
     call: EeWonLanCall,
     a: *mut c_void,
@@ -1029,8 +1034,15 @@ pub unsafe extern "C" fn ee_won_lan_call(
     c: isize,
     d: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*lan).call(call, a, b, c, d) }
+    let id = lan as usize;
+    let x = LANS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    });
+    match x {
+        Some(l) => l.call(call, a, b, c, d),
+        None => 0,
+    }
 }
 
 #[cfg(test)]
@@ -1089,14 +1101,7 @@ mod tests {
         matches!(op, Op::LanNewClient | Op::LanGamePasswordIs | Op::LanRecvChat)
     }
 
-    unsafe extern "C" fn replay(
-        _logic: *mut c_void,
-        op: Op,
-        a: *mut c_void,
-        b: *mut c_void,
-        c: isize,
-        d: isize,
-    ) -> isize {
+    fn replay(_logic: *mut c_void, op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
         let want = EXPECT.with(|e| e.borrow_mut().pop_front()).unwrap_or_default();
         let (head, tail) = want.split_once(" -> ").unwrap_or((&want, "0"));
         let (result, taken) = tail.split_once(" t:").unwrap_or((tail, ""));
@@ -1181,8 +1186,7 @@ mod tests {
                 }
                 ops += expect.len();
                 EXPECT.with(|e| *e.borrow_mut() = expect);
-                // SAFETY: the message's bytes live through the call
-                let got = unsafe { lan.call(call, a, b, c, d) };
+                let got = lan.call(call, a, b, c, d);
                 let left = EXPECT.with(|e| e.borrow().len());
                 let mismatch = MISMATCH.with(|m| m.borrow_mut().take());
                 assert_eq!(mismatch, None, "sequence {name}: {line}");
@@ -1199,10 +1203,7 @@ mod tests {
     fn units_are_utf16_le() {
         assert_eq!(units(&[0x61, 0, 0x3a, 0x26, 7]), vec![0x61, 0x263a]);
         let p = ee_won_lan_new(null_mut(), None);
-        // SAFETY: from ee_won_lan_new; no host: every op answers 0
-        unsafe {
-            assert_eq!(ee_won_lan_call(p, EeWonLanCall::HostGame, null_mut(), null_mut(), 0, 0), 0);
-            ee_won_lan_free(p);
-        }
+        assert_eq!(ee_won_lan_call(p, EeWonLanCall::HostGame, null_mut(), null_mut(), 0, 0), 0);
+        ee_won_lan_free(p);
     }
 }

@@ -575,7 +575,7 @@ pub enum EeWonLobbyDlgCall {
 
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
 pub type EeWonLobbyDlgHostFn =
-    Option<unsafe extern "C" fn(dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize>;
+    Option<fn(dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize>;
 
 const MAX_SLOTS: usize = 10;
 
@@ -895,8 +895,7 @@ impl EeWonLobbyDlg {
             return r;
         }
         match self.host {
-            // SAFETY: the host is the C++ dialog's (or a test's), called with the dialog it was given for
-            Some(f) => unsafe { f(self.dialog, op, a, b, c) },
+            Some(f) => f(self.dialog, op, a, b, c),
             None => 0,
         }
     }
@@ -1769,19 +1768,37 @@ pub extern "C" fn ee_won_lobbydlg_slot(kind: EeWonLobbyDlgKind, index: u32) -> *
     slots(kind).get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
 }
 
-/// A new dialog object for the C++ `dialog` of `kind`.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_new(
+thread_local! {
+    static DLGS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLobbyDlg>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn dlg_insert(d: EeWonLobbyDlg) -> *mut EeWonLobbyDlg {
+    let x = std::rc::Rc::new(d);
+    let idx = DLGS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+            g[pos] = Some(x);
+            pos + 1
+        } else {
+            g.push(Some(x));
+            g.len()
+        }
+    });
+    idx as *mut EeWonLobbyDlg
+}
+
+/// A new dialog object for `dialog` of `kind`.
+pub fn ee_won_lobbydlg_new(
     dialog: *mut c_void,
     kind: EeWonLobbyDlgKind,
     host: EeWonLobbyDlgHostFn,
 ) -> *mut EeWonLobbyDlg {
-    Box::into_raw(Box::new(EeWonLobbyDlg::new(dialog, kind, host)))
+    dlg_insert(EeWonLobbyDlg::new(dialog, kind, host))
 }
 
 /// A new dialog object made by the game: as `ee_won_lobbydlg_new`, its strings going out as resource rows.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_new_model(
+pub fn ee_won_lobbydlg_new_model(
     dialog: *mut c_void,
     kind: EeWonLobbyDlgKind,
     host: EeWonLobbyDlgHostFn,
@@ -1797,7 +1814,7 @@ pub extern "C" fn ee_won_lobbydlg_new_model(
         let text = crate::scrolltext::make();
         d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
     }
-    Box::into_raw(Box::new(d))
+    dlg_insert(d)
 }
 
 /// The game's `Find` of the config `config`'s slot (an `EeWonLobbyDlgSlot`; LobbyDialogHost's until R6 WON round
@@ -1837,25 +1854,21 @@ fn game_find(config: isize, slot: isize) -> isize {
 }
 
 /// Releases the controls (reverse member order) and frees the object.
-///
-/// # Safety
-/// `dlg` came from `ee_won_lobbydlg_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbydlg_free(dlg: *mut EeWonLobbyDlg) {
-    if !dlg.is_null() {
-        // SAFETY: the contract; the releases run before the box is dropped, through a shared reference
-        unsafe { (*dlg).release_all() };
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(dlg) });
+pub fn ee_won_lobbydlg_free(dlg: *mut EeWonLobbyDlg) {
+    let id = dlg as usize;
+    let x = DLGS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    });
+    if let Some(x) = x {
+        x.release_all();
     }
 }
 
-/// The lobby dialog's layer on its Rust-made Dialog (R6 WON round 52: the C++ `LobbyRustDialog` shell's two
-/// overrides): InitComponent looks the controls up for a config init only and does not call the base;
-/// HandleComponentEvent hands the event, its type and its component to the Rust dialog.
+/// The lobby dialog's layer on its Rust-made Dialog.
 ///
 /// # Safety
-/// `obj` the dialog's live Rust object; `a` as the call says.
+/// `a` as the call says.
 unsafe extern "C" fn dlg_layer(
     _me: *mut c_void,
     obj: *mut c_void,
@@ -1866,14 +1879,13 @@ unsafe extern "C" fn dlg_layer(
     done: *mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
-    // SAFETY: the layer's object (the contract)
-    let d = unsafe { &*(obj as *const EeWonLobbyDlg) };
+    let dlg = obj as *const EeWonLobbyDlg;
     match k {
         K::InitComponent => {
             // SAFETY: a live ComponentInit: its type, then (type 2) the config after it
             unsafe {
                 if *(a as *const i32) == 2 {
-                    d.call(EeWonLobbyDlgCall::Init, *((a + 8) as *const isize), 0, 0);
+                    ee_won_lobbydlg_call(dlg, EeWonLobbyDlgCall::Init, *((a + 8) as *const isize), 0, 0);
                 }
             }
             0
@@ -1884,7 +1896,7 @@ unsafe extern "C" fn dlg_layer(
                 *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
                     as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
-            d.call(EeWonLobbyDlgCall::RawEvent, a, r.kind as isize, r.comp);
+            ee_won_lobbydlg_call(dlg, EeWonLobbyDlgCall::RawEvent, a, r.kind as isize, r.comp);
             0
         }
         _ => {
@@ -1895,20 +1907,14 @@ unsafe extern "C" fn dlg_layer(
     }
 }
 
-/// The lobby dialog's free at its component's end: its layer popped, then its Rust object (the controls released).
-///
-/// # Safety
-/// `obj` the dialog's Rust object, freed once.
+/// The lobby dialog's free at its component's end: its layer popped, then its Rust object.
 unsafe fn dlg_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(dlg_layer));
-    // SAFETY: the contract
-    unsafe { ee_won_lobbydlg_free(obj as *mut EeWonLobbyDlg) };
+    ee_won_lobbydlg_free(obj as *mut EeWonLobbyDlg);
 }
 
-/// `new LobbyRustDialog(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust object over
-/// `host` (its subclass object and its layer). No reference to it yet.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_make(kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> *mut c_void {
+/// `new LobbyRustDialog(kind)`: a Rust-made Dialog with the kind's Rust object over `host`.
+pub fn ee_won_lobbydlg_make(kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> *mut c_void {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
     let d = ee_won_lobbydlg_new_model(c, kind, host);
     ee_won_gui::compmade::set_sub(c as isize, d as isize, dlg_sub_free);
@@ -1917,19 +1923,19 @@ pub extern "C" fn ee_won_lobbydlg_make(kind: EeWonLobbyDlgKind, host: EeWonLobby
 }
 
 /// The lobby dialog's Rust object of the component `c`, NULL for any other component.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_of(c: *const c_void) -> *mut EeWonLobbyDlg {
+pub fn ee_won_lobbydlg_of(c: *const c_void) -> *mut EeWonLobbyDlg {
     ee_won_gui::compmade::sub_of(c as isize, dlg_sub_free) as *mut EeWonLobbyDlg
 }
 
 /// The dialog's kind.
-///
-/// # Safety
-/// `dlg` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbydlg_kind(dlg: *const EeWonLobbyDlg) -> EeWonLobbyDlgKind {
-    // SAFETY: the contract
-    unsafe { (*dlg).kind }
+pub fn ee_won_lobbydlg_kind(dlg: *const EeWonLobbyDlg) -> EeWonLobbyDlgKind {
+    let id = dlg as usize;
+    DLGS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1)
+            .and_then(|i| g.get(i).and_then(|s| s.as_ref()))
+            .map_or(EeWonLobbyDlgKind::OkCancel, |d| d.kind)
+    })
 }
 
 /// Where a lobby dialog's Rust object is in its component (lobbytext.rs reads it in place).
@@ -1938,19 +1944,16 @@ pub fn dlg_word_at() -> usize {
 }
 
 /// One inward call (`EeWonLobbyDlgCall`).
-///
-/// # Safety
-/// `dlg` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbydlg_call(
-    dlg: *const EeWonLobbyDlg,
-    call: EeWonLobbyDlgCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*dlg).call(call, a, b, c) }
+pub fn ee_won_lobbydlg_call(dlg: *const EeWonLobbyDlg, call: EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> isize {
+    let id = dlg as usize;
+    let x = DLGS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    });
+    match x {
+        Some(x) => x.call(call, a, b, c),
+        None => 0,
+    }
 }
 
 #[cfg(test)]

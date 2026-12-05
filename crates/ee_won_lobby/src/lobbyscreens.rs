@@ -219,10 +219,9 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
             ee_won_gui::ctobj::ee_won_ct_show_screen(container, g.cur.as_ptr(), x as *mut c_void, true)
         },
         Op::CurScreen => return g.cur.get() as isize,
-        // SAFETY: the login screen's live control
-        Op::ShowMotd => unsafe {
+        Op::ShowMotd => {
             ee_won_lobbyctl_call(ee_won_lobbyctl_of(x as *const c_void, u32::MAX), EeWonLobbyCtlCall::Page, 0, 0, 0);
-        },
+        }
         Op::OnLanTab => return ee_won_rootscreen_made_call(x as *mut c_void, R::OnLanTab, 0),
         Op::OnDirectConnectTab => return ee_won_rootscreen_made_call(x as *mut c_void, R::OnDirectConnectTab, 0),
         // SAFETY: a held screen

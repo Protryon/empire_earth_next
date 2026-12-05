@@ -46,7 +46,7 @@ fn res(r: R) -> isize {
 /// The EE lobby string named `name` (`EE_LOBBY_STRING(name)`), its text.
 fn ee_string(name: &std::ffi::CStr) -> isize {
     // SAFETY: a NUL-terminated name of the table
-    lt::of(unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) } as isize)
+    lt::of(crate::eeresource::named(name) as isize)
 }
 
 /// `LobbyFormatStringN(format, texts..)`: a new held text (`format`, `texts` texts; NULL the empty one).
@@ -415,16 +415,13 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         }
         Op::ListSelGame => {
             let p = crate::lobbyctl::of_ctl(a)?;
-            // SAFETY: the control's live Rust object
-            unsafe {
-                crate::lobbyctl::ee_won_lobbyctl_call(
-                    p,
-                    crate::lobbyctl::EeWonLobbyCtlCall::Cfg,
-                    crate::srvlistctl::EeWonLobbyCtlCfg::SelGame as isize,
-                    0,
-                    0,
-                )
-            }
+            crate::lobbyctl::ee_won_lobbyctl_call(
+                p,
+                crate::lobbyctl::EeWonLobbyCtlCall::Cfg,
+                crate::srvlistctl::EeWonLobbyCtlCfg::SelGame as isize,
+                0,
+                0,
+            )
         }
         // ---- the records' members: a list's text colour, a combo box's input box's text colour
         // SAFETY (both): a live game list / combo box, its record in place
@@ -447,16 +444,13 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::FileDialogListSaves => {
             let dlg = lt::dialog_rust(a)? as *const crate::lobbydlg::EeWonLobbyDlg;
             let (dir, ext) = (c"data\\Saved Games\\", c".ees");
-            // SAFETY: the dialog's live Rust object; two NUL-terminated strings
-            w::zero(unsafe {
-                crate::lobbydlg::ee_won_lobbydlg_call(
-                    dlg,
-                    crate::lobbydlg::EeWonLobbyDlgCall::FileListFiles,
-                    dir.as_ptr() as isize,
-                    ext.as_ptr() as isize,
-                    0,
-                )
-            })
+            w::zero(crate::lobbydlg::ee_won_lobbydlg_call(
+                dlg,
+                crate::lobbydlg::EeWonLobbyDlgCall::FileListFiles,
+                dir.as_ptr() as isize,
+                ext.as_ptr() as isize,
+                0,
+            ))
         }
         // ---- the text rows' font, image, width and drawing
         Op::ItemSetImageRes => {
@@ -577,15 +571,12 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             let evt = crate::lobbyevt::of(e)?;
             let field =
                 crate::lobbyevt::layout(EK::CreateAccount).iter().map(|&(f, _)| f).find(|&f| f as isize == a)?;
-            // SAFETY: the held event's live Rust event
-            unsafe {
-                match op {
-                    Op::EvSetNum => crate::lobbyevt::ee_won_lobbyevt_set(evt, field, b),
-                    _ => {
-                        let t = input_text(b)?;
-                        let bytes = if op == Op::EvSetWide { wide_bytes(t) } else { narrow_bytes(t) };
-                        crate::lobbyevt::ee_won_lobbyevt_set_bytes(evt, field, bytes.as_ptr(), bytes.len())
-                    }
+            match op {
+                Op::EvSetNum => crate::lobbyevt::ee_won_lobbyevt_set(evt, field, b),
+                _ => {
+                    let t = input_text(b)?;
+                    let bytes = if op == Op::EvSetWide { wide_bytes(t) } else { narrow_bytes(t) };
+                    crate::lobbyevt::ee_won_lobbyevt_set_bytes(evt, field, &bytes)
                 }
             }
             0

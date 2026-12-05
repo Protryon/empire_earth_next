@@ -566,7 +566,7 @@ mod tests {
             }
         }
     }
-    unsafe extern "C" fn model_host(op: EeWonModelOp, a: isize, _b: isize, _c: isize) -> isize {
+    fn model_host(op: EeWonModelOp, a: isize, _b: isize, _c: isize) -> isize {
         match op {
             EeWonModelOp::AddRef => add(a, 1),
             EeWonModelOp::Release => add(a, -1),
@@ -574,7 +574,7 @@ mod tests {
         }
         0
     }
-    unsafe extern "C" fn host(_l: *mut c_void, op: Op, a: *mut c_void, b: *mut c_void, c: isize, _d: isize) -> isize {
+    fn host(_l: *mut c_void, op: Op, a: *mut c_void, b: *mut c_void, c: isize, _d: isize) -> isize {
         OPS.with(|o| o.borrow_mut().push((op, a as isize, b as isize, c)));
         match op {
             Op::RefHold => add(a as isize, 1),
@@ -611,40 +611,35 @@ mod tests {
         let (clients, lan, direct) = lists();
         let game = shell(Some(EeWonModelKind::Game));
         add(game, 1);
-        // SAFETY: live shells; the object is freed once
-        unsafe {
-            let l = ee_won_lan_new_model(null_mut(), Some(host), clients as _, lan as _, direct as _);
-            assert_eq!((rc(clients), rc(lan), rc(direct)), (1, 1, 1));
-            ANSWER.with(|x| x.set(1));
-            assert_eq!(ee_won_lan_call(l, EeWonLanCall::HostGame, game as _, null_mut(), 0, 0), 1);
-            let me = ee_won_lan_call(l, EeWonLanCall::MyClient, null_mut(), null_mut(), 0, 0);
-            assert_ne!(me, 0);
-            // the player's client: the slot's reference and the list's
-            assert_eq!(rc(me), 2);
-            assert_eq!(modelobj::call(clients, MC::ListCount, 0, 0, 0), 1);
-            assert_eq!(modelobj::get(game, MF::GameClients), clients);
-            assert_eq!(ee_won_lan_call(l, EeWonLanCall::ClientList, null_mut(), null_mut(), 0, 0), clients);
-            let seen = ops();
-            assert!(
-                seen.contains(&Op::LanListen) && seen.contains(&Op::LanJoinedRoom) && seen.contains(&Op::LanRunTimer)
-            );
-            // the pending sockets in address order, one reference each
-            let (s1, s2) = (shell(None), shell(None));
-            let (lo, hi) = if s1 < s2 { (s1, s2) } else { (s2, s1) };
-            ee_won_lan_call(l, EeWonLanCall::AddPending, hi as _, null_mut(), 0, 0);
-            ee_won_lan_call(l, EeWonLanCall::AddPending, lo as _, null_mut(), 0, 0);
-            ee_won_lan_call(l, EeWonLanCall::AddPending, lo as _, null_mut(), 0, 0);
-            assert_eq!((rc(lo), rc(hi)), (1, 1));
-            ops();
-            ee_won_lan_call(l, EeWonLanCall::LeaveGame, null_mut(), null_mut(), 0, 0);
-            let closes: Vec<_> = OPS.with(|o| o.borrow().clone());
-            let order: Vec<isize> = closes.iter().filter(|e| e.0 == Op::LanSocketClose).map(|e| e.1).collect();
-            assert_eq!(order, vec![lo, hi]);
-            assert_eq!((rc(lo), rc(hi)), (0, 0));
-            assert_eq!(rc(me), 0);
-            assert_eq!(modelobj::call(clients, MC::ListCount, 0, 0, 0), 0);
-            ee_won_lan_free(l);
-        }
+        let l = ee_won_lan_new_model(null_mut(), Some(host), clients as _, lan as _, direct as _);
+        assert_eq!((rc(clients), rc(lan), rc(direct)), (1, 1, 1));
+        ANSWER.with(|x| x.set(1));
+        assert_eq!(ee_won_lan_call(l, EeWonLanCall::HostGame, game as _, null_mut(), 0, 0), 1);
+        let me = ee_won_lan_call(l, EeWonLanCall::MyClient, null_mut(), null_mut(), 0, 0);
+        assert_ne!(me, 0);
+        // the player's client: the slot's reference and the list's
+        assert_eq!(rc(me), 2);
+        assert_eq!(modelobj::call(clients, MC::ListCount, 0, 0, 0), 1);
+        assert_eq!(modelobj::get(game, MF::GameClients), clients);
+        assert_eq!(ee_won_lan_call(l, EeWonLanCall::ClientList, null_mut(), null_mut(), 0, 0), clients);
+        let seen = ops();
+        assert!(seen.contains(&Op::LanListen) && seen.contains(&Op::LanJoinedRoom) && seen.contains(&Op::LanRunTimer));
+        // the pending sockets in address order, one reference each
+        let (s1, s2) = (shell(None), shell(None));
+        let (lo, hi) = if s1 < s2 { (s1, s2) } else { (s2, s1) };
+        ee_won_lan_call(l, EeWonLanCall::AddPending, hi as _, null_mut(), 0, 0);
+        ee_won_lan_call(l, EeWonLanCall::AddPending, lo as _, null_mut(), 0, 0);
+        ee_won_lan_call(l, EeWonLanCall::AddPending, lo as _, null_mut(), 0, 0);
+        assert_eq!((rc(lo), rc(hi)), (1, 1));
+        ops();
+        ee_won_lan_call(l, EeWonLanCall::LeaveGame, null_mut(), null_mut(), 0, 0);
+        let closes: Vec<_> = OPS.with(|o| o.borrow().clone());
+        let order: Vec<isize> = closes.iter().filter(|e| e.0 == Op::LanSocketClose).map(|e| e.1).collect();
+        assert_eq!(order, vec![lo, hi]);
+        assert_eq!((rc(lo), rc(hi)), (0, 0));
+        assert_eq!(rc(me), 0);
+        assert_eq!(modelobj::call(clients, MC::ListCount, 0, 0, 0), 0);
+        ee_won_lan_free(l);
         // the game held the client list (its clients)
         assert_eq!((rc(clients), rc(lan), rc(direct)), (1, 0, 0));
         add(game, -1);
@@ -654,14 +649,11 @@ mod tests {
     #[test]
     fn stopping_discovery_without_games_syncs_nothing() {
         let (clients, lan, direct) = lists();
-        // SAFETY: live shells; the object is freed once
-        unsafe {
-            let l = ee_won_lan_new_model(null_mut(), Some(host), clients as _, lan as _, direct as _);
-            ops();
-            ANSWER.with(|x| x.set(0));
-            ee_won_lan_call(l, EeWonLanCall::Logout, null_mut(), null_mut(), 0, 0);
-            assert!(!ops().contains(&Op::LanSyncGameList));
-            ee_won_lan_free(l);
-        }
+        let l = ee_won_lan_new_model(null_mut(), Some(host), clients as _, lan as _, direct as _);
+        ops();
+        ANSWER.with(|x| x.set(0));
+        ee_won_lan_call(l, EeWonLanCall::Logout, null_mut(), null_mut(), 0, 0);
+        assert!(!ops().contains(&Op::LanSyncGameList));
+        ee_won_lan_free(l);
     }
 }

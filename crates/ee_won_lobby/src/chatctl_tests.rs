@@ -84,7 +84,7 @@ fn made_of(op: Op, a: isize, b: isize, c: isize) -> String {
     }
 }
 
-unsafe extern "C" fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
+fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     let made = made_of(op, a, b, c);
     let Some(line) = next_line() else {
         fail(format!("op past the end: {made}"));
@@ -116,14 +116,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], n[2], n[3]) };
+                    let r = ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], n[2], n[3]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_lobbyctl_free(p) },
+                "free" => ee_won_lobbyctl_free(p),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());

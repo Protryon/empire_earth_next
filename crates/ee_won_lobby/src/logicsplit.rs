@@ -89,27 +89,6 @@ pub(crate) fn dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -
     Some(r)
 }
 
-/// One op as the game answers it, for the driver (won_logic35_test): the composition over `world`'s one-statement
-/// cases, or `world`'s own case.
-///
-/// # Safety
-/// `world` answers the ops as DialogLogic.cpp's host; `Bounds`'s `b` holds four ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_logicsplit_dlg_op(
-    world: crate::dlglogic::EeWonDlgLogicHostFn,
-    logic: *mut core::ffi::c_void,
-    op: crate::dlglogic::EeWonDlgLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    let Some(f) = world else { return 0 };
-    // SAFETY: the caller's world
-    let out = |op: Op, a: isize, b: isize, c: isize, d: isize| unsafe { f(logic, op, a, b, c, d) };
-    dlg_op(op, a, b, c, d, &out).unwrap_or_else(|| out(op, a, b, c, d))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,8 +17,9 @@
 //! loop (the original kept a reference into its `std::list`, which a nested ClearDialogs never erases: the entry
 //! is modal then).
 
-use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// `WS_Success`.
 const WS_SUCCESS: i32 = 0;
@@ -190,9 +191,8 @@ pub enum EeWonDlgLogicCall {
 }
 
 /// The host: `(logic, op, a, b, c, d) -> result`; `logic` is the C++ DialogLogic.
-pub type EeWonDlgLogicHostFn = Option<
-    unsafe extern "C" fn(logic: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize,
->;
+pub type EeWonDlgLogicHostFn =
+    Option<fn(logic: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// One entry of the dialog stack (the original's `DialogInfo`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -208,35 +208,35 @@ use EeWonDlgLogicOp as Op;
 
 /// DialogLogic's Rust half.
 pub struct EeWonDlgLogic {
-    logic: *mut c_void,
+    logic: usize,
     host: EeWonDlgLogicHostFn,
-    stack: RefCell<Vec<Entry>>,
-    next_id: Cell<u64>,
-    popup_windows: Cell<bool>,
-    status_cancelled: Cell<bool>,
-    ok_cancel: Cell<isize>,
-    status: Cell<isize>,
+    stack: Mutex<Vec<Entry>>,
+    next_id: AtomicU64,
+    popup_windows: AtomicBool,
+    status_cancelled: AtomicBool,
+    ok_cancel: AtomicIsize,
+    status: AtomicIsize,
     /// unset by the original's constructor (InitComponent sets it): false here
-    status_visible: Cell<bool>,
-    status_op: Cell<isize>,
+    status_visible: AtomicBool,
+    status_op: AtomicIsize,
     /// unset by the original's constructor: 0 here
-    status_mode: Cell<i32>,
+    status_mode: AtomicI32,
 }
 
 impl EeWonDlgLogic {
     pub fn new(logic: *mut c_void, host: EeWonDlgLogicHostFn) -> Self {
         Self {
-            logic,
+            logic: logic as usize,
             host,
-            stack: RefCell::new(Vec::new()),
-            next_id: Cell::new(1),
-            popup_windows: Cell::new(false),
-            status_cancelled: Cell::new(false),
-            ok_cancel: Cell::new(0),
-            status: Cell::new(0),
-            status_visible: Cell::new(false),
-            status_op: Cell::new(0),
-            status_mode: Cell::new(0),
+            stack: Mutex::new(Vec::new()),
+            next_id: AtomicU64::new(1),
+            popup_windows: AtomicBool::new(false),
+            status_cancelled: AtomicBool::new(false),
+            ok_cancel: AtomicIsize::new(0),
+            status: AtomicIsize::new(0),
+            status_visible: AtomicBool::new(false),
+            status_op: AtomicIsize::new(0),
+            status_mode: AtomicI32::new(0),
         }
     }
 
@@ -246,7 +246,7 @@ impl EeWonDlgLogic {
         if let Some(r) = crate::lobbytext::dlglogic_op(op, a, b, c, d) {
             return r;
         }
-        if let Some(r) = crate::logicshell::dlg_op(self.logic, op, a, b) {
+        if let Some(r) = crate::logicshell::dlg_op(self.logic as *mut c_void, op, a, b) {
             return r;
         }
         if let Some(r) = crate::widgets::dlglogic_op(op, a, b) {
@@ -268,8 +268,7 @@ impl EeWonDlgLogic {
 
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
         match self.host {
-            // SAFETY: the host is the C++ logic's (or a test's), called with the logic it was given for
-            Some(f) => unsafe { f(self.logic, op, a, b, c, d) },
+            Some(f) => f(self.logic as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -279,43 +278,43 @@ impl EeWonDlgLogic {
     }
 
     /// A `SmartPtr` assignment: the old pointer released, then a reference added to the new one; nothing when equal.
-    fn assign(&self, cell: &Cell<isize>, new: isize, add: Op, release: Op) {
-        let old = cell.get();
+    fn assign(&self, cell: &AtomicIsize, new: isize, add: Op, release: Op) {
+        let old = cell.load(Ordering::Relaxed);
         if old == new {
             return;
         }
         if old != 0 {
             self.op1(release, old);
         }
-        cell.set(new);
+        cell.store(new, Ordering::Relaxed);
         if new != 0 {
             self.op1(add, new);
         }
     }
 
     /// `SafeGetComponent` into a member: the found dialog (a reference added by the op) replaces the old one.
-    fn find(&self, cell: &Cell<isize>, op: Op, config: isize) {
+    fn find(&self, cell: &AtomicIsize, op: Op, config: isize) {
         let found = self.op1(op, config);
-        let old = cell.replace(found);
+        let old = cell.swap(found, Ordering::Relaxed);
         if old != 0 {
             self.op1(Op::ReleaseComponent, old);
         }
     }
 
     fn init(&self, config: isize) {
-        self.status_visible.set(false);
-        self.status_mode.set(0);
+        self.status_visible.store(false, Ordering::Relaxed);
+        self.status_mode.store(0, Ordering::Relaxed);
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
         self.find(&self.ok_cancel, Op::FindOkCancel, config);
         self.find(&self.status, Op::FindStatus, config);
         let popups = self.op(Op::WmPopups, 0, 0, 0, 0);
         if popups >= 0 {
-            self.popup_windows.set(popups != 0);
+            self.popup_windows.store(popups != 0, Ordering::Relaxed);
         }
     }
 
     fn kill_hook(&self) {
-        let op = self.status_op.get();
+        let op = self.status_op.load(Ordering::Relaxed);
         if op != 0 {
             self.op1(Op::OpKill, op);
             self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
@@ -324,13 +323,13 @@ impl EeWonDlgLogic {
     }
 
     fn status_op_complete(&self, op: isize) {
-        if op != self.status_op.get() {
+        if op != self.status_op.load(Ordering::Relaxed) {
             return;
         }
-        let mode = self.status_mode.get();
+        let mode = self.status_mode.load(Ordering::Relaxed);
         let done = mode == 2 || (mode == 1 && self.op1(Op::OpGetStatus, op) as i32 == WS_SUCCESS);
         if done {
-            self.op1(Op::EndDialog, self.status.get());
+            self.op1(Op::EndDialog, self.status.load(Ordering::Relaxed));
         } else {
             let status = self.op1(Op::OpGetStatus, op);
             self.update_status(status as i32);
@@ -338,18 +337,18 @@ impl EeWonDlgLogic {
     }
 
     fn back(&self) -> Option<Entry> {
-        self.stack.borrow().last().copied()
+        self.stack.lock().unwrap().last().copied()
     }
 
     fn clear_dialogs(&self) {
-        if self.stack.borrow().is_empty() || self.op(Op::LobbyRoot, 0, 0, 0, 0) == 0 {
+        if self.stack.lock().unwrap().is_empty() || self.op(Op::LobbyRoot, 0, 0, 0, 0) == 0 {
             return;
         }
         let mut changed = false;
-        let mut i = self.stack.borrow().len();
+        let mut i = self.stack.lock().unwrap().len();
         while i > 0 {
             i -= 1;
-            let Some(e) = self.stack.borrow().get(i).copied() else { break };
+            let Some(e) = self.stack.lock().unwrap().get(i).copied() else { break };
             if e.in_modal {
                 break;
             }
@@ -357,7 +356,7 @@ impl EeWonDlgLogic {
             if parent != 0 {
                 self.op(Op::RemoveChild, parent, e.component, 0, 0);
             }
-            if self.popup_windows.get() {
+            if self.popup_windows.load(Ordering::Relaxed) {
                 self.op1(Op::WindowClose, e.window);
             }
             changed = true;
@@ -367,7 +366,7 @@ impl EeWonDlgLogic {
         }
         // every entry not running is erased (its SmartPtrs destroyed: the component, then the window)
         let gone: Vec<Entry> = {
-            let mut stack = self.stack.borrow_mut();
+            let mut stack = self.stack.lock().unwrap();
             let gone = stack.iter().filter(|e| !e.in_modal).copied().collect();
             stack.retain(|e| e.in_modal);
             gone
@@ -394,7 +393,7 @@ impl EeWonDlgLogic {
 
     /// `GetDialogWindow`: the window held (a reference added), or 0.
     fn get_dialog_window(&self, reuse: bool) -> isize {
-        if !self.popup_windows.get() {
+        if !self.popup_windows.load(Ordering::Relaxed) {
             let w = self.op(Op::RootWindow, 0, 0, 0, 0);
             if w != 0 {
                 self.op1(Op::AddRefWindow, w);
@@ -427,7 +426,7 @@ impl EeWonDlgLogic {
         if window == 0 {
             return -1;
         }
-        let popup = self.popup_windows.get();
+        let popup = self.popup_windows.load(Ordering::Relaxed);
         let root = if popup {
             let w = self.op1(Op::Width, dialog);
             let h = self.op1(Op::Height, dialog);
@@ -452,9 +451,8 @@ impl EeWonDlgLogic {
         }
         if !reuse {
             self.op(Op::AddChild, root, dialog, 0, 0);
-            let id = self.next_id.get();
-            self.next_id.set(id + 1);
-            self.stack.borrow_mut().push(Entry { id, ..Entry::default() });
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            self.stack.lock().unwrap().push(Entry { id, ..Entry::default() });
         }
         let id = self.back().map(|e| e.id).unwrap_or(0);
         self.set_entry_window(id, window);
@@ -476,13 +474,13 @@ impl EeWonDlgLogic {
     }
 
     fn with_entry(&self, id: u64, f: impl FnOnce(&mut Entry)) {
-        if let Some(e) = self.stack.borrow_mut().iter_mut().find(|e| e.id == id) {
+        if let Some(e) = self.stack.lock().unwrap().iter_mut().find(|e| e.id == id) {
             f(e);
         }
     }
 
     fn entry_field(&self, id: u64, window: bool) -> Option<isize> {
-        self.stack.borrow().iter().find(|e| e.id == id).map(|e| if window { e.window } else { e.component })
+        self.stack.lock().unwrap().iter().find(|e| e.id == id).map(|e| if window { e.window } else { e.component })
     }
 
     /// `anInfo.mWindow = aWindow.get()`: the SmartPtr assignment on the entry.
@@ -516,35 +514,35 @@ impl EeWonDlgLogic {
     }
 
     fn run_op_with_status(&self, op: isize, title: isize, status: isize, mode: i32, timeout: isize) {
-        if self.status_visible.get() {
+        if self.status_visible.load(Ordering::Relaxed) {
             self.op1(Op::OpForceFinishKilled, op);
             return;
         }
         self.assign(&self.status_op, op, Op::AddRefOp, Op::ReleaseOp);
-        self.status_cancelled.set(false);
-        self.op(Op::RunOp, self.status_op.get(), timeout, 0, 0);
-        self.status_mode.set(mode);
+        self.status_cancelled.store(false, Ordering::Relaxed);
+        self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
+        self.status_mode.store(mode, Ordering::Relaxed);
         self.show_status(title, status, true);
-        let held = self.status_op.get();
+        let held = self.status_op.load(Ordering::Relaxed);
         // the original read the operation again here; a KillHook in the dialog's loop had cleared it (a NULL read
         // in the original): nothing to cancel then
         if held != 0 && self.op1(Op::OpGetStatus, held) as i32 == WS_PENDING {
-            self.status_cancelled.set(true);
+            self.status_cancelled.store(true, Ordering::Relaxed);
             self.op1(Op::OpKill, held);
         }
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
     }
 
     fn show_status(&self, title: isize, status: isize, cancel: bool) {
-        if self.status_visible.get() || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
+        if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return;
         }
-        self.status_visible.set(true);
-        let dialog = self.status.get();
+        self.status_visible.store(true, Ordering::Relaxed);
+        let dialog = self.status.load(Ordering::Relaxed);
         self.op(Op::StatusSetText, dialog, title, status, cancel as isize);
         self.do_dialog(dialog);
-        self.op1(Op::StatusSetStartTick, self.status.get());
-        self.status_visible.set(false);
+        self.op1(Op::StatusSetStartTick, self.status.load(Ordering::Relaxed));
+        self.status_visible.store(false, Ordering::Relaxed);
     }
 
     fn play_error_sound(&self) {
@@ -554,7 +552,7 @@ impl EeWonDlgLogic {
     }
 
     fn show_error(&self, title: isize, text: isize) {
-        if self.status_visible.get() {
+        if self.status_visible.load(Ordering::Relaxed) {
             return;
         }
         self.play_error_sound();
@@ -562,7 +560,7 @@ impl EeWonDlgLogic {
     }
 
     fn update_status(&self, status: i32) {
-        let dialog = self.status.get();
+        let dialog = self.status.load(Ordering::Relaxed);
         let mut old = [0i32; 4];
         self.op(Op::Bounds, dialog, old.as_mut_ptr() as isize, 0, 0);
         self.op(Op::StatusSetStatus, dialog, status as isize, 0, 0);
@@ -572,7 +570,7 @@ impl EeWonDlgLogic {
         if old[2] == self.op1(Op::Width, dialog) as i32 && old[3] == self.op1(Op::Height, dialog) as i32 {
             return;
         }
-        if self.popup_windows.get() {
+        if self.popup_windows.load(Ordering::Relaxed) {
             let window = self.op1(Op::RootWindowOf, dialog);
             if window == 0 {
                 return;
@@ -593,11 +591,11 @@ impl EeWonDlgLogic {
     }
 
     fn show_ok_cancel(&self, title: isize, text: isize, sound: bool, yes_no: bool) -> i32 {
-        self.op(Op::OkCancelSetText, self.ok_cancel.get(), title, text, yes_no as isize);
+        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
         if sound {
             self.play_error_sound();
         }
-        self.do_dialog(self.ok_cancel.get())
+        self.do_dialog(self.ok_cancel.load(Ordering::Relaxed))
     }
 
     /// One inward call.
@@ -617,14 +615,14 @@ impl EeWonDlgLogic {
             C::ShowYesNo => return self.show_ok_cancel(a, b, c != 0, true) as isize,
             C::Field => {
                 return match a {
-                    0 => self.status_cancelled.get() as isize,
-                    1 => self.popup_windows.get() as isize,
-                    2 => self.status_visible.get() as isize,
-                    3 => self.status_mode.get() as isize,
-                    4 => self.status_op.get(),
-                    5 => self.ok_cancel.get(),
-                    6 => self.status.get(),
-                    7 => self.stack.borrow().len() as isize,
+                    0 => self.status_cancelled.load(Ordering::Relaxed) as isize,
+                    1 => self.popup_windows.load(Ordering::Relaxed) as isize,
+                    2 => self.status_visible.load(Ordering::Relaxed) as isize,
+                    3 => self.status_mode.load(Ordering::Relaxed) as isize,
+                    4 => self.status_op.load(Ordering::Relaxed),
+                    5 => self.ok_cancel.load(Ordering::Relaxed),
+                    6 => self.status.load(Ordering::Relaxed),
+                    7 => self.stack.lock().unwrap().len() as isize,
                     _ => 0,
                 }
             }
@@ -635,17 +633,17 @@ impl EeWonDlgLogic {
     /// The destructor: the members in reverse order (the status operation, the two dialogs, then the stack's
     /// entries in order, each its component then its window).
     fn release_all(&self) {
-        let op = self.status_op.replace(0);
+        let op = self.status_op.swap(0, Ordering::Relaxed);
         if op != 0 {
             self.op1(Op::ReleaseOp, op);
         }
         for cell in [&self.status, &self.ok_cancel] {
-            let c = cell.replace(0);
+            let c = cell.swap(0, Ordering::Relaxed);
             if c != 0 {
                 self.op1(Op::ReleaseComponent, c);
             }
         }
-        let entries = std::mem::take(&mut *self.stack.borrow_mut());
+        let entries = std::mem::take(&mut *self.stack.lock().unwrap());
         for e in entries {
             if e.component != 0 {
                 self.op1(Op::ReleaseComponent, e.component);
@@ -657,32 +655,40 @@ impl EeWonDlgLogic {
     }
 }
 
-/// A new DialogLogic object for the C++ `logic`.
-#[no_mangle]
-pub extern "C" fn ee_won_dlglogic_new(logic: *mut c_void, host: EeWonDlgLogicHostFn) -> *mut EeWonDlgLogic {
-    Box::into_raw(Box::new(EeWonDlgLogic::new(logic, host)))
+static DLG_LOGICS: OnceLock<Mutex<Vec<Option<Arc<EeWonDlgLogic>>>>> = OnceLock::new();
+
+fn dlg_logics() -> std::sync::MutexGuard<'static, Vec<Option<Arc<EeWonDlgLogic>>>> {
+    DLG_LOGICS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap()
+}
+
+/// A new DialogLogic object for `logic`.
+pub fn ee_won_dlglogic_new(logic: *mut c_void, host: EeWonDlgLogicHostFn) -> *mut EeWonDlgLogic {
+    let x = Arc::new(EeWonDlgLogic::new(logic, host));
+    let mut g = dlg_logics();
+    let idx = if let Some(pos) = g.iter().position(|s| s.is_none()) {
+        g[pos] = Some(x);
+        pos + 1
+    } else {
+        g.push(Some(x));
+        g.len()
+    };
+    idx as *mut EeWonDlgLogic
 }
 
 /// Releases what the object holds and frees it.
-///
-/// # Safety
-/// `obj` came from `ee_won_dlglogic_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlglogic_free(obj: *mut EeWonDlgLogic) {
-    if !obj.is_null() {
-        // SAFETY: the contract; the releases run through a shared reference before the box is dropped
-        unsafe { (*obj).release_all() };
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(obj) });
+pub fn ee_won_dlglogic_free(obj: *mut EeWonDlgLogic) {
+    let id = obj as usize;
+    let x = {
+        let mut g = dlg_logics();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    };
+    if let Some(x) = x {
+        x.release_all();
     }
 }
 
 /// One inward call (`EeWonDlgLogicCall`).
-///
-/// # Safety
-/// `obj` is live; the arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlglogic_call(
+pub fn ee_won_dlglogic_call(
     obj: *const EeWonDlgLogic,
     call: EeWonDlgLogicCall,
     a: isize,
@@ -691,8 +697,15 @@ pub unsafe extern "C" fn ee_won_dlglogic_call(
     d: isize,
     e: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*obj).call(call, a, b, c, d, e) }
+    let id = obj as usize;
+    let x = {
+        let g = dlg_logics();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    };
+    match x {
+        Some(x) => x.call(call, a, b, c, d, e),
+        None => 0,
+    }
 }
 
 #[cfg(test)]

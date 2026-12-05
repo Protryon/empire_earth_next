@@ -60,7 +60,7 @@ fn replay_game_ops(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize, c: isiz
     expect(format!("gop {} {a} {b} {c} {d}", op as u32))
 }
 
-unsafe extern "C" fn replay_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
+fn replay_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     if op == EeWonLobbyDlgOp::GameRust {
         // a field read, not recorded
         return REPLAY.with(|r| r.borrow().as_ref().unwrap().game) as isize;
@@ -107,7 +107,7 @@ fn expect(made: String) -> isize {
             if n.len() == 3 {
                 // round 5: a call (the connect dialog's modal loop and EndDialog re-enter it)
                 // SAFETY: the replay's live object; the call re-enters through a shared reference, as the C++ does
-                let r = unsafe { ee_won_lobbydlg_call(dlg, call_of(n[0] as u32), n[1], n[2], 0) };
+                let r = ee_won_lobbydlg_call(dlg, call_of(n[0] as u32), n[1], n[2], 0);
                 let back = next_line().unwrap_or("-");
                 if back != format!("back {r}") {
                     fail(format!("{next}: expected '{back}', the re-entry returned {r}"));
@@ -115,16 +115,13 @@ fn expect(made: String) -> isize {
                 return answer;
             }
             let comp = n[0];
-            // SAFETY: the replay's live object; the call re-enters through a shared reference, as the C++ does
-            unsafe {
-                ee_won_lobbydlg_call(
-                    dlg,
-                    EeWonLobbyDlgCall::Event,
-                    0xE1,
-                    EeWonLobbyDlgEvent::InputTextChanged as isize,
-                    comp,
-                )
-            };
+            ee_won_lobbydlg_call(
+                dlg,
+                EeWonLobbyDlgCall::Event,
+                0xE1,
+                EeWonLobbyDlgEvent::InputTextChanged as isize,
+                comp,
+            );
         }
     }
     answer
@@ -216,16 +213,13 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     let (ext, c) = parts[2].rsplit_once(' ').unwrap();
                     let dir = std::ffi::CString::new(parts[1]).unwrap();
                     let ext = std::ffi::CString::new(ext).unwrap();
-                    // SAFETY: the live object; the two strings outlive the call
-                    let r = unsafe {
-                        ee_won_lobbydlg_call(
-                            dlg,
-                            call_of(call),
-                            dir.as_ptr() as isize,
-                            ext.as_ptr() as isize,
-                            c.parse().unwrap(),
-                        )
-                    };
+                    let r = ee_won_lobbydlg_call(
+                        dlg,
+                        call_of(call),
+                        dir.as_ptr() as isize,
+                        ext.as_ptr() as isize,
+                        c.parse().unwrap(),
+                    );
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
@@ -234,14 +228,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_lobbydlg_call(dlg, call_of(n[0] as u32), n[1], n[2], n[3]) };
+                    let r = ee_won_lobbydlg_call(dlg, call_of(n[0] as u32), n[1], n[2], n[3]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_lobbydlg_free(dlg) },
+                "free" => ee_won_lobbydlg_free(dlg),
                 "gset" | "gslot" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     if t[0] == "gset" {
@@ -253,7 +247,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "gfree" => {
                     game_freed = true;
                     // SAFETY: the live game, freed once
-                    unsafe { crate::eegame::ee_won_eegame_free(game) }
+                    crate::eegame::ee_won_eegame_free(game)
                 }
                 _ => fail(format!("unexpected line '{line}'")),
             }
@@ -265,7 +259,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
         if !game_freed {
             // the other goldens make no game: it has no ops to free
             // SAFETY: the live game, freed once
-            unsafe { crate::eegame::ee_won_eegame_free(game) }
+            crate::eegame::ee_won_eegame_free(game)
         }
     }
     Ok(starts.len() - 1)
@@ -320,7 +314,7 @@ thread_local! {
     static ANSWER: RefCell<Answer> = RefCell::new(Box::new(|_, _| 0));
 }
 
-unsafe extern "C" fn log_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
+fn log_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c)));
     if op == EeWonLobbyDlgOp::Find {
         // SAFETY: a slot of the table
@@ -349,17 +343,17 @@ fn made(kind: EeWonLobbyDlgKind) -> *mut EeWonLobbyDlg {
 
 fn call(d: *mut EeWonLobbyDlg, c: EeWonLobbyDlgCall, a: isize, b: isize) -> isize {
     // SAFETY: the tests' live objects
-    unsafe { ee_won_lobbydlg_call(d, c, a, b, 0) }
+    ee_won_lobbydlg_call(d, c, a, b, 0)
 }
 
 fn event(d: *mut EeWonLobbyDlg, kind: EeWonLobbyDlgEvent, component: isize) {
     // SAFETY: the tests' live objects
-    unsafe { ee_won_lobbydlg_call(d, EeWonLobbyDlgCall::Event, 0xE1, kind as isize, component) };
+    ee_won_lobbydlg_call(d, EeWonLobbyDlgCall::Event, 0xE1, kind as isize, component);
 }
 
 fn free(d: *mut EeWonLobbyDlg) {
     // SAFETY: freed once
-    unsafe { ee_won_lobbydlg_free(d) };
+    ee_won_lobbydlg_free(d);
 }
 
 fn ops() -> Vec<EeWonLobbyDlgOp> {

@@ -7,7 +7,7 @@
 //! dialog branch (a lobby whose init failed) runs only in the unit tests.
 
 /// The host: `(op, a) -> result`.
-pub type EeWonRunHostFn = Option<unsafe extern "C" fn(op: EeWonRunOp, a: isize) -> isize>;
+pub type EeWonRunHostFn = Option<fn(op: EeWonRunOp, a: isize) -> isize>;
 
 /// The host's ops: each one C++ statement.
 #[repr(u32)]
@@ -196,38 +196,18 @@ fn game_window_op(o: Op, a: isize) -> Option<isize> {
 }
 
 /// One of the lobby's run functions over the host `host`.
-///
-/// # Safety
-/// `host` answers the ops (RunHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: isize) -> isize {
+pub fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: isize) -> isize {
     let op = |o: Op, a: isize| match (game_run_op(o, a), host) {
         (Some(r), _) => r,
-        // SAFETY: the contract
-        (None, Some(f)) => unsafe { f(o, a) },
+        (None, Some(f)) => f(o, a),
         (None, None) => 0,
     };
     call(run, a, &op)
 }
 
-/// The game's host (WONLobbyPrv.cpp's RunHost, registered at its static initialisation: R6 WON lobby and network
-/// round 45, when the C++ LobbyRun, LobbySuspend, LobbyResume and LobbyStart forwards went).
-static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Registers the game's host.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyrun_register(host: EeWonRunHostFn) {
-    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
-}
-
-/// One of the lobby's run functions in the game (`LobbyRun()` ... over the registered host).
+/// One of the lobby's run functions in the game (`LobbyRun()` ...).
 pub fn game_run(run: EeWonRunCall) -> isize {
-    let h = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
-    // SAFETY: 0 or the host function `ee_won_lobbyrun_register` stored
-    let host: EeWonRunHostFn =
-        (h != 0).then(|| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(EeWonRunOp, isize) -> isize>(h) });
-    // SAFETY: the registered host answers the ops
-    unsafe { ee_won_lobbyrun_call(host, run, 0) }
+    ee_won_lobbyrun_call(None, run, 0)
 }
 
 #[cfg(test)]

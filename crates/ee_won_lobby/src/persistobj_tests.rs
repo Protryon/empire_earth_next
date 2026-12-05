@@ -14,7 +14,7 @@ struct World {
 thread_local! {
     static WORLD: RefCell<World> = RefCell::new(World::default());
 }
-unsafe extern "C" fn host(_: *mut c_void, op: EeWonPersistOp, a: isize, b: isize, c: isize) -> isize {
+fn host(_: *mut c_void, op: EeWonPersistOp, a: isize, b: isize, c: isize) -> isize {
     WORLD.with(|w| {
         let mut w = w.borrow_mut();
         match op {
@@ -221,9 +221,7 @@ fn users_by_name_and_the_current_user() {
     let t = unsafe { (*ann).last_use };
     assert_eq!(call(&mut p, C::AddUser, "aNN", "x", 0, 0), ann as isize);
     assert!(unsafe { (*ann).last_use } > t);
-    let mut n = 0;
-    let pw = unsafe { ee_won_persist_user_text(ann, 1, &mut n) };
-    assert_eq!(unsafe { std::slice::from_raw_parts(pw, n) }, &u("x")[..]);
+    assert_eq!(unsafe { &*ann }.password, u("x"));
     p.prefs.set_current_user(2);
     assert_eq!(call(&mut p, C::CurrentUser, "", "", 0, 0), bob as isize);
 }
@@ -231,8 +229,7 @@ fn users_by_name_and_the_current_user() {
 #[test]
 fn the_hosts_ops_answer_from_the_object() {
     use crate::lobbyctl::{EeWonLobbyCtlOp as O, EeWonLobbyCtlPref as P};
-    let mut p = make(false);
-    let q: *mut EeWonPersist = &mut *p;
+    let q = persist_insert(*make(false));
     assert_eq!(ctl_op(q, O::PrefGet, P::ConnectionSpeed as isize, 0), Some(25));
     ctl_op(q, O::PrefSet, P::ConnectionSpeed as isize, 70_056);
     assert_eq!(ctl_op(q, O::PrefGet, P::ConnectionSpeed as isize, 0), Some(70_056 & 0xffff));
@@ -243,6 +240,7 @@ fn the_hosts_ops_answer_from_the_object() {
     assert_eq!(route_op(q, crate::routelogic::EeWonRouteLogicOp::Pref, 8, 0), None);
     assert_eq!(ctl_op(q, O::MGet, 0, 0), None);
     assert_eq!(lobby_op(q, crate::lobbyhost::EeWonLobbyOp::ShowConfirmations), Some(1));
+    ee_won_persist_free(q);
     // without lobby data: the functions' defaults
     assert_eq!(ctl_op(std::ptr::null_mut(), O::PrefGet, P::ConnectionSpeed as isize, 0), Some(50));
     // the drivers never set the game's function: their hosts answer

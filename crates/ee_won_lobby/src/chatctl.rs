@@ -866,18 +866,6 @@ impl EeWonLobbyCtl {
     }
 }
 
-/// `LobbySplitDuration(seconds, round_up, &value)`: the unit, the count at `value`.
-///
-/// # Safety
-/// `value` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyctl_split_duration(seconds: u32, round_up: bool, value: *mut u32) -> u8 {
-    let (unit, v) = split_duration(seconds, round_up);
-    // SAFETY: the contract
-    unsafe { *value = v };
-    unit
-}
-
 #[cfg(test)]
 #[path = "chatctl_tests.rs"]
 mod tests;

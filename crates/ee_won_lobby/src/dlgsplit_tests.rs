@@ -22,7 +22,7 @@ fn next() -> isize {
 }
 
 // the rows' host: shells, texts and releases logged; the selection off
-unsafe extern "C" fn rows_world(_: *mut c_void, op: COp, a: isize, b: isize, _: isize) -> isize {
+fn rows_world(_: *mut c_void, op: COp, a: isize, b: isize, _: isize) -> isize {
     match op {
         COp::RowShellNew => {
             let i = next();
@@ -51,7 +51,7 @@ unsafe extern "C" fn rows_world(_: *mut c_void, op: COp, a: isize, b: isize, _: 
     }
 }
 
-unsafe extern "C" fn dlg_world(_: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
+fn dlg_world(_: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     match op {
         Op::TextRecord => {
             // SAFETY: the caller's units

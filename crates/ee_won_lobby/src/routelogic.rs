@@ -537,15 +537,8 @@ pub enum EeWonRouteLogicCall {
 }
 use EeWonRouteLogicCall as Call;
 
-pub type EeWonRouteLogicHostFn = unsafe extern "C" fn(
-    obj: *mut c_void,
-    op: EeWonRouteLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    e: isize,
-) -> isize;
+pub type EeWonRouteLogicHostFn =
+    fn(obj: *mut c_void, op: EeWonRouteLogicOp, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize;
 
 // the room notices' codes (RoutingOpCompletion)
 const N_CLIENT_JOINED_SERVER: isize = 1;
@@ -776,8 +769,7 @@ impl EeWonRouteLogic {
                 return r;
             }
         }
-        // SAFETY: the host is the C++ (or a test's) function given at creation, called with its own object.
-        unsafe { (self.host)(self.obj, op, g(0), g(1), g(2), g(3), g(4)) }
+        (self.host)(self.obj, op, g(0), g(1), g(2), g(3), g(4))
     }
     fn b(&self, op: Op, args: &[isize]) -> bool {
         self.h(op, args) != 0
@@ -3191,9 +3183,36 @@ pub(crate) fn utf16le(units: &[u32]) -> Vec<u8> {
 
 // ---- the C ABI
 
+thread_local! {
+    static ROUTE_LOGICS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonRouteLogic>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn routelogic_insert(l: EeWonRouteLogic) -> *mut EeWonRouteLogic {
+    let x = std::rc::Rc::new(l);
+    let idx = ROUTE_LOGICS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+            g[pos] = Some(x);
+            pos + 1
+        } else {
+            g.push(Some(x));
+            g.len()
+        }
+    });
+    idx as *mut EeWonRouteLogic
+}
+
+pub(crate) fn shell_of(p: *const EeWonRouteLogic) -> *mut c_void {
+    let id = p as usize;
+    ROUTE_LOGICS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.as_ref())).map_or(std::ptr::null_mut(), |lg| lg.shell())
+    })
+}
+
 /// As `ee_won_routelogic_new`, with the model's ops answered by its Rust objects (the game's).
-#[no_mangle]
-pub extern "C" fn ee_won_routelogic_new_model(
+pub fn ee_won_routelogic_new_model(
     obj: *mut c_void,
     host: EeWonRouteLogicHostFn,
     servers: *mut c_void,
@@ -3202,42 +3221,37 @@ pub extern "C" fn ee_won_routelogic_new_model(
     let mut l = EeWonRouteLogic::new(obj, host);
     l.model = true;
     l.lists = (servers as isize, games as isize);
-    Box::into_raw(Box::new(l))
+    routelogic_insert(l)
 }
 
 /// A new logic for the shell `obj` (the members as the constructor sets them).
-#[no_mangle]
-pub extern "C" fn ee_won_routelogic_new(obj: *mut c_void, host: EeWonRouteLogicHostFn) -> *mut EeWonRouteLogic {
-    Box::into_raw(Box::new(EeWonRouteLogic::new(obj, host)))
+pub fn ee_won_routelogic_new(obj: *mut c_void, host: EeWonRouteLogicHostFn) -> *mut EeWonRouteLogic {
+    routelogic_insert(EeWonRouteLogic::new(obj, host))
 }
 
 /// Frees a logic, giving back the references it holds.
-///
-/// # Safety
-/// `p` is NULL or from `ee_won_routelogic_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routelogic_free(p: *mut EeWonRouteLogic) {
-    if !p.is_null() {
-        // SAFETY: the caller's.
-        let lg = unsafe { Box::from_raw(p) };
+pub fn ee_won_routelogic_free(p: *mut EeWonRouteLogic) {
+    let id = p as usize;
+    let lg = ROUTE_LOGICS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    });
+    if let Some(lg) = lg {
         lg.release_all();
     }
 }
 
 /// One of the logic's methods (`EeWonRouteLogicCall`).
-///
-/// # Safety
-/// `p` is from `ee_won_routelogic_new`; the arguments are what the call says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routelogic_call(
-    p: *const EeWonRouteLogic,
-    call: EeWonRouteLogicCall,
-    a: isize,
-    b: isize,
-) -> isize {
-    // SAFETY: the caller's; the object is only read through `Cell`s, so a re-entrant call is sound.
-    let lg = unsafe { &*p };
-    lg.call(call, a, b)
+pub fn ee_won_routelogic_call(p: *const EeWonRouteLogic, call: EeWonRouteLogicCall, a: isize, b: isize) -> isize {
+    let id = p as usize;
+    let lg = ROUTE_LOGICS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    });
+    match lg {
+        Some(lg) => lg.call(call, a, b),
+        None => 0,
+    }
 }
 
 /// Pushes a number to a sink an op was given (`BadUserIds`, `StatusOpMap`).

@@ -3,6 +3,7 @@ use crate::lobbydlg::{
     ee_won_lobbydlg_call, ee_won_lobbydlg_free, ee_won_lobbydlg_new, slot_name, EeWonLobbyDlg, EeWonLobbyDlgCall,
     EeWonLobbyDlgKind, EeWonLobbyDlgOp, EeWonLobbyDlgSlot,
 };
+use std::cell::RefCell;
 use std::ffi::CStr;
 
 // ---- the golden replay: golden_dlglogic.txt, recorded by tests/won/won_dlglogic_test.cpp over the original
@@ -75,14 +76,7 @@ fn logic_call_of(n: isize) -> EeWonDlgLogicCall {
     ][n as usize - 1]
 }
 
-unsafe extern "C" fn logic_host(
-    _logic: *mut c_void,
-    op: EeWonDlgLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+fn logic_host(_logic: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     let Some(line) = next_line() else {
         fail(format!("op past the end: {}", op as u32));
         return 0;
@@ -124,7 +118,7 @@ unsafe extern "C" fn logic_host(
             let n = nums(&rest.split(' ').collect::<Vec<_>>());
             let logic = REPLAY.with(|r| r.borrow().as_ref().unwrap().logic);
             // SAFETY: the replay's live object; the call re-enters through a shared reference, as the C++ does
-            let rr = unsafe { ee_won_dlglogic_call(logic, logic_call_of(n[0]), n[1], n[2], n[3], n[4], n[5]) };
+            let rr = ee_won_dlglogic_call(logic, logic_call_of(n[0]), n[1], n[2], n[3], n[4], n[5]);
             let reret = next_line().unwrap_or("-");
             if reret != format!("reret {rr}") {
                 fail(format!("{next}: expected '{reret}', the Rust returned {rr}"));
@@ -158,7 +152,7 @@ fn dlg_call_of(n: isize) -> EeWonLobbyDlgCall {
     ][n as usize - 1]
 }
 
-unsafe extern "C" fn dlg_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
+fn dlg_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     let made = if op == EeWonLobbyDlgOp::Find {
         // SAFETY: a Find's b is a slot of the table
         let slot = unsafe { &*(b as *const EeWonLobbyDlgSlot) };
@@ -191,14 +185,14 @@ fn replay_logic(body: Vec<&'static str>) {
             "call" => {
                 let n = nums(&t[1..]);
                 // SAFETY: the live object
-                let r = unsafe { ee_won_dlglogic_call(logic, logic_call_of(n[0]), n[1], n[2], n[3], n[4], n[5]) };
+                let r = ee_won_dlglogic_call(logic, logic_call_of(n[0]), n[1], n[2], n[3], n[4], n[5]);
                 let ret = next_line().unwrap_or("-");
                 if ret != format!("ret {r}") {
                     fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                 }
             }
             // SAFETY: the live object, not used again
-            "free" => unsafe { ee_won_dlglogic_free(logic) },
+            "free" => ee_won_dlglogic_free(logic),
             _ => fail(format!("unexpected line '{line}'")),
         }
         if REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.is_some()) {
@@ -222,14 +216,14 @@ fn replay_dialog(kind: EeWonLobbyDlgKind, body: Vec<&'static str>) {
                     n[3]
                 };
                 // SAFETY: the live object
-                let r = unsafe { ee_won_lobbydlg_call(dlg, call, n[1], n[2], c) };
+                let r = ee_won_lobbydlg_call(dlg, call, n[1], n[2], c);
                 let ret = next_line().unwrap_or("-");
                 if ret != format!("ret {r}") {
                     fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                 }
             }
             // SAFETY: the live object, not used again
-            "free" => unsafe { ee_won_lobbydlg_free(dlg) },
+            "free" => ee_won_lobbydlg_free(dlg),
             _ => fail(format!("unexpected line '{line}'")),
         }
         if REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.is_some()) {
@@ -290,7 +284,7 @@ thread_local! {
     static ANSWERS: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn rec_host(_l: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(_l: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     OPS.with(|o| o.borrow_mut().push((op as u32, a, b, c, d)));
     ANSWERS.with(|x| x.borrow().iter().find(|(o, _)| *o == op as u32).map(|(_, r)| *r).unwrap_or(0))
 }

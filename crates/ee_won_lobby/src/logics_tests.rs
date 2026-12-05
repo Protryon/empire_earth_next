@@ -117,7 +117,7 @@ fn record(h: isize) -> *mut EeWonPingOp {
 const DOCS: [&[u8]; 5] =
     [b"link=http://ee/\nimage=http://ee/a.png\n\0", b"image\n\0", b"link x\nIMAGE  y\r\n\0", b"z\0", b"\0"];
 
-unsafe extern "C" fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let o = obj as isize;
     let n = op as u32;
     match op {
@@ -227,7 +227,7 @@ unsafe extern "C" fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize
                         R.with(|r| r.borrow_mut().depth += 1);
                         let ping = R.with(|r| r.borrow().ping) as *const EeWonLogic;
                         // SAFETY: the sequence's live ping logic
-                        unsafe { ee_won_logic_call(ping, EeWonLogicCall::PingDone, h, 0, 0) };
+                        ee_won_logic_call(ping, EeWonLogicCall::PingDone, h, 0, 0);
                         R.with(|r| r.borrow_mut().depth -= 1);
                     }
                 }
@@ -329,7 +329,7 @@ fn replay(lines: &[String]) {
     }
     let f = |p: *const EeWonLogic, call: EeWonLogicCall, a: isize| {
         // SAFETY: the sequence's live objects
-        unsafe { ee_won_logic_call(p, call, a, 0, 0) }
+        ee_won_logic_call(p, call, a, 0, 0)
     };
     expect(&format!(
         "fields {} {} {} {}",
@@ -348,12 +348,9 @@ fn replay(lines: &[String]) {
         unsafe { ee_won_pingop_free(p) };
     }
     expect("free");
-    // SAFETY: from ee_won_logic_new
-    unsafe {
-        ee_won_logic_free(ping);
-        ee_won_logic_free(acct);
-        ee_won_logic_free(init);
-    }
+    ee_won_logic_free(ping);
+    ee_won_logic_free(acct);
+    ee_won_logic_free(init);
     let refs: Vec<(isize, i32)> =
         R.with(|r| r.borrow().refs.iter().filter(|x| *x.1 != 0).map(|(&k, &v)| (k, v)).collect());
     for (h, count) in refs {

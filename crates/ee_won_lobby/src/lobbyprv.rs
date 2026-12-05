@@ -14,8 +14,7 @@
 //! won_lobby33_test's golden cases.
 
 /// The host: `(prv, op, a) -> result`.
-pub type EeWonLobbyPrvHostFn =
-    Option<unsafe extern "C" fn(prv: *mut core::ffi::c_void, op: EeWonLobbyPrvOp, a: isize) -> isize>;
+pub type EeWonLobbyPrvHostFn = Option<fn(prv: *mut core::ffi::c_void, op: EeWonLobbyPrvOp, a: isize) -> isize>;
 
 /// The host's ops: each one C++ statement.
 #[repr(u32)]
@@ -374,8 +373,7 @@ pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
 /// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
 pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(Logic::Dialog)?;
-    // SAFETY: the live lobby's dialog logic (the lock is not held over the call)
-    Some(unsafe { crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0) })
+    Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0))
 }
 
 /// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
@@ -383,18 +381,15 @@ pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: is
 pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {
     let p = logic(Logic::Dialog)?;
     let (t, d) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
-    // SAFETY: as `dlg_call`
-    unsafe {
-        crate::dlglogic::ee_won_dlglogic_call(
-            p.cast(),
-            crate::dlglogic::EeWonDlgLogicCall::RunOpWithStatus,
-            op,
-            t,
-            d,
-            mode,
-            timeout,
-        )
-    };
+    crate::dlglogic::ee_won_dlglogic_call(
+        p.cast(),
+        crate::dlglogic::EeWonDlgLogicCall::RunOpWithStatus,
+        op,
+        t,
+        d,
+        mode,
+        timeout,
+    );
     Some(0)
 }
 
@@ -406,29 +401,25 @@ pub(crate) fn game_persist() -> *mut crate::persistobj::EeWonPersist {
 /// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
 pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(l)?;
-    // SAFETY: the live lobby's logic of an EeWonLogic kind
-    Some(unsafe { crate::logics::ee_won_logic_call(p.cast(), call, a, b, c) })
+    Some(crate::logics::ee_won_logic_call(p.cast(), call, a, b, c))
 }
 
 /// `gLobbyData->mStagingLogic->Call(call, a, b, c)` (None: the host's).
 pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(Logic::Staging)?;
-    // SAFETY: the live lobby's staging logic
-    Some(unsafe { crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0) })
+    Some(crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0))
 }
 
 /// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
 pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
     let p = logic(Logic::Routing)?;
-    // SAFETY: the live lobby's routing logic
-    Some(unsafe { crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b) })
+    Some(crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b))
 }
 
 /// The staging logic's slot `slot` (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; borrowed; None: the host's).
 pub(crate) fn staging_slot(slot: i32) -> Option<isize> {
     let p = logic(Logic::Staging)?;
-    // SAFETY: the live lobby's staging logic
-    let shell = unsafe { (*p.cast::<crate::stagingobj::EeWonStaging>()).shell() };
+    let shell = crate::stagingobj::shell_of(p.cast());
     Some(crate::logicshell::slot(shell, slot) as isize)
 }
 
@@ -455,8 +446,7 @@ pub(crate) fn my_client() -> Option<isize> {
 /// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
 pub(crate) fn server_list() -> Option<isize> {
     let p = logic(Logic::Routing)?;
-    // SAFETY: the live lobby's routing logic
-    let shell = unsafe { (*p.cast::<crate::routelogic::EeWonRouteLogic>()).shell() };
+    let shell = crate::routelogic::shell_of(p.cast());
     Some(crate::logicshell::slot(shell, 0) as isize)
 }
 
@@ -559,26 +549,15 @@ pub extern "C" fn ee_won_lobbyprv_set(f: EeWonLobbyPrvField, x: i64) {
     }
 }
 
-/// `mHashFileList`, each file NUL-ended, to the sink (nothing without a lobby).
-///
-/// # Safety
-/// `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_hash_files(sink: ee_won_net::ffi::EeWonByteSink, context: *mut c_void) {
-    let joined: Vec<u8> = vals()
-        .as_ref()
-        .map_or(Vec::new(), |v| v.hash_files.iter().flat_map(|f| f.iter().copied().chain([0])).collect());
-    // SAFETY: the caller's sink
-    unsafe { ee_won_net::ffi::give(sink, context, &joined) };
+/// `mHashFileList`, each file NUL-ended (empty without a lobby).
+#[cfg(test)]
+pub(crate) fn hash_files_joined() -> Vec<u8> {
+    vals().as_ref().map_or(Vec::new(), |v| v.hash_files.iter().flat_map(|f| f.iter().copied().chain([0])).collect())
 }
 
-/// `mHashFileList` from `len` bytes, each file NUL-ended (nothing without a lobby).
-///
-/// # Safety
-/// `bytes` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_set_hash_files(bytes: *const u8, len: usize) {
-    let b = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(bytes, len) } };
+/// Sets `mHashFileList` from NUL-ended byte slices (nothing without a lobby).
+#[cfg(test)]
+pub(crate) fn set_hash_files(b: &[u8]) {
     if let Some(v) = vals().as_mut() {
         v.hash_files = b.split(|&c| c == 0).map(<[u8]>::to_vec).collect();
         v.hash_files.pop();
@@ -590,14 +569,8 @@ pub unsafe extern "C" fn ee_won_lobbyprv_set_hash_files(bytes: *const u8, len: u
 /// SetHashFileList(community, mHashFileList)); nothing without a lobby.
 ///
 /// # Safety
-/// `login` is a live login; `community` holds `count` characters of `wchar_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_hash_login(
-    login: *const ee_won_net::authlogin::EeWonAuthLogin,
-    community: *const c_void,
-    wchar_size: u32,
-    count: usize,
-) {
+/// `login` is a live login.
+pub unsafe fn hash_login(login: *const ee_won_net::authlogin::EeWonAuthLogin, community: &[u16]) {
     let files = {
         let mut g = vals();
         let Some(v) = g.as_mut() else { return };
@@ -607,8 +580,8 @@ pub unsafe extern "C" fn ee_won_lobbyprv_hash_login(
         v.hash_files_set = true;
         v.hash_files.clone()
     };
-    // SAFETY: the caller's login and text
-    unsafe { ee_won_net::authlogin::hash_files_or_exe(login, community, wchar_size, count, &files) };
+    // SAFETY: the caller's login and valid u16 slice
+    unsafe { ee_won_net::authlogin::hash_files_or_exe(login, community.as_ptr().cast(), 2, community.len(), &files) };
 }
 
 /// LobbyIsTOUNewer: whether the recorded system or game terms of use are newer than the times given (false without
@@ -627,19 +600,9 @@ pub extern "C" fn ee_won_lobbyprv_set_tou(sys: c_long, game: c_long) {
     }
 }
 
-/// LobbyGetTOUTimes: the two times into `sys` and `game` (left as they are without a lobby).
-///
-/// # Safety
-/// `sys` and `game` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_tou_times(sys: *mut c_long, game: *mut c_long) {
-    if let Some(v) = vals().as_ref() {
-        // SAFETY: the contract
-        unsafe {
-            *sys = v.sys_tou as c_long;
-            *game = v.game_tou as c_long;
-        }
-    }
+/// LobbyGetTOUTimes: `Some((sys, game))` when a lobby exists, `None` otherwise.
+pub fn tou_times() -> Option<(c_long, c_long)> {
+    vals().as_ref().map(|v| (v.sys_tou as c_long, v.game_tou as c_long))
 }
 
 /// LobbyResetFirewallTest: the test not done, the public address forgotten (nothing without a lobby).
@@ -652,14 +615,9 @@ pub extern "C" fn ee_won_lobbyprv_reset_firewall() {
 }
 
 /// LobbySetPublicAddress (nothing without a lobby).
-///
-/// # Safety
-/// `a` is a live address.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_set_public_addr(a: *const EeWonIpAddr) {
+pub fn set_public_addr(a: &EeWonIpAddr) {
     if let Some(v) = vals().as_mut() {
-        // SAFETY: the contract
-        v.public_addr = unsafe { (*a).clone() };
+        v.public_addr = a.clone();
     }
 }
 
@@ -949,11 +907,7 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
 }
 
 /// One of WONLobbyPrv's methods on `prv` over the host `host`.
-///
-/// # Safety
-/// `host` answers the ops for `prv` (PrvHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyprv_call(
+pub fn ee_won_lobbyprv_call(
     prv: *mut core::ffi::c_void,
     host: EeWonLobbyPrvHostFn,
     which: EeWonLobbyPrvCall,
@@ -961,8 +915,7 @@ pub unsafe extern "C" fn ee_won_lobbyprv_call(
     b: isize,
 ) -> isize {
     let op = |o: Op, a: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(prv, o, a) },
+        Some(f) => f(prv, o, a),
         None => 0,
     };
     call(prv as usize, which, a, b, &op)
@@ -1074,10 +1027,7 @@ pub(crate) mod tests {
         assert_eq!((ee_won_lobbyprv_get(F::VersionStatus), ee_won_lobbyprv_get(F::LobbyPort)), (100004, 8888));
         ee_won_lobbyprv_set_tou(5, 7);
         assert!(ee_won_lobbyprv_tou_newer(4, 7) && ee_won_lobbyprv_tou_newer(5, 6) && !ee_won_lobbyprv_tou_newer(5, 7));
-        let (mut s, mut g) = (0, 0);
-        // SAFETY: live locals
-        unsafe { ee_won_lobbyprv_tou_times(&mut s, &mut g) };
-        assert_eq!((s, g), (5, 7));
+        assert_eq!(tou_times(), Some((5, 7)));
         ee_won_lobbyprv_set(F::BehindFirewall, 1);
         assert_eq!((ee_won_lobbyprv_get(F::BehindFirewall), ee_won_lobbyprv_get(F::FirewallTestDone)), (1, 1));
         ee_won_lobbyprv_reset_firewall();
@@ -1120,20 +1070,9 @@ pub(crate) mod tests {
         let (_, log) = run(EeWonLobbyPrvCall::InitAuth, 7, c"a.dat, b.dat".as_ptr() as isize, &|_| 0);
         assert_eq!(log[0], "CommunitySet 7");
         assert_eq!(ee_won_lobbyprv_get(F::HashFilesSet), 0);
-        unsafe extern "C" fn sink(c: *mut core::ffi::c_void, b: *const u8, n: usize) {
-            // SAFETY: the test's vector and the bytes given
-            unsafe { (*(c as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(b, n)) };
-        }
-        let mut files: Vec<u8> = Vec::new();
-        // SAFETY: the sink and its vector
-        unsafe { ee_won_lobbyprv_hash_files(sink, &mut files as *mut Vec<u8> as *mut core::ffi::c_void) };
-        assert_eq!(files, b"a.dat\0b.dat\0");
-        // SAFETY: the bytes
-        unsafe { ee_won_lobbyprv_set_hash_files(c"x".as_ptr().cast(), 2) };
-        files.clear();
-        // SAFETY: as above
-        unsafe { ee_won_lobbyprv_hash_files(sink, &mut files as *mut Vec<u8> as *mut core::ffi::c_void) };
-        assert_eq!(files, b"x\0");
+        assert_eq!(hash_files_joined(), b"a.dat\0b.dat\0");
+        set_hash_files(b"x\0");
+        assert_eq!(hash_files_joined(), b"x\0");
         ee_won_lobbyprv_drop(me);
     }
 }

@@ -221,9 +221,7 @@ pub(crate) fn prv_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::SetBehindFirewall => prv::ee_won_lobbyprv_set(F::BehindFirewall, (a != 0) as i64),
         Op::SetTOUTimes => prv::ee_won_lobbyprv_set_tou(a as std::ffi::c_long, b as std::ffi::c_long),
         Op::TOUTimes => {
-            let (mut system, mut game): (std::ffi::c_long, std::ffi::c_long) = (0, 0);
-            // SAFETY: the locals
-            unsafe { prv::ee_won_lobbyprv_tou_times(&mut system, &mut game) };
+            let (system, game) = prv::tou_times().unwrap_or((0, 0));
             // SAFETY: the op's two int32 outputs (the caller's locals); `as _`: a C long is i32 on Windows, i64 on LP64
             unsafe {
                 *(a as *mut i32) = system as _;
@@ -251,12 +249,6 @@ fn utf16le_of_wide(p: isize, count: usize) -> Vec<u8> {
         unsafe { ee_won_net::ffi::ee_won_utf16le_from_wide(p, WCHAR as u32, count, v.as_mut_ptr(), n) };
     }
     v
-}
-
-/// The Rust event of the C++ shell `e` (a lobby event: the login, account and lost-password events).
-fn evt(e: isize) -> Option<&'static mut crate::lobbyevt::EeWonLobbyEvt> {
-    // SAFETY: a bound event lives until its shell's destructor unbinds it; the host's call holds the shell
-    crate::lobbyevt::of(e).map(|p| unsafe { &mut *p })
 }
 
 /// The op answered here (`None`: the host's).
@@ -295,8 +287,7 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
         }
         Op::RequestPasswordEmail => {
             // the name's UTF-16 bytes, as WideAppendUtf16LE made them
-            let e = evt(a)?;
-            let name = e.bytes(F::UserName);
+            let name = crate::lobbyevt::with_shell(a, |e| e.bytes(F::UserName).to_vec())?;
             let bytes = utf16le_of_wide(name.as_ptr() as isize, name.len() / WCHAR);
             let op = out(Op::PasswordEmailNew, bytes.as_ptr() as isize, bytes.len() as isize, b, 0);
             run(
@@ -309,7 +300,7 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
             0
         }
         Op::RequestInfoEmail => {
-            let email = evt(a)?.bytes(F::Email).to_vec();
+            let email = crate::lobbyevt::with_shell(a, |e| e.bytes(F::Email).to_vec())?;
             let op = out(Op::InfoEmailNew, email.as_ptr() as isize, email.len() as isize, b, 0);
             run(
                 op,
@@ -332,7 +323,7 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
             op
         }
         Op::UpdateAccount => {
-            let newsletter = evt(c)?.get(F::Newsletter) != 0;
+            let newsletter = crate::lobbyevt::with_shell(c, |e| e.get(F::Newsletter) != 0)?;
             let op = out(Op::UpdateAccountNew, a, b, c, 0);
             out(Op::OpSetNum, op, ACCOUNT_NEWSLETTER, 1 | if newsletter { 0x10000 } else { 0 }, 0);
             run(op, Res::LobbyContainer_UpdateAccountTitle_String, Res::LobbyContainer_UpdateAccountDetails_String, 0);
@@ -356,15 +347,17 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
         }
         Op::LoginName => {
             // the event's own copy, live while the event is
-            let e = evt(a)?;
+            let (len, ptr) =
+                crate::lobbyevt::with_shell(a, |e| (e.bytes(F::UserName).len() / WCHAR, e.get(F::UserName)))?;
             // SAFETY: the caller's slot
-            unsafe { *(b as *mut usize) = e.bytes(F::UserName).len() / WCHAR };
-            e.get(F::UserName)
+            unsafe { *(b as *mut usize) = len };
+            ptr
         }
         Op::LoginStripAt => {
-            let e = evt(a)?;
-            let rest = e.bytes(F::UserName).get(WCHAR..).unwrap_or(&[]).to_vec();
-            e.set_bytes(F::UserName, &rest);
+            crate::lobbyevt::with_shell_mut(a, |e| {
+                let rest = e.bytes(F::UserName).get(WCHAR..).unwrap_or(&[]).to_vec();
+                e.set_bytes(F::UserName, &rest);
+            })?;
             0
         }
         Op::UserNeedsTOU => {
@@ -398,7 +391,7 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
             op
         }
         Op::LoginSaveUser => {
-            let remember = evt(a)?.get(F::Remember) != 0;
+            let remember = crate::lobbyevt::with_shell(a, |e| e.get(F::Remember) != 0)?;
             let user = on(if remember { Op::AddUserWithPassword } else { Op::AddUserNoPassword }, a);
             if user != 0 {
                 on(Op::UserSetTOUNow, user);
@@ -669,29 +662,6 @@ pub extern "C" fn ee_won_lobby_netlogic_control_of(which: i32, id: isize) -> isi
     }
 }
 
-/// [`logic_op`] for the drivers (won_lobbyops_test): the moved op `op` of the logic `obj` composed over `host`;
-/// an op not answered here goes to `host` as it is.
-///
-/// # Safety
-/// `host` is a live host for `obj`; the ops' arguments are what the logic would pass.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_netlogic_op(
-    obj: *mut std::ffi::c_void,
-    op: crate::logics::EeWonLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    host: crate::logics::EeWonLogicHostFn,
-) -> isize {
-    let out = |o: crate::logics::EeWonLogicOp, a: isize, b: isize, c: isize, d: isize| match host {
-        // SAFETY: the contract
-        Some(h) => unsafe { h(obj, o, a, b, c, d) },
-        None => 0,
-    };
-    logic_op(op, a, b, c, d, &out).unwrap_or_else(|| out(op, a, b, c, d))
-}
-
 // ---- RoutingLogic's (RoutingLogic.cpp), in its model mode (the game's)
 
 /// The routing connection's notices: the op type and `RoutingOpCompletion`'s code (routelogic.rs N_*), in the
@@ -894,51 +864,6 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
 /// an op not answered here goes to `host` as it is.
 ///
 /// # Safety
-/// `host` is a live host for `obj`; the ops' arguments are what the logic would pass.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_netlogic_route_op(
-    obj: *mut std::ffi::c_void,
-    op: crate::routelogic::EeWonRouteLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    e: isize,
-    host: crate::routelogic::EeWonRouteLogicHostFn,
-) -> isize {
-    let out = |o: crate::routelogic::EeWonRouteLogicOp, v: &[isize]| {
-        let g = |i: usize| v.get(i).copied().unwrap_or(0);
-        // SAFETY: the contract
-        unsafe { host(obj, o, g(0), g(1), g(2), g(3), g(4)) }
-    };
-    route_op(op, [a, b, c, d, e], &out).unwrap_or_else(|| out(op, &[a, b, c, d, e]))
-}
-
-/// A sink `ee_won_routelogic_push` fills (a `Vec<u64>`), for the drivers (won_lobbyops_test).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_netlogic_sink_new() -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(Vec::<u64>::new())) as *mut std::ffi::c_void
-}
-
-/// The sink's values (up to `capacity` written to `out`), then the sink freed; returns the count.
-///
-/// # Safety
-/// `sink` came from [`ee_won_lobby_netlogic_sink_new`]; `out` holds `capacity` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_netlogic_sink_take(
-    sink: *mut std::ffi::c_void,
-    out: *mut u64,
-    capacity: usize,
-) -> usize {
-    // SAFETY: the contract
-    let v = unsafe { Box::from_raw(sink as *mut Vec<u64>) };
-    for (i, x) in v.iter().take(capacity).enumerate() {
-        // SAFETY: the contract
-        unsafe { *out.add(i) = *x };
-    }
-    v.len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

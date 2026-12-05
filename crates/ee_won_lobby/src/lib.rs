@@ -21,7 +21,6 @@ pub mod eeresource;
 pub mod eesound;
 pub mod eexfer;
 pub mod evmap;
-pub mod ffi_lan;
 pub mod flow;
 pub mod gamelogic;
 pub mod gameprv;

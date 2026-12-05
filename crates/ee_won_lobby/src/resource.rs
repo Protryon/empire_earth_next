@@ -1135,105 +1135,55 @@ pub extern "C" fn ee_won_resource_count() -> usize {
     RESOURCES.len()
 }
 
-/// Row `index` (below `ee_won_resource_count`) into `out`; false past the end.
-///
-/// # Safety
-/// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_resource_row(index: usize, out: *mut EeWonResource) -> bool {
-    let Some(row) = RESOURCES.get(index) else {
-        return false;
-    };
-    let new_section = index == 0 || RESOURCES[index - 1].section != row.section;
-    // SAFETY: writable (the contract); the texts are 'static
-    unsafe {
-        *out = EeWonResource {
-            section: row.section.as_ptr(),
-            key: row.key.as_ptr(),
-            name: row.name.as_ptr(),
-            kind: row.kind,
-            new_section,
-        }
-    };
-    true
-}
-
 /// The kind of resource `res` (its row's).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyres_kind(res: EeWonLobbyRes) -> EeWonResKind {
+pub fn ee_won_lobbyres_kind(res: EeWonLobbyRes) -> EeWonResKind {
     RESOURCES[res as usize].kind
 }
 
-// ---- the slots' texts (R6 WONLobby round 17): the C++ array of `LobbyResourceSlot`s (WONLobbyResourceGlobals.h:
-// the `GUIString` first, one `GUIStringData*`), bound once by WONLobbyResource.cpp, so the Rust objects read a
-// resource string without a host op
+// ---- the slots' texts: Rust-owned atomic storage for `gLobbyResources` ([mString, mImage, mSound]).
 
-static SLOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static SLOT_SIZE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
-/// Binds the C++ slot array (`gLobbyResources`, `stride` bytes a slot; its `mString` at offset 0).
-///
-/// # Safety
-/// `slots` holds `ee_won_resource_count()` slots and lives for the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyres_bind(slots: *const std::ffi::c_void, stride: usize) {
-    SLOT_SIZE.store(stride, std::sync::atomic::Ordering::Relaxed);
-    SLOTS.store(slots as usize, std::sync::atomic::Ordering::Relaxed);
-}
+static SLOTS_INIT: AtomicBool = AtomicBool::new(false);
+static RUST_SLOTS: [[AtomicIsize; 3]; EE_WON_LOBBYRES_COUNT] =
+    [const { [const { AtomicIsize::new(0) }; 3] }; EE_WON_LOBBYRES_COUNT];
 
-#[repr(C)]
-struct SyncSlots(std::cell::UnsafeCell<[[isize; 3]; EE_WON_LOBBYRES_COUNT]>);
-// SAFETY: accessed under the lobby's lock/UI thread protocol, as C++'s `gLobbyResources` was
-unsafe impl Sync for SyncSlots {}
-
-static RUST_SLOTS: SyncSlots = SyncSlots(std::cell::UnsafeCell::new([[0; 3]; EE_WON_LOBBYRES_COUNT]));
-
-/// Binds Rust-owned storage for the lobby's resource slots when no C++ array is bound.
+/// Marks Rust-owned storage for the lobby's resource slots as initialized.
 pub fn init_rust_slots() {
-    if SLOTS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        SLOT_SIZE.store(std::mem::size_of::<[isize; 3]>(), std::sync::atomic::Ordering::Relaxed);
-        SLOTS.store(RUST_SLOTS.0.get() as usize, std::sync::atomic::Ordering::Relaxed);
-    }
+    SLOTS_INIT.store(true, Ordering::Release);
 }
 
 /// Resource string `row`'s `GUIStringData*` (0 unbound or out of the table).
 pub fn string_data(row: usize) -> isize {
-    let at = string_slot(row);
-    if at == 0 {
+    if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    // SAFETY: a bound slot (the binding's contract): its first word is the string's data pointer
-    unsafe { *(at as *const isize) }
+    RUST_SLOTS[row][0].load(Ordering::Acquire)
 }
 
 /// Resource `row`'s slot: its `mString`, a `const GUIString*` (0 unbound or out of the table).
 pub fn string_slot(row: usize) -> isize {
-    let base = SLOTS.load(std::sync::atomic::Ordering::Relaxed);
-    if base == 0 || row >= RESOURCES.len() {
+    if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    (base + row * SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed)) as isize
+    &RUST_SLOTS[row][0] as *const AtomicIsize as isize
 }
 
 /// Resource `row`'s sound (its slot's `SmartPtr<Sound>`, after the string and the image; 0 unbound, out of the
 /// table or none).
 pub fn sound(row: usize) -> isize {
-    let slot = string_slot(row);
-    if slot == 0 {
+    if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    // SAFETY: a bound slot: GUIString, SmartPtr<Image>, SmartPtr<Sound>, a pointer each
-    unsafe { *((slot as usize + 2 * std::mem::size_of::<usize>()) as *const isize) }
+    RUST_SLOTS[row][2].load(Ordering::Acquire)
 }
 
 /// Resource `row`'s image (its slot's `SmartPtr<Image>`, after the string; 0 unbound, out of the table or none).
 pub fn image(row: usize) -> isize {
-    let slot = string_slot(row);
-    if slot == 0 {
+    if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    // SAFETY: a bound slot: GUIString, SmartPtr<Image>, SmartPtr<Sound>, a pointer each
-    unsafe { *((slot as usize + std::mem::size_of::<usize>()) as *const isize) }
+    RUST_SLOTS[row][1].load(Ordering::Acquire)
 }
 
 /// Resource string `row`'s units (none when unbound).
@@ -1244,40 +1194,30 @@ pub fn text(row: usize) -> Vec<u32> {
 
 /// Releases every image and sound and empties every string in `gLobbyResources` (`LobbyShutdown`).
 pub fn clear_all() {
-    let base = SLOTS.load(std::sync::atomic::Ordering::Relaxed);
-    let stride = SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed);
-    if base == 0 || stride == 0 {
+    if !SLOTS_INIT.load(Ordering::Acquire) {
         return;
     }
     let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
     for (i, row) in RESOURCES.iter().enumerate() {
-        let slot = base + i * stride;
         match row.kind {
             EeWonResKind::String => {
-                let p = slot as *mut isize;
-                // SAFETY: bound `GUIString` slot
-                let old = unsafe { *p };
+                let old = RUST_SLOTS[i][0].load(Ordering::Acquire);
                 if old != empty {
                     crate::hostops::rc(true, empty);
-                    // SAFETY: bound `GUIString` slot
-                    unsafe { *p = empty };
+                    RUST_SLOTS[i][0].store(empty, Ordering::Release);
                     if old != 0 {
                         crate::hostops::rc(false, old);
                     }
                 }
             }
             EeWonResKind::Image => {
-                let p = (slot + std::mem::size_of::<usize>()) as *mut isize;
-                // SAFETY: bound `SmartPtr<Image>` slot
-                let old = unsafe { std::ptr::replace(p, 0) };
+                let old = RUST_SLOTS[i][1].swap(0, Ordering::AcqRel);
                 if old != 0 {
                     crate::hostops::rc(false, old);
                 }
             }
             EeWonResKind::Sound => {
-                let p = (slot + 2 * std::mem::size_of::<usize>()) as *mut isize;
-                // SAFETY: bound `SmartPtr<Sound>` slot
-                let old = unsafe { std::ptr::replace(p, 0) };
+                let old = RUST_SLOTS[i][2].swap(0, Ordering::AcqRel);
                 if old != 0 {
                     crate::hostops::rc(false, old);
                 }
@@ -1357,16 +1297,12 @@ fn glue(table: *mut std::ffi::c_void) -> isize {
                     Some(ee_won_net::exc::EE_WON_THROWN) => ee_won_net::exc::EE_WON_THROWN,
                     _ => {
                         // the slot's SmartPtr = p (held; the old one given back)
-                        let w = (slot as usize + at * std::mem::size_of::<isize>()) as *mut isize;
-                        // SAFETY: a bound slot's SmartPtr word; live RefCounts
-                        unsafe {
-                            if p != 0 {
-                                ee_won_net::rc::hold(p as *mut std::ffi::c_void, true);
-                            }
-                            let old = w.replace(p);
-                            if old != 0 {
-                                ee_won_net::rc::hold(old as *mut std::ffi::c_void, false);
-                            }
+                        if p != 0 {
+                            crate::hostops::rc(true, p);
+                        }
+                        let old = RUST_SLOTS[i][at].swap(p, Ordering::AcqRel);
+                        if old != 0 {
+                            crate::hostops::rc(false, old);
                         }
                         0
                     }
@@ -1412,19 +1348,9 @@ mod tests {
         assert_eq!(ee_won_resource_count(), 469);
         let names: std::collections::BTreeSet<&CStr> = RESOURCES.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), RESOURCES.len(), "each global once");
-        let mut out = EeWonResource {
-            section: std::ptr::null(),
-            key: std::ptr::null(),
-            name: std::ptr::null(),
-            kind: EeWonResKind::String,
-            new_section: false,
-        };
-        assert!(unsafe { ee_won_resource_row(0, &mut out) });
-        assert!(out.new_section);
-        assert_eq!(unsafe { CStr::from_ptr(out.name) }, c"LobbyGlobal_Cancel_String");
-        assert!(unsafe { ee_won_resource_row(1, &mut out) });
-        assert!(!out.new_section);
-        assert!(!unsafe { ee_won_resource_row(469, &mut out) });
+        assert_eq!(RESOURCES[0].name, c"LobbyGlobal_Cancel_String");
+        assert_eq!(RESOURCES[0].section, RESOURCES[1].section);
+        assert!(RESOURCES.get(469).is_none());
     }
 
     #[test]

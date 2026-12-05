@@ -91,7 +91,7 @@ pub enum EeWonErrScreenOp {
 }
 
 /// The host: `(op) -> result`.
-pub type EeWonErrScreenHostFn = Option<unsafe extern "C" fn(op: EeWonErrScreenOp) -> isize>;
+pub type EeWonErrScreenHostFn = Option<fn(op: EeWonErrScreenOp) -> isize>;
 
 /// LobbyGetContainer over `out`.
 fn container(out: &dyn Fn(EeWonErrScreenOp) -> isize) -> isize {
@@ -243,18 +243,13 @@ fn game_build(out: &dyn Fn(EeWonErrScreenOp) -> isize) {
 }
 
 /// `LobbyGetContainer()`: the lobby's container, the error dialog after a failed start, or NULL (0).
-///
-/// # Safety
-/// `host` answers the ops (LobbyErrorScreen.cpp's statements).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_error_container(host: EeWonErrScreenHostFn) -> isize {
+pub fn ee_won_lobby_error_container(host: EeWonErrScreenHostFn) -> isize {
     container(&|op| {
         if let Some(r) = crate::gameprv::errscreen_op(op) {
             return r;
         }
-        // SAFETY: the caller's host
         match host {
-            Some(f) => unsafe { f(op) },
+            Some(f) => f(op),
             None => 0,
         }
     })

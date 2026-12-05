@@ -37,15 +37,13 @@ thread_local! {
     static WORLD_HOST: Cell<EeWonLobbyCtlHostFn> = const { Cell::new(None) };
 }
 
-/// Registers the game's rows host: the controls' host (LobbyCtrlHost.cpp, at start), called with no control.
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_rows_host_register(host: EeWonLobbyCtlHostFn) {
+/// Registers the game's rows host: the controls' host, called with no control.
+pub fn ee_won_lobby_rows_host_register(host: EeWonLobbyCtlHostFn) {
     GAME_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
 }
 
-/// A driver's world on this thread (NULL removes it): every op, the model's and the addresses' too, goes to it.
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_rows_host_world(host: EeWonLobbyCtlHostFn) {
+/// A test world on this thread (`None` removes it): every op, the model's and the addresses' too, goes to it.
+pub fn ee_won_lobby_rows_host_world(host: EeWonLobbyCtlHostFn) {
     WORLD_HOST.with(|h| h.set(host));
 }
 
@@ -94,13 +92,10 @@ fn h(op: Op, a: isize, b: isize, c: isize) -> isize {
                 return 0;
             }
             // SAFETY: a value `ee_won_lobby_rows_host_register` stored from a host function pointer
-            unsafe {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize) -> isize>(p)
-            }
+            unsafe { std::mem::transmute::<usize, fn(*mut c_void, Op, isize, isize, isize) -> isize>(p) }
         }
     };
-    // SAFETY: the host answers its ops; no state is borrowed across the call
-    unsafe { f(std::ptr::null_mut(), op, a, b, c) }
+    f(std::ptr::null_mut(), op, a, b, c)
 }
 
 /// A text row's TextListItem virtuals in the game (`aText->TextListItem::Paint` ..: ee_won_gui itemobj.rs, R6 WON
@@ -680,16 +675,13 @@ fn server_call(_: &Server, c: EeWonRowCall, item: isize, list: isize, a: isize, 
         EeWonRowCall::MouseDown => (RC::MouseDown, [list, pt(a as i32, b as i32), cc]),
     };
     let ctl = h(Op::ListOwnerCtl, list, 0, 0) as *mut crate::lobbyctl::EeWonLobbyCtl;
-    // SAFETY: the list's grandparent is its live game list control; the arguments outlive the call
-    let r = unsafe {
-        crate::lobbyctl::ee_won_lobbyctl_call(
-            ctl,
-            crate::lobbyctl::EeWonLobbyCtlCall::Row,
-            call as isize,
-            item,
-            args.as_ptr() as isize,
-        )
-    };
+    let r = crate::lobbyctl::ee_won_lobbyctl_call(
+        ctl,
+        crate::lobbyctl::EeWonLobbyCtlCall::Row,
+        call as isize,
+        item,
+        args.as_ptr() as isize,
+    );
     match c {
         EeWonRowCall::Compare => r as i32 as isize,
         EeWonRowCall::CanSelect => (r != 0) as isize,
@@ -722,10 +714,7 @@ impl BadUser {
 
     fn compare_texts(&self, a: isize, b: isize) -> i32 {
         match self.host {
-            // SAFETY: the dialog host answers TextCompare with no dialog
-            Some(f) => unsafe {
-                f(std::ptr::null_mut(), crate::lobbydlg::EeWonLobbyDlgOp::TextCompare, a, b, 0) as i32
-            },
+            Some(f) => f(std::ptr::null_mut(), crate::lobbydlg::EeWonLobbyDlgOp::TextCompare, a, b, 0) as i32,
             None => 0,
         }
     }

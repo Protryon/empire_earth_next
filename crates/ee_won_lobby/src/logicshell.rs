@@ -42,7 +42,6 @@ use ee_won_net::opobj::{
     ee_won_op_tracker_len, EeWonOpTracker, EeWonRemoveTrackedFn,
 };
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Which logic a shell is (its Rust object's type).
 #[repr(u32)]
@@ -331,19 +330,17 @@ pub type EeWonLogicShellFindFn = Option<
 /// # Safety
 /// `rust` is the live object of the route's kind.
 unsafe fn run(rust: *mut c_void, r: Route) -> isize {
-    // SAFETY (each arm): the caller's object of the arm's type; the entry points take shared references, so a call
-    // that re-enters is sound
     match r {
         Route::Answer(x) => x,
-        Route::Logic(call, a, b) => unsafe { ee_won_logic_call(rust as *const EeWonLogic, call, a, b, 0) },
-        Route::Dlg(call, a) => unsafe { ee_won_dlglogic_call(rust as *const EeWonDlgLogic, call, a, 0, 0, 0, 0) },
-        Route::Routing(call, a, b) => unsafe { ee_won_routelogic_call(rust as *const EeWonRouteLogic, call, a, b) },
-        Route::Staging(call, a, b, c, d) => unsafe {
+        Route::Logic(call, a, b) => ee_won_logic_call(rust as *const EeWonLogic, call, a, b, 0),
+        Route::Dlg(call, a) => ee_won_dlglogic_call(rust as *const EeWonDlgLogic, call, a, 0, 0, 0, 0),
+        Route::Routing(call, a, b) => ee_won_routelogic_call(rust as *const EeWonRouteLogic, call, a, b),
+        Route::Staging(call, a, b, c, d) => {
             ee_won_staging_call(rust as *const EeWonStaging, call, a as *mut c_void, b as *mut c_void, c, d)
-        },
-        Route::Lan(call, a, b, c, d) => unsafe {
+        }
+        Route::Lan(call, a, b, c, d) => {
             ee_won_lan_call(rust as *const EeWonLan, call, a as *mut c_void, b as *mut c_void, c, d)
-        },
+        }
     }
 }
 
@@ -420,42 +417,6 @@ pub unsafe extern "C" fn ee_won_logicshell_done(
     unsafe { run(rust, r) };
 }
 
-/// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): a completion's run
-/// (`ShellCompletion::Run`'s `ee_won_logicshell_done` over the logic's kind, Rust object and killed flag and its
-/// `RemoveTrackedOp`; the completion itself is Rust-made since R6 WON round 52, [`completion`]), the logic's op tracker (`logic->mTracker`'s Rust object), a
-/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41), a dialog slot's
-/// dialog (`logic->mDialog[slot]`: its Rust object, null for none, and its `Component*` into `cpp`; round 41) and
-/// a slot's assignment (`logic->mSlot[slot] = (RefCount*)obj`: the slot takes its own reference; round 42).
-#[repr(C)]
-pub struct EeWonLogicShellCpp {
-    pub done: Option<
-        unsafe extern "C" fn(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool, op: *mut c_void),
-    >,
-    pub tracker: Option<unsafe extern "C" fn(logic: *mut c_void) -> *mut EeWonOpTracker>,
-    pub slot: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32) -> *mut c_void>,
-    pub dialog: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32, cpp: *mut *mut c_void) -> *mut c_void>,
-    pub set_slot: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32, obj: *mut c_void)>,
-}
-
-static SHELL_CPP: AtomicPtr<EeWonLogicShellCpp> = AtomicPtr::new(std::ptr::null_mut());
-
-/// Binds the shell's C++ (a static table; null leaves the binding as it is).
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_bind(cpp: *const EeWonLogicShellCpp) {
-    if !cpp.is_null() {
-        SHELL_CPP.store(cpp.cast_mut(), Ordering::Release);
-    }
-}
-
-/// The bound table, in the game only (the network core bound too; the drivers' hosts answer otherwise).
-fn shell_cpp() -> Option<&'static EeWonLogicShellCpp> {
-    if !net::bound() {
-        return None;
-    }
-    // SAFETY: a bound table lives for the program
-    unsafe { SHELL_CPP.load(Ordering::Acquire).as_ref() }
-}
-
 /// A Rust-made `RustLogic` shell (`EeWonRcKind::Boxed`, R6 WON round 56): owns the op tracker, killed flag,
 /// kind, 3 counted slots, InitLogic's cross-promotion link, 6 counted dialog slots, and the kind's Rust object.
 pub struct MadeLogic {
@@ -500,7 +461,7 @@ unsafe fn free_made_logic(data: *mut c_void) {
     let r = m.rust.get();
     if !r.is_null() {
         // SAFETY: `r` is the kind's Rust object owned by this shell
-        unsafe { ee_won_logicshell_free(m.kind, r) };
+        ee_won_logicshell_free(m.kind, r);
     }
     for i in (0..6).rev() {
         let d = m.dialogs[i].replace(std::ptr::null_mut());
@@ -519,14 +480,10 @@ unsafe fn free_made_logic(data: *mut c_void) {
 }
 
 /// Maker callback for a Rust-made `RustLogic` shell.
-pub type EeWonLogicMakerFn = Option<unsafe extern "C" fn(self_logic: *mut c_void) -> *mut c_void>;
+pub type EeWonLogicMakerFn = Option<fn(self_logic: *mut c_void) -> *mut c_void>;
 
 /// Creates a Rust-made `RustLogic` shell (0 references) of `kind` and initializes its Rust object via `make`.
-///
-/// # Safety
-/// `make`, if `Some`, must return a valid Rust logic pointer for `kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_made_new(kind: EeWonLogicShellKind, make: EeWonLogicMakerFn) -> *mut c_void {
+pub fn ee_won_logicshell_made_new(kind: EeWonLogicShellKind, make: EeWonLogicMakerFn) -> *mut c_void {
     let rc = ee_won_net::rckind::boxed_new(
         |_shell| {
             Box::into_raw(Box::new(MadeLogic {
@@ -544,8 +501,7 @@ pub unsafe extern "C" fn ee_won_logicshell_made_new(kind: EeWonLogicShellKind, m
         free_made_logic,
     );
     if let Some(f) = make {
-        // SAFETY: `rc` is now initialized with its `MadeLogic` data so `make` may populate its slots
-        let r = unsafe { f(rc) };
+        let r = f(rc);
         made_of(rc).rust.set(r);
     }
     rc
@@ -570,7 +526,7 @@ unsafe extern "C" fn made_find_dialog(
     let d = ee_won_gui::compcfg::game_child_component(config as isize, name_c.to_bytes());
     let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
     // SAFETY: `r` is null or a live `EeWonLobbyDlg`
-    if r.is_null() || unsafe { crate::lobbydlg::ee_won_lobbydlg_kind(r) } != kind {
+    if r.is_null() || crate::lobbydlg::ee_won_lobbydlg_kind(r) != kind {
         ee_won_gui::compcfg::raise_missing(name_c.to_bytes(), file_c, line);
         return EE_WON_LOBBY_THROWN;
     }
@@ -620,26 +576,8 @@ pub extern "C" fn ee_won_logicshell_made_dialog(logic: *const c_void, slot: i32)
     made_of(logic).dialogs[slot as usize].get()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_killed(logic: *const c_void) -> bool {
+pub fn ee_won_logicshell_made_killed(logic: *const c_void) -> bool {
     made_of(logic).killed.get()
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_kill(logic: *mut c_void) {
-    made_kill(logic);
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_virtual(
-    logic: *mut c_void,
-    v: EeWonLogicShellV,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    made_virtual(logic, v, a, b, c, d)
 }
 
 /// Stores `len` bytes from `data` into the promotion-link buffer of a Rust-made `RustLogic`.
@@ -674,31 +612,25 @@ pub unsafe extern "C" fn ee_won_logicshell_made_text(logic: *const c_void, out_l
 /// for a tracked run (a Rust-made completion since R6 WON round 52, holding the logic, run on the window thread:
 /// [`lobby_completion`]; no reference taken yet).
 fn completion(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool) -> *mut c_void {
-    if is_made(logic) {
-        return lobby_completion(logic, move |l, op| {
-            let m = made_of(l);
-            // SAFETY: `l` and `op` are live
-            unsafe {
-                ee_won_logicshell_done(
-                    m.kind,
-                    m.rust.get(),
-                    done,
-                    code as isize,
-                    op,
-                    m.killed.get(),
-                    tracked,
-                    made_untrack,
-                    l,
-                );
-            }
-        });
-    }
-    let Some(f) = shell_cpp().and_then(|c| c.done) else {
+    if !is_made(logic) {
         return std::ptr::null_mut();
-    };
+    }
     lobby_completion(logic, move |l, op| {
-        // SAFETY: the table's contract: `l` the live shell the completion holds, `op` the caller's live op
-        unsafe { f(l, done, code, tracked, op) }
+        let m = made_of(l);
+        // SAFETY: `l` and `op` are live
+        unsafe {
+            ee_won_logicshell_done(
+                m.kind,
+                m.rust.get(),
+                done,
+                code as isize,
+                op,
+                m.killed.get(),
+                tracked,
+                made_untrack,
+                l,
+            );
+        }
     })
 }
 
@@ -748,30 +680,25 @@ pub extern "C" fn ee_won_logicshell_completion(logic: *mut c_void, done: EeWonLo
 /// `logic->mTracker`'s Rust object (null unbound).
 fn tracker(logic: *mut c_void) -> *const EeWonOpTracker {
     if is_made(logic) {
-        return made_of(logic).tracker;
+        made_of(logic).tracker
+    } else {
+        std::ptr::null()
     }
-    // SAFETY: as `completion`
-    shell_cpp().and_then(|c| c.tracker).map_or(std::ptr::null(), |f| unsafe { f(logic) })
 }
 
 /// `logic->mSlot[slot].get()` (null unbound).
 pub(crate) fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
     if is_made(logic) {
-        return made_of(logic).slots[slot as usize].get();
+        made_of(logic).slots[slot as usize].get()
+    } else {
+        std::ptr::null_mut()
     }
-    // SAFETY: as `completion`
-    shell_cpp().and_then(|c| c.slot).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, slot) })
 }
 
 /// `logic->mSlot[slot] = obj` (the slot's reference; null clears it; nothing unbound).
 fn set_slot(logic: *mut c_void, slot: i32, obj: *mut c_void) {
     if is_made(logic) {
         assign_rc(&made_of(logic).slots[slot as usize], obj);
-        return;
-    }
-    if let Some(f) = shell_cpp().and_then(|c| c.set_slot) {
-        // SAFETY: as `completion`; `obj` a live `RefCount*` or null
-        unsafe { f(logic, slot, obj) }
     }
 }
 
@@ -793,16 +720,12 @@ fn init_list(which: isize) -> Option<*mut c_void> {
 
 /// `logic->mDialog[slot]`: its Rust object and its C++ `Component*` (None unbound or without the dialog).
 fn dialog(logic: *mut c_void, slot: i32) -> Option<(*const crate::lobbydlg::EeWonLobbyDlg, isize)> {
-    if is_made(logic) {
-        let cpp = made_of(logic).dialogs[slot as usize].get();
-        let d = crate::lobbydlg::ee_won_lobbydlg_of(cpp);
-        return (!d.is_null()).then_some((d.cast_const(), cpp as isize));
+    if !is_made(logic) {
+        return None;
     }
-    let f = shell_cpp()?.dialog?;
-    let mut cpp = std::ptr::null_mut();
-    // SAFETY: as `completion`
-    let d = unsafe { f(logic, slot, &mut cpp) };
-    (!d.is_null()).then_some((d.cast_const().cast(), cpp as isize))
+    let cpp = made_of(logic).dialogs[slot as usize].get();
+    let d = crate::lobbydlg::ee_won_lobbydlg_of(cpp);
+    (!d.is_null()).then_some((d.cast_const(), cpp as isize))
 }
 
 /// `logic->mDialog[slot]->LCall(call, a, b)`.
@@ -815,7 +738,7 @@ fn dlg_lcall(
 ) -> Option<isize> {
     let (d, _) = dialog(logic, slot)?;
     // SAFETY: the shell's live dialog
-    Some(unsafe { crate::lobbydlg::ee_won_lobbydlg_call(d, call, a, b, 0) })
+    Some(crate::lobbydlg::ee_won_lobbydlg_call(d, call, a, b, 0))
 }
 
 /// `LobbyDoDialog(logic->mDialog[slot].get())` (-1 without a lobby).
@@ -891,7 +814,7 @@ pub(crate) fn route_op(
     use crate::routelogic::EeWonRouteLogicOp as R;
     use crate::stagingobj::EeWonStagingCall as SC;
     use EeWonLogicShellDone as D;
-    if !is_made(logic) && shell_cpp().is_none() {
+    if !is_made(logic) {
         return None;
     }
     let p = a as *mut c_void;
@@ -1055,7 +978,7 @@ pub(crate) fn logic_op(
     use crate::logics::EeWonLogicOp as O;
     use crate::resource::string_slot as res;
     use EeWonLogicShellDone as D;
-    if !is_made(logic) && shell_cpp().is_none() {
+    if !is_made(logic) {
         return None;
     }
     // AccountLogic's boxes and status waits over the lobby's dialog logic, the screen and ping notes over the routing
@@ -1200,7 +1123,7 @@ pub(crate) fn logic_op(
         O::SetPublicAddress => {
             let addr = net::hostop_addr(p, ee_won_net::fwhost::EE_WON_FWOP_PUBLIC_ADDR);
             // SAFETY: the address, live over the call
-            unsafe { crate::lobbyprv::ee_won_lobbyprv_set_public_addr(&addr) };
+            crate::lobbyprv::set_public_addr(&addr);
             0
         }
         // `mAddr = FW(a)->GetCurAddr()`; the accepted socket of op a from `mAddr`'s host
@@ -1332,7 +1255,7 @@ pub(crate) fn logic_op(
 /// DialogLogic's `RunOp` case, `logic->RunOp((AsyncOp*)a, new ShellCompletion(logic, DlgStatusOp), b)`, in the game
 /// (`None`: the host's).
 pub(crate) fn dlg_op(logic: *mut c_void, op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isize) -> Option<isize> {
-    if !is_made(logic) && shell_cpp().is_none() {
+    if !is_made(logic) {
         return None;
     }
     match op {
@@ -1373,7 +1296,7 @@ pub(crate) fn lobby_op(
 ) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgCall as LD;
     use crate::lobbyhost::EeWonLobbyOp as L;
-    if !is_made(logic) && shell_cpp().is_none() {
+    if !is_made(logic) {
         return None;
     }
     match op {
@@ -1482,99 +1405,17 @@ pub(crate) fn lobby_op(
 /// Frees the kind's Rust object (the shell's destructor).
 ///
 /// # Safety
-/// `rust` is the object the shell's maker returned for `kind`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_free(kind: EeWonLogicShellKind, rust: *mut c_void) {
-    // SAFETY (each arm): the contract
+/// Frees a logic shell's Rust object (`rust` returned by the shell's maker for `kind`).
+pub fn ee_won_logicshell_free(kind: EeWonLogicShellKind, rust: *mut c_void) {
     match kind {
-        EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => unsafe {
+        EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => {
             ee_won_logic_free(rust as *mut EeWonLogic)
-        },
-        EeWonLogicShellKind::Dialog => unsafe { ee_won_dlglogic_free(rust as *mut EeWonDlgLogic) },
-        EeWonLogicShellKind::Routing => unsafe { ee_won_routelogic_free(rust as *mut EeWonRouteLogic) },
-        EeWonLogicShellKind::Staging => unsafe { ee_won_staging_free(rust as *mut EeWonStaging) },
-        EeWonLogicShellKind::Lan => unsafe { ee_won_lan_free(rust as *mut EeWonLan) },
+        }
+        EeWonLogicShellKind::Dialog => ee_won_dlglogic_free(rust as *mut EeWonDlgLogic),
+        EeWonLogicShellKind::Routing => ee_won_routelogic_free(rust as *mut EeWonRouteLogic),
+        EeWonLogicShellKind::Staging => ee_won_staging_free(rust as *mut EeWonStaging),
+        EeWonLogicShellKind::Lan => ee_won_lan_free(rust as *mut EeWonLan),
     }
-}
-
-/// A route as numbers, for the golden driver (won_shell36_test): the target (0 none, 1 logic, 2 dialog, 3 routing,
-/// 4 staging, 5 LAN), the call's number, its arguments, the answer of a call-less route, and a completion's
-/// `checked`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeWonLogicShellRoute {
-    pub target: i32,
-    pub call: u32,
-    pub args: [isize; 4],
-    pub answer: isize,
-    pub checked: bool,
-}
-
-fn describe(r: Route, checked: bool) -> EeWonLogicShellRoute {
-    let (target, call, args, answer) = match r {
-        Route::Answer(x) => (0, 0, [0; 4], x),
-        Route::Logic(k, a, b) => (1, k as u32, [a, b, 0, 0], 0),
-        Route::Dlg(k, a) => (2, k as u32, [a, 0, 0, 0], 0),
-        Route::Routing(k, a, b) => (3, k as u32, [a, b, 0, 0], 0),
-        Route::Staging(k, a, b, c, d) => (4, k as u32, [a, b, c, d], 0),
-        Route::Lan(k, a, b, c, d) => (5, k as u32, [a, b, c, d], 0),
-    };
-    EeWonLogicShellRoute { target, call, args, answer, checked }
-}
-
-/// [`route`] as numbers.
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_route(
-    kind: EeWonLogicShellKind,
-    v: EeWonLogicShellV,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> EeWonLogicShellRoute {
-    describe(route(kind, v, a, b, c, d), false)
-}
-
-/// [`done_route`] as numbers (target -1: not this kind's completion).
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_done_route(
-    kind: EeWonLogicShellKind,
-    done: EeWonLogicShellDone,
-    code: isize,
-    op: isize,
-) -> EeWonLogicShellRoute {
-    match done_route(kind, done, code, op) {
-        Some((r, checked)) => describe(r, checked),
-        None => EeWonLogicShellRoute { target: -1, ..Default::default() },
-    }
-}
-
-/// The `i`th dialog of `kind`'s InitComponent for the golden driver (false past the last).
-///
-/// # Safety
-/// The out pointers are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_dialog(
-    kind: EeWonLogicShellKind,
-    i: usize,
-    slot: *mut i32,
-    dlg_kind: *mut EeWonLobbyDlgKind,
-    name: *mut *const c_char,
-    file: *mut *const c_char,
-    line: *mut i32,
-) -> bool {
-    let Some(r) = dialogs(kind).get(i) else {
-        return false;
-    };
-    // SAFETY: the contract
-    unsafe {
-        *slot = r.slot;
-        *dlg_kind = r.kind;
-        *name = r.name.as_ptr();
-        *file = r.file.as_ptr();
-        *line = r.line;
-    }
-    true
 }
 
 #[cfg(test)]

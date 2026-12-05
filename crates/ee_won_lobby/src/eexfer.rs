@@ -14,6 +14,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ffi::c_void;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use ee_won_gui::guistrobj::{data_units, gstr_ref, gstr_release, EeWonGstr, EE_WON_GSTR_WCHAR};
 use ee_won_net::status::{WS_FAILED_TO_OPEN_FILE, WS_SUCCESS, WS_TIMED_OUT};
@@ -147,15 +148,14 @@ pub enum EeWonEeXferSendCall {
 }
 
 /// The host: `(object, op, a, b, c) -> result`.
-pub type EeWonEeXferHostFn =
-    Option<unsafe extern "C" fn(obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> isize>;
+pub type EeWonEeXferHostFn = Option<fn(obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> isize>;
 
 const CHUNK: usize = 0x2000;
 
 fn host_call(
     host: EeWonEeXferHostFn,
     obj: *mut c_void,
-    xfer: *const EeWonEeXfer,
+    xfer: Option<&EeWonEeXfer>,
     op: EeWonEeXferOp,
     a: isize,
     b: isize,
@@ -175,8 +175,7 @@ fn host_call(
         }
     }
     match host {
-        // SAFETY: the host's contract (an op on its own object)
-        Some(h) => unsafe { h(obj, op, a, b, c) },
+        Some(h) => h(obj, op, a, b, c),
         None => 0,
     }
 }
@@ -198,7 +197,7 @@ fn game_xfer_op(
     c: isize,
     host: EeWonEeXferHostFn,
     obj: *mut c_void,
-    xfer: *const EeWonEeXfer,
+    xfer: Option<&EeWonEeXfer>,
 ) -> Option<isize> {
     use ee_won_net::cppcore::EeWonCoreSocketOp as Kind;
     use std::ptr::null_mut;
@@ -236,13 +235,12 @@ fn game_xfer_op(
         // R6 WON round 53 (EELobbyGlueHost.cpp's transfer host, gone): the sockets, their completions and ops on
         // their Rust objects, the host's address the transfer's
         Op::Bind => Some(ee_won_net::cppnet::socket_bind_local(a as *mut c_void, b as u16) as isize),
-        // SAFETY: the transfer's live Rust object (the op came from it)
-        Op::HostValid => Some(unsafe { (*xfer).address.borrow().valid } as isize),
+        Op::HostValid => Some(xfer.is_some_and(|x| x.state.lock().unwrap().address.valid) as isize),
         Op::NewQueueSocket => Some(ee_won_net::cppnet::new_queue_socket(0) as isize),
         Op::SetRepeatCompletion | Op::SetCloseCompletion | Op::OpSetCompletion | Op::OpSetProgress => {
             let call = if op == Op::OpSetProgress { EeWonEeXferCall::OnProgress } else { xfer_call(b) };
-            // SAFETY: the transfer's shell and Rust object
-            let completion = unsafe { ee_won_eexfer_completion(obj, xfer, call) };
+            let handle = xfer.map_or(0, |x| x.state.lock().unwrap().handle);
+            let completion = ee_won_eexfer_completion(obj, handle as *const EeWonEeXfer, call);
             let s = a as *mut c_void;
             match op {
                 Op::SetRepeatCompletion => ee_won_net::cppnet::queue_set_repeat_completion(s, completion),
@@ -267,8 +265,7 @@ fn game_xfer_op(
             Some(0)
         }
         Op::QueueConnect => {
-            // SAFETY: as HostValid's
-            let address = unsafe { (*xfer).address.borrow().clone() };
+            let address = xfer.map(|x| x.state.lock().unwrap().address.clone()).unwrap_or_default();
             let o = ee_won_net::cppnet::new_socket_op(Kind::Connect, null_mut(), null_mut(), Some(&address), 0);
             ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
             Some(0)
@@ -286,17 +283,14 @@ fn game_xfer_op(
         Op::GameProgress => {
             let ee = crate::modelobj::shell_ee(a);
             if !ee.is_null() {
-                // SAFETY: the live game's Rust object
-                unsafe {
-                    crate::eegame::ee_won_eegame_call(
-                        ee,
-                        crate::eegame::EeWonEeGameCall::UpdateTransferProgress,
-                        b,
-                        c,
-                        0,
-                        0,
-                    )
-                };
+                crate::eegame::ee_won_eegame_call(
+                    ee,
+                    crate::eegame::EeWonEeGameCall::UpdateTransferProgress,
+                    b,
+                    c,
+                    0,
+                    0,
+                );
             }
             Some(0)
         }
@@ -343,23 +337,28 @@ fn c_path(path: &[u8]) -> Vec<u8> {
     p
 }
 
+#[derive(Default)]
+struct XferState {
+    handle: usize,
+    connection: isize,
+    clients: BTreeSet<usize>,
+    path: Vec<u8>,
+    local_size: u32,
+    local_checksum: u32,
+    size: u32,
+    checksum: u32,
+    last_progress: u32,
+    /// `mName` (+0x30): the host's file name, one counted reference to its text (0: the empty text).
+    name: usize,
+    /// `mHost` (+0x3c): the host's address the download connects to.
+    address: ee_won_net::ipobj::EeWonIpAddr,
+}
+
 /// One transfer.
 pub struct EeWonEeXfer {
-    obj: *mut c_void,
+    obj: usize,
     host: EeWonEeXferHostFn,
-    connection: Cell<isize>,
-    clients: RefCell<BTreeSet<usize>>,
-    path: RefCell<Vec<u8>>,
-    local_size: Cell<u32>,
-    local_checksum: Cell<u32>,
-    size: Cell<u32>,
-    checksum: Cell<u32>,
-    last_progress: Cell<u32>,
-    /// `mName` (+0x30): the host's file name, one counted reference to its text (null: the empty text; the
-    /// shell's GUIString member until R6 WON lobby and network round 41)
-    name: Cell<*mut EeWonGstr>,
-    /// `mHost` (+0x3c): the host's address the download connects to (the shell's IPAddr until R6 WON round 53)
-    address: RefCell<ee_won_net::ipobj::EeWonIpAddr>,
+    state: Mutex<XferState>,
 }
 
 impl Drop for EeWonEeXfer {
@@ -372,30 +371,17 @@ type Op = EeWonEeXferOp;
 
 impl EeWonEeXfer {
     pub fn new(obj: *mut c_void, host: EeWonEeXferHostFn) -> Self {
-        EeWonEeXfer {
-            obj,
-            host,
-            connection: Cell::new(0),
-            clients: RefCell::new(BTreeSet::new()),
-            path: RefCell::new(Vec::new()),
-            local_size: Cell::new(0),
-            local_checksum: Cell::new(0),
-            size: Cell::new(0),
-            checksum: Cell::new(0),
-            last_progress: Cell::new(0),
-            name: Cell::new(std::ptr::null_mut()),
-            address: RefCell::new(Default::default()),
-        }
+        EeWonEeXfer { obj: obj as usize, host, state: Mutex::new(XferState::default()) }
     }
 
     /// `mHost = address` (the lobby game's address).
     pub(crate) fn set_address(&self, address: ee_won_net::ipobj::EeWonIpAddr) {
-        *self.address.borrow_mut() = address;
+        self.state.lock().unwrap().address = address;
     }
 
     /// `mHost.SetPort(port)`.
     pub(crate) fn set_address_port(&self, port: u16) {
-        self.address.borrow_mut().set_port(port);
+        self.state.lock().unwrap().address.set_port(port);
     }
 
     /// `mName = EELobbyStr(text)` (`text` a lobby text or 0, the empty text).
@@ -405,7 +391,7 @@ impl EeWonEeXfer {
             // SAFETY: a live text (the caller's); the reference this now holds
             unsafe { gstr_ref(p) };
         }
-        let old = self.name.replace(p);
+        let old = std::mem::replace(&mut self.state.lock().unwrap().name, p as usize) as *mut EeWonGstr;
         if !old.is_null() {
             // SAFETY: the reference this held
             unsafe { gstr_release(old) };
@@ -414,8 +400,8 @@ impl EeWonEeXfer {
 
     /// `mName.mData.get()` (borrowed).
     pub(crate) fn name(&self) -> isize {
-        let p = self.name.get();
-        if p.is_null() {
+        let p = self.state.lock().unwrap().name;
+        if p == 0 {
             ee_won_gui::guistrobj::ee_won_gstr_empty() as isize
         } else {
             p as isize
@@ -426,7 +412,7 @@ impl EeWonEeXfer {
     /// and the file's name, as the game's narrow text.
     pub(crate) fn set_saves_path(&self) {
         let mut path = SAVED_GAMES.to_vec();
-        let p = self.name.get();
+        let p = self.state.lock().unwrap().name as *mut EeWonGstr;
         if !p.is_null() {
             // SAFETY: the text this holds
             let units = unsafe { data_units(p.cast()) };
@@ -436,13 +422,16 @@ impl EeWonEeXfer {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        host_call(self.host, self.obj, self, op, a, b, c)
+        host_call(self.host, self.obj as *mut c_void, Some(self), op, a, b, c)
     }
 
     fn set_path(&self, path: &[u8]) {
-        *self.path.borrow_mut() = path.to_vec();
-        self.local_checksum.set(0);
-        self.local_size.set(0);
+        {
+            let mut s = self.state.lock().unwrap();
+            s.path = path.to_vec();
+            s.local_checksum = 0;
+            s.local_size = 0;
+        }
         let p = c_path(path);
         let mut size = 0u32;
         let mut checksum = 0u32;
@@ -452,17 +441,19 @@ impl EeWonEeXfer {
             &mut size as *mut u32 as isize,
             &mut checksum as *mut u32 as isize,
         );
-        self.local_size.set(size);
-        self.local_checksum.set(checksum);
+        let mut s = self.state.lock().unwrap();
+        s.local_size = size;
+        s.local_checksum = checksum;
     }
 
     fn is_file_here(&self) -> bool {
-        self.size.get() == self.local_size.get() && self.checksum.get() == self.local_checksum.get()
+        let s = self.state.lock().unwrap();
+        s.size == s.local_size && s.checksum == s.local_checksum
     }
 
     /// A client's socket into the set, with a reference (none when it was there).
     fn insert_client(&self, socket: isize) {
-        let fresh = self.clients.borrow_mut().insert(socket as usize);
+        let fresh = self.state.lock().unwrap().clients.insert(socket as usize);
         if fresh {
             self.op(Op::AddRef, socket, 0, 0);
         }
@@ -470,7 +461,7 @@ impl EeWonEeXfer {
 
     fn on_client_closed(&self, op: isize) {
         let socket = self.op(Op::OpSocket, op, 0, 0);
-        let had = self.clients.borrow_mut().remove(&(socket as usize));
+        let had = self.state.lock().unwrap().clients.remove(&(socket as usize));
         if had {
             self.op(Op::Release, socket, 0, 0);
         }
@@ -482,7 +473,7 @@ impl EeWonEeXfer {
         }
         let socket = self.op(Op::AcceptedSocket, op, 0, 0);
         self.insert_client(socket);
-        let path = self.path.borrow().clone();
+        let path = self.state.lock().unwrap().path.clone();
         self.op(Op::QueueSend, socket, path.as_ptr() as isize, path.len() as isize);
     }
 
@@ -492,18 +483,22 @@ impl EeWonEeXfer {
             return;
         }
         let time = self.op(Op::Time, 0, 0, 0) as u32;
-        if time.wrapping_sub(self.last_progress.get()) < 1000 {
-            return;
-        }
-        self.last_progress.set(time);
+        let size = {
+            let mut s = self.state.lock().unwrap();
+            if time.wrapping_sub(s.last_progress) < 1000 {
+                return;
+            }
+            s.last_progress = time;
+            s.size
+        };
         let read = self.op(Op::BytesRead, op, 0, 0);
-        self.op(Op::GameProgress, game, read as i32 as isize, self.size.get() as i32 as isize);
+        self.op(Op::GameProgress, game, read as i32 as isize, size as i32 as isize);
     }
 
     fn on_file_received(&self, op: isize) {
         let game = self.op(Op::MyGame, 0, 0, 0);
         if game != 0 && self.op(Op::Succeeded, op, 0, 0) != 0 {
-            let size = self.size.get() as i32 as isize;
+            let size = self.state.lock().unwrap().size as i32 as isize;
             self.op(Op::GameProgress, game, size, size);
         }
     }
@@ -511,7 +506,7 @@ impl EeWonEeXfer {
     fn serve(&self, port: u16) -> isize {
         self.stop();
         let socket = self.op(Op::NewSocket, 0, 0, 0);
-        self.connection.set(socket);
+        self.state.lock().unwrap().connection = socket;
         let status = self.op(Op::Bind, socket, port as isize, 0);
         if status != 0 {
             return status;
@@ -526,34 +521,34 @@ impl EeWonEeXfer {
 
     fn stop(&self) {
         self.close_clients();
-        let c = self.connection.get();
+        let c = self.state.lock().unwrap().connection;
         if c != 0 {
             self.op(Op::Kill, c, 0, 0);
-            self.connection.set(0);
+            self.state.lock().unwrap().connection = 0;
             self.op(Op::Release, c, 0, 0);
         }
     }
 
     fn close_clients(&self) {
-        let clients: Vec<usize> = self.clients.borrow().iter().copied().collect();
+        let clients: Vec<usize> = self.state.lock().unwrap().clients.iter().copied().collect();
         for &s in &clients {
             self.op(Op::Kill, s as isize, 0, 0);
         }
-        let clients: Vec<usize> = std::mem::take(&mut *self.clients.borrow_mut()).into_iter().collect();
+        let clients: Vec<usize> = std::mem::take(&mut self.state.lock().unwrap().clients).into_iter().collect();
         for s in clients {
             self.op(Op::Release, s as isize, 0, 0);
         }
     }
 
     fn download(&self) {
-        let empty = self.path.borrow().is_empty();
+        let empty = self.state.lock().unwrap().path.is_empty();
         if empty || self.op(Op::HostValid, 0, 0, 0) == 0 {
             return;
         }
         let time = self.op(Op::Time, 0, 0, 0) as u32;
-        self.last_progress.set(time);
+        self.state.lock().unwrap().last_progress = time;
         let socket = self.op(Op::NewSocket, 0, 0, 0);
-        let path = self.path.borrow().clone();
+        let path = self.state.lock().unwrap().path.clone();
         self.op(Op::QueueDownload, socket, path.as_ptr() as isize, path.len() as isize);
         self.insert_client(socket);
         self.op(Op::Release, socket, 0, 0); // the local SmartPtr
@@ -572,8 +567,9 @@ impl EeWonEeXfer {
                 self.set_path(&path);
             }
             C::SetFileInfo => {
-                self.size.set(a as u32);
-                self.checksum.set(b as u32);
+                let mut s = self.state.lock().unwrap();
+                s.size = a as u32;
+                s.checksum = b as u32;
             }
             C::IsFileHere => return self.is_file_here() as isize,
             C::Serve => return self.serve(a as u16),
@@ -585,17 +581,18 @@ impl EeWonEeXfer {
             C::OnProgress => self.on_progress(a),
             C::OnFileReceived => self.on_file_received(a),
             C::Field => {
+                let s = self.state.lock().unwrap();
                 return match a {
-                    0 => self.local_size.get() as isize,
-                    1 => self.local_checksum.get() as isize,
-                    2 => self.size.get() as isize,
-                    3 => self.checksum.get() as isize,
-                    4 => self.last_progress.get() as isize,
-                    5 => self.connection.get(),
-                    6 => self.clients.borrow().len() as isize,
-                    7 => self.path.borrow().len() as isize,
+                    0 => s.local_size as isize,
+                    1 => s.local_checksum as isize,
+                    2 => s.size as isize,
+                    3 => s.checksum as isize,
+                    4 => s.last_progress as isize,
+                    5 => s.connection,
+                    6 => s.clients.len() as isize,
+                    7 => s.path.len() as isize,
                     _ => 0,
-                }
+                };
             }
         }
         0
@@ -603,11 +600,11 @@ impl EeWonEeXfer {
 
     /// The shell's destructor: the members' references given back (the clients, then the listening socket).
     fn release_all(&self) {
-        let clients: Vec<usize> = std::mem::take(&mut *self.clients.borrow_mut()).into_iter().collect();
+        let clients: Vec<usize> = std::mem::take(&mut self.state.lock().unwrap().clients).into_iter().collect();
         for s in clients {
             self.op(Op::Release, s as isize, 0, 0);
         }
-        let c = self.connection.replace(0);
+        let c = std::mem::replace(&mut self.state.lock().unwrap().connection, 0);
         if c != 0 {
             self.op(Op::Release, c, 0, 0);
         }
@@ -692,7 +689,7 @@ impl EeWonEeXferSend {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        host_call(self.host, self.obj, std::ptr::null(), op, a, b, c)
+        host_call(self.host, self.obj, None, op, a, b, c)
     }
 
     fn close_file(&self) {
@@ -778,102 +775,62 @@ impl ee_won_net::sockops::SocketBody for EeWonEeXferSend {
     }
 }
 
-// ---- the C ABI
+// ---- Safe 1-based handle table for EeWonEeXfer
 
-/// A new transfer for the C++ shell `obj`.
-#[no_mangle]
-pub extern "C" fn ee_won_eexfer_new(obj: *mut c_void, host: EeWonEeXferHostFn) -> *mut EeWonEeXfer {
-    Box::into_raw(Box::new(EeWonEeXfer::new(obj, host)))
+static XFERS: OnceLock<Mutex<Vec<Option<Arc<EeWonEeXfer>>>>> = OnceLock::new();
+
+fn xfers() -> std::sync::MutexGuard<'static, Vec<Option<Arc<EeWonEeXfer>>>> {
+    XFERS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap()
+}
+
+pub(crate) fn with_xfer<R>(p: *const EeWonEeXfer, f: impl FnOnce(&EeWonEeXfer) -> R) -> Option<R> {
+    let id = p as usize;
+    let x = {
+        let g = xfers();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    }?;
+    Some(f(&x))
+}
+
+/// A new transfer for the shell `obj`.
+pub fn ee_won_eexfer_new(obj: *mut c_void, host: EeWonEeXferHostFn) -> *mut EeWonEeXfer {
+    let x = Arc::new(EeWonEeXfer::new(obj, host));
+    let mut g = xfers();
+    let idx = if let Some(pos) = g.iter().position(|s| s.is_none()) {
+        g[pos] = Some(Arc::clone(&x));
+        pos + 1
+    } else {
+        g.push(Some(Arc::clone(&x)));
+        g.len()
+    };
+    x.state.lock().unwrap().handle = idx;
+    idx as *mut EeWonEeXfer
 }
 
 /// The shell's destructor.
-///
-/// # Safety
-/// `p` came from [`ee_won_eexfer_new`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_free(p: *mut EeWonEeXfer) {
-    if !p.is_null() {
-        // SAFETY: the contract
-        let x = unsafe { Box::from_raw(p) };
+pub fn ee_won_eexfer_free(p: *mut EeWonEeXfer) {
+    let id = p as usize;
+    let x = {
+        let mut g = xfers();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    };
+    if let Some(x) = x {
         x.release_all();
     }
 }
 
 /// A method of the transfer.
-///
-/// # Safety
-/// `p` is a live transfer; the host's calls may come back into it (a completion run at once).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_call(p: *const EeWonEeXfer, call: EeWonEeXferCall, a: isize, b: isize) -> isize {
-    // SAFETY: the contract; the state is in cells, no borrow is held across a host call
-    match unsafe { p.as_ref() } {
-        Some(x) => x.call(call, a, b),
-        None => 0,
-    }
+pub fn ee_won_eexfer_call(p: *const EeWonEeXfer, call: EeWonEeXferCall, a: isize, b: isize) -> isize {
+    with_xfer(p, |x| x.call(call, a, b)).unwrap_or(0)
 }
 
-/// `new EELobbyTransferCompletion(transfer, call)` (`LobbyCompletion<EELobbyFileTransfer>`, EELobbyGlueHost.cpp's
-/// class until R6 WON round 52): a Rust-made completion holding the C++ shell `obj` whose call runs the transfer
-/// `p`'s method `call` with the op on the window thread; no reference taken yet.
-///
-/// # Safety
-/// `obj` is the live C++ transfer that owns `p`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_completion(
-    obj: *mut c_void,
-    p: *const EeWonEeXfer,
-    call: EeWonEeXferCall,
-) -> *mut c_void {
+/// `new EELobbyTransferCompletion(transfer, call)`: a Rust-made completion holding the shell `obj` whose call runs
+/// the transfer `p`'s method `call` with the op on the window thread; no reference taken yet.
+pub fn ee_won_eexfer_completion(obj: *mut c_void, p: *const EeWonEeXfer, call: EeWonEeXferCall) -> *mut c_void {
     let p = p as usize;
     crate::logicshell::lobby_completion(obj, move |_, op| {
-        // SAFETY: the transfer lives while its shell (held by the completion) does
-        unsafe { ee_won_eexfer_call(p as *const EeWonEeXfer, call, op as isize, 0) };
+        ee_won_eexfer_call(p as *const EeWonEeXfer, call, op as isize, 0);
     })
-}
-
-/// A new send op for the C++ shell `obj`, of the file at `path` (`len` bytes).
-///
-/// # Safety
-/// `path` holds `len` readable bytes (or `len` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_send_new(
-    obj: *mut c_void,
-    host: EeWonEeXferHostFn,
-    path: *const u8,
-    len: usize,
-) -> *mut EeWonEeXferSend {
-    let p = if path.is_null() || len == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(path, len) }
-    };
-    Box::into_raw(Box::new(EeWonEeXferSend::new(obj, host, p)))
-}
-
-/// The send op's destructor (the file is not closed: the op's cleanup does that).
-///
-/// # Safety
-/// `p` came from [`ee_won_eexfer_send_new`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_send_free(p: *mut EeWonEeXferSend) {
-    if !p.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(p) });
-    }
-}
-
-/// A virtual of the send op.
-///
-/// # Safety
-/// `p` is a live send op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eexfer_send_call(p: *const EeWonEeXferSend, call: EeWonEeXferSendCall) -> i32 {
-    // SAFETY: the contract
-    match unsafe { p.as_ref() } {
-        Some(s) => s.call(call),
-        None => 0,
-    }
 }
 
 #[cfg(test)]

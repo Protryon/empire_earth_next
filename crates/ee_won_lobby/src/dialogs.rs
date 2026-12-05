@@ -147,29 +147,6 @@ pub extern "C" fn ee_won_dlg_status_pad(label_height: i32, line_height: i32) -> 
     status_pad(label_height, line_height).unwrap_or(-1)
 }
 
-/// `status_extra_width`: false when the dialog keeps its shape, else true with the extra width in `out`.
-///
-/// # Safety
-/// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_status_extra_width(
-    new_width: i32,
-    new_height: i32,
-    root_height: i32,
-    width_change: i32,
-    old_width: i32,
-    out: *mut i32,
-) -> bool {
-    match status_extra_width(new_width, new_height, root_height, width_change, old_width) {
-        Some(e) => {
-            // SAFETY: writable (the contract)
-            unsafe { *out = e };
-            true
-        }
-        None => false,
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_dlg_status_young(now: u32, start: u32) -> bool {
     status_young(now, start)

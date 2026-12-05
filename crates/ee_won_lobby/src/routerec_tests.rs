@@ -57,7 +57,7 @@ fn new_shell(kind: Option<EeWonModelKind>, text: Option<String>) -> isize {
     });
     if let Some(k) = kind {
         // SAFETY: a new shell
-        sh(s).model = unsafe { ee_won_model_new(s as *mut c_void, k, host, empty() as *mut c_void) };
+        sh(s).model = ee_won_model_new(s as *mut c_void, k, host, empty() as *mut c_void);
     }
     s
 }
@@ -91,7 +91,7 @@ fn rel(p: isize) {
     });
     if !model.is_null() {
         // SAFETY: the shell's model, freed once
-        unsafe { ee_won_model_free(model) };
+        ee_won_model_free(model);
     }
     // SAFETY: the shell's box
     drop(unsafe { Box::from_raw(p as *mut Shell) });
@@ -132,7 +132,7 @@ fn summary(game: isize, data: &[u8]) -> isize {
     answer
 }
 
-unsafe extern "C" fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
+fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonModelOp as O;
     match op {
         O::AddRef => {
@@ -172,7 +172,7 @@ unsafe extern "C" fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isi
 
 fn get(s: isize, f: EeWonModelField) -> isize {
     // SAFETY: a live model
-    unsafe { ee_won_model_get(sh(s).model, f) }
+    ee_won_model_get(sh(s).model, f)
 }
 fn call(s: isize, k: EeWonModelCall, a: isize) -> isize {
     // SAFETY: a live model, the call's argument

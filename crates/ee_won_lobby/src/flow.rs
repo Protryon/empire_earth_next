@@ -492,31 +492,21 @@ pub extern "C" fn ee_won_init_document_bytes(length: usize) -> usize {
     document_bytes(length)
 }
 
-/// InitLogic's `SaveTOU` (InitLogic.cpp's InitSaveTOU over a FileWriter until R6 WON lobby and network round 37): the
-/// terms-of-use `document` written to `path` without its last byte ([`document_bytes`]); a read-only file is made
-/// writable and opened again. True unless the write failed: a file that does not open counts as written.
-///
-/// # Safety
-/// `path` is a C string; `document` holds `length` bytes (or is NULL for none).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_init_save_tou(
-    path: *const std::ffi::c_char,
-    document: *const u8,
-    length: usize,
-) -> bool {
-    // SAFETY: the caller's C string
-    let name = unsafe { std::ffi::CStr::from_ptr(path) }.to_bytes();
+/// InitLogic's `SaveTOU`: the terms-of-use `document` written to `path` without its last byte ([`document_bytes`]);
+/// a read-only file is made writable and opened again. True unless the write failed: a file that does not open counts
+/// as written.
+pub fn save_tou(path: &std::ffi::CStr, document: &[u8]) -> bool {
+    let name = path.to_bytes();
     let mut writer = ee_won_net::file::EeWonFileWriter::new();
-    // SAFETY: as above
-    let opened = unsafe { writer.open(path) }
+    // SAFETY: `path` is a valid NUL-terminated C string
+    let opened = unsafe { writer.open(path.as_ptr()) }
         || (!name.is_empty() && {
             ee_won_net::wonfile::EeWonFile::new(name).set_read_only(false);
             // SAFETY: as above
-            unsafe { writer.open(path) }
+            unsafe { writer.open(path.as_ptr()) }
         });
-    let n = document_bytes(length);
-    // SAFETY: the caller's bytes
-    let written = !opened || n == 0 || writer.write(unsafe { std::slice::from_raw_parts(document, n) }) == 0;
+    let n = document_bytes(document.len());
+    let written = !opened || n == 0 || writer.write(&document[..n]) == 0;
     writer.close();
     written
 }
@@ -524,31 +514,6 @@ pub unsafe extern "C" fn ee_won_init_save_tou(
 #[no_mangle]
 pub extern "C" fn ee_won_init_event(kind: i32) -> i32 {
     init_event(kind)
-}
-
-/// `cross_promotion`: the link, then the image, each through the sink (each given once, maybe empty).
-///
-/// # Safety
-/// `doc` holds `length` bytes (or is NULL); the sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_init_cross_promotion(
-    doc: *const u8,
-    length: usize,
-    link: ee_won_net::ffi::EeWonByteSink,
-    image: ee_won_net::ffi::EeWonByteSink,
-    context: *mut std::ffi::c_void,
-) {
-    let d = if doc.is_null() || length == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `length` bytes (the contract)
-        unsafe { std::slice::from_raw_parts(doc, length) }
-    };
-    let (l, i) = cross_promotion(d);
-    unsafe {
-        ee_won_net::ffi::give(link, context, &l);
-        ee_won_net::ffi::give(image, context, &i);
-    }
 }
 
 #[cfg(test)]

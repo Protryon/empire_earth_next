@@ -74,18 +74,8 @@ pub enum EeWonScrollTextCall {
 }
 
 /// The host: `(component, op, a, b, x, y, w, h) -> result`.
-pub type EeWonScrollTextHostFn = Option<
-    unsafe extern "C" fn(
-        comp: *mut c_void,
-        op: EeWonScrollTextOp,
-        a: isize,
-        b: isize,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-    ) -> isize,
->;
+pub type EeWonScrollTextHostFn =
+    Option<fn(comp: *mut c_void, op: EeWonScrollTextOp, a: isize, b: isize, x: i32, y: i32, w: i32, h: i32) -> isize>;
 
 use EeWonScrollTextOp as Op;
 
@@ -152,8 +142,7 @@ impl EeWonScrollText {
             }
         }
         match self.host {
-            // SAFETY: the host is the C++ component's (or a test's), called with the component it was given for
-            Some(f) => unsafe { f(self.comp, op, a, b, x, y, w, h) },
+            Some(f) => f(self.comp, op, a, b, x, y, w, h),
             None => 0,
         }
     }
@@ -368,11 +357,23 @@ fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize,
     BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The scrolling text of the C++ `ScrollingTextComponent*` `comp` (its `mScroll`), or None.
-pub(crate) fn of_comp<'a>(comp: isize) -> Option<&'a EeWonScrollText> {
+thread_local! {
+    static SCROLLS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonScrollText>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn scroll_get(p: *const EeWonScrollText) -> Option<std::rc::Rc<EeWonScrollText>> {
+    let id = p as usize;
+    SCROLLS.with(|cell| {
+        let v = cell.borrow();
+        id.checked_sub(1).and_then(|i| v.get(i).and_then(|s| s.clone()))
+    })
+}
+
+/// The scrolling text of `comp`, or None.
+pub(crate) fn of_comp(comp: isize) -> Option<std::rc::Rc<EeWonScrollText>> {
     let p = by_comp().get(&(comp as usize)).copied()? as *const EeWonScrollText;
-    // SAFETY: a live object (removed from the map before it is freed); the caller holds the component
-    unsafe { p.as_ref() }
+    scroll_get(p)
 }
 
 /// `ComponentFlag_Clip`.
@@ -381,7 +382,7 @@ const FLAG_CLIP: isize = 0x2000;
 /// The game's scrolling text's layer: `Paint` and `TimerEvent` (always true), the classes below for the rest.
 ///
 /// # Safety
-/// `obj` the component's live scrolling text; `a` the paint's Graphics.
+/// `a` the paint's Graphics.
 unsafe extern "C" fn scroll_layer(
     _me: *mut c_void,
     obj: *mut c_void,
@@ -392,11 +393,10 @@ unsafe extern "C" fn scroll_layer(
     done: *mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
-    // SAFETY: the layer's object (the contract)
-    let st = unsafe { &*(obj as *const EeWonScrollText) };
+    let st = obj as *const EeWonScrollText;
     match k {
-        K::Paint => st.call(EeWonScrollTextCall::Paint, a, 0),
-        K::TimerEvent => st.call(EeWonScrollTextCall::Timer, a, 0),
+        K::Paint => ee_won_scrolltext_call(st, EeWonScrollTextCall::Paint, a, 0),
+        K::TimerEvent => ee_won_scrolltext_call(st, EeWonScrollTextCall::Timer, a, 0),
         _ => {
             // SAFETY: the dispatch's flag
             unsafe { *done = false };
@@ -406,17 +406,12 @@ unsafe extern "C" fn scroll_layer(
 }
 
 /// The scrolling text's end with its component: its lines and the object, then its layer popped.
-///
-/// # Safety
-/// `obj` the component's scrolling text, freed once.
 unsafe fn scroll_sub_free(c: isize, obj: isize) {
-    // SAFETY: the contract
-    unsafe { ee_won_scrolltext_free(obj as *mut EeWonScrollText) };
+    ee_won_scrolltext_free(obj as *mut EeWonScrollText);
     ee_won_gui::compkind::pop(c, Some(scroll_layer));
 }
 
-/// `new ScrollingTextComponent` in the game (R6 WON round 55: no C++ class): a Rust-made Component with its
-/// scrolling text and layer, clipped. No reference to it yet.
+/// `new ScrollingTextComponent` in the game: a Rust-made Component with its scrolling text and layer, clipped.
 pub(crate) fn make() -> isize {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Component, 0);
     let st = ee_won_scrolltext_new(c, None);
@@ -427,41 +422,42 @@ pub(crate) fn make() -> isize {
 }
 
 /// A new scrolling text for the component `comp`.
-#[no_mangle]
-pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> *mut EeWonScrollText {
-    let made = Box::into_raw(Box::new(EeWonScrollText::new(comp, host)));
+pub fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> *mut EeWonScrollText {
+    let x = std::rc::Rc::new(EeWonScrollText::new(comp, host));
+    let idx = SCROLLS.with(|cell| {
+        let mut v = cell.borrow_mut();
+        if let Some(pos) = v.iter().position(|slot| slot.is_none()) {
+            v[pos] = Some(x);
+            pos + 1
+        } else {
+            v.push(Some(x));
+            v.len()
+        }
+    });
+    let made = idx as *mut EeWonScrollText;
     by_comp().insert(comp as usize, made as usize);
     made
 }
 
 /// Frees the lines (front to back) and the object.
-///
-/// # Safety
-/// `st` came from `ee_won_scrolltext_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_scrolltext_free(st: *mut EeWonScrollText) {
-    if !st.is_null() {
-        by_comp().retain(|_, o| *o != st as usize);
-        // SAFETY: the contract
-        unsafe { (*st).free_lines() };
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(st) });
+pub fn ee_won_scrolltext_free(st: *mut EeWonScrollText) {
+    let id = st as usize;
+    let x = SCROLLS.with(|cell| {
+        let mut v = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| v.get_mut(i).and_then(Option::take))
+    });
+    if let Some(x) = x {
+        by_comp().retain(|_, o| *o != id);
+        x.free_lines();
     }
 }
 
 /// One inward call (`EeWonScrollTextCall`).
-///
-/// # Safety
-/// `st` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_scrolltext_call(
-    st: *const EeWonScrollText,
-    call: EeWonScrollTextCall,
-    a: isize,
-    b: isize,
-) -> isize {
-    // SAFETY: live (the contract)
-    unsafe { (*st).call(call, a, b) }
+pub fn ee_won_scrolltext_call(st: *const EeWonScrollText, call: EeWonScrollTextCall, a: isize, b: isize) -> isize {
+    match scroll_get(st) {
+        Some(x) => x.call(call, a, b),
+        None => 0,
+    }
 }
 
 #[cfg(test)]

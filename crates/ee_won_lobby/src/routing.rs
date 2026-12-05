@@ -202,35 +202,6 @@ pub extern "C" fn ee_won_routing_should_locate_friend(
     should_locate_friend(locating, on_current_server, server_count, connected, now, last_locate)
 }
 
-/// `default_server` over `count` servers: the index, or -1.
-///
-/// # Safety
-/// `servers` holds `count` entries (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routing_default_server(servers: *const EeWonServerPick, count: usize) -> i64 {
-    let s = if servers.is_null() || count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `count` entries (the contract)
-        unsafe { std::slice::from_raw_parts(servers, count) }
-    };
-    default_server(s).map_or(-1, |i| i as i64)
-}
-
-/// The (mask, flags) of `anonymous_flags` (`which` 0) or `dirty_word_flags` (1) into the outs.
-///
-/// # Safety
-/// Both outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routing_client_flags(which: i32, on: bool, out_mask: *mut u32, out_flags: *mut u32) {
-    let (m, f) = if which == 0 { anonymous_flags(on) } else { dirty_word_flags(on) };
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out_mask = m;
-        *out_flags = f;
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_routing_can_add_friend(count: usize) -> bool {
     can_add_friend(count)

@@ -1516,16 +1516,6 @@ pub(crate) fn net_member_count(kind: Kind) -> usize {
     }
 }
 
-/// `LobbyIsValidEmail` over `len` bytes at `email`.
-///
-/// # Safety
-/// `email` points at `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyctl_valid_email(email: *const u8, len: usize) -> bool {
-    // SAFETY: the contract
-    is_valid_email(unsafe { std::slice::from_raw_parts(email, len) })
-}
-
 #[cfg(test)]
 #[path = "netctl_tests.rs"]
 mod tests;

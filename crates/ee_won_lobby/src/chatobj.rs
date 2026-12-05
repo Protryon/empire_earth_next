@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
-use ee_won_net::chat::{self, units, CrtChat, EeWonChatText, Input, BROADCAST, EMOTE};
+use ee_won_net::chat::{self, CrtChat, Input, BROADCAST, EMOTE};
 use ee_won_net::strcase;
 
 /// A number of the parser.
@@ -231,184 +231,68 @@ impl EeWonChatParser {
     }
 }
 
-// ---- FFI (ChatCommandParser.cpp)
+// ---- Safe handle table for Rust-made `ChatCommandParser` shells
 
-unsafe fn units_of(text: *const c_void, count: usize, unit_size: u32) -> Vec<u32> {
-    // SAFETY: the caller's contract
-    unsafe { units(EeWonChatText { text, length: count }, unit_size) }
-}
+static PARSERS: std::sync::Mutex<Vec<Option<std::sync::Arc<std::sync::Mutex<EeWonChatParser>>>>> =
+    std::sync::Mutex::new(Vec::new());
 
-macro_rules! obj {
-    ($p:expr) => {
-        // SAFETY: a live parser (the caller's contract)
-        unsafe { &*$p }
-    };
-}
-macro_rules! obj_mut {
-    ($p:expr) => {
-        // SAFETY: a live parser, not otherwise borrowed (the caller's contract)
-        unsafe { &mut *$p }
-    };
-}
-
-/// A new parser (the constructor's state).
-#[no_mangle]
-pub extern "C" fn ee_won_chatparser_new() -> *mut EeWonChatParser {
-    Box::into_raw(Box::new(EeWonChatParser::new()))
-}
-/// Frees the parser.
-///
-/// # Safety
-/// `p` from `ee_won_chatparser_new` (or null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_free(p: *mut EeWonChatParser) {
-    if !p.is_null() {
-        // SAFETY: the caller's object
-        let x = unsafe { Box::from_raw(p) };
-        x.release_members();
-        drop(x);
+fn parser_alloc(p: EeWonChatParser) -> usize {
+    let mut g = PARSERS.lock().unwrap_or_else(|e| e.into_inner());
+    let arc = std::sync::Arc::new(std::sync::Mutex::new(p));
+    if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+        g[pos] = Some(arc);
+        pos + 1
+    } else {
+        g.push(Some(arc));
+        g.len()
     }
+}
+
+fn parser_get(handle: usize) -> std::sync::Arc<std::sync::Mutex<EeWonChatParser>> {
+    let g = PARSERS.lock().unwrap_or_else(|e| e.into_inner());
+    g.get(handle.wrapping_sub(1)).and_then(|s| s.as_ref()).expect("live ChatCommandParser handle").clone()
 }
 
 unsafe fn free_made_chatparser(data: *mut c_void) {
-    // SAFETY: `data` came from `ee_won_chatparser_new`
-    unsafe { ee_won_chatparser_free(data as *mut EeWonChatParser) };
-}
-
-/// A new Rust-made `ChatCommandParser` (`EeWonRcKind::Boxed`, 0 references; `EeWonChatParser*` at +16).
-pub fn made_new() -> *mut c_void {
-    ee_won_net::rckind::boxed_new(|_| ee_won_chatparser_new().cast(), free_made_chatparser)
-}
-
-/// The `EeWonChatParser*` inside a Rust-made `ChatCommandParser*`.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub fn made_parser(p: *const c_void) -> *mut EeWonChatParser {
-    if p.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: `p` is a live Rust-made `ChatCommandParser` (`RcBoxed`)
-    unsafe { ee_won_net::rckind::boxed_data(p) as *mut EeWonChatParser }
-}
-/// A number.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_number(p: *const EeWonChatParser, n: EeWonChatParserNumber) -> i64 {
-    obj!(p).number(n)
-}
-/// Sets a number.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_set_number(p: *mut EeWonChatParser, n: EeWonChatParserNumber, v: i64) {
-    obj_mut!(p).set_number(n, v)
-}
-/// A text (`count` gets its units), valid until the parser changes.
-///
-/// # Safety
-/// `p` is live, `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_text(
-    p: *const EeWonChatParser,
-    t: EeWonChatParserText,
-    count: *mut usize,
-) -> *const u32 {
-    let s = obj!(p).text(t);
-    // SAFETY: writable
-    unsafe { *count = s.len() };
-    s.as_ptr()
-}
-/// Sets a text (`count` units of `unit_size` bytes).
-///
-/// # Safety
-/// `p` is live; `text` holds the units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_set_text(
-    p: *mut EeWonChatParser,
-    t: EeWonChatParserText,
-    text: *const c_void,
-    count: usize,
-    unit_size: u32,
-) {
-    let v = unsafe { units_of(text, count, unit_size) };
-    obj_mut!(p).set_text(t, v)
-}
-/// `AddCommand`.
-///
-/// # Safety
-/// As `ee_won_chatparser_set_text`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_add_command(
-    p: *mut EeWonChatParser,
-    name: *const c_void,
-    count: usize,
-    unit_size: u32,
-    id: i32,
-) {
-    let v = unsafe { units_of(name, count, unit_size) };
-    obj_mut!(p).add_command(&v, id)
-}
-/// `GetCommandString`'s text (`count` gets its units), valid until the parser changes.
-///
-/// # Safety
-/// `p` is live, `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_command_string(
-    p: *const EeWonChatParser,
-    id: i32,
-    count: *mut usize,
-) -> *const u32 {
-    let s = obj!(p).command_string(id);
-    // SAFETY: writable
-    unsafe { *count = s.len() };
-    s.as_ptr()
-}
-/// `HandleInput` over the room's client names (`clients`, `client_count`; `has_clients` whether the parser has a
-/// list): the result; `target` gets the target client's position, or -1 for none.
-///
-/// # Safety
-/// `p` is live; the texts as `EeWonChatText` of `wchar_size` units; `target` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_handle_input(
-    p: *mut EeWonChatParser,
-    text: EeWonChatText,
-    clients: *const EeWonChatText,
-    client_count: usize,
-    has_clients: bool,
-    wchar_size: u32,
-    target: *mut i32,
-) -> bool {
-    let t = unsafe { units(text, wchar_size) };
-    let names: Vec<Vec<u32>> = if clients.is_null() || client_count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: `client_count` texts
-        unsafe { std::slice::from_raw_parts(clients, client_count) }
-            .iter()
-            .map(|&c| unsafe { units(c, wchar_size) })
-            .collect()
+    let handle = data as usize;
+    let removed = {
+        let mut g = PARSERS.lock().unwrap_or_else(|e| e.into_inner());
+        handle.checked_sub(1).and_then(|i| g.get_mut(i)).and_then(Option::take)
     };
-    let (ok, at) = obj_mut!(p).handle_input(&t, &names, has_clients);
-    // SAFETY: writable
-    unsafe { *target = at.map_or(-1, |i| i as i32) };
-    ok
+    if let Some(arc) = removed {
+        arc.lock().unwrap_or_else(|e| e.into_inner()).release_members();
+    }
+}
+
+/// A new Rust-made `ChatCommandParser` (`EeWonRcKind::Boxed`, 0 references).
+pub fn made_new() -> *mut c_void {
+    ee_won_net::rckind::boxed_new(|_| parser_alloc(EeWonChatParser::new()) as *mut c_void, free_made_chatparser)
+}
+
+fn shell_handle(shell: isize) -> usize {
+    // SAFETY: `shell` is a live Rust-made `ChatCommandParser` (`RcBoxed`)
+    unsafe { ee_won_net::rckind::boxed_data(shell as *const c_void) as usize }
+}
+
+/// Runs `f` with a shared reference to the `EeWonChatParser` of a Rust-made `ChatCommandParser` shell.
+pub(crate) fn with_parser<R>(shell: isize, f: impl FnOnce(&EeWonChatParser) -> R) -> R {
+    let arc = parser_get(shell_handle(shell));
+    let guard = arc.lock().unwrap_or_else(|e| e.into_inner());
+    f(&guard)
+}
+
+/// Runs `f` with a mutable reference to the `EeWonChatParser` of a Rust-made `ChatCommandParser` shell.
+pub(crate) fn with_parser_mut<R>(shell: isize, f: impl FnOnce(&mut EeWonChatParser) -> R) -> R {
+    let arc = parser_get(shell_handle(shell));
+    let mut guard = arc.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut guard)
 }
 
 // ---- the client list, the target, the commands' names and the help (R6 WONLobby round 17: ChatCommandParser.cpp's
 // statements)
 
 use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF};
-use ee_won_gui::guistrobj::{data_units, EE_WON_GSTR_WCHAR};
-
-unsafe extern "C" fn token_sink(ctx: *mut c_void, u: *const u32, n: usize) {
-    // SAFETY: the parser's `n` units, into the token being read
-    let t = unsafe { &mut *(ctx as *mut Vec<u32>) };
-    if n != 0 {
-        t.extend_from_slice(unsafe { std::slice::from_raw_parts(u, n) });
-    }
-}
+use ee_won_gui::guistrobj::data_units;
 
 impl EeWonChatParser {
     /// The room's clients and their names, in the list's order (`ChatClients`: `ClientAt(i)->GetName()`).
@@ -471,27 +355,28 @@ impl EeWonChatParser {
             self.add_command(&short, id);
             return;
         }
+        struct SliceText<'a>(&'a [u32]);
+        impl ee_won_net::parser::Text for SliceText<'_> {
+            fn char_at(&self, index: i32) -> u8 {
+                let u = self.wchar_at(index);
+                if u < 256 {
+                    u as u8
+                } else {
+                    0xff
+                }
+            }
+            fn wchar_at(&self, index: i32) -> u32 {
+                usize::try_from(index).ok().and_then(|i| self.0.get(i).copied()).unwrap_or(0)
+            }
+        }
         let mut text: Vec<u32> = names.iter().copied().take_while(|&u| u != 0).collect();
         text.push(0);
-        let at = text.as_ptr() as *const c_void;
+        let slice = SliceText(&text);
+        let mut parser = ee_won_net::parser::Parser::new(&slice, &ee_won_net::parser::CLocale, 0);
         let mut tokens: Vec<Vec<u32>> = Vec::new();
-        let mut pos = 0i32;
         loop {
-            let mut token = Vec::new();
-            // SAFETY: a NUL-terminated text of 4-byte units, the cursor inside it
-            unsafe {
-                ee_won_net::ffi_parse::ee_won_parser_read_wstring(
-                    at,
-                    4,
-                    &mut pos,
-                    false,
-                    token_sink,
-                    &mut token as *mut Vec<u32> as *mut c_void,
-                )
-            };
-            tokens.push(token);
-            // SAFETY: as above
-            if !unsafe { ee_won_net::ffi_parse::ee_won_parser_check_next_char(at, 4, &mut pos, i32::from(b',')) } {
+            tokens.push(parser.read_wstring(false));
+            if !parser.check_next_char(i32::from(b',')) {
                 break;
             }
         }
@@ -540,102 +425,6 @@ impl EeWonChatParser {
     }
 }
 
-/// The units of a `wchar_t` text (`count` of them).
-unsafe fn wide_text(text: *const c_void, count: usize) -> Vec<u32> {
-    // SAFETY: the caller's contract
-    unsafe { units_of(text, count, EE_WON_GSTR_WCHAR as u32) }
-}
-
-/// `SetClientList(list, room_flags)`.
-///
-/// # Safety
-/// `p` is live; `list` a live `LobbyClientList` shell or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_set_client_list(
-    p: *mut EeWonChatParser,
-    list: *mut c_void,
-    room_flags: i32,
-) {
-    obj_mut!(p).set_client_list(list as isize, room_flags)
-}
-/// The held client list (`which` 0) or target (1), no reference added.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_object(p: *const EeWonChatParser, which: i32) -> *mut c_void {
-    obj!(p).object(which) as *mut c_void
-}
-/// `FindClient(name, matched)`: the client (no reference added) or NULL; `*matched` the kind when not NULL.
-///
-/// # Safety
-/// `p` is live; `name` holds `count` `wchar_t`s; `matched` NULL or writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_find_client(
-    p: *const EeWonChatParser,
-    name: *const c_void,
-    count: usize,
-    matched: *mut i32,
-) -> *mut c_void {
-    let n = unsafe { wide_text(name, count) };
-    let (c, m) = obj!(p).find_client(&n);
-    if !matched.is_null() {
-        // SAFETY: writable
-        unsafe { *matched = m };
-    }
-    c as *mut c_void
-}
-/// `HandleInput(text)` over the held list (the target set).
-///
-/// # Safety
-/// `p` is live; `text` holds `count` `wchar_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_handle_input_list(
-    p: *mut EeWonChatParser,
-    text: *const c_void,
-    count: usize,
-) -> bool {
-    let t = unsafe { wide_text(text, count) };
-    obj_mut!(p).handle_input_list(&t)
-}
-/// `AddCommands(names, id)`.
-///
-/// # Safety
-/// `p` is live; `names` holds `count` `wchar_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_add_commands(
-    p: *mut EeWonChatParser,
-    names: *const c_void,
-    count: usize,
-    id: i32,
-) {
-    let n = unsafe { wide_text(names, count) };
-    obj_mut!(p).add_commands(&n, id)
-}
-/// `InitCommands()`.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_init_commands(p: *mut EeWonChatParser) {
-    obj_mut!(p).init_commands()
-}
-/// `GetHelp(client_id)`'s text (`count` gets its units), valid until the parser's next call.
-///
-/// # Safety
-/// `p` is live, `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_help(
-    p: *mut EeWonChatParser,
-    client_id: u16,
-    count: *mut usize,
-) -> *const u32 {
-    let s = obj_mut!(p).help(client_id);
-    // SAFETY: writable
-    unsafe { *count = s.len() };
-    s.as_ptr()
-}
-
 // ---- InitCommands' and GetHelp's tables (R6 WONLobby round 15: ChatCommandParser.cpp's 24 AddCommands calls and its
 // help switch)
 
@@ -670,20 +459,9 @@ const INIT_COMMANDS: [(i32, i32); 24] = [
     (R::ChatCommandLogic_Warn_String as i32, chat::WARN),
 ];
 
-/// InitCommands' `i`th call: the names' resource row (-1: none), the command in `*command`; -2 past the end.
-///
-/// # Safety
-/// `command` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatparser_init_command(i: usize, command: *mut i32) -> i32 {
-    match INIT_COMMANDS.get(i) {
-        Some(&(row, c)) => {
-            // SAFETY: writable (the contract)
-            unsafe { *command = c };
-            row
-        }
-        None => -2,
-    }
+/// InitCommands' `i`th call: `Some((row, command))` or `None` past the end.
+pub fn init_command(i: usize) -> Option<(i32, i32)> {
+    INIT_COMMANDS.get(i).copied()
 }
 
 /// A command's help line's resource row (`ChatHelpString`: the warning's for any other command).
@@ -806,13 +584,10 @@ mod tests {
     /// The tables as ChatCommandParser.cpp had them: every command but none and broadcast named once, in its order.
     #[test]
     fn init_and_help_tables() {
-        let mut c = 0;
-        assert_eq!(unsafe { ee_won_chatparser_init_command(0, &mut c) }, R::ChatCommandLogic_Whisper_String as i32);
-        assert_eq!(c, chat::WHISPER);
-        assert_eq!(unsafe { ee_won_chatparser_init_command(21, &mut c) }, -1);
-        assert_eq!(c, chat::START_SHUTDOWN);
-        assert_eq!(unsafe { ee_won_chatparser_init_command(23, &mut c) }, R::ChatCommandLogic_Warn_String as i32);
-        assert_eq!(unsafe { ee_won_chatparser_init_command(24, &mut c) }, -2);
+        assert_eq!(init_command(0), Some((R::ChatCommandLogic_Whisper_String as i32, chat::WHISPER)));
+        assert_eq!(init_command(21), Some((-1, chat::START_SHUTDOWN)));
+        assert_eq!(init_command(23), Some((R::ChatCommandLogic_Warn_String as i32, chat::WARN)));
+        assert_eq!(init_command(24), None);
         let mut seen: Vec<i32> = INIT_COMMANDS.iter().map(|&(_, c)| c).collect();
         seen.sort();
         assert_eq!(seen, (2..=25).collect::<Vec<_>>());

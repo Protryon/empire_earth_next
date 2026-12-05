@@ -37,16 +37,7 @@ fn next_line() -> Option<&'static str> {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn replay_host(
-    _comp: *mut c_void,
-    op: EeWonScrollTextOp,
-    a: isize,
-    b: isize,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-) -> isize {
+fn replay_host(_comp: *mut c_void, op: EeWonScrollTextOp, a: isize, b: isize, x: i32, y: i32, w: i32, h: i32) -> isize {
     let made = format!("op {} {a} {b} {x} {y} {w} {h}", op as u32);
     let Some(line) = next_line() else {
         fail(format!("op past the end: {made}"));
@@ -79,14 +70,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_scrolltext_call(st, call_of(n[0] as u32), n[1], n[2]) };
+                    let r = ee_won_scrolltext_call(st, call_of(n[0] as u32), n[1], n[2]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_scrolltext_free(st) },
+                "free" => ee_won_scrolltext_free(st),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());
@@ -133,16 +124,7 @@ thread_local! {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn box_host(
-    _c: *mut c_void,
-    op: EeWonScrollTextOp,
-    _a: isize,
-    _b: isize,
-    _x: i32,
-    _y: i32,
-    _w: i32,
-    _h: i32,
-) -> isize {
+fn box_host(_c: *mut c_void, op: EeWonScrollTextOp, _a: isize, _b: isize, _x: i32, _y: i32, _w: i32, _h: i32) -> isize {
     OPS.with(|o| o.borrow_mut().push(op));
     match op {
         EeWonScrollTextOp::Height => HEIGHT.with(|h| h.get()),

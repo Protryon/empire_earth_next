@@ -128,7 +128,7 @@ fn blocked(k: c_ulong) -> bool {
     k % 4 == 1
 }
 
-unsafe extern "C" fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
+fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonModelOp as O;
     let ra = a as *mut Ref;
     let mk = |k: EeWonModelKind| held(new_ref(k as i32, 0));
@@ -348,7 +348,7 @@ fn fields(kind: i32) -> &'static [F] {
 }
 fn show(r: *mut Ref, f: F) -> String {
     // SAFETY: a live model
-    let v = unsafe { ee_won_model_get(model_of(r), f) };
+    let v = ee_won_model_get(model_of(r), f);
     match f {
         F::ClientName
         | F::FriendName
@@ -479,7 +479,7 @@ fn run(steps: &[Step], crecs: &[CRec], grecs: &[GRec], addrs: &[EeWonIpAddr]) ->
             && (s.call == EeWonModelCall::GameAllReady as i32 || s.call == EeWonModelCall::GameCanStart as i32)
         {
             // SAFETY: a live model
-            if unsafe { ee_won_model_get(model_of(o), F::GameClients) } == 0 {
+            if ee_won_model_get(model_of(o), F::GameClients) == 0 {
                 line(format!("skip {n}"));
                 continue;
             }

@@ -543,7 +543,7 @@ pub enum EeWonLogicKind {
 
 /// The host: `(obj, op, a, b, c, d) -> result`.
 pub type EeWonLogicHostFn =
-    Option<unsafe extern "C" fn(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
+    Option<fn(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// `PingGameOp::CheckResponse`'s answer when a read went past the reply's end (the C++ rethrows
 /// `ReadBufferException`).
@@ -579,8 +579,7 @@ const DIR_STATUS: isize = ee_won_net::reqdir::EE_WON_REQOP_DIR_STATUS as isize;
 
 fn host_call(host: EeWonLogicHostFn, obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     match host {
-        // SAFETY: the host's contract (an op on its own object)
-        Some(h) => unsafe { h(obj, op, a, b, c, d) },
+        Some(h) => h(obj, op, a, b, c, d),
         None => 0,
     }
 }
@@ -1477,52 +1476,53 @@ impl EeWonPingOp {
 
 // ---- the C ABI
 
-/// A new logic of `kind` for the C++ shell `obj`.
-#[no_mangle]
-pub extern "C" fn ee_won_logic_new(kind: EeWonLogicKind, obj: *mut c_void, host: EeWonLogicHostFn) -> *mut EeWonLogic {
-    Box::into_raw(Box::new(EeWonLogic::new(kind, obj, host)))
+thread_local! {
+    static LOGICS: RefCell<Vec<Option<std::rc::Rc<EeWonLogic>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A new logic of `kind` for `obj`.
+pub fn ee_won_logic_new(kind: EeWonLogicKind, obj: *mut c_void, host: EeWonLogicHostFn) -> *mut EeWonLogic {
+    let x = std::rc::Rc::new(EeWonLogic::new(kind, obj, host));
+    let idx = LOGICS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        if let Some(pos) = g.iter().position(|slot| slot.is_none()) {
+            g[pos] = Some(x);
+            pos + 1
+        } else {
+            g.push(Some(x));
+            g.len()
+        }
+    });
+    idx as *mut EeWonLogic
 }
 
 /// The shell's destructor.
-///
-/// # Safety
-/// `p` came from [`ee_won_logic_new`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logic_free(p: *mut EeWonLogic) {
-    if !p.is_null() {
-        // SAFETY: the contract
-        let x = unsafe { Box::from_raw(p) };
+pub fn ee_won_logic_free(p: *mut EeWonLogic) {
+    let id = p as usize;
+    let x = LOGICS.with(|cell| {
+        let mut g = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| g.get_mut(i).and_then(Option::take))
+    });
+    if let Some(x) = x {
         x.release_all();
     }
 }
 
 /// A method of the logic.
-///
-/// # Safety
-/// `p` is a live logic; the host's calls may come back into it (a completion run at once).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logic_call(
-    p: *const EeWonLogic,
-    call: EeWonLogicCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: the contract; the state is in cells, no borrow is held across a host call
-    match unsafe { p.as_ref() } {
+pub fn ee_won_logic_call(p: *const EeWonLogic, call: EeWonLogicCall, a: isize, b: isize, c: isize) -> isize {
+    let id = p as usize;
+    let x = LOGICS.with(|cell| {
+        let g = cell.borrow();
+        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+    });
+    match x {
         Some(x) => x.call(call, a, b, c),
         None => 0,
     }
 }
 
-/// A new ping op's members for the C++ shell `obj`.
-#[no_mangle]
-pub extern "C" fn ee_won_pingop_new(
-    obj: *mut c_void,
-    host: EeWonLogicHostFn,
-    request_id: u16,
-    flags: u8,
-) -> *mut EeWonPingOp {
+/// A new ping op's members for `obj`.
+pub fn ee_won_pingop_new(obj: *mut c_void, host: EeWonLogicHostFn, request_id: u16, flags: u8) -> *mut EeWonPingOp {
     Box::into_raw(Box::new(EeWonPingOp {
         obj: Cell::new(obj),
         host,
@@ -1560,12 +1560,8 @@ unsafe extern "C" fn ping_body_free(ctx: *mut c_void) {
     x.op(Op::Release, x.game, 0);
 }
 
-/// `PingGameOp(game, request id, flags)`'s body (the C++ class went in R6 WON lobby and network round 36): its
-/// members and a reference to the game (the host's `AddRef` / `Release`). The op is
-/// `new UDPManagerSendRecvOp(body, game->GetAddress(), manager)`; its members are
-/// `ee_won_udp_body_of(op, EE_WON_UDP_BODY_PING)`.
-#[no_mangle]
-pub extern "C" fn ee_won_pingop_body(
+/// `PingGameOp(game, request id, flags)`'s body.
+pub fn ee_won_pingop_body(
     game: isize,
     host: EeWonLogicHostFn,
     request_id: u16,

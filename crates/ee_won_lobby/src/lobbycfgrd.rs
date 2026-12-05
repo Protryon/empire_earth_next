@@ -24,7 +24,7 @@ use std::ffi::c_void;
 
 /// The host: `(config, op, a, b, c) -> result`.
 pub type EeWonLobbyCfgRdHostFn =
-    Option<unsafe extern "C" fn(config: *mut c_void, op: EeWonLobbyCfgRdOp, a: isize, b: isize, c: isize) -> isize>;
+    Option<fn(config: *mut c_void, op: EeWonLobbyCfgRdOp, a: isize, b: isize, c: isize) -> isize>;
 
 /// The host's ops: each one C++ statement (the reads under `WonGuard`).
 #[repr(u32)]
@@ -468,13 +468,8 @@ fn read(which: EeWonLobbyCfgRdCall, key_bytes: isize, len: isize, k: isize, d: i
 }
 
 /// One of the config readers on `config` (a `ComponentConfig*`) over the host `host`: 1 or 0 (handled or not), or
-/// `EE_WON_LOBBY_THROWN` (the C++ entry rethrows the kept exception).
-///
-/// # Safety
-/// `key` holds `len` bytes and `key_string` is the same key as a `const std::string*`; `d` as the call says; `host`
-/// answers the ops for `config`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbycfgrd_call(
+/// `EE_WON_LOBBY_THROWN`.
+pub fn ee_won_lobbycfgrd_call(
     config: *mut c_void,
     host: EeWonLobbyCfgRdHostFn,
     which: EeWonLobbyCfgRdCall,
@@ -491,8 +486,7 @@ pub unsafe extern "C" fn ee_won_lobbycfgrd_call(
         match host {
             // a text's release in the game (ee_won_net rc.rs, R6 WON lobby and network round 44)
             _ if ee_won_gui::compobj::is_game() && crate::hostops::cfgrd_ref(op, a).is_some() => 0,
-            // SAFETY: the contract
-            Some(f) => unsafe { f(config, op, a, b, c) },
+            Some(f) => f(config, op, a, b, c),
             None => 0,
         }
     };
@@ -597,7 +591,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
     let ctl = |k: L, x: isize, y: isize, z: isize| {
         let o = crate::lobbyctl::ee_won_lobbyctl_of(comp as *const c_void, u32::MAX);
         // SAFETY: the config's lobby control
-        unsafe { crate::lobbyctl::ee_won_lobbyctl_call(o, k, x, y, z) }
+        crate::lobbyctl::ee_won_lobbyctl_call(o, k, x, y, z)
     };
     let narrow = |t: isize| {
         ee_won_gui::guistring::narrow(&crate::lobbytext::units(t), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
@@ -656,7 +650,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
             Ok(v) if v as i32 == 3 => {
                 let kind = ee_won_gui::compcfg::game_kind(config as isize);
                 // SAFETY: the same call's key on the same config
-                unsafe { ee_won_lobbycfgrd_call(config, None, EeWonLobbyCfgRdCall::OfKind, key, len, a, kind) }
+                ee_won_lobbycfgrd_call(config, None, EeWonLobbyCfgRdCall::OfKind, key, len, a, kind)
             }
             Ok(v) => isize::from(v as i32 != 0),
         },
@@ -768,8 +762,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
                     let line: isize = a; // the line as a GUIString (its one pointer)
                     let d = crate::lobbydlg::ee_won_lobbydlg_of(comp as *const c_void);
                     let add = crate::lobbydlg::EeWonLobbyDlgCall::AddLine;
-                    // SAFETY: the credits dialog's live object; the line's GUIString on this frame
-                    unsafe { crate::lobbydlg::ee_won_lobbydlg_call(d, add, &line as *const isize as isize, dc, b) }
+                    crate::lobbydlg::ee_won_lobbydlg_call(d, add, &line as *const isize as isize, dc, b)
                 }
             }
         }
@@ -786,7 +779,7 @@ fn lobby_reader(config: *mut c_void, named: bool, key: isize, len: isize, out: i
         (EeWonLobbyCfgRdCall::OfKind, ee_won_gui::compcfg::game_kind(config as isize))
     };
     // SAFETY: the game's live config and the op's key (the reads use the bytes, not the std::string)
-    unsafe { ee_won_lobbycfgrd_call(config, None, which, key, len, 0, d) }
+    ee_won_lobbycfgrd_call(config, None, which, key, len, 0, d)
 }
 
 /// Gives the game's config objects the lobby's readers.

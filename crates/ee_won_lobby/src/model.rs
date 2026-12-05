@@ -308,50 +308,6 @@ impl From<SyncStep> for EeWonSyncStep {
     }
 }
 
-unsafe fn ids<'a>(p: *const u16, n: usize) -> &'a [u16] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: `n` ids (the contract)
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-/// `sync_plan` into `out` (room for `existing_count + incoming_count` steps); returns the step count.
-///
-/// # Safety
-/// The id arrays hold their counts; `out` has room for both counts' sum.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_model_sync_plan(
-    existing: *const u16,
-    existing_count: usize,
-    incoming: *const u16,
-    incoming_count: usize,
-    out: *mut EeWonSyncStep,
-) -> usize {
-    let plan = sync_plan(unsafe { ids(existing, existing_count) }, unsafe { ids(incoming, incoming_count) });
-    for (k, s) in plan.iter().enumerate() {
-        // SAFETY: room for every step (the contract; a plan is never longer than both lists)
-        unsafe { *out.add(k) = (*s).into() };
-    }
-    plan.len()
-}
-
-/// `EeWonPopulation::add_group` (0), `joined` (1) or `left` (2) in place.
-///
-/// # Safety
-/// `p` is valid and writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_model_population(p: *mut EeWonPopulation, what: i32, flags: u32, members: u32) {
-    // SAFETY: valid (the contract)
-    let p = unsafe { &mut *p };
-    match what {
-        0 => p.add_group(flags, members),
-        1 => p.joined(flags),
-        _ => p.left(flags),
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_model_server_num_clients(connected: bool, live: u32, listed: i32) -> i32 {
     server_num_clients(connected, live, listed)
@@ -417,58 +373,6 @@ pub extern "C" fn ee_won_model_same_game(
 #[no_mangle]
 pub extern "C" fn ee_won_model_status_text(status: i16) -> i32 {
     status_text(status).map_or(-1, i32::from)
-}
-
-/// `all_ready` over `count` members.
-///
-/// # Safety
-/// `members` holds `count` entries (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_model_all_ready(members: *const EeWonMemberReady, count: usize) -> bool {
-    let m = if members.is_null() || count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `count` entries (the contract)
-        unsafe { std::slice::from_raw_parts(members, count) }
-    };
-    all_ready(m)
-}
-
-/// `dir_object`: 1 a population (into `out_count`), 2 the address list, 0 anything else. `data` NULL: no data.
-///
-/// # Safety
-/// `kind` holds `kind_length` bytes, `data` `data_length` (or is NULL); `out_count` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_model_dir_object(
-    kind: *const u8,
-    kind_length: usize,
-    data: *const u8,
-    data_length: usize,
-    out_count: *mut u16,
-) -> i32 {
-    let k = if kind.is_null() || kind_length == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(kind, kind_length) }
-    };
-    let d = if data.is_null() {
-        None
-    } else if data_length == 0 {
-        Some(&[][..])
-    } else {
-        // SAFETY: the contract
-        Some(unsafe { std::slice::from_raw_parts(data, data_length) })
-    };
-    match dir_object(k, d) {
-        DirObject::Population(n) => {
-            // SAFETY: writable (the contract)
-            unsafe { *out_count = n };
-            1
-        }
-        DirObject::Addresses => 2,
-        DirObject::Other => 0,
-    }
 }
 
 #[cfg(test)]

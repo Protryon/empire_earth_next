@@ -24,11 +24,10 @@ use ee_won_net::cfgobject::{
     ee_won_cfgo_handle_value_instruction, ee_won_cfgo_register_key_value, EeWonCfgObject, EeWonCfgStringParser,
 };
 use ee_won_net::cfgparser::{ee_won_cfgp_set_error, EeWonCfgParser};
-use ee_won_net::ffi::EeWonByteSink;
 use ee_won_net::ffi_parse::ee_won_parser_read_string;
 use ee_won_net::strcase::compare_no_case;
 
-use crate::cfgval::{self, EeWonCfgVal, EeWonCfgValUnits};
+use crate::cfgval::{self, EeWonCfgVal};
 
 #[cfg(windows)]
 pub type WChar = u16;
@@ -98,13 +97,23 @@ impl EeWonLobbyConf {
         }
     }
 
-    fn text(&mut self, which: EeWonLobbyConfText) -> &mut Vec<u8> {
+    /// A scalar value.
+    pub fn num(&self, which: EeWonLobbyConfNum) -> i32 {
+        use EeWonLobbyConfNum as N;
         match which {
-            EeWonLobbyConfText::ProductName => &mut self.product_name,
-            EeWonLobbyConfText::Version => &mut self.version,
-            EeWonLobbyConfText::LanVersion => &mut self.lan_version,
-            EeWonLobbyConfText::Language => &mut self.language,
-            EeWonLobbyConfText::ResourceDirectory => &mut self.resource_directory,
+            N::CrcCheck => self.crc_check as i32,
+            N::CdKeyCheck => self.cd_key_check as i32,
+            N::Public => self.public as i32,
+            N::LanBroadcastPort => self.lan_broadcast_port as i32,
+            N::UseLocalIp => self.use_local_ip as i32,
+            N::NoPingInProgress => self.no_ping_in_progress as i32,
+            N::LobbyPort => self.lobby_port as i32,
+            N::CheckForInternet => self.check_for_internet as i32,
+            N::PingCeiling => self.ping_ceiling as i32,
+            N::AllowDuplicateNames => self.allow_duplicate_names as i32,
+            N::AppendNumberToDefaultLanName => self.append_number_to_default_lan_name as i32,
+            N::AllowJoinGameWithoutPing => self.allow_join_game_without_ping as i32,
+            N::FileTransferPort => self.file_transfer_port as i32,
         }
     }
 
@@ -412,199 +421,18 @@ pub unsafe extern "C" fn ee_won_lobbyconf_post_parse(conf: *mut EeWonLobbyConf, 
     unsafe { &mut *conf }.post_parse(&mut |e| unsafe { ee_won_cfgp_set_error(parser, e.as_ptr(), e.len(), false) })
 }
 
+/// A scalar value of the running lobby's config (0 when none).
+pub fn current_num(which: EeWonLobbyConfNum) -> i32 {
+    current().map_or(0, |c| c.num(which))
+}
+
 /// A scalar value (`conf` NULL: 0).
 ///
 /// # Safety
 /// `conf` a record or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_num(conf: *const EeWonLobbyConf, which: EeWonLobbyConfNum) -> i32 {
-    use EeWonLobbyConfNum as N;
+pub unsafe fn ee_won_lobbyconf_num(conf: *const EeWonLobbyConf, which: EeWonLobbyConfNum) -> i32 {
     // SAFETY: the contract
-    let Some(c) = (unsafe { conf.as_ref() }) else { return 0 };
-    match which {
-        N::CrcCheck => c.crc_check as i32,
-        N::CdKeyCheck => c.cd_key_check as i32,
-        N::Public => c.public as i32,
-        N::LanBroadcastPort => c.lan_broadcast_port as i32,
-        N::UseLocalIp => c.use_local_ip as i32,
-        N::NoPingInProgress => c.no_ping_in_progress as i32,
-        N::LobbyPort => c.lobby_port as i32,
-        N::CheckForInternet => c.check_for_internet as i32,
-        N::PingCeiling => c.ping_ceiling as i32,
-        N::AllowDuplicateNames => c.allow_duplicate_names as i32,
-        N::AppendNumberToDefaultLanName => c.append_number_to_default_lan_name as i32,
-        N::AllowJoinGameWithoutPing => c.allow_join_game_without_ping as i32,
-        N::FileTransferPort => c.file_transfer_port as i32,
-    }
-}
-
-/// Sets a scalar value (the drivers' worlds).
-///
-/// # Safety
-/// `conf` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_set_num(conf: *mut EeWonLobbyConf, which: EeWonLobbyConfNum, v: i32) {
-    use EeWonLobbyConfNum as N;
-    // SAFETY: the contract
-    let c = unsafe { &mut *conf };
-    let b = v != 0;
-    match which {
-        N::CrcCheck => c.crc_check = b,
-        N::CdKeyCheck => c.cd_key_check = b,
-        N::Public => c.public = b,
-        N::LanBroadcastPort => c.lan_broadcast_port = v as u16,
-        N::UseLocalIp => c.use_local_ip = b,
-        N::NoPingInProgress => c.no_ping_in_progress = b,
-        N::LobbyPort => c.lobby_port = v as u16,
-        N::CheckForInternet => c.check_for_internet = b,
-        N::PingCeiling => c.ping_ceiling = v as u16,
-        N::AllowDuplicateNames => c.allow_duplicate_names = b,
-        N::AppendNumberToDefaultLanName => c.append_number_to_default_lan_name = b,
-        N::AllowJoinGameWithoutPing => c.allow_join_game_without_ping = b,
-        N::FileTransferPort => c.file_transfer_port = v as u16,
-    }
-}
-
-/// A narrow text to `sink`.
-///
-/// # Safety
-/// `conf` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_text(
-    conf: *mut EeWonLobbyConf,
-    which: EeWonLobbyConfText,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    // SAFETY: the contract
-    let t = unsafe { &mut *conf }.text(which);
-    unsafe { sink(context, t.as_ptr(), t.len()) }
-}
-
-/// Sets a narrow text (the drivers' worlds).
-///
-/// # Safety
-/// `conf` a record; `data` holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_set_text(
-    conf: *mut EeWonLobbyConf,
-    which: EeWonLobbyConfText,
-    data: *const u8,
-    n: usize,
-) {
-    // SAFETY: the contract
-    *unsafe { &mut *conf }.text(which) = unsafe { bytes(data, n) }.to_vec();
-}
-
-/// The product directory's `wchar_t` units to `sink`.
-///
-/// # Safety
-/// `conf` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_product_dir(
-    conf: *const EeWonLobbyConf,
-    sink: EeWonCfgValUnits,
-    context: *mut c_void,
-) {
-    // SAFETY: the contract
-    let d = &unsafe { &*conf }.product_directory;
-    unsafe { sink(context, d.as_ptr() as *const c_void, d.len()) }
-}
-
-/// Sets the product directory (`n` `wchar_t` units; the drivers' worlds).
-///
-/// # Safety
-/// `conf` a record; `units` holds `n` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_set_product_dir(conf: *mut EeWonLobbyConf, units: *const c_void, n: usize) {
-    let d = if n == 0 || units.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(units as *const WChar, n) }.to_vec()
-    };
-    // SAFETY: the contract
-    unsafe { &mut *conf }.product_directory = d;
-}
-
-/// A server list's item `index` to `sink` (when there is one); the list's size.
-///
-/// # Safety
-/// `conf` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_list(
-    conf: *const EeWonLobbyConf,
-    which: EeWonLobbyConfList,
-    index: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> usize {
-    // SAFETY: the contract
-    let l = unsafe { &*conf }.list(which);
-    if let Some(item) = l.get(index) {
-        unsafe { sink(context, item.as_ptr(), item.len()) }
-    }
-    l.len()
-}
-
-/// Appends to a server list (the drivers' worlds).
-///
-/// # Safety
-/// `conf` a record; `data` holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_list_push(
-    conf: *mut EeWonLobbyConf,
-    which: EeWonLobbyConfList,
-    data: *const u8,
-    n: usize,
-) {
-    use EeWonLobbyConfList as L;
-    // SAFETY: the contract
-    let c = unsafe { &mut *conf };
-    let item = unsafe { bytes(data, n) }.to_vec();
-    match which {
-        L::DirServers => c.dir_servers.push(item),
-        L::RoomDirServers => c.room_dir_servers.push(item),
-        L::AuthServers => c.auth_servers.push(item),
-    }
-}
-
-/// The define `index` (in the map's order): its name then its value to `sink`; false past the end.
-///
-/// # Safety
-/// `conf` a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_define_at(
-    conf: *const EeWonLobbyConf,
-    index: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    // SAFETY: the contract
-    match unsafe { &*conf }.defines.get(index) {
-        Some((k, v)) => {
-            unsafe { sink(context, k.as_ptr(), k.len()) };
-            unsafe { sink(context, v.as_ptr(), v.len()) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// `mDefines[name] = value` (the drivers' worlds).
-///
-/// # Safety
-/// `conf` a record; the texts hold their bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyconf_set_define(
-    conf: *mut EeWonLobbyConf,
-    name: *const u8,
-    n: usize,
-    value: *const u8,
-    m: usize,
-) {
-    // SAFETY: the contract
-    unsafe { &mut *conf }.define(unsafe { bytes(name, n) }, unsafe { bytes(value, m) });
+    unsafe { conf.as_ref() }.map_or(0, |c| c.num(which))
 }
 
 #[cfg(test)]

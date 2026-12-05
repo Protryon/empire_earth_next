@@ -14,10 +14,6 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use ee_won_gui::compmem as m;
 use ee_won_gui::compobj::EeWonCompCall as K;
 
-/// The host: `(screen, op, a, b, c) -> result`.
-pub type EeWonRootScreenHostFn =
-    Option<unsafe extern "C" fn(screen: *mut c_void, op: EeWonRootScreenOp, a: isize, b: isize, c: isize) -> isize>;
-
 /// The screen's scalar members (`FieldGet` / `FieldSet`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,26 +491,6 @@ impl Screen<'_> {
     }
 }
 
-/// One call on the root screen `screen` with its host `host`.
-///
-/// # Safety
-/// `host` answers the ops for `screen`; `a` as the call documents.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_rootscreen_call(
-    screen: *mut c_void,
-    host: EeWonRootScreenHostFn,
-    call: EeWonRootScreenCall,
-    a: isize,
-    b: isize,
-) -> isize {
-    let out = |op: Op, a: isize, b: isize, c: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(screen, op, a, b, c) },
-        None => 0,
-    };
-    Screen { host: &out }.call(call, a, b)
-}
-
 /// Where RectangleComponent3D keeps its `mThickness`.
 const RECT3D_THICKNESS_AT: usize = 84;
 
@@ -527,7 +503,7 @@ fn zero(_: isize) -> isize {
 /// original's members, the scalars `fields`, the held controls (`mTabCtrl`, `mHelpTab`, `mNewsTab`) and the lower
 /// bar's six parts in `EeWonRootScreenPart` order.
 struct GameRoot {
-    fields: std::cell::UnsafeCell<EeWonRootScreenFields>,
+    fields: std::cell::RefCell<EeWonRootScreenFields>,
     tab_ctrl: Cell<isize>,
     help_tab: Cell<isize>,
     news_tab: Cell<isize>,
@@ -544,15 +520,12 @@ static CLIENT_HEIGHT: AtomicI32 = AtomicI32::new(0);
 
 /// A `SmartPtr` assignment: the new object held, then the old one released.
 fn assign(slot: &Cell<isize>, v: isize) {
-    // SAFETY: live RefCount objects (the callers')
-    unsafe {
-        if v != 0 {
-            ee_won_net::rc::add(v as *mut c_void);
-        }
-        let old = slot.replace(v);
-        if old != 0 {
-            ee_won_net::rc::release(old as *mut c_void);
-        }
+    if v != 0 {
+        crate::hostops::rc(true, v);
+    }
+    let old = slot.replace(v);
+    if old != 0 {
+        crate::hostops::rc(false, old);
     }
 }
 
@@ -588,7 +561,7 @@ fn tab(root: &GameRoot, call: ee_won_gui::tabobj::EeWonTabCall, a: isize, b: isi
 fn reset_browser(c: isize) {
     let ctl = crate::lobbyctl::ee_won_lobbyctl_of(c as *const c_void, u32::MAX);
     // SAFETY: the screen's live control
-    unsafe { crate::lobbyctl::ee_won_lobbyctl_call(ctl, crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0) };
+    crate::lobbyctl::ee_won_lobbyctl_call(ctl, crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
 }
 
 /// One call on the game's screen `screen` (its Rust-made Container) with its members `root`: RootHost's statements
@@ -600,12 +573,9 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
     let part = |p: isize| root.parts[p as usize].get();
     let any = |_: *mut c_void| true;
     let container = |c: *mut c_void| m::get(c as isize).ct != 0;
-    let fields = root.fields.get();
     let out = |op: Op, a: isize, b: isize, c: isize| match op {
-        // SAFETY: the screen's record, borrowed for this statement only (an op may re-enter)
-        Op::FieldGet => unsafe { &mut *fields }.field(a as u32, None),
-        // SAFETY: as above
-        Op::FieldSet => unsafe { &mut *fields }.field(a as u32, Some(b)),
+        Op::FieldGet => root.fields.borrow_mut().field(a as u32, None),
+        Op::FieldSet => root.fields.borrow_mut().field(a as u32, Some(b)),
         // `GetMyLobbyGame()` (the staging logic's slot; null without a lobby)
         Op::MyGame => crate::lobbyprv::my_game().unwrap_or(0),
         Op::PartExists => (part(a) != 0) as isize,
@@ -773,10 +743,22 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
     Screen { host: &out }.call(call, a, b)
 }
 
+thread_local! {
+    static ROOTS: std::cell::RefCell<Vec<Option<std::rc::Rc<GameRoot>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn root_get(id: usize) -> Option<std::rc::Rc<GameRoot>> {
+    ROOTS.with(|cell| {
+        let v = cell.borrow();
+        id.checked_sub(1).and_then(|i| v.get(i).and_then(|s| s.clone()))
+    })
+}
+
 /// The game's screen's layer: RootScreen's InitComponent, SizeChanged and HandleComponentEvent.
 ///
 /// # Safety
-/// `me` the live screen, `obj` its `GameRoot`; `a` the call's argument.
+/// `me` the live screen; `a` the call's argument.
 unsafe extern "C" fn root_layer(
     me: *mut c_void,
     obj: *mut c_void,
@@ -786,18 +768,17 @@ unsafe extern "C" fn root_layer(
     _c: isize,
     done: *mut bool,
 ) -> isize {
-    // SAFETY: the layer's object (the contract)
-    let root = unsafe { &*(obj as *const GameRoot) };
+    let Some(root) = root_get(obj as usize) else { return 0 };
     match k {
-        K::InitComponent => game_call(me, root, EeWonRootScreenCall::InitComponent, a, 0),
-        K::SizeChanged => game_call(me, root, EeWonRootScreenCall::SizeChanged, 0, 0),
+        K::InitComponent => game_call(me, &root, EeWonRootScreenCall::InitComponent, a, 0),
+        K::SizeChanged => game_call(me, &root, EeWonRootScreenCall::SizeChanged, 0, 0),
         K::HandleEvent => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {
                 *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
                     as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
-            game_call(me, root, EeWonRootScreenCall::Event, a, r.kind as isize)
+            game_call(me, &root, EeWonRootScreenCall::Event, a, r.kind as isize)
         }
         _ => {
             // SAFETY: the dispatch's flag
@@ -809,36 +790,46 @@ unsafe extern "C" fn root_layer(
 
 /// The screen's end with its component (~RootScreen): its layer popped, the held members released in reverse
 /// order, the object freed.
-///
-/// # Safety
-/// `obj` the screen's `GameRoot`, freed once.
 unsafe fn root_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(root_layer));
-    // SAFETY: the contract
-    let root = unsafe { Box::from_raw(obj as *mut GameRoot) };
-    for p in root.parts.iter().rev() {
-        assign(p, 0);
+    let root = ROOTS.with(|cell| {
+        let mut v = cell.borrow_mut();
+        (obj as usize).checked_sub(1).and_then(|i| v.get_mut(i).and_then(Option::take))
+    });
+    if let Some(root) = root {
+        for p in root.parts.iter().rev() {
+            assign(p, 0);
+        }
+        assign(&root.news_tab, 0);
+        assign(&root.help_tab, 0);
+        assign(&root.tab_ctrl, 0);
     }
-    assign(&root.news_tab, 0);
-    assign(&root.help_tab, 0);
-    assign(&root.tab_ctrl, 0);
 }
 
 /// `new RootScreen(lan)` in the game: a Rust-made Container with its members, its layer and its constructor run.
 /// No reference to it yet.
 pub(crate) fn make(lan: bool) -> isize {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
-    let root = Box::into_raw(Box::new(GameRoot {
+    let root = std::rc::Rc::new(GameRoot {
         fields: Default::default(),
         tab_ctrl: Cell::new(0),
         help_tab: Cell::new(0),
         news_tab: Cell::new(0),
         parts: Default::default(),
-    }));
-    ee_won_gui::compmade::set_sub(c as isize, root as isize, root_sub_free);
-    ee_won_gui::compkind::push(c as isize, Some(root_layer), root as isize);
-    // SAFETY: the new object
-    game_call(c, unsafe { &*root }, EeWonRootScreenCall::Construct, isize::from(lan), 0);
+    });
+    let id = ROOTS.with(|cell| {
+        let mut v = cell.borrow_mut();
+        if let Some(pos) = v.iter().position(|slot| slot.is_none()) {
+            v[pos] = Some(std::rc::Rc::clone(&root));
+            pos + 1
+        } else {
+            v.push(Some(std::rc::Rc::clone(&root)));
+            v.len()
+        }
+    });
+    ee_won_gui::compmade::set_sub(c as isize, id as isize, root_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(root_layer), id as isize);
+    game_call(c, &root, EeWonRootScreenCall::Construct, isize::from(lan), 0);
     c as isize
 }
 
@@ -849,12 +840,10 @@ pub(crate) fn is_root(c: *mut c_void) -> bool {
 
 /// A method of the game's root screen `screen` (one `make` made; 0 for any other component): `OnDirectConnectTab`,
 /// `OnLanTab`, `EnterGameTab(a)`, `ShowLobbyTab`.
-#[no_mangle]
-pub extern "C" fn ee_won_rootscreen_made_call(screen: *mut c_void, call: EeWonRootScreenCall, a: isize) -> isize {
-    let root = ee_won_gui::compmade::sub_of(screen as isize, root_sub_free) as *const GameRoot;
-    // SAFETY: the screen's live object
-    match unsafe { root.as_ref() } {
-        Some(root) => game_call(screen, root, call, a, 0),
+pub fn ee_won_rootscreen_made_call(screen: *mut c_void, call: EeWonRootScreenCall, a: isize) -> isize {
+    let id = ee_won_gui::compmade::sub_of(screen as isize, root_sub_free) as usize;
+    match root_get(id) {
+        Some(root) => game_call(screen, &root, call, a, 0),
         None => 0,
     }
 }

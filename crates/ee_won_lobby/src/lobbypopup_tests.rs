@@ -37,7 +37,7 @@ fn next_line() -> Option<&'static str> {
     })
 }
 
-unsafe extern "C" fn replay_host(_p: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize {
+fn replay_host(_p: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize {
     let made = format!("op {} {a} {b} {c}", op as u32);
     let Some(line) = next_line() else {
         fail(format!("op past the end: {made}"));
@@ -75,14 +75,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_lobbypopup_call(p, call_of(n[0] as u32), n[1], n[2], n[3]) };
+                    let r = ee_won_lobbypopup_call(p, call_of(n[0] as u32), n[1], n[2], n[3]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_lobbypopup_free(p) },
+                "free" => ee_won_lobbypopup_free(p),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());
@@ -119,7 +119,7 @@ thread_local! {
     static ANSWER: RefCell<Answer> = RefCell::new(Box::new(|_, _, _| 0));
 }
 
-unsafe extern "C" fn log_host(_p: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize {
+fn log_host(_p: *mut c_void, op: EeWonLobbyPopupOp, a: isize, b: isize, c: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c)));
     if op == EeWonLobbyPopupOp::MenuNew {
         return 0x44;

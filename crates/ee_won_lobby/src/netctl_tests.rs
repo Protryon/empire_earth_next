@@ -53,7 +53,7 @@ fn quoted<'a>(head: &'a str, prefix: &str) -> Option<&'a str> {
     head.strip_prefix(prefix)?.strip_prefix('\'')?.strip_suffix('\'')
 }
 
-unsafe extern "C" fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
+fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     let n = op as u32;
     // the op as recorded, and the buffer (with its size) a recorded text is written to
     let (made, buffer): (String, Option<(*mut u8, usize)>) = match op {
@@ -111,7 +111,7 @@ unsafe extern "C" fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c:
             let v: Vec<isize> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
             let ctl = REPLAY.with(|r| r.borrow().as_ref().unwrap().ctl);
             // SAFETY: the live object (re-entry through a shared reference, as the C++ does)
-            unsafe { ee_won_lobbyctl_call(ctl, C::Event, 0xE1, v[0], v[1]) };
+            ee_won_lobbyctl_call(ctl, C::Event, 0xE1, v[0], v[1]);
             if next_line() != Some("back") {
                 fail(format!("{next}: the re-entry made fewer ops than recorded"));
             }
@@ -164,14 +164,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "call" => {
                     let v: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     // SAFETY: the live object
-                    let r = unsafe { ee_won_lobbyctl_call(p, call_of(v[0] as u32), v[1], v[2], v[3]) };
+                    let r = ee_won_lobbyctl_call(p, call_of(v[0] as u32), v[1], v[2], v[3]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_lobbyctl_free(p) },
+                "free" => ee_won_lobbyctl_free(p),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());

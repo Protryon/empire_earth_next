@@ -455,31 +455,8 @@ fn draw_ping(g: isize, ping: u16, height: i32, out: Out) {
     }
 }
 
-/// The drivers' entry: `ctl_op` with the host `host` for the calls out, made with the control `ctl` (`INTPTR_MIN`:
-/// not an op answered here).
-///
-/// # Safety
-/// `host` answers the ops (a driver's world).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_hostops_ctl_op(
-    ctl: *mut std::ffi::c_void,
-    op: crate::lobbyctl::EeWonLobbyCtlOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    host: crate::lobbyctl::EeWonLobbyCtlHostFn,
-) -> isize {
-    let out = |op: Op, a: isize, b: isize, c: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(ctl, op, a, b, c) },
-        None => 0,
-    };
-    ctl_op(op, a, b, c, &out).unwrap_or(isize::MIN)
-}
-
 /// The drivers' reset of the remembered state (the ping ceiling back to 5000).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_hostops_reset() {
+pub fn ee_won_lobby_hostops_reset() {
     PING_CEILING.store(5000, Ordering::Relaxed);
 }
 

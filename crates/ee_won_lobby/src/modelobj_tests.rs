@@ -45,7 +45,7 @@ fn rc(p: isize) -> i32 {
     unsafe { (*(p as *mut Shell)).rc }
 }
 
-unsafe extern "C" fn host(op: EeWonModelOp, a: isize, b: isize, _c: isize) -> isize {
+fn host(op: EeWonModelOp, a: isize, b: isize, _c: isize) -> isize {
     use EeWonModelOp as O;
     let held = |k| {
         let s = shell(Some(k));
@@ -105,7 +105,7 @@ fn call(s: isize, c: EeWonModelCall, a: isize, b: isize, cc: isize) -> isize {
 }
 fn get(s: isize, f: EeWonModelField) -> isize {
     // SAFETY: a live model
-    unsafe { ee_won_model_get(model(s), f) }
+    ee_won_model_get(model(s), f)
 }
 fn set(s: isize, f: EeWonModelField, v: isize) {
     // SAFETY: a live model
@@ -238,7 +238,7 @@ fn freeing_gives_the_references_back() {
     call(g, EeWonModelCall::GroupAdd, c, 0, 0);
     assert_eq!(rc(c), 2);
     // SAFETY: the group's last reference
-    unsafe { host(EeWonModelOp::Release, g, 0, 0) };
+    host(EeWonModelOp::Release, g, 0, 0);
     let _ = list;
     assert_eq!(rc(c), 1, "the group's list, freed with it, released the client");
 }
@@ -271,8 +271,8 @@ fn the_game_player_keeps_its_slot_and_has_no_teammate_without_a_slot_game() {
     // SAFETY: live shells
     unsafe {
         let m = |s: isize| (*(s as *const Shell)).model as isize;
-        assert_eq!(ee_player_slot(m(a)).map(|c| c.get()), Some(5));
-        assert!(ee_player_slot(m(plain)).is_none());
-        assert!(ee_player_slot(0).is_none());
+        assert_eq!(get_ee_player_slot(m(a)), Some(5));
+        assert!(get_ee_player_slot(m(plain)).is_none());
+        assert!(get_ee_player_slot(0).is_none());
     }
 }

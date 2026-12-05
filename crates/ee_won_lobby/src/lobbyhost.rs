@@ -10,16 +10,8 @@
 use std::ffi::c_void;
 
 /// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
-pub type EeWonLobbyHostFn = Option<
-    unsafe extern "C" fn(
-        logic: *mut c_void,
-        op: EeWonLobbyOp,
-        a: *mut c_void,
-        b: *mut c_void,
-        c: isize,
-        d: isize,
-    ) -> isize,
->;
+pub type EeWonLobbyHostFn =
+    Option<fn(logic: *mut c_void, op: EeWonLobbyOp, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize>;
 
 /// What an op that reads a message returns when the read threw `ReadBufferException` (the original's handler
 /// caught it in `HandleMessage` and did nothing more); outside every `short` status.
@@ -690,7 +682,7 @@ pub enum EeWonLobbyOp {
 /// A Rust lobby object's way out: the host and the C++ object it belongs to.
 #[derive(Clone, Copy)]
 pub struct Host {
-    pub logic: *mut c_void,
+    pub logic: usize,
     pub call: EeWonLobbyHostFn,
     /// the model's ops answered by its Rust objects (modelobj.rs), not the host (the game's logics; a golden's
     /// scripted host answers them all)
@@ -743,9 +735,9 @@ impl Host {
             if let Some(r) = crate::netops::lobby_op(op, a, b, c, d) {
                 return r;
             }
-            if let Some(r) =
-                crate::logicshell::lobby_op(self.logic, op, a, b, c, &|op, a, b, c, d| self.op(op, a, b, c, d))
-            {
+            if let Some(r) = crate::logicshell::lobby_op(self.logic as *mut c_void, op, a, b, c, &|op, a, b, c, d| {
+                self.op(op, a, b, c, d)
+            }) {
                 return r;
             }
             if let Some(r) = crate::lobbyops::game_lobby_op(op, a, b, c, d, &|op, a, b, c, d| self.op(op, a, b, c, d)) {
@@ -759,8 +751,7 @@ impl Host {
             }
         }
         match self.call {
-            // SAFETY: the host's contract (each op's arguments as documented)
-            Some(f) => unsafe { f(self.logic, op, a, b, c, d) },
+            Some(f) => f(self.logic as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -810,12 +801,6 @@ pub fn lobby_text(code: isize) -> isize {
     ];
     let (title, details) = TEXTS[if (0..15).contains(&code) { code as usize } else { 0 }];
     title as isize | (details as isize) << 16
-}
-
-/// `lobby_text` for the C++ (`won_lanmodel_test` checks it against LobbyLogicHost.cpp's table as it was).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_text(code: isize) -> isize {
-    lobby_text(code)
 }
 
 /// A sound code's resource row (`EeWonLobbySound`; an unknown code is the last).

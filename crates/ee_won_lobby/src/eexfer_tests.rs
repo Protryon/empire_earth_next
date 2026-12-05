@@ -37,7 +37,7 @@ fn cstr(p: isize) -> String {
     unsafe { std::ffi::CStr::from_ptr(p as *const std::ffi::c_char) }.to_string_lossy().into_owned()
 }
 
-unsafe extern "C" fn host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> isize {
+fn host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> isize {
     match op {
         Op::AddRef => {
             R.with(|r| *r.borrow_mut().refs.entry(a).or_default() += 1);
@@ -91,8 +91,7 @@ unsafe extern "C" fn host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isi
                     expect(&format!("reenter closed {a}"));
                     R.with(|r| r.borrow_mut().depth += 1);
                     let x = R.with(|r| r.borrow().xfer) as *const EeWonEeXfer;
-                    // SAFETY: the sequence's live transfer
-                    unsafe { ee_won_eexfer_call(x, EeWonEeXferCall::OnClientClosed, 0x0C00 + a, 0) };
+                    ee_won_eexfer_call(x, EeWonEeXferCall::OnClientClosed, 0x0C00 + a, 0);
                     R.with(|r| r.borrow_mut().depth -= 1);
                 }
             }
@@ -116,7 +115,7 @@ fn replay(head: &str, lines: &[String]) {
     R.with(|r| *r.borrow_mut() = Replay { lines: lines.to_vec(), ..Replay::default() });
     let x = ee_won_eexfer_new(0x7000 as *mut c_void, Some(host));
     R.with(|r| r.borrow_mut().xfer = x as usize);
-    let s = unsafe { ee_won_eexfer_send_new(0x7100 as *mut c_void, Some(host), send_path.as_ptr(), send_path.len()) };
+    let s = EeWonEeXferSend::new(0x7100 as *mut c_void, Some(host), send_path.as_bytes());
     let music = ee_won_eesound_new(0x5100 as *mut c_void, EeWonEeSoundKind::Music, Some(sound_host), 0);
     let effect = ee_won_eesound_new(0x5200 as *mut c_void, EeWonEeSoundKind::Effect, Some(sound_host), sample as u32);
     loop {
@@ -141,7 +140,7 @@ fn replay(head: &str, lines: &[String]) {
                     ee_won_eexfer_call(x, EeWonEeXferCall::SetPath, text.as_ptr() as isize, text.len() as isize)
                 }
                 0 => ee_won_eexfer_call(x, std::mem::transmute::<u32, EeWonEeXferCall>(call), a, b),
-                1 => ee_won_eexfer_send_call(s, std::mem::transmute::<u32, EeWonEeXferSendCall>(call)) as isize,
+                1 => s.call(std::mem::transmute::<u32, EeWonEeXferSendCall>(call)) as isize,
                 2 => ee_won_eesound_call(music, std::mem::transmute::<u32, EeWonEeSoundCall>(call), a),
                 3 => ee_won_eesound_call(effect, std::mem::transmute::<u32, EeWonEeSoundCall>(call), a),
                 _ => {
@@ -154,9 +153,9 @@ fn replay(head: &str, lines: &[String]) {
         let want = R.with(|rr| rr.borrow().trace.last().cloned().unwrap());
         assert_eq!(want, format!("ret {r}"));
     }
+    ee_won_eexfer_free(x);
+    drop(s);
     unsafe {
-        ee_won_eexfer_free(x);
-        ee_won_eexfer_send_free(s);
         ee_won_eesound_free(music);
         ee_won_eesound_free(effect);
     }
@@ -200,7 +199,7 @@ thread_local! {
     static S: RefCell<Script> = RefCell::new(Script::default());
 }
 
-unsafe extern "C" fn script_host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, _b: isize, c: isize) -> isize {
+fn script_host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, _b: isize, c: isize) -> isize {
     S.with(|s| {
         let mut s = s.borrow_mut();
         s.log.push((op as u32, a));

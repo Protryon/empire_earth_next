@@ -222,16 +222,13 @@ pub(crate) fn expiry(seconds: u32) -> (u32, R) {
 
 fn out_of(host: EeWonLobbyDlgHostFn) -> impl Fn(Op, isize, isize, isize) -> isize {
     move |op, a, b, c| match host {
-        // SAFETY: the driver's host answers its ops with no dialog
-        Some(f) => unsafe { f(std::ptr::null_mut(), op, a, b, c) },
+        Some(f) => f(std::ptr::null_mut(), op, a, b, c),
         None => 0,
     }
 }
 
-/// `game_op` for the drivers (won_dlg34_test): the op over the host `host` (its row ops over the rows' world,
-/// `ee_won_lobby_rows_host_world`); `INTPTR_MIN` when the op is not one of these.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_split_op(
+/// `game_op` over the host `host`; `isize::MIN` when the op is not one of these.
+pub fn ee_won_lobbydlg_split_op(
     op: crate::lobbydlg::EeWonLobbyDlgOp,
     a: isize,
     b: isize,
@@ -240,28 +237,6 @@ pub extern "C" fn ee_won_lobbydlg_split_op(
 ) -> isize {
     let out = out_of(host);
     game_op(op, a, b, c, &out, host).unwrap_or(isize::MIN)
-}
-
-/// BadUsersInsert for the drivers: the records given directly (`n` of them at `recs`), as the routing op gave them.
-///
-/// # Safety
-/// `recs` holds `n` records whose texts hold their lengths' units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbydlg_split_bad_users(
-    list: isize,
-    recs: *const EeWonRouteRecord,
-    n: usize,
-    simple: bool,
-    host: EeWonLobbyDlgHostFn,
-) {
-    let recs: Vec<BadUserRec> = if recs.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(recs, n) }.iter().map(|r| unsafe { BadUserRec::of(r) }).collect()
-    };
-    let out = out_of(host);
-    bad_users_insert(list, &recs, simple, &out, host);
 }
 
 #[cfg(test)]

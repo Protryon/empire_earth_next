@@ -209,23 +209,6 @@ pub(crate) const CONTROL_NAMES: [(&std::ffi::CStr, i32); 23] = [
     (c"ChooseNetworkAdapter", ID_ChooseNetworkAdapter),
 ];
 
-/// LobbyResource_Init's control row `index` (in registration order): its name (a NUL-terminated text) and number into
-/// `*out_id`; NULL past the last row.
-///
-/// # Safety
-/// `out_id` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyids_control(index: usize, out_id: *mut i32) -> *const std::ffi::c_char {
-    match CONTROL_NAMES.get(index) {
-        Some((name, id)) => {
-            // SAFETY: the contract
-            unsafe { *out_id = *id };
-            name.as_ptr()
-        }
-        None => std::ptr::null(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,14 +233,11 @@ mod tests {
 
     #[test]
     fn the_control_rows_are_every_control_in_order() {
-        let mut id = 0;
         for (i, want) in (ID_ShowCreateAccount..=ID_ChooseNetworkAdapter).enumerate() {
-            let name = unsafe { ee_won_lobbyids_control(i, &mut id) };
-            assert!(!name.is_null());
+            let &(_, id) = &CONTROL_NAMES[i];
             assert_eq!(id, want);
         }
-        let first = unsafe { std::ffi::CStr::from_ptr(ee_won_lobbyids_control(0, &mut id)) };
-        assert_eq!(first, c"ShowCreateAccount");
-        assert!(unsafe { ee_won_lobbyids_control(23, &mut id) }.is_null());
+        assert_eq!(CONTROL_NAMES[0].0, c"ShowCreateAccount");
+        assert!(CONTROL_NAMES.get(23).is_none());
     }
 }

@@ -7,10 +7,7 @@
 use crate::chatctl::EeWonLobbyCtlLink;
 use std::ffi::c_void;
 
-/// The host: `(link, op, a) -> result`.
-pub type EeWonChatLinkHostFn = Option<unsafe extern "C" fn(link: *mut c_void, op: EeWonChatLinkOp, a: isize) -> isize>;
-
-/// The host's ops: each one C++ statement.
+/// The host's ops: each one statement.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonChatLinkOp {
@@ -73,25 +70,6 @@ fn init(l: &EeWonLobbyCtlLink, op: &dyn Fn(Op, isize) -> isize) {
     op(Op::SetFont, l.font);
     op(Op::SetEnabled, 0);
     op(Op::ClearPrevious, 0);
-}
-
-/// ChatLink's constructor body on `link` (its kind already set) over the host `host`.
-///
-/// # Safety
-/// `l` is valid; `host` answers the ops for `link` (ChatLinkHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chatlink_init(
-    link: *mut c_void,
-    l: *const EeWonLobbyCtlLink,
-    host: EeWonChatLinkHostFn,
-) {
-    let op = |o: Op, a: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(link, o, a) },
-        None => 0,
-    };
-    // SAFETY: valid (the contract)
-    init(unsafe { &*l }, &op);
 }
 
 /// A `SmartPtr` (or GUIString) member's assignment: the new object held, then the old one released.

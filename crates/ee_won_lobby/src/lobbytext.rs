@@ -11,8 +11,8 @@
 //! `GUIString` is a `Box` of one: [`gstring_new`]). The C++ statics the compound cases shared (the text being
 //! built, the formatted text's strings, the column text, the item text's bytes) are this module's slots.
 
-use std::cell::UnsafeCell;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ee_won_gui::compobj::{event_rec, is_game, EeWonCompEventRec};
 use ee_won_gui::guistrobj::{
@@ -147,24 +147,31 @@ unsafe fn append_str(slot: *mut *mut EeWonGstr, s: &str) {
     release(n);
 }
 
-/// A `GUIString` the C++ reads in place: one text pointer with its reference (a C++ static's stand-in).
-pub(crate) struct Slot(UnsafeCell<*mut EeWonGstr>);
-
-// SAFETY: the lobby's texts are its thread's (as the C++ statics were)
-unsafe impl Sync for Slot {}
+/// A `GUIString` read in place: one text pointer with its reference (a C++ static's stand-in).
+pub(crate) struct Slot(AtomicPtr<EeWonGstr>);
 
 impl Slot {
     pub(crate) const fn new() -> Self {
-        Slot(UnsafeCell::new(std::ptr::null_mut()))
+        Slot(AtomicPtr::new(std::ptr::null_mut()))
+    }
+    /// The current `EeWonGstr*`.
+    pub(crate) fn get(&self) -> *mut EeWonGstr {
+        self.0.load(Ordering::Acquire)
     }
     /// The `GUIString*`.
     pub(crate) fn ptr(&self) -> *mut *mut EeWonGstr {
-        self.0.get()
+        self.0.as_ptr()
     }
     /// `slot = GUIString(p)` (NULL: the empty text).
     pub(crate) fn set(&self, p: isize) {
-        // SAFETY: the slot's own pointer
-        unsafe { assign(self.ptr(), p) }
+        let new = t(p);
+        let old = self.0.load(Ordering::Acquire);
+        if old != new {
+            // SAFETY: a live text
+            unsafe { gstr_ref(new) };
+            self.0.store(new, Ordering::Release);
+            release(old as isize);
+        }
     }
 }
 
@@ -227,35 +234,10 @@ pub(crate) fn format(format: isize, a: isize) -> isize {
     held(r)
 }
 
-/// The Rust object of the C++ `ChatCommandParser*` `p` (its `mParser`).
-fn parser(p: isize) -> *const crate::chatobj::EeWonChatParser {
-    of(p + EE_WON_CHAT_PARSER_AT as isize) as *const crate::chatobj::EeWonChatParser
-}
-
 /// `((ChatCommandParser*)p)->SetInput(((LobbyClient*)client)->GetName())` (in the game).
 fn set_parser_input(p: isize, client: isize) {
-    // SAFETY: a live LobbyClient
-    let name = units(unsafe { crate::modelobj::shell_get(client, crate::modelobj::EeWonModelField::ClientName) });
-    // SAFETY: a live ChatCommandParser's Rust object; the units live for the call
-    unsafe {
-        crate::chatobj::ee_won_chatparser_set_text(
-            parser(p).cast_mut(),
-            crate::chatobj::EeWonChatParserText::Input,
-            name.as_ptr().cast(),
-            name.len(),
-            4,
-        )
-    };
-}
-
-/// `n` units at `u` (none for 0).
-fn unit_slice<'a>(u: *const u32, n: usize) -> &'a [u32] {
-    if n == 0 || u.is_null() {
-        &[]
-    } else {
-        // SAFETY: the parser's `n` units, valid until it changes
-        unsafe { std::slice::from_raw_parts(u, n) }
-    }
+    let name = units(crate::modelobj::shell_get(client, crate::modelobj::EeWonModelField::ClientName));
+    crate::chatobj::with_parser_mut(p, |cp| cp.set_text(crate::chatobj::EeWonChatParserText::Input, name));
 }
 
 // ---- the events
@@ -308,7 +290,7 @@ static FMT: [Slot; 2] = [Slot::new(), Slot::new()];
 struct FmtTexts([*const *mut EeWonGstr; 2]);
 // SAFETY: two pointers to the statics above, never written
 unsafe impl Sync for FmtTexts {}
-static FMT_TEXTS: FmtTexts = FmtTexts([FMT[0].0.get().cast_const(), FMT[1].0.get().cast_const()]);
+static FMT_TEXTS: FmtTexts = FmtTexts([FMT[0].0.as_ptr().cast_const(), FMT[1].0.as_ptr().cast_const()]);
 /// EeColumn's text (`sEELobbyColumnText`).
 static COLUMN: Slot = Slot::new();
 /// `LOBBY_SOUND(row)->call(a)` (R6 WON GUI round 41: the sounds are soundobj.rs's).
@@ -371,7 +353,7 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             s as isize
         }
-        // the chat parser's members (its Rust object read from the C++ parser)
+        // the chat parser's members
         Op::ParserNumber => {
             use crate::chatobj::EeWonChatParserNumber as N;
             let n = match b {
@@ -379,78 +361,49 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 1 => N::Error,
                 _ => N::Command,
             };
-            // SAFETY: the parser's live Rust object
-            unsafe { crate::chatobj::ee_won_chatparser_number(parser(a), n) as i32 as isize }
+            crate::chatobj::with_parser(a, |cp| cp.number(n) as i32 as isize)
         }
         Op::ParserText => {
             use crate::chatobj::EeWonChatParserText as T;
-            let mut n = 0usize;
-            // SAFETY: as above
-            let u = unsafe {
-                crate::chatobj::ee_won_chatparser_text(parser(a), if b == 0 { T::TargetName } else { T::Text }, &mut n)
-            };
-            held_units(unit_slice(u, n))
+            let which = if b == 0 { T::TargetName } else { T::Text };
+            crate::chatobj::with_parser(a, |cp| held_units(cp.text(which)))
         }
-        Op::ParserHelp => {
-            let mut n = 0usize;
-            // SAFETY: as above
-            let u = unsafe { crate::chatobj::ee_won_chatparser_help(parser(a).cast_mut(), b as u16, &mut n) };
-            held_units(unit_slice(u, n))
-        }
-        // SAFETY: as above
-        Op::ParserClients => unsafe { crate::chatobj::ee_won_chatparser_object(parser(a), 0) as isize },
+        Op::ParserHelp => crate::chatobj::with_parser_mut(a, |cp| held_units(cp.help(b as u16))),
+        Op::ParserClients => crate::chatobj::with_parser(a, |cp| cp.object(0)),
         Op::ParserHandleInput => {
-            let input = t(b);
-            // SAFETY: as above; the input's units
-            let r = unsafe {
-                crate::chatobj::ee_won_chatparser_handle_input_list(
-                    parser(a).cast_mut(),
-                    (*input).buf.text,
-                    (*input).buf.length as usize,
-                )
-            };
-            isize::from(r)
+            let input_units = units(b);
+            isize::from(crate::chatobj::with_parser_mut(a, |cp| cp.handle_input_list(&input_units)))
         }
         // `Held(LobbyFormatString(LOBBY_STRING(a), ((ChatCommandParser*)b)->GetTargetName()))`
         Op::FormatTarget => {
-            let mut n = 0usize;
-            // SAFETY: as above
-            let u = unsafe {
-                crate::chatobj::ee_won_chatparser_text(
-                    parser(b),
-                    crate::chatobj::EeWonChatParserText::TargetName,
-                    &mut n,
-                )
-            };
-            let target = held_units(unit_slice(u, n));
+            let target = crate::chatobj::with_parser(b, |cp| {
+                held_units(cp.text(crate::chatobj::EeWonChatParserText::TargetName))
+            });
             let r = format(res(a), target);
             release(target);
             r
         }
         // the parser's prefix and command `b`, then the quoted name (`c`, else the target's), one reference
         Op::ParserCommandText => {
-            let p = parser(a);
+            let (prefix, cmd_units, target_units) = crate::chatobj::with_parser(a, |cp| {
+                (
+                    cp.number(crate::chatobj::EeWonChatParserNumber::Prefix) as i32,
+                    cp.command_string(b as i32).to_vec(),
+                    if c == 0 { cp.text(crate::chatobj::EeWonChatParserText::TargetName).to_vec() } else { Vec::new() },
+                )
+            });
             let mut s = held(ee_won_gstr_empty()) as *mut EeWonGstr;
-            // SAFETY: the parser's Rust object (the C++ parser's `mParser`); `s` the built text's reference
+            // SAFETY: `s` is the built text's reference
             unsafe {
-                let prefix = crate::chatobj::ee_won_chatparser_number(p, crate::chatobj::EeWonChatParserNumber::Prefix);
-                append_unit(&mut s, prefix as i32);
-                let mut n = 0usize;
-                let u = crate::chatobj::ee_won_chatparser_command_string(p, b as i32, &mut n);
-                let command = held_units(if n != 0 { std::slice::from_raw_parts(u, n) } else { &[] });
+                append_unit(&mut s, prefix);
+                let command = held_units(&cmd_units);
                 append(&mut s, command);
                 release(command);
                 append_str(&mut s, " \"");
                 if c != 0 {
                     append(&mut s, c);
                 } else {
-                    let mut n = 0usize;
-                    let u = crate::chatobj::ee_won_chatparser_text(
-                        p,
-                        crate::chatobj::EeWonChatParserText::TargetName,
-                        &mut n,
-                    );
-                    let target = held_units(if n != 0 { std::slice::from_raw_parts(u, n) } else { &[] });
+                    let target = held_units(&target_units);
                     append(&mut s, target);
                     release(target);
                 }
@@ -683,11 +636,12 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
         L::AddUserNamed | L::AddUserNoPassword | L::AddUserWithPassword | L::FindUserOfEvent => {
             use crate::lobbyevt::EeWonLobbyEvtField as F;
             use crate::persistobj::EeWonPersistCall as P;
-            // SAFETY: a bound event lives until its shell's destructor unbinds it; the call holds the shell
-            let e = unsafe { &*crate::lobbyevt::of(a)? };
-            let password: &[u8] = if op == L::AddUserWithPassword { e.bytes(F::Password) } else { &[] };
+            let (name, password) = crate::lobbyevt::with_shell(a, |e| {
+                let pw = if op == L::AddUserWithPassword { e.bytes(F::Password).to_vec() } else { Vec::new() };
+                (e.bytes(F::UserName).to_vec(), pw)
+            })?;
             let call = if op == L::FindUserOfEvent { P::FindUser } else { P::AddUser };
-            crate::persistobj::game_text_call(call, e.bytes(F::UserName), password, 0)?
+            crate::persistobj::game_text_call(call, &name, &password, 0)?
         }
         // `new GUIString(LobbyFormatString(LOBBY_STRING(a), GetWONStatusString(b)))`
         L::TextStatus => {
@@ -724,35 +678,23 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             gstring_free(a);
             0
         }
-        // SAFETY: a live LobbyGame
-        R::GameText => {
-            gstring_new(unsafe { crate::modelobj::shell_get(a, if b == 0 { F::GameName } else { F::GamePassword }) })
-        }
+        R::GameText => gstring_new(crate::modelobj::shell_get(a, if b == 0 { F::GameName } else { F::GamePassword })),
         R::ParserText => {
-            let mut n = 0;
-            // SAFETY: a live ChatCommandParser
-            let u = unsafe {
-                crate::chatobj::ee_won_chatparser_text(parser(a), crate::chatobj::EeWonChatParserText::Text, &mut n)
-            };
-            boxed(held_units(unit_slice(u, n)))
+            let text =
+                crate::chatobj::with_parser(a, |cp| held_units(cp.text(crate::chatobj::EeWonChatParserText::Text)));
+            boxed(text)
         }
         // the parser's (`a`) `GetRoomFlags()`, `GetCommand()`, `GetDuration()`, `GetTarget()`, `GetClients()`
         R::ParserNum => {
-            use crate::chatobj::{
-                ee_won_chatparser_number as num, ee_won_chatparser_object as obj, EeWonChatParserNumber as N,
-            };
-            let p = parser(a);
-            // SAFETY: a live ChatCommandParser's Rust object
-            unsafe {
-                match b {
-                    0 => num(p, N::RoomFlags) as std::ffi::c_ulong as isize,
-                    1 => num(p, N::Command) as i32 as isize,
-                    2 => num(p, N::Duration) as std::ffi::c_ulong as isize,
-                    3 => obj(p, 1) as isize,
-                    4 => obj(p, 0) as isize,
-                    _ => 0,
-                }
-            }
+            use crate::chatobj::EeWonChatParserNumber as N;
+            crate::chatobj::with_parser(a, |cp| match b {
+                0 => cp.number(N::RoomFlags) as std::ffi::c_ulong as isize,
+                1 => cp.number(N::Command) as i32 as isize,
+                2 => cp.number(N::Duration) as std::ffi::c_ulong as isize,
+                3 => cp.object(1),
+                4 => cp.object(0),
+                _ => 0,
+            })
         }
         // `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`
         R::ParserSetInput => {
@@ -848,8 +790,7 @@ pub(crate) fn dialog_rust(d: isize) -> Option<isize> {
 /// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
 fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let dlg = dialog_rust(d)? as *const crate::lobbydlg::EeWonLobbyDlg;
-    // SAFETY: the dialog's live Rust object
-    Some(unsafe { crate::lobbydlg::ee_won_lobbydlg_call(dlg, call, a, b, c) })
+    Some(crate::lobbydlg::ee_won_lobbydlg_call(dlg, call, a, b, c))
 }
 
 /// DialogLogic's dialog texts (dlglogic.rs, in the game): the status dialog's texts and status, the OK/Cancel
@@ -931,37 +872,25 @@ pub(crate) fn lobby_op(
         L::LanNameDialogLength => len(dialog_input(logic, 1, 0)?),
         L::LanDirectInputLength => len(dialog_input(logic, 0, 0)?),
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`
-        // SAFETY: a live LobbyClient (in the game)
-        L::ClientNameTake => take(crate::routelogic::utf16le(&units(unsafe {
-            crate::modelobj::shell_get(game(a)?, crate::modelobj::EeWonModelField::ClientName)
-        }))),
+        L::ClientNameTake => take(crate::routelogic::utf16le(&units(crate::modelobj::shell_get(
+            game(a)?,
+            crate::modelobj::EeWonModelField::ClientName,
+        )))),
         // `Take(b, LanUtf16(((ChatCommandParser*)a)->GetText()))`
         L::ParserTextTake => {
-            let mut n = 0;
-            // SAFETY: a live ChatCommandParser
-            let u = unsafe {
-                crate::chatobj::ee_won_chatparser_text(
-                    parser(game(a)?),
-                    crate::chatobj::EeWonChatParserText::Text,
-                    &mut n,
-                )
-            };
-            take(crate::routelogic::utf16le(unit_slice(u, n)))
+            let bytes = crate::chatobj::with_parser(game(a)?, |cp| {
+                crate::routelogic::utf16le(cp.text(crate::chatobj::EeWonChatParserText::Text))
+            });
+            take(bytes)
         }
         // the parser's (`a`) `GetRoomFlags()`, `GetTarget()`, `GetCommand()`
         L::ParserRoomFlags | L::ParserTarget | L::ParserCommand => {
             use crate::chatobj::EeWonChatParserNumber as N;
-            let p = parser(game(a)?);
-            // SAFETY: a live ChatCommandParser's Rust object
-            unsafe {
-                match op {
-                    L::ParserRoomFlags => {
-                        crate::chatobj::ee_won_chatparser_number(p, N::RoomFlags) as std::ffi::c_ulong as isize
-                    }
-                    L::ParserTarget => crate::chatobj::ee_won_chatparser_object(p, 1) as isize,
-                    _ => crate::chatobj::ee_won_chatparser_number(p, N::Command) as i32 as isize,
-                }
-            }
+            crate::chatobj::with_parser(game(a)?, |cp| match op {
+                L::ParserRoomFlags => cp.number(N::RoomFlags) as std::ffi::c_ulong as isize,
+                L::ParserTarget => cp.object(1),
+                _ => cp.number(N::Command) as i32 as isize,
+            })
         }
         // `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`
         L::ParserSetInputName => {
@@ -977,8 +906,7 @@ pub(crate) fn lobby_op(
         // `((LobbyGame*)a)->SetName(the direct connect dialog's InputText(c))`
         L::GameSetDirectName => {
             let name = dialog_input(logic, 0, c)?;
-            // SAFETY: a live LobbyGame
-            unsafe { crate::modelobj::shell_set(a, crate::modelobj::EeWonModelField::GameName, name) };
+            crate::modelobj::shell_set(a, crate::modelobj::EeWonModelField::GameName, name);
             0
         }
         // `LobbySetLanName(the LAN name dialog's InputText(0))`

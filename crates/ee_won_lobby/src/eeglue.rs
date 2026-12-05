@@ -888,7 +888,7 @@ impl EeWonEeGlue {
                 // `((LobbyClient*)a)->GetPlayer().mPtr` (the shell's member)
                 // SAFETY: the glue passes a live client
                 Op::ClientPlayer => {
-                    return unsafe { crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::ClientPlayer) }
+                    return crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::ClientPlayer)
                 }
                 // the staging logic's (LobbySetGameInProgress, LobbyLeaveGame, LobbyIAmCaptain; R6 WON lobby/net 41)
                 Op::SetGameInProgress | Op::LeaveGame | Op::IAmCaptain => {
@@ -943,8 +943,7 @@ impl EeWonEeGlue {
         if p.is_null() {
             return 0;
         }
-        // SAFETY: the C++ dialog's live Rust object, for this call only (it may re-enter)
-        unsafe { (*p).call(call, a, b, 0) }
+        crate::lobbydlg::ee_won_lobbydlg_call(p, call, a, b, 0)
     }
 
     /// A `GUIStringData`'s units (`StringUnits`), for the name comparisons (`GUIStringData::Compare`).

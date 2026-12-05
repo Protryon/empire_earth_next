@@ -51,7 +51,7 @@ fn peek_line() -> Option<&'static str> {
     })
 }
 
-unsafe extern "C" fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
+fn replay_host(_p: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     match op {
         Op::TextNew => {
             // SAFETY: the Rust's bytes
@@ -95,7 +95,7 @@ fn expect(made: String, bytes: Option<(*mut u8, usize)>) -> isize {
             let n: Vec<isize> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
             let ctl = REPLAY.with(|r| r.borrow().as_ref().unwrap().ctl);
             // SAFETY: the live object (re-entry through a shared reference, as the C++ does)
-            unsafe { ee_won_lobbyctl_call(ctl, C::Event, 0xE1, n[0], n[1]) };
+            ee_won_lobbyctl_call(ctl, C::Event, 0xE1, n[0], n[1]);
             if next_line() != Some("back") {
                 fail(format!("{next}: the re-entry made fewer ops than recorded"));
             }
@@ -129,25 +129,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                         // a column's name
                         let name = name.trim_end_matches('\'');
                         let n: Vec<isize> = t[1..3].iter().map(|x| x.parse().unwrap()).collect();
-                        // SAFETY: the live object, the name's bytes
-                        unsafe {
-                            ee_won_lobbyctl_call(
-                                p,
-                                call_of(n[0] as u32),
-                                n[1],
-                                name.as_ptr() as isize,
-                                name.len() as isize,
-                            )
-                        }
+                        ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], name.as_ptr() as isize, name.len() as isize)
                     } else {
                         let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                         if n[0] == C::Row as isize {
                             let args = [n[3], n[4], n[5]];
-                            // SAFETY: the live object, the row's three arguments
-                            unsafe { ee_won_lobbyctl_call(p, C::Row, n[1], n[2], args.as_ptr() as isize) }
+                            ee_won_lobbyctl_call(p, C::Row, n[1], n[2], args.as_ptr() as isize)
                         } else {
-                            // SAFETY: the live object
-                            unsafe { ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], n[2], n[3]) }
+                            ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], n[2], n[3])
                         }
                     };
                     let ret = next_line().unwrap_or("-");
@@ -156,7 +145,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     }
                 }
                 // SAFETY: the live object, freed once
-                "free" => unsafe { ee_won_lobbyctl_free(p) },
+                "free" => ee_won_lobbyctl_free(p),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());

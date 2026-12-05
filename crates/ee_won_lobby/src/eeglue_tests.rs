@@ -183,7 +183,7 @@ fn replay_game_ops(op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) ->
     expect(format!("gop {} {a} {b} {c} {d}", op as u32))
 }
 
-unsafe extern "C" fn replay_dialog_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
+fn replay_dialog_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     if op == EeWonLobbyDlgOp::GameRust {
         return with(|r| r.game) as isize;
     }
@@ -297,11 +297,8 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 }
                 "gfree" => {
                     GLUE.call(EeWonEeGlueCall::Reset, 0, 0, 0);
-                    // SAFETY: the replay's live objects, freed once
-                    unsafe {
-                        ee_won_lobbydlg_free(dialog);
-                        crate::eegame::ee_won_eegame_free(game);
-                    }
+                    ee_won_lobbydlg_free(dialog);
+                    crate::eegame::ee_won_eegame_free(game);
                 }
                 _ => fail(format!("unexpected line '{line}'")),
             }

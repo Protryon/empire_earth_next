@@ -11,7 +11,7 @@ thread_local! {
     static MADE: RefCell<Vec<(Op, [isize; 5])>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn script_host(_obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
+fn script_host(_obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
     MADE.with(|m| m.borrow_mut().push((op, [a, b, c, d, e])));
     SCRIPT.with(|s| s.borrow().as_ref().map_or(0, |f| f(op, [a, b, c, d, e])))
 }
@@ -141,7 +141,7 @@ fn ids<T: ToString + Copy>(p: isize, n: isize) -> String {
     v.iter().map(|x| format!(" {}", x.to_string())).collect()
 }
 
-unsafe extern "C" fn host(_obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
+fn host(_obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
     let n = op as u32;
     let r = match op {
         Op::AddRef => {
@@ -241,8 +241,7 @@ fn replay(lines: &[String]) {
     }
     expect(&fields);
     expect("free");
-    // SAFETY: from ee_won_routelogic_new
-    unsafe { ee_won_routelogic_free(lg) };
+    ee_won_routelogic_free(lg);
     let refs = R.with(|r| r.borrow().refs.clone());
     for (h, n) in refs {
         if n != 0 {

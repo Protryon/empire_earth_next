@@ -23,9 +23,6 @@
 //!
 //! While a join waits for its reply (`mJoinStatus` 1) every other message is dropped.
 
-use std::ffi::c_void;
-
-use ee_won_net::ffi::{EeWonByteSink, EeWonUnitSink};
 use ee_won_net::wire::{PastEnd, Reader, Writer};
 
 pub(crate) const JOIN_REQUEST: u8 = 1;
@@ -461,114 +458,9 @@ pub struct EeWonRoomRoles {
     pub sender_ready: bool,
 }
 
-unsafe fn input<'a>(bytes: *const u8, length: usize) -> &'a [u8] {
-    if bytes.is_null() || length == 0 {
-        &[]
-    } else {
-        // SAFETY: `length` bytes (each function's contract)
-        unsafe { std::slice::from_raw_parts(bytes, length) }
-    }
-}
-
-/// Reads a room message (`read_room`): 0 read (into `out`), 1 dropped while joining, 2 too short.
-///
-/// # Safety
-/// `bytes` holds `length` bytes; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_room_read(
-    bytes: *const u8,
-    length: usize,
-    joining: bool,
-    out: *mut EeWonRoomMsg,
-) -> i32 {
-    match read_room(unsafe { input(bytes, length) }, joining) {
-        Ok(Some(m)) => {
-            // SAFETY: writable (the contract)
-            unsafe { *out = m.into() };
-            0
-        }
-        Ok(None) => 1,
-        Err(PastEnd) => 2,
-    }
-}
-
-/// `room_accepts`.
-///
-/// # Safety
-/// Both point to valid structs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_room_accepts(m: *const EeWonRoomMsg, roles: *const EeWonRoomRoles) -> bool {
-    // SAFETY: valid (the contract)
-    let (m, r) = unsafe { (&*m, &*roles) };
-    let roles = Roles {
-        sender_is_captain: r.sender_is_captain,
-        i_am_captain: r.i_am_captain,
-        sender_has_player: r.sender_has_player,
-        sender_ready: r.sender_ready,
-    };
-    room_accepts(&m.into(), &roles)
-}
-
-/// `room_message` into the sink.
-///
-/// # Safety
-/// `m` is valid; the sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_room_message(m: *const EeWonRoomMsg, sink: EeWonByteSink, context: *mut c_void) {
-    // SAFETY: valid (the contract)
-    let b = room_message(&unsafe { &*m }.into());
-    unsafe { ee_won_net::ffi::give(sink, context, &b) }
-}
-
-/// `player_head` into the sink.
-///
-/// # Safety
-/// The sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_room_player_head(ping: u16, ready: bool, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { ee_won_net::ffi::give(sink, context, &player_head(ping, ready)) }
-}
-
 #[no_mangle]
 pub extern "C" fn ee_won_room_start_exit_code(i_am_captain: bool) -> i32 {
     start_exit_code(i_am_captain)
-}
-
-/// `UpdateReadyState`'s state: the inputs, and on return the sound and the remembered state (`last_*` updated).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeWonReadyState {
-    pub all_ready: bool,
-    pub last_all_ready: bool,
-    pub is_host: bool,
-    pub last_ready: bool,
-    pub i_am_ready: bool,
-    pub now: i64,
-    pub last_ready_time: i64,
-    pub sound: EeWonReadySound,
-}
-
-/// `ready_state` in place.
-///
-/// # Safety
-/// `s` is valid and writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_room_ready_state(s: *mut EeWonReadyState) {
-    // SAFETY: valid (the contract)
-    let s = unsafe { &mut *s };
-    let o = ready_state(&ReadyInput {
-        all_ready: s.all_ready,
-        last_all_ready: s.last_all_ready,
-        now: s.now,
-        last_ready_time: s.last_ready_time,
-        is_host: s.is_host,
-        last_ready: s.last_ready,
-        i_am_ready: s.i_am_ready,
-    });
-    s.sound = o.sound;
-    s.last_all_ready = o.last_all_ready;
-    s.last_ready_time = o.last_ready_time;
-    s.last_ready = o.last_ready;
 }
 
 #[no_mangle]
@@ -618,26 +510,14 @@ pub struct EeWonGameSummary {
     pub rest: usize,
 }
 
-/// `write_summary` into the sink; `name` is UTF-16 LE bytes.
-///
-/// # Safety
-/// `s` is valid; `name` holds `name_length` bytes; the sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_game_write_summary(
-    s: *const EeWonGameSummary,
-    name: *const u8,
-    name_length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    // SAFETY: valid (the contract)
-    let s = unsafe { &*s };
+/// Writes `s` and its UTF-16 LE `name` bytes into a summary byte buffer.
+pub(crate) fn write_summary_fields(s: &EeWonGameSummary, name_le: &[u8]) -> Vec<u8> {
     let summary = Summary {
         game_type: s.game_type,
         address: s.address,
         product_id: s.product_id,
         in_progress: s.in_progress,
-        name: ee_won_net::text::utf16_from_le_bytes(unsafe { input(name, name_length) }),
+        name: ee_won_net::text::utf16_from_le_bytes(name_le),
         skill: s.skill,
         has_password: s.has_password,
         invite_only: s.invite_only,
@@ -645,46 +525,30 @@ pub unsafe extern "C" fn ee_won_game_write_summary(
         players: s.players,
         open_slots: s.open_slots,
     };
-    unsafe { ee_won_net::ffi::give(sink, context, &write_summary(&summary)) }
+    write_summary(&summary)
 }
 
-/// `read_summary` into `out`; the name (when read) goes to the sink as UTF-16 units.
-///
-/// # Safety
-/// `bytes` holds `length` bytes; `out` is writable; the sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_game_read_summary(
-    bytes: *const u8,
-    length: usize,
-    game_type: i32,
-    product_id: u16,
-    out: *mut EeWonGameSummary,
-    name_sink: EeWonUnitSink,
-    context: *mut c_void,
-) {
-    let r = read_summary(unsafe { input(bytes, length) }, game_type, product_id);
+/// Reads a summary from `bytes` into `(EeWonGameSummary, name_units)`.
+pub(crate) fn read_summary_fields(bytes: &[u8], game_type: i32, product_id: u16) -> (EeWonGameSummary, Vec<u16>) {
+    let r = read_summary(bytes, game_type, product_id);
     let s = &r.summary;
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out = EeWonGameSummary {
-            game_type,
-            address: s.address,
-            product_id: s.product_id,
-            in_progress: s.in_progress,
-            has_password: s.has_password,
-            invite_only: s.invite_only,
-            ask_to_join: s.ask_to_join,
-            skill: s.skill,
-            players: s.players,
-            open_slots: s.open_slots,
-            ok: r.ok,
-            read: r.read,
-            rest: r.rest,
-        }
+    let out = EeWonGameSummary {
+        game_type,
+        address: s.address,
+        product_id: s.product_id,
+        in_progress: s.in_progress,
+        has_password: s.has_password,
+        invite_only: s.invite_only,
+        ask_to_join: s.ask_to_join,
+        skill: s.skill,
+        players: s.players,
+        open_slots: s.open_slots,
+        ok: r.ok,
+        read: r.read,
+        rest: r.rest,
     };
-    if r.read & SUMMARY_NAME != 0 {
-        unsafe { name_sink(context, s.name.as_ptr(), s.name.len()) }
-    }
+    let name = if r.read & SUMMARY_NAME != 0 { r.summary.name } else { Vec::new() };
+    (out, name)
 }
 
 #[cfg(test)]

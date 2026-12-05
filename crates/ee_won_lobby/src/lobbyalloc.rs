@@ -15,8 +15,7 @@ use ee_won_gui::compmade::EeWonMadeClass as M;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The game's C++ makers.
-#[repr(C)]
+/// The game's makers.
 pub struct EeWonLobbyAllocHosts {
     /// The lobby controls' host (`LobbyCtrlHost`).
     pub ctl: crate::lobbyctl::EeWonLobbyCtlHostFn,
@@ -34,8 +33,7 @@ static BROWSE: AtomicUsize = AtomicUsize::new(0);
 ///
 /// # Safety
 /// `h` is NULL or a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts) {
+pub unsafe fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts) {
     // SAFETY: the contract
     let Some(h) = (unsafe { h.as_ref() }) else { return };
     CTL.store(h.ctl.map_or(0, |f| f as usize), Ordering::Relaxed);

@@ -196,7 +196,7 @@ pub enum EeWonEeGameOp {
 
 /// The host: `(game, op, a, b, c, d) -> result`.
 pub type EeWonEeGameHostFn =
-    Option<unsafe extern "C" fn(game: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
+    Option<fn(game: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// The inward calls: EELobbyGame's methods and virtual hooks, then EELobbyPlayerSlot's (`a` the slot's number).
 /// `a`..`d` are the method's arguments in order (pointers, numbers); a hook whose read threw answers `isize::MIN`.
@@ -355,12 +355,7 @@ pub fn game_call(handle: isize, call: EeWonEeGameCall, a: isize, b: isize, c: is
 
 /// `game_call` with the fourth argument (SetGameFile's flag).
 pub fn game_call4(handle: isize, call: EeWonEeGameCall, a: isize, b: isize, c: isize, d: isize) -> isize {
-    let p = handle as *const EeWonEeGame;
-    if p.is_null() {
-        return 0;
-    }
-    // SAFETY: a live game's object (the caller's C++ game holds it); shared, as `ee_won_eegame_call`
-    unsafe { (*p).call(call, a, b, c, d) }
+    ee_won_eegame_call(handle as *const EeWonEeGame, call, a, b, c, d)
 }
 
 /// EELobbyPlayer::IsTeammate: team 0 (no team) has no teammates.
@@ -536,15 +531,15 @@ impl EeWonEeGame {
     /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
     /// `SetPath(EELobbyFn2988E9() + mName)`.
     fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
-        let xfer = || {
-            let p = self.xfer_rust(a);
-            // SAFETY: the transfer's live Rust object (the shell's member)
-            unsafe { &*p }
-        };
+        let p = self.xfer_rust(a);
         match op {
-            Op::TransferSetName => xfer().set_name(b),
-            Op::TransferName => return Some(xfer().name()),
-            Op::TransferSetSavesPath => xfer().set_saves_path(),
+            Op::TransferSetName => {
+                crate::eexfer::with_xfer(p, |x| x.set_name(b));
+            }
+            Op::TransferName => return Some(crate::eexfer::with_xfer(p, |x| x.name()).unwrap_or(0)),
+            Op::TransferSetSavesPath => {
+                crate::eexfer::with_xfer(p, |x| x.set_saves_path());
+            }
             _ => return None,
         }
         Some(0)
@@ -652,10 +647,9 @@ impl EeWonEeGame {
         let call = match op {
             // the transfer's host address (its Rust record's): `mHost = GetAddress()`, `mHost.SetPort(b)`
             Op::TransferHostFromGame | Op::TransferHostSetPort => {
-                // SAFETY: the transfer's live Rust object
-                let x = unsafe { &*self.xfer_rust(a) };
+                let p = self.xfer_rust(a);
                 if op == Op::TransferHostSetPort {
-                    x.set_address_port(b as u16);
+                    crate::eexfer::with_xfer(p, |x| x.set_address_port(b as u16));
                 } else {
                     use crate::modelobj::{ee_won_model_get, shell_model, EeWonModel, EeWonModelField as F};
                     let m = shell_model(self.game as isize) as *const EeWonModel;
@@ -663,7 +657,7 @@ impl EeWonEeGame {
                     let address = unsafe {
                         (*(ee_won_model_get(m, F::GameAddress) as *const ee_won_net::ipobj::EeWonIpAddr)).clone()
                     };
-                    x.set_address(address);
+                    crate::eexfer::with_xfer(p, |x| x.set_address(address));
                 }
                 return Some(0);
             }
@@ -672,8 +666,7 @@ impl EeWonEeGame {
             Op::TransferNew => {
                 return Some(ee_won_net::rckind::boxed_new(
                     |rc| crate::eexfer::ee_won_eexfer_new(rc, None).cast(),
-                    // SAFETY: the transfer's object, freed once with its RefCount
-                    |p| unsafe { crate::eexfer::ee_won_eexfer_free(p.cast()) },
+                    |p| crate::eexfer::ee_won_eexfer_free(p.cast()),
                 ) as isize);
             }
             Op::TransferRust => return Some(self.xfer_rust(a) as isize),
@@ -696,17 +689,14 @@ impl EeWonEeGame {
         let m = crate::modelbuf::game_writer_take(a);
         if let Some(p) = crate::lobbyprv::logic(crate::lobbyprv::Logic::Staging) {
             let bytes = ee_won_net::cppnet::buffer_bytes(m).unwrap_or(&[]);
-            // SAFETY: the live lobby's staging logic; the message held over the call
-            unsafe {
-                crate::stagingobj::ee_won_staging_call(
-                    p.cast(),
-                    call,
-                    m,
-                    client as *mut c_void,
-                    bytes.as_ptr() as isize,
-                    bytes.len() as isize,
-                )
-            };
+            crate::stagingobj::ee_won_staging_call(
+                p.cast(),
+                call,
+                m,
+                client as *mut c_void,
+                bytes.as_ptr() as isize,
+                bytes.len() as isize,
+            );
         }
         ee_won_net::cppnet::ref_release(m);
         Some(0)
@@ -715,8 +705,7 @@ impl EeWonEeGame {
     /// An op of the C++ host itself.
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
         match self.host {
-            // SAFETY: the host is the C++ game's (or a test's), called with the game it was given
-            Some(f) => unsafe { f(self.game, op, a, b, c, d) },
+            Some(f) => f(self.game, op, a, b, c, d),
             None => 0,
         }
     }
@@ -1780,40 +1769,51 @@ impl EeWonEeGame {
 
 use EeWonEeGameOp as Op;
 
-/// A new lobby game for the C++ `game` (EELobbyGame's constructor).
-/// As `ee_won_eegame_new`, with the model's ops answered by its Rust objects (the game's).
-#[no_mangle]
-pub extern "C" fn ee_won_eegame_new_model(game: *mut c_void, host: EeWonEeGameHostFn) -> *mut EeWonEeGame {
-    let g = EeWonEeGame::new(game, host);
-    g.model.set(true);
-    Box::into_raw(Box::new(g))
+thread_local! {
+    static EEGAMES: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonEeGame>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_eegame_new(game: *mut c_void, host: EeWonEeGameHostFn) -> *mut EeWonEeGame {
-    Box::into_raw(Box::new(EeWonEeGame::new(game, host)))
+fn eegame_insert(g: EeWonEeGame) -> *mut EeWonEeGame {
+    let x = std::rc::Rc::new(g);
+    let idx = EEGAMES.with(|cell| {
+        let mut v = cell.borrow_mut();
+        if let Some(pos) = v.iter().position(|slot| slot.is_none()) {
+            v[pos] = Some(x);
+            pos + 1
+        } else {
+            v.push(Some(x));
+            v.len()
+        }
+    });
+    idx as *mut EeWonEeGame
+}
+
+/// As `ee_won_eegame_new`, with the model's ops answered by its Rust objects (the game's).
+pub fn ee_won_eegame_new_model(game: *mut c_void, host: EeWonEeGameHostFn) -> *mut EeWonEeGame {
+    let g = EeWonEeGame::new(game, host);
+    g.model.set(true);
+    eegame_insert(g)
+}
+
+pub fn ee_won_eegame_new(game: *mut c_void, host: EeWonEeGameHostFn) -> *mut EeWonEeGame {
+    eegame_insert(EeWonEeGame::new(game, host))
 }
 
 /// Releases the slots' members, the transfer and the names (the destructor's order) and frees the object.
-///
-/// # Safety
-/// `p` came from `ee_won_eegame_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eegame_free(p: *mut EeWonEeGame) {
-    if !p.is_null() {
-        // SAFETY: the contract; the releases run through a shared reference before the box is dropped
-        unsafe { (*p).release_all() };
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(p) });
+pub fn ee_won_eegame_free(p: *mut EeWonEeGame) {
+    let id = p as usize;
+    let x = EEGAMES.with(|cell| {
+        let mut v = cell.borrow_mut();
+        id.checked_sub(1).and_then(|i| v.get_mut(i).and_then(Option::take))
+    });
+    if let Some(x) = x {
+        x.release_all();
     }
 }
 
 /// One inward call (`EeWonEeGameCall`); `isize::MIN` when a hook's read threw.
-///
-/// # Safety
-/// `p` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eegame_call(
+pub fn ee_won_eegame_call(
     p: *const EeWonEeGame,
     call: EeWonEeGameCall,
     a: isize,
@@ -1821,8 +1821,15 @@ pub unsafe extern "C" fn ee_won_eegame_call(
     c: isize,
     d: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out may re-enter
-    unsafe { (*p).call(call, a, b, c, d) }
+    let id = p as usize;
+    let x = EEGAMES.with(|cell| {
+        let v = cell.borrow();
+        id.checked_sub(1).and_then(|i| v.get(i).and_then(|s| s.clone()))
+    });
+    match x {
+        Some(x) => x.call(call, a, b, c, d),
+        None => 0,
+    }
 }
 
 /// EELobbyPlayer::IsTeammate's rule: team 0 (no team) has no teammates.
@@ -1858,7 +1865,7 @@ pub(crate) mod testgame {
         static OPS: Cell<GameOps> = const { Cell::new(|_, _, _, _, _| 0) };
     }
 
-    unsafe extern "C" fn host(_g: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    fn host(_g: *mut c_void, op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize {
         // the map types (twelve), read by a new game and not shown, as the C++ goldens answer them
         if op == EeWonEeGameOp::NumMapTypes {
             return 12;
@@ -1876,13 +1883,11 @@ pub(crate) mod testgame {
 
     /// Sets the game's options and slots' raw options (`SetOption` and `SlotSetRawOption`, as a golden's set-up).
     pub fn setup(g: *mut EeWonEeGame, options: &[(isize, isize)], slots: &[(isize, isize, isize)]) {
-        // SAFETY: a live game of `new`
-        let g = unsafe { &*g };
         for &(o, v) in options {
-            g.call(EeWonEeGameCall::SetOption, o, v, 0, 0);
+            ee_won_eegame_call(g, EeWonEeGameCall::SetOption, o, v, 0, 0);
         }
         for &(s, o, v) in slots {
-            g.call(EeWonEeGameCall::SlotSetRawOption, s, o, v, 0);
+            ee_won_eegame_call(g, EeWonEeGameCall::SlotSetRawOption, s, o, v, 0);
         }
     }
 }

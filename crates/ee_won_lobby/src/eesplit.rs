@@ -68,10 +68,7 @@ pub(crate) fn game_op(op: G, a: isize, b: isize, c: isize, d: isize, out: GameOu
         G::TransferSetFileInfo => {
             out(G::TransferSetName, a, b, 0, 0);
             let rust = out(G::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
-            // SAFETY: the transfer's live Rust object (the shell's member)
-            Some(unsafe {
-                crate::eexfer::ee_won_eexfer_call(rust, XC::SetFileInfo, c as u32 as isize, d as u32 as isize)
-            })
+            Some(crate::eexfer::ee_won_eexfer_call(rust, XC::SetFileInfo, c as u32 as isize, d as u32 as isize))
         }
         G::TransferSetHost => {
             out(G::TransferHostFromGame, a, 0, 0, 0);
@@ -95,8 +92,7 @@ pub(crate) fn game_op(op: G, a: isize, b: isize, c: isize, d: isize, out: GameOu
                 _ => (XC::Download, 0),
             };
             let rust = out(G::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
-            // SAFETY: the transfer's live Rust object (the shell's member)
-            let r = unsafe { crate::eexfer::ee_won_eexfer_call(rust, call, x, 0) };
+            let r = crate::eexfer::ee_won_eexfer_call(rust, call, x, 0);
             // the original's Serve case answered 0
             Some(if op == G::TransferServe { 0 } else { r })
         }
@@ -111,46 +107,6 @@ pub(crate) fn game_op(op: G, a: isize, b: isize, c: isize, d: isize, out: GameOu
         }
         _ => None,
     }
-}
-
-/// `xfer_op` for the drivers (won_dlg34_test) over the host `host` with its object `obj`; `INTPTR_MIN` when the op
-/// is not one of these.
-#[no_mangle]
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the object passes through to the driver's host
-pub extern "C" fn ee_won_eexfer_split_op(
-    obj: *mut std::ffi::c_void,
-    op: crate::eexfer::EeWonEeXferOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    host: crate::eexfer::EeWonEeXferHostFn,
-) -> isize {
-    let out = |o: X, x: isize, y: isize, z: isize| match host {
-        // SAFETY: the driver's host with its object
-        Some(f) => unsafe { f(obj, o, x, y, z) },
-        None => 0,
-    };
-    xfer_op(op, a, b, c, &out).unwrap_or(isize::MIN)
-}
-
-/// `game_op` for the drivers over the host `host` with its game `game`; `INTPTR_MIN` when the op is not one of these.
-#[no_mangle]
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the object passes through to the driver's host
-pub extern "C" fn ee_won_eegame_split_op(
-    game: *mut std::ffi::c_void,
-    op: crate::eegame::EeWonEeGameOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    host: crate::eegame::EeWonEeGameHostFn,
-) -> isize {
-    let out = |o: G, w: isize, x: isize, y: isize, z: isize| match host {
-        // SAFETY: the driver's host with its game
-        Some(f) => unsafe { f(game, o, w, x, y, z) },
-        None => 0,
-    };
-    game_op(op, a, b, c, d, &out).unwrap_or(isize::MIN)
 }
 
 #[cfg(test)]
