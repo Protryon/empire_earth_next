@@ -181,8 +181,7 @@ use crate::records::list_item as item_rec;
 static IMGBTN_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// `offsetof(ImageButton, mImages)` (Button.cpp at static initialisation; R6 WON GUI round 39).
-#[no_mangle]
-pub extern "C" fn ee_won_leaf_imgbtn_register(at: usize) {
+pub fn ee_won_leaf_imgbtn_register(at: usize) {
     IMGBTN_AT.store(at, std::sync::atomic::Ordering::Release);
 }
 
@@ -273,8 +272,7 @@ pub(crate) fn leaf_at() -> Option<EeWonLeafAt> {
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_leaf_members_register(at: *const EeWonLeafAt) {
+pub unsafe fn ee_won_leaf_members_register(at: *const EeWonLeafAt) {
     if let Ok(mut s) = LEAF_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });
@@ -977,14 +975,7 @@ impl EeWonLeaf {
 ///
 /// # Safety
 /// `host` answers `me`'s ops; the arguments as the call says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_leaf_call(
-    me: *mut c_void,
-    host: EeWonLeafHostFn,
-    c: EeWonLeafCall,
-    a: isize,
-    b: isize,
-) {
+pub unsafe fn ee_won_leaf_call(me: *mut c_void, host: EeWonLeafHostFn, c: EeWonLeafCall, a: isize, b: isize) {
     EeWonLeaf::new(me, host).call(c, a, b)
 }
 

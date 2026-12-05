@@ -936,8 +936,7 @@ impl EeWonHostOp {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_bind(op: *const EeWonHostOp, f: EeWonHostFn, host: *mut c_void) {
+pub unsafe fn ee_won_hostop_bind(op: *const EeWonHostOp, f: EeWonHostFn, host: *mut c_void) {
     // SAFETY: the caller's live op
     unsafe { (*op).op.bind(f, host) }
 }
@@ -951,8 +950,7 @@ pub unsafe extern "C" fn ee_won_hostop_bind(op: *const EeWonHostOp, f: EeWonHost
 ///
 /// # Safety
 /// `op` is a live op; `self_op`, `self_obj` and `tracker` the C++ op's own, alive as long as it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_bind_native(
+pub unsafe fn ee_won_hostop_bind_native(
     op: *const EeWonHostOp,
     f: EeWonHostFn,
     host: *mut c_void,
@@ -975,8 +973,7 @@ pub unsafe extern "C" fn ee_won_hostop_bind_native(
 ///
 /// # Safety
 /// `op` is a live, bound op; `call` a valid call whose `data` holds `len` bytes and whose sink takes its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_call(op: *const EeWonHostOp, call: *mut EeWonHostCall) {
+pub unsafe fn ee_won_hostop_call(op: *const EeWonHostOp, call: *mut EeWonHostCall) {
     // SAFETY: the caller's call
     let c = unsafe { &mut *call };
     // SAFETY: as above
@@ -997,8 +994,7 @@ pub unsafe extern "C" fn ee_won_hostop_call(op: *const EeWonHostOp, call: *mut E
 ///
 /// # Safety
 /// `op` is a live, bound op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_run(op: *const EeWonHostOp) {
+pub unsafe fn ee_won_hostop_run(op: *const EeWonHostOp) {
     // SAFETY: as above
     unsafe { (*op).op.run() }
 }
@@ -1008,8 +1004,7 @@ pub unsafe extern "C" fn ee_won_hostop_run(op: *const EeWonHostOp) {
 ///
 /// # Safety
 /// `op` is a live, bound op; `done` the finished C++ op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_callback(op: *const EeWonHostOp, id: i32, done: *mut c_void) -> bool {
+pub unsafe fn ee_won_hostop_callback(op: *const EeWonHostOp, id: i32, done: *mut c_void) -> bool {
     // SAFETY: as above
     unsafe { (*op).op.callback(id, Obj::of(done)) }
 }
@@ -1018,8 +1013,7 @@ pub unsafe extern "C" fn ee_won_hostop_callback(op: *const EeWonHostOp, id: i32,
 ///
 /// # Safety
 /// `op` is a live, bound op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_cleanup(op: *const EeWonHostOp) {
+pub unsafe fn ee_won_hostop_cleanup(op: *const EeWonHostOp) {
     // SAFETY: as above
     unsafe { (*op).op.cleanup() }
 }
@@ -1028,8 +1022,7 @@ pub unsafe extern "C" fn ee_won_hostop_cleanup(op: *const EeWonHostOp) {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_num(op: *const EeWonHostOp, which: i32, index: i64) -> i64 {
+pub unsafe fn ee_won_hostop_num(op: *const EeWonHostOp, which: i32, index: i64) -> i64 {
     // SAFETY: as above
     unsafe { (*op).op.num(which, index) }
 }
@@ -1039,8 +1032,7 @@ pub unsafe extern "C" fn ee_won_hostop_num(op: *const EeWonHostOp, which: i32, i
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_addr(op: *const EeWonHostOp, which: i32) -> *mut crate::ipobj::EeWonIpAddr {
+pub unsafe fn ee_won_hostop_addr(op: *const EeWonHostOp, which: i32) -> *mut crate::ipobj::EeWonIpAddr {
     let mut a = crate::ipobj::EeWonIpAddr::default();
     // SAFETY: as above
     if let Some(Ok(six)) = unsafe { (*op).op.bytes(which, 0) }.map(|b| <[u8; 6]>::try_from(&b[..])) {
@@ -1054,8 +1046,7 @@ pub unsafe extern "C" fn ee_won_hostop_addr(op: *const EeWonHostOp, which: i32) 
 ///
 /// # Safety
 /// `op` is a live op whose result `which` is null or a live socket.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_connected_socket(op: *const EeWonHostOp, which: i32) -> *mut c_void {
+pub unsafe fn ee_won_hostop_connected_socket(op: *const EeWonHostOp, which: i32) -> *mut c_void {
     // SAFETY: as above
     let s = unsafe { (*op).op.num(which, 0) } as usize as *mut c_void;
     if crate::cppcore::socket(s).is_some_and(|x| x.is_connected()) {
@@ -1069,8 +1060,7 @@ pub unsafe extern "C" fn ee_won_hostop_connected_socket(op: *const EeWonHostOp, 
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_bytes(
+pub unsafe fn ee_won_hostop_bytes(
     op: *const EeWonHostOp,
     which: i32,
     index: i64,
@@ -1093,8 +1083,7 @@ pub unsafe extern "C" fn ee_won_hostop_bytes(
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_entities(
+pub unsafe fn ee_won_hostop_entities(
     op: *const EeWonHostOp,
     which: i32,
     index: i64,
@@ -1115,8 +1104,7 @@ pub unsafe extern "C" fn ee_won_hostop_entities(
 ///
 /// # Safety
 /// `op` is a live, bound op; `data` holds `len` bytes; `addr` is NULL or six bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_set(
+pub unsafe fn ee_won_hostop_set(
     op: *const EeWonHostOp,
     which: i32,
     num: i64,
@@ -1141,8 +1129,7 @@ pub unsafe extern "C" fn ee_won_hostop_set(
 ///
 /// # Safety
 /// As `ee_won_hostop_set`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_set_two(
+pub unsafe fn ee_won_hostop_set_two(
     op: *const EeWonHostOp,
     which1: i32,
     obj1: *mut c_void,
@@ -1160,8 +1147,7 @@ pub unsafe extern "C" fn ee_won_hostop_set_two(
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_describe(op: *const EeWonHostOp, sink: EeWonByteSink, context: *mut c_void) {
+pub unsafe fn ee_won_hostop_describe(op: *const EeWonHostOp, sink: EeWonByteSink, context: *mut c_void) {
     // SAFETY: as above
     let d = unsafe { (*op).op.describe() };
     // SAFETY: the sink's contract
@@ -1172,8 +1158,7 @@ pub unsafe extern "C" fn ee_won_hostop_describe(op: *const EeWonHostOp, sink: Ee
 ///
 /// # Safety
 /// `op` is NULL or an op from one of the constructors, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_free(op: *mut EeWonHostOp) {
+pub unsafe fn ee_won_hostop_free(op: *mut EeWonHostOp) {
     if op.is_null() {
         return;
     }

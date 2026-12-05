@@ -497,8 +497,7 @@ pub fn string_row(s: isize) -> Option<crate::resource::EeWonLobbyRes> {
 }
 
 /// `string_row` for the drivers: the row, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_string_row(s: isize) -> i32 {
+pub fn ee_won_lobbydlg_string_row(s: isize) -> i32 {
     string_row(s).map_or(-1, |r| r as i32)
 }
 
@@ -1763,8 +1762,7 @@ pub fn ok_cancel_body_width(text_width: i32) -> i32 {
 }
 
 /// The control `index` of a kind's table (member order; its name, file, line and type), NULL past its end.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbydlg_slot(kind: EeWonLobbyDlgKind, index: u32) -> *const EeWonLobbyDlgSlot {
+pub fn ee_won_lobbydlg_slot(kind: EeWonLobbyDlgKind, index: u32) -> *const EeWonLobbyDlgSlot {
     slots(kind).get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
 }
 

@@ -371,8 +371,7 @@ unsafe fn give(sink: EeWonByteSink, context: *mut c_void, b: &[u8]) {
 ///
 /// # Safety
 /// `secret_file` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_new(secret_file: *const u8, len: usize) -> *mut EeWonAuthLogin {
+pub unsafe fn ee_won_auth_login_new(secret_file: *const u8, len: usize) -> *mut EeWonAuthLogin {
     let l = Login { secret_file: unsafe { crate::ffi::bytes(secret_file, len) }.to_vec(), ..Default::default() };
     Box::into_raw(Box::new(EeWonAuthLogin(Mutex::new(l))))
 }
@@ -381,8 +380,7 @@ pub unsafe extern "C" fn ee_won_auth_login_new(secret_file: *const u8, len: usiz
 ///
 /// # Safety
 /// `l` is a login; the buffers hold their lengths.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_set(
+pub unsafe fn ee_won_auth_login_set(
     l: *const EeWonAuthLogin,
     which: i32,
     key: *const u8,
@@ -400,13 +398,7 @@ pub unsafe extern "C" fn ee_won_auth_login_set(
 ///
 /// # Safety
 /// `l` is a login; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_text(
-    l: *const EeWonAuthLogin,
-    which: i32,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
+pub unsafe fn ee_won_auth_login_text(l: *const EeWonAuthLogin, which: i32, sink: EeWonByteSink, context: *mut c_void) {
     let b = {
         let g = unsafe { login(l) };
         match which {
@@ -423,8 +415,7 @@ pub unsafe extern "C" fn ee_won_auth_login_text(
 ///
 /// # Safety
 /// `l` is a login; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_text_wide(
+pub unsafe fn ee_won_auth_login_text_wide(
     l: *const EeWonAuthLogin,
     which: i32,
     wchar_size: u32,
@@ -447,9 +438,8 @@ pub unsafe extern "C" fn ee_won_auth_login_text_wide(
 ///
 /// # Safety
 /// `l` is a login; `key` holds `key_count` characters of `wchar_size` bytes; `value` holds `value_len` bytes.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_auth_login_set_wide(
+pub unsafe fn ee_won_auth_login_set_wide(
     l: *const EeWonAuthLogin,
     which: i32,
     key: *const c_void,
@@ -469,8 +459,7 @@ pub unsafe extern "C" fn ee_won_auth_login_set_wide(
 ///
 /// # Safety
 /// `l` is a login; `community` holds `count` characters of `wchar_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_hash_exe(
+pub unsafe fn ee_won_auth_login_hash_exe(
     l: *const EeWonAuthLogin,
     community: *const c_void,
     wchar_size: u32,
@@ -523,8 +512,7 @@ pub unsafe fn hash_files_or_exe(
 ///
 /// # Safety
 /// `l` is a login; `data` holds `len` bytes; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_block(
+pub unsafe fn ee_won_auth_login_block(
     l: *const EeWonAuthLogin,
     which: i32,
     data: *const u8,
@@ -548,8 +536,7 @@ pub unsafe extern "C" fn ee_won_auth_login_block(
 ///
 /// # Safety
 /// `l` is a login; `key` 8 bytes for 2 and 3.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_login_secrets(
+pub unsafe fn ee_won_auth_login_secrets(
     l: *const EeWonAuthLogin,
     which: i32,
     key: *const u8,

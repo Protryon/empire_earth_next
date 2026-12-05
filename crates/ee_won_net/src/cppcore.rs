@@ -187,8 +187,7 @@ pub type EeWonNewHostOp = Option<unsafe extern "C" fn(op: *mut crate::hostop::Ee
 static NEW_HOST_OP: Mutex<EeWonNewHostOp> = Mutex::new(None);
 
 /// Sets the maker of a Rust op's C++ op.
-#[no_mangle]
-pub extern "C" fn ee_won_core_set_new_host_op(maker: EeWonNewHostOp) {
+pub fn ee_won_core_set_new_host_op(maker: EeWonNewHostOp) {
     *NEW_HOST_OP.lock().unwrap_or_else(|e| e.into_inner()) = maker;
 }
 
@@ -380,7 +379,6 @@ pub(crate) fn bind_local(s: *mut c_void, port: u16) -> c_long {
 ///
 /// # Safety
 /// `o` is a live C++ op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
     crate::cppnet::op_kill(o, true)
 }
@@ -390,7 +388,6 @@ pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
 ///
 /// # Safety
 /// `o` is a live C++ socket op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_cpp_socket_thread_add(o: *mut c_void) {
     // SAFETY: the contract
     unsafe { crate::apicore::ee_won_api_socket_op(o, true) }
@@ -1266,13 +1263,7 @@ fn conn_completion(conn: *mut c_void, keep_alive: bool) -> *mut c_void {
 ///
 /// # Safety
 /// `conn` is a live `ServerConnection*`, `op` the live op (its `RefCount*`), `address` its `IPAddr*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_op_run(
-    conn: *mut c_void,
-    op: *mut c_void,
-    address: *const c_void,
-    timeout: u32,
-) {
+pub unsafe fn ee_won_servconn_connect_op_run(conn: *mut c_void, op: *mut c_void, address: *const c_void, timeout: u32) {
     let c = servconn(conn);
     if c.is_null() {
         return;
@@ -1345,8 +1336,7 @@ impl crate::hostop::Plan for ServConnConnect {
 ///
 /// # Safety
 /// `conn` is a live `ServerConnection*` (its `RefCount*`), `address` a live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const EeWonIpAddr) -> *mut c_void {
+pub unsafe fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const EeWonIpAddr) -> *mut c_void {
     ref_add(conn);
     // SAFETY: the contract
     let addr = Box::new(unsafe { (*address).clone() });

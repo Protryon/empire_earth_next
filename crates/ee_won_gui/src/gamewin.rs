@@ -47,8 +47,7 @@ pub fn parts(window: isize) -> Option<Parts> {
 ///
 /// # Safety
 /// The parts are the window's live objects until it binds them again or its Rust window is freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_bind(
+pub unsafe fn ee_won_win_bind(
     window: *mut c_void,
     win: *const EeWonWindow,
     plat: *mut EeWonPlatWin,
@@ -133,8 +132,7 @@ pub(crate) fn image_game_op(op: crate::imgobj::EeWonImageHost, a: isize, b: isiz
 ///
 /// # Safety
 /// `ev` points at a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_queue_input(
+pub unsafe fn ee_won_win_queue_input(
     window: *mut c_void,
     handler: EeWonWinCall,
     ev: *const crate::winobj::EeWonWinEvent,
@@ -241,8 +239,7 @@ static REF: std::sync::RwLock<Option<unsafe extern "C" fn(*mut c_void, i32)>> = 
 
 /// The game's reference function: `f(object, 1)` takes a reference to a `RefCount` object, `f(object, 0)` gives one
 /// back (the object deleted with its last).
-#[no_mangle]
-pub extern "C" fn ee_won_gui_ref_register(f: Option<unsafe extern "C" fn(object: *mut c_void, hold: i32)>) {
+pub fn ee_won_gui_ref_register(f: Option<unsafe extern "C" fn(object: *mut c_void, hold: i32)>) {
     if let Ok(mut g) = REF.write() {
         *g = f;
     }
@@ -409,8 +406,7 @@ pub(crate) fn window_font(window: isize, face: &[u8], style: i32, size: i32) -> 
 
 /// `GetDefaultFontMod(style, size)` of the game's manager: the default window's font of the default font's face in
 /// `style` and, when `size` is positive, `size` (else the default font's); 0 without a default window.
-#[no_mangle]
-pub extern "C" fn ee_won_wm_default_font_mod(style: i32, size: i32) -> *mut c_void {
+pub fn ee_won_wm_default_font_mod(style: i32, size: i32) -> *mut c_void {
     let font = wm(EeWonWmCall::GetDefaultFont, 0, 0).unwrap_or(0);
     let window = wm_field(EeWonWmField::DefaultWindow).unwrap_or(0);
     // SAFETY: the manager's live default font (a game font)
@@ -474,8 +470,7 @@ fn root_obj_made(root: isize) -> *const EeWonRoot {
 }
 
 /// `CreateNativeWindow()` for the C++ (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_win_made_new() -> *mut c_void {
+pub fn ee_won_win_made_new() -> *mut c_void {
     new_window() as *mut c_void
 }
 
@@ -536,16 +531,14 @@ static GAME_IMAGE_HOST: std::sync::RwLock<Option<crate::imgobj::EeWonImageHostFn
 static DEFAULT_MANAGER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// The game's image host, which a new manager binds (WindowManager.cpp registers it at start-up).
-#[no_mangle]
-pub extern "C" fn ee_won_wm_set_image_host(host: crate::imgobj::EeWonImageHostFn) {
+pub fn ee_won_wm_set_image_host(host: crate::imgobj::EeWonImageHostFn) {
     if let Ok(mut g) = GAME_IMAGE_HOST.write() {
         *g = Some(host);
     }
 }
 
 /// `WindowManager::GetDefaultWindowManager()`: the last manager made (NULL before one).
-#[no_mangle]
-pub extern "C" fn ee_won_wm_default() -> *mut c_void {
+pub fn ee_won_wm_default() -> *mut c_void {
     DEFAULT_MANAGER.load(std::sync::atomic::Ordering::Acquire) as *mut c_void
 }
 
@@ -706,8 +699,7 @@ static IMAGE_HOST: std::sync::RwLock<Option<crate::imgobj::EeWonImageHostFn>> = 
 ///
 /// # Safety
 /// The parts are the manager's live objects until it binds them again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_bind(
+pub unsafe fn ee_won_wm_bind(
     manager: *mut c_void,
     wm: *const EeWonWm,
     plat: *const EeWonPlatWm,
@@ -732,8 +724,7 @@ static BLANK_IMAGE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIs
 
 /// `Window::SetSkipDecodeImages(skip)`: image decoding off or on for every window (WindowManager.cpp until R6 WON
 /// round 52).
-#[no_mangle]
-pub extern "C" fn ee_won_win_set_skip_decode(skip: bool) {
+pub fn ee_won_win_set_skip_decode(skip: bool) {
     SKIP_DECODE.store(skip, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -742,8 +733,7 @@ pub extern "C" fn ee_won_win_set_skip_decode(skip: bool) {
 ///
 /// # Safety
 /// `window` is the game's live window; `path` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_decode_image(window: *mut c_void, path: *const c_char) -> *mut c_void {
+pub unsafe fn ee_won_win_decode_image(window: *mut c_void, path: *const c_char) -> *mut c_void {
     use std::sync::atomic::Ordering::Relaxed;
     if SKIP_DECODE.load(Relaxed) {
         let mut i = BLANK_IMAGE.load(Relaxed);
@@ -780,8 +770,7 @@ pub unsafe extern "C" fn ee_won_win_decode_image(window: *mut c_void, path: *con
 ///
 /// # Safety
 /// `path` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
+pub unsafe fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
     if SKIP_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
         let Some(host) = image_host() else { return std::ptr::null_mut() };
         // SAFETY: the new image, no handle yet
@@ -2276,8 +2265,7 @@ static SEL_TEXT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_text_seg_register(at: *const EeWonSegAt) {
+pub unsafe fn ee_won_text_seg_register(at: *const EeWonSegAt) {
     if let Ok(mut s) = SEG_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });

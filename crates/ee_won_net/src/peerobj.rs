@@ -393,8 +393,7 @@ pub(crate) unsafe fn take_peer(o: *mut EeWonAuthObj) -> Option<Arc<PeerData>> {
 ///
 /// # Safety
 /// `data` holds `length` bytes (or is null with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cert_new(kind: u32, data: *const u8, length: usize) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_cert_new(kind: u32, data: *const u8, length: usize) -> *mut EeWonAuthObj {
     let kind = match kind {
         EE_WON_AUTH_CERTIFICATE => Kind::Certificate,
         EE_WON_AUTH_CERTIFICATE2 => Kind::Certificate2,
@@ -408,8 +407,7 @@ pub unsafe extern "C" fn ee_won_cert_new(kind: u32, data: *const u8, length: usi
 ///
 /// # Safety
 /// `block` is null or a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peer_new_empty(block: *const EeWonAuthObj) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_peer_new_empty(block: *const EeWonAuthObj) -> *mut EeWonAuthObj {
     obj(Held::Peer(Arc::new(PeerData::empty(unsafe { cert_of(block) }))))
 }
 
@@ -417,8 +415,7 @@ pub unsafe extern "C" fn ee_won_peer_new_empty(block: *const EeWonAuthObj) -> *m
 ///
 /// # Safety
 /// The objects are null or live; `key` is a live key.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peer_new(
+pub unsafe fn ee_won_peer_new(
     cert: *const EeWonAuthObj,
     block: *const EeWonAuthObj,
     key: *const ElGamal,
@@ -439,8 +436,7 @@ pub unsafe extern "C" fn ee_won_peer_new(
 ///
 /// # Safety
 /// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_clone(o: *const EeWonAuthObj) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_authobj_clone(o: *const EeWonAuthObj) -> *mut EeWonAuthObj {
     match unsafe { &(*o).0 } {
         Held::Cert(c) => obj(Held::Cert(c.clone())),
         Held::Peer(p) => obj(Held::Peer(p.clone())),
@@ -451,8 +447,7 @@ pub unsafe extern "C" fn ee_won_authobj_clone(o: *const EeWonAuthObj) -> *mut Ee
 ///
 /// # Safety
 /// `o` came from this module and is not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_free(o: *mut EeWonAuthObj) {
+pub unsafe fn ee_won_authobj_free(o: *mut EeWonAuthObj) {
     if !o.is_null() {
         drop(unsafe { Box::from_raw(o) });
     }
@@ -462,8 +457,7 @@ pub unsafe extern "C" fn ee_won_authobj_free(o: *mut EeWonAuthObj) {
 ///
 /// # Safety
 /// The objects are null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_same(a: *const EeWonAuthObj, b: *const EeWonAuthObj) -> bool {
+pub unsafe fn ee_won_authobj_same(a: *const EeWonAuthObj, b: *const EeWonAuthObj) -> bool {
     match unsafe { (held(a), held(b)) } {
         (None, None) => true,
         (Some(Held::Cert(x)), Some(Held::Cert(y))) => Arc::ptr_eq(x, y),
@@ -560,8 +554,7 @@ pub(crate) fn peer_num(p: &PeerData, which: i32, a: i64, now: i64) -> i64 {
 ///
 /// # Safety
 /// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_num(o: *const EeWonAuthObj, which: i32, a: i64, b: i64, c: i64) -> i64 {
+pub unsafe fn ee_won_authobj_num(o: *const EeWonAuthObj, which: i32, a: i64, b: i64, c: i64) -> i64 {
     match unsafe { &(*o).0 } {
         Held::Cert(x) => cert_num(x, which, a, b, c, unix_now()),
         Held::Peer(p) => peer_num(p, which, a, unix_now()),
@@ -573,8 +566,7 @@ pub unsafe extern "C" fn ee_won_authobj_num(o: *const EeWonAuthObj, which: i32, 
 ///
 /// # Safety
 /// `o` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_get(o: *const EeWonAuthObj, which: i32) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_authobj_get(o: *const EeWonAuthObj, which: i32) -> *mut EeWonAuthObj {
     let Some(p) = (unsafe { peer_of(o) }) else { return std::ptr::null_mut() };
     let c = match which {
         EE_WON_AUTHOBJ_PEER_CERT => p.cert.clone(),
@@ -589,8 +581,7 @@ pub unsafe extern "C" fn ee_won_authobj_get(o: *const EeWonAuthObj, which: i32) 
 ///
 /// # Safety
 /// The objects are null or live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_verify(o: *const EeWonAuthObj, other: *const EeWonAuthObj) -> bool {
+pub unsafe fn ee_won_authobj_verify(o: *const EeWonAuthObj, other: *const EeWonAuthObj) -> bool {
     let Some(other) = (unsafe { cert_of(other) }) else { return false };
     match unsafe { held(o) } {
         Some(Held::Cert(k)) => k.verify(&other),
@@ -603,8 +594,7 @@ pub unsafe extern "C" fn ee_won_authobj_verify(o: *const EeWonAuthObj, other: *c
 ///
 /// # Safety
 /// `o` is live; `key` is a live key.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_verified_by(o: *const EeWonAuthObj, key: *const ElGamal) -> bool {
+pub unsafe fn ee_won_authobj_verified_by(o: *const EeWonAuthObj, key: *const ElGamal) -> bool {
     unsafe { cert_of(o) }.is_some_and(|c| c.is_valid_and_verified(unsafe { &*key }))
 }
 
@@ -612,8 +602,7 @@ pub unsafe extern "C" fn ee_won_authobj_verified_by(o: *const EeWonAuthObj, key:
 ///
 /// # Safety
 /// `o` is live; `data` holds `length` bytes; the sink is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authobj_encrypt(
+pub unsafe fn ee_won_authobj_encrypt(
     o: *const EeWonAuthObj,
     data: *const u8,
     length: usize,
@@ -632,15 +621,13 @@ pub unsafe extern "C" fn ee_won_authobj_encrypt(
 /// `PeerAuthClient` (`server` false) or `PeerAuthServer`; free with [`ee_won_peerauth_free`].
 pub struct EeWonPeerAuth(Mutex<PeerAuth>);
 
-#[no_mangle]
-pub extern "C" fn ee_won_peerauth_new(server: bool) -> *mut EeWonPeerAuth {
+pub fn ee_won_peerauth_new(server: bool) -> *mut EeWonPeerAuth {
     Box::into_raw(Box::new(EeWonPeerAuth(Mutex::new(PeerAuth::new(server)))))
 }
 
 /// # Safety
 /// `p` came from [`ee_won_peerauth_new`] and is not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_free(p: *mut EeWonPeerAuth) {
+pub unsafe fn ee_won_peerauth_free(p: *mut EeWonPeerAuth) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p) });
     }
@@ -666,8 +653,7 @@ pub const EE_WON_PEERAUTH_OTHER_PERMITS: i32 = 7;
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_set(p: *const EeWonPeerAuth, which: i32, num: i64) {
+pub unsafe fn ee_won_peerauth_set(p: *const EeWonPeerAuth, which: i32, num: i64) {
     let mut a = lock(unsafe { &(*p).0 });
     match which {
         EE_WON_PEERAUTH_USE_AUTH2 => a.set_use_auth2(num != 0),
@@ -681,8 +667,7 @@ pub unsafe extern "C" fn ee_won_peerauth_set(p: *const EeWonPeerAuth, which: i32
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_num(p: *const EeWonPeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64 {
+pub unsafe fn ee_won_peerauth_num(p: *const EeWonPeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64 {
     let s = lock(unsafe { &(*p).0 });
     other_num(&s, which, a, b, c)
 }
@@ -704,8 +689,7 @@ pub(crate) fn other_num(s: &PeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64
 ///
 /// # Safety
 /// `p` is live, `peer` null or a live object; the sink is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_start(
+pub unsafe fn ee_won_peerauth_start(
     p: *const EeWonPeerAuth,
     peer: *const EeWonAuthObj,
     auth_type: i32,
@@ -724,8 +708,7 @@ pub unsafe extern "C" fn ee_won_peerauth_start(
 ///
 /// # Safety
 /// `p` is live; `data` holds `length` bytes; the sink is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_recv(
+pub unsafe fn ee_won_peerauth_recv(
     p: *const EeWonPeerAuth,
     data: *const u8,
     length: usize,
@@ -745,8 +728,7 @@ pub unsafe extern "C" fn ee_won_peerauth_recv(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_peerauth_take_session(p: *const EeWonPeerAuth) -> *mut EeWonAuthSession {
+pub unsafe fn ee_won_peerauth_take_session(p: *const EeWonPeerAuth) -> *mut EeWonAuthSession {
     lock(unsafe { &(*p).0 }).session.take().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)))
 }
 

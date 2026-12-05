@@ -368,8 +368,7 @@ pub fn game_config_init() {
 ///
 /// # Safety
 /// `host` answers every `EeWonGuiReg` with function pointers the configs' allocation calls.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
+pub unsafe fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
     if host.is_none() && !crate::compobj::is_real_game() {
         return;
     }

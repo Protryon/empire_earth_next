@@ -1750,16 +1750,14 @@ pub(crate) const TIMEOUTS: EeLobbyTimeouts =
     EeLobbyTimeouts { l00: 3, l04: 2000, l08: 45000, s1c: 1, l30: 0, b44: false, l58: 0 };
 
 /// Sets the glue's host (the C++ calls it once, before any other call).
-#[no_mangle]
-pub extern "C" fn ee_won_eeglue_set_host(host: EeWonEeGlueHostFn) {
+pub fn ee_won_eeglue_set_host(host: EeWonEeGlueHostFn) {
     GLUE.host.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
     GLUE.game.store(false, Ordering::Relaxed);
 }
 
 /// Sets the game's host (EELobbyGlueHost.cpp): as `ee_won_eeglue_set_host`, and its multi-statement ops are
 /// answered by gluesplit.rs over the host's one-statement ops (the drivers' scripted hosts see the ops whole).
-#[no_mangle]
-pub extern "C" fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn) {
+pub fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn) {
     GLUE.host.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
     GLUE.game.store(true, Ordering::Relaxed);
 }
@@ -1769,9 +1767,8 @@ pub extern "C" fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn) {
 ///
 /// # Safety
 /// `host` answers the ops (EELobbyGlueHost.cpp's statements).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_eeglue_split_op(
+pub unsafe fn ee_won_eeglue_split_op(
     host: EeWonEeGlueHostFn,
     op: EeWonEeGlueOp,
     a: isize,
@@ -1791,8 +1788,7 @@ pub unsafe extern "C" fn ee_won_eeglue_split_op(
 ///
 /// # Safety
 /// The call's pointer arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eeglue_call(call: EeWonEeGlueCall, a: isize, b: isize, c: isize) -> isize {
+pub unsafe fn ee_won_eeglue_call(call: EeWonEeGlueCall, a: isize, b: isize, c: isize) -> isize {
     GLUE.call(call, a, b, c)
 }
 

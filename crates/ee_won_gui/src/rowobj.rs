@@ -94,8 +94,7 @@ pub unsafe fn state(row: *const EeWonRow, table: &'static EeWonRowTable) -> Opti
 }
 
 /// The row whose shell is `item` (NULL when it is none): a driver's way to its rows' calls.
-#[no_mangle]
-pub extern "C" fn ee_won_row_of(item: *mut c_void) -> *mut EeWonRow {
+pub fn ee_won_row_of(item: *mut c_void) -> *mut EeWonRow {
     ROWS.with(|r| r.borrow().get(&(item as usize)).copied()).unwrap_or(std::ptr::null_mut())
 }
 
@@ -119,8 +118,7 @@ pub(crate) fn row_call(
 ///
 /// # Safety
 /// `row` is live (its shell's); the call's arguments as `EeWonRowCall` documents.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_row_call(
+pub unsafe fn ee_won_row_call(
     row: *mut EeWonRow,
     call: EeWonRowCall,
     item: *mut c_void,
@@ -150,8 +148,7 @@ pub(crate) fn row_free(row: *mut EeWonRow) {
 ///
 /// # Safety
 /// `row` is NULL or live, and not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_row_free(row: *mut EeWonRow) {
+pub unsafe fn ee_won_row_free(row: *mut EeWonRow) {
     row_free(row);
 }
 

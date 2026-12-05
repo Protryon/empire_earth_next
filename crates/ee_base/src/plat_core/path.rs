@@ -484,8 +484,7 @@ pub unsafe extern "C" fn PlatPathFromNative(input: *const c_char, out: *mut c_ch
     imp::from_native(input, out, size)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_int {
+pub unsafe fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_int {
     imp::set_volume_root(volume, root)
 }
 
@@ -499,8 +498,7 @@ pub unsafe extern "C" fn PlatPathEnterDataRoot() -> c_int {
     imp::enter_data_root()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
     imp::get_executable_name(out, size)
 }
 

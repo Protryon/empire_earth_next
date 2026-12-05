@@ -199,8 +199,7 @@ unsafe fn memory_obj(s: *mut EeFsSpec) -> Option<*mut EeFsMemFileObj> {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_delete(s.cast()) }
 }
@@ -219,8 +218,7 @@ pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `destination` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_copy(
+pub unsafe fn ee_fs_file_copy(
     s: *mut EeFsSpec,
     destination: *const c_char,
     overwrite: bool,
@@ -239,8 +237,7 @@ pub unsafe extern "C" fn ee_fs_file_copy(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_create(s.cast()) }
 }
@@ -249,8 +246,7 @@ pub unsafe extern "C" fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `mode` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -270,8 +266,7 @@ pub unsafe extern "C" fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char)
 /// # Safety
 /// `s` and `out` are live C++ files (different ones), `pattern` a C string, the startup strings as
 /// [`crate::fs::spec::ee_fs_spec_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_first_file(
+pub unsafe fn ee_fs_file_first_file(
     s: *mut EeFsSpec,
     pattern: *const c_char,
     out: *mut EeFsSpec,
@@ -291,8 +286,7 @@ pub unsafe extern "C" fn ee_fs_file_first_file(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
+pub unsafe fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
     // SAFETY: the function's contract
     unsafe { is_open(s as *mut c_void) }
 }
@@ -301,8 +295,7 @@ pub unsafe extern "C" fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_length(s as *mut c_void, out) }
 }
@@ -311,8 +304,7 @@ pub unsafe extern "C" fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_u
 ///
 /// # Safety
 /// `s` and `out` are live C++ files.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -326,8 +318,7 @@ pub unsafe extern "C" fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSp
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s as *mut EeFsSpec) {
@@ -352,13 +343,7 @@ pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_read(
-    s: *mut EeFsSpec,
-    out: *mut u8,
-    length: c_ulong,
-    read: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_read(s.cast(), out, length, read) as c_long }
 }
@@ -367,14 +352,8 @@ pub unsafe extern "C" fn ee_fs_file_read(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_fs_file_set_position(
-    s: *mut EeFsSpec,
-    offset: c_long,
-    origin: c_ulong,
-    extend: bool,
-) -> c_long {
+pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: c_long, origin: c_ulong, extend: bool) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -389,13 +368,7 @@ pub unsafe extern "C" fn ee_fs_file_set_position(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_write(
-    s: *mut EeFsSpec,
-    data: *const u8,
-    length: c_ulong,
-    written: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_file_write(s: *mut EeFsSpec, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_write(s.cast(), data, length, written) as c_long }
 }
@@ -552,9 +525,8 @@ impl CppFile {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `value` is valid.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         let mut v = *value as i32;

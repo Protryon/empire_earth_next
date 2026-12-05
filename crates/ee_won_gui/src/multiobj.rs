@@ -1158,12 +1158,7 @@ impl EeWonMHead {
 // ---- the C ABI
 
 /// A new Rust MultiListArea for the C++ `component`, its calls out through `host`, its base the Rust list `list`.
-#[no_mangle]
-pub extern "C" fn ee_won_multi_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    list: *const EeWonList,
-) -> *mut EeWonMulti {
+pub fn ee_won_multi_new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> *mut EeWonMulti {
     let made = handles::insert(EeWonMulti::new(component, host, list));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Multi, made as *const std::ffi::c_void);
     made
@@ -1186,8 +1181,7 @@ pub(crate) fn multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isiz
 
 /// # Safety
 /// `multi` came from `ee_won_multi_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_multi_free(multi: *mut EeWonMulti) {
+pub unsafe fn ee_won_multi_free(multi: *mut EeWonMulti) {
     multi_free(multi);
 }
 
@@ -1195,14 +1189,7 @@ pub unsafe extern "C" fn ee_won_multi_free(multi: *mut EeWonMulti) {
 ///
 /// # Safety
 /// `multi` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_multi_call(
-    multi: *const EeWonMulti,
-    call: EeWonMultiCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isize, b: isize, c: isize) -> isize {
     multi_call(multi, call, a, b, c)
 }
 
@@ -1239,8 +1226,7 @@ pub fn ee_won_mrow_call(
 }
 
 /// A new Rust MultiListHeader for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_mhead_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMHead {
+pub fn ee_won_mhead_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMHead {
     let made = handles::insert(EeWonMHead::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::MHead, made as *const c_void);
     made
@@ -1261,8 +1247,7 @@ pub(crate) fn mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize
 
 /// # Safety
 /// `head` came from `ee_won_mhead_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_mhead_free(head: *mut EeWonMHead) {
+pub unsafe fn ee_won_mhead_free(head: *mut EeWonMHead) {
     mhead_free(head);
 }
 
@@ -1270,14 +1255,7 @@ pub unsafe extern "C" fn ee_won_mhead_free(head: *mut EeWonMHead) {
 ///
 /// # Safety
 /// `head` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_mhead_call(
-    head: *const EeWonMHead,
-    call: EeWonMHeadCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize, b: isize, c: isize) -> isize {
     mhead_call(head, call, a, b, c)
 }
 

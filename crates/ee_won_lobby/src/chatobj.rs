@@ -465,8 +465,7 @@ pub fn init_command(i: usize) -> Option<(i32, i32)> {
 }
 
 /// A command's help line's resource row (`ChatHelpString`: the warning's for any other command).
-#[no_mangle]
-pub extern "C" fn ee_won_chat_help_row(command: i32) -> i32 {
+pub fn ee_won_chat_help_row(command: i32) -> i32 {
     (match command {
         chat::HELP => R::ChatCommandLogic_HelpHelp_String,
         chat::WHISPER => R::ChatCommandLogic_WhisperHelp_String,

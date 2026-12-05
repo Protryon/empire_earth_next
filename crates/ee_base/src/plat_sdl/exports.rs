@@ -4,7 +4,7 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 #[cfg(windows)]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use crate::plat_ui::event::*;
@@ -40,12 +40,9 @@ static LAST_ERROR: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static WAKE_EVENT: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
 static ACTIVATE_EVENT: AtomicU32 = AtomicU32::new(0);
-// the game icon's pixels (PlatWindowSetIcon, off Windows)
+// the game icon's pixels (off Windows; Windows: the exe's resource)
 #[cfg(not(windows))]
 include!(concat!(env!("OUT_DIR"), "/game_icon.rs"));
-
-static ICON_PIXELS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-static ICON_SIZE: AtomicI32 = AtomicI32::new(0);
 
 fn set_last_error(text: &[u8]) {
     let mut e = LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner());
@@ -320,13 +317,9 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
     #[cfg(not(windows))]
     {
         // the game's icon (Windows: the exe's resource): macOS shows it in the Dock, X11/Wayland on the window
-        let mut icon = ICON_PIXELS.load(Ordering::SeqCst);
-        let mut size = ICON_SIZE.load(Ordering::SeqCst);
-        if icon.is_null() && GAME_ICON_SIZE > 0 {
-            icon = GAME_ICON_BGRA.as_ptr().cast_mut().cast();
-            size = GAME_ICON_SIZE;
-        }
-        if !icon.is_null() && size > 0 {
+        let icon: *mut c_void = GAME_ICON_BGRA.as_ptr().cast_mut().cast();
+        let size = GAME_ICON_SIZE;
+        if size > 0 {
             let surface = SDL_CreateSurfaceFrom(size, size, PIXELFORMAT_ARGB8888, icon, size * 4);
             if !surface.is_null() {
                 SDL_SetWindowIcon(window, surface);
@@ -337,17 +330,6 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
     #[cfg(windows)]
     win32::subclass(window);
     result
-}
-
-/// The game icon (`inSize` x `inSize` BGRA pixels, kept in place): the build's generated `PlatWindowIcon.c` registers
-/// it at start-up, off Windows, before any window exists.
-///
-/// # Safety
-/// `pixels` stays valid for the life of the process.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetIcon(pixels: *const c_void, size: c_int) {
-    ICON_PIXELS.store(pixels as *mut c_void, Ordering::SeqCst);
-    ICON_SIZE.store(size, Ordering::SeqCst);
 }
 
 /// # Safety

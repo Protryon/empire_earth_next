@@ -1240,8 +1240,7 @@ unsafe fn op_mut<'a>(op: *mut EeWonRouteOp) -> &'a mut RouteOp {
 }
 
 /// A new op of a type (`RoutingOpType`) with its constructor's members.
-#[no_mangle]
-pub extern "C" fn ee_won_routeop_new(ty: i32) -> *mut EeWonRouteOp {
+pub fn ee_won_routeop_new(ty: i32) -> *mut EeWonRouteOp {
     Box::into_raw(Box::new(EeWonRouteOp(RouteOp::new(ty), 0, std::cell::Cell::new(0))))
 }
 
@@ -1249,8 +1248,7 @@ pub extern "C" fn ee_won_routeop_new(ty: i32) -> *mut EeWonRouteOp {
 ///
 /// # Safety
 /// `op` is from `ee_won_routeop_new` (or null), not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_free(op: *mut EeWonRouteOp) {
+pub unsafe fn ee_won_routeop_free(op: *mut EeWonRouteOp) {
     if !op.is_null() {
         crate::objreg::leave(op as *const std::ffi::c_void);
         // SAFETY: the contract
@@ -1265,14 +1263,12 @@ pub unsafe extern "C" fn ee_won_routeop_free(op: *mut EeWonRouteOp) {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_type(op: *const EeWonRouteOp) -> i32 {
+pub unsafe fn ee_won_routeop_type(op: *const EeWonRouteOp) -> i32 {
     unsafe { op_ref(op) }.ty
 }
 
 /// The op type a notification kind (routemsg's `EE_WON_RT_N_*`) makes (0 for none).
-#[no_mangle]
-pub extern "C" fn ee_won_routeop_notice_type(kind: i32) -> i32 {
+pub fn ee_won_routeop_notice_type(kind: i32) -> i32 {
     notice_type(kind)
 }
 
@@ -1280,8 +1276,7 @@ pub extern "C" fn ee_won_routeop_notice_type(kind: i32) -> i32 {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_num(op: *const EeWonRouteOp, field: i32) -> i64 {
+pub unsafe fn ee_won_routeop_num(op: *const EeWonRouteOp, field: i32) -> i64 {
     unsafe { op_ref(op) }.num(field)
 }
 
@@ -1289,8 +1284,7 @@ pub unsafe extern "C" fn ee_won_routeop_num(op: *const EeWonRouteOp, field: i32)
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_num(op: *mut EeWonRouteOp, field: i32, value: i64) {
+pub unsafe fn ee_won_routeop_set_num(op: *mut EeWonRouteOp, field: i32, value: i64) {
     unsafe { op_mut(op) }.set(field, value);
 }
 
@@ -1298,8 +1292,7 @@ pub unsafe extern "C" fn ee_won_routeop_set_num(op: *mut EeWonRouteOp, field: i3
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_text(
+pub unsafe fn ee_won_routeop_text(
     op: *const EeWonRouteOp,
     which: i32,
     sink: crate::ffi::EeWonUnitSink,
@@ -1314,8 +1307,7 @@ pub unsafe extern "C" fn ee_won_routeop_text(
 ///
 /// # Safety
 /// `op` is a live op; `wide` holds `count` characters.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_text_wide(
+pub unsafe fn ee_won_routeop_set_text_wide(
     op: *mut EeWonRouteOp,
     which: i32,
     wide: *const c_void,
@@ -1334,12 +1326,7 @@ pub type EeWonRouteIdSink = unsafe extern "C" fn(context: *mut c_void, id: u16);
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_data(
-    op: *const EeWonRouteOp,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
+pub unsafe fn ee_won_routeop_data(op: *const EeWonRouteOp, sink: EeWonByteSink, context: *mut c_void) -> bool {
     match &unsafe { op_ref(op) }.data {
         Some(d) => {
             unsafe { crate::ffi::give(sink, context, d) };
@@ -1353,8 +1340,7 @@ pub unsafe extern "C" fn ee_won_routeop_data(
 ///
 /// # Safety
 /// `op` is a live op; `out` holds `capacity` entries (or is null with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_ids(op: *const EeWonRouteOp, out: *mut u16, capacity: usize) -> usize {
+pub unsafe fn ee_won_routeop_ids(op: *const EeWonRouteOp, out: *mut u16, capacity: usize) -> usize {
     let ids = &unsafe { op_ref(op) }.ids;
     for (i, &id) in ids.iter().take(capacity).enumerate() {
         // SAFETY: `i` < capacity
@@ -1367,8 +1353,7 @@ pub unsafe extern "C" fn ee_won_routeop_ids(op: *const EeWonRouteOp, out: *mut u
 ///
 /// # Safety
 /// `op` is a live op; `ids` holds `count` entries.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_set_ids(op: *mut EeWonRouteOp, ids: *const u16, count: usize) {
+pub unsafe fn ee_won_routeop_set_ids(op: *mut EeWonRouteOp, ids: *const u16, count: usize) {
     let v = if ids.is_null() || count == 0 {
         Vec::new()
     } else {
@@ -1396,8 +1381,7 @@ pub struct EeWonRouteOpRead {
 ///
 /// # Safety
 /// `op` is a live op; `data` holds `length` bytes; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_reply(
+pub unsafe fn ee_won_routeop_reply(
     op: *mut EeWonRouteOp,
     message: u8,
     data: *const u8,
@@ -1422,12 +1406,7 @@ pub unsafe extern "C" fn ee_won_routeop_reply(
 ///
 /// # Safety
 /// `op` is a live op; `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_parse_group_list(
-    op: *mut EeWonRouteOp,
-    data: *const u8,
-    length: usize,
-) -> bool {
+pub unsafe fn ee_won_routeop_parse_group_list(op: *mut EeWonRouteOp, data: *const u8, length: usize) -> bool {
     let d = unsafe { crate::ffi::bytes(data, length) };
     unsafe { op_mut(op) }.parse_group_list(d)
 }
@@ -1450,8 +1429,7 @@ pub fn group_list_of(host: &EeWonHostOp) -> RouteOp {
 ///
 /// # Safety
 /// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_records(
+pub unsafe fn ee_won_routeop_records(
     op: *const EeWonRouteOp,
     which: i32,
     sink: EeWonRouteRecordSink,

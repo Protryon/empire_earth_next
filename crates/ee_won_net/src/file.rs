@@ -443,107 +443,81 @@ impl Default for EeWonFileWriter {
 // ---- the C ABI (WONCommon/FileReader.cpp, FileWriter.cpp)
 
 /// The exception text of a status.
-#[no_mangle]
-pub extern "C" fn ee_won_file_status_text(status: i32) -> *const c_char {
+pub fn ee_won_file_status_text(status: i32) -> *const c_char {
     status_text(status).as_ptr()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_init(reader: &mut EeWonFileReader) {
+pub fn ee_won_file_reader_init(reader: &mut EeWonFileReader) {
     *reader = EeWonFileReader::new();
 }
 
 /// The buffer is not owned and must outlive the reading.
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_open_memory(reader: &mut EeWonFileReader, data: *const c_void, length: c_ulong) {
+pub fn ee_won_file_reader_open_memory(reader: &mut EeWonFileReader, data: *const c_void, length: c_ulong) {
     reader.open_memory(data.cast(), length);
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_close(reader: &mut EeWonFileReader) {
+pub fn ee_won_file_reader_close(reader: &mut EeWonFileReader) {
     reader.close();
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_pos(reader: &EeWonFileReader) -> c_ulong {
+pub fn ee_won_file_reader_pos(reader: &EeWonFileReader) -> c_ulong {
     reader.pos()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_length(reader: &mut EeWonFileReader, status: &mut i32) -> c_ulong {
+pub fn ee_won_file_reader_length(reader: &mut EeWonFileReader, status: &mut i32) -> c_ulong {
     let (length, s) = reader.length();
     *status = s;
     length
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_set_pos(reader: &mut EeWonFileReader, pos: c_ulong) -> i32 {
+pub fn ee_won_file_reader_set_pos(reader: &mut EeWonFileReader, pos: c_ulong) -> i32 {
     reader.set_pos(pos)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_try_read_byte(reader: &mut EeWonFileReader) -> c_int {
+pub fn ee_won_file_reader_try_read_byte(reader: &mut EeWonFileReader) -> c_int {
     reader.try_read_byte()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_skip(reader: &mut EeWonFileReader, length: c_ulong) -> i32 {
+pub fn ee_won_file_reader_skip(reader: &mut EeWonFileReader, length: c_ulong) -> i32 {
     reader.skip(length)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_read_into_memory(reader: &mut EeWonFileReader) -> i32 {
+pub fn ee_won_file_reader_read_into_memory(reader: &mut EeWonFileReader) -> i32 {
     reader.read_into_memory()
 }
 
 /// A 1, 2 or 4 byte length field (0 for another size), into `value`.
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_read_length(
-    reader: &mut EeWonFileReader,
-    field_size: c_int,
-    value: &mut c_int,
-) -> i32 {
+pub fn ee_won_file_reader_read_length(reader: &mut EeWonFileReader, field_size: c_int, value: &mut c_int) -> i32 {
     let (v, s) = reader.read_length(field_size);
     *value = v;
     s
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_rewind(reader: &mut EeWonFileReader) {
+pub fn ee_won_file_reader_rewind(reader: &mut EeWonFileReader) {
     reader.rewind();
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_reader_end_of_file(reader: &EeWonFileReader) -> bool {
+pub fn ee_won_file_reader_end_of_file(reader: &EeWonFileReader) -> bool {
     reader.end_of_file()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_writer_init(writer: &mut EeWonFileWriter) {
+pub fn ee_won_file_writer_init(writer: &mut EeWonFileWriter) {
     *writer = EeWonFileWriter::new();
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_writer_close(writer: &mut EeWonFileWriter) {
+pub fn ee_won_file_writer_close(writer: &mut EeWonFileWriter) {
     writer.close();
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_writer_pos(writer: &EeWonFileWriter) -> c_ulong {
+pub fn ee_won_file_writer_pos(writer: &EeWonFileWriter) -> c_ulong {
     writer.pos()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_writer_set_pos(writer: &mut EeWonFileWriter, pos: c_ulong) -> i32 {
+pub fn ee_won_file_writer_set_pos(writer: &mut EeWonFileWriter, pos: c_ulong) -> i32 {
     writer.set_pos(pos)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_file_writer_write_length(
-    writer: &mut EeWonFileWriter,
-    length: c_ulong,
-    field_size: u8,
-) -> i32 {
+pub fn ee_won_file_writer_write_length(writer: &mut EeWonFileWriter, length: c_ulong, field_size: u8) -> i32 {
     writer.write_length(length, field_size)
 }
 

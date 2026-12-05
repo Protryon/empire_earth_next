@@ -368,8 +368,7 @@ pub fn names(t: i32) -> Vec<&'static [u8]> {
 ///
 /// # Safety
 /// `key` has `len` bytes (may be NULL when 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_cfg_key(table: i32, key: *const c_char, len: usize) -> i32 {
+pub unsafe fn ee_won_gui_cfg_key(table: i32, key: *const c_char, len: usize) -> i32 {
     let k: &[u8] = if len == 0 || key.is_null() {
         &[]
     } else {
@@ -384,8 +383,7 @@ pub unsafe extern "C" fn ee_won_gui_cfg_key(table: i32, key: *const c_char, len:
 ///
 /// # Safety
 /// `text` as `ee_won_guistring_compare_narrow`'s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_cfg_name(table: i32, text: *const c_void, len: u16, wchar_size: u32) -> i32 {
+pub unsafe fn ee_won_gui_cfg_name(table: i32, text: *const c_void, len: u16, wchar_size: u32) -> i32 {
     name_index(table, |n| {
         // SAFETY: the units (the contract); the name ends in NUL
         unsafe { crate::guistring::ee_won_guistring_compare_narrow(text, len, 0, n.as_ptr(), true, wchar_size) == 0 }

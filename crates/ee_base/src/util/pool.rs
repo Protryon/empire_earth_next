@@ -309,8 +309,7 @@ impl EeUtilPool {
 }
 
 /// A new pool of `elem`-byte objects (`UMemoryPool<T>::UMemoryPool`).
-#[no_mangle]
-pub extern "C" fn ee_util_pool_new(elem: usize, host: EeUtilPoolHost) -> *mut EeUtilPool {
+pub fn ee_util_pool_new(elem: usize, host: EeUtilPoolHost) -> *mut EeUtilPool {
     Box::into_raw(Box::new(EeUtilPool::new(elem.max(1), host)))
 }
 
@@ -318,8 +317,7 @@ pub extern "C" fn ee_util_pool_new(elem: usize, host: EeUtilPoolHost) -> *mut Ee
 ///
 /// # Safety
 /// `pool` is null or from [`ee_util_pool_new`], not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_free(pool: *mut EeUtilPool) {
+pub unsafe fn ee_util_pool_free(pool: *mut EeUtilPool) {
     if pool.is_null() {
         return;
     }
@@ -345,8 +343,7 @@ macro_rules! with_pool {
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_set_size(
+pub unsafe fn ee_util_pool_set_size(
     pool: *mut EeUtilPool,
     chunk_size: c_ulong,
     max_chunks: c_ulong,
@@ -359,8 +356,7 @@ pub unsafe extern "C" fn ee_util_pool_set_size(
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_new_object(pool: *mut EeUtilPool) -> *mut c_void {
+pub unsafe fn ee_util_pool_new_object(pool: *mut EeUtilPool) -> *mut c_void {
     with_pool!(pool, core::ptr::null_mut(), |p| p.new_object())
 }
 
@@ -368,8 +364,7 @@ pub unsafe extern "C" fn ee_util_pool_new_object(pool: *mut EeUtilPool) -> *mut 
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`]; `object` from its `New`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_delete(pool: *mut EeUtilPool, object: *mut c_void) {
+pub unsafe fn ee_util_pool_delete(pool: *mut EeUtilPool, object: *mut c_void) {
     with_pool!(pool, (), |p| p.delete(object))
 }
 
@@ -377,8 +372,7 @@ pub unsafe extern "C" fn ee_util_pool_delete(pool: *mut EeUtilPool, object: *mut
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_release(pool: *mut EeUtilPool) -> bool {
+pub unsafe fn ee_util_pool_release(pool: *mut EeUtilPool) -> bool {
     with_pool!(pool, false, |p| p.release())
 }
 
@@ -386,8 +380,7 @@ pub unsafe extern "C" fn ee_util_pool_release(pool: *mut EeUtilPool) -> bool {
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`]; `push` takes `list`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_get_used(
+pub unsafe fn ee_util_pool_get_used(
     pool: *mut EeUtilPool,
     list: *mut c_void,
     push: unsafe extern "C" fn(list: *mut c_void, object: *mut c_void),
@@ -403,8 +396,7 @@ pub unsafe extern "C" fn ee_util_pool_get_used(
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`]; `type_name` a C string (`typeid(T).name()`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_dump_stats(pool: *mut EeUtilPool, type_name: *const c_char, to_debugger: bool) {
+pub unsafe fn ee_util_pool_dump_stats(pool: *mut EeUtilPool, type_name: *const c_char, to_debugger: bool) {
     if !to_debugger {
         return;
     }
@@ -440,8 +432,7 @@ pub struct EeUtilList {
 ///
 /// # Safety
 /// `list` a live list whose nodes come from `pool`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_list_add_head(list: *mut EeUtilList, pool: *mut EeUtilPool, data: *mut c_void) {
+pub unsafe fn ee_util_list_add_head(list: *mut EeUtilList, pool: *mut EeUtilPool, data: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         let node = ee_util_pool_new_object(pool) as *mut EeUtilListNode;
@@ -460,8 +451,7 @@ pub unsafe extern "C" fn ee_util_list_add_head(list: *mut EeUtilList, pool: *mut
 ///
 /// # Safety
 /// `node` a node of `list`, from `pool`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_list_remove(list: *mut EeUtilList, pool: *mut EeUtilPool, node: *mut EeUtilListNode) {
+pub unsafe fn ee_util_list_remove(list: *mut EeUtilList, pool: *mut EeUtilPool, node: *mut EeUtilListNode) {
     // SAFETY: the contract
     unsafe {
         if !(*node).prev.is_null() {
@@ -481,8 +471,7 @@ pub unsafe extern "C" fn ee_util_list_remove(list: *mut EeUtilList, pool: *mut E
 ///
 /// # Safety
 /// `list` a live list whose nodes come from `pool`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_list_clear(list: *mut EeUtilList, pool: *mut EeUtilPool) {
+pub unsafe fn ee_util_list_clear(list: *mut EeUtilList, pool: *mut EeUtilPool) {
     // SAFETY: the contract
     unsafe {
         let mut node = (*list).head;
@@ -500,8 +489,7 @@ pub unsafe extern "C" fn ee_util_list_clear(list: *mut EeUtilList, pool: *mut Ee
 ///
 /// # Safety
 /// `list` a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_list_find(list: *const EeUtilList, data: *mut c_void) -> *mut EeUtilListNode {
+pub unsafe fn ee_util_list_find(list: *const EeUtilList, data: *mut c_void) -> *mut EeUtilListNode {
     // SAFETY: the contract
     unsafe {
         let mut node = (*list).head;

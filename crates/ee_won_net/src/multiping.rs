@@ -422,8 +422,7 @@ impl Plan for MultiPing {
 }
 
 /// `new MultiPingOp`: the Rust op a `RustServerOp` runs.
-#[no_mangle]
-pub extern "C" fn ee_won_multiping_new() -> *mut EeWonHostOp {
+pub fn ee_won_multiping_new() -> *mut EeWonHostOp {
     EeWonHostOp::boxed(MultiPing::new())
 }
 
@@ -433,8 +432,7 @@ pub extern "C" fn ee_won_multiping_new() -> *mut EeWonHostOp {
 ///
 /// # Safety
 /// `op` is a live multi-ping op; `ctx` a live server list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_multiping_fill_context(
+pub unsafe fn ee_won_multiping_fill_context(
     op: *const EeWonHostOp,
     ctx: *const crate::servctx::ServerList,
     discard_non_responsive: bool,

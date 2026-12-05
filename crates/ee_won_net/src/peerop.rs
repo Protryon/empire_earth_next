@@ -490,16 +490,14 @@ impl Plan for PeerOp {
 ///
 /// # Safety
 /// `addr` holds six bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_peerauth(addr: *const u8, use_auth2: bool) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_hostop_peerauth(addr: *const u8, use_auth2: bool) -> *mut EeWonHostOp {
     let mut a = [0u8; 6];
     a.copy_from_slice(unsafe { std::slice::from_raw_parts(addr, 6) });
     EeWonHostOp::boxed(PeerOp::new(false, a, use_auth2))
 }
 
 /// `new PeerAuthServerOp(context, socket)`'s Rust op.
-#[no_mangle]
-pub extern "C" fn ee_won_hostop_peerauth_server() -> *mut EeWonHostOp {
+pub fn ee_won_hostop_peerauth_server() -> *mut EeWonHostOp {
     EeWonHostOp::boxed(PeerOp::new(true, [0; 6], true))
 }
 

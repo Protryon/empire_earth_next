@@ -333,8 +333,7 @@ extern "C" fn release_global_at_exit() {
 ///
 /// # Safety
 /// `dir` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_cache_global(dir: *const u8, len: usize) -> *mut c_void {
+pub unsafe fn ee_won_http_cache_global(dir: *const u8, len: usize) -> *mut c_void {
     let mut g = lock(&GLOBAL);
     if g.is_none() {
         // SAFETY: the caller's bytes
@@ -351,8 +350,7 @@ pub unsafe extern "C" fn ee_won_http_cache_global(dir: *const u8, len: usize) ->
 
 /// `HTTPCache::SetGlobalCache(NULL)`: the global cache's reference released (its index written when it was the
 /// last); the next [`ee_won_http_cache_global`] makes a new one.
-#[no_mangle]
-pub extern "C" fn ee_won_http_cache_reset_global() {
+pub fn ee_won_http_cache_reset_global() {
     let old = lock(&GLOBAL).take();
     drop(old);
 }

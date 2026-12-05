@@ -351,8 +351,7 @@ impl HostRequest for CertReq {
 
 /// A new `GetCertOp`: its auth context (`EE_WON_GETCERT_AUTH_CONTEXT`) and its server context
 /// (`EE_WON_REQHOST_CONTEXT`, the auth context's) are set after the bind.
-#[no_mangle]
-pub extern "C" fn ee_won_hostop_getcert() -> *mut EeWonHostOp {
+pub fn ee_won_hostop_getcert() -> *mut EeWonHostOp {
     let r = CertReq { g: GetCert::new(std::ptr::null_mut()), key: Blowfish::new() };
     EeWonHostOp::boxed(ReqPlan::new(Box::new(r)))
 }

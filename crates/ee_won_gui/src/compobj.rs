@@ -409,8 +409,7 @@ pub struct EeWonCompExtraData {
 ///
 /// # Safety
 /// `x` is NULL or a component's extra data, not freed before; the game's host is registered.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_comp_extra_free(x: *mut EeWonCompExtraData) {
+pub unsafe fn ee_won_comp_extra_free(x: *mut EeWonCompExtraData) {
     if x.is_null() {
         return;
     }
@@ -553,7 +552,6 @@ thread_local! {
 
 /// The game's component host (WindowManager.cpp's `ee_won_guicpp_comp_call` until R6 WON round 52): every op is the
 /// Rust parts' (gamewin.rs comp_op), so the host answers 0; its registration marks the game.
-#[no_mangle]
 pub extern "C" fn ee_won_comp_game_host(
     _: *mut c_void,
     _: crate::guihost::EeWonGuiOp,
@@ -567,8 +565,7 @@ pub extern "C" fn ee_won_comp_game_host(
 
 /// Registers the game's component host: the one C++ host every Rust object's call on a component goes through
 /// (its virtuals, its parent, window, events and extra data).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
+pub fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
     if let Ok(mut g) = GAME_HOST.write() {
         *g = host;
     }
@@ -581,8 +578,7 @@ pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
 }
 
 /// A world's component host on this thread (drivers and tests; NULL removes it).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_host_world(host: EeWonGuiHostFn) {
+pub fn ee_won_comp_host_world(host: EeWonGuiHostFn) {
     WORLD_HOST.with(|h| h.set(host));
 }
 
@@ -1456,8 +1452,7 @@ impl Comp {
 /// # Safety
 /// `me` is a live C++ `Component*` and `host` answers `EeWonGuiOp::Comp` for it; pointer arguments are as the call
 /// documents them.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_comp_call(
+pub unsafe fn ee_won_comp_call(
     me: *mut c_void,
     host: EeWonGuiHostFn,
     call: EeWonCompCall,
@@ -1478,8 +1473,7 @@ pub unsafe extern "C" fn ee_won_comp_call(
 ///
 /// # Safety
 /// As `ee_won_comp_call`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+pub unsafe fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     if let Some(r) = crate::compkind::below(me as isize, call, a, b, c) {
         return r;
     }

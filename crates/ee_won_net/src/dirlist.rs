@@ -162,14 +162,12 @@ unsafe fn at<'a>(l: *const EeWonDirList, i: usize) -> Option<&'a Entity> {
 }
 
 /// An empty list (the C++ frees it with `ee_won_dirlist_free`).
-#[no_mangle]
-pub extern "C" fn ee_won_dirlist_new() -> *mut EeWonDirList {
+pub fn ee_won_dirlist_new() -> *mut EeWonDirList {
     Box::into_raw(Box::default())
 }
 /// # Safety
 /// `l` is NULL or a list from `ee_won_dirlist_new` / `_of_op`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_free(l: *mut EeWonDirList) {
+pub unsafe fn ee_won_dirlist_free(l: *mut EeWonDirList) {
     if !l.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(l) });
@@ -179,8 +177,7 @@ pub unsafe extern "C" fn ee_won_dirlist_free(l: *mut EeWonDirList) {
 ///
 /// # Safety
 /// `op` is NULL or a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_of_op(op: *const EeWonHostOp, which: i32, index: i64) -> *mut EeWonDirList {
+pub unsafe fn ee_won_dirlist_of_op(op: *const EeWonHostOp, which: i32, index: i64) -> *mut EeWonDirList {
     let entities = if op.is_null() { Vec::new() } else { unsafe { (*op).entities(which, index) } };
     Box::into_raw(Box::new(EeWonDirList { entities }))
 }
@@ -188,24 +185,21 @@ pub unsafe extern "C" fn ee_won_dirlist_of_op(op: *const EeWonHostOp, which: i32
 ///
 /// # Safety
 /// `l` is NULL or a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_len(l: *const EeWonDirList) -> usize {
+pub unsafe fn ee_won_dirlist_len(l: *const EeWonDirList) -> usize {
     unsafe { list(l) }.map_or(0, |l| l.entities.len())
 }
 /// `clear()`.
 ///
 /// # Safety
 /// `l` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_clear(l: *mut EeWonDirList) {
+pub unsafe fn ee_won_dirlist_clear(l: *mut EeWonDirList) {
     unsafe { (*l).entities.clear() }
 }
 /// `dst.push_back(src[i])` (EEWonNet's server list keeps a listing's entity).
 ///
 /// # Safety
 /// Live lists; `i` is in `src`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_keep(dst: *mut EeWonDirList, src: *const EeWonDirList, i: usize) {
+pub unsafe fn ee_won_dirlist_keep(dst: *mut EeWonDirList, src: *const EeWonDirList, i: usize) {
     if let Some(e) = unsafe { at(src, i) }.cloned() {
         unsafe { (*dst).entities.push(e) }
     }
@@ -214,16 +208,14 @@ pub unsafe extern "C" fn ee_won_dirlist_keep(dst: *mut EeWonDirList, src: *const
 ///
 /// # Safety
 /// As `ee_won_dirlist_len`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_kind(l: *const EeWonDirList, i: usize) -> u8 {
+pub unsafe fn ee_won_dirlist_kind(l: *const EeWonDirList, i: usize) -> u8 {
     unsafe { at(l, i) }.map_or(0, |e| e.kind)
 }
 /// The entity's text (its UTF-16 units) to `sink`.
 ///
 /// # Safety
 /// As `ee_won_dirlist_len`; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_text(
+pub unsafe fn ee_won_dirlist_text(
     l: *const EeWonDirList,
     i: usize,
     which: EeWonDirText,
@@ -242,8 +234,7 @@ pub unsafe extern "C" fn ee_won_dirlist_text(
 ///
 /// # Safety
 /// As `ee_won_dirlist_len`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dirlist_addr(l: *const EeWonDirList, i: usize) -> *mut EeWonIpAddr {
+pub unsafe fn ee_won_dirlist_addr(l: *const EeWonDirList, i: usize) -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(unsafe { at(l, i) }.map_or_else(EeWonIpAddr::default, net_ip)))
 }
 

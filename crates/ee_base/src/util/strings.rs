@@ -11,8 +11,7 @@ pub fn resource_string(id: u16) -> Option<&'static str> {
 }
 
 /// The strings' Windows LANGID, or 0 when the table is empty (the caller then asks the system).
-#[no_mangle]
-pub extern "C" fn ee_util_resource_strings_language() -> u16 {
+pub fn ee_util_resource_strings_language() -> u16 {
     if STRINGS.is_empty() {
         0
     } else {
@@ -21,8 +20,7 @@ pub extern "C" fn ee_util_resource_strings_language() -> u16 {
 }
 
 /// String `id` as a NUL-terminated UTF-8 C string that lives for the whole run, or null when it is missing.
-#[no_mangle]
-pub extern "C" fn ee_util_resource_string(id: u16) -> *const u8 {
+pub fn ee_util_resource_string(id: u16) -> *const u8 {
     match STRINGS.binary_search_by_key(&id, |&(key, _)| key) {
         Ok(i) => STRINGS[i].1.as_ptr(),
         Err(_) => core::ptr::null(),
@@ -42,8 +40,7 @@ pub fn resource_string_for_get(id: u16) -> Option<Vec<u8>> {
 ///
 /// # Safety
 /// `assign` takes `target` and a NUL-terminated text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_resource_string_get(
+pub unsafe fn ee_util_resource_string_get(
     id: u16,
     assign: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char),
     target: *mut core::ffi::c_void,

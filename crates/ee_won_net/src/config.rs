@@ -504,13 +504,11 @@ pub unsafe fn open_file(reader: &mut EeWonFileReader, unicode: &mut bool, path: 
 
 // ---- process-wide line counter & saved state C ABI types
 
-#[no_mangle]
-pub extern "C" fn ee_won_config_line_count() -> i32 {
+pub fn ee_won_config_line_count() -> i32 {
     LINE_COUNT.load(Ordering::Relaxed)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_config_reset_line_count() {
+pub fn ee_won_config_reset_line_count() {
     LINE_COUNT.store(0, Ordering::Relaxed)
 }
 

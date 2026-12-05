@@ -76,8 +76,7 @@ static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 
 /// The game's Graphics host (the hooks the game does not answer here; none in the game since R6 WON round 52) and
 /// `offsetof(ColorScheme, mColors)`.
-#[no_mangle]
-pub extern "C" fn ee_won_graphics_register(
+pub fn ee_won_graphics_register(
     host: Option<
         unsafe extern "C" fn(
             g: *mut c_void,
@@ -107,8 +106,7 @@ struct MadeScheme {
 const _: () = assert!(std::mem::offset_of!(MadeScheme, colors) == crate::records::EE_WON_SCHEME_COLORS_AT);
 
 /// `new ColorScheme`: its 17 colours zero, no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_scheme_new() -> *mut c_void {
+pub fn ee_won_scheme_new() -> *mut c_void {
     let s = MadeScheme { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_SCHEME, colors: [0; 17] };
     Box::into_raw(Box::new(s)) as *mut c_void
 }
@@ -292,8 +290,7 @@ fn set_font(g: *mut EeWonGraphics, f: isize) {
 ///
 /// # Safety
 /// `g` is a live game Graphics; `f` a live Font or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
+pub unsafe fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
     set_font(g, f as isize);
 }
 
@@ -361,9 +358,8 @@ fn colors(scheme: *const c_void) -> *const u32 {
 ///
 /// # Safety
 /// `g` is a live C++ Graphics; `p` what the call names.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_graphics_call(
+pub unsafe fn ee_won_graphics_call(
     g: *mut EeWonGraphics,
     call: EeWonGfxCall,
     a: i32,
@@ -495,8 +491,7 @@ unsafe fn one(g: *mut EeWonGraphics, o: &EeWonDrawOp, s: &EeWonDrawSlots) {
 /// # Safety
 /// `g` is a live C++ Graphics; `ops` holds `n` operations; `slots` is NULL or live, its objects live for the kinds
 /// that name them.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_draw(
+pub unsafe fn ee_won_graphics_draw(
     g: *mut EeWonGraphics,
     ops: *const EeWonDrawOp,
     n: usize,
@@ -521,8 +516,7 @@ pub unsafe extern "C" fn ee_won_graphics_draw(
 ///
 /// # Safety
 /// `g` is a live C++ Graphics; `p` live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_graphics_paint(g: *mut EeWonGraphics, p: *const EeWonMsPaint) {
+pub unsafe fn ee_won_graphics_paint(g: *mut EeWonGraphics, p: *const EeWonMsPaint) {
     let mut plan = MsPlan::default();
     // SAFETY: `p` is live (the contract)
     plan.paint(unsafe { &*p });

@@ -125,33 +125,28 @@ pub extern "C" fn ee_input_shutdown(_forced: bool) {
 }
 
 /// `ISKeyboard::Refresh` at the clock's time.
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_refresh_now(k: *const EeInputKeyboard) {
+pub fn ee_input_keyboard_refresh_now(k: *const EeInputKeyboard) {
     ee_input_keyboard_refresh(k, now());
 }
 
 /// `ISKeyboard::Resume` at the clock's time.
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_resume_now(k: *const EeInputKeyboard) {
+pub fn ee_input_keyboard_resume_now(k: *const EeInputKeyboard) {
     ee_input_keyboard_resume(k, now());
 }
 
 /// `ISMouse::Refresh` at the clock's time.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_refresh_now(m: *const EeInputMouse) {
+pub fn ee_input_mouse_refresh_now(m: *const EeInputMouse) {
     ee_input_mouse_refresh(m, now());
 }
 
 /// `ISMouse::Resume`: the window's pointer into relative mode, then the device acquired.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_resume_window(m: *const EeInputMouse) {
+pub fn ee_input_mouse_resume_window(m: *const EeInputMouse) {
     set_relative(1);
     ee_input_mouse_resume(m);
 }
 
 /// `ISMouse::Suspend`: the device released, then the window's pointer out of relative mode.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_suspend_window(m: *const EeInputMouse) {
+pub fn ee_input_mouse_suspend_window(m: *const EeInputMouse) {
     ee_input_mouse_suspend(m);
     set_relative(0);
 }

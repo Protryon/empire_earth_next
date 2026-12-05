@@ -255,8 +255,7 @@ impl EeWonCfgVal {
 ///
 /// # Safety
 /// `target` outlives the value (its group's member).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgval_bool(target: *mut bool, initial: bool) -> *mut EeWonCfgVal {
+pub unsafe fn ee_won_cfgval_bool(target: *mut bool, initial: bool) -> *mut EeWonCfgVal {
     EeWonCfgVal::new(Kind::Bool(target, initial))
 }
 
@@ -264,8 +263,7 @@ pub unsafe extern "C" fn ee_won_cfgval_bool(target: *mut bool, initial: bool) ->
 ///
 /// # Safety
 /// As `ee_won_cfgval_bool`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgval_u16(target: *mut u16, initial: u16) -> *mut EeWonCfgVal {
+pub unsafe fn ee_won_cfgval_u16(target: *mut u16, initial: u16) -> *mut EeWonCfgVal {
     EeWonCfgVal::new(Kind::U16(target, initial))
 }
 
@@ -311,8 +309,7 @@ pub fn read_string_list(text: *const u8) -> Vec<Vec<u8>> {
 /// # Safety
 /// `v` is a live value; `Read`'s `a` a `StringParser*` (an `EeWonCfgStringParser`); `Write`'s `a` an
 /// `EeWonByteSink` and `b` its context; `Copy`'s `a` another live value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgval_call(v: *mut EeWonCfgVal, call: EeWonCfgValCall, a: isize, b: isize) -> isize {
+pub unsafe fn ee_won_cfgval_call(v: *mut EeWonCfgVal, call: EeWonCfgValCall, a: isize, b: isize) -> isize {
     if v.is_null() {
         return 0;
     }

@@ -346,8 +346,7 @@ pub(crate) unsafe fn ctx_ref(c: *const EeWonAuthCtx) -> Option<Arc<EeWonAuthCtx>
 ///
 /// # Safety
 /// `hooks` points to a hook table whose context outlives the context; `secret_file` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_new(
+pub unsafe fn ee_won_authctx_new(
     hooks: *const EeWonAuthFlowHooks,
     secret_file: *const u8,
     len: usize,
@@ -361,8 +360,7 @@ pub unsafe extern "C" fn ee_won_authctx_new(
 ///
 /// # Safety
 /// `c` is NULL or a reference from `ee_won_authctx_new`, not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_free(c: *const EeWonAuthCtx) {
+pub unsafe fn ee_won_authctx_free(c: *const EeWonAuthCtx) {
     if !c.is_null() {
         crate::objreg::leave(c.cast());
         // SAFETY: the caller's reference
@@ -374,8 +372,7 @@ pub unsafe extern "C" fn ee_won_authctx_free(c: *const EeWonAuthCtx) {
 ///
 /// # Safety
 /// `c` is a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_login(c: *const EeWonAuthCtx) -> *const EeWonAuthLogin {
+pub unsafe fn ee_won_authctx_login(c: *const EeWonAuthCtx) -> *const EeWonAuthLogin {
     unsafe { ctx(c) }.login()
 }
 
@@ -383,8 +380,7 @@ pub unsafe extern "C" fn ee_won_authctx_login(c: *const EeWonAuthCtx) -> *const 
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_peer_data(c: *const EeWonAuthCtx) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_authctx_peer_data(c: *const EeWonAuthCtx) -> *mut EeWonAuthObj {
     unsafe { ctx(c) }.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
@@ -393,8 +389,7 @@ pub unsafe extern "C" fn ee_won_authctx_peer_data(c: *const EeWonAuthCtx) -> *mu
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_peer_num(c: *const EeWonAuthCtx, which: i32) -> i64 {
+pub unsafe fn ee_won_authctx_peer_num(c: *const EeWonAuthCtx, which: i32) -> i64 {
     unsafe { ctx(c) }.peer_data().map_or(0, |p| peerobj::peer_num(&p, which, 0, peerobj::unix_now()))
 }
 
@@ -402,8 +397,7 @@ pub unsafe extern "C" fn ee_won_authctx_peer_num(c: *const EeWonAuthCtx, which: 
 ///
 /// # Safety
 /// `c` a live context, `peer` NULL or a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_set_peer_data(c: *const EeWonAuthCtx, peer: *const EeWonAuthObj) {
+pub unsafe fn ee_won_authctx_set_peer_data(c: *const EeWonAuthCtx, peer: *const EeWonAuthObj) {
     // SAFETY: the caller's object
     unsafe { ctx(c) }.set_peer_data(unsafe { peerobj::peer_of(peer) })
 }
@@ -412,8 +406,7 @@ pub unsafe extern "C" fn ee_won_authctx_set_peer_data(c: *const EeWonAuthCtx, pe
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_is_expired(c: *const EeWonAuthCtx, extra: i64) -> bool {
+pub unsafe fn ee_won_authctx_is_expired(c: *const EeWonAuthCtx, extra: i64) -> bool {
     unsafe { ctx(c) }.is_expired(extra)
 }
 
@@ -421,7 +414,6 @@ pub unsafe extern "C" fn ee_won_authctx_is_expired(c: *const EeWonAuthCtx, extra
 ///
 /// # Safety
 /// `c` a live context, `op` a live op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_authctx_auto_refresh_callback(c: *const EeWonAuthCtx, op: *mut c_void) {
     unsafe { ctx(c) }.auto_refresh_callback(op)
 }
@@ -430,8 +422,7 @@ pub unsafe extern "C" fn ee_won_authctx_auto_refresh_callback(c: *const EeWonAut
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_stop_auto_refresh(c: *const EeWonAuthCtx) {
+pub unsafe fn ee_won_authctx_stop_auto_refresh(c: *const EeWonAuthCtx) {
     unsafe { ctx(c) }.stop_auto_refresh()
 }
 
@@ -439,8 +430,7 @@ pub unsafe extern "C" fn ee_won_authctx_stop_auto_refresh(c: *const EeWonAuthCtx
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_set_do_auto_refresh(c: *const EeWonAuthCtx, enabled: bool) {
+pub unsafe fn ee_won_authctx_set_do_auto_refresh(c: *const EeWonAuthCtx, enabled: bool) {
     unsafe { ctx(c) }.set_do_auto_refresh(enabled)
 }
 
@@ -448,8 +438,7 @@ pub unsafe extern "C" fn ee_won_authctx_set_do_auto_refresh(c: *const EeWonAuthC
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
+pub unsafe fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
     unsafe { ctx(c) }.kill()
 }
 
@@ -457,8 +446,7 @@ pub unsafe extern "C" fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_start_auto_refresh(c: *const EeWonAuthCtx, force: bool) {
+pub unsafe fn ee_won_authctx_start_auto_refresh(c: *const EeWonAuthCtx, force: bool) {
     unsafe { ctx(c) }.start_auto_refresh(force)
 }
 
@@ -466,7 +454,6 @@ pub unsafe extern "C" fn ee_won_authctx_start_auto_refresh(c: *const EeWonAuthCt
 ///
 /// # Safety
 /// `c` a live context, `op` a live op.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_authctx_get_cert_callback(c: *const EeWonAuthCtx, op: *mut c_void) {
     unsafe { ctx(c) }.get_cert_callback(op)
 }
@@ -475,8 +462,7 @@ pub unsafe extern "C" fn ee_won_authctx_get_cert_callback(c: *const EeWonAuthCtx
 ///
 /// # Safety
 /// `c` a live context; `light` NULL or a live op; `cert` NULL or from `ee_won_light_cert_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_refresh_async(
+pub unsafe fn ee_won_authctx_refresh_async(
     c: *const EeWonAuthCtx,
     light: *mut c_void,
     cert: *const EeWonLightCert,
@@ -490,8 +476,7 @@ pub unsafe extern "C" fn ee_won_authctx_refresh_async(
 ///
 /// # Safety
 /// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_refresh_block(c: *const EeWonAuthCtx, timeout: u32) -> c_long {
+pub unsafe fn ee_won_authctx_refresh_block(c: *const EeWonAuthCtx, timeout: u32) -> c_long {
     unsafe { ctx(c) }.refresh_block(timeout)
 }
 
@@ -499,8 +484,7 @@ pub unsafe extern "C" fn ee_won_authctx_refresh_block(c: *const EeWonAuthCtx, ti
 ///
 /// # Safety
 /// `c` a live context, `servers` NULL or a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_set_server_context(c: *const EeWonAuthCtx, servers: *mut c_void) {
+pub unsafe fn ee_won_authctx_set_server_context(c: *const EeWonAuthCtx, servers: *mut c_void) {
     unsafe { ctx(c) }.set_server_context(servers)
 }
 
@@ -509,8 +493,7 @@ pub unsafe extern "C" fn ee_won_authctx_set_server_context(c: *const EeWonAuthCt
 ///
 /// # Safety
 /// `c` is a live auth context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_server_context_borrowed(c: *const EeWonAuthCtx) -> *mut c_void {
+pub unsafe fn ee_won_authctx_server_context_borrowed(c: *const EeWonAuthCtx) -> *mut c_void {
     let me = unsafe { ctx(c) };
     let _l = me.lock.lock();
     *lock(&me.servers.obj) as *mut c_void
@@ -521,8 +504,7 @@ pub unsafe extern "C" fn ee_won_authctx_server_context_borrowed(c: *const EeWonA
 ///
 /// # Safety
 /// `dir` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_verifier_init(dir: *const u8, len: usize) {
+pub unsafe fn ee_won_auth_verifier_init(dir: *const u8, len: usize) {
     if verifier(|_, checked| *checked) {
         return;
     }
@@ -536,8 +518,7 @@ pub unsafe extern "C" fn ee_won_auth_verifier_init(dir: *const u8, len: usize) {
 ///
 /// # Safety
 /// `path` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_verifier_load(path: *const u8, len: usize) -> bool {
+pub unsafe fn ee_won_auth_verifier_load(path: *const u8, len: usize) -> bool {
     // SAFETY: the caller's bytes
     load_verifier(unsafe { crate::ffi::bytes(path, len) })
 }

@@ -209,8 +209,7 @@ static TRACE: std::sync::RwLock<Option<EeWonCfgSetTraceFn>> = std::sync::RwLock:
 static TRACE_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Installs a trace hook (NULL removes it), for the drivers.
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_set_trace(
+pub fn ee_won_cfg_set_trace(
     f: Option<extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace)>,
     ctx: *mut c_void,
 ) {

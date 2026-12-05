@@ -233,24 +233,21 @@ macro_rules! ip_mut {
 }
 
 /// `IPAddr()`: zero, invalid, no remembered host.
-#[no_mangle]
-pub extern "C" fn ee_won_ipaddr_new() -> *mut EeWonIpAddr {
+pub fn ee_won_ipaddr_new() -> *mut EeWonIpAddr {
     Box::into_raw(Box::default())
 }
 /// The copy constructor: a copy of `a`'s whole value.
 ///
 /// # Safety
 /// `a` is a live value (so for every `ee_won_ipaddr_` call taking one).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_clone(a: *const EeWonIpAddr) -> *mut EeWonIpAddr {
+pub unsafe fn ee_won_ipaddr_clone(a: *const EeWonIpAddr) -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(ip!(a).clone()))
 }
 /// `operator=`: `to` becomes a copy of `from` (the same value is fine).
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_assign(to: *mut EeWonIpAddr, from: *const EeWonIpAddr) {
+pub unsafe fn ee_won_ipaddr_assign(to: *mut EeWonIpAddr, from: *const EeWonIpAddr) {
     if std::ptr::eq(to, from) {
         return;
     }
@@ -261,8 +258,7 @@ pub unsafe extern "C" fn ee_won_ipaddr_assign(to: *mut EeWonIpAddr, from: *const
 ///
 /// # Safety
 /// `a` came from `ee_won_ipaddr_new` / `_clone` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_free(a: *mut EeWonIpAddr) {
+pub unsafe fn ee_won_ipaddr_free(a: *mut EeWonIpAddr) {
     if !a.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(a) });
@@ -272,24 +268,21 @@ pub unsafe extern "C" fn ee_won_ipaddr_free(a: *mut EeWonIpAddr) {
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_remember_host(a: *mut EeWonIpAddr, on: bool) {
+pub unsafe fn ee_won_ipaddr_set_remember_host(a: *mut EeWonIpAddr, on: bool) {
     ip_mut!(a).remember_host = on;
 }
 /// `GetSixByte`: the 6-byte wire form inside the value (the sockaddr's port and address).
 ///
 /// # Safety
 /// As `ee_won_ipaddr_sockaddr`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_six(a: *const EeWonIpAddr) -> *const c_char {
+pub unsafe fn ee_won_ipaddr_six(a: *const EeWonIpAddr) -> *const c_char {
     (&ip!(a).sa.mPort as *const u16).cast()
 }
 /// `SetSixByte`.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`; `six` points at 6 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_six(a: *mut EeWonIpAddr, six: *const u8) {
+pub unsafe fn ee_won_ipaddr_set_six(a: *mut EeWonIpAddr, six: *const u8) {
     // SAFETY: 6 bytes
     ip_mut!(a).set_six(unsafe { &*(six as *const [u8; 6]) })
 }
@@ -297,73 +290,63 @@ pub unsafe extern "C" fn ee_won_ipaddr_set_six(a: *mut EeWonIpAddr, six: *const 
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_host_order(a: *mut EeWonIpAddr, host: u32, port: u16) {
+pub unsafe fn ee_won_ipaddr_set_host_order(a: *mut EeWonIpAddr, host: u32, port: u16) {
     ip_mut!(a).set_host_order(host, port)
 }
 /// `GetPort`.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_port(a: *const EeWonIpAddr) -> u16 {
+pub unsafe fn ee_won_ipaddr_port(a: *const EeWonIpAddr) -> u16 {
     ip!(a).port()
 }
 /// `SetPort`.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_set_port(a: *mut EeWonIpAddr, port: u16) {
+pub unsafe fn ee_won_ipaddr_set_port(a: *mut EeWonIpAddr, port: u16) {
     ip_mut!(a).set_port(port)
 }
 /// `IsValid`.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_valid(a: *const EeWonIpAddr) -> bool {
+pub unsafe fn ee_won_ipaddr_valid(a: *const EeWonIpAddr) -> bool {
     ip!(a).valid
 }
 /// `operator<` / `==`: negative, 0 or positive.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`, for both.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_compare(a: *const EeWonIpAddr, b: *const EeWonIpAddr) -> i32 {
+pub unsafe fn ee_won_ipaddr_compare(a: *const EeWonIpAddr, b: *const EeWonIpAddr) -> i32 {
     ip!(a).compare(ip!(b)) as i32
 }
 /// `StringCompare`.
 ///
 /// # Safety
 /// As `ee_won_ipaddr_compare`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_string_compare_values(a: *const EeWonIpAddr, b: *const EeWonIpAddr) -> i32 {
+pub unsafe fn ee_won_ipaddr_string_compare_values(a: *const EeWonIpAddr, b: *const EeWonIpAddr) -> i32 {
     ip!(a).string_compare(ip!(b))
 }
 /// `GetLocalHost`.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // as ee_won_ipaddr_set_local_host
-pub extern "C" fn ee_won_ipaddr_local_host() -> c_long {
+pub fn ee_won_ipaddr_local_host() -> c_long {
     local_host() as c_long
 }
 /// `SetLocalHost`.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // `long` is 64-bit on POSIX
-pub extern "C" fn ee_won_ipaddr_set_local_host(host: c_long, validate: bool) -> bool {
+pub fn ee_won_ipaddr_set_local_host(host: c_long, validate: bool) -> bool {
     set_local_host(host as i32, validate)
 }
 /// `GetLocalAddr`: a new value.
-#[no_mangle]
-pub extern "C" fn ee_won_ipaddr_local_addr() -> *mut EeWonIpAddr {
+pub fn ee_won_ipaddr_local_addr() -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(local_addr()))
 }
 /// ServerContext's `ToRust`: the value as servctx.rs's `EeWonAddr` (the host borrowed while the value lives).
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_to_raw(a: *const EeWonIpAddr) -> EeWonAddr {
+pub unsafe fn ee_won_ipaddr_to_raw(a: *const EeWonIpAddr) -> EeWonAddr {
     let v = ip!(a);
     let mut sockaddr = [0u8; 16];
     // SAFETY: a 16-byte repr(C) sockaddr
@@ -380,8 +363,7 @@ pub unsafe extern "C" fn ee_won_ipaddr_to_raw(a: *const EeWonIpAddr) -> EeWonAdd
 ///
 /// # Safety
 /// As `ee_won_ipaddr_clone`; `raw` is valid, its host `host_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_from_raw(a: *mut EeWonIpAddr, raw: *const EeWonAddr) {
+pub unsafe fn ee_won_ipaddr_from_raw(a: *mut EeWonIpAddr, raw: *const EeWonAddr) {
     // SAFETY: the caller's value
     let r = unsafe { &*raw };
     let v = ip_mut!(a);
@@ -398,12 +380,7 @@ pub unsafe extern "C" fn ee_won_ipaddr_from_raw(a: *mut EeWonIpAddr, raw: *const
 ///
 /// # Safety
 /// `c` is a live list, `a` a live address value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_ip(
-    c: *const crate::servctx::ServerList,
-    which: i32,
-    a: *const EeWonIpAddr,
-) -> bool {
+pub unsafe fn ee_won_ctx_ip(c: *const crate::servctx::ServerList, which: i32, a: *const EeWonIpAddr) -> bool {
     // SAFETY: the caller's contract
     unsafe {
         let raw = ee_won_ipaddr_to_raw(a);

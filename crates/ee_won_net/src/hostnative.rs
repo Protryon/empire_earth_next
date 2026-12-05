@@ -201,8 +201,7 @@ pub(crate) fn crt_srand_and_rand(seed: bool) -> i32 {
 
 /// [`crt_srand_and_rand`] for the C++ `ServerContext::CopyAddresses` (its own static until R6 WON lobby and network
 /// round 37).
-#[no_mangle]
-pub extern "C" fn ee_won_crt_rand(seed: bool) -> i32 {
+pub fn ee_won_crt_rand(seed: bool) -> i32 {
     crt_srand_and_rand(seed)
 }
 
@@ -300,8 +299,7 @@ pub fn file_directory() -> Vec<u8> {
 ///
 /// # Safety
 /// `dir` holds `len` bytes, or is NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_set_file_directory(dir: *const u8, len: usize) {
+pub unsafe fn ee_won_api_set_file_directory(dir: *const u8, len: usize) {
     // SAFETY: the caller's bytes
     let mut d = unsafe { crate::ffi::bytes(dir, len) }.to_vec();
     if let Some(&last) = d.last() {
@@ -316,8 +314,7 @@ pub unsafe extern "C" fn ee_won_api_set_file_directory(dir: *const u8, len: usiz
 ///
 /// # Safety
 /// `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_api_file_directory(sink: crate::ffi::EeWonByteSink, context: *mut c_void) {
+pub unsafe fn ee_won_api_file_directory(sink: crate::ffi::EeWonByteSink, context: *mut c_void) {
     // SAFETY: the caller's sink
     unsafe { crate::ffi::give(sink, context, &file_directory()) };
 }

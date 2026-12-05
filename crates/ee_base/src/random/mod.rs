@@ -80,7 +80,6 @@ pub type EeURandomTraceHook = Option<unsafe extern "C" fn(random: *mut EeURandom
 /// The trace hook (NULL in the game; EE-SIM's --rng-trace sets it: sim_driver stdio.rs). It reads only.
 /// cbindgen:ignore
 #[allow(non_upper_case_globals)]
-#[no_mangle]
 pub static mut gURandomTraceHook: EeURandomTraceHook = None;
 
 /// `URandom::Generate()`: the next value in [0, 1), divided in `double` by the generator's modulus; the trace hook
@@ -88,8 +87,7 @@ pub static mut gURandomTraceHook: EeURandomTraceHook = None;
 ///
 /// # Safety
 /// `r` is a live `URandom`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
+pub unsafe fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
     // SAFETY: the caller's contract
     unsafe {
         (*r).next_in_series();
@@ -104,8 +102,7 @@ pub unsafe extern "C" fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
 ///
 /// # Safety
 /// `r` is a live `URandom`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_urandom_generate_int(
+pub unsafe fn ee_urandom_generate_int(
     r: *mut EeURandom,
     min: std::ffi::c_long,
     max: std::ffi::c_long,

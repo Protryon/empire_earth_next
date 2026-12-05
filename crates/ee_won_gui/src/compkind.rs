@@ -308,8 +308,7 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
 
 /// The Rust object of `kind` that the widget `comp` has, NULL when it has none: the kind test that replaced the C++
 /// `dynamic_cast`s on components (R6 WON GUI round 46: a widget's Rust objects are its classes, registry.rs).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_kind_obj(comp: *const c_void, kind: crate::registry::EeWonGuiKind) -> *const c_void {
+pub fn ee_won_comp_kind_obj(comp: *const c_void, kind: crate::registry::EeWonGuiKind) -> *const c_void {
     crate::registry::find(comp as isize, kind)
 }
 
@@ -334,8 +333,7 @@ pub enum EeWonPaintLayer {
 }
 
 /// Pushes the layer of the plain component `comp` (its class's constructor; `~Component` drops it).
-#[no_mangle]
-pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLayer) {
+pub fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLayer) {
     let f: EeWonLayerFn = Some(match kind {
         EeWonPaintLayer::Image => crate::gamehost::image_layer,
         EeWonPaintLayer::Rectangle => crate::gamehost::rect_layer,
@@ -349,8 +347,7 @@ pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLay
 }
 
 /// Drops every layer left on a component (`~Component`).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_layers_drop(me: *mut c_void) {
+pub fn ee_won_comp_layers_drop(me: *mut c_void) {
     with_map(|m| m.remove(&(me as usize)));
 }
 

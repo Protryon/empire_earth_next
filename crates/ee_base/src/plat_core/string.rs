@@ -59,19 +59,16 @@ fn sign(v: i32) -> c_int {
 
 // ---- byte strings
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatStrICmp(left: *const c_char, right: *const c_char) -> c_int {
+pub unsafe fn PlatStrICmp(left: *const c_char, right: *const c_char) -> c_int {
     utf8::compare_folded(bytes(left.cast()), bytes(right.cast()))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatStrNICmp(left: *const c_char, right: *const c_char, count: usize) -> c_int {
+pub unsafe fn PlatStrNICmp(left: *const c_char, right: *const c_char, count: usize) -> c_int {
     utf8::compare_folded_bytes(bytes(left.cast()), bytes(right.cast()), count)
 }
 
 /// MSVC `_itoa`: a minus sign only in radix 10; other radices format the value's 32-bit two's complement.
-#[no_mangle]
-pub unsafe extern "C" fn PlatIToA(value: c_int, buffer: *mut c_char, radix: c_int) -> *mut c_char {
+pub unsafe fn PlatIToA(value: c_int, buffer: *mut c_char, radix: c_int) -> *mut c_char {
     if !(2..=36).contains(&radix) {
         *buffer = 0;
         return buffer;
@@ -104,8 +101,7 @@ pub unsafe extern "C" fn PlatIToA(value: c_int, buffer: *mut c_char, radix: c_in
     buffer
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatStrDup(text: *const c_char) -> *mut c_char {
+pub unsafe fn PlatStrDup(text: *const c_char) -> *mut c_char {
     if text.is_null() {
         return null_mut();
     }
@@ -120,27 +116,22 @@ pub unsafe extern "C" fn PlatStrDup(text: *const c_char) -> *mut c_char {
 
 // ---- multibyte strings (UTF-8)
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsLen(s: *const u8) -> usize {
+pub unsafe fn PlatMbsLen(s: *const u8) -> usize {
     utf8::char_len(bytes(s))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNBCnt(s: *const u8, characters: usize) -> usize {
+pub unsafe fn PlatMbsNBCnt(s: *const u8, characters: usize) -> usize {
     utf8::bytes_of_chars(bytes(s), characters)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNCCnt(s: *const u8, count: usize) -> usize {
+pub unsafe fn PlatMbsNCCnt(s: *const u8, count: usize) -> usize {
     utf8::chars_in_bytes(bytes(s), count)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsInc(current: *const u8) -> *mut u8 {
+pub unsafe fn PlatMbsInc(current: *const u8) -> *mut u8 {
     current.add(char_bytes_at(current)).cast_mut()
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatMbsNInc(current: *const u8, characters: usize) -> *mut u8 {
     if current.is_null() {
         return null_mut();
@@ -155,8 +146,7 @@ pub unsafe extern "C" fn PlatMbsNInc(current: *const u8, characters: usize) -> *
     p.cast_mut()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsDec(start: *const u8, current: *const u8) -> *mut u8 {
+pub unsafe fn PlatMbsDec(start: *const u8, current: *const u8) -> *mut u8 {
     if current <= start {
         return null_mut();
     }
@@ -165,36 +155,30 @@ pub unsafe extern "C" fn PlatMbsDec(start: *const u8, current: *const u8) -> *mu
     start.add(utf8::prev(s, at)).cast_mut()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsCmp(left: *const u8, right: *const u8) -> c_int {
+pub unsafe fn PlatMbsCmp(left: *const u8, right: *const u8) -> c_int {
     sign(utf8::compare(bytes(left), bytes(right)))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsICmp(left: *const u8, right: *const u8) -> c_int {
+pub unsafe fn PlatMbsICmp(left: *const u8, right: *const u8) -> c_int {
     utf8::compare_folded(bytes(left), bytes(right))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNCmp(left: *const u8, right: *const u8, characters: usize) -> c_int {
+pub unsafe fn PlatMbsNCmp(left: *const u8, right: *const u8, characters: usize) -> c_int {
     sign(utf8::compare_chars(bytes(left), bytes(right), characters))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNBCmp(left: *const u8, right: *const u8, count: usize) -> c_int {
+pub unsafe fn PlatMbsNBCmp(left: *const u8, right: *const u8, count: usize) -> c_int {
     let (l, r) = (bytes(left), bytes(right));
     sign(utf8::compare(&l[..count.min(l.len())], &r[..count.min(r.len())]))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNBICmp(left: *const u8, right: *const u8, count: usize) -> c_int {
+pub unsafe fn PlatMbsNBICmp(left: *const u8, right: *const u8, count: usize) -> c_int {
     utf8::compare_folded_bytes(bytes(left), bytes(right), count)
 }
 
 /// `_mbsncpy`: the first `characters` characters of `source`; a shorter source is padded with zeros to `characters`
 /// bytes; no terminator otherwise.
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNCpy(dest: *mut u8, source: *const u8, characters: usize) -> *mut u8 {
+pub unsafe fn PlatMbsNCpy(dest: *mut u8, source: *const u8, characters: usize) -> *mut u8 {
     let src = bytes(source);
     let n = utf8::bytes_of_chars(src, characters);
     std::ptr::copy_nonoverlapping(src.as_ptr(), dest, n);
@@ -205,8 +189,7 @@ pub unsafe extern "C" fn PlatMbsNCpy(dest: *mut u8, source: *const u8, character
 }
 
 /// `_mbsnbcat`: appends at most `count` bytes of `source`, never a partial character, and terminates.
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsNBCat(dest: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+pub unsafe fn PlatMbsNBCat(dest: *mut u8, source: *const u8, count: usize) -> *mut u8 {
     let src = bytes(source);
     let mut n = 0;
     while n < src.len() {
@@ -222,8 +205,7 @@ pub unsafe extern "C" fn PlatMbsNBCat(dest: *mut u8, source: *const u8, count: u
     dest
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsChr(s: *const u8, character: c_uint) -> *mut u8 {
+pub unsafe fn PlatMbsChr(s: *const u8, character: c_uint) -> *mut u8 {
     let text = bytes(s);
     if character == 0 {
         return s.add(text.len()).cast_mut();
@@ -234,39 +216,33 @@ pub unsafe extern "C" fn PlatMbsChr(s: *const u8, character: c_uint) -> *mut u8 
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsLwr(s: *mut u8) -> *mut u8 {
+pub unsafe fn PlatMbsLwr(s: *mut u8) -> *mut u8 {
     let n = bytes(s).len();
     utf8::map_in_place(std::slice::from_raw_parts_mut(s, n), utf8::fold);
     s
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMbsUpr(s: *mut u8) -> *mut u8 {
+pub unsafe fn PlatMbsUpr(s: *mut u8) -> *mut u8 {
     let n = bytes(s).len();
     utf8::map_in_place(std::slice::from_raw_parts_mut(s, n), utf8::upper);
     s
 }
 
-#[no_mangle]
-pub extern "C" fn PlatIsMbcSpace(character: c_uint) -> c_int {
+pub fn PlatIsMbcSpace(character: c_uint) -> c_int {
     c_int::from(utf8::is_space(character))
 }
 
-#[no_mangle]
-pub extern "C" fn PlatIsMbcDigit(character: c_uint) -> c_int {
+pub fn PlatIsMbcDigit(character: c_uint) -> c_int {
     c_int::from(utf8::is_digit(character))
 }
 
-#[no_mangle]
-pub extern "C" fn PlatIsMbbLead(byte: c_uint) -> c_int {
+pub fn PlatIsMbbLead(byte: c_uint) -> c_int {
     c_int::from(byte <= 0xFF && utf8::is_lead(byte as u8))
 }
 
 // ---- code points
 
 /// The character at `text` (0 at the terminator or for NULL); `out_length` (may be NULL) gets its bytes (0 there).
-#[no_mangle]
 pub unsafe extern "C" fn PlatUtf8Decode(text: *const c_char, out_length: *mut u32) -> u32 {
     let (cp, n) = if text.is_null() { (0, 0) } else { decode_at(text.cast()) };
     if !out_length.is_null() {
@@ -276,8 +252,7 @@ pub unsafe extern "C" fn PlatUtf8Decode(text: *const c_char, out_length: *mut u3
 }
 
 /// A character's bytes into `out` (room for 4, no terminator) -> their count.
-#[no_mangle]
-pub unsafe extern "C" fn PlatUtf8Encode(character: u32, out: *mut c_char) -> u32 {
+pub unsafe fn PlatUtf8Encode(character: u32, out: *mut c_char) -> u32 {
     let mut b = [0u8; 4];
     let n = utf8::encode(character, &mut b);
     std::ptr::copy_nonoverlapping(b.as_ptr(), out.cast(), n);
@@ -285,7 +260,6 @@ pub unsafe extern "C" fn PlatUtf8Encode(character: u32, out: *mut c_char) -> u32
 }
 
 /// The Windows-1252 byte of a character, -1 when the code page has none.
-#[no_mangle]
 pub extern "C" fn PlatCp1252ByteOf(character: u32) -> c_int {
     utf8::codepoint_to_cp1252(character).map_or(-1, c_int::from)
 }
@@ -321,8 +295,7 @@ unsafe fn give<T: Copy + Default>(units: &[T], out: *mut T, capacity: u32) -> u3
 }
 
 /// UTF-8 -> wide characters (`PlatUtf8ToWide`): a stray byte becomes U+FFFD.
-#[no_mangle]
-pub unsafe extern "C" fn PlatUtf8ToWide(text: *const c_char, length: u32, out: *mut WChar, capacity: u32) -> u32 {
+pub unsafe fn PlatUtf8ToWide(text: *const c_char, length: u32, out: *mut WChar, capacity: u32) -> u32 {
     let s = counted(text.cast::<u8>(), length);
     #[cfg(windows)]
     let units: Vec<WChar> = utf8::to_utf16(s);
@@ -332,8 +305,7 @@ pub unsafe extern "C" fn PlatUtf8ToWide(text: *const c_char, length: u32, out: *
 }
 
 /// Wide characters -> UTF-8 (`PlatWideToUtf8`): a lone surrogate (or an out-of-range value) becomes U+FFFD.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWideToUtf8(text: *const WChar, length: u32, out: *mut c_char, capacity: u32) -> u32 {
+pub unsafe fn PlatWideToUtf8(text: *const WChar, length: u32, out: *mut c_char, capacity: u32) -> u32 {
     let w = counted(text, length);
     #[cfg(windows)]
     let bytes = utf8::from_utf16(w);
@@ -343,16 +315,14 @@ pub unsafe extern "C" fn PlatWideToUtf8(text: *const WChar, length: u32, out: *m
 }
 
 /// Windows-1252 (an old input) -> UTF-8 (`PlatCp1252ToUtf8`).
-#[no_mangle]
-pub unsafe extern "C" fn PlatCp1252ToUtf8(text: *const c_char, length: u32, out: *mut c_char, capacity: u32) -> u32 {
+pub unsafe fn PlatCp1252ToUtf8(text: *const c_char, length: u32, out: *mut c_char, capacity: u32) -> u32 {
     let s = counted(text.cast::<u8>(), length);
     give(&utf8::from_cp1252(s), out.cast::<u8>(), capacity)
 }
 
 /// Whether `length` bytes of `text` (`PLAT_TEXT_TERMINATED`: up to the terminator) are well-formed UTF-8
 /// (`PlatUtf8IsValid`): what tells an old Windows-1252 input from the game's text where no version says.
-#[no_mangle]
-pub unsafe extern "C" fn PlatUtf8IsValid(text: *const c_char, length: u32) -> c_int {
+pub unsafe fn PlatUtf8IsValid(text: *const c_char, length: u32) -> c_int {
     c_int::from(utf8::is_valid(counted(text.cast::<u8>(), length)))
 }
 

@@ -1143,8 +1143,7 @@ impl Drop for EeWonList {
 // ---- the C ABI
 
 /// A new Rust ListArea for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_list_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonList {
+pub fn ee_won_list_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonList {
     let made = handles::insert(EeWonList::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::List, made as *const std::ffi::c_void);
     made
@@ -1167,8 +1166,7 @@ pub(crate) fn list_call(list: *const EeWonList, call: EeWonListCall, a: isize, b
 
 /// # Safety
 /// `list` came from `ee_won_list_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_list_free(list: *mut EeWonList) {
+pub unsafe fn ee_won_list_free(list: *mut EeWonList) {
     list_free(list);
 }
 
@@ -1176,14 +1174,7 @@ pub unsafe extern "C" fn ee_won_list_free(list: *mut EeWonList) {
 ///
 /// # Safety
 /// `list` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_list_call(
-    list: *const EeWonList,
-    call: EeWonListCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_list_call(list: *const EeWonList, call: EeWonListCall, a: isize, b: isize, c: isize) -> isize {
     list_call(list, call, a, b, c)
 }
 

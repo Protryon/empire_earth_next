@@ -247,13 +247,7 @@ fn shell(a: isize, f: crate::modelobj::EeWonModelField) -> Option<isize> {
 ///
 /// # Safety
 /// `host` answers the ops (NetHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netdisp_call(
-    host: EeWonNetDispHostFn,
-    call: EeWonNetDispCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub unsafe fn ee_won_netdisp_call(host: EeWonNetDispHostFn, call: EeWonNetDispCall, a: isize, b: isize) -> isize {
     let op = |o: Op, a: isize, b: isize, c: isize| {
         let game = game_op(o, a).or_else(|| crate::gameprv::netdisp_op(o, a, b, c));
         match (game, host) {
@@ -271,8 +265,7 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
 static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Gives the game's host.
-#[no_mangle]
-pub extern "C" fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
+pub fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
     GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
 }
 

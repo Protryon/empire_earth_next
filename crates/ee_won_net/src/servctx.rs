@@ -185,8 +185,7 @@ pub type EeWonAddrSink = unsafe extern "C" fn(context: *mut c_void, addr: *const
 pub type EeWonRand = unsafe extern "C" fn(seed: bool) -> i32;
 
 /// A new, empty list (shuffling on).
-#[no_mangle]
-pub extern "C" fn ee_won_ctx_new() -> *mut ServerList {
+pub fn ee_won_ctx_new() -> *mut ServerList {
     Box::into_raw(Box::new(ServerList::new()))
 }
 
@@ -202,8 +201,7 @@ struct RcContext {
 }
 
 /// `new ServerContext`: a new, empty list's RefCount (no reference taken yet).
-#[no_mangle]
-pub extern "C" fn ee_won_ctx_make() -> *mut c_void {
+pub fn ee_won_ctx_make() -> *mut c_void {
     let list = ee_won_ctx_new();
     let r = Box::into_raw(Box::new(RcContext {
         vtable: std::ptr::null(),
@@ -228,8 +226,7 @@ pub unsafe fn free_rc(r: *mut c_void) {
 
 /// # Safety
 /// `c` came from [`ee_won_ctx_new`] (or is NULL) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_free(c: *mut ServerList) {
+pub unsafe fn ee_won_ctx_free(c: *mut ServerList) {
     if !c.is_null() {
         crate::objreg::leave(c.cast());
         drop(unsafe { Box::from_raw(c) });
@@ -238,29 +235,25 @@ pub unsafe extern "C" fn ee_won_ctx_free(c: *mut ServerList) {
 
 /// # Safety
 /// `c` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_clear(c: *const ServerList) {
+pub unsafe fn ee_won_ctx_clear(c: *const ServerList) {
     unsafe { (*c).clear() }
 }
 
 /// # Safety
 /// `c` is a live list, `a` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_add(c: *const ServerList, a: *const EeWonAddr) -> bool {
+pub unsafe fn ee_won_ctx_add(c: *const ServerList, a: *const EeWonAddr) -> bool {
     unsafe { (*c).add(&from_c(a)) }
 }
 
 /// # Safety
 /// `c` is a live list, `a` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_notify_failed(c: *const ServerList, a: *const EeWonAddr) {
+pub unsafe fn ee_won_ctx_notify_failed(c: *const ServerList, a: *const EeWonAddr) {
     unsafe { (*c).notify_failed(&from_c(a)) }
 }
 
 /// # Safety
 /// `c` is a live list, `a` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ctx_remove(c: *const ServerList, a: *const EeWonAddr) -> bool {
+pub unsafe fn ee_won_ctx_remove(c: *const ServerList, a: *const EeWonAddr) -> bool {
     unsafe { (*c).remove(&from_c(a)) }
 }
 

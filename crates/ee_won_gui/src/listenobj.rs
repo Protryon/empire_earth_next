@@ -28,14 +28,12 @@ fn new_listener(comp: isize, func: Option<unsafe extern "C" fn(*mut c_void)>) ->
 }
 
 /// `new ComponentListenerComp(comp)`: a listener that hands the events on to the component (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_listener_comp(comp: *mut c_void) -> *mut c_void {
+pub fn ee_won_listener_comp(comp: *mut c_void) -> *mut c_void {
     new_listener(comp as isize, None)
 }
 
 /// `new ComponentListenerFunc(func)`: a listener that calls the function with each event (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_listener_func(func: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
+pub fn ee_won_listener_func(func: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
     new_listener(0, func)
 }
 

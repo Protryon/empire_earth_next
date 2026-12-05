@@ -257,11 +257,7 @@ impl Drop for EeWonSocketOp {
 ///
 /// # Safety
 /// `hooks` is a static table; `op` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_new(
-    op: *mut c_void,
-    core: *const crate::cppcore::EeWonCoreHooks,
-) -> *mut EeWonSocketOp {
+pub unsafe fn ee_won_socketop_new(op: *mut c_void, core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonSocketOp {
     crate::cppcore::bind(core);
     let o = Box::into_raw(Box::new(EeWonSocketOp::new(op, &crate::cppcore::NATIVE_SOCKOP)));
     crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::SocketOp, o.cast());
@@ -272,8 +268,7 @@ pub unsafe extern "C" fn ee_won_socketop_new(
 ///
 /// # Safety
 /// `o` came from `ee_won_socketop_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_free(o: *mut EeWonSocketOp) {
+pub unsafe fn ee_won_socketop_free(o: *mut EeWonSocketOp) {
     if !o.is_null() {
         crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -292,8 +287,7 @@ macro_rules! op {
 ///
 /// # Safety
 /// As `ee_won_socketop_socket`; `socket` is null or a live C++ socket.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_socket(o: *const EeWonSocketOp, socket: *mut c_void) {
+pub unsafe fn ee_won_socketop_set_socket(o: *const EeWonSocketOp, socket: *mut c_void) {
     let o = op!(o);
     // SAFETY: the caller's contract
     unsafe { o.set_socket(socket) }
@@ -302,16 +296,14 @@ pub unsafe extern "C" fn ee_won_socketop_set_socket(o: *const EeWonSocketOp, soc
 ///
 /// # Safety
 /// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_in_socket_thread(o: *const EeWonSocketOp) -> bool {
+pub unsafe fn ee_won_socketop_in_socket_thread(o: *const EeWonSocketOp) -> bool {
     op!(o).in_socket_thread()
 }
 /// `SocketOp::RunHook`.
 ///
 /// # Safety
 /// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_run_hook(o: *const EeWonSocketOp) {
+pub unsafe fn ee_won_socketop_run_hook(o: *const EeWonSocketOp) {
     // `RecvBytesFromOp::RunHook` (2b57d0): its buffer and reset before the base's run
     op!(o).recv_from_prepare();
     op!(o).run_hook()

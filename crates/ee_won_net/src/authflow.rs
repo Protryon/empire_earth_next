@@ -470,8 +470,7 @@ macro_rules! flow {
 ///
 /// # Safety
 /// `hooks` points to a hook table; its context outlives the flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_new(
+pub unsafe fn ee_won_auth_flow_new(
     hooks: *const EeWonAuthFlowHooks,
     session_last_use: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
 ) -> *mut EeWonAuthFlow {
@@ -483,8 +482,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_new(
 ///
 /// # Safety
 /// `f` is from `ee_won_auth_flow_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_free(f: *mut EeWonAuthFlow) {
+pub unsafe fn ee_won_auth_flow_free(f: *mut EeWonAuthFlow) {
     if !f.is_null() {
         // SAFETY: the caller's flow
         drop(unsafe { Box::from_raw(f) });
@@ -493,8 +491,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_free(f: *mut EeWonAuthFlow) {
 
 /// # Safety
 /// `f` a flow, `a` a live IPAddr value, `session` a session (as the flow was made) or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_put_session(
+pub unsafe fn ee_won_auth_flow_put_session(
     f: *const EeWonAuthFlow,
     a: *const EeWonIpAddr,
     session: *mut c_void,
@@ -507,12 +504,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_put_session(
 ///
 /// # Safety
 /// `f` a flow, `a` a live IPAddr value.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_get_session(
-    f: *const EeWonAuthFlow,
-    a: *const EeWonIpAddr,
-    now: i64,
-) -> *mut c_void {
+pub unsafe fn ee_won_auth_flow_get_session(f: *const EeWonAuthFlow, a: *const EeWonIpAddr, now: i64) -> *mut c_void {
     flow!(f).get_session(addr_key(a), now)
 }
 
@@ -520,8 +512,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_get_session(
 ///
 /// # Safety
 /// `f` a flow, `peer` a live peer data object or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_set_peer_data(f: *const EeWonAuthFlow, peer: *const EeWonAuthObj) {
+pub unsafe fn ee_won_auth_flow_set_peer_data(f: *const EeWonAuthFlow, peer: *const EeWonAuthObj) {
     // SAFETY: the caller's object
     flow!(f).set_peer_data(unsafe { peerobj::peer_of(peer) })
 }
@@ -530,50 +521,43 @@ pub unsafe extern "C" fn ee_won_auth_flow_set_peer_data(f: *const EeWonAuthFlow,
 ///
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_peer_data(f: *const EeWonAuthFlow) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_auth_flow_peer_data(f: *const EeWonAuthFlow) -> *mut EeWonAuthObj {
     flow!(f).peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
 /// # Safety
 /// `f` a flow, `op` the completing timer's `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_auto_refresh_callback(f: *const EeWonAuthFlow, op: *mut c_void) {
+pub unsafe fn ee_won_auth_flow_auto_refresh_callback(f: *const EeWonAuthFlow, op: *mut c_void) {
     flow!(f).auto_refresh_callback(op)
 }
 
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_stop_auto_refresh(f: *const EeWonAuthFlow) {
+pub unsafe fn ee_won_auth_flow_stop_auto_refresh(f: *const EeWonAuthFlow) {
     flow!(f).stop_auto_refresh()
 }
 
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_set_do_auto_refresh(f: *const EeWonAuthFlow, enabled: bool, now: i64) {
+pub unsafe fn ee_won_auth_flow_set_do_auto_refresh(f: *const EeWonAuthFlow, enabled: bool, now: i64) {
     flow!(f).set_do_auto_refresh(enabled, now)
 }
 
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_kill(f: *const EeWonAuthFlow) {
+pub unsafe fn ee_won_auth_flow_kill(f: *const EeWonAuthFlow) {
     flow!(f).kill()
 }
 
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_start_auto_refresh(f: *const EeWonAuthFlow, force: bool, now: i64) {
+pub unsafe fn ee_won_auth_flow_start_auto_refresh(f: *const EeWonAuthFlow, force: bool, now: i64) {
     flow!(f).start_auto_refresh(force, now)
 }
 
 /// # Safety
 /// `f` a flow, `op` the completing request's `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_get_cert_callback(f: *const EeWonAuthFlow, op: *mut c_void, now: i64) {
+pub unsafe fn ee_won_auth_flow_get_cert_callback(f: *const EeWonAuthFlow, op: *mut c_void, now: i64) {
     flow!(f).get_cert_callback(op, now)
 }
 
@@ -582,8 +566,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_get_cert_callback(f: *const EeWonAuthF
 ///
 /// # Safety
 /// `f` a flow; `light` NULL or a live op; `cert` NULL or from `ee_won_light_cert_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_refresh_async(
+pub unsafe fn ee_won_auth_flow_refresh_async(
     f: *const EeWonAuthFlow,
     light: *mut c_void,
     cert: *const EeWonLightCert,
@@ -595,8 +578,7 @@ pub unsafe extern "C" fn ee_won_auth_flow_refresh_async(
 
 /// # Safety
 /// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_refresh_block(f: *const EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
+pub unsafe fn ee_won_auth_flow_refresh_block(f: *const EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
     flow!(f).refresh_block(timeout, now)
 }
 
@@ -616,8 +598,7 @@ pub(crate) unsafe fn light_ref(cert: *const EeWonLightCert) -> Option<Arc<EeWonL
 }
 
 /// `new LightGetCertOp`'s member (no peer data): a reference, freed with `ee_won_light_cert_free`.
-#[no_mangle]
-pub extern "C" fn ee_won_light_cert_new() -> *mut EeWonLightCert {
+pub fn ee_won_light_cert_new() -> *mut EeWonLightCert {
     Arc::into_raw(EeWonLightCert::new()).cast_mut()
 }
 
@@ -625,8 +606,7 @@ pub extern "C" fn ee_won_light_cert_new() -> *mut EeWonLightCert {
 ///
 /// # Safety
 /// `cert` from `ee_won_light_cert_new`, not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_light_cert_free(cert: *mut EeWonLightCert) {
+pub unsafe fn ee_won_light_cert_free(cert: *mut EeWonLightCert) {
     if !cert.is_null() {
         // SAFETY: the caller's reference
         drop(unsafe { Arc::from_raw(cert.cast_const()) });
@@ -637,8 +617,7 @@ pub unsafe extern "C" fn ee_won_light_cert_free(cert: *mut EeWonLightCert) {
 ///
 /// # Safety
 /// `cert` a live light op member.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_light_cert_peer(cert: *const EeWonLightCert) -> *mut EeWonAuthObj {
+pub unsafe fn ee_won_light_cert_peer(cert: *const EeWonLightCert) -> *mut EeWonAuthObj {
     // SAFETY: the caller's object
     unsafe { &*cert }.peer().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
@@ -647,8 +626,7 @@ pub unsafe extern "C" fn ee_won_light_cert_peer(cert: *const EeWonLightCert) -> 
 ///
 /// # Safety
 /// `cert` a live light op member, `peer` NULL or a live peer data object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_light_cert_set_peer(cert: *const EeWonLightCert, peer: *const EeWonAuthObj) {
+pub unsafe fn ee_won_light_cert_set_peer(cert: *const EeWonLightCert, peer: *const EeWonAuthObj) {
     // SAFETY: the caller's objects
     unsafe { &*cert }.set_peer(unsafe { peerobj::peer_of(peer) })
 }

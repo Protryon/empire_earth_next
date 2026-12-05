@@ -120,8 +120,7 @@ fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, ki
 ///
 /// # Safety
 /// `slot` the component's member for its Rust object; `component` the C++ component `host` answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_construct(
+pub unsafe fn ee_won_gui_construct(
     slot: *mut *mut c_void,
     made: *mut c_void,
     component: *mut c_void,
@@ -141,8 +140,7 @@ pub unsafe extern "C" fn ee_won_gui_construct(
 ///
 /// # Safety
 /// `text` a live `GUIString*`; `component` the text area `host` answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_add_segment(
+pub unsafe fn ee_won_gui_add_segment(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     text: *const c_void,

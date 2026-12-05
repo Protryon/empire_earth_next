@@ -538,8 +538,7 @@ unsafe fn gui_units(p: *const c_void) -> Vec<u32> {
 }
 
 /// A new Windows-look skin (`new WONMSSkin`) over the shell host `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_skin_new(host: EeWonShellHostFn) -> *mut EeWonSkin {
+pub fn ee_won_skin_new(host: EeWonShellHostFn) -> *mut EeWonSkin {
     let s = EeWonSkin {
         sh: Sh::detached(host),
         slots: StateCell::new([0; SLOTS]),
@@ -551,8 +550,7 @@ pub extern "C" fn ee_won_skin_new(host: EeWonShellHostFn) -> *mut EeWonSkin {
 }
 
 /// The skin goes (its references released): the drivers' (the game's skin is never freed).
-#[no_mangle]
-pub extern "C" fn ee_won_skin_free(s: *mut EeWonSkin) {
+pub fn ee_won_skin_free(s: *mut EeWonSkin) {
     if let Some(b) = handles::remove::<EeWonSkin>(s as usize) {
         b.release_all();
     }
@@ -561,8 +559,7 @@ pub extern "C" fn ee_won_skin_free(s: *mut EeWonSkin) {
 static GLOBAL: AtomicPtr<EeWonSkin> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The game's skin, made (`gSkin = new WONMSSkin`) when there is none (`WONSkinConfig::PreParse`).
-#[no_mangle]
-pub extern "C" fn ee_won_skin_ensure(host: EeWonShellHostFn) -> *mut EeWonSkin {
+pub fn ee_won_skin_ensure(host: EeWonShellHostFn) -> *mut EeWonSkin {
     let p = GLOBAL.load(Ordering::Acquire);
     if !p.is_null() {
         return p;
@@ -573,20 +570,17 @@ pub extern "C" fn ee_won_skin_ensure(host: EeWonShellHostFn) -> *mut EeWonSkin {
 }
 
 /// The game's skin (NULL before the first `WONSkin` group).
-#[no_mangle]
-pub extern "C" fn ee_won_skin_global() -> *mut EeWonSkin {
+pub fn ee_won_skin_global() -> *mut EeWonSkin {
     GLOBAL.load(Ordering::Acquire)
 }
 
 /// One of the skin's getters: a new widget (a `Component*`, not held).
-#[no_mangle]
-pub extern "C" fn ee_won_skin_get(s: *const EeWonSkin, g: EeWonSkinGet, a: isize) -> *mut c_void {
+pub fn ee_won_skin_get(s: *const EeWonSkin, g: EeWonSkinGet, a: isize) -> *mut c_void {
     handles::lookup::<EeWonSkin>(s as usize).map_or(std::ptr::null_mut(), |sk| sk.get(g, a) as *mut c_void)
 }
 
 /// The template slot `slot` (an `EeWonSkinSlot`, `+ i` for the arrays) = `c` (held).
-#[no_mangle]
-pub extern "C" fn ee_won_skin_set(s: *const EeWonSkin, slot: EeWonSkinSlot, i: i32, c: *mut c_void) {
+pub fn ee_won_skin_set(s: *const EeWonSkin, slot: EeWonSkinSlot, i: i32, c: *mut c_void) {
     if let Some(sk) = handles::lookup::<EeWonSkin>(s as usize) {
         sk.set(slot as usize + i.max(0) as usize, c as isize);
     }
@@ -596,8 +590,7 @@ pub extern "C" fn ee_won_skin_set(s: *const EeWonSkin, slot: EeWonSkinSlot, i: i
 ///
 /// # Safety
 /// `key` is a live `GUIString` or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_skin_set_type(s: *const EeWonSkin, simple: bool, key: *const c_void, c: *mut c_void) {
+pub unsafe fn ee_won_skin_set_type(s: *const EeWonSkin, simple: bool, key: *const c_void, c: *mut c_void) {
     if let Some(sk) = handles::lookup::<EeWonSkin>(s as usize) {
         // SAFETY: the contract
         sk.set_type(simple, unsafe { gui_units(key) }, c as isize);
@@ -608,13 +601,7 @@ pub unsafe extern "C" fn ee_won_skin_set_type(s: *const EeWonSkin, simple: bool,
 ///
 /// # Safety
 /// `key` is a live `GUIString` or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_skin_copy_type(
-    s: *const EeWonSkin,
-    simple: bool,
-    key: *const c_void,
-    to: *mut c_void,
-) -> bool {
+pub unsafe fn ee_won_skin_copy_type(s: *const EeWonSkin, simple: bool, key: *const c_void, to: *mut c_void) -> bool {
     handles::lookup::<EeWonSkin>(s as usize).is_some_and(|sk| {
         // SAFETY: the contract
         sk.copy_type(simple, &unsafe { gui_units(key) }, to as isize)
@@ -622,8 +609,7 @@ pub unsafe extern "C" fn ee_won_skin_copy_type(
 }
 
 /// `HandleButtonClickSound` with the sound read.
-#[no_mangle]
-pub extern "C" fn ee_won_skin_click_sound(s: *const EeWonSkin, sound: *mut c_void) {
+pub fn ee_won_skin_click_sound(s: *const EeWonSkin, sound: *mut c_void) {
     if let Some(sk) = handles::lookup::<EeWonSkin>(s as usize) {
         sk.click_sound(sound as isize);
     }

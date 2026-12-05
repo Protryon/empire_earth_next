@@ -56,8 +56,7 @@ impl EeWonUserStatus {
 }
 
 /// A new, empty map.
-#[no_mangle]
-pub extern "C" fn ee_won_userstatus_new() -> *mut EeWonUserStatus {
+pub fn ee_won_userstatus_new() -> *mut EeWonUserStatus {
     Box::into_raw(Box::default())
 }
 
@@ -65,8 +64,7 @@ pub extern "C" fn ee_won_userstatus_new() -> *mut EeWonUserStatus {
 ///
 /// # Safety
 /// `s` is NULL or from [`ee_won_userstatus_new`], not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_free(s: *mut EeWonUserStatus) {
+pub unsafe fn ee_won_userstatus_free(s: *mut EeWonUserStatus) {
     if !s.is_null() {
         // SAFETY: the constructor's box
         drop(unsafe { Box::from_raw(s) });
@@ -77,8 +75,7 @@ pub unsafe extern "C" fn ee_won_userstatus_free(s: *mut EeWonUserStatus) {
 ///
 /// # Safety
 /// `s` is a live map (so for every `ee_won_userstatus_` call taking one).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_add(s: *mut EeWonUserStatus, id: u64) {
+pub unsafe fn ee_won_userstatus_add(s: *mut EeWonUserStatus, id: u64) {
     // SAFETY: the caller's live map
     unsafe { &mut *s }.add(id);
 }
@@ -87,8 +84,7 @@ pub unsafe extern "C" fn ee_won_userstatus_add(s: *mut EeWonUserStatus, id: u64)
 ///
 /// # Safety
 /// As [`ee_won_userstatus_add`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_clear(s: *mut EeWonUserStatus) {
+pub unsafe fn ee_won_userstatus_clear(s: *mut EeWonUserStatus) {
     // SAFETY: as above
     unsafe { &mut *s }.map.clear();
 }
@@ -97,8 +93,7 @@ pub unsafe extern "C" fn ee_won_userstatus_clear(s: *mut EeWonUserStatus) {
 ///
 /// # Safety
 /// As [`ee_won_userstatus_add`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_put(s: *mut EeWonUserStatus, id: u64, status: u8) {
+pub unsafe fn ee_won_userstatus_put(s: *mut EeWonUserStatus, id: u64, status: u8) {
     // SAFETY: as above
     unsafe { &mut *s }.map.insert(id, status);
 }
@@ -107,12 +102,7 @@ pub unsafe extern "C" fn ee_won_userstatus_put(s: *mut EeWonUserStatus, id: u64,
 ///
 /// # Safety
 /// As [`ee_won_userstatus_add`]; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_each(
-    s: *const EeWonUserStatus,
-    sink: EeWonUserStatusSink,
-    context: *mut c_void,
-) {
+pub unsafe fn ee_won_userstatus_each(s: *const EeWonUserStatus, sink: EeWonUserStatusSink, context: *mut c_void) {
     // SAFETY: as above
     let entries: Vec<(u64, u8)> = unsafe { &*s }.map.iter().map(|(&k, &v)| (k, v)).collect();
     for (k, v) in entries {
@@ -146,8 +136,7 @@ unsafe extern "C" fn body_free(ctx: *mut c_void) {
 /// `RoutingGetUserStatusOp(addr, manager)`'s body (2c6630; the C++ class went in R6 WON lobby and network round 36):
 /// a new, empty map, 3 retransmits, a 1 s reply wait. The op is `new UDPManagerSendRecvOp(body, addr, manager)`; its
 /// map is `ee_won_udp_body_of(op, EE_WON_UDP_BODY_USER_STATUS)`.
-#[no_mangle]
-pub extern "C" fn ee_won_userstatus_body() -> crate::udpops::EeWonUdpBody {
+pub fn ee_won_userstatus_body() -> crate::udpops::EeWonUdpBody {
     crate::udpops::EeWonUdpBody {
         kind: crate::udpops::EE_WON_UDP_BODY_USER_STATUS,
         ctx: ee_won_userstatus_new() as *mut c_void,

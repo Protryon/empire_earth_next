@@ -51,8 +51,7 @@ pub unsafe extern "C" fn PlatCurrentThreadId() -> u32 {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexCreate() -> *mut PlatMutex {
+pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
     let mutex = try_box(std::mem::zeroed::<PlatMutex>());
     if mutex.is_null() {
         set_last_error(ERROR_NOT_ENOUGH_MEMORY);
@@ -71,8 +70,7 @@ pub unsafe extern "C" fn PlatMutexCreate() -> *mut PlatMutex {
     mutex
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexDestroy(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexDestroy(mutex: *mut PlatMutex) {
     if mutex.is_null() {
         return;
     }
@@ -80,18 +78,15 @@ pub unsafe extern "C" fn PlatMutexDestroy(mutex: *mut PlatMutex) {
     drop(Box::from_raw(mutex));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexLock(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexLock(mutex: *mut PlatMutex) {
     libc::pthread_mutex_lock(addr_of_mut!((*mutex).mutex));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexUnlock(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexUnlock(mutex: *mut PlatMutex) {
     libc::pthread_mutex_unlock(addr_of_mut!((*mutex).mutex));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
+pub unsafe fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
     (libc::pthread_mutex_trylock(addr_of_mut!((*mutex).mutex)) == 0) as i32
 }
 
@@ -197,8 +192,7 @@ pub unsafe extern "C" fn PlatEventSet(event: *mut PlatEvent) -> i32 {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventReset(event: *mut PlatEvent) -> i32 {
+pub unsafe fn PlatEventReset(event: *mut PlatEvent) -> i32 {
     if event.is_null() {
         return last_error::fail(ERROR_INVALID_HANDLE);
     }
@@ -407,8 +401,7 @@ extern "C" fn thread_entry(argument: *mut c_void) -> *mut c_void {
     null_mut()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadCreate(
+pub unsafe fn PlatThreadCreate(
     main: PlatThreadMain,
     parameter: *mut c_void,
     stack_size: u32,
@@ -454,8 +447,7 @@ pub unsafe extern "C" fn PlatThreadCreate(
     thread
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadOpenCurrent() -> *mut PlatThread {
+pub unsafe fn PlatThreadOpenCurrent() -> *mut PlatThread {
     let mut current = CURRENT_THREAD.with(Cell::get);
     if current.is_null() {
         // a thread not started here (the main thread): a record that lives as long as the thread
@@ -472,15 +464,13 @@ pub unsafe extern "C" fn PlatThreadOpenCurrent() -> *mut PlatThread {
     current
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadClose(thread: *mut PlatThread) {
+pub unsafe fn PlatThreadClose(thread: *mut PlatThread) {
     if !thread.is_null() {
         release(thread);
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_code: *mut u32) -> i32 {
+pub unsafe fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_code: *mut u32) -> i32 {
     if thread.is_null() {
         return last_error::fail(ERROR_INVALID_HANDLE);
     }
@@ -491,8 +481,7 @@ pub unsafe extern "C" fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_cod
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadWait(thread: *mut PlatThread, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatThreadWait(thread: *mut PlatThread, timeout_ms: u32) -> i32 {
     if thread.is_null() {
         set_last_error(ERROR_INVALID_HANDLE);
         return PLAT_WAIT_FAILED;
@@ -501,8 +490,7 @@ pub unsafe extern "C" fn PlatThreadWait(thread: *mut PlatThread, timeout_ms: u32
     PlatEventWait((*thread).done, timeout_ms)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadGetPriority(thread: *mut PlatThread) -> i32 {
+pub unsafe fn PlatThreadGetPriority(thread: *mut PlatThread) -> i32 {
     if thread.is_null() {
         set_last_error(ERROR_INVALID_HANDLE);
         return PLAT_PRIORITY_ERROR;
@@ -514,8 +502,7 @@ pub unsafe extern "C" fn PlatThreadGetPriority(thread: *mut PlatThread) -> i32 {
     priority
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadSetPriority(thread: *mut PlatThread, priority: i32) -> i32 {
+pub unsafe fn PlatThreadSetPriority(thread: *mut PlatThread, priority: i32) -> i32 {
     if thread.is_null() {
         return last_error::fail(ERROR_INVALID_HANDLE);
     }
@@ -544,8 +531,7 @@ pub unsafe extern "C" fn PlatThreadSetPriority(thread: *mut PlatThread, priority
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadSuspend(thread: *mut PlatThread) -> u32 {
+pub unsafe fn PlatThreadSuspend(thread: *mut PlatThread) -> u32 {
     if thread.is_null() {
         set_last_error(ERROR_INVALID_HANDLE);
         return 0xFFFF_FFFF;
@@ -564,8 +550,7 @@ pub unsafe extern "C" fn PlatThreadSuspend(thread: *mut PlatThread) -> u32 {
     result
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadResume(thread: *mut PlatThread) -> u32 {
+pub unsafe fn PlatThreadResume(thread: *mut PlatThread) -> u32 {
     if thread.is_null() {
         set_last_error(ERROR_INVALID_HANDLE);
         return 0xFFFF_FFFF;
@@ -583,7 +568,6 @@ pub unsafe extern "C" fn PlatThreadResume(thread: *mut PlatThread) -> u32 {
     count
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadTerminate(_thread: *mut PlatThread) -> i32 {
+pub unsafe fn PlatThreadTerminate(_thread: *mut PlatThread) -> i32 {
     last_error::fail(ERROR_NOT_SUPPORTED)
 }

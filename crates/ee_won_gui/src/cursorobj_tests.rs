@@ -210,7 +210,7 @@ fn the_standard_table_holds_one_reference_per_kind_and_follows_a_new_cursor() {
     // the manager's six: the hand from its bits, the others the system's, each its own cursor
     take_log();
     ee_won_cursor_install_standard(Some(host), &FNS);
-    let six: Vec<isize> = (0..6).map(|k| ee_won_cursor_standard(k)).collect();
+    let six: Vec<isize> = (0..6).map(ee_won_cursor_standard).collect();
     assert!(six.iter().all(|&h| h != 0 && refs(h) == Some(1)));
     for (kind, system) in [(0usize, 0u32), (2, 2), (3, 3), (4, 4), (5, 5)] {
         let n = ee_won_cursor_native(rust_of(six[kind]), six[kind]);
@@ -225,7 +225,7 @@ fn the_standard_table_holds_one_reference_per_kind_and_follows_a_new_cursor() {
     assert!(l[1].starts_with("create 32x32 @12,4 "), "{l:?}");
     // installed again: the table cursors stay, the old cursors end
     ee_won_cursor_install_standard(Some(host), &FNS);
-    assert_eq!((0..6).map(|k| ee_won_cursor_standard(k)).collect::<Vec<_>>(), six);
+    assert_eq!((0..6).map(ee_won_cursor_standard).collect::<Vec<_>>(), six);
     assert_eq!(refs(hand), None);
     assert_eq!(take_log(), ["set 0", "destroy 7"]);
 }

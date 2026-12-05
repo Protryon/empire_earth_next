@@ -635,8 +635,7 @@ pub type EeWonRestWidthOf = extern "C" fn(ctx: *const c_void, start: i32) -> i32
 ///
 /// # Safety
 /// `units` holds `len` units of `wchar_size` bytes (or is NULL with 0); `host` is the text area's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_add_formatted(
+pub unsafe fn ee_won_gui_add_formatted(
     component: *mut c_void,
     host: crate::guihost::EeWonGuiHostFn,
     text: *const c_void,
@@ -725,8 +724,7 @@ static GAME_SINK: EeWonFormatSink = EeWonFormatSink {
 };
 /// The game's text areas' sink for `ee_won_gui_text_append_formatted` (R6 WON GUI round 41: TextFormat.cpp's four
 /// statements, over the area's game host and its Rust area).
-#[no_mangle]
-pub extern "C" fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
+pub fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
     &GAME_SINK
 }
 
@@ -771,9 +769,8 @@ pub struct EeWonFormatArgs {
 ///
 /// # Safety
 /// `format` holds `len` units (or is NULL with 0); `args`' arrays hold their counts; `sink`'s functions take `area`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_text_append_formatted(
+pub unsafe fn ee_won_gui_text_append_formatted(
     area: *mut c_void,
     sink: *const EeWonFormatSink,
     format: *const c_void,

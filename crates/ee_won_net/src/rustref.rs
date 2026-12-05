@@ -19,8 +19,7 @@ use crate::rckind::EeWonRcKind;
 ///
 /// # Safety
 /// `core` is the library's static table; `obj` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_rustref_new(
+pub unsafe fn ee_won_rustref_new(
     kind: EeWonCoreObject,
     obj: *mut c_void,
     lock: *mut c_void,
@@ -42,8 +41,7 @@ pub unsafe extern "C" fn ee_won_rustref_new(
 ///
 /// # Safety
 /// `p` is null or the object `ee_won_rustref_new` made for `kind`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_rustref_free(kind: EeWonCoreObject, p: *mut c_void) {
+pub unsafe fn ee_won_rustref_free(kind: EeWonCoreObject, p: *mut c_void) {
     if p.is_null() {
         return;
     }
@@ -73,8 +71,7 @@ struct RcRef {
 ///
 /// # Safety
 /// `core` is the library's static table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_rustref_make(which: EeWonCoreObject, core: *const EeWonCoreHooks) -> *mut c_void {
+pub unsafe fn ee_won_rustref_make(which: EeWonCoreObject, core: *const EeWonCoreHooks) -> *mut c_void {
     let r = Box::into_raw(Box::new(RcRef {
         vtable: std::ptr::null(),
         refs: 0,
@@ -95,7 +92,6 @@ pub unsafe extern "C" fn ee_won_rustref_make(which: EeWonCoreObject, core: *cons
 ///
 /// # Safety
 /// The core table is bound.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_rustref_new_conn() -> *mut c_void {
     let core = crate::cppcore::core().map_or(std::ptr::null(), |c| c as *const EeWonCoreHooks);
     // SAFETY: the bound table

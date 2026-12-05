@@ -291,8 +291,7 @@ impl EeWonFile {
 ///
 /// # Safety
 /// `path` (when not NULL) holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_new(path: *const u8, length: usize) -> *mut EeWonFile {
+pub unsafe fn ee_won_file_new(path: *const u8, length: usize) -> *mut EeWonFile {
     let p =
         if path.is_null() { current_directory().unwrap_or_default() } else { unsafe { bytes(path, length) }.to_vec() };
     Box::into_raw(Box::new(EeWonFile::new(&p)))
@@ -300,8 +299,7 @@ pub unsafe extern "C" fn ee_won_file_new(path: *const u8, length: usize) -> *mut
 
 /// # Safety
 /// `f` is from `ee_won_file_new` / `_clone` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_free(f: *mut EeWonFile) {
+pub unsafe fn ee_won_file_free(f: *mut EeWonFile) {
     if !f.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(f) });
@@ -351,14 +349,7 @@ pub const EE_WON_FILE_NORMALIZE: i32 = 13;
 ///
 /// # Safety
 /// `f` is a live file; `data` holds `length` bytes (NULL for none).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_op(
-    f: *mut EeWonFile,
-    which: i32,
-    value: i64,
-    data: *const u8,
-    length: usize,
-) -> i64 {
+pub unsafe fn ee_won_file_op(f: *mut EeWonFile, which: i32, value: i64, data: *const u8, length: usize) -> i64 {
     // SAFETY: the contract
     let f = unsafe { &mut *f };
     match which {

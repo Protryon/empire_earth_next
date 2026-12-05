@@ -179,8 +179,7 @@ unsafe fn counted<'a>(p: *const c_char, n: c_ulong) -> &'a [u8] {
 ///
 /// # Safety
 /// `s` is a live record, `needle` holds `needle_length` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_find(
+pub unsafe fn ee_ustring_find(
     s: *const EeUString,
     needle: *const c_char,
     needle_length: c_ulong,

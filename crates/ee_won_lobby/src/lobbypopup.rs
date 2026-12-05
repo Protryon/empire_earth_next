@@ -205,8 +205,7 @@ fn game_string_op(op: EeWonLobbyPopupOp) -> Option<EeWonLobbyPopupOp> {
 }
 
 /// `string_row` for the drivers: the row, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_string_row(s: isize) -> i32 {
+pub fn ee_won_lobbypopup_string_row(s: isize) -> i32 {
     string_row(s).map_or(-1, |r| r as i32)
 }
 

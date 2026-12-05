@@ -385,8 +385,7 @@ fn http_modified(h: &EeWonHostOp) -> i64 {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_base_get(op: *const EeWonHostOp, which: i32) -> i64 {
+pub unsafe fn ee_won_hostop_base_get(op: *const EeWonHostOp, which: i32) -> i64 {
     // SAFETY: the caller's contract
     unsafe { (*op).base_get(which) }
 }
@@ -395,8 +394,7 @@ pub unsafe extern "C" fn ee_won_hostop_base_get(op: *const EeWonHostOp, which: i
 ///
 /// # Safety
 /// `op` is a live, natively bound op; `obj` NULL or a live `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_base(op: *const EeWonHostOp, which: i32, num: i64, obj: *mut c_void) {
+pub unsafe fn ee_won_hostop_base(op: *const EeWonHostOp, which: i32, num: i64, obj: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { (*op).base_set(which, num, Obj::of(obj)) }
 }
@@ -406,8 +404,7 @@ pub unsafe extern "C" fn ee_won_hostop_base(op: *const EeWonHostOp, which: i32, 
 ///
 /// # Safety
 /// As `ee_won_hostop_base`; `context` and `socket` NULL or live `RefCount*`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_set_auth(
+pub unsafe fn ee_won_hostop_set_auth(
     op: *const EeWonHostOp,
     auth_type: i32,
     context: *mut c_void,
@@ -475,8 +472,8 @@ pub unsafe fn host_init(op: *const EeWonHostOp, init: EeWonHostInit, obj: *mut c
 ///
 /// # Safety
 /// As [`ee_won_hostop_bind_native`] and [`host_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_bind_init(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_won_hostop_bind_init(
     op: *const EeWonHostOp,
     self_op: *mut c_void,
     self_obj: *const EeWonAsyncOp,

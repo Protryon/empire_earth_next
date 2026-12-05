@@ -65,16 +65,14 @@ thread_local! {
 
 /// A world's components by id (drivers and tests): the ids `first..first + count` resolve to the blocks at
 /// `base + (id - first) * stride`. `base` NULL removes the table.
-#[no_mangle]
-pub extern "C" fn ee_won_comp_members_table(base: *mut EeWonCompMembers, first: isize, count: isize, stride: usize) {
+pub fn ee_won_comp_members_table(base: *mut EeWonCompMembers, first: isize, count: isize, stride: usize) {
     TABLE.with(|t| t.set(Table { base: base as usize, first, count, stride }));
 }
 
 /// A world whose components live in a map (drivers and tests): `f` answers a component's block, an id outside a
 /// registered table. A world whose Rust objects only read the members may answer a block filled from its own state
 /// at each call (the block is read at once, before any other call). NULL removes it.
-#[no_mangle]
-pub extern "C" fn ee_won_comp_members_resolver(f: EeWonCompResolveFn) {
+pub fn ee_won_comp_members_resolver(f: EeWonCompResolveFn) {
     RESOLVE.with(|r| r.set(f));
 }
 

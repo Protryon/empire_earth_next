@@ -154,8 +154,7 @@ static GAME_DIALOG: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIs
 
 /// The dialog the game's build made, for the host's `FailureSet` (`gLobbyFailureDialog = sErrDialog`; no reference
 /// added).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_error_dialog() -> *mut std::ffi::c_void {
+pub fn ee_won_lobby_error_dialog() -> *mut std::ffi::c_void {
     GAME_DIALOG.load(std::sync::atomic::Ordering::Acquire) as *mut std::ffi::c_void
 }
 

@@ -356,14 +356,12 @@ pub fn request(conn: *mut c_void, kind: i32, values: &[Value], completion: *mut 
 
 /// A new routing op of a type (`RoutingOpType`) on the connection `conn` (borrowed: the C++ op holds its reference;
 /// the Rust op sends on it and leaves a group on it).
-#[no_mangle]
-pub extern "C" fn ee_won_routeop_new_on(ty: i32, conn: *mut c_void) -> *mut EeWonRouteOp {
+pub fn ee_won_routeop_new_on(ty: i32, conn: *mut c_void) -> *mut EeWonRouteOp {
     Box::into_raw(Box::new(EeWonRouteOp(RouteOp::new(ty), conn as usize, std::cell::Cell::new(0))))
 }
 
 /// [`ee_won_routeop_new_on`] for the C++ op `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
-#[no_mangle]
-pub extern "C" fn ee_won_routeop_new_for(ty: i32, conn: *mut c_void, cpp: *mut c_void) -> *mut EeWonRouteOp {
+pub fn ee_won_routeop_new_for(ty: i32, conn: *mut c_void, cpp: *mut c_void) -> *mut EeWonRouteOp {
     let o = ee_won_routeop_new_on(ty, conn);
     crate::objreg::enter(cpp, EeWonCoreObject::RouteOp, o.cast());
     o
@@ -409,8 +407,7 @@ unsafe fn firewall_listen(op: *mut EeWonRouteOp, cpp: *mut c_void) -> bool {
 ///
 /// # Safety
 /// As [`ee_won_routeop_send`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_run(op: *mut EeWonRouteOp, cpp: *mut c_void) {
+pub unsafe fn ee_won_routeop_run(op: *mut EeWonRouteOp, cpp: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         if n_op_mode(cpp) == 2 {
@@ -425,8 +422,7 @@ pub unsafe extern "C" fn ee_won_routeop_run(op: *mut EeWonRouteOp, cpp: *mut c_v
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_cleanup(op: *const EeWonRouteOp) {
+pub unsafe fn ee_won_routeop_cleanup(op: *const EeWonRouteOp) {
     // SAFETY: the caller's contract
     let s = unsafe { (*op).2.replace(0) } as *mut c_void;
     if let Some(x) = socket(s) {
@@ -440,8 +436,7 @@ pub unsafe extern "C" fn ee_won_routeop_cleanup(op: *const EeWonRouteOp) {
 ///
 /// # Safety
 /// `op` is the live Rust op of the C++ op `cpp` (a `RoutingOp*` as its `RefCount*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_send(op: *mut EeWonRouteOp, cpp: *mut c_void) {
+pub unsafe fn ee_won_routeop_send(op: *mut EeWonRouteOp, cpp: *mut c_void) {
     // SAFETY: the caller's contract; the borrow ends before any C++ call
     let (sent, conn) = unsafe { ((*op).0.request(), (*op).1 as *mut c_void) };
     let Some(sent) = sent else { return };
@@ -583,8 +578,7 @@ pub static NATIVE_ROUTECONN: EeWonRouteConnHooks = EeWonRouteConnHooks {
 ///
 /// # Safety
 /// `core` is the library's static table; `conn` and `lock` outlive the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_new_core(
+pub unsafe fn ee_won_routeconn_new_core(
     conn: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     lock: *mut c_void,
@@ -639,8 +633,7 @@ fn action_request(a: &EeWonSmartAction, text: &[u16]) -> Option<(i32, Vec<Value>
 ///
 /// # Safety
 /// `r` is the connection's model; `conn` the live connection; `text` holds `len` `wchar_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_handle_input(
+pub unsafe fn ee_won_smart_handle_input(
     r: *mut EeWonSmartRoute,
     conn: *mut c_void,
     text: *const c_void,

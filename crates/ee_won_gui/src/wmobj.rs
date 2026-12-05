@@ -313,8 +313,7 @@ fn new_event(rec: EeWonWmEventRec, popup: EeWonWmPopup) -> isize {
 pub const EE_WON_WM_HANDLER_USER: u32 = 0xC0E2;
 /// `new UserEvent(func, param)` (R6 WON GUI round 40: the C++ class went): an event of type 0 for no window whose
 /// delivery calls `func(param)`, with no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_wm_user_event(func: Option<unsafe extern "C" fn(i32)>, param: i32) -> *mut c_void {
+pub fn ee_won_wm_user_event(func: Option<unsafe extern "C" fn(i32)>, param: i32) -> *mut c_void {
     let rec = EeWonWmEventRec { handler: EE_WON_WM_HANDLER_USER, ..EeWonWmEventRec::default() };
     let e = EeWonRustEvent {
         vtable: std::ptr::null(),
@@ -1456,16 +1455,14 @@ impl EeWonWm {
 }
 
 /// A new Rust WindowManager for the C++ `manager`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_wm_new(manager: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWm {
+pub fn ee_won_wm_new(manager: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWm {
     handles::insert(EeWonWm::new(manager, host))
 }
 
 /// The manager's object freed, its held members given back first (the broadcast set, the deferred timer
 /// removals, the timer events, the event list and the window set; then the popup members; then the caches: the
 /// original's members in reverse order).
-#[no_mangle]
-pub extern "C" fn ee_won_wm_free(wm: *mut EeWonWm) {
+pub fn ee_won_wm_free(wm: *mut EeWonWm) {
     if let Some(w) = handles::remove::<EeWonWm>(wm as usize) {
         w.release_loop();
         w.release_members();
@@ -1483,21 +1480,12 @@ pub(crate) fn wm_call(wm: *const EeWonWm, call: EeWonWmCall, a: isize, b: isize,
 ///
 /// # Safety
 /// `wm` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_call(
-    wm: *const EeWonWm,
-    call: EeWonWmCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub unsafe fn ee_won_wm_call(wm: *const EeWonWm, call: EeWonWmCall, a: isize, b: isize, c: isize, d: isize) -> isize {
     wm_call(wm, call, a, b, c, d)
 }
 
 /// The popup list's `i`-th entry (0 past the end; the goldens' trace of the list).
-#[no_mangle]
-pub extern "C" fn ee_won_wm_popup_at(wm: *const EeWonWm, i: usize) -> isize {
+pub fn ee_won_wm_popup_at(wm: *const EeWonWm, i: usize) -> isize {
     handles::lookup::<EeWonWm>(wm as usize).map_or(0, |w| w.st.borrow().popups.get(i).copied().unwrap_or(0))
 }
 
@@ -1513,8 +1501,7 @@ const STANDARD_COLORS: [u32; 17] = [
 ///
 /// # Safety
 /// `out` has room for 17 colours.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_standard_colors(out: *mut u32) {
+pub unsafe fn ee_won_wm_standard_colors(out: *mut u32) {
     // SAFETY: room for 17 (the contract)
     unsafe { std::ptr::copy_nonoverlapping(STANDARD_COLORS.as_ptr(), out, STANDARD_COLORS.len()) };
 }

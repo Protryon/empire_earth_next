@@ -429,8 +429,7 @@ fn reset(s: &mut EeFsSpec) {
 ///
 /// # Safety
 /// `s` is a live record (its strings constructed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_basic_init(s: *mut EeFsSpec) {
+pub unsafe fn ee_fs_basic_init(s: *mut EeFsSpec) {
     let s = &mut *s;
     s.version = 0;
     s.is_open = false;
@@ -442,8 +441,7 @@ pub unsafe extern "C" fn ee_fs_basic_init(s: *mut EeFsSpec) {
 ///
 /// # Safety
 /// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_basic_init_copy(s: *mut EeFsSpec, from: *const EeFsSpec) {
+pub unsafe fn ee_fs_basic_init_copy(s: *mut EeFsSpec, from: *const EeFsSpec) {
     ee_ustring_assign((*s).volume.us(), (*from).volume.usc());
     ee_ustring_assign((*s).directory.us(), (*from).directory.usc());
     ee_ustring_assign((*s).file.us(), (*from).file.usc());
@@ -479,8 +477,7 @@ pub unsafe fn ee_fs_basic_delete(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record; `startup_volume`/`startup_directory` the live `gStartupVolume`/`gStartupDirectory`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_init(
+pub unsafe fn ee_fs_spec_init(
     s: *mut EeFsSpec,
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
@@ -494,8 +491,7 @@ pub unsafe extern "C" fn ee_fs_spec_init(
 ///
 /// # Safety
 /// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_init_copy(s: *mut EeFsSpec, from: *const EeFsSpec) {
+pub unsafe fn ee_fs_spec_init_copy(s: *mut EeFsSpec, from: *const EeFsSpec) {
     ee_fs_basic_init_copy(s, from);
     (*s).handle = ptr::null_mut();
     (*s).stream = ptr::null_mut();
@@ -507,8 +503,7 @@ pub unsafe extern "C" fn ee_fs_spec_init_copy(s: *mut EeFsSpec, from: *const EeF
 ///
 /// # Safety
 /// `s` is a live record, `in_path` a live `UString` record, the startup strings as [`ee_fs_spec_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_init_path(
+pub unsafe fn ee_fs_spec_init_path(
     s: *mut EeFsSpec,
     in_path: *const EeFsString,
     startup_volume: *const EeFsString,
@@ -543,8 +538,7 @@ pub unsafe extern "C" fn ee_fs_spec_init_path(
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_finish(s: *mut EeFsSpec) {
+pub unsafe fn ee_fs_spec_finish(s: *mut EeFsSpec) {
     if (*s).is_open {
         ee_fs_spec_close(s);
     } else if !(*s).handle.is_null() {
@@ -557,8 +551,7 @@ pub unsafe extern "C" fn ee_fs_spec_finish(s: *mut EeFsSpec) {
 ///
 /// # Safety
 /// Both are live records (the same one allowed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_assign(s: *mut EeFsSpec, from: *const EeFsSpec) {
+pub unsafe fn ee_fs_spec_assign(s: *mut EeFsSpec, from: *const EeFsSpec) {
     ee_ustring_assign((*s).volume.us(), (*from).volume.usc());
     ee_ustring_assign((*s).directory.us(), (*from).directory.usc());
     ee_ustring_assign((*s).file.us(), (*from).file.usc());
@@ -569,8 +562,7 @@ pub unsafe extern "C" fn ee_fs_spec_assign(s: *mut EeFsSpec, from: *const EeFsSp
 ///
 /// # Safety
 /// `s` is a live record whose handle is a search's (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_close_search(s: *mut EeFsSpec) {
+pub unsafe fn ee_fs_spec_close_search(s: *mut EeFsSpec) {
     PlatFindClose((*s).handle);
     (*s).handle = ptr::null_mut();
 }
@@ -608,8 +600,7 @@ pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> c_long {
     let s = &*s;
     if !fits(&[&s.volume, &s.directory]) {
         return code::BAD_PATH as c_long;
@@ -1159,8 +1150,7 @@ pub unsafe fn ee_fs_spec_write_value(s: *const EeFsSpec, data: *const u8, size: 
 ///
 /// # Safety
 /// `in_path` is a live `UString` record, `out` a live spec.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_volume_and_directory(in_path: *const EeFsString, out: *mut EeFsSpec) {
+pub unsafe fn ee_fs_volume_and_directory(in_path: *const EeFsString, out: *mut EeFsSpec) {
     let p = &*in_path;
     let mut volume = EeFsString::with_capacity(256);
     let mut directory = EeFsString::with_capacity(256);
@@ -1185,8 +1175,7 @@ pub unsafe extern "C" fn ee_fs_volume_and_directory(in_path: *const EeFsString, 
 /// # Safety
 /// `in_path` is a live `UString` record; `startup_volume`/`startup_directory` the live `gStartupVolume` and
 /// `gStartupDirectory`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_initialize(
+pub unsafe fn ee_fs_initialize(
     in_path: *const EeFsString,
     startup_volume: *mut EeFsString,
     startup_directory: *mut EeFsString,

@@ -862,8 +862,7 @@ unsafe extern "C" fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
 // ---- the C ABI
 
 /// A new Rust InputBox for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_input_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonInput {
+pub fn ee_won_input_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonInput {
     let made = handles::insert(EeWonInput::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Input, made as *const std::ffi::c_void);
     made
@@ -885,8 +884,7 @@ pub(crate) fn input_call(input: *const EeWonInput, call: EeWonInputCall, a: isiz
 
 /// # Safety
 /// `input` came from `ee_won_input_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_free(input: *mut EeWonInput) {
+pub unsafe fn ee_won_input_free(input: *mut EeWonInput) {
     input_free(input);
 }
 
@@ -894,14 +892,7 @@ pub unsafe extern "C" fn ee_won_input_free(input: *mut EeWonInput) {
 ///
 /// # Safety
 /// `input` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_call(
-    input: *const EeWonInput,
-    call: EeWonInputCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_input_call(input: *const EeWonInput, call: EeWonInputCall, a: isize, b: isize, c: isize) -> isize {
     input_call(input, call, a, b, c)
 }
 
@@ -938,8 +929,7 @@ pub fn game_real_text(widget: isize) -> Option<isize> {
 ///
 /// # Safety
 /// `input` is live; the reference is used while the box lives and its text is not changed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
+pub unsafe fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
     handles::lookup::<EeWonInput>(input as usize).map_or(std::ptr::null(), |i| i.real_gstr.as_ptr() as *const c_void)
 }
 
@@ -967,8 +957,7 @@ static INPUT_AT: std::sync::Mutex<Option<EeWonInputAt>> = std::sync::Mutex::new(
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_members_register(at: *const EeWonInputAt) {
+pub unsafe fn ee_won_input_members_register(at: *const EeWonInputAt) {
     if let Ok(mut s) = INPUT_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });

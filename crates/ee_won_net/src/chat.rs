@@ -570,7 +570,6 @@ impl ChatCtype for CrtChat {
 }
 
 /// `GetCommandName`.
-#[no_mangle]
-pub extern "C" fn ee_won_chat_command_name(command: i32) -> *const c_char {
+pub fn ee_won_chat_command_name(command: i32) -> *const c_char {
     command_name(command).as_ptr()
 }

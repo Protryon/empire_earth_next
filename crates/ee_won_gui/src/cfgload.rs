@@ -201,8 +201,7 @@ fn body(
 /// # Safety
 /// `host` and `frame` are the C++ end's; `file` is a NUL-terminated text or NULL; the pointers are the C++ objects
 /// the call names (`table` and `parser` NULL for none).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_load(
+pub unsafe fn ee_won_cfg_load(
     host: EeWonCfgLoadHost,
     frame: *mut c_void,
     cfg: *mut c_void,

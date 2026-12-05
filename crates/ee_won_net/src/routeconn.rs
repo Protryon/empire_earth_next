@@ -360,8 +360,7 @@ impl Drop for EeWonRouteConn {
 ///
 /// # Safety
 /// `r` is a live routing connection object, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
     if !r.is_null() {
         crate::objreg::leave(r as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -380,16 +379,14 @@ macro_rules! r {
 ///
 /// # Safety
 /// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_close_hook(r: *const EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_close_hook(r: *const EeWonRouteConn) {
     r!(r).close_hook()
 }
 /// `KillHook`.
 ///
 /// # Safety
 /// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_kill_hook(r: *const EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_kill_hook(r: *const EeWonRouteConn) {
     r!(r).kill_hook()
 }
 

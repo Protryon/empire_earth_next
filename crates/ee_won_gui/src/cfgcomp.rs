@@ -610,8 +610,7 @@ fn read_frame(o: &Ops, image: isize) -> R<()> {
 ///
 /// # Safety
 /// `ops` and `frame` are the C++ host's (`CfgTabOp` and its `CfgTabFrame`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_comp(ops: EeWonCfgTabOpFn, frame: *mut c_void, which: EeWonCfgComp) -> bool {
+pub unsafe fn ee_won_cfg_comp(ops: EeWonCfgTabOpFn, frame: *mut c_void, which: EeWonCfgComp) -> bool {
     let Some(f) = ops else { return false };
     run(&Ops { f, frame }, which).is_ok()
 }
@@ -759,8 +758,7 @@ fn run_small(o: &Ops, which: Small) -> R<()> {
 ///
 /// # Safety
 /// As `ee_won_cfg_comp`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_comp_setter(ops: EeWonCfgTabOpFn, frame: *mut c_void, setter: i32) -> i32 {
+pub unsafe fn ee_won_cfg_comp_setter(ops: EeWonCfgTabOpFn, frame: *mut c_void, setter: i32) -> i32 {
     if let Some(w) = of_setter(setter) {
         // SAFETY: the contract
         return i32::from(unsafe { ee_won_cfg_comp(ops, frame, w) });

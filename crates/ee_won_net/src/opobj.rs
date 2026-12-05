@@ -630,8 +630,7 @@ impl Drop for EeWonOpTracker {
 
 /// # Safety
 /// `hooks` lives for the program; `op` is the C++ op being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
+pub unsafe fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
     // SAFETY: the caller's contract
     let o = Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })));
     crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::Op, o.cast());
@@ -640,8 +639,7 @@ pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWon
 
 /// # Safety
 /// `o` came from `ee_won_asyncop_new` (or is null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
+pub unsafe fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
     if !o.is_null() {
         crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -651,16 +649,14 @@ pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
 
 /// # Safety
 /// `hooks` lives for the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_new(hooks: *const EeWonAsyncOpHooks) -> *mut EeWonOpTracker {
+pub unsafe fn ee_won_op_tracker_new(hooks: *const EeWonAsyncOpHooks) -> *mut EeWonOpTracker {
     // SAFETY: the caller's contract
     Box::into_raw(Box::new(EeWonOpTracker::new(unsafe { &*hooks })))
 }
 
 /// # Safety
 /// `t` came from `ee_won_op_tracker_new` (or is null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
+pub unsafe fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
     if !t.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(t) });
@@ -669,32 +665,28 @@ pub unsafe extern "C" fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
 
 /// # Safety
 /// `t` is valid; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_add(t: *const EeWonOpTracker, op: *mut c_void, id: u32) -> *mut c_void {
+pub unsafe fn ee_won_op_tracker_add(t: *const EeWonOpTracker, op: *mut c_void, id: u32) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*t).add(op, id) }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_remove(t: *const EeWonOpTracker, op: *mut c_void) -> bool {
+pub unsafe fn ee_won_op_tracker_remove(t: *const EeWonOpTracker, op: *mut c_void) -> bool {
     // SAFETY: the caller's contract
     unsafe { (*t).remove(op) }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_kill_all(t: *const EeWonOpTracker) {
+pub unsafe fn ee_won_op_tracker_kill_all(t: *const EeWonOpTracker) {
     // SAFETY: the caller's contract
     unsafe { (*t).kill_all() }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usize {
+pub unsafe fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usize {
     // SAFETY: the caller's contract
     unsafe { (*t).len() }
 }
@@ -703,8 +695,7 @@ pub unsafe extern "C" fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usiz
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: usize) -> *mut c_void {
+pub unsafe fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: usize) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*t).at(index).0 }
 }
@@ -713,8 +704,7 @@ pub unsafe extern "C" fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: u
 ///
 /// # Safety
 /// `c` is a live body (a `RustCompletion`'s); `op` the op it completes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_run(c: *const EeWonCompletion, op: *mut c_void) {
+pub unsafe fn ee_won_completion_run(c: *const EeWonCompletion, op: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { ((*c).call)(op) }
 }
@@ -741,7 +731,6 @@ struct RcCompletion {
 ///
 /// # Safety
 /// `body` came from [`EeWonCompletion::make_with`]'s box (it is taken).
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_completion_new_rc(body: *mut EeWonCompletion) -> *mut c_void {
     Box::into_raw(Box::new(RcCompletion { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMPLETION, body }))
         as *mut c_void
@@ -775,8 +764,7 @@ pub(crate) unsafe fn run_rust_completion(c: *mut c_void, op: *mut c_void) -> boo
 ///
 /// # Safety
 /// `c` came from [`ee_won_completion_new_rc`], not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_free_rc(c: *mut c_void) {
+pub unsafe fn ee_won_completion_free_rc(c: *mut c_void) {
     // SAFETY: the contract: made by Box
     let rc = unsafe { Box::from_raw(c as *mut RcCompletion) };
     // SAFETY: its body
@@ -787,8 +775,7 @@ pub unsafe extern "C" fn ee_won_completion_free_rc(c: *mut c_void) {
 ///
 /// # Safety
 /// `c` came from [`EeWonCompletion::make`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_free(c: *mut EeWonCompletion) {
+pub unsafe fn ee_won_completion_free(c: *mut EeWonCompletion) {
     if !c.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(c) });
@@ -803,8 +790,7 @@ pub type EeWonRemoveTrackedFn = unsafe extern "C" fn(logic: *mut c_void, op: *mu
 ///
 /// # Safety
 /// `remove` is valid with `logic` and `op`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logic_completion_runs(
+pub unsafe fn ee_won_logic_completion_runs(
     killed: bool,
     check_tracker: bool,
     remove: EeWonRemoveTrackedFn,

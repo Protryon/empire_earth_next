@@ -552,8 +552,7 @@ impl Drop for EeWonQueueSocket {
 ///
 /// # Safety
 /// `core` is the library's static table; `socket` and `lock` outlive the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_new(
+pub unsafe fn ee_won_queuesocket_new(
     socket: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     lock: *mut c_void,
@@ -568,8 +567,7 @@ pub unsafe extern "C" fn ee_won_queuesocket_new(
 ///
 /// # Safety
 /// `q` came from `ee_won_queuesocket_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_free(q: *mut EeWonQueueSocket) {
+pub unsafe fn ee_won_queuesocket_free(q: *mut EeWonQueueSocket) {
     if !q.is_null() {
         crate::objreg::leave(q as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -588,32 +586,28 @@ macro_rules! q {
 ///
 /// # Safety
 /// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: c_long) {
+pub unsafe fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: c_long) {
     q!(q).queue_op(op, timeout)
 }
 /// `OpenHook`.
 ///
 /// # Safety
 /// As `ee_won_queuesocket_set_repeat_completion`; the caller holds the socket's lock.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_open_hook(q: *const EeWonQueueSocket) {
+pub unsafe fn ee_won_queuesocket_open_hook(q: *const EeWonQueueSocket) {
     q!(q).open_hook()
 }
 /// `CloseHook`.
 ///
 /// # Safety
 /// As `ee_won_queuesocket_open_hook`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_close_hook(q: *const EeWonQueueSocket) {
+pub unsafe fn ee_won_queuesocket_close_hook(q: *const EeWonQueueSocket) {
     q!(q).close_hook()
 }
 /// `KillHook`.
 ///
 /// # Safety
 /// As `ee_won_queuesocket_open_hook`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_kill_hook(q: *const EeWonQueueSocket) {
+pub unsafe fn ee_won_queuesocket_kill_hook(q: *const EeWonQueueSocket) {
     q!(q).kill_hook()
 }
 
@@ -703,11 +697,7 @@ impl Drop for EeWonLanSocket {
 ///
 /// # Safety
 /// `hooks` is a static table; `socket` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_new(
-    socket: *mut c_void,
-    hooks: *const EeWonLanSocketHooks,
-) -> *mut EeWonLanSocket {
+pub unsafe fn ee_won_lansocket_new(socket: *mut c_void, hooks: *const EeWonLanSocketHooks) -> *mut EeWonLanSocket {
     // SAFETY: the caller's static table
     Box::into_raw(Box::new(EeWonLanSocket::new(socket, unsafe { &*hooks })))
 }
@@ -715,8 +705,7 @@ pub unsafe extern "C" fn ee_won_lansocket_new(
 ///
 /// # Safety
 /// `l` came from `ee_won_lansocket_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lansocket_free(l: *mut EeWonLanSocket) {
+pub unsafe fn ee_won_lansocket_free(l: *mut EeWonLanSocket) {
     if !l.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(l) });

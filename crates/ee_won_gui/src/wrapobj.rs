@@ -200,8 +200,7 @@ static WRAP_AT: std::sync::Mutex<Option<EeWonWrapAt>> = std::sync::Mutex::new(No
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_register(at: *const EeWonWrapAt) {
+pub unsafe fn ee_won_wrap_register(at: *const EeWonWrapAt) {
     if let Ok(mut s) = WRAP_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });
@@ -225,8 +224,7 @@ unsafe fn word(p: isize, off: usize) -> isize {
 }
 
 /// `new WrappedText` (no reference yet): the empty text, no font, wrapping, not centred.
-#[no_mangle]
-pub extern "C" fn ee_won_wrapt_new() -> *mut c_void {
+pub fn ee_won_wrapt_new() -> *mut c_void {
     let text = crate::guistrobj::ee_won_gstr_empty();
     // SAFETY: the shared empty text; the object's reference
     unsafe { crate::guistrobj::gstr_ref(text) };
@@ -260,8 +258,7 @@ pub(crate) unsafe fn free_rc(w: *mut c_void) {
 ///
 /// # Safety
 /// `w` is a live object of `ee_won_wrapt_new`; `c` as the method needs it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrapt_call(w: *mut c_void, which: crate::guihost::EeWonWbText, c: isize) -> isize {
+pub unsafe fn ee_won_wrapt_call(w: *mut c_void, which: crate::guihost::EeWonWbText, c: isize) -> isize {
     // SAFETY: the contract
     unsafe { wrap_call(w as *mut EeWonWrapRc, which, c) }.unwrap_or(0)
 }

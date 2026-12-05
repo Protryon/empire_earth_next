@@ -38,35 +38,29 @@ fn with_socket(socket: PlatSocket, call: impl FnOnce(SockRef<'_>) -> io::Result<
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNonBlocking(socket: PlatSocket, non_blocking: i32) -> i32 {
+pub unsafe fn PlatSocketSetNonBlocking(socket: PlatSocket, non_blocking: i32) -> i32 {
     with_socket(socket, |s| s.set_nonblocking(non_blocking != 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetBroadcast(socket: PlatSocket, broadcast: i32) -> i32 {
+pub unsafe fn PlatSocketSetBroadcast(socket: PlatSocket, broadcast: i32) -> i32 {
     with_socket(socket, |s| s.set_broadcast(broadcast != 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetLinger(socket: PlatSocket, on: i32, seconds: i32) -> i32 {
+pub unsafe fn PlatSocketSetLinger(socket: PlatSocket, on: i32, seconds: i32) -> i32 {
     let linger = (on != 0).then(|| Duration::from_secs(seconds.max(0) as u64));
     with_socket(socket, |s| s.set_linger(linger))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetReuseAddress(socket: PlatSocket, reuse: i32) -> i32 {
+pub unsafe fn PlatSocketSetReuseAddress(socket: PlatSocket, reuse: i32) -> i32 {
     with_socket(socket, |s| s.set_reuse_address(reuse != 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNoDelay(socket: PlatSocket, no_delay: i32) -> i32 {
+pub unsafe fn PlatSocketSetNoDelay(socket: PlatSocket, no_delay: i32) -> i32 {
     with_socket(socket, |s| s.set_tcp_nodelay(no_delay != 0))
 }
 
 /// `SO_ERROR`, in Winsock's numbering (0: none). A failed query gives the query's error.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetError(socket: PlatSocket) -> u32 {
+pub unsafe fn PlatSocketGetError(socket: PlatSocket) -> u32 {
     let mut pending = None;
     let ok = with_socket(socket, |s| {
         pending = s.take_error()?;
@@ -89,8 +83,7 @@ unsafe fn give_text(text: &[u8], out: *mut c_char, size: u32) -> bool {
 }
 
 /// This machine's name (`gethostname`). A name that does not fit fails with `EFAULT`, as Winsock's.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetHostName(name: *mut c_char, size: u32) -> i32 {
+pub unsafe fn PlatSocketGetHostName(name: *mut c_char, size: u32) -> i32 {
     let host = gethostname::gethostname();
     if give_text(host.to_string_lossy().as_bytes(), name, size) {
         1
@@ -109,8 +102,7 @@ fn efault() -> i32 {
 }
 
 /// The host name's IPv4 addresses, network order, each once, at most `max` -> how many. None: `HOST_NOT_FOUND`.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketResolveIPv4(name: *const c_char, addresses: *mut u32, max: u32) -> u32 {
+pub unsafe fn PlatSocketResolveIPv4(name: *const c_char, addresses: *mut u32, max: u32) -> u32 {
     // an empty name is no host (Windows' getaddrinfo would give this machine's addresses for it; gethostbyname and
     // POSIX's getaddrinfo found none)
     let found = CStr::from_ptr(name)
@@ -137,8 +129,7 @@ pub unsafe extern "C" fn PlatSocketResolveIPv4(name: *const c_char, addresses: *
 }
 
 /// The name of a network-order address (`getnameinfo` with a name required), cut to the caller's buffer.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketReverseLookup(address: u32, name: *mut c_char, size: u32) -> i32 {
+pub unsafe fn PlatSocketReverseLookup(address: u32, name: *mut c_char, size: u32) -> i32 {
     let mut host = [0u8; 1025]; // NI_MAXHOST
     if size == 0 || !super::imp::name_of(address, &mut host) {
         set_last_error(PLAT_SOCK_HOST_NOT_FOUND);
@@ -152,8 +143,7 @@ pub unsafe extern "C" fn PlatSocketReverseLookup(address: u32, name: *mut c_char
 /// A dotted IPv4 address ("a.b.c.d", surrounding blanks allowed) -> network order; anything else
 /// `PLAT_INADDR_NONE`. `std::net::Ipv4Addr`'s form only: not `inet_addr`'s short forms ("127.1") or octal and hex
 /// parts.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketParseIPv4(text: *const c_char) -> u32 {
+pub unsafe fn PlatSocketParseIPv4(text: *const c_char) -> u32 {
     parse_ipv4(cstr_bytes(text))
 }
 
@@ -166,8 +156,7 @@ pub fn parse_ipv4(text: &[u8]) -> u32 {
 }
 
 /// "a.b.c.d" of a network-order address, terminated, into 16 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketFormatIPv4(address: u32, text: *mut c_char) {
+pub unsafe fn PlatSocketFormatIPv4(address: u32, text: *mut c_char) {
     let formatted = Ipv4Addr::from(address.to_ne_bytes()).to_string();
     give_text(formatted.as_bytes(), text, 16);
 }
@@ -205,8 +194,7 @@ pub fn adapters() -> io::Result<Vec<(String, Ipv4Addr, Ipv4Addr)>> {
 }
 
 /// The network adapters with an IPv4 address (no loopback, up), at most `max` -> how many.
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetAdapters(out: *mut PlatNetAdapter, max: u32) -> u32 {
+pub unsafe fn PlatSocketGetAdapters(out: *mut PlatNetAdapter, max: u32) -> u32 {
     let list = match adapters() {
         Ok(list) => list,
         Err(error) => return fail(&error) as u32,

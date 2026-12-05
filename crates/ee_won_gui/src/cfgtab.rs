@@ -773,8 +773,7 @@ impl CfgHost for Ffi<'_> {
 }
 
 /// Whether `table` is one of the reader's handlers, for the drivers.
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_tab_has(table: i32) -> bool {
+pub fn ee_won_cfg_tab_has(table: i32) -> bool {
     PROGRAMS.iter().any(|(t, _)| *t == table)
 }
 

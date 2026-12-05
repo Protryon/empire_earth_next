@@ -26,8 +26,7 @@ fn open_key(root: i32, path: *const c_char) -> Option<EeWonRegKey> {
 ///
 /// # Safety
 /// `path` is a C string or NULL; `product` holds `product_len` bytes; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_registry_read(
+pub unsafe fn ee_won_cdkey_registry_read(
     root: i32,
     path: *const c_char,
     product: *const u8,
@@ -52,8 +51,7 @@ pub unsafe extern "C" fn ee_won_cdkey_registry_read(
 ///
 /// # Safety
 /// `path` is a C string or NULL; `product` and `data` hold their lengths.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_registry_write(
+pub unsafe fn ee_won_cdkey_registry_write(
     root: i32,
     path: *const c_char,
     product: *const u8,
@@ -70,13 +68,7 @@ pub unsafe extern "C" fn ee_won_cdkey_registry_write(
 ///
 /// # Safety
 /// `path` is a C string or NULL; `product` holds `product_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_registry_clear(
-    root: i32,
-    path: *const c_char,
-    product: *const u8,
-    product_len: usize,
-) {
+pub unsafe fn ee_won_cdkey_registry_clear(root: i32, path: *const c_char, product: *const u8, product_len: usize) {
     if let Some(key) = open_key(root, path) {
         // SAFETY: the caller's bytes
         key.delete_value(unsafe { bytes(product, product_len) });
@@ -88,8 +80,7 @@ pub unsafe extern "C" fn ee_won_cdkey_registry_clear(
 ///
 /// # Safety
 /// `path` is a C string; `data` holds `data_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_file_write(path: *const c_char, data: *const u8, data_len: usize) -> bool {
+pub unsafe fn ee_won_cdkey_file_write(path: *const c_char, data: *const u8, data_len: usize) -> bool {
     // SAFETY: the caller's C string and bytes
     let (p, d) = unsafe { (CStr::from_ptr(path).to_bytes(), bytes(data, data_len)) };
     let f = crate::hostnative::plat_fopen(p, c"wb");
@@ -106,12 +97,7 @@ pub unsafe extern "C" fn ee_won_cdkey_file_write(path: *const c_char, data: *con
 ///
 /// # Safety
 /// `path` is a C string; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_file_read(
-    path: *const c_char,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
+pub unsafe fn ee_won_cdkey_file_read(path: *const c_char, sink: EeWonByteSink, context: *mut c_void) -> bool {
     // SAFETY: the caller's C string
     let p = unsafe { CStr::from_ptr(path) }.to_bytes();
     let Some(mut b) = crate::authlogin::read_file(p, c"rb") else { return false };
@@ -291,8 +277,7 @@ pub enum EeWonCdKeyCall {
 ///
 /// # Safety
 /// `ok` is NULL or a bool.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_machine_id(ok: *mut bool) -> u32 {
+pub unsafe fn ee_won_cdkey_machine_id(ok: *mut bool) -> u32 {
     let mut found = 0;
     // SAFETY: an out integer
     let id = unsafe { ee_base::plat_core::message::PlatSystemMachineId(&mut found) };
@@ -307,8 +292,7 @@ pub unsafe extern "C" fn ee_won_cdkey_machine_id(ok: *mut bool) -> u32 {
 ///
 /// # Safety
 /// `product` holds `product_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_new(product: *const u8, product_len: usize) -> *mut EeWonCdKeyObj {
+pub unsafe fn ee_won_cdkey_obj_new(product: *const u8, product_len: usize) -> *mut EeWonCdKeyObj {
     // SAFETY: the caller's bytes
     Box::into_raw(Box::new(EeWonCdKeyObj::new(unsafe { bytes(product, product_len) })))
 }
@@ -317,8 +301,7 @@ pub unsafe extern "C" fn ee_won_cdkey_obj_new(product: *const u8, product_len: u
 ///
 /// # Safety
 /// `k` came from `ee_won_cdkey_obj_new` or `_clone`, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_free(k: *mut EeWonCdKeyObj) {
+pub unsafe fn ee_won_cdkey_obj_free(k: *mut EeWonCdKeyObj) {
     if !k.is_null() {
         // SAFETY: as documented
         drop(unsafe { Box::from_raw(k) });
@@ -329,13 +312,7 @@ pub unsafe extern "C" fn ee_won_cdkey_obj_free(k: *mut EeWonCdKeyObj) {
 ///
 /// # Safety
 /// `k` is a live CDKey; `data` as the call documents (`a` bytes, a C string or 8 bytes).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_call(
-    k: *mut EeWonCdKeyObj,
-    call: EeWonCdKeyCall,
-    data: *const u8,
-    a: isize,
-) -> bool {
+pub unsafe fn ee_won_cdkey_obj_call(k: *mut EeWonCdKeyObj, call: EeWonCdKeyCall, data: *const u8, a: isize) -> bool {
     // SAFETY: the caller's key
     let k = unsafe { &mut *k };
     type C = EeWonCdKeyCall;
@@ -376,8 +353,7 @@ pub unsafe extern "C" fn ee_won_cdkey_obj_call(
 ///
 /// # Safety
 /// `k` is a live CDKey; `sink` is valid with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cdkey_obj_bytes(
+pub unsafe fn ee_won_cdkey_obj_bytes(
     k: *const EeWonCdKeyObj,
     which: i32,
     sink: EeWonByteSink,

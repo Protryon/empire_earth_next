@@ -485,8 +485,7 @@ fn peer_sockaddr(a: Addr) -> ee_base::plat_sys::constants::PlatSockAddrIn {
 ///
 /// # Safety
 /// `hooks` is a static table; `socket` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_new(
+pub unsafe fn ee_won_asyncsocket_new(
     socket: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     kind: i32,
@@ -501,8 +500,7 @@ pub unsafe extern "C" fn ee_won_asyncsocket_new(
 ///
 /// # Safety
 /// `s` came from `ee_won_asyncsocket_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_free(s: *mut EeWonAsyncSocket) {
+pub unsafe fn ee_won_asyncsocket_free(s: *mut EeWonAsyncSocket) {
     if !s.is_null() {
         crate::objreg::leave(s as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -521,29 +519,21 @@ macro_rules! sock {
 ///
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_set_length_field_size(s: *const EeWonAsyncSocket, size: u8) {
+pub unsafe fn ee_won_asyncsocket_set_length_field_size(s: *const EeWonAsyncSocket, size: u8) {
     sock!(s).set_length_field_size(size)
 }
 /// `Bind` (network-order address and port).
 ///
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_bind(
-    s: *const EeWonAsyncSocket,
-    address: u32,
-    port: u16,
-    reuse: bool,
-) -> c_long {
+pub unsafe fn ee_won_asyncsocket_bind(s: *const EeWonAsyncSocket, address: u32, port: u16, reuse: bool) -> c_long {
     sock!(s).bind(Addr { address, port }, reuse) as c_long
 }
 /// The lock (a `PlatMutex*`, recursive), alive as long as the object.
 ///
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_mutex(s: *const EeWonAsyncSocket) -> *mut c_void {
+pub unsafe fn ee_won_asyncsocket_mutex(s: *const EeWonAsyncSocket) -> *mut c_void {
     sock!(s).mutex().cast()
 }
 

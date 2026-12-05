@@ -473,8 +473,7 @@ fn boxed() -> *mut EeWonGstr {
 ///
 /// # Safety
 /// `other` as the op needs it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gstr_new(op: EeWonGstrOp, other: *const c_void, a: i32, b: i32) -> *mut EeWonGstr {
+pub unsafe fn ee_won_gstr_new(op: EeWonGstrOp, other: *const c_void, a: i32, b: i32) -> *mut EeWonGstr {
     let p = boxed();
     let o = match op {
         // SAFETY: a live text (the contract)
@@ -569,8 +568,7 @@ pub unsafe fn gstr_release(p: *const EeWonGstr) {
 ///
 /// # Safety
 /// `p` is a text `ee_won_gstr_new` or `gstr_from_units` made, no longer referenced.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
+pub unsafe fn ee_won_gstr_free(p: *mut EeWonGstr) {
     // a window event made in Rust (R6 WON GUI round 40)
     // SAFETY: the contract: a Rust RefCount, its kind after the count
     if unsafe { (*p).kind } == crate::wmobj::EE_WON_RC_EVENT {
@@ -712,8 +710,7 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
 
 /// The shared empty text (GetEmptyGUIStringData 0x328450: made on first use from the empty wide string, held for
 /// the program).
-#[no_mangle]
-pub extern "C" fn ee_won_gstr_empty() -> *mut EeWonGstr {
+pub fn ee_won_gstr_empty() -> *mut EeWonGstr {
     static EMPTY: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *EMPTY.get_or_init(|| {
         let p = gstr_from_units(&[]);
@@ -730,8 +727,7 @@ pub extern "C" fn ee_won_gstr_empty() -> *mut EeWonGstr {
 ///
 /// # Safety
 /// `*slot` is a live text holding the slot's reference; `other` as the op needs it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gstr_edit(
+pub unsafe fn ee_won_gstr_edit(
     op: EeWonGstrOp,
     slot: *mut *mut EeWonGstr,
     other: *const c_void,
@@ -784,14 +780,7 @@ pub enum EeWonGstrRead {
 ///
 /// # Safety
 /// `t` is a live text; `other` as the read needs it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gstr_read(
-    op: EeWonGstrRead,
-    t: *const EeWonGstr,
-    other: *const c_void,
-    a: i32,
-    b: i32,
-) -> i32 {
+pub unsafe fn ee_won_gstr_read(op: EeWonGstrRead, t: *const EeWonGstr, other: *const c_void, a: i32, b: i32) -> i32 {
     use crate::guistring as g;
     use ee_won_net::chat::CrtChat;
     // SAFETY: the contract

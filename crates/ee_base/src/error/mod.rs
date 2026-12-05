@@ -114,8 +114,7 @@ static VERIFY_HOOK: Mutex<Option<EeErrorVerifyHook>> = Mutex::new(None);
 pub type EeErrorVerifyHook = unsafe extern "C" fn(file: *const c_char, line: c_ulong, expression: *const c_char);
 
 /// Sets (or with `None` clears) the verify handler of [`VERIFY_HOOK`] (test drivers only).
-#[no_mangle]
-pub extern "C" fn ee_error_set_verify_hook(
+pub fn ee_error_set_verify_hook(
     hook: Option<unsafe extern "C" fn(file: *const c_char, line: c_ulong, expression: *const c_char)>,
 ) {
     *VERIFY_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
@@ -130,8 +129,7 @@ fn filters() -> std::sync::MutexGuard<'static, Filters> {
 }
 
 /// Whether `Filter.txt` was read (C++ reads it on the first debug message that has a startup path).
-#[no_mangle]
-pub extern "C" fn ee_error_filters_loaded() -> bool {
+pub fn ee_error_filters_loaded() -> bool {
     filters().loaded
 }
 
@@ -142,8 +140,7 @@ pub extern "C" fn ee_error_filters_loaded() -> bool {
 ///
 /// # Safety
 /// `text` is a NUL-terminated string; `volume` and `directory` are live `UString`s (`EeFsString`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_debug_out(
+pub unsafe fn ee_error_debug_out(
     text: *const c_char,
     volume: *const std::ffi::c_void,
     directory: *const std::ffi::c_void,
@@ -162,8 +159,7 @@ pub unsafe extern "C" fn ee_error_debug_out(
 
 /// `ESDebugOut`'s buffer for its formatted text (`UFormat`, lle/LowLevelEngineCore.h): `size` bytes (at least 1),
 /// freed by [`ee_error_debug_end`].
-#[no_mangle]
-pub extern "C" fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: c_ulong) -> *mut c_char {
+pub fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: c_ulong) -> *mut c_char {
     Box::into_raw(vec![0u8; (size as usize).max(1)].into_boxed_slice()).cast()
 }
 
@@ -173,8 +169,7 @@ pub extern "C" fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: c_u
 /// # Safety
 /// `text` and `size` are from [`ee_error_debug_buffer`], the text NUL-terminated inside it; as
 /// [`ee_error_debug_out`] for `volume` and `directory`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_debug_end(
+pub unsafe fn ee_error_debug_end(
     text: *mut c_char,
     size: c_ulong,
     volume: *const std::ffi::c_void,
@@ -194,20 +189,17 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
 }
 
 /// `ESInitialize`: [`ee_error_shutdown_hook`] registered with the engine's shutdown list (ee_util).
-#[no_mangle]
-pub extern "C" fn ee_error_initialize() {
+pub fn ee_error_initialize() {
     crate::util::ee_util_register_shutdown(ee_error_shutdown_hook);
 }
 
 /// `ESShutdown` (a shutdown-list function): [`ee_error_shutdown`].
-#[no_mangle]
 pub extern "C" fn ee_error_shutdown_hook(_forced: bool) {
     ee_error_shutdown();
 }
 
 /// The shutdown hook's part (`ESShutdown`): the filters freed.
-#[no_mangle]
-pub extern "C" fn ee_error_shutdown() {
+pub fn ee_error_shutdown() {
     filters().clear();
 }
 
@@ -221,8 +213,7 @@ pub extern "C" fn ee_error_record_native(error: c_ulong) -> c_ulong {
 }
 
 /// `ESGetNativeError`: the last nonzero native error recorded.
-#[no_mangle]
-pub extern "C" fn ee_error_native() -> c_ulong {
+pub fn ee_error_native() -> c_ulong {
     NATIVE_ERROR.load(Ordering::Relaxed) as c_ulong
 }
 

@@ -54,31 +54,26 @@ mod imp {
 }
 
 /// `UMGetFloatingPointPrecision`: `_PC_53`.
-#[no_mangle]
-pub extern "C" fn ee_util_fp_precision() -> c_ulong {
+pub fn ee_util_fp_precision() -> c_ulong {
     PC_53
 }
 
 /// `UMSetFloatingPointPrecision`: nothing to set without an x87.
-#[no_mangle]
-pub extern "C" fn ee_util_fp_set_precision(_precision: c_ulong) {}
+pub fn ee_util_fp_set_precision(_precision: c_ulong) {}
 
 /// `UMGetFloatingPointRoundingMode`: the `_RC_*` value.
-#[no_mangle]
-pub extern "C" fn ee_util_fp_rounding() -> c_ulong {
+pub fn ee_util_fp_rounding() -> c_ulong {
     imp::rounding() as c_ulong
 }
 
 /// `UMSetFloatingPointRoundingMode`.
-#[no_mangle]
-pub extern "C" fn ee_util_fp_set_rounding(mode: c_ulong) {
+pub fn ee_util_fp_set_rounding(mode: c_ulong) {
     imp::set_rounding(mode as u32);
 }
 
 /// The engines' check before a tick (the network's FpuCheck, the sound manager's): 53-bit precision and
 /// round-to-nearest, each set only when it is not the current one.
-#[no_mangle]
-pub extern "C" fn ee_util_fp_check() {
+pub fn ee_util_fp_check() {
     if ee_util_fp_precision() != PC_53 {
         ee_util_fp_set_precision(PC_53);
     }

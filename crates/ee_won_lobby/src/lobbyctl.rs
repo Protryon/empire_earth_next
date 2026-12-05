@@ -1301,8 +1301,7 @@ fn game_image_op(op: EeWonLobbyCtlOp) -> Option<EeWonLobbyCtlOp> {
 }
 
 /// `string_row` for the drivers: the row, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_string_row(s: isize) -> i32 {
+pub fn ee_won_lobbyctl_string_row(s: isize) -> i32 {
     string_row(s).map_or(-1, |r| r as i32)
 }
 
@@ -3157,14 +3156,12 @@ impl Ext {
 }
 
 /// The look-up `index` of `SLOTS` (NULL past the end).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_slot(index: u32) -> *const EeWonLobbyCtlSlot {
+pub fn ee_won_lobbyctl_slot(index: u32) -> *const EeWonLobbyCtlSlot {
     SLOTS.get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
 }
 
 /// The number of look-ups in `SLOTS`.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_slot_count() -> u32 {
+pub fn ee_won_lobbyctl_slot_count() -> u32 {
     SLOTS.len() as u32
 }
 

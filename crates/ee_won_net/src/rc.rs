@@ -19,8 +19,7 @@ pub type EeWonRcFree = Option<unsafe extern "C" fn(object: *mut c_void)>;
 static FREE: AtomicUsize = AtomicUsize::new(0);
 
 /// Registers the C++ free (ee/EEWonNet.h, at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_rc_set_free(free: EeWonRcFree) {
+pub fn ee_won_rc_set_free(free: EeWonRcFree) {
     FREE.store(free.map_or(0, |f| f as usize), Ordering::Release);
 }
 
@@ -82,7 +81,6 @@ unsafe fn release_with(o: *mut c_void, free: Option<unsafe extern "C" fn(*mut c_
 ///
 /// # Safety
 /// As [`add`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_rc_add(o: *mut c_void) {
     // SAFETY: the contract
     unsafe { add(o) }
@@ -92,7 +90,6 @@ pub unsafe extern "C" fn ee_won_rc_add(o: *mut c_void) {
 ///
 /// # Safety
 /// As [`release`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_rc_release(o: *mut c_void) {
     // SAFETY: the contract
     unsafe { release(o) }

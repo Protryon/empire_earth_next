@@ -499,7 +499,6 @@ pub type EeWonShellHostFn = Option<
 ///
 /// # Safety
 /// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_shell_game_host(
     _shell: *mut c_void,
     op: EeWonShellHostOp,
@@ -555,8 +554,7 @@ fn shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> isize {
 }
 
 /// `WONShellNew(k, a, b, c)` for the game's C++ callers (WONGUIShell.h).
-#[no_mangle]
-pub extern "C" fn ee_won_shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> *mut c_void {
+pub fn ee_won_shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> *mut c_void {
     shell_new_game(k, a, b, c) as *mut c_void
 }
 
@@ -1147,14 +1145,12 @@ impl EeWonShell {
 }
 
 /// The C++ shell class of `kind`'s widget.
-#[no_mangle]
-pub extern "C" fn ee_won_shell_base(kind: EeWonShellKind) -> EeWonShellBase {
+pub fn ee_won_shell_base(kind: EeWonShellKind) -> EeWonShellBase {
     crate::shell_won::base(kind).unwrap_or_else(|| crate::shell_ms::base(kind))
 }
 
 /// A new shell of `kind` for the widget `comp` (a `Component*`), its C++ shell `me` and host.
-#[no_mangle]
-pub extern "C" fn ee_won_shell_new(
+pub fn ee_won_shell_new(
     kind: EeWonShellKind,
     comp: *mut c_void,
     me: *mut c_void,
@@ -1265,8 +1261,7 @@ unsafe fn shell<'a>(s: *const EeWonShell) -> &'a EeWonShell {
 ///
 /// # Safety
 /// `s` is a live shell.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_overrides(s: *const EeWonShell) -> u64 {
+pub unsafe fn ee_won_shell_overrides(s: *const EeWonShell) -> u64 {
     // SAFETY: the contract
     unsafe { shell(s) }.overrides()
 }
@@ -1275,8 +1270,7 @@ pub unsafe extern "C" fn ee_won_shell_overrides(s: *const EeWonShell) -> u64 {
 ///
 /// # Safety
 /// `s` is a live shell; the arguments are what the kind's constructor takes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_init(s: *const EeWonShell, a: isize, b: isize, c: isize) {
+pub unsafe fn ee_won_shell_init(s: *const EeWonShell, a: isize, b: isize, c: isize) {
     // SAFETY: the contract
     unsafe { shell(s) }.init([a, b, c])
 }
@@ -1285,14 +1279,7 @@ pub unsafe extern "C" fn ee_won_shell_init(s: *const EeWonShell, a: isize, b: is
 ///
 /// # Safety
 /// `s` is a live shell; the arguments are the virtual's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_virtual(
-    s: *const EeWonShell,
-    v: EeWonShellVirt,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_shell_virtual(s: *const EeWonShell, v: EeWonShellVirt, a: isize, b: isize, c: isize) -> isize {
     // SAFETY: the contract
     unsafe { shell(s) }.virt(v, a, b, c)
 }
@@ -1301,8 +1288,7 @@ pub unsafe extern "C" fn ee_won_shell_virtual(
 ///
 /// # Safety
 /// `s` is a live shell.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_op(s: *const EeWonShell, op: EeWonShellOp, a: isize, b: isize) -> isize {
+pub unsafe fn ee_won_shell_op(s: *const EeWonShell, op: EeWonShellOp, a: isize, b: isize) -> isize {
     // SAFETY: the contract
     unsafe { shell(s) }.op(op, a, b)
 }
@@ -1311,8 +1297,7 @@ pub unsafe extern "C" fn ee_won_shell_op(s: *const EeWonShell, op: EeWonShellOp,
 ///
 /// # Safety
 /// `s` is a live shell.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_kind(s: *const EeWonShell) -> EeWonShellKind {
+pub unsafe fn ee_won_shell_kind(s: *const EeWonShell) -> EeWonShellKind {
     // SAFETY: the contract
     unsafe { shell(s) }.kind()
 }
@@ -1340,8 +1325,7 @@ pub(crate) fn skin_part_fits(kind: Option<EeWonShellKind>, name: &[u8]) -> bool 
 ///
 /// # Safety
 /// `s` is a live shell or NULL; `name` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_skin_part(s: *const EeWonShell, name: *const c_char) -> bool {
+pub unsafe fn ee_won_shell_skin_part(s: *const EeWonShell, name: *const c_char) -> bool {
     // SAFETY: the contract
     let kind = if s.is_null() { None } else { Some(unsafe { shell(s) }.kind()) };
     // SAFETY: the contract
@@ -1352,8 +1336,7 @@ pub unsafe extern "C" fn ee_won_shell_skin_part(s: *const EeWonShell, name: *con
 ///
 /// # Safety
 /// `s` is a live shell.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_name(s: *const EeWonShell) -> *const c_char {
+pub unsafe fn ee_won_shell_name(s: *const EeWonShell) -> *const c_char {
     // SAFETY: the contract
     unsafe { shell(s) }.name().as_ptr()
 }
@@ -1362,8 +1345,7 @@ pub unsafe extern "C" fn ee_won_shell_name(s: *const EeWonShell) -> *const c_cha
 ///
 /// # Safety
 /// `s` came from `ee_won_shell_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_free(s: *mut EeWonShell) {
+pub unsafe fn ee_won_shell_free(s: *mut EeWonShell) {
     if s.is_null() {
         return;
     }

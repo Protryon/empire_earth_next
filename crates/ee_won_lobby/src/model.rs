@@ -308,70 +308,52 @@ impl From<SyncStep> for EeWonSyncStep {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_server_num_clients(connected: bool, live: u32, listed: i32) -> i32 {
+pub fn ee_won_model_server_num_clients(connected: bool, live: u32, listed: i32) -> i32 {
     server_num_clients(connected, live, listed)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_client_status(flags: u32, chat_member: u8, game_member: u8) -> EeWonClientStatus {
+pub fn ee_won_model_client_status(flags: u32, chat_member: u8, game_member: u8) -> EeWonClientStatus {
     client_status(flags, chat_member, game_member)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_group_kind(flags: u32) -> EeWonGroupKind {
+pub fn ee_won_model_group_kind(flags: u32) -> EeWonGroupKind {
     group_kind(flags)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_friend_status(in_chat: bool, in_game: bool) -> u8 {
+pub fn ee_won_model_friend_status(in_chat: bool, in_game: bool) -> u8 {
     friend_status(in_chat, in_game)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_friend_start_locate() -> u8 {
+pub fn ee_won_model_friend_start_locate() -> u8 {
     friend_start_locate()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_friend_end_locate(flags: u8) -> u8 {
+pub fn ee_won_model_friend_end_locate(flags: u8) -> u8 {
     friend_end_locate(flags)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_game_pinging(ping: u16) -> bool {
+pub fn ee_won_model_game_pinging(ping: u16) -> bool {
     game_pinging(ping)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_game_querying(ping: u16) -> bool {
+pub fn ee_won_model_game_querying(ping: u16) -> bool {
     game_querying(ping)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_game_stale(now: i64, last_seen: i32, max_age: i32) -> bool {
+pub fn ee_won_model_game_stale(now: i64, last_seen: i32, max_age: i32) -> bool {
     game_stale(now, last_seen, max_age)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_game_list_by_id(game_type: i32) -> bool {
+pub fn ee_won_model_game_list_by_id(game_type: i32) -> bool {
     game_list_by_id(game_type)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_model_same_game(
-    type_a: i32,
-    type_b: i32,
-    group_a: u16,
-    group_b: u16,
-    same_address: bool,
-) -> bool {
+pub fn ee_won_model_same_game(type_a: i32, type_b: i32, group_a: u16, group_b: u16, same_address: bool) -> bool {
     same_game(type_a, type_b, group_a, group_b, same_address)
 }
 
 /// `status_text`: the text's index, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_model_status_text(status: i16) -> i32 {
+pub fn ee_won_model_status_text(status: i16) -> i32 {
     status_text(status).map_or(-1, i32::from)
 }
 

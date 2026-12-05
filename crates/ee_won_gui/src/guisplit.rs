@@ -134,15 +134,7 @@ fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize,
 ///
 /// # Safety
 /// As the C++ host's: `comp` a `TextArea*`, the op's arguments as `EeWonGuiOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub unsafe extern "C" fn ee_won_gui_text_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     game(EeWonGuiSplitHost::Text, comp, op, a, b, c, d)
 }
 
@@ -150,7 +142,6 @@ pub unsafe extern "C" fn ee_won_gui_text_game(
 ///
 /// # Safety
 /// As the C++ host's: `comp` an `InputBox*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_gui_input_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
@@ -166,7 +157,6 @@ pub unsafe extern "C" fn ee_won_gui_input_game(
 ///
 /// # Safety
 /// As the C++ host's: `comp` a `Label*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_gui_label_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
@@ -182,7 +172,6 @@ pub unsafe extern "C" fn ee_won_gui_label_game(
 ///
 /// # Safety
 /// As the C++ host's: `comp` a `Splitter*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_gui_split_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
@@ -198,15 +187,7 @@ pub unsafe extern "C" fn ee_won_gui_split_game(
 ///
 /// # Safety
 /// As the C++ host's: `comp` a `ListArea*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_list_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub unsafe extern "C" fn ee_won_gui_list_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     game(EeWonGuiSplitHost::List, comp, op, a, b, c, d)
 }
 
@@ -214,15 +195,7 @@ pub unsafe extern "C" fn ee_won_gui_list_game(
 ///
 /// # Safety
 /// As the C++ host's: `comp` a `WindowManager*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_wm_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub unsafe extern "C" fn ee_won_gui_wm_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     game(EeWonGuiSplitHost::Wm, comp, op, a, b, c, d)
 }
 

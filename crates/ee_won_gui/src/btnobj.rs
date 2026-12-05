@@ -637,8 +637,7 @@ impl EeWonButton {
 }
 
 /// A new Rust Button for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
+pub fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
     let made = Box::into_raw(Box::new(EeWonButton::new(component, host)));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Button, made as *const std::ffi::c_void);
     made
@@ -648,8 +647,7 @@ pub extern "C" fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -
 ///
 /// # Safety
 /// `component` is the C++ component being constructed (its members laid out as compmem's block).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
+pub unsafe fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
     let made = ee_won_btn_new(component, host);
     crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, true);
     made
@@ -702,8 +700,7 @@ unsafe extern "C" fn imgbtn_layer(
 ///
 /// # Safety
 /// `btn` came from `ee_won_btn_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_btn_free(btn: *mut EeWonButton) {
+pub unsafe fn ee_won_btn_free(btn: *mut EeWonButton) {
     if !btn.is_null() {
         crate::registry::unregister(btn as *const std::ffi::c_void);
         // SAFETY: the contract
@@ -716,14 +713,7 @@ pub unsafe extern "C" fn ee_won_btn_free(btn: *mut EeWonButton) {
 ///
 /// # Safety
 /// `btn` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_btn_call(
-    btn: *const EeWonButton,
-    call: EeWonBtnCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_btn_call(btn: *const EeWonButton, call: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
     // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
     unsafe { (*btn).call(call, a, b, c) }
 }

@@ -99,8 +99,7 @@ fn z(_: isize) -> isize {
 static VIEW_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Registers the view's offset (GuiHost.cpp at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_browser_view_register(offset: usize) {
+pub fn ee_won_browser_view_register(offset: usize) {
     VIEW_AT.store(offset, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -577,8 +576,7 @@ pub(crate) fn browser_call(
 ///
 /// # Safety
 /// `b` is from `ee_won_browser_new`; the arguments as the call says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_browser_call(
+pub unsafe fn ee_won_browser_call(
     b: *const EeWonBrowser,
     c: EeWonBrowserCall,
     a: isize,

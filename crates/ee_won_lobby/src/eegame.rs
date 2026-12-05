@@ -1833,8 +1833,7 @@ pub fn ee_won_eegame_call(
 }
 
 /// EELobbyPlayer::IsTeammate's rule: team 0 (no team) has no teammates.
-#[no_mangle]
-pub extern "C" fn ee_won_eegame_is_teammate(mine: u8, theirs: u8) -> bool {
+pub fn ee_won_eegame_is_teammate(mine: u8, theirs: u8) -> bool {
     is_teammate(mine, theirs)
 }
 

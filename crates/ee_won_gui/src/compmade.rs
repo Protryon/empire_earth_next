@@ -238,8 +238,7 @@ fn is_container(k: EeWonMadeClass) -> bool {
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
 /// it: a Button and a TabBar are Components, a TabBar a Container, a LayoutPoint a Component).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -> bool {
+pub fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -> bool {
     use EeWonMadeClass as M;
     let k = class_of(c as isize);
     match class {
@@ -441,8 +440,7 @@ pub(crate) fn new_browser() -> isize {
 }
 
 /// A Rust-made browser's Rust record (NULL for any other component).
-#[no_mangle]
-pub extern "C" fn ee_won_browser_made(c: *const c_void) -> *mut crate::browserobj::EeWonBrowser {
+pub fn ee_won_browser_made(c: *const c_void) -> *mut crate::browserobj::EeWonBrowser {
     if class_of(c as isize) != EeWonMadeClass::Browser {
         return std::ptr::null_mut();
     }
@@ -451,8 +449,7 @@ pub extern "C" fn ee_won_browser_made(c: *const c_void) -> *mut crate::browserob
 }
 
 /// A Rust-made browser's view (`mHTMLView`, a Rust-made text area; NULL for any other component).
-#[no_mangle]
-pub extern "C" fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
+pub fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
     if class_of(c as isize) != EeWonMadeClass::Browser {
         return std::ptr::null_mut();
     }
@@ -647,8 +644,7 @@ pub(crate) fn image_set(c: isize, image: isize, tile: Option<bool>) {
 }
 
 /// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_image_comp_new(image: *mut c_void, tile: bool) -> *mut c_void {
+pub fn ee_won_image_comp_new(image: *mut c_void, tile: bool) -> *mut c_void {
     new_image_component(image as isize, tile) as *mut c_void
 }
 
@@ -821,8 +817,7 @@ pub(crate) fn new_text_area() -> isize {
 }
 
 /// `new TextArea` for the C++ (the page view's): no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_text_area_new() -> *mut c_void {
+pub fn ee_won_text_area_new() -> *mut c_void {
     new_text_area() as *mut c_void
 }
 
@@ -850,14 +845,7 @@ pub enum EeWonTextAreaOp {
 ///
 /// # Safety
 /// `c` is NULL or a live component; `a` a live `GUIString` for `AddSegment`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_text_area_op(
-    c: *mut c_void,
-    op: EeWonTextAreaOp,
-    a: isize,
-    b: isize,
-    cc: isize,
-) -> isize {
+pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize, b: isize, cc: isize) -> isize {
     use EeWonTextAreaOp as O;
     let c = c as isize;
     if class_of(c) != EeWonMadeClass::TextArea {
@@ -945,8 +933,7 @@ pub(crate) fn text_area_set(c: isize, n: i32, s: isize, units: isize, len: isize
 }
 
 /// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
-#[no_mangle]
-pub extern "C" fn ee_won_label_made_new() -> *mut c_void {
+pub fn ee_won_label_made_new() -> *mut c_void {
     new_label() as *mut c_void
 }
 
@@ -965,8 +952,7 @@ fn label_parts(c: isize) -> Option<(isize, *const crate::labelobj::EeWonLabel)> 
 ///
 /// # Safety
 /// `c` is NULL or a live component; `text` a live `GUIString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, invalidate: bool) {
+pub unsafe fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, invalidate: bool) {
     let Some((wrap, label)) = label_parts(c as isize) else { return };
     // SAFETY: the label's own wrapped text and Rust label (the contract)
     unsafe {
@@ -985,8 +971,7 @@ pub unsafe extern "C" fn ee_won_label_made_set_text(c: *mut c_void, text: *const
 ///
 /// # Safety
 /// `c` is NULL or a live component; the call's arguments as `ee_won_label_call` takes them.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_label_made_call(
+pub unsafe fn ee_won_label_made_call(
     c: *mut c_void,
     call: crate::labelobj::EeWonLabelCall,
     a: isize,
@@ -997,15 +982,13 @@ pub unsafe extern "C" fn ee_won_label_made_call(
 }
 
 /// A Rust-made label's wrapped text (`mWrappedText`: borrowed), NULL for a component that is not a label.
-#[no_mangle]
-pub extern "C" fn ee_won_label_made_text(c: *mut c_void) -> *mut c_void {
+pub fn ee_won_label_made_text(c: *mut c_void) -> *mut c_void {
     label_parts(c as isize).map_or(std::ptr::null_mut(), |(w, _)| w as *mut c_void)
 }
 
 /// `ImageComponent::SetImage(image)` for the C++ (R6 WON GUI round 50: no view): nothing for a component that is not
 /// a Rust-made image component.
-#[no_mangle]
-pub extern "C" fn ee_won_image_comp_set(c: *mut c_void, image: *mut c_void) {
+pub fn ee_won_image_comp_set(c: *mut c_void, image: *mut c_void) {
     if class_of(c as isize) == EeWonMadeClass::Image {
         image_set(c as isize, image as isize, None);
     }
@@ -1120,8 +1103,7 @@ fn free_scroll_area(m: &mut Made) {
 
 /// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea`, `new PopupMenu` with the background
 /// component `arg` (NULL: none), `new InputBox`, `new ComboBox` or `new TabCtrl` for the C++: no reference yet; NULL for another class.
-#[no_mangle]
-pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
+pub fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
     use EeWonMadeClass as M;
     if matches!(
         class,
@@ -1147,8 +1129,7 @@ pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mu
 }
 
 /// A Rust-made list's Rust list (`ListArea::mRust`), NULL for any other component.
-#[no_mangle]
-pub extern "C" fn ee_won_list_made_list(c: *const c_void) -> *mut crate::listobj::EeWonList {
+pub fn ee_won_list_made_list(c: *const c_void) -> *mut crate::listobj::EeWonList {
     if !is_list(class_of(c as isize)) {
         return std::ptr::null_mut();
     }
@@ -1158,8 +1139,7 @@ pub extern "C" fn ee_won_list_made_list(c: *const c_void) -> *mut crate::listobj
 
 /// A Rust-made list's subclass object (the Rust multi-column list, tree or menu), NULL for a plain list or any other
 /// component.
-#[no_mangle]
-pub extern "C" fn ee_won_list_made_sub(c: *const c_void) -> *mut c_void {
+pub fn ee_won_list_made_sub(c: *const c_void) -> *mut c_void {
     if !is_list(class_of(c as isize)) {
         return std::ptr::null_mut();
     }
@@ -1187,8 +1167,7 @@ pub enum EeWonListSet {
 ///
 /// # Safety
 /// `c` NULL or a live component; `v` as `what` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_list_made_set(c: *mut c_void, what: EeWonListSet, v: isize) {
+pub unsafe fn ee_won_list_made_set(c: *mut c_void, what: EeWonListSet, v: isize) {
     use EeWonListSet as S;
     let c = c as isize;
     let k = class_of(c);
@@ -1265,8 +1244,7 @@ extern "C" fn number_sort(_list: *mut c_void, l: *const c_void, r: *const c_void
 ///
 /// # Safety
 /// `c` a live made multi-column list; `text` a live `GUIString*`; `image` NULL or a live image.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_multi_made_set_string(
+pub unsafe fn ee_won_multi_made_set_string(
     c: *mut c_void,
     row: i32,
     column: i32,
@@ -1415,8 +1393,7 @@ fn sub_at(k: EeWonMadeClass) -> Option<usize> {
 
 /// A Rust-made dialog's Rust dialog (`Dialog::mDlg`; R6 WON round 52: Dialog has no view), NULL for any other
 /// component.
-#[no_mangle]
-pub extern "C" fn ee_won_dlg_made(c: *const c_void) -> *mut crate::dialogobj::EeWonDialog {
+pub fn ee_won_dlg_made(c: *const c_void) -> *mut crate::dialogobj::EeWonDialog {
     let c = c as isize;
     if class_of(c) == EeWonMadeClass::Dialog {
         // SAFETY: a live Rust-made dialog: its Rust dialog in the tail's first word
@@ -1438,8 +1415,7 @@ pub fn button_rust(c: isize) -> isize {
 
 /// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
 /// button is Rust-made), NULL for any other component.
-#[no_mangle]
-pub extern "C" fn ee_won_btn_made(c: *const c_void) -> *mut crate::btnobj::EeWonButton {
+pub fn ee_won_btn_made(c: *const c_void) -> *mut crate::btnobj::EeWonButton {
     button_rust(c as isize) as *mut crate::btnobj::EeWonButton
 }
 
@@ -1495,8 +1471,7 @@ pub fn sub_offset(k: EeWonMadeClass) -> usize {
 ///
 /// # Safety
 /// `host` answers the shells' host ops with no shell object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_shell_made_new(
+pub unsafe fn ee_won_shell_made_new(
     kind: crate::shell::EeWonShellKind,
     host: crate::shell::EeWonShellHostFn,
     a: isize,
@@ -1556,8 +1531,7 @@ pub enum EeWonInputSet {
 ///
 /// # Safety
 /// `c` NULL or a live component; `v` as `what` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputSet, v: isize) -> isize {
+pub unsafe fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputSet, v: isize) -> isize {
     use EeWonInputSet as S;
     let c = c as isize;
     if class_of(c) != EeWonMadeClass::InputBox {
@@ -1841,8 +1815,7 @@ const _: () = assert!(std::mem::offset_of!(MadeAdapterRow, host) == crate::recor
 
 /// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
 /// host address; no reference to it yet.
-#[no_mangle]
-pub extern "C" fn ee_won_adapter_row_new(host: i32) -> *mut c_void {
+pub fn ee_won_adapter_row_new(host: i32) -> *mut c_void {
     let item = crate::records::EeWonListItemRec {
         mSelectable: true,
         mKind: crate::records::EeWonListItemKind::NetAdapter,
@@ -2024,22 +1997,14 @@ fn menu_insert(menu: *const c_void, item: *mut c_void) {
 }
 
 /// `WONNewPopupMenu` (0x2fd150): the Rust-made menu over its popup background (the MS popup shell).
-#[no_mangle]
-pub extern "C" fn ee_won_popup_menu_new() -> *mut c_void {
+pub fn ee_won_popup_menu_new() -> *mut c_void {
     let bg = crate::shell::ee_won_shell_new_game(crate::shell::EeWonShellKind::MsPopup, 0, 0, 0);
     ee_won_comp_made_new(EeWonMadeClass::PopupMenu, bg as isize)
 }
 
 /// `WONMenuAddItem` (0x2fd480): a menu item with the text (`const GUIString*`), icon and menu id, the menu fitted to
 /// its items; then `mSelectable = selectable` (the lobby's title rows are not). The menu holds the item.
-#[no_mangle]
-pub extern "C" fn ee_won_popup_menu_add_item(
-    menu: *const c_void,
-    text: *const c_void,
-    icon: isize,
-    id: i32,
-    selectable: bool,
-) {
+pub fn ee_won_popup_menu_add_item(menu: *const c_void, text: *const c_void, icon: isize, id: i32, selectable: bool) {
     let item = new_menu_item(text as isize);
     crate::gamewin::rf(item as isize, true);
     if icon != 0 {
@@ -2059,8 +2024,7 @@ pub extern "C" fn ee_won_popup_menu_add_item(
 
 /// `WONMenuAddSeparator` (0x2fd8b0): a separator line as a sizable, unselectable component item, the menu fitted to
 /// its items (at least 100 pixels wide).
-#[no_mangle]
-pub extern "C" fn ee_won_popup_menu_add_separator(menu: *const c_void) {
+pub fn ee_won_popup_menu_add_separator(menu: *const c_void) {
     let line = crate::shell::ee_won_shell_new_game(crate::shell::EeWonShellKind::MsSeperator, 6, 0, 0);
     menu_insert(menu, new_comp_item(line as isize, true, false));
     menu_fit(menu, 100);

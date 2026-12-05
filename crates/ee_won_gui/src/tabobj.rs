@@ -1057,8 +1057,7 @@ impl EeWonTabCtrl {
 
 /// A new Rust TabBar for the C++ `component` over its container's Rust object `ct`, the bar of the control `ctrl`
 /// (NULL for none), its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_tabbar_new(
+pub fn ee_won_tabbar_new(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
@@ -1070,8 +1069,7 @@ pub extern "C" fn ee_won_tabbar_new(
 }
 
 /// The destructor's statements (the buttons given back), then the object freed.
-#[no_mangle]
-pub extern "C" fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
+pub fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
     if let Some(b) = handles::remove::<EeWonTabBar>(bar as usize) {
         crate::compkind::pop_any(bar as isize);
         b.destroy();
@@ -1079,18 +1077,12 @@ pub extern "C" fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
 }
 
 /// One of TabBar's virtuals (`EeWonTabBarCall`).
-#[no_mangle]
-pub extern "C" fn ee_won_tabbar_call(bar: *const EeWonTabBar, call: EeWonTabBarCall, a: isize) -> isize {
+pub fn ee_won_tabbar_call(bar: *const EeWonTabBar, call: EeWonTabBarCall, a: isize) -> isize {
     handles::lookup::<EeWonTabBar>(bar as usize).map_or(0, |b| b.call(call, a))
 }
 
 /// A new Rust TabCtrl for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_tab_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonTabCtrl {
+pub fn ee_won_tab_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonTabCtrl {
     let made = handles::insert(EeWonTabCtrl::new(component, host, ct));
     if let Some(t) = handles::lookup::<EeWonTabCtrl>(made as usize) {
         t.self_handle.store(made as usize, Ordering::Relaxed);
@@ -1107,8 +1099,7 @@ pub extern "C" fn ee_won_tab_new(
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tab_make(
+pub unsafe fn ee_won_tab_make(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
@@ -1123,8 +1114,7 @@ pub unsafe extern "C" fn ee_won_tab_make(
 }
 
 /// The destructor's statements (the arrows given back), then the object freed.
-#[no_mangle]
-pub extern "C" fn ee_won_tab_free(tab: *mut EeWonTabCtrl) {
+pub fn ee_won_tab_free(tab: *mut EeWonTabCtrl) {
     if let Some(t) = handles::remove::<EeWonTabCtrl>(tab as usize) {
         crate::registry::unregister(tab as *const c_void);
         t.destroy();
@@ -1140,8 +1130,7 @@ pub(crate) fn tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b
 ///
 /// # Safety
 /// `tab` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
+pub unsafe fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
     tab_call(tab, call, a, b)
 }
 

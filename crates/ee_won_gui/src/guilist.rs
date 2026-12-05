@@ -322,8 +322,7 @@ pub fn item_tip(width: i32, height: i32, top: i32, view_width: i32, offset: i32,
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_gui_list_visible(top: i32, height: i32, offset: i32, view_height: i32, partial: bool) -> bool {
+pub fn ee_won_gui_list_visible(top: i32, height: i32, offset: i32, view_height: i32, partial: bool) -> bool {
     is_item_visible(top, height, offset, view_height, partial)
 }
 

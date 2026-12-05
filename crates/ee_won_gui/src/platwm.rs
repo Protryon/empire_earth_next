@@ -1130,14 +1130,12 @@ impl crate::handles::Handled for EeWonPlatWm {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_plat_wm_new(me: *mut c_void, host: EeWonPlatWmHost) -> *mut EeWonPlatWm {
+pub fn ee_won_plat_wm_new(me: *mut c_void, host: EeWonPlatWmHost) -> *mut EeWonPlatWm {
     crate::handles::insert(EeWonPlatWm::new(me, host))
 }
 
 /// The manager's destruction.
-#[no_mangle]
-pub extern "C" fn ee_won_plat_wm_free(m: *mut EeWonPlatWm) {
+pub fn ee_won_plat_wm_free(m: *mut EeWonPlatWm) {
     crate::handles::remove::<EeWonPlatWm>(m as usize);
 }
 
@@ -1180,8 +1178,7 @@ pub(crate) fn plat_wm_call(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isiz
 ///
 /// # Safety
 /// `m` is a live manager; a window argument is a live window (or null where the call takes one).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
+pub unsafe fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
     plat_wm_call(m, call, a, b)
 }
 
@@ -1189,16 +1186,14 @@ pub unsafe extern "C" fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWm
 ///
 /// # Safety
 /// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_set_scale(m: *const EeWonPlatWm, scale: f32) {
+pub unsafe fn ee_won_plat_wm_set_scale(m: *const EeWonPlatWm, scale: f32) {
     if let Some(m) = crate::handles::lookup::<EeWonPlatWm>(m as usize) {
         m.set_pixel_scale(scale);
     }
 }
 
 /// `GetPixelScale()`.
-#[no_mangle]
-pub extern "C" fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
+pub fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
     crate::handles::lookup::<EeWonPlatWm>(m as usize).map_or(1.0, |m| m.pixel_scale())
 }
 
@@ -1206,8 +1201,7 @@ pub extern "C" fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
 ///
 /// # Safety
 /// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_present(m: *const EeWonPlatWm, l: f32, t: f32, w: f32, h: f32) {
+pub unsafe fn ee_won_plat_wm_present(m: *const EeWonPlatWm, l: f32, t: f32, w: f32, h: f32) {
     if let Some(m) = crate::handles::lookup::<EeWonPlatWm>(m as usize) {
         m.set_present_rect(l, t, w, h);
     }

@@ -1036,8 +1036,7 @@ pub const EE_WON_GAMESPY_ERASE_ALL: i32 = 8;
 ///
 /// # Safety
 /// The strings are NUL-ended; the objects live C++ objects (the shim owns the result).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_new(
+pub unsafe fn ee_won_gamespy_new(
     name: *const c_char,
     version: *const c_char,
     secret_key: *const c_char,
@@ -1053,8 +1052,7 @@ pub unsafe extern "C" fn ee_won_gamespy_new(
 
 /// # Safety
 /// `g` from [`ee_won_gamespy_new`], freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_free(g: *mut EeWonGameSpy) {
+pub unsafe fn ee_won_gamespy_free(g: *mut EeWonGameSpy) {
     if !g.is_null() {
         // SAFETY: the constructor's box
         drop(unsafe { Box::from_raw(g) });
@@ -1065,13 +1063,7 @@ pub unsafe extern "C" fn ee_won_gamespy_free(g: *mut EeWonGameSpy) {
 ///
 /// # Safety
 /// `g` live; `host` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_startup(
-    g: *const EeWonGameSpy,
-    host: *const u8,
-    length: usize,
-    port: u16,
-) -> i32 {
+pub unsafe fn ee_won_gamespy_startup(g: *const EeWonGameSpy, host: *const u8, length: usize, port: u16) -> i32 {
     // SAFETY: the contract
     unsafe { (*g).startup(crate::ffi::bytes(host, length), port) }
 }
@@ -1080,8 +1072,7 @@ pub unsafe extern "C" fn ee_won_gamespy_startup(
 ///
 /// # Safety
 /// `g` live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_op(g: *const EeWonGameSpy, which: i32, num: i64) -> i64 {
+pub unsafe fn ee_won_gamespy_op(g: *const EeWonGameSpy, which: i32, num: i64) -> i64 {
     // SAFETY: the contract
     let g = unsafe { &*g };
     match which {
@@ -1104,13 +1095,7 @@ pub unsafe extern "C" fn ee_won_gamespy_op(g: *const EeWonGameSpy, which: i32, n
 ///
 /// # Safety
 /// `g` live; the strings NUL-ended or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_set(
-    g: *const EeWonGameSpy,
-    kind: i32,
-    key: *const c_char,
-    value: *const c_char,
-) -> bool {
+pub unsafe fn ee_won_gamespy_set(g: *const EeWonGameSpy, kind: i32, key: *const c_char, value: *const c_char) -> bool {
     // SAFETY: the contract
     let (g, text) = (unsafe { &*g }, |s: *const c_char| unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes());
     match (key.is_null(), value.is_null()) {
@@ -1126,8 +1111,7 @@ pub unsafe extern "C" fn ee_won_gamespy_set(
 ///
 /// # Safety
 /// `g` live; `key` NUL-ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_get(g: *const EeWonGameSpy, kind: i32, key: *const c_char) -> *const c_char {
+pub unsafe fn ee_won_gamespy_get(g: *const EeWonGameSpy, kind: i32, key: *const c_char) -> *const c_char {
     // SAFETY: the contract
     unsafe { (*g).key_value(kind as usize, std::ffi::CStr::from_ptr(key).to_bytes()) }
 }
@@ -1136,8 +1120,7 @@ pub unsafe extern "C" fn ee_won_gamespy_get(g: *const EeWonGameSpy, kind: i32, k
 ///
 /// # Safety
 /// `host` NUL-ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gamespy_set_master_host(host: *const c_char) {
+pub unsafe fn ee_won_gamespy_set_master_host(host: *const c_char) {
     // SAFETY: the contract
     set_master_host(unsafe { std::ffi::CStr::from_ptr(host) }.to_bytes());
 }

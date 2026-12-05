@@ -363,8 +363,7 @@ impl EeWonDialog {
 ///
 /// # Safety
 /// `ct` is the component's live container object and outlives the dialog's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_new(
+pub unsafe fn ee_won_dlg_new(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
@@ -394,8 +393,7 @@ pub(crate) fn dlg_call(dlg: *const EeWonDialog, call: EeWonDlgCall, a: isize, b:
 ///
 /// # Safety
 /// As `ee_won_dlg_new`; `component` is the C++ component being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_make(
+pub unsafe fn ee_won_dlg_make(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
@@ -410,8 +408,7 @@ pub unsafe extern "C" fn ee_won_dlg_make(
 ///
 /// # Safety
 /// `dlg` came from `ee_won_dlg_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_free(dlg: *mut EeWonDialog) {
+pub unsafe fn ee_won_dlg_free(dlg: *mut EeWonDialog) {
     dlg_free(dlg);
 }
 
@@ -419,14 +416,7 @@ pub unsafe extern "C" fn ee_won_dlg_free(dlg: *mut EeWonDialog) {
 ///
 /// # Safety
 /// `dlg` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dlg_call(
-    dlg: *const EeWonDialog,
-    call: EeWonDlgCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_dlg_call(dlg: *const EeWonDialog, call: EeWonDlgCall, a: isize, b: isize, c: isize) -> isize {
     dlg_call(dlg, call, a, b, c)
 }
 

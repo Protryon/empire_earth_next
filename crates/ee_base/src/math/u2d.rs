@@ -174,14 +174,7 @@ fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> c
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `rect` points at the four members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_u2d_rect_io(
-    file: *mut c_void,
-    open: bool,
-    rect: *mut c_void,
-    float: bool,
-    write: bool,
-) -> c_long {
+pub unsafe fn ee_u2d_rect_io(file: *mut c_void, open: bool, rect: *mut c_void, float: bool, write: bool) -> c_long {
     let fields = if float { RectFields::Float(rect.cast()) } else { RectFields::Long(rect.cast()) };
     rect_io(&mut CppFile(file), open, fields, write)
 }
@@ -192,9 +185,8 @@ pub unsafe extern "C" fn ee_u2d_rect_io(
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `point` points at the two members.
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> c_long {
+pub unsafe fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> c_long {
     let mut file = CppFile(file);
     if !file.is_open() {
         return ERROR_NOT_OPEN;

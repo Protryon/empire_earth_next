@@ -191,18 +191,14 @@ impl Drop for EeWonSocketThread {
 ///
 /// # Safety
 /// `core` is the library's static table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_new(
-    core: *const crate::cppcore::EeWonCoreHooks,
-) -> *mut EeWonSocketThread {
+pub unsafe fn ee_won_socket_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonSocketThread {
     crate::cppcore::bind(core);
     Box::into_raw(Box::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD)))
 }
 
 /// # Safety
 /// `t` came from `ee_won_socket_thread_new` (or is null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_free(t: *mut EeWonSocketThread) {
+pub unsafe fn ee_won_socket_thread_free(t: *mut EeWonSocketThread) {
     if !t.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(t) });
@@ -211,16 +207,14 @@ pub unsafe extern "C" fn ee_won_socket_thread_free(t: *mut EeWonSocketThread) {
 
 /// # Safety
 /// `t` is valid; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_add(t: *const EeWonSocketThread, op: *mut c_void) {
+pub unsafe fn ee_won_socket_thread_add(t: *const EeWonSocketThread, op: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { (*t).add(op as OpHandle) }
 }
 
 /// # Safety
 /// `t` is valid; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_remove(t: *const EeWonSocketThread, op: *mut c_void) {
+pub unsafe fn ee_won_socket_thread_remove(t: *const EeWonSocketThread, op: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { (*t).remove(op as OpHandle) }
 }
@@ -230,8 +224,7 @@ pub unsafe extern "C" fn ee_won_socket_thread_remove(t: *const EeWonSocketThread
 ///
 /// # Safety
 /// `t` and `thread` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_pump_wait(
+pub unsafe fn ee_won_socket_thread_pump_wait(
     t: *const EeWonSocketThread,
     thread: *const crate::thread::EeWonThread,
     wait: u32,
@@ -246,8 +239,7 @@ pub unsafe extern "C" fn ee_won_socket_thread_pump_wait(
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_purge(t: *const EeWonSocketThread) {
+pub unsafe fn ee_won_socket_thread_purge(t: *const EeWonSocketThread) {
     // SAFETY: the caller's contract
     unsafe { (*t).purge() }
 }
@@ -360,8 +352,7 @@ static API_SOCKET_HOOKS: crate::apicore::EeWonApiHooks = crate::apicore::EeWonAp
 
 /// The core's socket thread table (`WONAPICore`'s): the library's own socket thread, [`EeWonApiSocketThread`].
 /// A socket thread set on a core with this table (`ee_won_api_set_socket_thread`) must be one it made.
-#[no_mangle]
-pub extern "C" fn ee_won_api_socket_hooks() -> *const crate::apicore::EeWonApiHooks {
+pub fn ee_won_api_socket_hooks() -> *const crate::apicore::EeWonApiHooks {
     &API_SOCKET_HOOKS
 }
 

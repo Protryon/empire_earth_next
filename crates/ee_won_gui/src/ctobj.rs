@@ -1415,12 +1415,7 @@ impl EeWonContainer {
 
 /// A new Rust Container for the C++ `component`, its calls out through `host`; the wheel goes to the focus child
 /// when `wheel_to_focus` (the class default).
-#[no_mangle]
-pub extern "C" fn ee_won_ct_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    wheel_to_focus: bool,
-) -> *mut EeWonContainer {
+pub fn ee_won_ct_new(component: *mut c_void, host: EeWonGuiHostFn, wheel_to_focus: bool) -> *mut EeWonContainer {
     let made = handles::insert(EeWonContainer::new(component, host, wheel_to_focus));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Container, made as *const std::ffi::c_void);
     made
@@ -1428,8 +1423,7 @@ pub extern "C" fn ee_won_ct_new(
 
 /// `Container::Container` whole (R6 WON GUI round 36): the Rust container, its child layout manager (`layout_host`
 /// the layout objects' host) and the component's want-focus flag.
-#[no_mangle]
-pub extern "C" fn ee_won_ct_make(
+pub fn ee_won_ct_make(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     layout_host: EeWonGuiHostFn,
@@ -1466,13 +1460,7 @@ pub(crate) fn ct_clear_root(ct: *const EeWonContainer, root: *const crate::rooto
 ///
 /// # Safety
 /// `me` and `screen` are live components; `cur` is the container's current-screen member.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ct_show_screen(
-    me: *mut c_void,
-    cur: *mut *mut c_void,
-    screen: *mut c_void,
-    take_focus: bool,
-) {
+pub unsafe fn ee_won_ct_show_screen(me: *mut c_void, cur: *mut *mut c_void, screen: *mut c_void, take_focus: bool) {
     // SAFETY: the contract
     unsafe { show_screen(crate::compobj::comp(), me, cur, screen, take_focus) }
 }
@@ -1503,8 +1491,7 @@ unsafe fn show_screen(
 }
 
 /// One of the container's layout methods (`EeWonContainer::layout_call`).
-#[no_mangle]
-pub extern "C" fn ee_won_ct_layout_call(
+pub fn ee_won_ct_layout_call(
     ct: *const EeWonContainer,
     call: EeWonLayoutMgrCall,
     a: isize,
@@ -1515,8 +1502,7 @@ pub extern "C" fn ee_won_ct_layout_call(
 }
 
 /// `Container::Relayout`.
-#[no_mangle]
-pub extern "C" fn ee_won_ct_relayout(ct: *const EeWonContainer) {
+pub fn ee_won_ct_relayout(ct: *const EeWonContainer) {
     if let Some(ct) = handles::lookup::<EeWonContainer>(ct as usize) {
         ct.relayout();
     }
@@ -1535,8 +1521,7 @@ pub(crate) fn ct_free(ct: *mut EeWonContainer) {
 ///
 /// # Safety
 /// `ct` came from `ee_won_ct_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ct_free(ct: *mut EeWonContainer) {
+pub unsafe fn ee_won_ct_free(ct: *mut EeWonContainer) {
     ct_free(ct);
 }
 
@@ -1555,14 +1540,7 @@ pub(crate) fn ct_call(ct: *const EeWonContainer, call: EeWonCtCall, a: isize, b:
 ///
 /// # Safety
 /// `ct` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ct_call(
-    ct: *const EeWonContainer,
-    call: EeWonCtCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub unsafe fn ee_won_ct_call(ct: *const EeWonContainer, call: EeWonCtCall, a: isize, b: isize, c: isize) -> isize {
     ct_call(ct, call, a, b, c)
 }
 

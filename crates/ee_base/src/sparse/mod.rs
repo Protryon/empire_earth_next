@@ -24,8 +24,7 @@ pub struct EeSparseArray {
 }
 
 /// A new, empty set.
-#[no_mangle]
-pub extern "C" fn ee_sparse_new() -> *mut EeSparseArray {
+pub fn ee_sparse_new() -> *mut EeSparseArray {
     Box::into_raw(Box::default())
 }
 
@@ -33,8 +32,7 @@ pub extern "C" fn ee_sparse_new() -> *mut EeSparseArray {
 ///
 /// # Safety
 /// `s` from `ee_sparse_new`/`ee_sparse_clone`, not freed yet (NULL is ignored).
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_free(s: *mut EeSparseArray) {
+pub unsafe fn ee_sparse_free(s: *mut EeSparseArray) {
     if !s.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(s) });
@@ -45,8 +43,7 @@ pub unsafe extern "C" fn ee_sparse_free(s: *mut EeSparseArray) {
 ///
 /// # Safety
 /// `s` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_size(s: *const EeSparseArray) -> i32 {
+pub unsafe fn ee_sparse_size(s: *const EeSparseArray) -> i32 {
     // SAFETY: the caller's contract
     unsafe { &*s }.set.size()
 }
@@ -55,8 +52,7 @@ pub unsafe extern "C" fn ee_sparse_size(s: *const EeSparseArray) -> i32 {
 ///
 /// # Safety
 /// `s` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_contains(s: *const EeSparseArray, x: i32, y: i32) -> bool {
+pub unsafe fn ee_sparse_contains(s: *const EeSparseArray, x: i32, y: i32) -> bool {
     // SAFETY: the caller's contract
     unsafe { &*s }.set.contains(EePoint { x, y })
 }
@@ -65,8 +61,7 @@ pub unsafe extern "C" fn ee_sparse_contains(s: *const EeSparseArray, x: i32, y: 
 ///
 /// # Safety
 /// `s` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_insert(s: *mut EeSparseArray, x: i32, y: i32) {
+pub unsafe fn ee_sparse_insert(s: *mut EeSparseArray, x: i32, y: i32) {
     // SAFETY: the caller's contract
     unsafe { &mut *s }.set.insert(EePoint { x, y });
 }
@@ -75,13 +70,7 @@ pub unsafe extern "C" fn ee_sparse_insert(s: *mut EeSparseArray, x: i32, y: i32)
 ///
 /// # Safety
 /// `s` a live set, `points` valid for `count` (any pointer when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_insert_list(
-    s: *mut EeSparseArray,
-    points: *const EePoint,
-    count: usize,
-    create: bool,
-) {
+pub unsafe fn ee_sparse_insert_list(s: *mut EeSparseArray, points: *const EePoint, count: usize, create: bool) {
     let points = if count == 0 || points.is_null() {
         &[][..]
     } else {
@@ -101,8 +90,7 @@ pub unsafe extern "C" fn ee_sparse_insert_list(
 ///
 /// # Safety
 /// `s` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_remove(s: *mut EeSparseArray, x: i32, y: i32) -> bool {
+pub unsafe fn ee_sparse_remove(s: *mut EeSparseArray, x: i32, y: i32) -> bool {
     // SAFETY: the caller's contract
     unsafe { &mut *s }.set.remove(EePoint { x, y })
 }
@@ -112,13 +100,7 @@ pub unsafe extern "C" fn ee_sparse_remove(s: *mut EeSparseArray, x: i32, y: i32)
 ///
 /// # Safety
 /// `s` a live set, `count` valid; the pointer lives until the next call on `s`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_points(
-    s: *mut EeSparseArray,
-    extremes: bool,
-    step: i32,
-    count: *mut usize,
-) -> *const EePoint {
+pub unsafe fn ee_sparse_points(s: *mut EeSparseArray, extremes: bool, step: i32, count: *mut usize) -> *const EePoint {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *s };
     let list = if extremes { PointList::Extremes } else { PointList::All(step) };
@@ -132,8 +114,7 @@ pub unsafe extern "C" fn ee_sparse_points(
 ///
 /// # Safety
 /// `s` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_closest_point(s: *const EeSparseArray, x: i32, y: i32) -> EePoint {
+pub unsafe fn ee_sparse_closest_point(s: *const EeSparseArray, x: i32, y: i32) -> EePoint {
     // SAFETY: the caller's contract
     unsafe { &*s }.set.closest_point(EePoint { x, y })
 }
@@ -142,8 +123,7 @@ pub unsafe extern "C" fn ee_sparse_closest_point(s: *const EeSparseArray, x: i32
 ///
 /// # Safety
 /// `s` a live set; `generate` must not reach `s`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sparse_random_point(
+pub unsafe fn ee_sparse_random_point(
     s: *const EeSparseArray,
     generate: extern "C" fn(*mut c_void) -> f32,
     random: *mut c_void,
