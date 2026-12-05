@@ -2803,7 +2803,7 @@ shims! {
     fn aem_unit_protected(unit: usize) -> bool = ae_direct::aem_unit_protected;
     fn aem_effect_radius(effect: usize) -> f32 = civ_direct::aem_effect_radius;
     fn aem_effect_kind(effect: usize) -> i64 = civ_direct::aem_effect_kind;
-    fn aem_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool = ee_screens_ae_covers;
+    fn aem_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_covers;
     fn aem_affecting_add(unit: usize, effect: usize) = ae_direct::aem_affecting_add;
     fn aem_applied_to(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_applied_to;
     fn aem_effects_count(manager: usize) -> usize = ae_direct::aem_effects_count;

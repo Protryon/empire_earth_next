@@ -575,13 +575,7 @@ pub fn gx_set_brightness(gamma: f32) {
     settings().set_brightness(gamma);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_game_size(
-    percent: c_ulong,
-    windowed: bool,
-    out_width: *mut c_ulong,
-    out_height: *mut c_ulong,
-) {
+pub unsafe fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong) {
     let info = RealPlatform.display_info(); // no lock: as the C++
     let (width, height) = modes::game_size(&info, percent as u32, windowed);
     *out_width = width as c_ulong;

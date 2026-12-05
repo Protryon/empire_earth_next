@@ -1010,7 +1010,6 @@ pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
 // ---- the battlefield decals' entry points
 
 /// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
     if !super::global_objects::pref().mDisplayBattlefieldAmbients {
         return;
@@ -1025,7 +1024,6 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
 
 /// The unit class's blood-stain decal under the unit if ambient effects and blood are on (moved forward along the
 /// heading for giraffes and horses).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let cx = cx as P;
     if !super::global_objects::pref().mDisplayBattlefieldAmbients || !super::global_objects::pref().mShowBlood {

@@ -292,8 +292,7 @@ pub mod game {
     ///
     /// # Safety
     /// As player.rs's `with`; `object` and `text` are live objects of the member (or 0).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_econ(
+    pub unsafe fn ee_units_player_econ(
         refs: *const EeUnitsPlayerRefs,
         kind: u32,
         object: *mut c_void,
@@ -319,8 +318,7 @@ pub mod game {
     ///
     /// # Safety
     /// As [`ee_units_player_econ`].
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_virtual(
+    pub unsafe fn ee_units_player_virtual(
         refs: *const EeUnitsPlayerRefs,
         op: i32,
         object: *mut c_void,

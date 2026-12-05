@@ -1147,8 +1147,7 @@ pub unsafe fn ee_ge_tm_is_edge_tile(p: *const EeGeTerrainMesh, x: c_long, y: c_l
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_is_valid(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong, tile: bool) -> bool {
+pub unsafe fn ee_ge_tm_is_valid(p: *const EeGeTerrainMesh, x: c_ulong, y: c_ulong, tile: bool) -> bool {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     if tile {

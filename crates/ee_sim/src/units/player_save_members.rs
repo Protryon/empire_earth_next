@@ -50,8 +50,7 @@ unsafe extern "C" fn unit_id(unit: *mut c_void) -> c_ulong {
 ///
 /// # Safety
 /// `s` is a live statistics object; `file` an open `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_statistics_file(
+pub unsafe fn ee_units_statistics_file(
     s: *mut crate::units::player_stats::EeUnitsPlayerStatistics,
     file: *mut c_void,
     save: bool,

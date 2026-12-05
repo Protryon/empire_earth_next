@@ -127,8 +127,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
     /// takes.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    pub unsafe fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
         let u = unit as usize as u64;
         // SAFETY: the caller's contract (every unit's RTSUnit record)
         let complex =

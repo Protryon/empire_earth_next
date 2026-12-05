@@ -543,8 +543,7 @@ pub unsafe fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: c_ulong) 
 ///
 /// # Safety
 /// `point` is a live point of a list; `part` NULL or valid; `out` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tag_offset(
+pub unsafe fn ee_gfx_tag_offset(
     point: *const EeGfxTagPoint,
     frame: c_ulong,
     part: *const GeTransformation,
@@ -558,8 +557,7 @@ pub unsafe extern "C" fn ee_gfx_tag_offset(
 ///
 /// # Safety
 /// As [`ee_gfx_tag_offset`]; `transformation` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_tag_point(
+pub unsafe fn ee_gfx_tag_point(
     point: *const EeGfxTagPoint,
     frame: c_ulong,
     transformation: *const GeTransformation,
@@ -574,7 +572,6 @@ pub unsafe extern "C" fn ee_gfx_tag_point(
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gfx_tags_scale(t: *mut GeTransformation, s: f32) {
     // SAFETY: the caller's contract
     scale(unsafe { &mut *t }, s)

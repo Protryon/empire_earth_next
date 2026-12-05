@@ -105,7 +105,6 @@ pub fn ee_gamecpp_civ_add_points(civilization: *mut c_void, amount: c_long) {
 
 /// `Load`: the purchased upgrades, the points, the flags and the name (before 0.216 a narrow one); the first read
 /// error.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_load(
     civilization: *mut c_void,
     major: c_ulong,
@@ -166,7 +165,6 @@ pub extern "C" fn ee_gamecpp_civ_load(
 }
 
 /// `Save`: as `Load`, stopping at the first failed upgrade write; the first write error.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_save(civilization: *mut c_void, file: *mut c_void) -> c_long {
     let (cv, f) = (civilization as P, Pf(file as P));
     let list = purchased(cv);
@@ -265,7 +263,6 @@ pub fn ee_gamecpp_civ_buy(civilization: *mut c_void, upgrade: u32, player: c_lon
 
 /// `AddUpgrades`: a list's upgrades (`count` at `items`, copied first: the list may be the civilization's own)
 /// bought in turn for a player, stopping at the first that fails.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_add_upgrades(
     civilization: *mut c_void,
     items: *const u32,
@@ -291,7 +288,6 @@ pub fn ee_gamecpp_civ_apply_level21(civilization: *mut c_void) {
 
 /// `Reapply`: after a load the purchased upgrades applied to the player but those of the deferred kind, which wait;
 /// 13 when one fails.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_reapply(civilization: *mut c_void, player: *mut c_void) -> c_long {
     let (cv, player) = (civilization as P, player_id(player));
     let (applied, deferred) = reapply(&purchased(cv), |u| apply(u, player));
@@ -326,7 +322,6 @@ fn team_players(team: usize) -> Vec<c_ulong> {
 }
 
 /// `HasEnoughWonders`: the team's players together own as many wonders as the game needs (never when none).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_wonder_enough(team: usize) -> bool {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
     if needed == 0 {

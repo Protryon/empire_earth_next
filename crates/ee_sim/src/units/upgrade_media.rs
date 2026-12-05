@@ -452,8 +452,7 @@ pub mod game {
     ///
     /// # Safety
     /// `media` describes a live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_upgrade_media(
+    pub unsafe fn ee_units_upgrade_media(
         media: *const EeUnitsUpgradeMedia,
         op: i32,
         arg: c_long,

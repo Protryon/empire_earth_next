@@ -233,8 +233,7 @@ pub mod game {
     }
 
     /// `EEUnitStoreRemove(unit)` ([`remove`]).
-    #[no_mangle]
-    pub extern "C" fn ee_units_store_remove_object(unit: u64) {
+    pub fn ee_units_store_remove_object(unit: u64) {
         remove(&mut Game, &mut Store, unit);
     }
 
@@ -253,8 +252,7 @@ pub mod game {
     ///
     /// # Safety
     /// `out` is writable, `object` a live unit.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_combat_host_unit_record(object: u64, out: *mut EeUnitRecord) {
+    pub unsafe fn ee_combat_host_unit_record(object: u64, out: *mut EeUnitRecord) {
         let record = object_record(&mut Game, &mut Store, object);
         // SAFETY: the caller's contract
         unsafe { *out = record };
@@ -264,8 +262,7 @@ pub mod game {
     ///
     /// # Safety
     /// `id` and `enemies` (the player count) are writable, `object` a live `EEPlayer`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_combat_host_player_table(object: u64, id: *mut u32, enemies: *mut u32) {
+    pub unsafe fn ee_combat_host_player_table(object: u64, id: *mut u32, enemies: *mut u32) {
         let words = enemy_words(&mut Game, object);
         // SAFETY: the caller's contract
         unsafe {

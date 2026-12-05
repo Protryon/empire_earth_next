@@ -224,8 +224,7 @@ pub mod game {
     /// # Safety
     /// `ghost` is a live `EEGhostUnit` (being made or destroyed for the constructor's and destructor's), `a` live as
     /// the body needs it.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ghost_more(what: i32, ghost: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_ghost_more(what: i32, ghost: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
         run(&mut Game, what, ghost as usize as u64, a as usize as u64, b, c)
     }
 }

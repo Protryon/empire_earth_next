@@ -780,12 +780,7 @@ pub unsafe fn player_add_from(
 ///
 /// # Safety
 /// `events`, `out_x` and `out_y` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_next(
-    events: *mut EeUnitsPlayerEvents,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
-) -> bool {
+pub unsafe fn ee_units_events_next(events: *mut EeUnitsPlayerEvents, out_x: *mut c_long, out_y: *mut c_long) -> bool {
     // SAFETY: the caller's contract
     let next = unsafe { (*events).next_event() };
     let (x, y) = next.as_ref().map_or((0, 0), |e| (e.source_x, e.source_y));

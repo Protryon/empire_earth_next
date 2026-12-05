@@ -748,8 +748,7 @@ pub mod game {
     }
 
     /// `EESearchTarget` (the area left, top, right, bottom; the scale's bits).
-    #[no_mangle]
-    pub extern "C" fn ee_units_sr_search_target(
+    pub fn ee_units_sr_search_target(
         unit: u64,
         left: i32,
         top: i32,
@@ -766,8 +765,7 @@ pub mod game {
     }
 
     /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
-    #[no_mangle]
-    pub extern "C" fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64 {
+    pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64 {
         search_along_list(&mut Game, unit, x as c_long, y as c_long, scale, &mut |i, _r, calls| {
             crate::combat::search::search_along_list(
                 i,

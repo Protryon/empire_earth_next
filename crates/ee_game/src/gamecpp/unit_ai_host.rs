@@ -237,8 +237,7 @@ pub(crate) fn register_goal_host() {
 }
 
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
+pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -246,8 +245,7 @@ pub unsafe extern "C" fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
+pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -255,8 +253,7 @@ pub unsafe extern "C" fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
+pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
     ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
 }
 
@@ -488,21 +485,19 @@ pub unsafe extern "C" fn dop_host(op: i32, unit: *mut c_void, _a: u64, b: i64, _
 }
 
 /// `ee_rtsucpp_dummy_head`, `_head_first_slot`, `_link_new`, `_link_delete` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_dummy_head"]
-pub unsafe extern "C" fn rtsucpp_dummy_head(link: *mut c_void) -> *mut c_void {
+/// The world's unit list head when `link` is it, else 0.
+pub fn rtsucpp_dummy_head(link: usize) -> usize {
     let head = rec::g_world() + ee_sim::world::layout::layout().world_units_first as usize;
-    if link as usize == head {
+    if link == head {
         link
     } else {
-        null_mut()
+        0
     }
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_head_first_slot"]
-pub unsafe extern "C" fn rtsucpp_head_first_slot(head: *mut c_void) -> *mut *mut c_void {
-    head as *mut *mut c_void
+/// The head's first slot (its first member).
+pub fn rtsucpp_head_first_slot(head: usize) -> *mut usize {
+    head as *mut usize
 }
 
 #[repr(C)]
@@ -511,17 +506,18 @@ struct RtsUnitLink {
     next: *mut c_void,
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_link_new"]
-pub extern "C" fn rtsucpp_link_new() -> *mut c_void {
-    Box::into_raw(Box::new(RtsUnitLink { unit: null_mut(), next: null_mut() })).cast()
+/// A new unit list link (unlinked).
+pub fn rtsucpp_link_new() -> usize {
+    Box::into_raw(Box::new(RtsUnitLink { unit: null_mut(), next: null_mut() })) as usize
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_link_delete"]
-pub unsafe extern "C" fn rtsucpp_link_delete(link: *mut c_void) {
-    if !link.is_null() {
-        drop(Box::from_raw(link as *mut RtsUnitLink));
+/// Frees a link [`rtsucpp_link_new`] made (0: nothing).
+///
+/// # Safety
+/// `link` is 0 or a link `rtsucpp_link_new` made, freed once.
+pub unsafe fn rtsucpp_link_delete(link: usize) {
+    if link != 0 {
+        drop(unsafe { Box::from_raw(link as *mut RtsUnitLink) });
     }
 }
 

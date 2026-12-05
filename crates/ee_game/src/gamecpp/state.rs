@@ -103,7 +103,6 @@ pub fn restorable_push_calamities(helper: P) {
 }
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
     lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }

@@ -384,7 +384,6 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; the objects are the bodies' live ones.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_units_player_body_host(
         op: i32,
         player: *mut c_void,
@@ -524,7 +523,6 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `ctx` is a live context; `io` a live record.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_cp_player_host(
         ctx: *const EeCpPlaceCtx,
         op: i32,
@@ -564,7 +562,6 @@ pub(crate) mod hosts {
 
     /// cbindgen:ignore
     /// The animal table's reads the herds ask (ee_sim cp herd_world.rs EE_CP_ANIMAL_*).
-    #[no_mangle]
     pub extern "C" fn ee_cp_animal_host(op: i32, v: u64) -> u64 {
         use ee_sim::cp::herd_world::*;
         let a = v as P;
@@ -706,7 +703,7 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `ctx` is a load's or save's context; `io` a live record.
-    #[no_mangle]
+    #[allow(non_snake_case)]
     pub unsafe extern "C" fn EEPlayerUnitOperation(
         ctx: *mut c_void,
         op: i32,

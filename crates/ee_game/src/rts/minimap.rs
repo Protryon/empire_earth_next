@@ -317,12 +317,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `map` is the C++ object's record under construction, `screen` a live screen.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_minimap_construct(
-        map: *mut EeRtsMiniMapFields,
-        player: *mut c_void,
-        screen: *mut c_void,
-    ) {
+    pub unsafe fn ee_rts_minimap_construct(map: *mut EeRtsMiniMapFields, player: *mut c_void, screen: *mut c_void) {
         unsafe { construct(&mut Ge, map, player as usize, screen as usize) }
     }
 
@@ -330,8 +325,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `map` is the C++ object's record being destroyed.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_minimap_destruct(map: *mut EeRtsMiniMapFields) {
+    pub unsafe fn ee_rts_minimap_destruct(map: *mut EeRtsMiniMapFields) {
         unsafe { destruct(&mut Ge, map) }
     }
 
@@ -339,8 +333,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `map` is the live object's record.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_minimap_ping(map: *mut EeRtsMiniMapFields, point: *const Ge2DPoint) {
+    pub unsafe fn ee_rts_minimap_ping(map: *mut EeRtsMiniMapFields, point: *const Ge2DPoint) {
         unsafe { ping(map, *point) }
     }
 }

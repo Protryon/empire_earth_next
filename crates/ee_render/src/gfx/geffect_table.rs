@@ -149,8 +149,7 @@ pub unsafe fn ee_gfx_geffect_table_set(effects: *const *mut c_void, count: usize
 }
 
 /// `EEGraphicEffect::Get(index)`: NULL past the end.
-#[no_mangle]
-pub extern "C" fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void {
+pub fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void {
     EFFECTS.read().unwrap().get(index as usize).copied().unwrap_or(0) as *mut c_void
 }
 
@@ -170,8 +169,7 @@ pub fn ee_gfx_geffect_index_of(effect: *const c_void) -> c_ulong {
 ///
 /// # Safety
 /// `media` holds `count` entries, each NULL or a live graphic object of the registered layout.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_geffect_sort_media(media: *const *mut c_void, count: usize) {
+pub unsafe fn ee_gfx_geffect_sort_media(media: *const *mut c_void, count: usize) {
     if media.is_null() {
         return;
     }

@@ -41,8 +41,7 @@ pub extern "C" fn ee_screens_ui_load_saved_game(ui: *mut c_void, file: *mut c_vo
 }
 
 /// `EEUserInterface::Run` on the UI object `ui`: the UI thread's loop until it quits.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
+pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
     ui_game::run(&mut GameHost(ui))
 }
 

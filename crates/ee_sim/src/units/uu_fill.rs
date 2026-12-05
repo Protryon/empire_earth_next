@@ -197,8 +197,7 @@ pub mod game {
     }
 
     /// `EECanHeal`
-    #[no_mangle]
-    pub extern "C" fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8 {
+    pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8 {
         u8::from(can_heal_target(&mut game_host(), unit, target))
     }
 

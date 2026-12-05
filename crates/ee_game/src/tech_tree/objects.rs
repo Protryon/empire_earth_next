@@ -187,7 +187,6 @@ pub(crate) fn is_available(node: P) -> bool {
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
     let n = node as P;
     if is_epoch(n) {
@@ -198,7 +197,6 @@ pub extern "C" fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_cost(
     node: *mut c_void,
     resource: c_long,
@@ -213,7 +211,6 @@ pub extern "C" fn ee_gamecpp_tech_obj_cost(
 }
 
 /// The virtual `GetBuildTime`: an epoch's (half for a computer player), a node's data's.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> c_long {
     if is_epoch(node as P) {
         return super::load::ee_gamecpp_tech_epoch_build_time(node);
@@ -224,7 +221,6 @@ pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> c_long {
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
 /// node's walk.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: bool) {
     let n = node as P;
     match (is_epoch(n), load) {
@@ -243,13 +239,11 @@ pub(crate) fn unit_class(node: P, i: usize) -> c_long {
 }
 
 /// `GetUnitClass(i)` for the C++.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_unit_class(node: *mut c_void, i: c_ulong) -> c_long {
     unit_class(node as P, i as usize)
 }
 
 /// `EETechTree::Get` for the C++ (an `EETechTreeNode*`, or NULL).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut c_void {
     get(tree as P, id) as *mut c_void
 }

@@ -490,7 +490,7 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_rts_eeplayer_add_pending_units(
+    pub unsafe extern "C" fn ee_rts_eeplayer_add_pending_units(
         _: *mut core::ffi::c_void,
         _: *mut core::ffi::c_void,
         _: bool,
@@ -501,10 +501,10 @@ mod sys {
     pub fn ee_screens_aem_tick(_: usize, _: f32) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_civm_has_power(_: usize, _: core::ffi::c_long) -> bool {
+    pub extern "C" fn ee_screens_civm_has_power(_: usize, _: core::ffi::c_long) -> bool {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_cb_set_blinking(_: bool) -> core::ffi::c_long {
+    pub extern "C" fn ee_screens_cb_set_blinking(_: bool) -> core::ffi::c_long {
         panic!("no UI in the tests")
     }
     #[allow(non_snake_case)]
@@ -2204,7 +2204,6 @@ pub unsafe fn ee_physics_minutes_and_seconds(
     }
 }
 
-#[no_mangle]
 pub extern "C" fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long {
     unit_swap_kind(this(p), unit as P)
 }
@@ -2235,7 +2234,6 @@ pub fn ee_physics_update_timing(p: *mut c_void) {
     update_timing(this(p))
 }
 
-#[no_mangle]
 pub extern "C" fn ee_physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void) {
     queue_unit_swap(this(p), old as P, new as P)
 }

@@ -355,8 +355,7 @@ fn effect(node: P, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
 /// epoch range reset to all epochs.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long {
     let (tree, file) = (tree as P, file as P);
     let mut result = TK_OK;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
@@ -607,7 +606,6 @@ pub fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: c_long, scale:
 }
 
 /// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_tree_player(tree: *mut c_void) -> *mut c_void {
     tree_player(tree as P) as *mut c_void
 }

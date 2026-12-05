@@ -260,8 +260,7 @@ pub mod game {
     }
 
     /// TEST ONLY: `EEUnitStoreCheck(where)`.
-    #[no_mangle]
-    pub extern "C" fn ee_units_us_check(at: u64) -> u64 {
+    pub fn ee_units_us_check(at: u64) -> u64 {
         check(&mut Game, at)
     }
 }

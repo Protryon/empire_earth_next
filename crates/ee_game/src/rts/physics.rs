@@ -920,7 +920,6 @@ pub unsafe extern "C" fn ee_rts_physics_main(physics: *mut c_void) -> c_ulong {
 /// # Safety
 /// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_rts_physics_random_range(physics: *mut c_void, min: c_long, max: c_long) -> c_long {
     random_range(&mut Ffi, physics as usize, min, max)
 }

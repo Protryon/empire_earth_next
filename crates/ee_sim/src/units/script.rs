@@ -476,8 +476,7 @@ pub mod game {
     ///
     /// # Safety
     /// `name` points to `len` bytes.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_script_get(name: *const u8, len: usize) -> u64 {
+    pub unsafe fn ee_units_script_get(name: *const u8, len: usize) -> u64 {
         // SAFETY: the caller's contract
         let name = unsafe { std::slice::from_raw_parts(name, len) };
         get_script(name, &mut OpSource(&mut Game::default()))
@@ -485,8 +484,7 @@ pub mod game {
 }
 
 /// The script's action of an id (0: none).
-#[no_mangle]
-pub extern "C" fn ee_units_script_find(script: u64, id: i32) -> u64 {
+pub fn ee_units_script_find(script: u64, id: i32) -> u64 {
     find_action(script, id)
 }
 
@@ -496,8 +494,7 @@ pub fn ee_units_script_delete_all() {
 }
 
 /// The NUL-terminated name of an action id ("" unknown), static.
-#[no_mangle]
-pub extern "C" fn ee_units_script_action_name(id: u32) -> *const std::ffi::c_char {
+pub fn ee_units_script_action_name(id: u32) -> *const std::ffi::c_char {
     action_name(id).as_ptr().cast()
 }
 

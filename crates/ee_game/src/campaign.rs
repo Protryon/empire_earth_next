@@ -626,13 +626,7 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
 ///
 /// # Safety
 /// `file` is a C string; the objects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_load(
-    campaign: *mut c_void,
-    file: *const c_char,
-    error: *mut c_void,
-    check: bool,
-) -> bool {
+pub unsafe fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool {
     // SAFETY: the caller's guarantee
     campaign_load(campaign as P, unsafe { bytes(file) }, error as P, check)
 }

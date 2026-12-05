@@ -83,7 +83,6 @@ pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
 }
 
 /// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32 {
     civh_variant_factor(kind)
 }
@@ -350,13 +349,11 @@ pub(crate) fn civl_delete(s: usize) {
 }
 
 /// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civl_open(s: usize) -> i32 {
     civl_open(s)
 }
 
 /// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civl_length(s: usize, out: *mut c_ulong) -> i32 {
     // SAFETY: a live C++ file; the out number is writable
     unsafe { cppfile::file_length(s as *mut c_void, out) as i32 }

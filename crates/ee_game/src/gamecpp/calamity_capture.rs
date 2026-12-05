@@ -939,8 +939,7 @@ pub fn ee_gamecpp_capture_contagion_event(op: c_long, a: c_long, b: c_long, c: f
 
 /// EECalamityCaptureContagion: the helper's Update and, capturing (and not inside another one's record), its CONT
 /// record.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
+pub fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
     // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
     let hl = unsafe { &mut *(helper as *mut EeContagionHelper) };
     if !active() || events(&CONTAGION_EVENTS).collecting != 0 {

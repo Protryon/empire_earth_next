@@ -541,14 +541,7 @@ pub fn ee_gfx_manager_replace_unit(m: *mut EeGfxEffectManager, old: u64, new: u6
 }
 
 /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_elevation_changed(
-    m: *mut EeGfxEffectManager,
-    left: i64,
-    top: i64,
-    right: i64,
-    bottom: i64,
-) {
+pub fn ee_gfx_manager_elevation_changed(m: *mut EeGfxEffectManager, left: i64, top: i64, right: i64, bottom: i64) {
     let mut e = ee_gfx_manager_first(m);
     while !e.is_null() {
         let next = ee_gfx_manager_next(m, e);

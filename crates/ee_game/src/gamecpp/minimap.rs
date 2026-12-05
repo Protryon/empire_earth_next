@@ -282,7 +282,6 @@ pub fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
 }
 
 /// AddDoppelganger (4) and RemoveDoppelganger (5): a building image's dot (a wall's next three segments too).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_doppelganger(
     mm: *mut c_void,
     d: *mut c_void,
@@ -296,7 +295,6 @@ pub extern "C" fn ee_gamecpp_minimap_doppelganger(
 }
 
 /// MoveUnit: a unit's dot between cells (-10000: off the map).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_move_unit(
     mm: *mut c_void,
     unit: *mut c_void,
@@ -310,7 +308,6 @@ pub extern "C" fn ee_gamecpp_minimap_move_unit(
 }
 
 /// CountCellOff (0) and CountCellOn (1).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_count_cell(mm: *mut c_void, x: c_long, y: c_long, on: bool) {
     call(mm as P, on as u32, None, x, y, 0, 0);
 }

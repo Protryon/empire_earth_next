@@ -126,8 +126,7 @@ pub mod game {
 
     /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
     /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
-    #[no_mangle]
-    pub extern "C" fn ee_cp_is_animal_on_map(unit: u64) -> bool {
+    pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
         // SAFETY: a live unit and its class
         unsafe {
             let c = &*crate::units::rec::class(unit);

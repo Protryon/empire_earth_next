@@ -702,13 +702,7 @@ pub mod game {
     ///
     /// # Safety
     /// `ghost` is a live `EEGhostUnit` (or null for the previews), `a` and `b` live as the body needs them.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ghost_body(
-        what: i32,
-        ghost: *mut c_void,
-        a: *const c_void,
-        b: *mut c_long,
-    ) -> i64 {
+    pub unsafe fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut c_long) -> i64 {
         let g = ghost as usize as u64;
         match what {
             EE_UNITS_GHOST_DO_FILL_SQUARE => fill_square(&mut Game, g),

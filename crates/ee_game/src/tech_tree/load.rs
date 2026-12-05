@@ -305,7 +305,6 @@ pub fn ee_gamecpp_tech_node_unload(node: *mut c_void) -> c_long {
 }
 
 /// EETechTreeNode::SetButton: a new button, swapped into the node's unit classes.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_ulong) {
     let n = node as P;
     for class in unit_classes(n) {

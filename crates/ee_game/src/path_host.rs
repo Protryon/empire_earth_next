@@ -39,7 +39,6 @@ fn unit_stranded(unit: u64) {
 ///
 /// # Safety
 /// `io` is the manager's live argument record.
-#[no_mangle]
 pub unsafe extern "C" fn ee_game_path_host(_context: *mut c_void, op: i32, io: *mut EePathIo) -> i64 {
     // SAFETY: the caller's record
     let io = unsafe { &mut *io };
@@ -75,12 +74,10 @@ extern "C" fn run_fixup(fixup: usize) {
     f();
 }
 
-#[no_mangle]
 pub extern "C" fn ee_path_after_load(fixup: extern "C" fn()) {
     crate::gamecpp::persistent::after_load(run_fixup, fixup as usize);
 }
 
-#[no_mangle]
 pub extern "C" fn ee_path_after_load_last(fixup: extern "C" fn()) {
     crate::physics::ee_physics_after_load_call(true, run_fixup, fixup as usize);
 }

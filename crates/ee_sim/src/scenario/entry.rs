@@ -1677,8 +1677,7 @@ pub mod game {
     }
 
     /// `EESMEffect::ExpandTokens` (with the SMTK record): `text` and `out` the C++ strings (they may be one).
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_effect_expand_tokens(e: *mut c_void, text: *mut c_void, out: *mut c_void) {
+    pub fn ee_scenario_en_effect_expand_tokens(e: *mut c_void, text: *mut c_void, out: *mut c_void) {
         let capture = active();
         let s = if capture { seed() } else { 0 };
         let input = en(EE_SCENARIO_EN_STRING_TEXT, text, 0, 0) as usize as *const c_char;
@@ -1775,13 +1774,7 @@ pub mod game {
     }
 
     /// `EEScenarioManager::Save`.
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_manager_save(
-        m: *mut c_void,
-        file: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
-    ) -> c_long {
+    pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
         manager_io(m, file, major, minor, true) as c_long
     }
 
@@ -1837,8 +1830,7 @@ pub mod game {
 
     /// The manager's methods over its round host (`EE_SCENARIO_MN_DESTROY` ..): `effect` the effect of the pending and
     /// timed ones, `a`, `b` their numbers.
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long) {
+    pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long) {
         use crate::scenario::manager_compose as mc;
         let h = round_host(m);
         match op {
@@ -1856,8 +1848,7 @@ pub mod game {
     }
 
     /// `EEScenarioManager::Update`, `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_manager(m: *mut c_void, op: u32) {
+    pub fn ee_scenario_en_manager(m: *mut c_void, op: u32) {
         let mut h = round_host(m);
         match op {
             EE_SCENARIO_MN_UPDATE => crate::scenario::round::update(&mut h),
@@ -1936,8 +1927,7 @@ pub mod game {
     }
 
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_text(
+    pub fn ee_scenario_en_text(
         m: *mut c_void,
         file: *mut c_void,
         export: bool,
@@ -2087,8 +2077,7 @@ pub mod game {
 
     /// `EESMArea::GetTiles` (with the SMAR record kind 3): the cache rebuilt when empty or unread for 3000 ticks,
     /// every read restarting the timer, copied out to `out` (a `std::vector<U2DPoint<long>>`).
-    #[no_mangle]
-    pub extern "C" fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
+    pub fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
         let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as c_ulong;
         let count = area_of(a).mTiles.len();

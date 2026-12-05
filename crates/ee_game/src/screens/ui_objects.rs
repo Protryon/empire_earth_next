@@ -221,7 +221,6 @@ pub(crate) fn in_scenario_editor() -> bool {
 }
 
 /// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
-#[no_mangle]
 pub extern "C" fn ee_screens_ui_in_scenario_editor() -> bool {
     in_scenario_editor()
 }

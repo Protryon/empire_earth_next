@@ -752,14 +752,7 @@ pub mod game {
     ///
     /// # Safety
     /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucp_call(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        b: i64,
-    ) -> i64 {
+    pub unsafe fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
         run(&mut GameP, what, class as usize as u64, unit as usize as u64, a, b)
     }
 
@@ -768,12 +761,7 @@ pub mod game {
     ///
     /// # Safety
     /// `priest` and `target` are live `EEComplexUnit`s, `flag` a live bool, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucp_can_convert(
-        priest: *mut c_void,
-        target: *mut c_void,
-        flag: *mut bool,
-    ) -> bool {
+    pub unsafe fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: *mut bool) -> bool {
         let (result, written) = can_convert(&mut GameP, priest as usize as u64, target as usize as u64);
         if let Some(value) = written {
             // SAFETY: the caller's flag

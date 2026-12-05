@@ -1613,7 +1613,6 @@ pub unsafe fn ee_ge_mod_dereference(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `slot` is a placed model's model member; the models are NULL or live C++ `GEModel`s.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void) {
     // SAFETY: the function's contract (the old model may be freed by its release)
     unsafe {

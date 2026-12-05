@@ -131,7 +131,6 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
 ///
 /// # Safety
 /// `unit` is a live complex unit for `what` 1.
-#[no_mangle]
 pub unsafe extern "C" fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
     if what == 0 {
         return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;

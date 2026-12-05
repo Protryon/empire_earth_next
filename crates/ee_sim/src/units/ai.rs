@@ -412,8 +412,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_ai_step(unit: *mut c_void) {
+    pub unsafe fn ee_units_cu_ai_step(unit: *mut c_void) {
         ai_step_noted(&mut Game(unit, 0), unit as usize as u64);
     }
 }

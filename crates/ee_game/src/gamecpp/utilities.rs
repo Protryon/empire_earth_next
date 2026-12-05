@@ -49,7 +49,6 @@ fn c_string(bytes: &[u8]) -> CString {
 }
 
 /// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> c_ulong {
     if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
         return h(O::DuPlaySound, sound as P, &[]) as c_ulong;
@@ -70,8 +69,7 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
 /// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_report_load_failure(message: *const c_char, lock: bool, checksum: *mut c_void) {
+pub fn ee_gamecpp_report_load_failure(message: *const c_char, lock: bool, checksum: *mut c_void) {
     let mut text = c_text(message as P);
     let expected = checksum as P;
     if expected != 0 {

@@ -59,35 +59,24 @@ pub unsafe fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: 
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
 /// the `EEComplexUnit*`; `area_effect_manager.rs`).
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_collect(
-    radius: f32,
-    x: f32,
-    y: f32,
-    player: c_ulong,
-    list: *mut c_void,
-    unit: *mut c_void,
-) {
+pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: c_ulong, list: *mut c_void, unit: *mut c_void) {
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::area_effect_manager::collect_effects(ffi, radius, x, y, player as u64, list as usize, unit as usize)
 }
 
 /// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
 /// computer player's centres, ee_sim cp player_world.rs).
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_has_area_effect(kind: c_long, x: c_long, y: c_long, player: c_long) -> bool {
     let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
     !ee_screens_aem_find(m, kind, x as f32, y as f32, player as c_ulong, false, core::ptr::null_mut()).is_null()
 }
 
 /// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_template_radius(index: c_ulong) -> f32 {
     crate::screens::civ_direct::aem_template_radius(index as usize)
 }
 
 /// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_find(
     manager: *mut c_void,
     kind: c_long,
@@ -125,8 +114,7 @@ unsafe extern "C" fn aes_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) 
 }
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long {
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::area_effect_running::load_templates(ffi, manager as usize, file as usize) as c_long
 }
@@ -144,7 +132,6 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> c_long {
 }
 
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_apply_modifiers(
     list: *mut c_void,
     kind: c_long,
@@ -163,7 +150,6 @@ pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool
 }
 
 /// `EEUnitAreaEffectList::MarkDirty` on the list.
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
@@ -203,7 +189,6 @@ pub fn ee_screens_cb_timer_expired() -> c_long {
 }
 
 /// `EESetCivBuilderButtonBlinking`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cb_set_blinking(blinking: bool) -> c_long {
     civ_whole::set_blinking(&mut Host, blinking)
 }

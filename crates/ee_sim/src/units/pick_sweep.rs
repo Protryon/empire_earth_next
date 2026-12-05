@@ -148,8 +148,7 @@ pub mod game {
     }
 
     /// TEST ONLY: the pick sweep (`EESelectPickSweep`).
-    #[no_mangle]
-    pub extern "C" fn ee_units_select_pick_sweep() {
+    pub fn ee_units_select_pick_sweep() {
         if !ee_app_capture_active() {
             return;
         }
@@ -169,8 +168,7 @@ pub mod game {
     }
 
     /// TEST ONLY: the fill sweep (`EEFillSweep`).
-    #[no_mangle]
-    pub extern "C" fn ee_units_fill_sweep() {
+    pub fn ee_units_fill_sweep() {
         if !ee_app_capture_active() {
             return;
         }

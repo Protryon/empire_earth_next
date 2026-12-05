@@ -943,8 +943,7 @@ fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f3
 /// # Safety
 /// `table` is a live C++ `UIControlsTable`, `text` a live `GEText`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void) {
+pub unsafe fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void) {
     let mut f = [0.0f32; 4];
     own::text_set_transparent(table, text as isize, 1, 0, 0, &mut f);
     chains::tbl_text_fg(table, text as isize, 0, 0, 0, &mut f);

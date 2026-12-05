@@ -1174,7 +1174,6 @@ pub fn ee_preload_delete_media_table() {
 
 /// # Safety
 /// `object` is a live `EEGraphicObject`; `index` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_preload_find_turret_part(
     object: *mut c_void,
     model: *const c_void,
@@ -1277,7 +1276,6 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
-#[no_mangle]
 pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long {
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };

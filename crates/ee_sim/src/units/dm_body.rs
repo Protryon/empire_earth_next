@@ -702,8 +702,7 @@ pub mod game {
     ///
     /// # Safety
     /// The objects named are live, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
+    pub unsafe fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
         run(&mut Game, what, a as usize as u64, b, c, d)
     }
 }

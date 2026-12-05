@@ -380,8 +380,7 @@ pub mod game {
     ///
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uck_call(
+    pub unsafe fn ee_units_uck_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

@@ -647,9 +647,8 @@ unsafe fn player_fields<'a>(player: u64) -> &'a mut crate::world::player_fields:
 ///
 /// # Safety
 /// `player` a live player; `unit` 0 or a live unit; `ids` `n` ids.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_selection(
+pub unsafe fn ee_units_selection(
     player: *mut c_void,
     op: i32,
     unit: *mut c_void,
@@ -792,8 +791,7 @@ pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut 
 ///
 /// # Safety
 /// `g` is a live group (as for every entry point below).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
+pub unsafe fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { go::len(g) as c_ulong }
 }
@@ -802,8 +800,7 @@ pub unsafe extern "C" fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_unit(g: *mut EeUnitsGroup, i: c_long) -> *mut c_void {
+pub unsafe fn ee_units_group_unit(g: *mut EeUnitsGroup, i: c_long) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { go::unit_at(g, i as usize) as usize as *mut c_void }
 }
@@ -812,8 +809,7 @@ pub unsafe extern "C" fn ee_units_group_unit(g: *mut EeUnitsGroup, i: c_long) ->
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
+pub unsafe fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
     // SAFETY: the caller's contract
     unsafe { go::contains(g, unit as u64) }
 }
@@ -963,8 +959,7 @@ pub unsafe fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, q
 ///
 /// # Safety
 /// `g` a live active group; `location` three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: *const [f32; 3]) {
+pub unsafe fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: *const [f32; 3]) {
     // SAFETY: the caller's contract
     unsafe { go::tell_group(&mut GameGroups, g, unit as u64, *location) }
 }

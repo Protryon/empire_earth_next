@@ -189,7 +189,7 @@ mod runtime {
         ee_units_store_remove_object(u as usize as u64);
         let node = (*u).rts.mTileNode as usize;
         if node != 0 {
-            ee_rtsucpp_link_delete(node as *mut c_void);
+            ee_rtsucpp_link_delete(node);
             (*u).rts.mTileNode = null_mut();
         }
     }

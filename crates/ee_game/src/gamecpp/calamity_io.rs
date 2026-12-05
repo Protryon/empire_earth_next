@@ -188,6 +188,7 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
 }
 
 /// Two complex units' locations' squared distance (`mPhysicalModel.GetLocation().DistanceSquaredTo(..)`).
+#[cfg_attr(test, allow(dead_code))]
 fn location_distance_squared(a: u64, b: u64) -> f32 {
     use ee_base::math::types::GeTransformation;
     // SAFETY: a read of two live complex units (the contagion's units)
@@ -228,7 +229,7 @@ pub(crate) mod world {
     ///
     /// # Safety
     /// The objects named are live; `io` is what the op says.
-    #[no_mangle]
+    #[cfg_attr(test, allow(dead_code))]
     pub unsafe extern "C" fn ee_contagion_world(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
         use crate::gamecpp::calamity_objects as fo;
         let (pa, ia, ib) = (a as P, a as i64, b as i64);

@@ -1071,9 +1071,8 @@ pub mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `f` and `m` NULL or live, on the
     /// simulation thread.
-    #[no_mangle]
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_units_uc_call(
+    pub unsafe fn ee_units_uc_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,
@@ -1095,9 +1094,8 @@ pub mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `player` a live `EEPlayer`, `map` NULL or the live map, on the simulation
     /// thread.
-    #[no_mangle]
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_units_uc_create_at(
+    pub unsafe fn ee_units_uc_create_at(
         class: *mut c_void,
         player: *mut c_void,
         x: f32,

@@ -723,8 +723,7 @@ pub mod game {
     /// TEST ONLY: the sweep (EE-SIM, every five game minutes, while the capture runs), inside a geometry capture
     /// scope: its towns' hull reads are the sweep's, not the game's (the HULL/AREA records skip them; units round 20:
     /// was EEGroup.cpp's `EEGroupCommandSweep`).
-    #[no_mangle]
-    pub extern "C" fn ee_units_group_command_sweep() {
+    pub fn ee_units_group_command_sweep() {
         crate::app::capture_record::ee_sim_capture_geom_enter();
         sweep();
         crate::app::capture_record::ee_sim_capture_geom_leave();

@@ -258,8 +258,7 @@ pub fn delete() {
 }
 
 /// `gMousePointer->mThread->Post(message, surface, NULL, true)` (the C++ callers that pass the primary surface).
-#[no_mangle]
-pub extern "C" fn ee_rts_mouse_pointer_post(message: u32, surface: *mut c_void) {
+pub fn ee_rts_mouse_pointer_post(message: u32, surface: *mut c_void) {
     post(message, surface)
 }
 

@@ -611,7 +611,6 @@ pub fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
 }
 
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
     let w = w as P;
     crate::gamecpp::app_direct::ghost_lock(w, true);
@@ -1243,7 +1242,6 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> c_long {
 }
 
 /// EEWorld::ActivateUnit: queued for activation unless NULL, without an id, a path point or already queued.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_world_activate(cx: *mut c_void) {
     let cx = cx as P;
     if cx == 0 || rts(cx).mUnitID as u32 == u32::MAX || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
@@ -1287,7 +1285,6 @@ pub fn ee_gamecpp_world_update_active() {
 
 /// EEWorld::DeactivateUnit: queued for deactivation unless a path point or already queued; a unit without an id
 /// waits by pointer (as the original's queue held it).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
     let cx = cx as P;
     if ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
@@ -1390,7 +1387,6 @@ pub fn ee_gamecpp_world_notify_loaded(w: *mut c_void, major: c_ulong, minor: c_u
 }
 
 /// EEWorld::ResortUnit: the unit moved to its place in the world's list, sorted by tile x.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
     let cx = complex(u as P);
     if cx == 0 {
@@ -1684,7 +1680,6 @@ static RESOURCE_USERS: std::sync::Mutex<std::collections::BTreeMap<u32, c_ulong>
 
 /// EEWorld::ReleaseResourceUser (`delta` -1), AddResourceUser (1), GetResourceUsers (0): a resource unit's gatherer
 /// count (an untracked unit starts at 0 when read, 1 when added, and is left alone when released).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_world_resource_users(_w: *mut c_void, u: *mut c_void, delta: i32) -> c_ulong {
     // EEUnitHandle's key: the RTSUnit's id
     let id = rts(u as P).mUnitID as u32;

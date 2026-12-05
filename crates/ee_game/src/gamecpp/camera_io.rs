@@ -272,13 +272,11 @@ pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
 }
 
 /// `ClearUnitA`.
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_camera_clear_unit_a() {
     clear_unit_a();
 }
 
 /// `ClearUnitB`.
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_camera_clear_unit_b() {
     clear_unit_b();
 }

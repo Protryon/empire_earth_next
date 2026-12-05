@@ -369,8 +369,7 @@ pub type EeUnitsDumpWriteFn = unsafe extern "C" fn(ctx: *mut c_void, text: *cons
 ///
 /// # Safety
 /// The records are the unit's, its class's and its stats' live records; `d` readable; `write` callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_complex_dump(
+pub unsafe fn ee_units_complex_dump(
     part: u32,
     rts: *const EeUnitsRtsUnitFields,
     unit: *const EeUnitsUnitFields,

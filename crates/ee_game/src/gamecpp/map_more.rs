@@ -256,7 +256,6 @@ pub unsafe fn map_delete(map: *mut c_void) {
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
 
 /// EEMap::AddSight (`add`) / RemoveSight: a player's own or shared sight of the tiles within a radius.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_mx_sight(
     map: *mut c_void,
     player: *mut c_void,
@@ -351,14 +350,12 @@ fn raise_host(map: *mut c_void) -> EeGeMapHost {
 }
 
 /// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: c_ulong, y: c_ulong) -> c_long {
     // SAFETY: the live map's host
     unsafe { ee_ge_map_raised_corners(&raise_host(map), x, y) }
 }
 
 /// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: c_ulong, y: c_ulong) -> bool {
     // SAFETY: as above
     unsafe { ee_ge_map_tile_flat(&raise_host(map), rts(map as P).mF1955F4, x, y) }

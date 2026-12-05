@@ -217,7 +217,6 @@ fn open(
 
 /// `EESightScope`'s tile constructor: a tile's call (`x`, `y` the coordinates it takes, -1 when none; `value`
 /// SetVisibility's).
-#[no_mangle]
 pub extern "C" fn ee_app_sight_open_tile(
     kind: u32,
     player: *const c_void,
@@ -231,7 +230,6 @@ pub extern "C" fn ee_app_sight_open_tile(
 
 /// `EESightScope`'s circle constructor: a circle around (`x0`, `y0`), or a step from it to (`x1`, `y1`); `value` the
 /// map sight's shared flag.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn ee_app_sight_open_circle(
     kind: u32,
@@ -252,7 +250,6 @@ pub fn ee_app_sight_open_whole(kind: u32, player: *const c_void) {
 }
 
 /// `EESightScope`'s destructor: the last scope closed; the outermost one's TSGT record when the capture runs.
-#[no_mangle]
 pub extern "C" fn ee_app_sight_close() {
     let Some(s) = SCOPES.with(|v| v.borrow_mut().pop()) else { return };
     if ee_app_sight_leave(s.outer) {

@@ -106,8 +106,7 @@ fn game() -> ClsGame {
 ///
 /// # Safety
 /// `z` is a writable float.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64, y: u64, z: *mut f32) {
+pub unsafe fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64, y: u64, z: *mut f32) {
     // SAFETY: the caller's contract (copied: the body calls back into C++)
     let mut value = unsafe { *z };
     lv::level_ground(&mut game(), class, mesh, x, y, &mut value);

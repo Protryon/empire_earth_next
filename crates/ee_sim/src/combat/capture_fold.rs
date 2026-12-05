@@ -130,8 +130,7 @@ pub mod game {
     }
 
     /// TEST ONLY: every folder's partial batch as a record (`EECombatCaptureFlush`), in the folders' order.
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_fold_flush() {
+    pub fn ee_combat_capture_fold_flush() {
         if !ee_app_capture_active() {
             return;
         }

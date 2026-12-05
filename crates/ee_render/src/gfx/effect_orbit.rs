@@ -670,7 +670,6 @@ pub unsafe fn ee_gfx_orbital_speed(name: *const c_char) -> f32 {
 ///
 /// # Safety
 /// `angle` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gfx_orbital_update(angle: *mut f32, speed: f32, tick_seconds: f32) {
     // SAFETY: the caller's contract
     unsafe {

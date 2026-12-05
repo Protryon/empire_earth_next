@@ -1062,8 +1062,7 @@ pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
     unsafe { shutdown(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1081,8 +1080,7 @@ pub unsafe fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_set_surface(graphics: *mut c_void, surface: *mut c_void) {
+pub unsafe fn ee_rts_graphics_set_surface(graphics: *mut c_void, surface: *mut c_void) {
     unsafe { set_surface(&mut Ffi, graphics as usize, surface as usize) }
 }
 

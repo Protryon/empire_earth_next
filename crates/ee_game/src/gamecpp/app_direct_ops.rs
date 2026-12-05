@@ -2761,14 +2761,12 @@ impl<T> Drop for PtrVec<T> {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
     if !tiles.is_null() {
         drop(Box::from_raw(tiles as *mut PtrVec<[c_long; 2]>));
@@ -2777,7 +2775,6 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32) {
     let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
     (*(out as *mut PtrVec<[c_long; 2]>)).assign(slice);
@@ -2785,14 +2782,12 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *co
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
     if !units.is_null() {
         drop(Box::from_raw(units as *mut PtrVec<usize>));
@@ -2801,7 +2796,6 @@ pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
     let v = &mut *(out as *mut PtrVec<usize>);
     v.with_vec(|buf| {
@@ -2824,7 +2818,6 @@ struct GePhysicalModelObj {
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_cgq_intersects(
     context: *mut c_void,
     candidate: u64,
@@ -2939,7 +2932,6 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
 /// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
     use ee_sim::units::game_over_host::*;
     match op {

@@ -431,8 +431,7 @@ pub mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `a`, `b`, `c` the dispatcher's
     /// objects and values, `f` its point (or NULL), on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uck_dispatch(
+    pub unsafe fn ee_units_uck_dispatch(
         row: usize,
         class: *mut c_void,
         unit: *mut c_void,

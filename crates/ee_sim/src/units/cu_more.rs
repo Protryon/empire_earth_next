@@ -294,8 +294,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, the outs null or writable, on the simulation thread.
     #[allow(clippy::too_many_arguments)]
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_more(
+    pub unsafe fn ee_units_cu_more(
         what: i32,
         unit: *mut c_void,
         a: i64,

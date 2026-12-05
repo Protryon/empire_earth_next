@@ -275,7 +275,6 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `tile` is a live tile.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_rts_tile_remove_unit(tile: *mut c_void, unit: *mut c_void) {
         unsafe { remove_unit(&mut Ffi, tile as usize, unit as usize) }
     }
@@ -286,8 +285,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit*`; `next` is NULL or a live node.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_tile_add_unit(unit: *mut c_void, next: *mut c_void) -> *mut c_void {
+    pub unsafe fn ee_rts_tile_add_unit(unit: *mut c_void, next: *mut c_void) -> *mut c_void {
         rust::add_unit(unit as usize, next as usize) as *mut c_void
     }
 }

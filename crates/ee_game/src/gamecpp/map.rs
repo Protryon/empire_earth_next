@@ -285,7 +285,6 @@ pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
 ///
 /// # Safety
 /// `tile` is a live `EETile*` from `map_new_tiles`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void) {
     let dop_off = lay().tile_stride as usize - 3 * std::mem::size_of::<P>();
     let v = &mut *((tile as usize + dop_off) as *mut [*mut P; 3]);
@@ -453,7 +452,6 @@ fn make_regions(m: P) {
 }
 
 /// `ClearU1955DC` (0x1225ef): the continent outlines' runs emptied (EESelectedGroup::ShowSelectionAreas).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
     objects(map as P).mTileRuns.clear();
 }
@@ -464,7 +462,6 @@ pub extern "C" fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
 ///
 /// # Safety
 /// `areas` and `continents` hold `count` entries.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
     map: *mut c_void,
     areas: *const c_void,
@@ -575,7 +572,6 @@ pub fn ee_gamecpp_map_tile_count(map: *mut c_void) -> c_ulong {
 }
 
 /// EEMap::PlaceUnitOnGround: a placed unit dropped onto the ground at its position (camera objects excluded).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
     let cx = unit as P;
     if crate::gamecpp::gameops_direct::un_tile_node(cx, &[], &[]) as usize == 0 {
@@ -670,7 +666,6 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut c_
 }
 
 /// EEMap::GetTileLocation: the ground point at a tile's centre; false without the tile.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_tile_location(map: *mut c_void, x: c_long, y: c_long, out: *mut Ge3DPoint) -> bool {
     let m = map as P;
     if super::map::map_tile(m, x as i64, y as i64) == 0 {
@@ -701,7 +696,6 @@ fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32
 }
 
 /// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = unsafe { &*t };
@@ -709,7 +703,6 @@ pub extern "C" fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTra
 }
 
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = unsafe { &*t };

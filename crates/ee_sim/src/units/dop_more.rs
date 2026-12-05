@@ -133,8 +133,7 @@ pub mod game {
     ///
     /// # Safety
     /// `object` is the live object the body names, on the thread that holds the world.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dop_more(what: i32, object: *mut c_void, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_dop_more(what: i32, object: *mut c_void, b: i64, c: i64) -> i64 {
         run(&mut Game, what, object as usize as u64, b, c)
     }
 }

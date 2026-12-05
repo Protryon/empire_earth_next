@@ -361,8 +361,7 @@ pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
 ///
 /// # Safety
 /// `tiles` a live tile vector; `out` holds as many `long`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut std::ffi::c_long) {
+pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut std::ffi::c_long) {
     // SAFETY: the caller's contract
     unsafe {
         let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of(tiles));
@@ -552,9 +551,8 @@ pub fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
 ///
 /// # Safety
 /// `flag` a live byte or null (the tile's blockers' answer not wanted).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_can_place_unit_on_tile(
+pub unsafe fn ee_units_uu_can_place_unit_on_tile(
     player: u64,
     unit: u64,
     unit_type: i32,
@@ -742,8 +740,7 @@ pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
 }
 
 /// `EEIsFootprintVisibleTo` (62).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
+pub fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
     let n = Note::begin(62);
     n.u(unit).pl(player);
     let r = uu_world::footprint_visible(&mut Game, unit, player);
@@ -895,8 +892,7 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 ///
 /// # Safety
 /// `location` holds three floats; `volume_out`, `pan`, `pitch` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_compute_sound(
+pub unsafe fn ee_units_uu_compute_sound(
     volume: f32,
     location: *const [f32; 3],
     volume_out: *mut f32,
@@ -1068,8 +1064,7 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
 /// never targetable.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
+pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
     // SAFETY: the caller's live class (or 0)
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above

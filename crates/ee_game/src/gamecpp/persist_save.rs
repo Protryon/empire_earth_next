@@ -744,8 +744,7 @@ fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
 /// header check's specific text, else the generic "save game invalid").
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
+pub fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
     let (file, message) = (file as P, message as P);
     let header = super::persist_parts::Header::new();
     let memory = super::persistent::MemFile::new(1000, 1);
