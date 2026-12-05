@@ -147,7 +147,8 @@ fn sanitized() -> bool {
 /// # Safety
 /// `argv` holds `argc` NUL-ended arguments.
 #[cfg(windows)]
-pub unsafe fn ee_sim_exe_main(argc: c_int, argv: *const *const c_char) -> c_int {
+#[no_mangle]
+pub unsafe extern "C" fn ee_sim_exe_main(argc: c_int, argv: *const *const c_char) -> c_int {
     // SAFETY: the caller's arguments
     unsafe { sim_main(argc, argv) }
 }
