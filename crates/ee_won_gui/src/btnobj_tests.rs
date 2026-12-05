@@ -24,7 +24,7 @@ thread_local! {
     static LOG: RefCell<Vec<(u32, isize, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-extern "C" fn counting_host(c: *mut c_void, op: Op, a: isize, b: isize, cc: isize, _d: isize) -> isize {
+fn counting_host(c: *mut c_void, op: Op, a: isize, b: isize, cc: isize, _d: isize) -> isize {
     LOG.with(|h| h.borrow_mut().push((op as u32, c as isize, a, b)));
     let _ = cc;
     match op {
@@ -68,7 +68,7 @@ fn the_default_buttons_hold_and_repaint() {
     forget_defaults();
     log();
     let (hold, release, inv) = (Op::ChildHold as u32, Op::ChildRelease as u32, Op::ChildInvalidate as u32);
-    let h = Some(counting_host as unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize);
+    let h = Some(counting_host as fn(*mut c_void, Op, isize, isize, isize, isize) -> isize);
     type S = EeWonBtnStatic;
     static_call(h, S::SetDefault, 4);
     assert_eq!(log(), vec![(hold, 0, 4, 0), (inv, 0, 4, 0)]);

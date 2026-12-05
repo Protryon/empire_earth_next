@@ -327,8 +327,7 @@ impl EeWonText {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp, op, a, b, c, d),
             None => 0,
         }
     }

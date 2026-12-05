@@ -59,7 +59,7 @@ fn hex(w: &str) -> isize {
     u64::from_str_radix(w.trim(), 16).unwrap_or(0) as i64 as isize
 }
 
-unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
+fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
     let n = op as u32;
     // the untraced reads
     match op {

@@ -1061,14 +1061,7 @@ impl CallObject for EeWonShell {
 }
 
 /// The skin layouts' host for a shell's widget: the kind's answers, else the C++ skin host (through the shell's).
-unsafe extern "C" fn shell_skin_host(
-    me: *mut c_void,
-    op: crate::guihost::EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+fn shell_skin_host(me: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     use crate::skinlay::EeWonSkinLay as L;
     // SAFETY: the widget whose layout runs is live
     let Some(s) = (unsafe { registry::get::<EeWonShell>(me as isize) }) else {

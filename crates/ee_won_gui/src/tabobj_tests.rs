@@ -17,7 +17,7 @@ thread_local! {
 
 /// a host that makes the constructor's parts: the containers are components 5, 6, 7 in the order asked, the bar 9,
 /// the layout point 10; the bar's Rust object is the one the test made
-extern "C" fn parts_host(c: *mut c_void, op: Op, a: isize, b: isize, _cc: isize, _d: isize) -> isize {
+fn parts_host(c: *mut c_void, op: Op, a: isize, b: isize, _cc: isize, _d: isize) -> isize {
     PARTS.with(|p| {
         let mut p = p.borrow_mut();
         let r = match op {
@@ -94,7 +94,7 @@ thread_local! {
     static HELD: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-extern "C" fn counting_host(c: *mut c_void, op: Op, a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
+fn counting_host(c: *mut c_void, op: Op, a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
     // the control's own calls (component 2), not its container's (component 3)
     if c as isize == 2 && (op == Op::ChildHold || op == Op::ChildRelease) {
         HELD.with(|h| h.borrow_mut().push((op as u32, a)));

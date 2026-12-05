@@ -36,8 +36,7 @@ fn call_host(host: EeWonGuiHostFn, comp: *mut c_void, op: Op, a: isize, b: isize
         return r;
     }
     match host {
-        // SAFETY: the host was given with this object's component; no borrow of a state is live here
-        Some(h) => unsafe { h(comp, op, a, b, c, d) },
+        Some(h) => h(comp, op, a, b, c, d),
         None => 0,
     }
 }

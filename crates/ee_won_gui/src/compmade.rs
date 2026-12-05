@@ -855,17 +855,14 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
         // SAFETY: its record's first int
         O::TextColor => unsafe { *(tail_at(c, text_at::REC) as *const i32) as isize },
         O::AddSegment => {
-            // SAFETY: its game host; the text the caller's
-            unsafe {
-                crate::guictor::ee_won_gui_add_segment(
-                    c as *mut c_void,
-                    Some(crate::guisplit::ee_won_gui_text_game),
-                    a as *const c_void,
-                    b,
-                    word(text_at::FONT) as *mut c_void,
-                    cc != 0,
-                )
-            };
+            crate::guictor::ee_won_gui_add_segment(
+                c as *mut c_void,
+                Some(crate::guisplit::ee_won_gui_text_game),
+                a as *const c_void,
+                b,
+                word(text_at::FONT) as *mut c_void,
+                cc != 0,
+            );
             0
         }
         // SAFETY (both): its own Rust text area

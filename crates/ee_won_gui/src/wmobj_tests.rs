@@ -12,7 +12,7 @@ thread_local! {
     static ANSWERS: Cell<HashMap<(u32, isize), isize>> = Cell::new(HashMap::new());
 }
 
-extern "C" fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c, d)));
     let key = (op as u32, if op == Op::WmComp || op == Op::WmWin { a } else { 0 });
     ANSWERS.with(|m| m.borrow().get(&key).copied().unwrap_or(0))
@@ -145,7 +145,7 @@ fn nums(l: &str, skip: usize) -> Vec<i64> {
     l.split_whitespace().skip(skip).filter(|x| *x != "r").map(|x| x.parse::<i64>().unwrap()).collect()
 }
 
-unsafe extern "C" fn replay_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     type E = EeWonWmEvent;
     let rect_a = op == Op::WmScreenRect;
     let set_pos = op == Op::WmWin && a == EeWonWmWin::SetPosSize as isize;
@@ -331,8 +331,7 @@ fn run_call(call: i64, v: &[i64]) -> (isize, Option<EeWonWmMouse>) {
             };
             // the caller's SmartPtr given back
             if let (Some(k), true) = (kind, r != 0) {
-                // SAFETY: the replay's host
-                unsafe { replay_host(std::ptr::null_mut(), Op::WmRef, k as isize, r, 0, 0) };
+                replay_host(std::ptr::null_mut(), Op::WmRef, k as isize, r, 0, 0);
             }
             r
         }

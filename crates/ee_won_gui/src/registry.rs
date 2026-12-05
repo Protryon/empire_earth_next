@@ -321,27 +321,13 @@ mod tests {
         thread_local! {
             static LOG: RefCell<Vec<(i32, isize, isize, isize)>> = const { RefCell::new(Vec::new()) };
         }
-        unsafe extern "C" fn rec(
-            _: *mut c_void,
-            op: crate::guihost::EeWonGuiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            _: isize,
-        ) -> isize {
+        fn rec(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, c: isize, _: isize) -> isize {
             LOG.with(|l| l.borrow_mut().push((op as i32, a, b, c)));
             0
         }
         let take = || LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
         // the component host: Component's KCall arrives as its op with the call kind first
-        extern "C" fn comp_host(
-            _: *mut c_void,
-            op: crate::guihost::EeWonGuiOp,
-            a: isize,
-            b: isize,
-            _c: isize,
-            _: isize,
-        ) -> isize {
+        fn comp_host(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, _c: isize, _: isize) -> isize {
             // the component's own address is the same argument for both twins
             let (p1, p2) = PAIR.with(|p| p.get());
             let b = if b == p1 || b == p2 { 1 } else { b };

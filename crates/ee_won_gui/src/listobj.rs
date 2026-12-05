@@ -213,8 +213,7 @@ impl EeWonList {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }

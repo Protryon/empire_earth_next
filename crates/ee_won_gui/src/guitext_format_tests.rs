@@ -175,14 +175,7 @@ fn the_formats_steps_reach_the_area_as_the_cpp_loop_made_them() {
     assert_eq!(take(), ["1 text [a] ab 2 false", "1 break", "1 string 5 ab 2", "1 text [b] ab 2 true"]);
 }
 
-extern "C" fn part_host(
-    _: *mut c_void,
-    op: crate::guihost::EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+fn part_host(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     log(format!("{op:?} {a:x} {b} {c} {d}"));
     0
 }

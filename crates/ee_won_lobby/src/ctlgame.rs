@@ -347,17 +347,14 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::TextAreaAddSegment => {
             let text = w::text_or_empty(b);
             let font = w::member(a, ee_won_gui::records::EE_WON_TEXT_AREA_FONT_AT);
-            // SAFETY: a live game text area, its live font (or NULL); the text a GUIString for the call
-            unsafe {
-                ee_won_gui::guictor::ee_won_gui_add_segment(
-                    a as *mut std::ffi::c_void,
-                    Some(ee_won_gui::guisplit::ee_won_gui_text_game),
-                    gs(&text) as *const std::ffi::c_void,
-                    c as i32 as isize,
-                    font as *mut std::ffi::c_void,
-                    true,
-                )
-            };
+            ee_won_gui::guictor::ee_won_gui_add_segment(
+                a as *mut std::ffi::c_void,
+                Some(ee_won_gui::guisplit::ee_won_gui_text_game),
+                gs(&text) as *const std::ffi::c_void,
+                c as i32 as isize,
+                font as *mut std::ffi::c_void,
+                true,
+            );
             0
         }
         Op::TextAreaLineBreak => {

@@ -205,17 +205,14 @@ pub(crate) fn area_op(
                 let mut g = unsafe { GText::adopt(p) };
                 // SAFETY: as above (the colour an int, the font a SmartPtr's raw pointer)
                 let (color, font) = (rec().mTextColor, unsafe { *m(at.text_font) });
-                // SAFETY: the game's live area and its game host; the text lives for the call
-                unsafe {
-                    crate::guictor::ee_won_gui_add_segment(
-                        me as *mut c_void,
-                        Some(crate::guisplit::ee_won_gui_text_game),
-                        g.arg() as *const c_void,
-                        color as isize,
-                        font as *mut c_void,
-                        d != 0,
-                    )
-                };
+                crate::guictor::ee_won_gui_add_segment(
+                    me as *mut c_void,
+                    Some(crate::guisplit::ee_won_gui_text_game),
+                    g.arg() as *const c_void,
+                    color as isize,
+                    font as *mut c_void,
+                    d != 0,
+                );
             }
             Op::CtorReset => {
                 // SAFETY: the area's Rust area lives as long as the area

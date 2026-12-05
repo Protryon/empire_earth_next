@@ -135,8 +135,7 @@ fn sop(host: EeWonGuiHostFn, op: Op, a: isize) -> isize {
         return r;
     }
     match host {
-        // SAFETY: the host takes a NULL component for the ops on `a`
-        Some(h) => unsafe { h(std::ptr::null_mut(), op, a, 0, 0, 0) },
+        Some(h) => h(std::ptr::null_mut(), op, a, 0, 0, 0),
         None => 0,
     }
 }
@@ -243,8 +242,7 @@ impl EeWonButton {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp, op, a, b, c, d),
             None => 0,
         }
     }

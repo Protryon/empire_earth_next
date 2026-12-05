@@ -648,17 +648,14 @@ pub unsafe fn ee_won_gui_add_formatted(
     // SAFETY: `len` units (the contract)
     let t = unsafe { wide(units, usize::from(len), wchar_size) };
     for p in split_lines(&t, line_break) {
-        // SAFETY: the text area's own host
-        unsafe {
-            h(
-                component,
-                crate::guihost::EeWonGuiOp::TextAddPart,
-                text as isize,
-                p.start as isize,
-                p.len as isize,
-                p.line_break as isize,
-            )
-        };
+        h(
+            component,
+            crate::guihost::EeWonGuiOp::TextAddPart,
+            text as isize,
+            p.start as isize,
+            p.len as isize,
+            p.line_break as isize,
+        );
     }
 }
 
@@ -678,17 +675,14 @@ unsafe extern "C" fn game_add_text(
 ) {
     // SAFETY: `len` units (the sink's contract)
     let mut t = crate::guistrobj::GText::new(&unsafe { wide(units, len, crate::guistrobj::EE_WON_GSTR_WCHAR as u32) });
-    // SAFETY: the game's live text area and its game host; the held text's slot as the GUIString
-    unsafe {
-        crate::guictor::ee_won_gui_add_segment(
-            area,
-            Some(crate::guisplit::ee_won_gui_text_game),
-            t.arg() as *const c_void,
-            color as isize,
-            font,
-            line_break,
-        )
-    };
+    crate::guictor::ee_won_gui_add_segment(
+        area,
+        Some(crate::guisplit::ee_won_gui_text_game),
+        t.arg() as *const c_void,
+        color as isize,
+        font,
+        line_break,
+    );
 }
 /// `area->LineBreak(0)` in the game.
 extern "C" fn game_line_break(area: *mut c_void) {
@@ -697,18 +691,15 @@ extern "C" fn game_line_break(area: *mut c_void) {
     }
 }
 /// `area->AddSegment(*string, color, font, false)` in the game.
-unsafe extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
-    // SAFETY: the game's live text area; `string` a live GUIString (the sink's contract)
-    unsafe {
-        crate::guictor::ee_won_gui_add_segment(
-            area,
-            Some(crate::guisplit::ee_won_gui_text_game),
-            string,
-            color as isize,
-            font,
-            false,
-        )
-    };
+extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
+    crate::guictor::ee_won_gui_add_segment(
+        area,
+        Some(crate::guisplit::ee_won_gui_text_game),
+        string,
+        color as isize,
+        font,
+        false,
+    );
 }
 /// `area->AddSegment(segment)` in the game.
 extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {

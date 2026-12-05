@@ -19,7 +19,7 @@ thread_local! {
     static TRACE: RefCell<Vec<Out>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn rec(_c: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec(_c: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     // a text handed out is a pointer: its length (c) and its first unit stand for it
     let b =
         if op as i32 == EeWonGuiOp::TextStore as i32 && c > 0 { (unsafe { *(b as *const u32) }) as isize } else { b };

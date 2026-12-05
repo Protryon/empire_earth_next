@@ -19,7 +19,7 @@ thread_local! {
     static ON_DELIVER: Cell<Option<Hook>> = const { Cell::new(None) };
 }
 
-unsafe extern "C" fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(_wm: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b, c, d)));
     if op == Op::WmEvent && a == EeWonWmEvent::Deliver as isize {
         let hook = ON_DELIVER.with(|h| h.borrow_mut().take());
@@ -328,7 +328,7 @@ fn thread_key() -> isize {
     id.bytes().fold(7isize, |h, b| h.wrapping_mul(31).wrapping_add(b as isize))
 }
 
-extern "C" fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
+fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
     match op {
         Op::WmEvent if a == EeWonWmEvent::Hold as isize => {
             MT_HOLDS.fetch_add(1, Ordering::SeqCst);

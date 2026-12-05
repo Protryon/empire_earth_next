@@ -119,8 +119,7 @@ impl EeWonLayout {
             return r;
         }
         match self.host {
-            // SAFETY: the host's contract (the component pointers are the C++ caller's)
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, 0),
             None => 0,
         }
     }
@@ -376,8 +375,7 @@ impl EeWonLayoutMgr {
             return r;
         }
         match self.host {
-            // SAFETY: the host's contract
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, 0, 0, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, 0, 0, 0),
             None => 0,
         }
     }
