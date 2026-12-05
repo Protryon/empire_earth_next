@@ -35,8 +35,7 @@ fn node<'a>(n: usize) -> &'a mut crate::tech::nodes::EeTechNodeFields {
 
 /// `node->Contains(unit_type)`.
 fn contains(n: usize, unit_type: i64) -> bool {
-    // SAFETY: the node's data
-    unsafe { crate::tech::nodes::ee_tech_node_classes_contains(data(n), unit_type as c_long) }
+    data(n).contains_class(unit_type as c_long)
 }
 
 fn l() -> Option<&'static EeWorldLayout> {

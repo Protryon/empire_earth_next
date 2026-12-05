@@ -415,9 +415,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                     null_mut(),
                 ) != 0)
             }
-            EE_CP_PLAYER_SET_EMPTY => {
-                b(crate::app::unit_sets::ee_unit_set_is_empty(crate::app::unit_sets::ee_unit_sets_get(v0 as usize)))
-            }
+            EE_CP_PLAYER_SET_EMPTY => b((*crate::app::unit_sets::ee_unit_sets_get(v0 as usize)).is_empty()),
             EE_CP_PLAYER_SET_HAS => b(crate::app::unit_sets::ee_unit_sets_contains(v0 as usize, v1 as u32)),
 
             // ---- the placement's (EE_CP_PLACE_*)

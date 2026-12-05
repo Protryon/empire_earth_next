@@ -8,6 +8,8 @@
 
 use std::os::raw::{c_long, c_ulong};
 
+use super::lists::EeCpLists;
+
 /// Computer player `cp`'s record in place (`cp` an `EEComputerPlayer*`, which is its `EEPlayer*`: EEWorldLayout.cpp
 /// checks the base at offset 0): the Rust callers that read or write a computer player's plain members take this
 /// (no host case, no bridge).
@@ -17,7 +19,7 @@ pub fn fields_of(cp: u64) -> *mut EeCpFields {
 
 /// `EEComputerPlayer`'s plain members, `mLBD4` (+0xbd4) to `mAttackStarted` (+0xf56), in the class's order.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeCpFields {
     /// (unsigned: Load)
     pub mLBD4: c_ulong,
@@ -312,6 +314,18 @@ pub struct EeCpFields {
     pub mAttackStarted: bool,
     /// new (the AI Thread cluster, round 2): the lists (`cp::lists::EeCpLists`: the resource centres, the favourite
     /// types' history, the units to kill, the danger zones), made after `Init`; after the original's members, so the
-    /// record's digests (CPEV: up to `mAttackStarted`) and its saved fields are as they were
-    pub mLists: u64,
+    /// record's digests (CPEV: up to `mAttackStarted`) and its saved fields are as they were. Pointer-sized, null
+    /// when none: the zeroed allocation (`ee_cp_pl_alloc`) is `None`.
+    pub mLists: Option<Box<EeCpLists>>,
+}
+
+impl EeCpFields {
+    /// The lists (made by `Init`: a computer player's record always has them after it).
+    pub fn lists(&self) -> &EeCpLists {
+        self.mLists.as_deref().expect("ee_sim::cp: the computer player's lists (made by Init)")
+    }
+    /// The lists, to change.
+    pub fn lists_mut(&mut self) -> &mut EeCpLists {
+        self.mLists.as_deref_mut().expect("ee_sim::cp: the computer player's lists (made by Init)")
+    }
 }

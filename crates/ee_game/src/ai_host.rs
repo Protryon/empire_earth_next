@@ -190,9 +190,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 1
             }
             EE_AI_NEXT_HOST_PENDING_EPOCH => ee_sim::cp::player_game::ee_cp_pl_pending_epoch(me as u64) as i64,
-            EE_AI_NEXT_HOST_RC_COUNT => {
-                ee_sim::cp::place_game::center_count(ee_sim::cp::fields::fields_of(me as u64)) as i64
-            }
+            EE_AI_NEXT_HOST_RC_COUNT => (*ee_sim::cp::fields::fields_of(me as u64)).lists().centers.len() as i64,
             EE_AI_NEXT_HOST_RESOURCE_USERS => crate::gamecpp::world::ee_gamecpp_world_resource_users(
                 std::ptr::null_mut(),
                 a as usize as *mut c_void,
@@ -217,7 +215,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                     1.0,
                 );
                 // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-                ee_sim::cp::ffi::ee_cp_scale_cost(ee_sim::cp::fields::fields_of(me as u64), cost) as i64
+                (*ee_sim::cp::fields::fields_of(me as u64)).scale_cost(cost) as i64
             }
             EE_AI_NEXT_HOST_STATE => next_state_get(me) as usize as i64,
             EE_AI_NEXT_HOST_DEBUG_OUT => {
@@ -342,7 +340,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                     c as c_long,
                     1.0,
                 );
-                ee_sim::cp::ffi::ee_cp_scale_cost(ee_sim::cp::fields::fields_of(me as u64), cost) as i64
+                (*ee_sim::cp::fields::fields_of(me as u64)).scale_cost(cost) as i64
             }
             EE_AI_UNITS_HOST_CAN_BUY => i64::from(
                 crate::gamecpp::msg_direct::player_econ(

@@ -31,7 +31,6 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
-use super::lists;
 use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo};
 
 // ---- the host's operations beyond the file's primitives
@@ -325,7 +324,7 @@ pub unsafe fn load(
         (r, count) = f.read_ulong(count);
         if r == OK {
             // SAFETY: the caller's record with its lists (the file's reads do not reach them)
-            let history = &mut unsafe { lists::lists(p) }.history;
+            let history = &mut unsafe { &mut *p }.lists_mut().history;
             history.resize(count as usize, (0, 0));
             for entry in history.iter_mut() {
                 let (rf, first) = f.read_ulong(entry.0 as u32);
@@ -412,7 +411,7 @@ pub unsafe fn save(
     seg_c!(save_fields, f, r, p);
     if r == OK {
         // SAFETY: as above
-        let count = unsafe { lists::lists(p) }.centers.len() as u32;
+        let count = unsafe { &*p }.lists().centers.len() as u32;
         r = f.write_ulong(count);
         // a resource center's write error is reported (it used to be discarded)
         let mut i = 0;
@@ -429,7 +428,7 @@ pub unsafe fn save(
     seg_e!(save_fields, f, r, p);
     if r == OK {
         // SAFETY: as above (copied before the writes)
-        let history = unsafe { lists::lists(p) }.history.clone();
+        let history = unsafe { &*p }.lists().history.clone();
         r = f.write_ulong(history.len() as u32);
         for (first, second) in history {
             if r == OK {

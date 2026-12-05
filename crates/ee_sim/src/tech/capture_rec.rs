@@ -12,11 +12,11 @@ use crate::app::capture;
 use crate::tech::civ::{self, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
-/// The bytes of a node's state ([`ee_tech_capture_node`])
+/// The bytes of a node's state ([`capture_node`])
 pub const EE_TECH_CAPTURE_NODE_SIZE: u32 = 17 * 4;
 /// The bytes an epoch adds to its node's state ([`ee_tech_capture_epoch`])
 pub const EE_TECH_CAPTURE_EPOCH_SIZE: u32 = 3 * 4;
-/// The bytes of a tree's state ([`ee_tech_capture_tree`])
+/// The bytes of a tree's state ([`capture_tree`])
 pub const EE_TECH_CAPTURE_TREE_SIZE: u32 = 5 * 4;
 
 pub(crate) fn tag(name: &[u8; 4]) -> u32 {
@@ -101,34 +101,20 @@ pub(crate) fn tree_bytes(tree: &EeTechTreeFields, player_index: c_long) -> Bytes
     r
 }
 
-/// Writes [`node_bytes`] to `out` ([`EE_TECH_CAPTURE_NODE_SIZE`] bytes); returns their count.
-///
-/// # Safety
-/// `node` is live; `data` and `tree` are live or null; `out` holds [`EE_TECH_CAPTURE_NODE_SIZE`] bytes.
-pub unsafe fn ee_tech_capture_node(
-    node: *const EeTechNodeFields,
-    data: *const EeTechNodeDataFields,
-    tree: *const EeTechTreeFields,
+/// [`node_bytes`] ([`EE_TECH_CAPTURE_NODE_SIZE`] bytes): a node's state, its data's and its tree's.
+pub fn capture_node(
+    node: &EeTechNodeFields,
+    data: Option<&EeTechNodeDataFields>,
+    tree: Option<&EeTechTreeFields>,
     epoch_count: c_long,
-    out: *mut u8,
-) -> u32 {
-    // SAFETY: the caller's contract
-    let r = unsafe { node_bytes(&*node, data.as_ref(), tree.as_ref(), epoch_count) };
-    // SAFETY: the caller's buffer
-    unsafe { std::ptr::copy_nonoverlapping(r.0.as_ptr(), out, r.0.len()) };
-    r.0.len() as u32
+) -> Vec<u8> {
+    node_bytes(node, data, tree, epoch_count).0
 }
 
-/// A tree's state: the player index, the current, start and end epoch, the epochs before wonders.
-///
-/// # Safety
-/// `tree` is live; `out` holds [`EE_TECH_CAPTURE_TREE_SIZE`] bytes.
-pub unsafe fn ee_tech_capture_tree(tree: *const EeTechTreeFields, player_index: c_long, out: *mut u8) -> u32 {
-    // SAFETY: the caller's contract
-    let r = tree_bytes(unsafe { &*tree }, player_index);
-    // SAFETY: the caller's buffer
-    unsafe { std::ptr::copy_nonoverlapping(r.0.as_ptr(), out, r.0.len()) };
-    r.0.len() as u32
+/// A tree's state ([`EE_TECH_CAPTURE_TREE_SIZE`] bytes): the player index, the current, start and end epoch, the
+/// epochs before wonders.
+pub fn capture_tree(tree: &EeTechTreeFields, player_index: c_long) -> Vec<u8> {
+    tree_bytes(tree, player_index).0
 }
 
 /// TCST: a node's (kind 0) or an epoch's (1) GetCost: the kind, the player index, the node's id, the tree's epoch
@@ -278,17 +264,9 @@ pub fn ee_tech_capture_walk_step(id: c_long, action: c_long) {
 }
 
 /// TNWK's (TNMT's, for the walks other threads ask: GetBuildTime, kind 6, and NeedsUnitMedia, 10) head: the kind,
-/// the player index, two arguments, the result and the innermost walk's steps (taken off). Returns the bytes in a
-/// buffer the caller frees with [`ee_tech_capture_free`]; the caller appends the node's and tree's states and
-/// commits it under [`ee_tech_capture_walk_tag`].
-pub fn ee_tech_capture_walk(
-    kind: c_long,
-    player_index: c_long,
-    a: c_long,
-    b: c_long,
-    result: c_long,
-    out_size: &mut u32,
-) -> *mut u8 {
+/// the player index, two arguments, the result and the innermost walk's steps (taken off). The caller appends the
+/// node's and tree's states and commits it under [`ee_tech_capture_walk_tag`].
+pub fn capture_walk(kind: c_long, player_index: c_long, a: c_long, b: c_long, result: c_long) -> Vec<u8> {
     let steps = WALKS.with(|w| w.borrow_mut().pop()).unwrap_or_default();
     let mut r = Bytes::default();
     r.i32(kind as i64)
@@ -300,8 +278,7 @@ pub fn ee_tech_capture_walk(
     for v in steps {
         r.i32(v as i64);
     }
-    *out_size = r.0.len() as u32;
-    Box::into_raw(r.0.into_boxed_slice()) as *mut u8
+    r.0
 }
 
 /// The tag of a walk's record: TNMT for the walks other threads ask too (kinds 6 and 10), else TNWK.
@@ -310,17 +287,6 @@ pub fn ee_tech_capture_walk_tag(kind: c_long) -> u32 {
         tag(b"TNMT")
     } else {
         tag(b"TNWK")
-    }
-}
-
-/// Frees a buffer [`ee_tech_capture_walk`] returned.
-///
-/// # Safety
-/// `p` and `size` are a buffer and its size from [`ee_tech_capture_walk`].
-pub unsafe fn ee_tech_capture_free(p: *mut u8, size: u32) {
-    if !p.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, size as usize)) });
     }
 }
 
@@ -439,12 +405,10 @@ fn civ_manager_bytes() -> Bytes {
     r
 }
 
-/// CVMG's head (the manager's and the powers' data and queries) in a buffer the caller frees with
-/// [`ee_tech_capture_free`]; the caller appends the premade civilizations' files and commits it.
-pub fn ee_tech_capture_civ_manager(out_size: &mut u32) -> *mut u8 {
-    let r = civ_manager_bytes();
-    *out_size = r.0.len() as u32;
-    Box::into_raw(r.0.into_boxed_slice()) as *mut u8
+/// CVMG's head (the manager's and the powers' data and queries); the caller appends the premade civilizations'
+/// files and commits it.
+pub fn capture_civ_manager() -> Vec<u8> {
+    civ_manager_bytes().0
 }
 
 #[cfg(test)]
@@ -484,10 +448,8 @@ mod tests {
             mEpochsBeforeWonders: 1,
             ..Default::default()
         };
-        let mut out = [0u8; EE_TECH_CAPTURE_NODE_SIZE as usize];
-        // SAFETY: live records and a buffer of the size
-        let n_bytes = unsafe { ee_tech_capture_node(&n, &d, &t, 15, out.as_mut_ptr()) };
-        assert_eq!(n_bytes, EE_TECH_CAPTURE_NODE_SIZE);
+        let out = capture_node(&n, Some(&d), Some(&t), 15);
+        assert_eq!(out.len() as u32, EE_TECH_CAPTURE_NODE_SIZE);
         assert_eq!(words(&out), [1004, 3, 14, 0x11, 2, 6, 4, 1, 14, 1, 15, 3, 9, 1001, -1, -1, -1]);
         // an epoch's prerequisite flags read 0; no record and no tree: -1s
         d.mID = 2;
@@ -496,9 +458,8 @@ mod tests {
         let r = node_bytes(&n, None, None, 15);
         assert_eq!(words(&r.0)[0], -1);
         assert_eq!(words(&r.0)[11..], [-1, 0, -1, -1, -1, -1]);
-        let mut tr = [0u8; EE_TECH_CAPTURE_TREE_SIZE as usize];
-        // SAFETY: as above
-        unsafe { ee_tech_capture_tree(&t, 2, tr.as_mut_ptr()) };
+        let tr = capture_tree(&t, 2);
+        assert_eq!(tr.len() as u32, EE_TECH_CAPTURE_TREE_SIZE);
         assert_eq!(words(&tr), [2, 4, 1, 14, 1]);
     }
 
@@ -513,11 +474,7 @@ mod tests {
         assert_eq!(words(&out), [5, 15, 1, 2, 1, 3, 4, 3]);
         assert!(EPOCH_STEPS.lock().unwrap().is_empty());
         WALKS.with(|w| w.borrow_mut().push(vec![1004, 2]));
-        let mut size = 0;
-        let p = ee_tech_capture_walk(3, 1, 7, 8, 9, &mut size);
-        // SAFETY: the buffer and its size
-        let b = unsafe { std::slice::from_raw_parts(p, size as usize) }.to_vec();
-        unsafe { ee_tech_capture_free(p, size) };
+        let b = capture_walk(3, 1, 7, 8, 9);
         assert_eq!(words(&b), [3, 1, 7, 8, 9, 1, 1004, 2]);
         assert_eq!(ee_tech_capture_walk_tag(6), tag(b"TNMT"));
         assert_eq!(ee_tech_capture_walk_tag(3), tag(b"TNWK"));
@@ -546,13 +503,8 @@ mod tests {
         text(&mut b, b"ab\0cd");
         assert_eq!(b.0, [2, 0, 0, 0, b'a', b'b']);
         assert_eq!(find_key(&civ::tables(), &civ::rules(), b"nokey"), (false, 0xdeadbeef));
-        let mut size = 0;
-        let p = ee_tech_capture_civ_manager(&mut size);
+        let p = capture_civ_manager();
         assert!(empty());
-        assert_eq!(size as usize, r.0.len());
-        // SAFETY: the buffer and its size
-        assert_eq!(unsafe { std::slice::from_raw_parts(p, size as usize) }, &r.0[..]);
-        // SAFETY: the buffer and its size
-        unsafe { ee_tech_capture_free(p, size) };
+        assert_eq!(p, r.0);
     }
 }

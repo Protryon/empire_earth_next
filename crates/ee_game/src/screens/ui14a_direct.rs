@@ -1013,7 +1013,7 @@ pub(crate) fn mf_node_load(rec: usize, technology: i64) {
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(node: usize, unit: i64) -> bool {
     // SAFETY: the live node's data
-    unsafe { ee_sim::tech::nodes::ee_tech_node_classes_contains(tt::node_data(node), unit as c_long) }
+    unsafe { &*tt::node_data(node) }.contains_class(unit as c_long)
 }
 pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
     let object = tt::button(tt::get(current_tree(), technology as c_long)) as *mut c_void;

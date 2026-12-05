@@ -79,13 +79,12 @@ fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCp
         history: history.iter().map(|&(a, b)| (a as std::os::raw::c_ulong, b as std::os::raw::c_long)).collect(),
         ..Default::default()
     };
-    f.mLists = Box::into_raw(Box::new(l)) as usize as u64;
+    f.mLists = Some(Box::new(l));
     f
 }
 
 fn history_of(f: &EeCpFields) -> Vec<(u32, i32)> {
-    // SAFETY: a record of with_lists
-    unsafe { crate::cp::lists::lists(f) }.history.iter().map(|&(a, b)| (a as u32, b as i32)).collect()
+    f.lists().history.iter().map(|&(a, b)| (a as u32, b as i32)).collect()
 }
 
 fn fresh() -> EeCpFields {
@@ -202,7 +201,7 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
         }
     );
     let mut want = f;
-    want.mLists = g.mLists;
+    want.mLists = g.mLists.clone();
     want.mIsEnableTimeSet = false;
     want.mNextAttackTime = 10_000;
     want.mNextExpansionTime = g.mNextExpansionTime;

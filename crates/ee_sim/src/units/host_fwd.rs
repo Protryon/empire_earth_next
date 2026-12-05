@@ -2880,9 +2880,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 0
             }
             EE_UNITS_UB_NEXT_PART => (*cx(a)).mNextPart as usize as i64,
-            EE_UNITS_UB_TECH_NUM_CLASSES => {
-                crate::tech::nodes::ee_tech_node_classes_count(crate::units::rec::node_data(a)) as i64
-            }
+            EE_UNITS_UB_TECH_NUM_CLASSES => (*crate::units::rec::node_data(a)).class_count() as i64,
             EE_UNITS_UB_PART_LEFT_OUT => i64::from(
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                     crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,

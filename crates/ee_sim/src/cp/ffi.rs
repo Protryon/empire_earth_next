@@ -5,21 +5,10 @@
 
 use std::os::raw::c_long;
 
-use super::fields::EeCpFields;
 use super::influence::{self, EeCpInfluence, EeCpRect};
-use super::timers;
 
 /// The last save version whose computer players hold the deleted C++ managers' blocks in the original's layout.
 pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
-
-/// `ScaleCost`.
-///
-/// # Safety
-/// `p` is a computer player's record.
-pub unsafe fn ee_cp_scale_cost(p: *const EeCpFields, cost: c_long) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { (*p).scale_cost(cost) }
-}
 
 // ---- the influence table (cp::influence; ee/EEInfluenceTable.h is its shim)
 
@@ -37,16 +26,6 @@ pub unsafe fn ee_cp_influence_free(t: *mut EeCpInfluence) {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(t) });
     }
-}
-
-/// `SumValue` (`what` 0) or `SumOthersValue` (1) over the regions of `r`.
-///
-/// # Safety
-/// `t` is a live table.
-pub unsafe fn ee_cp_influence_sum(t: *const EeCpInfluence, what: u32, player: u32, r: EeCpRect) -> c_long {
-    // SAFETY: the caller's contract
-    let t = unsafe { &*t };
-    (if what == 0 { t.sum_value(player, r) } else { t.sum_others_value(player, r) }) as c_long
 }
 
 /// `AddUnit` (`add`) or `RemoveUnit`: the unit's class influence for its owner at tile (x, y).
@@ -84,20 +63,4 @@ pub unsafe fn influence_enemies(
         return 0;
     };
     (if sum { t.sum_enemy_value(&enemies, r) } else { t.enemy_value(&enemies, r.left, r.top) }) as c_long
-}
-
-// ---- the experiment timers and the resource state (cp::timers)
-
-/// At the loaded game's first tick: `what` 0 puts the loaded timers in place (their claim ranges zero), 1 the
-/// loaded resource state's claim ranges.
-pub fn ee_cp_timers_apply(what: u32) {
-    let mut s = timers::STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if what == 0 {
-        if let Some(t) = s.loaded.take() {
-            s.running = t;
-        }
-    } else if let Some((steps, last)) = s.claims.take() {
-        s.running.claim_steps = steps;
-        s.running.claim_last = last;
-    }
 }

@@ -1071,8 +1071,7 @@ pub unsafe fn player(
             }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
                 return Some(if !(*objects(p)).mComputerPlayer.is_null() {
-                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(p as u64) as *const _, a0 as c_long)
-                        as i64
+                    (*crate::cp::fields::fields_of(p as u64)).scale_cost(a0 as c_long) as i64
                 } else {
                     a0
                 });
@@ -1383,7 +1382,7 @@ unsafe fn tech(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) 
             }
             EE_UNITS_PLAYER_CITIZEN_CONTAINS => {
                 let d = (*to::node(get(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i64))).mData;
-                i64::from(crate::tech::nodes::ee_tech_node_classes_contains(d, a[0] as c_long))
+                i64::from((*d).contains_class(a[0] as c_long))
             }
             EE_UNITS_PLAYER_TECH_OBSOLETE => {
                 let n = get(a[0]);

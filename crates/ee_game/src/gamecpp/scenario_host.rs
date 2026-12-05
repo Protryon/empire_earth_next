@@ -1021,7 +1021,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             let node = crate::tech_tree::objects::ee_gamecpp_tech_obj_get(tech_of(a[1]).cast(), id)
                 as *const ee_sim::tech::nodes::EeTechNodeFields;
             let ut = (*ee_sim::units::rec::class(cx_of(a[0]) as u64)).mUnitType as c_long;
-            i64::from(ee_sim::tech::nodes::ee_tech_node_classes_contains((*node).mData, ut))
+            i64::from((*(*node).mData).contains_class(ut))
         }
         EE_SCENARIO_WX_BEHAVIOR_IS => {
             let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
