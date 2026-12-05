@@ -146,7 +146,7 @@ unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize,
         }
         Op::FireEvent => {
             // SAFETY: the object fires an event code of the enum
-            let e = unsafe { std::mem::transmute::<u32, crate::guihost::EeWonGuiEvent>(a as u32) };
+            let e = crate::guihost::EeWonGuiEvent::from_u32(a as u32).unwrap();
             let ty = crate::guihost::ee_won_gui_event_type(e);
             let w = expect(&format!("{n} fire {ty} -> "));
             let action: i32 = w.first().and_then(|x| x.parse().ok()).unwrap_or(0);

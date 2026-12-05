@@ -25,11 +25,7 @@ pub(crate) fn root_obj(c: isize) -> *const crate::rootobj::EeWonRoot {
         return std::ptr::null();
     }
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    if ct.is_null() {
-        return std::ptr::null();
-    }
-    // SAFETY: the component's live container
-    unsafe { (*ct).root.get() }
+    crate::ctobj::ct_root(ct)
 }
 
 /// A member of the C++ object `c` at `at` (a pointer-sized one).
@@ -62,8 +58,7 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
         K::RootAddBG => {
             let r = root_obj(b);
             if !r.is_null() {
-                // SAFETY: the root's live Rust root
-                unsafe { crate::rootobj::ee_won_root_call(r, crate::rootobj::EeWonRootCall::AddBG, c, 0, 0) };
+                crate::rootobj::ee_won_root_call(r, crate::rootobj::EeWonRootCall::AddBG, c, 0, 0);
             }
             0
         }
@@ -83,7 +78,7 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
                 _ => (Gc::SetTranslucentColor, c, d),
             };
             // SAFETY: the grabber's live Rust grabber
-            let r = unsafe { ee_won_grab_call(g, call, x, y) };
+            let r = ee_won_grab_call(g, call, x, y);
             if k == K::GNeedDrawBG {
                 isize::from(r != 0)
             } else {
@@ -121,6 +116,11 @@ pub(crate) mod plat {
 /// The platform's clipboard calls (PlatWindow.h; WindowManager.cpp's kClipFns until R6 WON GUI round 47).
 fn clip_fns() -> crate::clipobj::EeWonClipFns {
     crate::clipobj::EeWonClipFns { get: plat::PlatClipboardGetText, set: plat::PlatClipboardSetText, free: plat::free }
+}
+
+/// `c`'s Rust object of `kind` as its type (handle-table backed, safe).
+fn hobj<T: crate::handles::Handled>(c: isize, kind: G) -> Option<std::sync::Arc<T>> {
+    crate::registry::lookup::<T>(c, kind)
 }
 
 /// `c`'s Rust object of `kind` as its type.
@@ -163,7 +163,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0) })
         }
         // `((ScrollArea*)a)->IsRectVisible(*b)` (a viewport whose area was never set: none, not visible)
-        Op::VpAreaRectVisible => match obj::<crate::paneobj::EeWonScrollPane>(a, G::Pane) {
+        Op::VpAreaRectVisible => match hobj::<crate::paneobj::EeWonScrollPane>(a, G::Pane) {
             Some(p) => isize::from(p.call(crate::paneobj::EeWonPaneCall::IsRectVisible, b, 0, 0) != 0),
             None => 0,
         },
@@ -178,10 +178,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             let p = crate::compmem::get(comp).parent;
             let ct = if p == 0 { 0 } else { crate::compmem::get(p).ct };
             if ct != 0 {
-                // SAFETY: the parent's live container
-                unsafe {
-                    crate::ctobj::ee_won_ct_call(ct as *const _, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0)
-                };
+                crate::ctobj::ct_call(ct as *const _, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0);
             }
             0
         }
@@ -224,13 +221,11 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
                 }
                 Op::TipExists => isize::from(tip != 0),
                 Op::TipDo => {
-                    // SAFETY: the list's live tip (the ops' contract: TipExists first)
-                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::DoTip, a) };
+                    ee_won_tip_call(tip as *mut c_void, None, T::DoTip, a);
                     0
                 }
                 _ => {
-                    // SAFETY: as above
-                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::EndTip, 0) };
+                    ee_won_tip_call(tip as *mut c_void, None, T::EndTip, 0);
                     0
                 }
             }
@@ -250,10 +245,13 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `AddLayoutPoint((LayoutPoint*)a)`
         Op::TabAddLayoutPoint => {
             let ct = crate::compmem::get(comp).ct as *const crate::ctobj::EeWonContainer;
-            // SAFETY: the control's live container
-            z(unsafe {
-                crate::ctobj::ee_won_ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0)
-            })
+            z(crate::ctobj::ee_won_ct_layout_call(
+                ct,
+                crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
+                a,
+                0,
+                0,
+            ))
         }
         // `static_cast<Button*>(a)->GetText() == *(const GUIString*)b`
         Op::TabTextIs => isize::from(crate::guistring::compare(&text(kc(a, KC::ButtonText, 0, 0, 0)), &text(b)) == 0),
@@ -266,10 +264,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
                 return Some(0);
             }
             let item = crate::compmade::new_text_item(a);
-            // SAFETY: the list area's live Rust list
-            unsafe {
-                crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
-            }
+            crate::listobj::list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
         }
         // ---- the component services every widget's host gave (GuiHost.cpp's ComponentOp)
         // `mParent->SetCursor(CursorOf(a))`
@@ -362,8 +357,8 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
     if c == 0 {
         return 0;
     }
-    let multi = obj::<EeWonMulti>(c, G::Multi);
-    let list = obj::<EeWonList>(c, G::List);
+    let multi = hobj::<EeWonMulti>(c, G::Multi);
+    let list = hobj::<EeWonList>(c, G::List);
     match v {
         V::AdjustPosition | V::ScrollPaint => {
             let adjust = v == V::AdjustPosition;
@@ -377,7 +372,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(l) = list {
                 return l.call(if adjust { L::AdjustPosition } else { L::ScrollPaint }, a, 0, 0);
             }
-            match obj::<crate::paneobj::EeWonScrollPane>(c, G::Pane) {
+            match hobj::<crate::paneobj::EeWonScrollPane>(c, G::Pane) {
                 Some(p) if adjust => p.call(crate::paneobj::EeWonPaneCall::AdjustPosition, a, 0, 0),
                 _ => 0,
             }
@@ -386,12 +381,12 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(m) = multi {
                 return m.call(M::NotifyMouseItemGone, 0, 0, 0);
             }
-            if let Some(t) = obj::<crate::treeobj::EeWonTree>(c, G::Tree) {
+            if let Some(t) = hobj::<crate::treeobj::EeWonTree>(c, G::Tree) {
                 return t.call(crate::treeobj::EeWonTreeCall::NotifyMouseItemGone, 0, 0, 0);
             }
             list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))
         }
-        V::ListSelChangedHook => obj::<crate::menuobj::EeWonMenu>(c, G::Menu)
+        V::ListSelChangedHook => hobj::<crate::menuobj::EeWonMenu>(c, G::Menu)
             .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
         V::Sort => {
             if !find(c, G::Tree).is_null() {
@@ -399,7 +394,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             }
             list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))
         }
-        V::NotifyScrollChange => obj::<crate::scrollerobj::EeWonScroller>(c, G::Scroller)
+        V::NotifyScrollChange => hobj::<crate::scrollerobj::EeWonScroller>(c, G::Scroller)
             .map_or(0, |s| s.call(crate::scrollerobj::EeWonScrollerCall::NotifyScrollChange, a, 0, 0)),
     }
 }
@@ -485,9 +480,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
         return None;
     }
     let call = |o: *const c_void, f: &dyn Fn(*const c_void) -> isize| if o.is_null() { 0 } else { f(o) };
-    // SAFETY (the closures below): each the game's live widget's Rust object of its kind
     let area_of = |s: isize| {
-        call(find(s, G::Scroller), &|o| unsafe {
+        call(find(s, G::Scroller), &|o| {
             crate::scrollerobj::ee_won_scroller_call(
                 o as _,
                 crate::scrollerobj::EeWonScrollerCall::GetScrollArea,
@@ -498,7 +492,7 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
         })
     };
     let bar_of = |s: isize, v: bool| {
-        call(find(s, G::Scroller), &|o| unsafe {
+        call(find(s, G::Scroller), &|o| {
             crate::scrollerobj::ee_won_scroller_call(
                 o as _,
                 crate::scrollerobj::EeWonScrollerCall::GetScrollbar,
@@ -536,15 +530,15 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
             0
         }
         x if x == L::SetLeftPad as isize => {
-            call(find(b, G::Input), &|o| unsafe {
-                crate::inputobj::ee_won_input_call(o as _, crate::inputobj::EeWonInputCall::SetLeftPad, c, 0, 0)
+            call(find(b, G::Input), &|o| {
+                crate::inputobj::input_call(o as _, crate::inputobj::EeWonInputCall::SetLeftPad, c, 0, 0)
             });
             0
         }
-        x if x == L::ListCount as isize => call(find(b, G::List), &|o| unsafe {
-            crate::listobj::ee_won_list_call(o as _, crate::listobj::EeWonListCall::NumItems, 0, 0, 0)
+        x if x == L::ListCount as isize => call(find(b, G::List), &|o| {
+            crate::listobj::list_call(o as _, crate::listobj::EeWonListCall::NumItems, 0, 0, 0)
         }),
-        x if x == L::ListTotalWidth as isize => call(find(b, G::Pane), &|o| unsafe {
+        x if x == L::ListTotalWidth as isize => call(find(b, G::Pane), &|o| {
             crate::paneobj::ee_won_pane_call(
                 o as _,
                 crate::paneobj::EeWonPaneCall::GetField,
@@ -555,8 +549,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
         }) as i32 as isize,
         x if x == L::SetColumnWidth as isize => {
             let area = area_of(me);
-            call(find(area, G::Multi), &|o| unsafe {
-                crate::multiobj::ee_won_multi_call(o as _, crate::multiobj::EeWonMultiCall::SetColumnWidth, b, c, 0)
+            call(find(area, G::Multi), &|o| {
+                crate::multiobj::multi_call(o as _, crate::multiobj::EeWonMultiCall::SetColumnWidth, b, c, 0)
             });
             0
         }
@@ -708,7 +702,7 @@ macro_rules! small_layer {
 small_layer!(tip_layer, |me, k, a| {
     (k == KC::Paint).then(|| {
         // SAFETY: the layer's live tip and its paint's Graphics
-        unsafe { crate::tipobj::ee_won_tip_call(me, None, crate::tipobj::EeWonTipCall::Paint, a) };
+        crate::tipobj::ee_won_tip_call(me, None, crate::tipobj::EeWonTipCall::Paint, a);
         0
     })
 });
@@ -736,18 +730,15 @@ small_layer!(browser_layer, |me, k, _a| {
     (k == KC::AddedToParent).then(|| {
         // SAFETY: the layer's live browser: its Rust record after its view
         let b = unsafe { member(me as isize, crate::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>()) };
-        // SAFETY: the browser's live Rust record
-        unsafe {
-            crate::browserobj::ee_won_browser_call(
-                b as *const crate::browserobj::EeWonBrowser,
-                crate::browserobj::EeWonBrowserCall::AddedToParent,
-                0,
-                0,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::browserobj::browser_call(
+            b as *const crate::browserobj::EeWonBrowser,
+            crate::browserobj::EeWonBrowserCall::AddedToParent,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
         0
     })
 });
@@ -760,10 +751,7 @@ small_layer!(ms_text_layer, |me, k, a| {
             crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::SetText, a)?;
             let o = find(me as isize, G::MsButton);
             if !o.is_null() {
-                // SAFETY: the button's live Rust MS button
-                unsafe {
-                    crate::msbtnobj::ee_won_msbtn_call(o as _, crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0)
-                };
+                crate::msbtnobj::ee_won_msbtn_call(o as _, crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0);
             }
             Some(0)
         }

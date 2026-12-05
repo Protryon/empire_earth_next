@@ -14,8 +14,9 @@
 //! Every method is the original's statements in order with the calls out at the same points (`guimulti` and
 //! `guidraw` keep the decisions). The states are behind `RefCell`s never borrowed across a call out.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use crate::compmem as mem;
 use crate::compobj::comp;
@@ -136,10 +137,18 @@ pub enum EeWonMultiCall {
 
 /// The Rust MultiListArea.
 pub struct EeWonMulti {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    list: *const EeWonList,
+    list: usize,
     st: RefCell<MultiState>,
+}
+
+static MULTI_TABLE: HandleTable<EeWonMulti> = HandleTable::new(15);
+
+impl Handled for EeWonMulti {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &MULTI_TABLE
+    }
 }
 
 impl EeWonMulti {
@@ -147,9 +156,9 @@ impl EeWonMulti {
     /// list's own Rust ListArea (its base).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
         EeWonMulti {
-            comp,
+            comp: comp as usize,
             host,
-            list,
+            list: list as usize,
             st: RefCell::new(MultiState {
                 cols: Vec::new(),
                 sort_col_func: 0,
@@ -174,7 +183,7 @@ impl EeWonMulti {
         {
             return r;
         }
-        call_host(self.host, self.comp, op, a, b, c, d)
+        call_host(self.host, self.comp as *mut c_void, op, a, b, c, d)
     }
     fn op1(&self, op: Op, a: isize) -> isize {
         self.op(op, a, 0, 0, 0)
@@ -184,12 +193,7 @@ impl EeWonMulti {
     }
     /// The ListArea base (the Rust list).
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        if self.list.is_null() {
-            return 0;
-        }
-        // SAFETY: the list's Rust object lives as long as the C++ list (the base's destructor frees it after this
-        // one); a shared reference: the calls out re-enter through it
-        unsafe { (*self.list).call(c, a, b, cc) }
+        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
     }
     fn ncols(&self) -> usize {
         self.st.borrow().cols.len()
@@ -464,16 +468,19 @@ impl EeWonMulti {
         }
         0
     }
-}
-
-impl Drop for EeWonMulti {
-    fn drop(&mut self) {
+    fn destroy(&self) {
         let gone = std::mem::take(&mut self.st.borrow_mut().cols);
         for c in gone {
             if c.viewport != 0 {
                 self.op1(Op::ChildRelease, c.viewport);
             }
         }
+    }
+}
+
+impl Drop for EeWonMulti {
+    fn drop(&mut self) {
+        self.destroy();
     }
 }
 
@@ -522,6 +529,14 @@ pub struct EeWonMRow {
     /// the row's own host: the item ops of `SetPos` and the cells' references (`ItemHold` / `ItemRelease`)
     host: EeWonGuiHostFn,
     cells: RefCell<Vec<isize>>,
+}
+
+static MROW_TABLE: HandleTable<EeWonMRow> = HandleTable::new(16);
+
+impl Handled for EeWonMRow {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &MROW_TABLE
+    }
 }
 
 impl EeWonMRow {
@@ -788,16 +803,19 @@ impl EeWonMRow {
         }
         0
     }
-}
-
-impl Drop for EeWonMRow {
-    fn drop(&mut self) {
+    fn destroy(&self) {
         let gone = std::mem::take(&mut *self.cells.borrow_mut());
         for cell in gone {
             if cell != 0 {
                 self.own(Op::ItemRelease, cell, 0);
             }
         }
+    }
+}
+
+impl Drop for EeWonMRow {
+    fn drop(&mut self) {
+        self.destroy();
     }
 }
 
@@ -854,9 +872,17 @@ pub enum EeWonMHeadCall {
 
 /// The Rust MultiListHeader.
 pub struct EeWonMHead {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<HeaderState>,
+}
+
+static MHEAD_TABLE: HandleTable<EeWonMHead> = HandleTable::new(17);
+
+impl Handled for EeWonMHead {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &MHEAD_TABLE
+    }
 }
 
 impl EeWonMHead {
@@ -864,7 +890,7 @@ impl EeWonMHead {
     /// list (`SetMultiListArea`).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonMHead {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(HeaderState {
                 cols: Vec::new(),
@@ -884,7 +910,7 @@ impl EeWonMHead {
         {
             return r;
         }
-        call_host(self.host, self.comp, op, a, b, c, 0)
+        call_host(self.host, self.comp as *mut c_void, op, a, b, c, 0)
     }
     fn op1(&self, op: Op, a: isize) -> isize {
         self.op(op, a, 0, 0)
@@ -893,10 +919,9 @@ impl EeWonMHead {
         self.op(Op::Get, f as isize, 0, 0) as i32
     }
     /// The list's Rust object (the list is set).
-    fn multi(&self, list: isize) -> &EeWonMulti {
-        let m = self.op1(Op::MultiOf, list) as *const EeWonMulti;
-        // SAFETY: the header's list is live while it is attached; a shared reference (the calls out re-enter)
-        unsafe { &*m }
+    fn multi(&self, list: isize) -> Arc<EeWonMulti> {
+        let m = self.op1(Op::MultiOf, list) as usize;
+        handles::lookup::<EeWonMulti>(m).expect("live multi list")
     }
 
     pub fn set_multi_list_area(&self, list: isize) {
@@ -1139,20 +1164,31 @@ pub extern "C" fn ee_won_multi_new(
     host: EeWonGuiHostFn,
     list: *const EeWonList,
 ) -> *mut EeWonMulti {
-    let made = Box::into_raw(Box::new(EeWonMulti::new(component, host, list)));
+    let made = handles::insert(EeWonMulti::new(component, host, list));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Multi, made as *const std::ffi::c_void);
     made
+}
+
+/// Safe internal free for a Rust MultiListArea handle.
+pub(crate) fn multi_free(multi: *mut EeWonMulti) {
+    if !multi.is_null() {
+        crate::registry::unregister(multi as *const std::ffi::c_void);
+        if let Some(m) = handles::remove::<EeWonMulti>(multi as usize) {
+            m.destroy();
+        }
+    }
+}
+
+/// Safe internal call for a Rust MultiListArea handle.
+pub(crate) fn multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonMulti>(multi as usize).map_or(0, |m| m.call(call, a, b, c))
 }
 
 /// # Safety
 /// `multi` came from `ee_won_multi_new` (or is NULL) and is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_multi_free(multi: *mut EeWonMulti) {
-    if !multi.is_null() {
-        crate::registry::unregister(multi as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(multi) });
-    }
+    multi_free(multi);
 }
 
 /// One of MultiListArea's methods (`EeWonMultiCall`).
@@ -1167,36 +1203,29 @@ pub unsafe extern "C" fn ee_won_multi_call(
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*multi).call(call, a, b, c) }
+    multi_call(multi, call, a, b, c)
 }
 
 /// A new Rust MultiListItem for the C++ row `component`; `host` gives the cells' references.
-#[no_mangle]
-pub extern "C" fn ee_won_mrow_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMRow {
-    let made = Box::into_raw(Box::new(EeWonMRow::new(component, host)));
+pub fn ee_won_mrow_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMRow {
+    let made = handles::insert(EeWonMRow::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::MRow, made as *const c_void);
     made
 }
 
-/// # Safety
-/// `row` came from `ee_won_mrow_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_mrow_free(row: *mut EeWonMRow) {
+/// Frees a Rust MultiListItem (`row` came from `ee_won_mrow_new`, or is NULL).
+pub fn ee_won_mrow_free(row: *mut EeWonMRow) {
     if !row.is_null() {
         crate::registry::unregister(row as *const c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(row) });
+        if let Some(r) = handles::remove::<EeWonMRow>(row as usize) {
+            r.destroy();
+        }
     }
 }
 
 /// One of MultiListItem's methods (`EeWonMRowCall`); `multi` is the row's list's Rust object (NULL for the calls
 /// that need no list).
-///
-/// # Safety
-/// `row` is live; `multi` is live or NULL; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_mrow_call(
+pub fn ee_won_mrow_call(
     row: *const EeWonMRow,
     multi: *const EeWonMulti,
     call: EeWonMRowCall,
@@ -1204,27 +1233,37 @@ pub unsafe extern "C" fn ee_won_mrow_call(
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract)
-    unsafe { (*row).call(multi.as_ref(), call, a, b, c) }
+    let Some(r) = handles::lookup::<EeWonMRow>(row as usize) else { return 0 };
+    let m = handles::lookup::<EeWonMulti>(multi as usize);
+    r.call(m.as_deref(), call, a, b, c)
 }
 
 /// A new Rust MultiListHeader for the C++ `component`, its calls out through `host`.
 #[no_mangle]
 pub extern "C" fn ee_won_mhead_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMHead {
-    let made = Box::into_raw(Box::new(EeWonMHead::new(component, host)));
+    let made = handles::insert(EeWonMHead::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::MHead, made as *const c_void);
     made
+}
+
+/// Safe internal free for a Rust MultiListHeader handle.
+pub(crate) fn mhead_free(head: *mut EeWonMHead) {
+    if !head.is_null() {
+        crate::registry::unregister(head as *const c_void);
+        drop(handles::remove::<EeWonMHead>(head as usize));
+    }
+}
+
+/// Safe internal call for a Rust MultiListHeader handle.
+pub(crate) fn mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonMHead>(head as usize).map_or(0, |h| h.call(call, a, b, c))
 }
 
 /// # Safety
 /// `head` came from `ee_won_mhead_new` (or is NULL) and is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_mhead_free(head: *mut EeWonMHead) {
-    if !head.is_null() {
-        crate::registry::unregister(head as *const c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(head) });
-    }
+    mhead_free(head);
 }
 
 /// One of MultiListHeader's methods (`EeWonMHeadCall`).
@@ -1239,8 +1278,7 @@ pub unsafe extern "C" fn ee_won_mhead_call(
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract)
-    unsafe { (*head).call(call, a, b, c) }
+    mhead_call(head, call, a, b, c)
 }
 
 #[cfg(test)]

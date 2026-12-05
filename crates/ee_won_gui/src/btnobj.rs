@@ -513,10 +513,9 @@ impl EeWonButton {
         if parent == 0 {
             return;
         }
-        let ct = self.op1(Op::CtContainerOf, parent) as *const EeWonContainer;
-        if !ct.is_null() {
-            // SAFETY: the parent's Rust container lives as long as the parent
-            unsafe { &*ct }.set_field(EeWonCtField::HasUsedDialogKeys as i32, 1);
+        let ct = self.op1(Op::CtContainerOf, parent) as usize;
+        if let Some(ct) = crate::handles::lookup::<EeWonContainer>(ct) {
+            ct.set_field(EeWonCtField::HasUsedDialogKeys as i32, 1);
         }
     }
 
@@ -727,13 +726,6 @@ pub unsafe extern "C" fn ee_won_btn_call(
 ) -> isize {
     // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
     unsafe { (*btn).call(call, a, b, c) }
-}
-
-/// One of Button's static functions (`EeWonBtnStatic`; `a` a `Button*` as a `Component*`), its calls out through
-/// `host` with a NULL component.
-#[no_mangle]
-pub extern "C" fn ee_won_btn_static(host: EeWonGuiHostFn, call: EeWonBtnStatic, a: isize) -> isize {
-    static_call(host, call, a)
 }
 
 #[cfg(test)]

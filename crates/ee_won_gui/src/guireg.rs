@@ -358,21 +358,10 @@ pub type EeWonGuiRegHostFn = Option<unsafe extern "C" fn(entry: EeWonGuiReg) -> 
 /// The control ids `WONGUIConfig_Init` registers last (WONLobbyGUI.h `ControlId_Ok`, `ControlId_Cancel`).
 const CONTROL_IDS: [(&str, i32); 2] = [("Ok", 100001), ("Cancel", 100002)];
 
-/// The game's `RegHost`, registered once at static initialisation (WindowManager.cpp).
-static REG_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_config_set_reg_host(host: EeWonGuiRegHostFn) {
-    REG_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
-}
-
-/// Runs `WONGUIConfig_Init` using the registered `RegHost`.
+/// Runs `WONGUIConfig_Init` with no C++ `RegHost` (in pure-Rust mode every entry is Rust-made).
 pub fn game_config_init() {
-    let h = REG_HOST.load(std::sync::atomic::Ordering::Acquire);
-    // SAFETY: stored by `ee_won_gui_config_set_reg_host`
-    let host: EeWonGuiRegHostFn = (h != 0).then(|| unsafe { std::mem::transmute(h) });
-    // SAFETY: `host` is the game's `RegHost`
-    unsafe { ee_won_gui_config_init(host) };
+    // SAFETY: `None` host is valid in real-game mode
+    unsafe { ee_won_gui_config_init(None) };
 }
 
 /// `WONGUIConfig_Init`: every entry's allocator added (the first of a name stays), then the control ids.
@@ -408,12 +397,8 @@ mod tests {
         assert_eq!(NAMES.len(), EeWonGuiReg::WONFrameComponent as usize + 1);
         for (i, (e, _, _)) in ENTRIES.iter().enumerate() {
             assert_eq!(*e as usize, i);
+            assert_eq!(&format!("{e:?}"), NAMES[i]);
         }
         assert_eq!(format!("{:?}", EeWonGuiReg::MS3DFrame), NAMES[EeWonGuiReg::MS3DFrame as usize]);
-        for (i, n) in NAMES.iter().enumerate() {
-            // SAFETY: in range (above)
-            let e = unsafe { std::mem::transmute::<u32, EeWonGuiReg>(i as u32) };
-            assert_eq!(&format!("{e:?}"), n);
-        }
     }
 }

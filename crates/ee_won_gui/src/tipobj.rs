@@ -228,11 +228,11 @@ impl EeWonTip {
                 ListVertOffset => crate::leafpaint::list_field(list, F::VertOffset)?,
                 // the list's ScrollPaint (its virtual: a multi-column list's, else ListArea's; R6 WON GUI round 41)
                 ScrollPaint => {
-                    use crate::registry::{get, EeWonGuiKind as Kind};
-                    if let Some(m) = get::<crate::multiobj::EeWonMulti>(list, Kind::Multi) {
+                    use crate::registry::EeWonGuiKind as Kind;
+                    if let Some(m) = crate::registry::lookup::<crate::multiobj::EeWonMulti>(list, Kind::Multi) {
                         m.call(crate::multiobj::EeWonMultiCall::ScrollPaint, a, 0, 0);
                     } else {
-                        get::<crate::listobj::EeWonList>(list, Kind::List)?.call(
+                        crate::registry::lookup::<crate::listobj::EeWonList>(list, Kind::List)?.call(
                             crate::listobj::EeWonListCall::ScrollPaint,
                             a,
                             0,
@@ -344,11 +344,8 @@ impl EeWonTip {
 }
 
 /// One of the class's methods (`EeWonTipCall`) on the C++ tip `me` through its host.
-///
-/// # Safety
-/// `host` answers `me`'s ops; the argument as the call says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tip_call(me: *mut c_void, host: EeWonTipHostFn, c: EeWonTipCall, a: isize) {
+pub extern "C" fn ee_won_tip_call(me: *mut c_void, host: EeWonTipHostFn, c: EeWonTipCall, a: isize) {
     EeWonTip::new(me, host).call(c, a)
 }
 

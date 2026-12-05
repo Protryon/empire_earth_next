@@ -148,40 +148,66 @@ macro_rules! comp_layer {
     };
 }
 
+macro_rules! comp_layer_safe {
+    ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($call:ident => $var:expr),+ $(,)? }) => {
+        pub(crate) extern "C" fn $name(
+            obj: *mut c_void,
+            _comp: *mut c_void,
+            call: EeWonCompCall,
+            $a: isize,
+            $b: isize,
+            $c: isize,
+            handled: *mut bool,
+        ) -> isize {
+            let $v = match call {
+                $(EeWonCompCall::$call => $var,)+
+                _ => {
+                    // SAFETY: the dispatcher's own `handled` flag
+                    unsafe { *handled = false };
+                    return 0;
+                }
+            };
+            let $o = obj as *const $obj;
+            let _ = ($a, $b, $c);
+            $body
+        }
+    };
+}
+
 // ---- the widget families' layers (R6 WON GUI round 45: their C++ forwards of Component's and Container's calls
 // went); each is pushed when the family's object registers (registry.rs) and popped when it unregisters
 use crate::barobj::{ee_won_bar_call, EeWonBarCall as Bar, EeWonScrollbar};
 use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
 use crate::comboobj::{ee_won_combo_call, EeWonComboBox, EeWonComboCall as Combo};
-use crate::dialogobj::{ee_won_dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
-use crate::inputobj::{ee_won_input_call, EeWonInput, EeWonInputCall as In};
+use crate::dialogobj::{dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
+use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{ee_won_label_call, EeWonLabel, EeWonLabelCall as Lab};
-use crate::listobj::{ee_won_list_call, EeWonList, EeWonListCall as List};
+use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
 use crate::menuobj::{ee_won_menu_call, EeWonMenu, EeWonMenuCall as Menu};
 use crate::msbtnobj::{ee_won_msbtn_call, EeWonMsBtnCall as Msb, EeWonMsButton};
 use crate::multiobj::{
-    ee_won_mhead_call, ee_won_multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
+    mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
 };
 use crate::paneobj::{ee_won_pane_call, EeWonPaneCall as Pane, EeWonScrollPane};
 use crate::scrollerobj::{ee_won_scroller_call, EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{ee_won_split_call, EeWonSplitCall as Split, EeWonSplitter};
 use crate::tabobj::{
-    ee_won_tab_call, ee_won_tabbar_call, EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl,
+    ee_won_tabbar_call, tab_call, EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl,
 };
 use crate::textobj::{ee_won_text_call, EeWonText, EeWonTextCall as Text};
 use crate::treeobj::{ee_won_tree_call, EeWonTree, EeWonTreeCall as Tree};
 use crate::wonbtnobj::{ee_won_wonbtn_call, EeWonWbCall as Wb, EeWonWonButton};
 
-comp_layer!(pane_layer, EeWonScrollPane, |o, v, a, b, c| ee_won_pane_call(o, v, a, b, c), {
+comp_layer_safe!(pane_layer, EeWonScrollPane, |o, v, a, b, c| ee_won_pane_call(o, v, a, b, c), {
     SizeChanged => Pane::SizeChanged, DesiredSize => Pane::DesiredSize, MouseWheel => Pane::MouseWheel,
     Paint => Pane::Paint,
 });
-comp_layer!(input_layer, EeWonInput, |o, v, a, b, c| ee_won_input_call(o, v, a, b, c), {
+comp_layer_safe!(input_layer, EeWonInput, |o, v, a, b, c| input_call(o, v, a, b, c), {
     SizeChanged => In::SizeChanged, DesiredSize => In::DesiredSize, GotFocus => In::GotFocus, LostFocus => In::LostFocus,
     MouseDown => In::MouseDown, MouseUp => In::MouseUp, MouseExit => In::MouseExit, MouseDrag => In::MouseDrag,
     TimerEvent => In::TimerEvent, KeyChar => In::KeyChar, KeyDown => In::KeyDown, Paint => In::Paint,
 });
-comp_layer!(label_layer, EeWonLabel, |o, v, a, b, c| ee_won_label_call(o, v, a, b, c), {
+comp_layer_safe!(label_layer, EeWonLabel, |o, v, a, b, c| ee_won_label_call(o, v, a, b, c), {
     SizeChanged => Lab::SizeChanged, DesiredSize => Lab::DesiredSize, Paint => Lab::Paint,
 });
 comp_layer!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(o, v, a, b, c), {
@@ -190,34 +216,34 @@ comp_layer!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(o, v, a, b, 
     LostFocus => Btn::LostFocus, KeyUp => Btn::KeyUp, KeyDown => Btn::KeyDown, TimerEvent => Btn::TimerEvent,
     MouseHover => Btn::MouseHover,
 });
-comp_layer!(msbtn_layer, EeWonMsButton, |o, v, a, b, c| ee_won_msbtn_call(o, v, a, b, c), {
+comp_layer_safe!(msbtn_layer, EeWonMsButton, |o, v, a, b, c| ee_won_msbtn_call(o, v, a, b, c), {
     SizeChanged => Msb::SizeChanged, DesiredSize => Msb::DesiredSize,
 });
-comp_layer!(wonbtn_layer, EeWonWonButton, |o, v, a, b, c| ee_won_wonbtn_call(o, v, a, b, c, 0), {
+comp_layer_safe!(wonbtn_layer, EeWonWonButton, |o, v, a, b, c| ee_won_wonbtn_call(o, v, a, b, c, 0), {
     SizeChanged => Wb::SizeChanged, DesiredSize => Wb::DesiredSize, Paint => Wb::Paint, SetTextHook => Wb::SetTextHook,
     ButtonText => Wb::GetText,
 });
-comp_layer!(combo_layer, EeWonComboBox, |o, v, a, b, c| ee_won_combo_call(o, v, a, b, c), {
+comp_layer_safe!(combo_layer, EeWonComboBox, |o, v, a, b, c| ee_won_combo_call(o, v, a, b, c), {
     SizeChanged => Combo::SizeChanged, MouseDown => Combo::MouseDown, MouseWheel => Combo::MouseWheel,
     GotFocus => Combo::GotFocus, LostFocus => Combo::LostFocus, KeyDown => Combo::KeyDown,
     AddedToParent => Combo::AddedToParent, HandleEvent => Combo::HandleComponentEvent, SetEnabled => Combo::SetEnabled,
 });
-comp_layer!(list_layer, EeWonList, |o, v, a, b, c| ee_won_list_call(o, v, a, b, c), {
+comp_layer_safe!(list_layer, EeWonList, |o, v, a, b, c| list_call(o, v, a, b, c), {
     SizeChanged => List::SizeChanged, MouseEnter => List::MouseEnter, MouseExit => List::MouseExit,
     MouseDown => List::MouseDown, MouseUp => List::MouseUp, MouseMove => List::MouseMove, MouseDrag => List::MouseDrag,
     KeyDown => List::KeyDown,
 });
-comp_layer!(multi_layer, EeWonMulti, |o, v, a, b, c| ee_won_multi_call(o, v, a, b, c), {
+comp_layer_safe!(multi_layer, EeWonMulti, |o, v, a, b, c| multi_call(o, v, a, b, c), {
     SizeChanged => Multi::SizeChanged,
 });
-comp_layer!(tree_layer, EeWonTree, |o, v, a, b, c| ee_won_tree_call(o, v, a, b, c), {
+comp_layer_safe!(tree_layer, EeWonTree, |o, v, a, b, c| ee_won_tree_call(o, v, a, b, c), {
     HandleEvent => Tree::HandleEvent,
 });
-comp_layer!(menu_layer, EeWonMenu, |o, v, a, b, c| ee_won_menu_call(o, v, a, b, c), {
+comp_layer_safe!(menu_layer, EeWonMenu, |o, v, a, b, c| ee_won_menu_call(o, v, a, b, c), {
     MouseDown => Menu::MouseDown, MouseUp => Menu::MouseUp, MouseMove => Menu::MouseMove,
     TimerEvent => Menu::TimerEvent, HandleEvent => Menu::HandleEvent,
 });
-comp_layer!(dlg_layer, EeWonDialog, |o, v, a, b, c| ee_won_dlg_call(o, v, a, b, c), {
+comp_layer_safe!(dlg_layer, EeWonDialog, |o, v, a, b, c| dlg_call(o, v, a, b, c), {
     SizeChanged => Dlg::SizeChanged, MouseExit => Dlg::MouseExit, MouseDown => Dlg::MouseDown, MouseUp => Dlg::MouseUp,
     MouseDrag => Dlg::MouseDrag, GotFocus => Dlg::GotFocus, LostFocus => Dlg::LostFocus, KeyDown => Dlg::KeyDown,
     CanClose => Dlg::CanClose, HandleEvent => Dlg::HandleComponentEvent,
@@ -228,29 +254,29 @@ comp_layer!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(o, v, a, b, 
     TimerEvent => Text::TimerEvent, KeyChar => Text::KeyChar, KeyDown => Text::KeyDown,
     NotifyRootVisibility => Text::NotifyRootVisibility,
 });
-comp_layer!(bar_layer, EeWonScrollbar, |o, v, a, b, c| ee_won_bar_call(o, v, a, b, c), {
+comp_layer_safe!(bar_layer, EeWonScrollbar, |o, v, a, b, c| ee_won_bar_call(o, v, a, b, c), {
     SizeChanged => Bar::SizeChanged, MouseDown => Bar::MouseDown, MouseDrag => Bar::MouseDrag,
     AddedToParent => Bar::AddedToParent, HandleEvent => Bar::HandleEvent, SetEnabled => Bar::SetEnabled,
 });
 // (every scroller is a ScrollbarScroller: its AddedToParent and HandleComponentEvent with Scroller's two)
-comp_layer!(scroller_layer, EeWonScroller, |o, v, a, b, c| ee_won_scroller_call(o, v, a, b, c), {
+comp_layer_safe!(scroller_layer, EeWonScroller, |o, v, a, b, c| ee_won_scroller_call(o, v, a, b, c), {
     MouseDown => Scr::MouseDown, MouseWheel => Scr::MouseWheel, AddedToParent => Scr::AddedToParent,
     HandleEvent => Scr::HandleEvent,
 });
-comp_layer!(split_layer, EeWonSplitter, |o, v, a, b, c| ee_won_split_call(o, v, a, b, c), {
+comp_layer_safe!(split_layer, EeWonSplitter, |o, v, a, b, c| ee_won_split_call(o, v, a, b, c), {
     SizeChanged => Split::SizeChanged, MouseDown => Split::MouseDown, MouseUp => Split::MouseUp,
     MouseDrag => Split::MouseDrag, HandleEvent => Split::HandleEvent,
 });
-comp_layer!(mhead_layer, EeWonMHead, |o, v, a, b, c| ee_won_mhead_call(o, v, a, b, c), {
+comp_layer_safe!(mhead_layer, EeWonMHead, |o, v, a, b, c| mhead_call(o, v, a, b, c), {
     SizeChanged => Head::SizeChanged, MouseExit => Head::MouseExit, MouseDown => Head::MouseDown,
     MouseUp => Head::MouseUp, MouseMove => Head::MouseMove, MouseDrag => Head::MouseDrag,
     HandleEvent => Head::HandleEvent,
 });
-comp_layer!(tab_layer, EeWonTabCtrl, |o, v, a, b, c| ee_won_tab_call(o, v, a, b), {
+comp_layer_safe!(tab_layer, EeWonTabCtrl, |o, v, a, b, c| tab_call(o, v, a, b), {
     SizeChanged => Tab::SizeChanged, DesiredSize => Tab::DesiredSize, KeyDown => Tab::KeyDown,
     AddedToParent => Tab::AddedToParent, HandleEvent => Tab::HandleComponentEvent, TabFocus => Tab::TabFocus,
 });
-comp_layer!(tabbar_layer, EeWonTabBar, |o, v, a, b, c| ee_won_tabbar_call(o, v, a), {
+comp_layer_safe!(tabbar_layer, EeWonTabBar, |o, v, a, b, c| ee_won_tabbar_call(o, v, a), {
     HandleEvent => TabBar::HandleComponentEvent,
 });
 
@@ -320,18 +346,6 @@ pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLay
         EeWonPaintLayer::Rectangle3D => crate::gamehost::rect3d_layer,
     });
     push_game(comp, f, std::ptr::null());
-}
-
-/// Pushes a C++ hook layer (`EE_WON_COMP_HOOKS`'s member).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_layer_push(me: *mut c_void, f: EeWonLayerFn) {
-    push(me as isize, f, 0);
-}
-
-/// Pops a C++ hook layer (the member's destructor).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_layer_pop(me: *mut c_void, f: EeWonLayerFn) {
-    pop(me as isize, f);
 }
 
 /// Drops every layer left on a component (`~Component`).

@@ -195,11 +195,9 @@ fn formatted_text_adds_one_segment_a_line() {
         let u: Vec<WChar> = s.encode_utf16().map(|c| c as WChar).collect();
         let n = u.len() as u16;
         let ws = std::mem::size_of::<WChar>() as u32;
-        let mut parts = vec![EeWonTextPart { start: 0, len: 0, line_break: false }; u.len() + 1];
-        // SAFETY: the units and the room
-        let k =
-            unsafe { ee_won_gui_text_split(u.as_ptr() as *const c_void, n, ws, lb, parts.as_mut_ptr(), parts.len()) };
-        let expect: Vec<String> = parts[..k]
+        let wide_u: Vec<u32> = u.iter().map(|&c| c as u32).collect();
+        let parts = split_lines(&wide_u, lb);
+        let expect: Vec<String> = parts
             .iter()
             .map(|p| format!("TextAddPart 77 {} {} {}", p.start, p.len, p.line_break as i32))
             .collect();

@@ -317,8 +317,7 @@ pub(crate) fn new_layout_point() -> isize {
 
 /// Container's constructor on the new component `c` (the Rust container: no host in the game, every op its own).
 fn container(c: isize) {
-    // SAFETY: the new component
-    let ct = unsafe { crate::ctobj::ee_won_ct_make(c as *mut c_void, None, None, false) };
+    let ct = crate::ctobj::ee_won_ct_make(c as *mut c_void, None, None, false);
     // SAFETY: the new component
     unsafe { (*(c as *mut Made)).m.ct = ct as isize };
 }
@@ -487,8 +486,7 @@ pub(crate) fn new_root(window: isize) -> isize {
     let c = make(EeWonMadeClass::Root);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component and its container
-    let r = unsafe { crate::rootobj::ee_won_root_new(c as *mut c_void, None, ct) };
+    let r = crate::rootobj::ee_won_root_new(c as *mut c_void, None, ct);
     // SAFETY: the new component's tail
     unsafe {
         (*(c as *mut Made)).tail[0] = window;
@@ -497,16 +495,9 @@ pub(crate) fn new_root(window: isize) -> isize {
     let k = crate::compobj::comp();
     k.call(c, crate::compobj::EeWonCompCall::SetDefaultCursor, crate::cursorobj::ee_won_cursor_standard(0), 0, 0);
     k.set_flags(c, 0x8 | 0x40000, true);
-    use crate::ctobj::{ee_won_ct_call, EeWonCtCall, EeWonCtField};
-    // SAFETY: its own container
-    unsafe { ee_won_ct_call(ct, EeWonCtCall::SetField, EeWonCtField::IsolateTabFocus as isize, 1, 0) };
+    use crate::ctobj::{ct_call, EeWonCtCall, EeWonCtField};
+    ct_call(ct, EeWonCtCall::SetField, EeWonCtField::IsolateTabFocus as isize, 1, 0);
     c
-}
-
-/// `new RootContainer(window)` for the game's `Window` (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_made_root(window: *mut c_void) -> *mut c_void {
-    new_root(window as isize) as *mut c_void
 }
 
 /// `new TabBar(ctrl)`.
@@ -514,10 +505,7 @@ pub(crate) fn new_tab_bar(ctrl: isize) -> isize {
     let c = make(EeWonMadeClass::TabBar);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component and its container
-    let bar = unsafe {
-        crate::tabobj::ee_won_tabbar_new(c as *mut c_void, None, ct, ctrl as *const crate::tabobj::EeWonTabCtrl)
-    };
+    let bar = crate::tabobj::ee_won_tabbar_new(c as *mut c_void, None, ct, ctrl as *const crate::tabobj::EeWonTabCtrl);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = bar as isize };
     c
@@ -529,8 +517,7 @@ pub(crate) fn new_viewport(area: isize) -> isize {
     let c = make(EeWonMadeClass::Viewport);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component's container
-    unsafe { crate::ctobj::ee_won_ct_call(ct, crate::ctobj::EeWonCtCall::SetViewportArea, area, 0, 0) };
+    crate::ctobj::ct_call(ct, crate::ctobj::EeWonCtCall::SetViewportArea, area, 0, 0);
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Viewport);
     c
 }
@@ -562,8 +549,7 @@ fn new_combo_box() -> isize {
     let c = make(EeWonMadeClass::ComboBox);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component and its container
-    let b = unsafe { crate::comboobj::ee_won_combo_make(c as *mut c_void, None, ct) };
+    let b = crate::comboobj::ee_won_combo_make(c as *mut c_void, None, ct);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[COMBO_RUST] = b as isize };
     c
@@ -904,16 +890,13 @@ pub unsafe extern "C" fn ee_won_text_area_op(
             crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0)
         },
         O::Reset => unsafe { crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0) },
-        // SAFETY: its own Rust scroll area
-        O::SetOffsets => unsafe {
-            crate::paneobj::ee_won_pane_call(
-                word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
-                crate::paneobj::EeWonPaneCall::SetOffsets,
-                a,
-                b,
-                0,
-            )
-        },
+        O::SetOffsets => crate::paneobj::ee_won_pane_call(
+            word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
+            crate::paneobj::EeWonPaneCall::SetOffsets,
+            a,
+            b,
+            0,
+        ),
     }
 }
 
@@ -1010,8 +993,7 @@ pub unsafe extern "C" fn ee_won_label_made_call(
     b: isize,
 ) -> isize {
     let Some((_, label)) = label_parts(c as isize) else { return 0 };
-    // SAFETY: the label's own Rust label (the contract)
-    unsafe { crate::labelobj::ee_won_label_call(label, call, a, b, 0) }
+    crate::labelobj::ee_won_label_call(label, call, a, b, 0)
 }
 
 /// A Rust-made label's wrapped text (`mWrappedText`: borrowed), NULL for a component that is not a label.
@@ -1107,17 +1089,16 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
 fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
     let sub = m.tail[list_at::SUB];
     match class {
-        // SAFETY (the three): the list's own subclass object, freed once
-        EeWonMadeClass::MultiListArea => unsafe { crate::multiobj::ee_won_multi_free(sub as *mut _) },
-        EeWonMadeClass::TreeArea => unsafe { crate::treeobj::ee_won_tree_free(sub as *mut _) },
-        EeWonMadeClass::PopupMenu => unsafe { crate::menuobj::ee_won_menu_free(sub as *mut _) },
+        EeWonMadeClass::MultiListArea => crate::multiobj::multi_free(sub as *mut _),
+        EeWonMadeClass::TreeArea => crate::treeobj::ee_won_tree_free(sub as *mut _),
+        EeWonMadeClass::PopupMenu => crate::menuobj::ee_won_menu_free(sub as *mut _),
         _ => {}
     }
-    // SAFETY: the list's game host; then its own Rust list, freed once
+    // SAFETY: the list's game host
     unsafe {
         crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
-        crate::listobj::ee_won_list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
     }
+    crate::listobj::list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
     for i in [list_at::FONT, list_at::TIP] {
         if m.tail[i] != 0 {
             crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -1129,8 +1110,7 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
 /// ~ScrollArea's statements on a made component: its Rust scroll area, then the background's component and image and
 /// the viewport given back.
 fn free_scroll_area(m: &mut Made) {
-    // SAFETY: its own Rust scroll area, freed once
-    unsafe { crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane) };
+    crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane);
     for i in [text_at::BACKGROUND_COMPONENT, text_at::BACKGROUND_IMAGE, text_at::VIEWPORT] {
         if m.tail[i] != 0 {
             crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -1229,27 +1209,25 @@ pub unsafe extern "C" fn ee_won_list_made_set(c: *mut c_void, what: EeWonListSet
         S::Background => unsafe { set_background(word(text_at::BACKGROUND), v) },
         S::InsertString => {
             let item = new_text_item(v);
-            // SAFETY: its own Rust list
-            unsafe {
-                crate::listobj::ee_won_list_call(
-                    ee_won_list_made_list(c as *const c_void),
-                    crate::listobj::EeWonListCall::InsertItem,
-                    item,
-                    -1,
-                    0,
-                )
-            };
+            crate::listobj::list_call(
+                ee_won_list_made_list(c as *const c_void),
+                crate::listobj::EeWonListCall::InsertItem,
+                item,
+                -1,
+                0,
+            );
         }
-        // SAFETY: its own Rust multi-column list
-        S::NumberSort if k == EeWonMadeClass::MultiListArea => unsafe {
-            crate::multiobj::ee_won_multi_call(
-                *word(list_at::SUB) as *const crate::multiobj::EeWonMulti,
+        S::NumberSort if k == EeWonMadeClass::MultiListArea => {
+            // SAFETY: its own tail word
+            let sub = unsafe { *word(list_at::SUB) } as *const crate::multiobj::EeWonMulti;
+            crate::multiobj::multi_call(
+                sub,
                 crate::multiobj::EeWonMultiCall::SetSortColumnFunc,
                 v,
                 number_sort as extern "C" fn(*mut c_void, *const c_void, *const c_void) -> i32 as usize as isize,
                 0,
             );
-        },
+        }
         S::NumberSort => {}
     }
 }
@@ -1396,8 +1374,7 @@ pub(crate) fn new_input_box() -> isize {
 
 /// ~InputBox: its Rust input box, then the backgrounds' components and images, the font, the icon and the text.
 fn free_input_box(m: &mut Made) {
-    // SAFETY: its own Rust input box, freed once
-    unsafe { crate::inputobj::ee_won_input_free(m.tail[input_at::RUST] as *mut crate::inputobj::EeWonInput) };
+    crate::inputobj::input_free(m.tail[input_at::RUST] as *mut crate::inputobj::EeWonInput);
     let d = input_at::DISABLED_BACKGROUND;
     let b = input_at::BACKGROUND;
     for i in [d + 3, d + 2, b + 3, b + 2, input_at::FONT, input_at::ICON, input_at::TEXT] {
@@ -1670,8 +1647,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         M::Button => unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) },
         // ~MSButtonBase: its Rust MS button, the wrapped text given back; ~Button
         M::MsButton => {
-            // SAFETY: its own Rust MS button, freed once
-            unsafe { crate::msbtnobj::ee_won_msbtn_free(m.tail[ms_at::RUST] as *mut crate::msbtnobj::EeWonMsButton) };
+            crate::msbtnobj::ee_won_msbtn_free(m.tail[ms_at::RUST] as *mut crate::msbtnobj::EeWonMsButton);
             if m.tail[ms_at::TEXT] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[ms_at::TEXT]), false);
             }
@@ -1679,11 +1655,11 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             unsafe { crate::btnobj::ee_won_btn_free(m.tail[ms_at::BTN] as *mut crate::btnobj::EeWonButton) };
         }
         // ~WONButton: its Rust WONButton; ~Button
-        // SAFETY: its own Rust WONButton and Rust button, freed once
-        M::WonButton => unsafe {
+        M::WonButton => {
             crate::wonbtnobj::ee_won_wonbtn_free(m.tail[WON_BUTTON_RUST] as *mut crate::wonbtnobj::EeWonWonButton);
-            crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton);
-        },
+            // SAFETY: its own Rust button, freed once
+            unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) };
+        }
         // ~ImageButton: its layer popped, its images given back (the last first); ~Button
         M::ImageButton => {
             crate::btnobj::btn_image_free(p);
@@ -1696,25 +1672,20 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) };
         }
         // ~Dialog: its Rust dialog (the default button given back); ~Container below
-        // SAFETY: its own Rust dialog, freed once
-        M::Dialog => unsafe { crate::dialogobj::ee_won_dlg_free(m.tail[0] as *mut crate::dialogobj::EeWonDialog) },
+        M::Dialog => crate::dialogobj::dlg_free(m.tail[0] as *mut crate::dialogobj::EeWonDialog),
         // ~BrowserComponent: its Rust record, then the view given back; ~Container below
         M::Browser => {
-            // SAFETY: its own Rust record, freed once
-            unsafe { crate::browserobj::ee_won_browser_free(m.tail[1] as *mut crate::browserobj::EeWonBrowser) };
+            crate::browserobj::ee_won_browser_free(m.tail[1] as *mut crate::browserobj::EeWonBrowser);
             if m.tail[0] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
             }
         }
         // ~RootContainer: its Rust root (the queued backgrounds' images given back); ~Container below
-        // SAFETY: its own Rust root, freed once
-        M::Root => unsafe { crate::rootobj::ee_won_root_free(m.tail[1] as *mut crate::rootobj::EeWonRoot) },
-        // SAFETY: its Rust bar
-        M::TabBar => unsafe { crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar) },
+        M::Root => crate::rootobj::ee_won_root_free(m.tail[1] as *mut crate::rootobj::EeWonRoot),
+        M::TabBar => crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar),
         // ~ComboBox: its Rust combo box, then its parts given back
         M::ComboBox => {
-            // SAFETY: its own Rust combo box, freed once
-            unsafe { crate::comboobj::ee_won_combo_free(m.tail[COMBO_RUST] as *mut crate::comboobj::EeWonComboBox) };
+            crate::comboobj::ee_won_combo_free(m.tail[COMBO_RUST] as *mut crate::comboobj::EeWonComboBox);
             for i in (0..COMBO_RUST).rev() {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -1723,18 +1694,13 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         // ~TabCtrl: its Rust control (the arrows given back), then its layout point
         M::TabCtrl => {
-            // SAFETY: its own Rust control, freed once
-            unsafe { crate::tabobj::ee_won_tab_free(m.tail[TAB_RUST] as *mut crate::tabobj::EeWonTabCtrl) };
+            crate::tabobj::ee_won_tab_free(m.tail[TAB_RUST] as *mut crate::tabobj::EeWonTabCtrl);
             if m.tail[0] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
             }
         }
-        // SAFETY: its Rust bar
-        M::Scrollbar => unsafe { crate::barobj::ee_won_bar_free(m.tail[0] as *mut crate::barobj::EeWonScrollbar) },
-        // SAFETY: its Rust scroller
-        M::Scroller => unsafe {
-            crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller)
-        },
+        M::Scrollbar => crate::barobj::ee_won_bar_free(m.tail[0] as *mut crate::barobj::EeWonScrollbar),
+        M::Scroller => crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller),
         // its item given back
         M::Tip if m.tail[1] != 0 => {
             crate::gamewin::rf(std::mem::take(&mut m.tail[1]), false);
@@ -1744,12 +1710,8 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
         }
         // ~Label: its Rust label, then the background's component and image, then the wrapped text
-        // SAFETY: its Rust splitter (its buttons and drag handles given back)
-        M::Splitter => unsafe { crate::splitobj::ee_won_split_free(m.tail[0] as *mut crate::splitobj::EeWonSplitter) },
-        // SAFETY: its Rust header
-        M::MultiListHeader => unsafe {
-            crate::multiobj::ee_won_mhead_free(m.tail[0] as *mut crate::multiobj::EeWonMHead)
-        },
+        M::Splitter => crate::splitobj::ee_won_split_free(m.tail[0] as *mut crate::splitobj::EeWonSplitter),
+        M::MultiListHeader => crate::multiobj::mhead_free(m.tail[0] as *mut crate::multiobj::EeWonMHead),
         // ~TextArea: its Rust text area, then the fonts; ~ScrollArea: its Rust scroll area, then the background's
         // component and image and the viewport
         M::TextArea => {
@@ -1765,8 +1727,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         _ if is_list(class) => free_list(p as isize, class, m),
         M::InputBox => free_input_box(m),
         M::Label => {
-            // SAFETY: its own Rust label
-            unsafe { crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel) };
+            crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel);
             for i in [4, 3, 0] {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -1777,7 +1738,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     }
     if is_container(class) {
         // SAFETY: its Rust container
-        unsafe { crate::ctobj::ee_won_ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer) };
+        crate::ctobj::ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer);
         m.m.ct = 0;
     }
     // SAFETY: its extra data (made on demand, owned)
@@ -1907,8 +1868,7 @@ pub extern "C" fn ee_won_adapter_row_new(host: i32) -> *mut c_void {
 pub(crate) unsafe fn free_adapter_row(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let r = unsafe { Box::from_raw(p as *mut MadeAdapterRow) };
-    // SAFETY: its own Rust row, freed once
-    unsafe { crate::multiobj::ee_won_mrow_free(r.row) };
+    crate::multiobj::ee_won_mrow_free(r.row);
 }
 
 /// The kinds of the Rust-made `MenuItem`, `ComponentListItem`, `RustRow` and `RustTextRow` (R6 WON round 52: the C++
@@ -2041,13 +2001,11 @@ pub(crate) unsafe fn free_list_item(p: *mut c_void, kind: u32) {
     } else if kind == EE_WON_RC_RUST_ROW {
         // SAFETY: the contract
         let r = unsafe { Box::from_raw(p as *mut MadeRustRow) };
-        // SAFETY: its own row, freed once
-        unsafe { crate::rowobj::ee_won_row_free(r.row) };
+        crate::rowobj::row_free(r.row);
     } else {
         // SAFETY: the contract
         let t = unsafe { Box::from_raw(p as *mut MadeRustTextRow) };
-        // SAFETY: its own row, freed once
-        unsafe { crate::rowobj::ee_won_row_free(t.row) };
+        crate::rowobj::row_free(t.row);
         drop_text_item(&t.text);
     }
 }
@@ -2056,15 +2014,13 @@ pub(crate) unsafe fn free_list_item(p: *mut c_void, kind: u32) {
 fn menu_fit(menu: *const c_void, w: isize) {
     let pane = crate::compkind::ee_won_comp_kind_obj(menu, crate::registry::EeWonGuiKind::Pane)
         as *const crate::paneobj::EeWonScrollPane;
-    // SAFETY: a Rust-made popup menu's own scroll pane
-    unsafe { crate::paneobj::ee_won_pane_call(pane, crate::paneobj::EeWonPaneCall::SetSizeEqualToTotal, w, -1, 0) };
+    crate::paneobj::ee_won_pane_call(pane, crate::paneobj::EeWonPaneCall::SetSizeEqualToTotal, w, -1, 0);
 }
 
 /// The menu's list's `InsertItem(item)`.
 fn menu_insert(menu: *const c_void, item: *mut c_void) {
-    use crate::listobj::{ee_won_list_call, EeWonListCall};
-    // SAFETY: a Rust-made popup menu's own list
-    unsafe { ee_won_list_call(ee_won_list_made_list(menu), EeWonListCall::InsertItem, item as isize, 0, 0) };
+    use crate::listobj::{list_call, EeWonListCall};
+    list_call(ee_won_list_made_list(menu), EeWonListCall::InsertItem, item as isize, 0, 0);
 }
 
 /// `WONNewPopupMenu` (0x2fd150): the Rust-made menu over its popup background (the MS popup shell).
@@ -2300,6 +2256,5 @@ pub(crate) fn new_tree_item() -> isize {
 pub(crate) unsafe fn free_tree_item(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let t = unsafe { Box::from_raw(p as *mut MadeTreeItem) };
-    // SAFETY: its own Rust row
-    unsafe { crate::treeobj::ee_won_tnode_free(t.node) };
+    crate::treeobj::ee_won_tnode_free(t.node);
 }

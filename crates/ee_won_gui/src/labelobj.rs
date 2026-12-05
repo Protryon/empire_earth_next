@@ -8,7 +8,7 @@
 //! fixture and the lobby read) and the background; `SetText` and `SetFont` set the wrapped text in C++ before the
 //! Rust steps.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::guidraw::{self, EeWonDrawOp};
@@ -59,9 +59,17 @@ struct State {
 
 /// The Rust Label.
 pub struct EeWonLabel {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static LABEL_TABLE: HandleTable<EeWonLabel> = HandleTable::new(2);
+
+impl Handled for EeWonLabel {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &LABEL_TABLE
+    }
 }
 
 impl EeWonLabel {
@@ -69,7 +77,7 @@ impl EeWonLabel {
     /// flag and the background).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonLabel {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 color: 0x80000005_u32 as i32,
@@ -95,7 +103,7 @@ impl EeWonLabel {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
             None => 0,
         }
     }
@@ -236,38 +244,23 @@ impl EeWonLabel {
 // ---- the C ABI
 
 /// A new Rust Label for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_label_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonLabel {
-    let made = Box::into_raw(Box::new(EeWonLabel::new(component, host)));
+pub fn ee_won_label_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonLabel {
+    let made = handles::insert(EeWonLabel::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Label, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `label` came from `ee_won_label_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_label_free(label: *mut EeWonLabel) {
+/// Frees a Rust Label (`label` came from `ee_won_label_new`, or is NULL).
+pub fn ee_won_label_free(label: *mut EeWonLabel) {
     if !label.is_null() {
         crate::registry::unregister(label as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(label) });
+        drop(handles::remove::<EeWonLabel>(label as usize));
     }
 }
 
 /// One of Label's methods (`EeWonLabelCall`).
-///
-/// # Safety
-/// `label` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_label_call(
-    label: *const EeWonLabel,
-    call: EeWonLabelCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*label).call(call, a, b, c) }
+pub fn ee_won_label_call(label: *const EeWonLabel, call: EeWonLabelCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonLabel>(label as usize).map_or(0, |l| l.call(call, a, b, c))
 }
 
 #[cfg(test)]

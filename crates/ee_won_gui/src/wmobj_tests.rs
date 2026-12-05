@@ -1,6 +1,5 @@
 use super::*;
 use crate::wmcache::EeWonWmRefKind;
-use crate::wmloop::ee_won_wm_set_at;
 use std::cell::RefCell as Cell;
 use std::collections::HashMap;
 
@@ -224,13 +223,11 @@ fn state_lines() -> (String, String) {
     }
     let mut l = "list".to_string();
     // SAFETY: live
-    let n = unsafe { (*w).field(EeWonWmField::PopupCount as i32) };
-    for i in 0..n as usize {
-        // SAFETY: live
-        l += &format!(" {}", unsafe { ee_won_wm_popup_at(w, i) });
-    }
-    // SAFETY: live
     let wm = unsafe { &*w };
+    let n = wm.field(EeWonWmField::PopupCount as i32);
+    for i in 0..n as usize {
+        l += &format!(" {}", wm.st.borrow().popups.get(i).copied().unwrap_or(0));
+    }
     let g = |f: EeWonWmField| wm.field(f as i32);
     type F = EeWonWmField;
     let lp = format!(
@@ -252,8 +249,7 @@ fn state_lines() -> (String, String) {
         let n =
             g([F::WindowSetCount, F::EventCount, F::TimerCount, F::RemoveTimerCount, F::BroadcastCount][k as usize]);
         for i in 0..n as usize {
-            // SAFETY: live
-            sets += &format!(" {}", unsafe { ee_won_wm_set_at(w, k, i) });
+            sets += &format!(" {}", wm.set_at(k, i));
         }
     }
     (s, l + "\n" + &wm.cache_line() + "\n" + &lp + "\n" + &sets)
@@ -404,9 +400,9 @@ fn replay(text: &str) -> usize {
         } else if l.starts_with("op ") || l.starts_with("refs") {
             // the destructor's releases, then the world's reference counts
             let w = REPLAY.with(|r| r.borrow_mut().as_mut().unwrap().wm.take().unwrap());
-            let p = Box::into_raw(w);
-            // SAFETY: from Box::into_raw just above
-            unsafe { ee_won_wm_free(p) };
+            w.release_loop();
+            w.release_members();
+            w.release_caches();
             assert!(next_line().starts_with("refs"));
             assert!(next_line().starts_with("objs"));
         } else {

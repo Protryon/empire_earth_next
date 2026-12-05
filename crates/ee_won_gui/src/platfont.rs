@@ -11,6 +11,7 @@
 //! conversion.
 
 use std::ffi::{c_char, c_void};
+use std::sync::Mutex;
 
 use ee_base::plat_core::string::{PlatWideToUtf8, WChar};
 use ee_base::plat_ui::font::{
@@ -18,6 +19,7 @@ use ee_base::plat_ui::font::{
     PlatFontRect, PlatFontTarget,
 };
 
+use crate::handles::{self, HandleTable, Handled};
 use crate::platgfx::pixels;
 use crate::surface::{EeWonSurface, EeWonSurfaceField as F};
 
@@ -57,12 +59,19 @@ pub struct EeWonPlatFont {
     face: Vec<u8>,
     size: i32,
     style: i32,
-    font: *mut PlatFont,
-    scaled: *mut PlatFont,
+    font: usize,
+    scaled: usize,
     scaled_scale: f32,
     height: i32,
     ascent: i32,
     descent: i32,
+}
+
+static PLAT_FONTS: HandleTable<Mutex<EeWonPlatFont>> = HandleTable::new(34);
+impl Handled for Mutex<EeWonPlatFont> {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &PLAT_FONTS
+    }
 }
 
 fn create(face: &[u8], height: i32, style: i32, antialiased: i32) -> *mut PlatFont {
@@ -95,8 +104,8 @@ impl EeWonPlatFont {
             face: f,
             size,
             style,
-            font,
-            scaled: std::ptr::null_mut(),
+            font: font as usize,
+            scaled: 0,
             scaled_scale: 0.0,
             height: m.height,
             ascent: m.ascent,
@@ -117,39 +126,39 @@ impl EeWonPlatFont {
     /// `FontForScale`: the logical font at 1, else the same request with the character height times the scale,
     /// smoothed (the last one is kept; the logical font when it cannot be made).
     pub fn for_scale(&mut self, scale: f32) -> *const PlatFont {
-        if scale == 1.0 || self.font.is_null() {
-            return self.font;
+        if scale == 1.0 || self.font == 0 {
+            return self.font as *const PlatFont;
         }
-        if !self.scaled.is_null() && self.scaled_scale == scale {
-            return self.scaled;
+        if self.scaled != 0 && self.scaled_scale == scale {
+            return self.scaled as *const PlatFont;
         }
-        if !self.scaled.is_null() {
+        if self.scaled != 0 {
             // SAFETY: ours
-            unsafe { PlatFontDestroy(self.scaled) };
+            unsafe { PlatFontDestroy(self.scaled as *mut PlatFont) };
         }
         let h = -((mul_div_round(self.size, 96, 72) as f32 * scale + 0.5).floor() as i32);
-        self.scaled = create(&self.face, h, self.style, 1);
+        self.scaled = create(&self.face, h, self.style, 1) as usize;
         self.scaled_scale = scale;
-        if self.scaled.is_null() {
-            self.font
+        if self.scaled == 0 {
+            self.font as *const PlatFont
         } else {
-            self.scaled
+            self.scaled as *const PlatFont
         }
     }
 
     /// `GetStringWidth`: the pixel width of the text (0 when empty).
     pub fn width(&self, text: &[WChar]) -> i32 {
-        if text.is_empty() || self.font.is_null() {
+        if text.is_empty() || self.font == 0 {
             return 0;
         }
         let b = to_utf8(text);
         // SAFETY: a live font and the bytes
-        unsafe { PlatFontMeasure(self.font, b.as_ptr() as *const c_char, b.len() as u32) }
+        unsafe { PlatFontMeasure(self.font as *const PlatFont, b.as_ptr() as *const c_char, b.len() as u32) }
     }
 
     /// `DrawString`'s text: the cell's top-left at the logical point's pixel, in `color`, within the surface's clip.
     pub fn draw(&mut self, s: &mut EeWonSurface, scale: f32, color: u32, text: &[WChar], x: i32, y: i32) {
-        if s.pixels().is_null() || self.font.is_null() || text.is_empty() {
+        if s.pixels().is_null() || self.font == 0 || text.is_empty() {
             return;
         }
         let bytes = to_utf8(text);
@@ -210,8 +219,8 @@ impl Drop for EeWonPlatFont {
     fn drop(&mut self) {
         // SAFETY: ours (null is a no-op)
         unsafe {
-            PlatFontDestroy(self.scaled);
-            PlatFontDestroy(self.font);
+            PlatFontDestroy(self.scaled as *mut PlatFont);
+            PlatFontDestroy(self.font as *mut PlatFont);
         }
     }
 }
@@ -241,19 +250,25 @@ pub unsafe extern "C" fn ee_won_plat_font_new(face: *const c_char, size: i32, st
         // SAFETY: the contract
         unsafe { std::ffi::CStr::from_ptr(face) }.to_bytes()
     };
-    Box::into_raw(Box::new(EeWonPlatFont::new(f, size, style)))
+    handles::insert(Mutex::new(EeWonPlatFont::new(f, size, style))) as *mut EeWonPlatFont
 }
 
 /// The font's destruction (its platform fonts with it).
-///
-/// # Safety
-/// `f` is null or from `ee_won_plat_font_new`, not freed before.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_font_free(f: *mut EeWonPlatFont) {
-    if !f.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(f) });
-    }
+pub extern "C" fn ee_won_plat_font_free(f: *mut EeWonPlatFont) {
+    handles::remove::<Mutex<EeWonPlatFont>>(f as usize);
+}
+
+/// Safe internal font metric query (`0`: height, `1`: ascent, else descent).
+pub(crate) fn font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
+    handles::lookup::<Mutex<EeWonPlatFont>>(f as usize).map_or(0, |m| {
+        let f = m.lock().unwrap_or_else(|e| e.into_inner());
+        match which {
+            0 => f.height(),
+            1 => f.ascent(),
+            _ => f.descent(),
+        }
+    })
 }
 
 /// `GetHeight()` (0), `GetAscent()` (1), `GetDescent()` (2).
@@ -262,13 +277,13 @@ pub unsafe extern "C" fn ee_won_plat_font_free(f: *mut EeWonPlatFont) {
 /// `f` is a live font.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
-    // SAFETY: the contract
-    let f = unsafe { &*f };
-    match which {
-        0 => f.height(),
-        1 => f.ascent(),
-        _ => f.descent(),
-    }
+    font_metric(f, which)
+}
+
+/// Safe internal string width query.
+pub(crate) fn font_width(f: *const EeWonPlatFont, text: &[WChar]) -> i32 {
+    handles::lookup::<Mutex<EeWonPlatFont>>(f as usize)
+        .map_or(0, |m| m.lock().unwrap_or_else(|e| e.into_inner()).width(text))
 }
 
 /// `GetStringWidth(text, offset, length)` over the `len` units at `text` (the offset applied by the caller).
@@ -278,7 +293,12 @@ pub unsafe extern "C" fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which:
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_font_width(f: *const EeWonPlatFont, text: *const c_void, len: u16) -> i32 {
     // SAFETY: the contract
-    unsafe { (*f).width(units(text, len)) }
+    font_width(f, unsafe { units(text, len) })
+}
+
+/// Safe internal character width query.
+pub(crate) fn font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
+    font_width(f, &[ch as WChar])
 }
 
 /// `GetCharacterWidth(inChar)`: the width of the one unit `(wchar_t)inChar`.
@@ -287,8 +307,7 @@ pub unsafe extern "C" fn ee_won_plat_font_width(f: *const EeWonPlatFont, text: *
 /// `f` is a live font.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
-    // SAFETY: the contract
-    unsafe { (*f).width(&[ch as WChar]) }
+    font_char_width(f, ch)
 }
 
 /// `DrawString(context, text, offset, length, x, y)` once the context is known: the text drawn into the context's
@@ -311,8 +330,10 @@ pub unsafe extern "C" fn ee_won_plat_font_draw(
     y: i32,
     line: *mut i32,
 ) -> bool {
+    let Some(m) = handles::lookup::<Mutex<EeWonPlatFont>>(f as usize) else { return false };
+    let mut f = m.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: the contract
-    let (f, t) = unsafe { (&mut *f, units(text, len)) };
+    let t = unsafe { units(text, len) };
     let k = if scale > 0.0 { scale } else { 1.0 };
     if !s.is_null() {
         // SAFETY: the contract
@@ -379,7 +400,7 @@ impl EeWonMadeFont {
 /// `new Font(context, FontDescriptor(face, style, size))`: the platform font of that descriptor, no reference yet
 /// (the context was never used).
 pub fn new_font(face: &[u8], style: i32, size: i32) -> isize {
-    let rust = Box::into_raw(Box::new(EeWonPlatFont::new(face, size, style)));
+    let rust = handles::insert(Mutex::new(EeWonPlatFont::new(face, size, style))) as *mut EeWonPlatFont;
     let bytes: Box<[u8]> = face.into();
     let face_len = bytes.len();
     let face = Box::into_raw(bytes) as *mut u8;
@@ -411,12 +432,10 @@ pub unsafe fn made_font<'a>(f: isize) -> Option<&'a EeWonMadeFont> {
 pub(crate) unsafe fn free_font(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let f = unsafe { Box::from_raw(p as *mut EeWonMadeFont) };
-    // SAFETY: the font's own platform font and face, made by Box
-    unsafe {
-        ee_won_plat_font_free(f.rust);
-        if !f.face.is_null() {
-            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(f.face, f.face_len)));
-        }
+    ee_won_plat_font_free(f.rust);
+    if !f.face.is_null() {
+        // SAFETY: the font's own face, made by Box
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(f.face, f.face_len)) });
     }
 }
 

@@ -86,23 +86,19 @@ fn parse_fields(line: &str) -> ([i32; 16], i32, i32) {
     (f, w.get(12).copied().unwrap_or(0), w.get(13).copied().unwrap_or(0))
 }
 
-fn list() -> &'static EeWonList {
-    // SAFETY: live while the replay runs
-    unsafe { &*with(|r| r.list) }
+fn list() -> std::sync::Arc<EeWonList> {
+    crate::handles::lookup::<EeWonList>(with(|r| r.list) as usize).expect("live list")
 }
-fn multi() -> &'static EeWonMulti {
-    // SAFETY: live while the replay runs
-    unsafe { &*with(|r| r.multi) }
+fn multi() -> std::sync::Arc<EeWonMulti> {
+    crate::handles::lookup::<EeWonMulti>(with(|r| r.multi) as usize).expect("live multi")
 }
-fn head() -> &'static EeWonMHead {
-    // SAFETY: live while the replay runs
-    unsafe { &*with(|r| r.head) }
+fn head() -> std::sync::Arc<EeWonMHead> {
+    crate::handles::lookup::<EeWonMHead>(with(|r| r.head) as usize).expect("live head")
 }
 fn row_call(row: isize, c: R, a: isize, b: isize, cc: isize) -> isize {
     let p = with(|r| r.rows.get(&row).copied());
     match p {
-        // SAFETY: a row lives until its last reference goes (the replay drops it then)
-        Some(p) => unsafe { (*p).call(Some(multi()), c, a, b, cc) },
+        Some(p) => super::ee_won_mrow_call(p, with(|r| r.multi), c, a, b, cc),
         None => 0,
     }
 }
@@ -312,8 +308,7 @@ unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, 
             if w.first().map(String::as_str) == Some("0") && is_row(a) {
                 // the row goes: its cells' references back (outside the replay's borrow)
                 if let Some(p) = with(|r| r.rows.remove(&a)) {
-                    // SAFETY: made by the replay with Box::into_raw, now unreferenced
-                    drop(unsafe { Box::from_raw(p) });
+                    super::ee_won_mrow_free(p);
                 }
             }
             0
@@ -369,7 +364,7 @@ unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, 
 }
 
 fn new_row(id: isize) {
-    let p = Box::into_raw(Box::new(EeWonMRow::new(id as *mut c_void, Some(replay_host))));
+    let p = super::ee_won_mrow_new(id as *mut c_void, Some(replay_host));
     with(|r| r.rows.insert(id, p));
 }
 
@@ -520,14 +515,13 @@ fn replay(lines: &[String]) -> Option<String> {
     });
     let _world = compmem::map_world();
     let _host = host_world(Some(replay_host));
-    let list_box = Box::new(EeWonList::new(LIST as *mut c_void, Some(replay_host)));
-    let lp: *const EeWonList = &*list_box;
-    let multi_box = Box::new(EeWonMulti::new(LIST as *mut c_void, Some(replay_host), lp));
-    let head_box = Box::new(EeWonMHead::new(HEAD as *mut c_void, Some(replay_host)));
+    let lp = crate::listobj::ee_won_list_new(LIST as *mut c_void, Some(replay_host));
+    let mp = super::ee_won_multi_new(LIST as *mut c_void, Some(replay_host), lp);
+    let hp = super::ee_won_mhead_new(HEAD as *mut c_void, Some(replay_host));
     with(|r| {
         r.list = lp;
-        r.multi = &*multi_box;
-        r.head = &*head_box;
+        r.multi = mp;
+        r.head = hp;
     });
     let (l, m, hd) = (list(), multi(), head());
     loop {
@@ -562,7 +556,7 @@ fn replay(lines: &[String]) -> Option<String> {
             hd.call(H::SetMultiListArea, LIST, 0, 0);
             continue;
         }
-        let got = match run(m, l, hd, &words) {
+        let got = match run(&m, &l, &hd, &words) {
             Ok(g) => g,
             Err(e) => return Some(e),
         };
@@ -573,9 +567,12 @@ fn replay(lines: &[String]) -> Option<String> {
         }
     }
     // the header and the list's own objects go, then the base (its rows, the rows their cells)
-    drop(head_box);
-    drop(multi_box);
-    drop(list_box);
+    drop(hd);
+    super::mhead_free(hp);
+    drop(m);
+    super::multi_free(mp);
+    drop(l);
+    crate::listobj::list_free(lp);
     let f = with(|r| {
         if r.failure.is_none() && r.lines.get(r.at).map(String::as_str) != Some("refs back") {
             let l = r.lines.get(r.at).cloned().unwrap_or_default();

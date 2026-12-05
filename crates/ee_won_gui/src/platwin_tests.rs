@@ -113,8 +113,7 @@ fn win(world: &mut World) -> *mut EeWonPlatWin {
 }
 
 fn run(w: *mut EeWonPlatWin, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
-    // SAFETY: the test's window
-    unsafe { ee_won_plat_win(w, c, a, b, cc, d) }
+    ee_won_plat_win(w, c, a, b, cc, d)
 }
 
 fn create(w: *mut EeWonPlatWin, r: [i32; 4]) {
@@ -129,8 +128,7 @@ fn rect(w: *mut EeWonPlatWin, client: bool) -> [i32; 4] {
 
 fn free(w: *mut EeWonPlatWin) {
     run(w, EeWonPlatWinCall::Destroy, 0, 0, 0, 0);
-    // SAFETY: freed once
-    unsafe { ee_won_plat_win_free(w) };
+    ee_won_plat_win_free(w);
 }
 
 #[test]
@@ -226,8 +224,7 @@ fn hiding_the_focus_window_moves_the_focus_to_its_visible_parent() {
     run(w, EeWonPlatWinCall::Show, 0, 0, 0, 0);
     assert_eq!(world.log, ["wm SetDirty 0", format!("wm SetFocus {pme:x}").as_str()]);
     world.parent_plat = 0;
-    // SAFETY: the parent made here
-    unsafe { ee_won_plat_win_free(pw) };
+    ee_won_plat_win_free(pw);
     // showing a popup does not take the focus; showing twice does nothing
     world.popup = true;
     world.log.clear();
@@ -393,11 +390,11 @@ fn follow_pixel_scale() {
     world.has_wm = true;
     follow(2.0);
     assert_eq!(world.log, ["copy offscreen 30x20", "root Invalidate", "wm SetDirty 0"]);
-    // SAFETY: the test's image and window
+    // SAFETY: the test's image
     unsafe {
         crate::imgobj::ee_won_image_free(img);
-        ee_won_plat_win_free(w);
     }
+    ee_won_plat_win_free(w);
 }
 
 /// The title (Window::mTitle until R6 WON GUI round 36): "Sierra App" first, then what SetTitle gave.
@@ -421,6 +418,5 @@ fn the_title_is_the_windows() {
     // SAFETY: as above
     unsafe { ee_won_plat_win_set_title(w, std::ptr::null(), 0) };
     assert!(title(w).is_empty());
-    // SAFETY: the test's window
-    unsafe { ee_won_plat_win_free(w) };
+    ee_won_plat_win_free(w);
 }

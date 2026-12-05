@@ -13,8 +13,10 @@
 //! through the C++ object, so the subclasses' overrides run. The bar calls its control's Rust object directly.
 
 use crate::compmem as mem;
-use std::cell::{Cell, RefCell};
+use crate::handles::{self, HandleTable, Handled, StateCell};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use crate::ctobj::{EeWonContainer, EeWonCtField};
 use crate::guictl::{self, EeWonRect4};
@@ -33,9 +35,9 @@ const EVENT_BUTTON_PRESSED: isize = 15;
 
 /// The calls out every tab object makes, over its C++ component and its container's Rust object.
 struct EeWonTabOut {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
+    ct: usize,
 }
 
 impl EeWonTabOut {
@@ -45,13 +47,12 @@ impl EeWonTabOut {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of a state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
-    fn ct(&self) -> &EeWonContainer {
-        // SAFETY: the base's Rust object outlives this one (made before it, freed after it)
-        unsafe { &*self.ct }
+    fn ct(&self) -> Arc<EeWonContainer> {
+        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives tab")
     }
     fn me(&self) -> isize {
         self.comp as isize
@@ -78,10 +79,9 @@ impl EeWonTabOut {
         self.op(Op::ChildSetSize, c, w as isize, h as isize, 0);
     }
     /// A container part's Rust container (its `Container::X` calls).
-    fn ct_of(&self, c: isize) -> Option<&EeWonContainer> {
+    fn ct_of(&self, c: isize) -> Option<std::sync::Arc<EeWonContainer>> {
         let p = self.op(Op::CtContainerOf, c, 0, 0, 0);
-        // SAFETY: a live container's Rust object (the part is held while this object lives)
-        (p != 0).then(|| unsafe { &*(p as *const EeWonContainer) })
+        crate::handles::lookup::<EeWonContainer>(p as usize)
     }
     /// `c->X(...)`, a component's virtual.
     fn child(&self, c: isize, v: V, a: isize, b: isize) -> isize {
@@ -109,24 +109,29 @@ struct BarState {
 /// The Rust TabBar.
 pub struct EeWonTabBar {
     o: EeWonTabOut,
-    ctrl: Cell<*const EeWonTabCtrl>,
-    st: RefCell<BarState>,
+    ctrl: AtomicPtr<EeWonTabCtrl>,
+    st: StateCell<BarState>,
+}
+
+static TABBARS: HandleTable<EeWonTabBar> = HandleTable::new(20);
+impl Handled for EeWonTabBar {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &TABBARS
+    }
 }
 
 impl EeWonTabBar {
     /// The constructor's state: no tab, none selected, a 4-pixel overlap, for the control `ctrl`.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer, ctrl: *const EeWonTabCtrl) -> Self {
         EeWonTabBar {
-            o: EeWonTabOut { comp, host, ct },
-            ctrl: Cell::new(ctrl),
-            st: RefCell::new(BarState { tabs: Vec::new(), cur: 0, overlap: 4 }),
+            o: EeWonTabOut { comp: comp as usize, host, ct: ct as usize },
+            ctrl: AtomicPtr::new(ctrl as *mut EeWonTabCtrl),
+            st: StateCell::new(BarState { tabs: Vec::new(), cur: 0, overlap: 4 }),
         }
     }
 
-    fn ctrl(&self) -> Option<&EeWonTabCtrl> {
-        let p = self.ctrl.get();
-        // SAFETY: the control's Rust object outlives its bar's use (it clears this pointer when it goes)
-        (!p.is_null()).then(|| unsafe { &*p })
+    fn ctrl(&self) -> Option<Arc<EeWonTabCtrl>> {
+        handles::lookup::<EeWonTabCtrl>(self.ctrl.load(Ordering::Relaxed) as usize)
     }
     fn count(&self) -> usize {
         self.st.borrow().tabs.len()
@@ -294,7 +299,7 @@ impl EeWonTabBar {
         for t in tabs {
             self.o.op(Op::ChildRelease, t, 0, 0, 0);
         }
-        self.ctrl.set(std::ptr::null());
+        self.ctrl.store(std::ptr::null_mut(), Ordering::Relaxed);
     }
 
     pub fn call(&self, call: EeWonTabBarCall, a: isize) -> isize {
@@ -392,7 +397,7 @@ struct CtrlState {
     user_has_interacted: bool,
     pages: Vec<isize>,
     cur: isize,
-    bar: *const EeWonTabBar,
+    bar: usize,
     bottom_bar: isize,
     top_bar: isize,
     bottom_ct: isize,
@@ -406,7 +411,15 @@ struct CtrlState {
 /// The Rust TabCtrl.
 pub struct EeWonTabCtrl {
     o: EeWonTabOut,
-    st: RefCell<CtrlState>,
+    self_handle: AtomicUsize,
+    st: StateCell<CtrlState>,
+}
+
+static TABCTRLS: HandleTable<EeWonTabCtrl> = HandleTable::new(19);
+impl Handled for EeWonTabCtrl {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &TABCTRLS
+    }
 }
 
 impl EeWonTabCtrl {
@@ -414,8 +427,9 @@ impl EeWonTabCtrl {
     /// overlap, no arrows, no page; the user has not interacted (the original left that flag unset).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
         EeWonTabCtrl {
-            o: EeWonTabOut { comp, host, ct },
-            st: RefCell::new(CtrlState {
+            o: EeWonTabOut { comp: comp as usize, host, ct: ct as usize },
+            self_handle: AtomicUsize::new(0),
+            st: StateCell::new(CtrlState {
                 pads: [5; 4],
                 bottom_left_offset: 2,
                 bottom_top_offset: 3,
@@ -429,7 +443,7 @@ impl EeWonTabCtrl {
                 user_has_interacted: false,
                 pages: Vec::new(),
                 cur: 0,
-                bar: std::ptr::null(),
+                bar: 0,
                 bottom_bar: 0,
                 top_bar: 0,
                 bottom_ct: 0,
@@ -440,10 +454,9 @@ impl EeWonTabCtrl {
         }
     }
 
-    fn bar(&self) -> &EeWonTabBar {
+    fn bar(&self) -> Arc<EeWonTabBar> {
         let p = self.st.borrow().bar;
-        // SAFETY: the bottom bar is a member the C++ control holds while its Rust object lives (`init` set it)
-        unsafe { &*p }
+        handles::lookup::<EeWonTabBar>(p).expect("bar outlives tab ctrl call")
     }
     fn part(&self, f: impl Fn(&CtrlState) -> isize) -> isize {
         f(&self.st.borrow())
@@ -491,7 +504,7 @@ impl EeWonTabCtrl {
         };
         let bottom_bar_container = held(Op::TabNewContainer, 0);
         let top_bar_container = held(Op::TabNewContainer, 0);
-        let bottom_bar = held(Op::TabNewBar, self as *const EeWonTabCtrl as isize);
+        let bottom_bar = held(Op::TabNewBar, self.self_handle.load(Ordering::Relaxed) as isize);
         let top_bar = held(Op::TabNewContainer, 0);
         let layout = o.op(Op::TabNewPoint, 0, 0, 0, 0);
         let bar = o.op(Op::TabBarOf, bottom_bar, 0, 0, 0) as *const EeWonTabBar;
@@ -504,7 +517,7 @@ impl EeWonTabCtrl {
     pub fn init(&self, parts: &EeWonTabParts) {
         {
             let mut s = self.st.borrow_mut();
-            s.bar = parts.bar;
+            s.bar = parts.bar as usize;
             s.bottom_bar = parts.bottom_bar;
             s.top_bar = parts.top_bar;
             s.bottom_ct = parts.bottom_bar_container;
@@ -990,10 +1003,8 @@ impl EeWonTabCtrl {
             self.o.op(Op::ChildRelease, l, 0, 0, 0);
         }
         let bar = self.st.borrow().bar;
-        if !bar.is_null() {
-            // SAFETY: the bar is still held (by the C++ control's member, whose members go after this body, or
-            // by this object until the releases below)
-            unsafe { (*bar).ctrl.set(std::ptr::null()) };
+        if let Some(b) = handles::lookup::<EeWonTabBar>(bar) {
+            b.ctrl.store(std::ptr::null_mut(), Ordering::Relaxed);
         }
         // the members the control made, released as the original's went: in reverse order of declaration
         let parts = {
@@ -1024,9 +1035,8 @@ impl EeWonTabCtrl {
             C::HandleComponentEvent => self.handle_component_event(a),
             C::TabFocus => return self.tab_focus(a != 0, bb) as isize,
             C::CopyAttributes => {
-                if a != 0 {
-                    // SAFETY: the other control's live Rust object (the C++ passes its member)
-                    self.copy_attributes(unsafe { &*(a as *const EeWonTabCtrl) });
+                if let Some(other) = handles::lookup::<EeWonTabCtrl>(a as usize) {
+                    self.copy_attributes(&other);
                 }
             }
             C::SetTabBarOnRight => self.st.borrow_mut().on_right = a != 0,
@@ -1047,59 +1057,44 @@ impl EeWonTabCtrl {
 
 /// A new Rust TabBar for the C++ `component` over its container's Rust object `ct`, the bar of the control `ctrl`
 /// (NULL for none), its calls out through `host`.
-///
-/// # Safety
-/// `ct` is the component's live container object and outlives the bar's; `ctrl` (when not NULL) is live until it
-/// is freed (it then leaves the bar).
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tabbar_new(
+pub extern "C" fn ee_won_tabbar_new(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
     ctrl: *const EeWonTabCtrl,
 ) -> *mut EeWonTabBar {
-    let made = Box::into_raw(Box::new(EeWonTabBar::new(component, host, ct, ctrl)));
+    let made = handles::insert(EeWonTabBar::new(component, host, ct, ctrl));
     crate::compkind::push_game(component, Some(crate::compkind::tabbar_layer), made as *const c_void);
     made
 }
 
 /// The destructor's statements (the buttons given back), then the object freed.
-///
-/// # Safety
-/// `bar` came from `ee_won_tabbar_new` (or is NULL) and is not used again.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
-    if !bar.is_null() {
+pub extern "C" fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
+    if let Some(b) = handles::remove::<EeWonTabBar>(bar as usize) {
         crate::compkind::pop_any(bar as isize);
-        // SAFETY: the contract
-        unsafe {
-            (*bar).destroy();
-            drop(Box::from_raw(bar));
-        }
+        b.destroy();
     }
 }
 
 /// One of TabBar's virtuals (`EeWonTabBarCall`).
-///
-/// # Safety
-/// `bar` is live.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tabbar_call(bar: *const EeWonTabBar, call: EeWonTabBarCall, a: isize) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through these functions
-    unsafe { (*bar).call(call, a) }
+pub extern "C" fn ee_won_tabbar_call(bar: *const EeWonTabBar, call: EeWonTabBarCall, a: isize) -> isize {
+    handles::lookup::<EeWonTabBar>(bar as usize).map_or(0, |b| b.call(call, a))
 }
 
 /// A new Rust TabCtrl for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-///
-/// # Safety
-/// `ct` is the component's live container object and outlives the control's.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tab_new(
+pub extern "C" fn ee_won_tab_new(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     ct: *const EeWonContainer,
 ) -> *mut EeWonTabCtrl {
-    let made = Box::into_raw(Box::new(EeWonTabCtrl::new(component, host, ct)));
+    let made = handles::insert(EeWonTabCtrl::new(component, host, ct));
+    if let Some(t) = handles::lookup::<EeWonTabCtrl>(made as usize) {
+        t.self_handle.store(made as usize, Ordering::Relaxed);
+    }
     crate::registry::register(component, crate::registry::EeWonGuiKind::Tab, made as *const c_void);
     made
 }
@@ -1111,7 +1106,7 @@ pub unsafe extern "C" fn ee_won_tab_new(
 /// constructor had it set before their statements ran (a host call that reaches the control's virtuals finds it).
 ///
 /// # Safety
-/// As `ee_won_tab_new`'s; `out` is writable; the host answers the `TabNew*` ops with live components.
+/// `out` is writable.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_tab_make(
     component: *mut c_void,
@@ -1119,39 +1114,26 @@ pub unsafe extern "C" fn ee_won_tab_make(
     ct: *const EeWonContainer,
     out: *mut *mut EeWonTabCtrl,
 ) {
+    let made = ee_won_tab_new(component, host, ct);
     // SAFETY: the contract
-    let made = unsafe { ee_won_tab_new(component, host, ct) };
-    // SAFETY: the contract; just made
-    unsafe {
-        *out = made;
-        (*made).make_parts();
+    unsafe { *out = made };
+    if let Some(t) = handles::lookup::<EeWonTabCtrl>(made as usize) {
+        t.make_parts();
     }
-}
-
-/// The constructor's statements over its made members (`parts`).
-///
-/// # Safety
-/// `tab` is live; `parts` is readable, its bar the live bottom bar's Rust object, held by the control's member.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_tab_init(tab: *const EeWonTabCtrl, parts: *const EeWonTabParts) {
-    // SAFETY: the contract
-    unsafe { (*tab).init(&*parts) }
 }
 
 /// The destructor's statements (the arrows given back), then the object freed.
-///
-/// # Safety
-/// `tab` came from `ee_won_tab_new` (or is NULL) and is not used again.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_tab_free(tab: *mut EeWonTabCtrl) {
-    if !tab.is_null() {
+pub extern "C" fn ee_won_tab_free(tab: *mut EeWonTabCtrl) {
+    if let Some(t) = handles::remove::<EeWonTabCtrl>(tab as usize) {
         crate::registry::unregister(tab as *const c_void);
-        // SAFETY: the contract
-        unsafe {
-            (*tab).destroy();
-            drop(Box::from_raw(tab));
-        }
+        t.destroy();
     }
+}
+
+/// Safe internal TabCtrl call.
+pub(crate) fn tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
+    handles::lookup::<EeWonTabCtrl>(tab as usize).map_or(0, |t| t.call(call, a, b))
 }
 
 /// One of TabCtrl's methods (`EeWonTabCall`).
@@ -1160,8 +1142,7 @@ pub unsafe extern "C" fn ee_won_tab_free(tab: *mut EeWonTabCtrl) {
 /// `tab` is live; the call's arguments as documented.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through these functions
-    unsafe { (*tab).call(call, a, b) }
+    tab_call(tab, call, a, b)
 }
 
 #[cfg(test)]

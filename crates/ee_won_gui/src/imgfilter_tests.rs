@@ -388,7 +388,7 @@ fn mask_golden_replays() {
                 })
                 .collect();
             // SAFETY: the pixels and the mask's rows
-            unsafe { mask32(px.as_mut_ptr(), w, h, mask.as_mut_ptr(), mpitch) };
+            mask32(&mut px, w, h, &mut mask, mpitch);
             let bytes: Vec<u8> = px.iter().flat_map(|p| p.to_le_bytes()).collect();
             fnv_chain(&mask[..(mpitch * h) as usize], fnv_chain(&bytes, 1469598103934665603))
         } else {
@@ -404,7 +404,7 @@ fn mask_golden_replays() {
                 })
                 .collect();
             // SAFETY: as above
-            unsafe { mask8(px.as_ptr(), w, h, pitch, transparent, mask.as_mut_ptr(), mpitch) };
+            mask8(&px, w, h, pitch, transparent, &mut mask, mpitch);
             fnv_chain(&mask[..(mpitch * h) as usize], 1469598103934665603)
         };
         assert_eq!(format!("{got:016x}"), want, "{line}");
@@ -426,15 +426,15 @@ fn masks_set_the_transparent_pixels_high_bit_first() {
     let mut px = [0x00ff_ffffu32, 0xff00_0000, 0x0000_0001];
     let mut mask = [0xffu8; 4];
     // SAFETY: three pixels in one row, a 4-byte mask row
-    unsafe { mask32(px.as_mut_ptr(), 3, 1, mask.as_mut_ptr(), 4) };
+    mask32(&mut px, 3, 1, &mut mask, 4);
     assert_eq!(px, [0, 0xff00_0000, 0]);
     assert_eq!(mask[0], 0b1011_1111);
     let p8 = [7u8, 3, 7, 7];
     let mut m8 = [0u8; 4];
     // SAFETY: as above; an index of 263 matches nothing (the original compared an unsigned char with the int)
-    unsafe { mask8(p8.as_ptr(), 4, 1, 4, 263, m8.as_mut_ptr(), 4) };
+    mask8(&p8, 4, 1, 4, 263, &mut m8, 4);
     assert_eq!(m8[0], 0);
     // SAFETY: as above
-    unsafe { mask8(p8.as_ptr(), 4, 1, 4, 7, m8.as_mut_ptr(), 4) };
+    mask8(&p8, 4, 1, 4, 7, &mut m8, 4);
     assert_eq!(m8[0], 0b1011_0000);
 }

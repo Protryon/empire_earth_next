@@ -4,6 +4,7 @@
 //! tests of the corners.
 
 use super::*;
+use std::cell::RefCell;
 use crate::guihost::EeWonGuiOp;
 
 #[derive(Debug, Default)]

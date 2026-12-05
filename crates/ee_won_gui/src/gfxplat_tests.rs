@@ -3,81 +3,94 @@
 //! statement; `DrawDottedRectHook` the base's, through `BaseDottedRect`); both run the same random calls on two
 //! surfaces and must leave the same pixels, clip, state, answers and host calls.
 use super::*;
-use crate::gfxobj::{ee_won_gfx_call, ee_won_gfx_free, ee_won_gfx_new};
 use crate::surface::{EeWonSurfaceField as F, EE_WON_SURFACE_32};
+use std::cell::{Cell, RefCell};
 
 struct World {
-    s: EeWonSurface,
+    s: RefCell<EeWonSurface>,
     scale: f32,
-    st: EeWonGfxState,
-    obj: *mut EeWonGfx,
+    st: Cell<EeWonGfxState>,
+    obj: RefCell<EeWonGfx>,
     scheme: Option<[u32; 17]>,
     /// the image and text hooks the host got: (hook, ints)
-    log: Vec<(u32, [i32; 7])>,
+    log: RefCell<Vec<(u32, [i32; 7])>>,
 }
 
 impl World {
-    fn new(w: i32, h: i32, scale: f32, scheme: Option<[u32; 17]>) -> Box<World> {
+    fn new(w: i32, h: i32, scale: f32, scheme: Option<[u32; 17]>) -> World {
         let mut s = EeWonSurface::new(EE_WON_SURFACE_32).unwrap();
         s.create(w, h);
-        Box::new(World { s, scale, st: EeWonGfxState::default(), obj: ee_won_gfx_new(), scheme, log: Vec::new() })
-    }
-    fn scheme_ptr(&self) -> *const u32 {
-        self.scheme.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        // SAFETY: from ee_won_gfx_new
-        unsafe { ee_won_gfx_free(self.obj) };
+        World {
+            s: RefCell::new(s),
+            scale,
+            st: Cell::new(EeWonGfxState::default()),
+            obj: RefCell::new(EeWonGfx::default()),
+            scheme,
+            log: RefCell::new(Vec::new()),
+        }
     }
 }
 
-/// The folded class's host: only the image and text hooks may arrive.
-unsafe extern "C" fn new_host(g: *mut c_void, h: H, a: *const i32, _p: *const c_void) -> u32 {
-    // SAFETY: the test's world and seven ints
-    let (w, a) = unsafe { (&mut *(g as *mut World), *(a as *const [i32; 7])) };
-    assert!(matches!(h, H::ImageEntire | H::ImagePart | H::String), "a drawing hook reached the host: {h:?}");
-    w.log.push((h as u32, a));
-    0
+/// The folded class's call: surface hooks via `surface_hook_safe`, only image/text hooks reach `log`.
+fn new_call(w: &World, with_surface: bool, call: EeWonGfxCall, a: &[i32; 7], p: *const c_void) -> u32 {
+    let mut gfx = Gfx {
+        store: (&w.st, &w.obj),
+        scheme: w.scheme,
+        hook: |h: H, x: &[i32; 7], _q: *const c_void| {
+            let mut surf = with_surface.then(|| w.s.borrow_mut());
+            match surface_hook_safe(surf.as_deref_mut(), w.scale, || w.st.get().color, h, x) {
+                Some(v) => v,
+                None => {
+                    assert!(
+                        matches!(h, H::ImageEntire | H::ImagePart | H::String),
+                        "a drawing hook reached the host: {h:?}"
+                    );
+                    w.log.borrow_mut().push((h as u32, *x));
+                    0
+                }
+            }
+        },
+    };
+    gfx.call(call, a, p)
 }
 
 /// The two classes as they were: `GfxHost`'s cases over PlatGraphics' hooks.
-unsafe extern "C" fn old_host(g: *mut c_void, h: H, a: *const i32, p: *const c_void) -> u32 {
-    // SAFETY: the test's world and seven ints
-    let (w, a) = unsafe { (&mut *(g as *mut World), *(a as *const [i32; 7])) };
-    let (s, k, c) = (&mut w.s as *mut EeWonSurface, w.scale, w.st.color);
-    // SAFETY: the world's surface
-    let hook = |op: P, v: &[i32]| unsafe {
-        let mut x = [0i32; 6];
-        x[..v.len()].copy_from_slice(v);
-        ee_won_plat_gfx(s, k, c, op, x[0], x[1], x[2], x[3], x[4], x[5])
+fn old_call(w: &World, call: EeWonGfxCall, a: &[i32; 7], p: *const c_void) -> u32 {
+    let mut gfx = Gfx {
+        store: (&w.st, &w.obj),
+        scheme: w.scheme,
+        hook: |h: H, a: &[i32; 7], p: *const c_void| {
+            let (k, c) = (w.scale, w.st.get().color);
+            let hook = |op: P, v: &[i32]| {
+                let mut x = [0i32; 6];
+                x[..v.len()].copy_from_slice(v);
+                hook_surface(&mut w.s.borrow_mut(), k, c, op, x[0], x[1], x[2], x[3], x[4], x[5])
+            };
+            match h {
+                H::ClearClipRect => hook(P::ClearClip, &[]),
+                H::SetClipRect => hook(P::SetClip, &a[..4]),
+                H::SetPixel => hook(P::SetPixel, &a[..3]),
+                H::SetColor => 0,
+                H::DrawLine => hook(P::Line, &a[..4]),
+                H::DrawRect => hook(P::Rect, &a[..4]),
+                H::FillRect => hook(P::FillRect, &a[..4]),
+                // PlatGraphics::DrawDottedRectHook: Graphics::DrawDottedRectHook, GCall(C::BaseDottedRect, x, y, w, h)
+                H::DrawDottedRect => {
+                    let args = [a[0], a[1], a[2], a[3], 0, 0, 0];
+                    old_call(w, EeWonGfxCall::BaseDottedRect, &args, p)
+                }
+                H::DrawEllipse => hook(P::Ellipse, &a[..4]),
+                H::FillEllipse => hook(P::FillEllipse, &a[..4]),
+                H::DrawArc => hook(P::Arc, &a[..6]),
+                H::FillRectBlend => hook(P::FillRectBlend, &a[..5]),
+                H::ImageEntire | H::ImagePart | H::String | H::SetFont | H::Text | H::ImageSize => {
+                    w.log.borrow_mut().push((h as u32, *a));
+                    0
+                }
+            }
+        },
     };
-    match h {
-        H::ClearClipRect => hook(P::ClearClip, &[]),
-        H::SetClipRect => hook(P::SetClip, &a[..4]),
-        H::SetPixel => hook(P::SetPixel, &a[..3]),
-        H::SetColor => 0,
-        H::DrawLine => hook(P::Line, &a[..4]),
-        H::DrawRect => hook(P::Rect, &a[..4]),
-        H::FillRect => hook(P::FillRect, &a[..4]),
-        // PlatGraphics::DrawDottedRectHook: Graphics::DrawDottedRectHook, GCall(C::BaseDottedRect, x, y, w, h)
-        H::DrawDottedRect => {
-            let args = [a[0], a[1], a[2], a[3], 0, 0, 0];
-            let (obj, st, scheme) = (w.obj, &mut w.st as *mut EeWonGfxState, w.scheme_ptr());
-            // SAFETY: the world's members
-            unsafe { ee_won_gfx_call(g, old_host, obj, st, scheme, EeWonGfxCall::BaseDottedRect, args.as_ptr(), p) }
-        }
-        H::DrawEllipse => hook(P::Ellipse, &a[..4]),
-        H::FillEllipse => hook(P::FillEllipse, &a[..4]),
-        H::DrawArc => hook(P::Arc, &a[..6]),
-        H::FillRectBlend => hook(P::FillRectBlend, &a[..5]),
-        H::ImageEntire | H::ImagePart | H::String | H::SetFont | H::Text | H::ImageSize => {
-            w.log.push((h as u32, a));
-            0
-        }
-    }
+    gfx.call(call, a, p)
 }
 
 struct Rng(u64);
@@ -159,47 +172,20 @@ fn args(r: &mut Rng, call: EeWonGfxCall) -> [i32; 7] {
 
 fn run(seed: u64, scale: f32, scheme: Option<[u32; 17]>) -> usize {
     let mut r = Rng(seed);
-    let (mut old, mut new) = (World::new(40, 30, scale, scheme), World::new(40, 30, scale, scheme));
+    let (old, new) = (World::new(40, 30, scale, scheme), World::new(40, 30, scale, scheme));
     let mut steps = 0;
     for step in 0..400 {
         let call = CALLS[(r.next() % CALLS.len() as u32) as usize];
         let a = args(&mut r, call);
-        let (po, pn) = (&mut *old as *mut World, &mut *new as *mut World);
-        // SAFETY: the worlds' members; the hosts read their world only
-        let (x, y) = unsafe {
-            (
-                ee_won_gfx_call(
-                    po as *mut c_void,
-                    old_host,
-                    (*po).obj,
-                    &mut (*po).st,
-                    (*po).scheme_ptr(),
-                    call,
-                    a.as_ptr(),
-                    std::ptr::null(),
-                ),
-                ee_won_gfx_plat_call(
-                    pn as *mut c_void,
-                    new_host,
-                    (*pn).obj,
-                    &mut (*pn).st,
-                    (*pn).scheme_ptr(),
-                    &mut (*pn).s,
-                    (*pn).scale,
-                    call,
-                    a.as_ptr(),
-                    std::ptr::null(),
-                ),
-            )
-        };
+        let x = old_call(&old, call, &a, std::ptr::null());
+        let y = new_call(&new, true, call, &a, std::ptr::null());
         assert_eq!(x, y, "seed {seed} step {step} {call:?} {a:?}: answer");
-        assert_eq!(old.st, new.st, "seed {seed} step {step} {call:?} {a:?}: state");
-        // SAFETY: live
-        assert_eq!(unsafe { &(*old.obj).stack }, unsafe { &(*new.obj).stack }, "seed {seed} step {step}: clip stack");
-        assert_eq!(old.log, new.log, "seed {seed} step {step} {call:?}: host calls");
-        assert_eq!(old.s.bytes(), new.s.bytes(), "seed {seed} step {step} {call:?} {a:?}: pixels");
+        assert_eq!(old.st.get(), new.st.get(), "seed {seed} step {step} {call:?} {a:?}: state");
+        assert_eq!(old.obj.borrow().stack, new.obj.borrow().stack, "seed {seed} step {step}: clip stack");
+        assert_eq!(*old.log.borrow(), *new.log.borrow(), "seed {seed} step {step} {call:?}: host calls");
+        assert_eq!(old.s.borrow().bytes(), new.s.borrow().bytes(), "seed {seed} step {step} {call:?} {a:?}: pixels");
         for f in [F::ClipX1, F::ClipY1, F::ClipX2, F::ClipY2, F::Color] {
-            assert_eq!(old.s.field(f), new.s.field(f), "seed {seed} step {step} {call:?}: surface clip");
+            assert_eq!(old.s.borrow().field(f), new.s.borrow().field(f), "seed {seed} step {step} {call:?}: surface clip");
         }
         steps += 1;
     }
@@ -219,42 +205,24 @@ fn the_folded_graphics_draws_as_the_two_classes_did() {
 
 #[test]
 fn a_graphics_without_a_surface_draws_nothing_and_still_reaches_the_host() {
-    let mut w = World::new(4, 4, 1.0, None);
-    let p = &mut *w as *mut World;
-    let before = w.s.bytes().to_vec();
+    let w = World::new(4, 4, 1.0, None);
+    let before = w.s.borrow().bytes().to_vec();
     for call in CALLS {
         let a = [1, 1, 2, 2, 1, 1, 0];
-        // SAFETY: the world's members; a null surface
-        unsafe {
-            ee_won_gfx_plat_call(
-                p as *mut c_void,
-                new_host,
-                (*p).obj,
-                &mut (*p).st,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                1.0,
-                call,
-                a.as_ptr(),
-                std::ptr::null(),
-            );
-        }
+        new_call(&w, false, call, &a, std::ptr::null());
     }
-    assert_eq!(w.s.bytes(), &before[..]);
-    assert_eq!(w.log.len(), 4); // DrawImage, DrawImagePart, DrawString, DrawStringPart
+    assert_eq!(w.s.borrow().bytes(), &before[..]);
+    assert_eq!(w.log.borrow().len(), 4); // DrawImage, DrawImagePart, DrawString, DrawStringPart
 }
 
 #[test]
 fn the_dotted_rectangle_reads_the_colour_per_pixel_and_set_color_is_silent() {
     let mut s = EeWonSurface::new(EE_WON_SURFACE_32).unwrap();
     s.create(8, 8);
-    let st = EeWonGfxState { color: 0x00ff_ffff, ..Default::default() };
-    // SAFETY: the surface and the state are live
-    unsafe {
-        assert_eq!(surface_hook(&mut s, 1.0, &st, H::SetColor, &[0; 7]), Some(0));
-        assert_eq!(surface_hook(&mut s, 1.0, &st, H::DrawDottedRect, &[1, 1, 5, 4, 0, 0, 0]), Some(0));
-        assert_eq!(surface_hook(&mut s, 1.0, &st, H::String, &[0; 7]), None);
-    }
+    let color = || 0x00ff_ffffu32;
+    assert_eq!(surface_hook_safe(Some(&mut s), 1.0, color, H::SetColor, &[0; 7]), Some(0));
+    assert_eq!(surface_hook_safe(Some(&mut s), 1.0, color, H::DrawDottedRect, &[1, 1, 5, 4, 0, 0, 0]), Some(0));
+    assert_eq!(surface_hook_safe(Some(&mut s), 1.0, color, H::String, &[0; 7]), None);
     assert_ne!(s.pixel(1, 1), 0);
     assert_eq!(s.pixel(2, 1), 0);
     assert_ne!(s.pixel(3, 1), 0);
@@ -321,7 +289,9 @@ unsafe fn old_draw(
             line.as_mut_ptr(),
         ) {
             let (c, s, k) = graphics.unwrap();
-            ee_won_plat_gfx(s, k, c, P::Line, line[0], line[1], line[2], line[1], 0, 0);
+            if !s.is_null() {
+                hook_surface(&mut *s, k, c, P::Line, line[0], line[1], line[2], line[1], 0, 0);
+            }
         }
     }
 }

@@ -213,21 +213,19 @@ fn replay(lines: &[String]) -> Vec<String> {
             next_id += 1;
             with(|w| w.live += 1);
             let shell = Box::into_raw(Box::new(Shell { id: next_id, refs: 0, lay: std::ptr::null_mut() }));
-            let lay = Box::into_raw(Box::new(EeWonLayout::new(shell as *mut c_void, Some(host), &init)));
+            let lay = EeWonLayout::new_handle(shell as *mut c_void, Some(host), &init);
             // SAFETY: the shell is the replay's own, live until its last release
             unsafe { (*shell).lay = lay };
             for &c in &v[20..] {
-                // SAFETY: live
-                unsafe { (*lay).add(c as isize) };
+                ee_won_layout_call(lay, EeWonLayoutCall::Add, c as isize, 0);
             }
             hold(shell);
             match usage {
-                // SAFETY: held by the creator's reference
-                0 => mgr.add_child_layout(shell as isize, unsafe { &*lay }, group, CONTAINER),
-                // SAFETY: held by the creator's reference
-                1 => unsafe { (*lay).execute(parent) },
-                // SAFETY: held
-                _ => trace(format!("uses {}", unsafe { (*lay).uses_component(asked) } as i32)),
+                0 => mgr.add_child_layout(shell as isize, lay, group, CONTAINER),
+                1 => {
+                    ee_won_layout_call(lay, EeWonLayoutCall::Execute, parent, 0);
+                }
+                _ => trace(format!("uses {}", ee_won_layout_call(lay, EeWonLayoutCall::UsesComponent, asked, 0) as i32)),
             }
             release(shell);
         } else if line.starts_with("call center ") {
@@ -328,8 +326,9 @@ fn only_the_child_instruction_uses_a_component() {
 #[test]
 fn a_group_is_a_byte_compared_with_the_int() {
     let m = EeWonLayoutMgr::new(std::ptr::null_mut(), None);
-    let l = EeWonLayout::new(std::ptr::null_mut(), None, &init(EeWonLayoutKind::Base, [0; 5], [0; 8]));
-    m.add_child_layout(0x10, &l, 256, 0);
+    let lh = EeWonLayout::new_handle(std::ptr::null_mut(), None, &init(EeWonLayoutKind::Base, [0; 5], [0; 8]));
+    let l = handles::lookup::<EeWonLayout>(lh as usize).unwrap();
+    m.add_child_layout(0x10, lh, 256, 0);
     // stored as 0, but the id was not 0: disabled, and group 256 never matches again
     assert_eq!(l.group(), 0);
     assert!(!l.enabled());
@@ -340,6 +339,7 @@ fn a_group_is_a_byte_compared_with_the_int() {
     assert_eq!(m.call(EeWonLayoutMgrCall::Count, 0, 0, 0, 0), 1);
     m.clear();
     assert_eq!(m.call(EeWonLayoutMgrCall::Count, 0, 0, 0, 0), 0);
+    ee_won_layout_free(lh);
 }
 
 #[test]

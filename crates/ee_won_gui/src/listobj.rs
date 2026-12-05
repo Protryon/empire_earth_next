@@ -18,7 +18,7 @@
 //! list's own virtuals (AdjustPosition, Sort, NotifyMouseItemGone, ListSelChangedHook) go back through the C++
 //! object (a subclass overrides them and calls the base back), and the selection event runs the lobby's handler.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::guidraw::{self, EeWonDrawOp, EeWonRowPlace, EE_WON_DRAW_CALL};
@@ -166,9 +166,17 @@ struct State {
 
 /// The Rust ListArea.
 pub struct EeWonList {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static LIST_TABLE: HandleTable<EeWonList> = HandleTable::new(13);
+
+impl Handled for EeWonList {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &LIST_TABLE
+    }
 }
 
 impl EeWonList {
@@ -176,7 +184,7 @@ impl EeWonList {
     /// padding).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonList {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 items: Vec::new(),
@@ -206,7 +214,7 @@ impl EeWonList {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
@@ -1137,20 +1145,31 @@ impl Drop for EeWonList {
 /// A new Rust ListArea for the C++ `component`, its calls out through `host`.
 #[no_mangle]
 pub extern "C" fn ee_won_list_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonList {
-    let made = Box::into_raw(Box::new(EeWonList::new(component, host)));
+    let made = handles::insert(EeWonList::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::List, made as *const std::ffi::c_void);
     made
+}
+
+/// Safe internal free for a Rust ListArea handle.
+pub(crate) fn list_free(list: *mut EeWonList) {
+    if !list.is_null() {
+        crate::registry::unregister(list as *const std::ffi::c_void);
+        if let Some(l) = handles::remove::<EeWonList>(list as usize) {
+            l.release_all();
+        }
+    }
+}
+
+/// Safe internal call for a Rust ListArea handle.
+pub(crate) fn list_call(list: *const EeWonList, call: EeWonListCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonList>(list as usize).map_or(0, |l| l.call(call, a, b, c))
 }
 
 /// # Safety
 /// `list` came from `ee_won_list_new` (or is NULL) and is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_list_free(list: *mut EeWonList) {
-    if !list.is_null() {
-        crate::registry::unregister(list as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(list) });
-    }
+    list_free(list);
 }
 
 /// One of ListArea's methods (`EeWonListCall`).
@@ -1165,8 +1184,7 @@ pub unsafe extern "C" fn ee_won_list_call(
     b: isize,
     c: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*list).call(call, a, b, c) }
+    list_call(list, call, a, b, c)
 }
 
 #[cfg(test)]

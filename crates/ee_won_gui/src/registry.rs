@@ -108,6 +108,11 @@ pub fn find(widget: isize, kind: EeWonGuiKind) -> *const c_void {
     maps().by_widget.get(&(widget as usize, kind)).map_or(std::ptr::null(), |&o| o as *const c_void)
 }
 
+/// `widget`'s object of `kind` as a safe handle-table `Arc`.
+pub(crate) fn lookup<T: crate::handles::Handled>(widget: isize, kind: EeWonGuiKind) -> Option<std::sync::Arc<T>> {
+    crate::handles::lookup::<T>(find(widget, kind) as usize)
+}
+
 /// `widget`'s object of `kind` as its type.
 ///
 /// # Safety
@@ -174,8 +179,7 @@ pub fn base_op(
     let z = |_: isize| 0isize;
     if base == EeWonGuiBase::ScrollArea {
         let pane = |call: P, x: isize| -> Option<isize> {
-            // SAFETY: the kind's type; the widget is live for its own op
-            let p: &EeWonScrollPane = unsafe { get(comp, EeWonGuiKind::Pane) }?;
+            let p = lookup::<EeWonScrollPane>(comp, EeWonGuiKind::Pane)?;
             Some(p.call(call, x, 0, 0))
         };
         match op {
@@ -200,8 +204,7 @@ pub fn base_op(
     if op == O::BaseHandleEvent {
         return Some(z(k(K::HandleEvent, a)));
     }
-    // SAFETY: as above
-    let ct: &EeWonContainer = unsafe { get(comp, EeWonGuiKind::Container) }?;
+    let ct = lookup::<EeWonContainer>(comp, EeWonGuiKind::Container)?;
     let r = match op {
         O::BaseSizeChanged => z(ct.call(C::SizeChanged, 0, 0, 0)),
         O::BaseMouseDown => z(ct.call(C::MouseDown, ai, bi, ci)),
@@ -258,7 +261,7 @@ mod tests {
     #[test]
     fn base_ops_are_the_base_classes_calls() {
         use crate::compobj::{ee_won_comp_host_world, EeWonCompCall as K, FORCE_GAME};
-        use crate::ctobj::{ee_won_ct_free, ee_won_ct_new};
+        use crate::ctobj::ee_won_ct_new;
         use crate::guihost::EeWonGuiOp as O;
         use crate::paneobj::{ee_won_pane_free, ee_won_pane_new};
         use std::cell::RefCell;
@@ -361,7 +364,7 @@ mod tests {
                 }
                 let r = base_op(w, base, op, x, y, z).expect("answered");
                 let got = take();
-                let r2 = unsafe { (*ct2).call(call, x, y, z) };
+                let r2 = crate::ctobj::ct_call(ct2, call, x, y, z);
                 let want: Vec<_> = take();
                 assert_eq!(got, want, "{op:?}");
                 let bool_op = matches!(op, O::BaseMouseWheel | O::BaseKeyDown | O::BaseKeyChar);
@@ -377,14 +380,12 @@ mod tests {
         // (AdjustPosition needs a scroller the stand-in world has not: the LAN game and the tour run it)
         assert_eq!(base_op(w, EeWonGuiBase::ScrollArea, O::BaseSizeChanged, 0, 0, 0), Some(0));
         let got = take();
-        unsafe { (*pane2).call(P::SizeChanged, 0, 0, 0) };
+        crate::paneobj::ee_won_pane_call(pane2, P::SizeChanged, 0, 0, 0);
         assert_eq!(got, take());
-        unsafe {
-            ee_won_pane_free(pane);
-            ee_won_pane_free(pane2);
-            ee_won_ct_free(ct);
-            ee_won_ct_free(ct2);
-        }
+        ee_won_pane_free(pane);
+        ee_won_pane_free(pane2);
+        crate::ctobj::ct_free(ct);
+        crate::ctobj::ct_free(ct2);
         ee_won_comp_host_world(None);
         FORCE_GAME.with(|f| f.set(false));
     }

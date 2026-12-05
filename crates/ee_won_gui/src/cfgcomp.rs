@@ -769,19 +769,6 @@ pub unsafe extern "C" fn ee_won_cfg_comp_setter(ops: EeWonCfgTabOpFn, frame: *mu
     i32::from(run_small(&Ops { f, frame }, small).is_ok())
 }
 
-/// Appends bytes to the `Vec<u8>` at `v` (the host's way to hand back a string).
-///
-/// # Safety
-/// `v` is a `Vec<u8>` handed out by this module; `bytes` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_comp_append(v: *mut c_void, bytes: *const u8, length: usize) {
-    if v.is_null() || bytes.is_null() || length == 0 {
-        return;
-    }
-    // SAFETY: the contract
-    unsafe { (*(v as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(bytes, length)) };
-}
-
 /// The ops `ComponentConfig::Virtual24` makes on its config.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -805,47 +792,6 @@ pub type EeWonCfgKeyHost = Option<
         ok: *mut bool,
     ) -> bool,
 >;
-
-/// `ComponentConfig::Virtual24(key)` of a `kind` config: its kind's tables and its bases' in the original's order
-/// (cfgkind.rs); ComponentConfig's own step answers MODIFY and MAPCOMPONENT through their handlers, the rest is its
-/// table; the first step that holds the key ends the walk. 1 held, 0 not, 2 an op threw (the host rethrows), 3 a
-/// lobby control's kind (the host asks ee_won_lobby's reader, which walks the base kind for the keys it lacks).
-///
-/// # Safety
-/// `host` and `config` are the C++ end's; `key` holds `len` bytes (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_v24(
-    host: EeWonCfgKeyHost,
-    config: *mut c_void,
-    kind: EeWonCfgKind,
-    key: *const u8,
-    len: usize,
-) -> i32 {
-    let Some(f) = host else { return 2 };
-    if crate::cfgkind::class(kind).order == crate::cfgkind::Order::Lobby {
-        return 3;
-    }
-    let k: &[u8] = if key.is_null() || len == 0 {
-        &[]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(key, len) }
-    };
-    let op = |op: EeWonCfgKeyOp, table: i32| -> Result<bool, ()> {
-        let mut ok = true;
-        // SAFETY: the host's contract
-        let r = unsafe { f(config, op, table, key, len, &mut ok) };
-        if ok {
-            Ok(r)
-        } else {
-            Err(())
-        }
-    };
-    match v24_walk(kind, k, op) {
-        Ok(held) => i32::from(held),
-        Err(()) => 2,
-    }
-}
 
 /// The walk of `kind`'s steps for the key `k` over `op` (`Virtual24`'s three ops): whether a step held the key; the
 /// first failure ends it (the game's walk: cfgtabgame.rs `v24`).

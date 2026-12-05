@@ -32,7 +32,7 @@ struct Replay {
     comps: BTreeMap<isize, Comp>,
     areas: BTreeMap<isize, BTreeMap<u32, i32>>,
     area_scroller: BTreeMap<isize, isize>,
-    bars: BTreeMap<isize, Box<EeWonScrollbar>>,
+    bars: BTreeMap<isize, *mut EeWonScrollbar>,
     events: BTreeMap<isize, (isize, isize)>,
     focus: bool,
     wheel: (isize, isize),
@@ -68,7 +68,7 @@ fn hex(w: &str) -> isize {
 }
 
 fn bar_ptr(id: isize) -> *const EeWonScrollbar {
-    with(|r| r.bars.get(&id).map_or(std::ptr::null(), |b| &**b as *const EeWonScrollbar))
+    with(|r| r.bars.get(&id).copied().map_or(std::ptr::null(), |b| b as *const EeWonScrollbar))
 }
 
 fn scroller() -> *const EeWonScroller {
@@ -91,8 +91,7 @@ unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, 
             if p.is_null() {
                 compmem::set_flags(b, 0x80, c == 0);
             } else {
-                // SAFETY: a live bar of the replay
-                unsafe { (*p).call(B::SetEnabled, c, 0, 0) };
+                crate::barobj::ee_won_bar_call(p, B::SetEnabled, c, 0, 0);
             }
             return 0;
         }
@@ -120,7 +119,7 @@ unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, 
         Op::HasFocusChild => return with(|r| r.focus) as isize,
         Op::FireEvent => {
             // SAFETY: the object passes an EeWonGuiEvent's value
-            let e: EeWonGuiEvent = unsafe { std::mem::transmute(a as u32) };
+            let e = EeWonGuiEvent::from_u32(a as u32).unwrap();
             expect(&format!("fire {} from {:x}", ee_won_gui_event_type(e), me as i64), false);
             return 0;
         }
@@ -131,8 +130,7 @@ unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, 
                     compmem::set_parent(a, me);
                     let p = bar_ptr(a);
                     if !p.is_null() {
-                        // SAFETY: as above
-                        unsafe { (*p).call(B::AddedToParent, 0, 0, 0) };
+                        crate::barobj::ee_won_bar_call(p, B::AddedToParent, 0, 0, 0);
                     }
                 }
                 Op::AreaAdjustPosition => {
@@ -252,20 +250,19 @@ fn replay(lines: &[String]) -> Option<String> {
             }),
             "bar" => {
                 let id = hex(ws[1]);
-                let bar = Box::new(EeWonScrollbar::new(id as *mut c_void, Some(replay_host), ws[2] == "1"));
+                let bar = crate::barobj::ee_won_bar_new(id as *mut c_void, Some(replay_host), ws[2] == "1");
                 with(|r| r.bars.insert(id, bar));
             }
             "bar-part" => {
-                // SAFETY: a live bar of the replay
-                unsafe { (*bar_ptr(hex(ws[1]))).call(B::SetPart, hex(ws[2]), hex(ws[3]), 0) };
+                crate::barobj::ee_won_bar_call(bar_ptr(hex(ws[1])), B::SetPart, hex(ws[2]), hex(ws[3]), 0);
             }
             "bar-pos" => {
-                // SAFETY: as above
-                unsafe { (*bar_ptr(hex(ws[1]))).call(B::SetPosition, num(ws[2]) as isize, 0, 0) };
+                crate::barobj::ee_won_bar_call(bar_ptr(hex(ws[1])), B::SetPosition, num(ws[2]) as isize, 0, 0);
             }
             "bar-free" => {
-                let bar = with(|r| r.bars.remove(&hex(ws[1])));
-                drop(bar);
+                if let Some(bar) = with(|r| r.bars.remove(&hex(ws[1]))) {
+                    crate::barobj::ee_won_bar_free(bar);
+                }
             }
             "event" => with(|r| {
                 r.events.insert(hex(ws[1]), (num(ws[2]) as isize, hex(ws[3])));
@@ -319,7 +316,9 @@ fn replay(lines: &[String]) -> Option<String> {
     // what is left (nothing after a whole replay) goes while the replay still answers
     drop(holder);
     let bars = with(|r| std::mem::take(&mut r.bars));
-    drop(bars);
+    for (_, bar) in bars {
+        crate::barobj::ee_won_bar_free(bar);
+    }
     REPLAY.with(|r| *r.borrow_mut() = None);
     f
 }

@@ -403,8 +403,7 @@ extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
         s if s == key(EE_WON_CFG_T_SKIN, 20) => {
             // SAFETY: the config's live Rust object
             unsafe { &*cc }.read_sound(&cx).map(|snd| {
-                // SAFETY: the game's skin; the sound held while it is set
-                unsafe { crate::skinobj::ee_won_skin_click_sound(crate::skinobj::ee_won_skin_global(), snd) };
+                crate::skinobj::ee_won_skin_click_sound(crate::skinobj::ee_won_skin_global(), snd);
                 release(snd as isize);
             })
         }

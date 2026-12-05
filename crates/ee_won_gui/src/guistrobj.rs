@@ -815,25 +815,6 @@ pub unsafe extern "C" fn ee_won_gstr_read(
     }
 }
 
-/// `GetString`: the text as the game's narrow text (UTF-8), given to the sink once (not for an empty text).
-///
-/// # Safety
-/// `t` is a live text; the sink's contract.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gstr_narrow(
-    t: *const EeWonGstr,
-    sink: ee_won_net::ffi::EeWonByteSink,
-    context: *mut c_void,
-) {
-    // SAFETY: the contract
-    let x = unsafe { data_units(t.cast()) };
-    if !x.is_empty() {
-        let n = crate::guistring::narrow(&x, EE_WON_GSTR_WCHAR as u32);
-        // SAFETY: the sink's contract
-        unsafe { ee_won_net::ffi::give(sink, context, &n) }
-    }
-}
-
 #[cfg(test)]
 #[path = "guistrobj_tests.rs"]
 mod tests;

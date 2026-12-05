@@ -37,6 +37,23 @@ pub enum EeWonCfgBody {
     FilterImage,
 }
 
+impl EeWonCfgBody {
+    pub(crate) fn from_i32(v: i32) -> Option<Self> {
+        const ALL: [EeWonCfgBody; 9] = [
+            EeWonCfgBody::FitText,
+            EeWonCfgBody::ContainerInstruction,
+            EeWonCfgBody::PercentPreParse,
+            EeWonCfgBody::SchemePreParse,
+            EeWonCfgBody::FontGet,
+            EeWonCfgBody::FontSet,
+            EeWonCfgBody::FontNamed,
+            EeWonCfgBody::ImageNamed,
+            EeWonCfgBody::FilterImage,
+        ];
+        ALL.get(usize::try_from(v).ok()?).copied()
+    }
+}
+
 /// The host's ops; `k` below is the config the body runs on.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,31 +374,3 @@ pub(crate) fn game(k: *mut c_void, which: EeWonCfgBody, a: isize, b: isize, c: i
     run(&Ops { f: no_host, frame: std::ptr::null_mut(), k }, which, a, b, c).ok()
 }
 
-/// The body `which` of config `k` with the forward's arguments: 0 with its answer at `out`, 2 when an op threw
-/// (the host rethrows the frame's exception).
-///
-/// # Safety
-/// `host`, `frame` and `k` are the C++ end's; the arguments are what `which` says; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_body(
-    host: EeWonCfgBodyHost,
-    frame: *mut c_void,
-    k: *mut c_void,
-    which: EeWonCfgBody,
-    a: isize,
-    b: isize,
-    c: isize,
-    out: *mut isize,
-) -> i32 {
-    let Some(f) = host else { return 2 };
-    match run(&Ops { f, frame, k }, which, a, b, c) {
-        Ok(v) => {
-            if !out.is_null() {
-                // SAFETY: the contract
-                unsafe { *out = v };
-            }
-            0
-        }
-        Err(Thrown) => 2,
-    }
-}

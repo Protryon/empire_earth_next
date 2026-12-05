@@ -13,7 +13,7 @@ use ee_base::plat_core::string::WChar;
 
 use crate::guidraw::{wrapped_text, EeWonDrawOp, EeWonLineBreak, EeWonTextMeasure};
 use crate::guiwrap::{max_width_change, wrap};
-use crate::platfont::{ee_won_plat_font_char_width, ee_won_plat_font_metric, ee_won_plat_font_width, EeWonPlatFont};
+use crate::platfont::{ee_won_plat_font_width, font_metric, EeWonPlatFont};
 
 /// The Rust WrappedText (the original's members but the text and font).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -89,144 +89,6 @@ impl EeWonWrapText {
     }
 }
 
-/// A new WrappedText's state (`Init()`).
-#[no_mangle]
-pub extern "C" fn ee_won_wrap_new() -> *mut EeWonWrapText {
-    Box::into_raw(Box::new(EeWonWrapText::new()))
-}
-
-/// # Safety
-/// `o` is null or from `ee_won_wrap_new`, not freed before.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_free(o: *mut EeWonWrapText) {
-    if !o.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(o) });
-    }
-}
-
-/// `CalcWrap()`: `text` holds `len` units of `wchar_size` bytes (or is NULL with 0), `m` measures them in the font.
-///
-/// # Safety
-/// `o` is live; `text` and `m` as described.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_calc(
-    o: *mut EeWonWrapText,
-    has_font: bool,
-    text: *const c_void,
-    len: i32,
-    wchar_size: u32,
-    m: *const EeWonTextMeasure,
-    font_height: i32,
-) {
-    let n = len.max(0) as usize;
-    let units: Vec<u32> = if n == 0 || text.is_null() {
-        Vec::new()
-    } else if wchar_size == 2 {
-        // SAFETY: `len` units (the contract)
-        unsafe { std::slice::from_raw_parts(text.cast::<u16>(), n) }.iter().map(|&u| u32::from(u)).collect()
-    } else {
-        // SAFETY: `len` units (the contract)
-        unsafe { std::slice::from_raw_parts(text.cast::<u32>(), n) }.to_vec()
-    };
-    // SAFETY: the contract
-    unsafe { (*o).calc(has_font, &units, &*m, font_height) }
-}
-
-/// `SetWrap(wrap)`: true when the C++ must rewrap.
-///
-/// # Safety
-/// `o` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_set_wrap(o: *mut EeWonWrapText, wrap: bool) -> bool {
-    // SAFETY: the contract
-    unsafe { (*o).set_wrap(wrap) }
-}
-
-/// `SetMaxWidth(width)`: true when the C++ must rewrap.
-///
-/// # Safety
-/// `o` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_set_max_width(o: *mut EeWonWrapText, width: i32) -> bool {
-    // SAFETY: the contract
-    unsafe { (*o).set_max_width(width) }
-}
-
-/// `SetCentered(centered)`.
-///
-/// # Safety
-/// `o` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_set_centered(o: *mut EeWonWrapText, centered: bool) {
-    // SAFETY: the contract
-    unsafe { (*o).centered = centered }
-}
-
-/// `mWidth`.
-///
-/// # Safety
-/// `o` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_width(o: *const EeWonWrapText) -> i32 {
-    // SAFETY: the contract
-    unsafe { (*o).width }
-}
-
-/// `mHeight` (the C++ `GetHeight` answers the font's height when it is 0).
-///
-/// # Safety
-/// `o` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_height(o: *const EeWonWrapText) -> i32 {
-    // SAFETY: the contract
-    unsafe { (*o).height }
-}
-
-/// The break list (`mBreakList`): the first `cap` into `out`, their count returned.
-///
-/// # Safety
-/// `o` is live; `out` has room for `cap` breaks (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_breaks(o: *const EeWonWrapText, out: *mut EeWonLineBreak, cap: usize) -> usize {
-    // SAFETY: the contract
-    let b = unsafe { &(*o).breaks };
-    if !out.is_null() {
-        for (i, x) in b.iter().take(cap).enumerate() {
-            // SAFETY: room for `cap` (the contract)
-            unsafe { *out.add(i) = *x };
-        }
-    }
-    b.len()
-}
-
-/// `Paint`'s plan for a text of `length` units in a font `font_height` high at (`x`, `y`): the first `cap`
-/// operations into `out`, their count returned.
-///
-/// # Safety
-/// `o` and `m` are live; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_paint(
-    o: *const EeWonWrapText,
-    length: i32,
-    font_height: i32,
-    x: i32,
-    y: i32,
-    m: *const EeWonTextMeasure,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
-    // SAFETY: the contract
-    let ops = unsafe { (*o).paint(length, font_height, x, y, &*m) };
-    if !out.is_null() {
-        for (i, op) in ops.iter().take(cap).enumerate() {
-            // SAFETY: room for `cap` (the contract)
-            unsafe { *out.add(i) = *op };
-        }
-    }
-    ops.len()
-}
-
 /// A text in a font: what the measure of `CalcWrap` and `Paint` reads (the C++ WONDrawMeasure until R6 WON GUI
 /// round 36: `Font::GetStringWidth` over the text's units, the offset and the length as the original's unsigned
 /// shorts and 0 for no units; `GetCharacterWidth` of one unit, or of 'M' for a negative index).
@@ -252,10 +114,9 @@ unsafe extern "C" fn font_char_width(ctx: *mut c_void, index: i32) -> i32 {
     if ft.font.is_null() {
         return 0;
     }
-    // SAFETY: a live font; the caller's text holds the unit asked for
-    unsafe {
-        ee_won_plat_font_char_width(ft.font, if index < 0 { 'M' as i32 } else { *ft.text.add(index as usize) as i32 })
-    }
+    // SAFETY: the caller's text holds the unit asked for
+    let ch = if index < 0 { 'M' as i32 } else { (unsafe { *ft.text.add(index as usize) }) as i32 };
+    crate::platfont::font_char_width(ft.font, ch)
 }
 
 fn measure_of(ft: &FontText) -> EeWonTextMeasure {
@@ -270,42 +131,38 @@ fn measure_of(ft: &FontText) -> EeWonTextMeasure {
 /// widths and height.
 ///
 /// # Safety
-/// `o` is live; `font` null or a live font; `text` holds `len` units (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_calc_font(
-    o: *mut EeWonWrapText,
-    font: *const EeWonPlatFont,
-    text: *const c_void,
-    len: i32,
-) {
+/// `font` null or a live font; `text` holds `len` units (or is NULL with 0).
+pub(crate) unsafe fn wrap_calc_font(o: &mut EeWonWrapText, font: *const EeWonPlatFont, text: *const c_void, len: i32) {
     let ft = FontText { font, text: text as *const WChar };
-    // SAFETY: a live font
-    let height = if font.is_null() { 0 } else { unsafe { ee_won_plat_font_metric(font, 0) } };
-    // SAFETY: the contract; the measure lives for the call
-    unsafe {
-        ee_won_wrap_calc(o, !font.is_null(), text, len, std::mem::size_of::<WChar>() as u32, &measure_of(&ft), height)
-    }
+    let height = if font.is_null() { 0 } else { font_metric(font, 0) };
+    let n = len.max(0) as usize;
+    let units: Vec<u32> = if n == 0 || text.is_null() {
+        Vec::new()
+    } else if std::mem::size_of::<WChar>() == 2 {
+        // SAFETY: `len` units (the contract)
+        unsafe { std::slice::from_raw_parts(text.cast::<u16>(), n) }.iter().map(|&u| u32::from(u)).collect()
+    } else {
+        // SAFETY: `len` units (the contract)
+        unsafe { std::slice::from_raw_parts(text.cast::<u32>(), n) }.to_vec()
+    };
+    o.calc(!font.is_null(), &units, &measure_of(&ft), height);
 }
 
-/// `WrappedText::Paint`'s plan for the `length` units at `text` in the font `font` at (`x`, `y`): the first `cap`
-/// operations into `out`, their count returned.
+/// `WrappedText::Paint`'s plan for the `length` units at `text` in the font `font` at (`x`, `y`).
 ///
 /// # Safety
-/// `o` and `font` are live; `text` holds `length` units; `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wrap_paint_font(
-    o: *const EeWonWrapText,
+/// `font` is live; `text` holds `length` units.
+pub(crate) unsafe fn wrap_paint_font(
+    o: &EeWonWrapText,
     font: *const EeWonPlatFont,
     text: *const c_void,
     length: i32,
     x: i32,
     y: i32,
-    out: *mut EeWonDrawOp,
-    cap: usize,
-) -> usize {
+) -> Vec<EeWonDrawOp> {
     let ft = FontText { font, text: text as *const WChar };
-    // SAFETY: the contract; the measure lives for the call
-    unsafe { ee_won_wrap_paint(o, length, ee_won_plat_font_metric(font, 0), x, y, &measure_of(&ft), out, cap) }
+    let height = font_metric(font, 0);
+    o.paint(length, height, x, y, &measure_of(&ft))
 }
 
 /// The kind of a Rust-made RefCount that is a game WrappedText (guistrobj.rs's texts are 0, wmobj.rs's events 1,
@@ -434,7 +291,7 @@ fn calc(w: &mut EeWonWrapRc) {
     let font = plat_font(w);
     let (p, n) = units_of(w);
     // SAFETY: the live Rust object, font (or NULL) and text
-    unsafe { ee_won_wrap_calc_font(&mut w.obj, font, p, n) };
+    unsafe { wrap_calc_font(&mut w.obj, font, p, n) };
 }
 
 /// The methods (`ee_won_wrapt_call`). None for `New`, `Hold` and `Release`.
@@ -464,8 +321,7 @@ unsafe fn wrap_call(w: *mut EeWonWrapRc, which: crate::guihost::EeWonWbText, c: 
             0
         }
         T::SetWrap => {
-            // SAFETY: the live Rust object
-            if unsafe { ee_won_wrap_set_wrap(&mut w.obj, c != 0) } {
+            if w.obj.set_wrap(c != 0) {
                 calc(w);
             }
             0
@@ -490,8 +346,7 @@ unsafe fn wrap_call(w: *mut EeWonWrapRc, which: crate::guihost::EeWonWbText, c: 
             if w.obj.height != 0 {
                 w.obj.height as isize
             } else {
-                // SAFETY: the text's live font (GetHeight's `mFont->GetHeight()`)
-                (unsafe { ee_won_plat_font_metric(plat_font(w), 0) }) as isize
+                font_metric(plat_font(w), 0) as isize
             }
         }
         T::GetFont => w.font,
@@ -566,14 +421,8 @@ pub(crate) unsafe fn game_paint(g: *mut crate::gfxrun::EeWonGraphics, w: isize, 
     }
     let font = plat_font(w);
     let (p, n) = units_of(w);
-    // SAFETY: the live Rust object and font; the plan asked for its length, then filled
-    let ops = unsafe {
-        let count = ee_won_wrap_paint_font(&w.obj, font, p, n, x, y, std::ptr::null_mut(), 0);
-        let mut v = vec![EeWonDrawOp::default(); count];
-        let count = ee_won_wrap_paint_font(&w.obj, font, p, n, x, y, v.as_mut_ptr(), v.len());
-        v.truncate(count);
-        v
-    };
+    // SAFETY: the live Rust object and font
+    let ops = unsafe { wrap_paint_font(&w.obj, font, p, n, x, y) };
     let slots = crate::gfxrun::EeWonDrawSlots {
         font: w.font as *mut c_void,
         string: &w.text as *const _ as *const c_void,

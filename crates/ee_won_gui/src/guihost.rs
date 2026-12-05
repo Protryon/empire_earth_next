@@ -1123,6 +1123,26 @@ pub enum EeWonWbText {
     Text,
 }
 
+impl EeWonWbText {
+    pub(crate) fn from_u32(v: u32) -> Option<Self> {
+        Some(match v {
+            1 => Self::New,
+            2 => Self::Hold,
+            3 => Self::Release,
+            4 => Self::SetText,
+            5 => Self::SetMaxWidth,
+            6 => Self::SetWrap,
+            7 => Self::SetCentered,
+            8 => Self::SetFont,
+            9 => Self::Width,
+            10 => Self::Height,
+            11 => Self::GetFont,
+            12 => Self::Text,
+            _ => return None,
+        })
+    }
+}
+
 /// An image's method (`WbImage`; `b` the image).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1250,6 +1270,20 @@ pub enum EeWonGuiEvent {
     TabCtrlTabSelected = 5,
     /// `ComponentEvent_ButtonPressed`.
     ButtonPressed = 6,
+}
+
+impl EeWonGuiEvent {
+    pub fn from_u32(v: u32) -> Option<Self> {
+        Some(match v {
+            1 => Self::InputReturn,
+            2 => Self::InputTextChanged,
+            3 => Self::ListSelChanged,
+            4 => Self::Scroll,
+            5 => Self::TabCtrlTabSelected,
+            6 => Self::ButtonPressed,
+            _ => return None,
+        })
+    }
 }
 
 /// The `WindowEventType` a `FireEvent` op delivers (`ee/wonapi/WONEventTypes.h`): the host fires exactly this, so

@@ -73,9 +73,8 @@ fn parse_fields(line: &str) -> [i32; 16] {
     f
 }
 
-fn list() -> &'static EeWonList {
-    // SAFETY: live while the replay runs
-    unsafe { &*with(|r| r.list) }
+fn list() -> std::sync::Arc<EeWonList> {
+    crate::handles::lookup::<EeWonList>(with(|r| r.list) as usize).expect("live list")
 }
 fn menu() -> &'static EeWonMenu {
     // SAFETY: live while the replay runs
@@ -226,10 +225,9 @@ fn replay(lines: &[String]) -> Option<String> {
             menu: std::ptr::null(),
         })
     });
-    let list_box = Box::new(EeWonList::new(MENU as *mut c_void, Some(replay_host)));
-    let lp: *const EeWonList = &*list_box;
+    let lp = crate::listobj::ee_won_list_new(MENU as *mut c_void, Some(replay_host));
     with(|r| r.list = lp);
-    list_box.call(L::SetListFlags, 0x806, 1, 0); // the constructor's list flags
+    crate::listobj::list_call(lp, L::SetListFlags, 0x806, 1, 0); // the constructor's list flags
     let menu_box = Box::new(EeWonMenu::new(MENU as *mut c_void, Some(replay_host), lp));
     with(|r| r.menu = &*menu_box);
     let (l, m) = (list(), menu());
@@ -251,7 +249,7 @@ fn replay(lines: &[String]) -> Option<String> {
         let mut parts = rest.split(" -> ");
         let words: Vec<&str> = parts.next().unwrap_or("").split_whitespace().collect();
         let want: Option<isize> = parts.next().and_then(|w| w.trim().parse().ok());
-        let got = match run(m, l, &words) {
+        let got = match run(m, &l, &words) {
             Ok(g) => g,
             Err(e) => return Some(e),
         };
@@ -263,7 +261,8 @@ fn replay(lines: &[String]) -> Option<String> {
     }
     // the menu goes (its submenu's references), then the base (its items)
     drop(menu_box);
-    drop(list_box);
+    drop(l);
+    crate::listobj::list_free(lp);
     let f = with(|r| {
         if r.failure.is_none() && r.lines.get(r.at).map(String::as_str) != Some("refs back") {
             let l = r.lines.get(r.at).cloned().unwrap_or_default();

@@ -772,46 +772,6 @@ impl CfgHost for Ffi<'_> {
     }
 }
 
-/// The handler of `table` for the instruction `key` (`len` bytes): -1 when the handler does not hold the key (the
-/// caller asks its base), 0 when it was handled, 1 when it threw (the host holds the exception).
-///
-/// # Safety
-/// `host` is valid and its callbacks do not unwind; `key` holds `len` bytes (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_tab_run(
-    host: *const EeWonCfgTabHost,
-    table: i32,
-    key: *const u8,
-    len: usize,
-) -> i32 {
-    let k: &[u8] = if len == 0 || key.is_null() {
-        &[]
-    } else {
-        // SAFETY: len bytes (the contract)
-        unsafe { std::slice::from_raw_parts(key, len) }
-    };
-    let Some(prog) = program(table, k) else {
-        return -1;
-    };
-    // SAFETY: valid (the contract)
-    let mut h = Ffi(unsafe { &*host });
-    if run(table, prog, &mut h) {
-        0
-    } else {
-        1
-    }
-}
-
-/// cfgset.rs's `apply` for the drivers: whether the setter is one of these (made, or traced when a hook is installed).
-///
-/// # Safety
-/// `host` is valid and its `arg` answers the setter's values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_set_apply(host: *const EeWonCfgTabHost, setter: i32) -> bool {
-    // SAFETY: the contract
-    crate::cfgset::apply(unsafe { &*host }, setter)
-}
-
 /// Whether `table` is one of the reader's handlers, for the drivers.
 #[no_mangle]
 pub extern "C" fn ee_won_cfg_tab_has(table: i32) -> bool {

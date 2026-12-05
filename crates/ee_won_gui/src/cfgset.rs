@@ -18,7 +18,7 @@
 //! registry does not hold (no C++ widget of that type has that address) is not made.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::barobj::EeWonBarCall;
 use crate::btnobj::EeWonBtnCall;
@@ -205,7 +205,7 @@ pub struct EeWonCfgSetTrace {
 pub type EeWonCfgSetTraceFn =
     extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
 
-static TRACE: AtomicUsize = AtomicUsize::new(0);
+static TRACE: std::sync::RwLock<Option<EeWonCfgSetTraceFn>> = std::sync::RwLock::new(None);
 static TRACE_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Installs a trace hook (NULL removes it), for the drivers.
@@ -215,7 +215,9 @@ pub extern "C" fn ee_won_cfg_set_trace(
     ctx: *mut c_void,
 ) {
     TRACE_CTX.store(ctx, Ordering::SeqCst);
-    TRACE.store(f.map_or(0, |f| f as usize), Ordering::SeqCst);
+    if let Ok(mut g) = TRACE.write() {
+        *g = f;
+    }
 }
 
 struct Desc {
@@ -808,8 +810,7 @@ pub fn apply(host: &EeWonCfgTabHost, setter: i32) -> bool {
         return false;
     };
     let component = f.arg(EeWonCfgArg::Component, 0);
-    let hook = TRACE.load(Ordering::SeqCst);
-    if hook != 0 {
+    if let Some(hook) = TRACE.read().ok().and_then(|g| *g) {
         let mut t = EeWonCfgSetTrace {
             name: d.name.as_ptr(),
             name_len: d.name.len(),
@@ -824,8 +825,6 @@ pub fn apply(host: &EeWonCfgTabHost, setter: i32) -> bool {
             t.args[k] = *v;
         }
         t.calls[..d.calls.len()].copy_from_slice(&d.calls);
-        // SAFETY: the hook was installed as an EeWonCfgSetTraceFn
-        let hook: EeWonCfgSetTraceFn = unsafe { std::mem::transmute::<usize, EeWonCfgSetTraceFn>(hook) };
         hook(TRACE_CTX.load(Ordering::SeqCst), component as *mut c_void, setter, &t);
         return true;
     }

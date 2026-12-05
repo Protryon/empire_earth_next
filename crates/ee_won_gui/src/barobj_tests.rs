@@ -91,7 +91,7 @@ unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize,
         }
         Op::FireEvent => {
             // SAFETY: the object passes an EeWonGuiEvent's value
-            let e: EeWonGuiEvent = unsafe { std::mem::transmute(a as u32) };
+            let e = EeWonGuiEvent::from_u32(a as u32).unwrap();
             expect(&format!("fire {}", ee_won_gui_event_type(e)), false);
             return 0;
         }
@@ -187,11 +187,13 @@ fn replay(lines: &[String]) -> Option<String> {
                     "event" => t.call(C::HandleEvent, a, 0, 0),
                     "enable" => t.call(C::SetEnabled, a, 0, 0),
                     "copy" => {
-                        let s = EeWonScrollbar::new(0x55 as *mut c_void, Some(replay_host), true);
-                        s.call(C::SetLineScrollSizes, a, b, 0);
-                        s.call(C::SetResizeThumb, c & 1, 0, 0);
-                        s.call(C::SetMinThumbSize, c >> 1, 0, 0);
-                        t.call(C::CopyAttributes, &s as *const EeWonScrollbar as isize, 0, 0)
+                        let s = super::ee_won_bar_new(0x55 as *mut c_void, Some(replay_host), true);
+                        super::ee_won_bar_call(s, C::SetLineScrollSizes, a, b, 0);
+                        super::ee_won_bar_call(s, C::SetResizeThumb, c & 1, 0, 0);
+                        super::ee_won_bar_call(s, C::SetMinThumbSize, c >> 1, 0, 0);
+                        let r = t.call(C::CopyAttributes, s as isize, 0, 0);
+                        super::ee_won_bar_free(s);
+                        r
                     }
                     "range" => t.call(C::SetRange, a, b, 0),
                     "lines" => t.call(C::SetLineScrollSizes, a, b, 0),

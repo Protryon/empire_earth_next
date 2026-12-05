@@ -16,6 +16,7 @@
 
 use std::ffi::c_void;
 
+use crate::handles::{self, HandleTable, Handled, StateCell};
 use crate::platwm::{EeWonPlatWinInfo, EeWonPlatWmCall};
 use ee_base::plat_core::string::WChar;
 
@@ -147,10 +148,7 @@ pub enum EeWonPlatWinCall {
     FollowPixelScale = 23,
 }
 
-/// The window's own state.
-pub struct EeWonPlatWin {
-    me: *mut c_void,
-    host: EeWonPlatWinHost,
+struct State {
     /// Window::mTitle (the C++ member until R6 WON GUI round 36): "Sierra App" from the constructor.
     title: Vec<WChar>,
     x: i32,
@@ -164,33 +162,41 @@ pub struct EeWonPlatWin {
     forward_keys: bool,
 }
 
+/// The window's own state.
+pub struct EeWonPlatWin {
+    me: usize,
+    host: EeWonPlatWinHost,
+    st: StateCell<State>,
+}
+
+static PLAT_WINS: HandleTable<EeWonPlatWin> = HandleTable::new(26);
+impl Handled for EeWonPlatWin {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &PLAT_WINS
+    }
+}
+
 /// the classic dialog frame: a 3-pixel border and an 18-pixel caption
 const FRAME_BORDER: i32 = 3;
 const FRAME_CAPTION: i32 = 18;
 
-type W = *mut EeWonPlatWin;
+type W<'a> = &'a EeWonPlatWin;
 type Op = EeWonPlatWinOp;
 
-// SAFETY (every accessor): `w` is a live window; each borrow ends before the next call out.
-fn st(w: W) -> &'static mut EeWonPlatWin {
-    unsafe { &mut *w }
-}
 fn host(w: W, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
-    let (me, h) = (st(w).me, st(w).host);
     // a game window's own Rust parts (R6 WON GUI round 37)
-    if let Some(r) = crate::gamewin::plat_win_op(me as isize, op, a, b, c, d) {
+    if let Some(r) = crate::gamewin::plat_win_op(w.me as isize, op, a, b, c, d) {
         return r;
     }
-    h(me, op, a, b, c, d)
+    (w.host)(w.me as *mut c_void, op, a, b, c, d)
 }
 fn ask(w: W, op: Op) -> bool {
     host(w, op, 0, 0, 0, 0) != 0
 }
 fn wm(w: W, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
     // a game window's manager is called directly (R6 WON GUI round 37)
-    if let Some(m) = crate::gamewin::plat_manager_of(st(w).me as isize) {
-        // SAFETY: the manager's live platform manager
-        return if m.is_null() { 0 } else { unsafe { crate::platwm::ee_won_plat_wm(m, call, a, b) } };
+    if let Some(m) = crate::gamewin::plat_manager_of(w.me as isize) {
+        return if m.is_null() { 0 } else { crate::platwm::plat_wm_call(m, call, a, b) };
     }
     host(w, Op::Wm, call as isize, a, b, 0)
 }
@@ -202,10 +208,10 @@ fn dirty(w: W) {
 
 /// `GetInfo`: the fields the manager reads.
 fn info(w: W) -> EeWonPlatWinInfo {
-    let s = st(w);
-    let (x, y, width, height, visible, top_most, registered) =
-        (s.x, s.y, s.width, s.height, s.visible, s.top_most, s.registered);
-    let (minimize_on_alt_tab, forward_keys) = (s.minimize_on_alt_tab, s.forward_keys);
+    let (x, y, width, height, visible, top_most, registered, minimize_on_alt_tab, forward_keys) = {
+        let s = w.st.borrow();
+        (s.x, s.y, s.width, s.height, s.visible, s.top_most, s.registered, s.minimize_on_alt_tab, s.forward_keys)
+    };
     EeWonPlatWinInfo {
         x,
         y,
@@ -232,15 +238,15 @@ fn create(w: W, r: [i32; 4]) {
     let mgr = ask(w, Op::HasWm);
     if ask(w, Op::Fills) && mgr {
         let (sw, sh) = (wm(w, EeWonPlatWmCall::SurfaceWidth, 0, 0), wm(w, EeWonPlatWmCall::SurfaceHeight, 0, 0));
-        let s = st(w);
+        let mut s = w.st.borrow_mut();
         (s.x, s.y, s.width, s.height) = (0, 0, sw as i32, sh as i32);
     } else {
         {
-            let s = st(w);
+            let mut s = w.st.borrow_mut();
             (s.x, s.y, s.width, s.height) = (r[0], r[1], r[2], r[3]);
         }
         if ask(w, Op::Frame) && host(w, Op::Style, 0, 0, 0, 0) & 0x40 != 0 {
-            let s = st(w);
+            let mut s = w.st.borrow_mut();
             s.width += 2 * FRAME_BORDER;
             s.height += 2 * FRAME_BORDER + FRAME_CAPTION;
         }
@@ -250,7 +256,7 @@ fn create(w: W, r: [i32; 4]) {
     host(w, Op::NewContext, 0, 0, 0, 0);
     host(w, Op::OffscreenOfRoot, 0, 0, 0, 0);
     if mgr {
-        wm(w, EeWonPlatWmCall::Add, st(w).me as isize, 0);
+        wm(w, EeWonPlatWmCall::Add, w.me as isize, 0);
     }
     if !ask(w, Op::Fills) {
         let style = host(w, Op::Style, 0, 0, 0, 0);
@@ -274,11 +280,13 @@ fn follow_surface(w: W) {
     }
     let (sw, sh) =
         (wm(w, EeWonPlatWmCall::SurfaceWidth, 0, 0) as i32, wm(w, EeWonPlatWmCall::SurfaceHeight, 0, 0) as i32);
-    let s = st(w);
-    if sw == s.width && sh == s.height {
-        return;
+    {
+        let mut s = w.st.borrow_mut();
+        if sw == s.width && sh == s.height {
+            return;
+        }
+        (s.x, s.y, s.width, s.height) = (0, 0, sw, sh);
     }
-    (s.x, s.y, s.width, s.height) = (0, 0, sw, sh);
     host(w, Op::QueueSize, -1, -1, sw as isize, sh as isize);
     wm(w, EeWonPlatWmCall::SetDirty, 0, 0);
 }
@@ -288,14 +296,14 @@ fn set_pos_size(w: W, x: i32, y: i32, mut width: i32, mut height: i32) {
         return;
     }
     if width == -1 {
-        width = st(w).width;
+        width = w.st.borrow().width;
     }
     if height == -1 {
-        height = st(w).height;
+        height = w.st.borrow().height;
     }
     let old = client(w);
     {
-        let s = st(w);
+        let mut s = w.st.borrow_mut();
         (s.x, s.y, s.width, s.height) = (x, y, width, height);
     }
     let new = client(w);
@@ -310,7 +318,7 @@ fn set_pos_size(w: W, x: i32, y: i32, mut width: i32, mut height: i32) {
 
 fn set_cursor(w: W, cursor: isize) {
     let mgr = ask(w, Op::HasWm);
-    if !ask(w, Op::MouseIn) && (!mgr || wm(w, EeWonPlatWmCall::Capture, 0, 0) != st(w).me as isize) {
+    if !ask(w, Op::MouseIn) && (!mgr || wm(w, EeWonPlatWmCall::Capture, 0, 0) != w.me as isize) {
         return;
     }
     host(w, Op::ApplyCursor, cursor, 0, 0, 0);
@@ -318,15 +326,18 @@ fn set_cursor(w: W, cursor: isize) {
 
 fn show(w: W, on: bool) {
     let mgr = ask(w, Op::HasWm);
-    if st(w).visible == on {
-        return;
+    {
+        let mut s = w.st.borrow_mut();
+        if s.visible == on {
+            return;
+        }
+        s.visible = on;
     }
-    st(w).visible = on;
     if !mgr {
         return;
     }
     wm(w, EeWonPlatWmCall::SetDirty, 0, 0);
-    let me = st(w).me as isize;
+    let me = w.me as isize;
     if on {
         host(w, Op::InvalidateRoot, 0, 0, 0, 0);
         if !ask(w, Op::Popup) {
@@ -335,8 +346,10 @@ fn show(w: W, on: bool) {
         }
     } else if wm(w, EeWonPlatWmCall::Focus, 0, 0) == me {
         // the parent when it is visible (R6 WON GUI round 36: the parent's own platform window read here)
-        let p = host(w, Op::ParentPlat, 0, 0, 0, 0) as W;
-        let next = if p.is_null() || !st(p).visible { 0 } else { st(p).me as isize };
+        let p = host(w, Op::ParentPlat, 0, 0, 0, 0) as usize;
+        let next = handles::lookup::<EeWonPlatWin>(p)
+            .filter(|pw| pw.st.borrow().visible)
+            .map_or(0, |pw| pw.me as isize);
         wm(w, EeWonPlatWmCall::SetFocus, next, 0);
     }
 }
@@ -352,7 +365,7 @@ fn timer(w: W, elapsed: isize) {
         hit = wm(w, EeWonPlatWmCall::WindowFromPoint, p[0] as isize, p[1] as isize);
     }
     let c = client(w);
-    let me = st(w).me as isize;
+    let me = w.me as isize;
     if hit == me && host(w, Op::RootContains, (p[0] - c[0]) as isize, (p[1] - c[1]) as isize, 0, 0) != 0 {
         return;
     }
@@ -397,8 +410,8 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
     };
     match c {
         C::Destroy => {
-            if st(w).registered && ask(w, Op::HasWm) {
-                wm(w, EeWonPlatWmCall::Remove, st(w).me as isize, 0);
+            if w.st.borrow().registered && ask(w, Op::HasWm) {
+                wm(w, EeWonPlatWmCall::Remove, w.me as isize, 0);
             }
         }
         C::Create => {
@@ -411,7 +424,7 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
             let r = if b != 0 {
                 client(w)
             } else {
-                let s = st(w);
+                let s = w.st.borrow();
                 [s.x, s.y, s.width, s.height]
             };
             ints(a, 4).copy_from_slice(&r);
@@ -433,21 +446,25 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
             }
         }
         C::SetTopMost => {
-            st(w).top_most = a != 0;
+            w.st.borrow_mut().top_most = a != 0;
             dirty(w);
         }
         C::Close => {
             host(w, Op::WindowClose, 0, 0, 0, 0);
-            st(w).visible = false;
-            if st(w).registered && ask(w, Op::HasWm) {
-                wm(w, EeWonPlatWmCall::Remove, st(w).me as isize, 0);
+            let reg = {
+                let mut s = w.st.borrow_mut();
+                s.visible = false;
+                s.registered
+            };
+            if reg && ask(w, Op::HasWm) {
+                wm(w, EeWonPlatWmCall::Remove, w.me as isize, 0);
             }
         }
         C::SetFocus => {
             if !ask(w, Op::HasWm) || !ask(w, Op::Open) {
                 return 0;
             }
-            let me = st(w).me as isize;
+            let me = w.me as isize;
             if !ask(w, Op::Popup) {
                 wm(w, EeWonPlatWmCall::BringToFront, me, 0);
             }
@@ -455,11 +472,11 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
         }
         C::SetCapture => {
             if ask(w, Op::HasWm) {
-                let me = st(w).me as isize;
+                let me = w.me as isize;
                 wm(w, EeWonPlatWmCall::SetCapture, if a != 0 { me } else { 0 }, 0);
             }
         }
-        C::IsVisible => return isize::from(st(w).visible),
+        C::IsVisible => return isize::from(w.st.borrow().visible),
         C::Timer => timer(w, a),
         C::Paint => {
             // OnPaint: the root repainted into the offscreen image when it is invalid and there is one
@@ -487,9 +504,9 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
             // SAFETY: the caller's EeWonPlatWinInfo
             unsafe { *(a as *mut EeWonPlatWinInfo) = i };
         }
-        C::SetRegistered => st(w).registered = a != 0,
-        C::SetMinimizeOnAltTab => st(w).minimize_on_alt_tab = a != 0,
-        C::SetForwardKeys => st(w).forward_keys = a != 0,
+        C::SetRegistered => w.st.borrow_mut().registered = a != 0,
+        C::SetMinimizeOnAltTab => w.st.borrow_mut().minimize_on_alt_tab = a != 0,
+        C::SetForwardKeys => w.st.borrow_mut().forward_keys = a != 0,
     }
     0
 }
@@ -511,62 +528,63 @@ pub extern "C" fn ee_won_plat_win_game_host(
 /// A new window for the shell `me` and its host.
 #[no_mangle]
 pub extern "C" fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -> *mut EeWonPlatWin {
-    Box::into_raw(Box::new(EeWonPlatWin {
-        me,
+    handles::insert(EeWonPlatWin {
+        me: me as usize,
         host,
-        title: "Sierra App".encode_utf16().map(|c| c as WChar).collect(),
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        visible: false,
-        top_most: false,
-        registered: false,
-        minimize_on_alt_tab: false,
-        forward_keys: false,
-    }))
+        st: StateCell::new(State {
+            title: "Sierra App".encode_utf16().map(|c| c as WChar).collect(),
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            visible: false,
+            top_most: false,
+            registered: false,
+            minimize_on_alt_tab: false,
+            forward_keys: false,
+        }),
+    })
 }
 
 /// Window::SetTitle's member assignment: the `n` units (`wchar_t`) at `units`.
 ///
 /// # Safety
-/// `w` is a live window; `units` holds `n` units (or `n` is 0).
+/// `units` holds `n` units (or `n` is 0).
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_win_set_title(w: *mut EeWonPlatWin, units: *const c_void, n: usize) {
     // SAFETY: the contract
     let t = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units as *const WChar, n) } };
-    st(w).title = t.to_vec();
+    if let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) {
+        pw.st.borrow_mut().title = t.to_vec();
+    }
 }
 
 /// The title's units (`n` gets their count); valid until the next SetTitle.
 ///
 /// # Safety
-/// `w` is a live window, `n` writable.
+/// `n` is writable.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_win_title(w: *const EeWonPlatWin, n: *mut i32) -> *const c_void {
+    let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) else {
+        // SAFETY: the contract
+        unsafe { *n = 0 };
+        return std::ptr::null();
+    };
+    let s = pw.st.borrow();
     // SAFETY: the contract
-    let t = unsafe { &(*w).title };
-    // SAFETY: the contract
-    unsafe { *n = t.len() as i32 };
-    t.as_ptr() as *const c_void
+    unsafe { *n = s.title.len() as i32 };
+    s.title.as_ptr() as *const c_void
 }
 
-/// # Safety
-/// `w` came from `ee_won_plat_win_new`, freed once (after its Destroy call).
+/// Frees the platform window handle (after its Destroy call).
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_win_free(w: *mut EeWonPlatWin) {
-    if !w.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(w) });
-    }
+pub extern "C" fn ee_won_plat_win_free(w: *mut EeWonPlatWin) {
+    handles::remove::<EeWonPlatWin>(w as usize);
 }
 
 /// One of the window's calls (`EeWonPlatWinCall`, its arguments as each says).
-///
-/// # Safety
-/// `w` is a live window; the pointers a call reads or writes are valid.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_win(
+pub extern "C" fn ee_won_plat_win(
     w: *mut EeWonPlatWin,
     c: EeWonPlatWinCall,
     a: isize,
@@ -574,7 +592,7 @@ pub unsafe extern "C" fn ee_won_plat_win(
     cc: isize,
     d: isize,
 ) -> isize {
-    call(w, c, a, b, cc, d)
+    handles::lookup::<EeWonPlatWin>(w as usize).map_or(0, |pw| call(&pw, c, a, b, cc, d))
 }
 
 #[cfg(test)]

@@ -370,44 +370,6 @@ pub fn layout(
     }
 }
 
-/// `layout` for the C++ (`w`, `h` null for a layout that has no size out).
-///
-/// # Safety
-/// `me` is the component `host` serves; `w` and `h` are null or point at ints.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_skin_layout(
-    kind: EeWonSkinLayKind,
-    me: *mut c_void,
-    host: EeWonGuiHostFn,
-    a: i32,
-    b: isize,
-    c: i32,
-    w: *mut i32,
-    h: *mut i32,
-) {
-    let (mut ww, mut hh) = (0i32, 0i32);
-    // SAFETY: the contract
-    unsafe {
-        if !w.is_null() {
-            ww = *w;
-        }
-        if !h.is_null() {
-            hh = *h;
-        }
-    }
-    layout(kind, me, host, a, b, c, &mut ww, &mut hh);
-    // SAFETY: the contract
-    unsafe {
-        if !w.is_null() {
-            *w = ww;
-        }
-        if !h.is_null() {
-            *h = hh;
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "skinlay_tests.rs"]
 mod tests;
