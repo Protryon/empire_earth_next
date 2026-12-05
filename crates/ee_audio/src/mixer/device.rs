@@ -1,8 +1,11 @@
 //! The mixer's output device (cpal: WASAPI, Core Audio, ALSA) and its decoder (symphonia: WAV, MP3, FLAC), which
 //! replaced miniaudio. The device thread pulls the mix from [`Mixer::mix`] (the channels, then the music), stereo
 //! float at the device's own rate; a device of another format or channel count gets the same frames converted.
-//! Without a device (the headless simulation, a machine with no output) a null device pulls the mix at the
-//! rate of a 48 kHz device in real time, as miniaudio's null backend did, so the game always has its mixer.
+//! Without a device (a machine with no output) a null device pulls the mix at the rate of a 48 kHz device in real
+//! time, as miniaudio's null backend did, so the game always has its mixer. The headless simulation's output
+//! ([`Output::GameClock`]) is a null device on the game's clock instead: it mixes only when the simulation
+//! advances it ([`advance_game_clock`]), 48,000 frames per game second, so when a sound ends, and so whether a
+//! channel is free, follows the game and not the machine's speed.
 //!
 //! The decoder keeps miniaudio's sample conversions (dr_wav's: 8-bit `x * (2 / 255) - 1`, 16-bit `x / 32768`, 24-bit
 //! and 32-bit through double), so a WAV file's samples, and so the effects' mix, are bit for bit what they were.
@@ -98,10 +101,50 @@ pub const NULL_RATE: u32 = 48000;
 /// The null device's period: 10 ms, miniaudio's low-latency default.
 const NULL_PERIOD_FRAMES: usize = 480;
 
-/// The open device: its thread (which owns the stream) and the way to stop it.
-struct Open {
-    stop: mpsc::Sender<()>,
-    thread: JoinHandle<()>,
+/// The output [`open`] chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// The named device (or the system's default) through cpal, else the null device in real time.
+    Device,
+    /// The null device on the game's clock (the headless simulation): mixed by [`advance_game_clock`].
+    GameClock,
+}
+
+/// What fills a period of interleaved stereo frames.
+type MixFn = Box<dyn FnMut(&mut [f32]) + Send>;
+
+/// The game-clocked null device: the mix, its buffer and the game time it has mixed up to.
+struct GameClocked {
+    mix: MixFn,
+    buf: Vec<f32>,
+    /// the game time of the last advance; None before the first (the clock starts there)
+    last_ms: Option<i64>,
+    /// frames due and not mixed yet (less than a period)
+    owed: u64,
+}
+
+impl GameClocked {
+    /// Mixes the periods due from the last advance to `game_ms`. A clock that went back (another game) starts
+    /// again from there.
+    fn advance_to(&mut self, game_ms: i64) {
+        let elapsed = match self.last_ms {
+            Some(last) if game_ms >= last => (game_ms - last) as u64,
+            _ => 0,
+        };
+        self.last_ms = Some(game_ms);
+        self.owed += elapsed * u64::from(NULL_RATE) / 1000;
+        while self.owed >= NULL_PERIOD_FRAMES as u64 {
+            (self.mix)(&mut self.buf);
+            self.owed -= NULL_PERIOD_FRAMES as u64;
+        }
+    }
+}
+
+/// The open device: a thread (which owns the stream, or runs the null device) and the way to stop it, or the
+/// game-clocked null device.
+enum Open {
+    Thread { stop: mpsc::Sender<()>, thread: JoinHandle<()> },
+    GameClock(GameClocked),
 }
 
 static DEVICE: Mutex<Option<Open>> = Mutex::new(None);
@@ -201,34 +244,38 @@ fn run_null<F: FnMut(&mut [f32])>(mut mix: F, stop: &mpsc::Receiver<()>) {
     }
 }
 
-/// Opens the output: the named device (or the default) through cpal, else (or with `null_only`) the null device. The
-/// device's rate; `mix` fills interleaved stereo frames on the device's thread until [`close`].
-pub fn open<F: FnMut(&mut [f32]) + Send + 'static>(name: &str, null_only: bool, mix: F) -> u32 {
+/// Opens the output: for [`Output::Device`] the named device (or the default) through cpal, else the null device;
+/// for [`Output::GameClock`] the null device on the game's clock. The device's rate; `mix` fills interleaved stereo
+/// frames (on the device's thread, or in [`advance_game_clock`]) until [`close`].
+pub fn open<F: FnMut(&mut [f32]) + Send + 'static>(name: &str, output: Output, mix: F) -> u32 {
     close();
+    if output == Output::GameClock {
+        let clocked =
+            GameClocked { mix: Box::new(mix), buf: vec![0f32; 2 * NULL_PERIOD_FRAMES], last_ms: None, owed: 0 };
+        *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Open::GameClock(clocked));
+        return NULL_RATE;
+    }
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
     let (rate_tx, rate_rx) = mpsc::channel::<u32>();
     let name = name.to_string();
     let thread = std::thread::Builder::new()
         .name("Mixer device".into())
         .spawn(move || {
-            let mut mix = Some(mix);
-            if !null_only {
-                // the stream lives on this thread (it is not Send on every platform) until the stop
-                let shared = std::sync::Arc::new(Mutex::new(mix.take()));
-                let s2 = shared.clone();
-                let opened = open_cpal(&name, move |buf: &mut [f32]| {
-                    if let Some(m) = s2.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                        m(buf)
-                    }
-                });
-                if let Some((stream, rate)) = opened {
-                    let _ = rate_tx.send(rate);
-                    let _ = stop_rx.recv();
-                    drop(stream);
-                    return;
+            // the stream lives on this thread (it is not Send on every platform) until the stop
+            let shared = std::sync::Arc::new(Mutex::new(Some(mix)));
+            let s2 = shared.clone();
+            let opened = open_cpal(&name, move |buf: &mut [f32]| {
+                if let Some(m) = s2.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    m(buf)
                 }
-                mix = shared.lock().unwrap_or_else(|e| e.into_inner()).take();
+            });
+            if let Some((stream, rate)) = opened {
+                let _ = rate_tx.send(rate);
+                let _ = stop_rx.recv();
+                drop(stream);
+                return;
             }
+            let mix = shared.lock().unwrap_or_else(|e| e.into_inner()).take();
             let _ = rate_tx.send(NULL_RATE);
             if let Some(m) = mix {
                 run_null(m, &stop_rx);
@@ -236,16 +283,24 @@ pub fn open<F: FnMut(&mut [f32]) + Send + 'static>(name: &str, null_only: bool, 
         })
         .expect("the mixer's device thread starts");
     let rate = rate_rx.recv().unwrap_or(NULL_RATE);
-    *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Open { stop: stop_tx, thread });
+    *DEVICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Open::Thread { stop: stop_tx, thread });
     rate
 }
 
-/// Stops the device: when this returns its thread no longer mixes.
+/// The game's clock reached `game_ms` (the headless simulation, after each communications tick): the
+/// game-clocked null device mixes the frames of the game time since the last call. Nothing for any other output.
+pub fn advance_game_clock(game_ms: i64) {
+    if let Some(Open::GameClock(c)) = DEVICE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        c.advance_to(game_ms);
+    }
+}
+
+/// Stops the device: when this returns it no longer mixes.
 pub fn close() {
     let open = DEVICE.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(o) = open {
-        let _ = o.stop.send(());
-        let _ = o.thread.join();
+    if let Some(Open::Thread { stop, thread }) = open {
+        let _ = stop.send(());
+        let _ = thread.join();
     }
 }
 
@@ -314,25 +369,48 @@ mod tests {
     fn the_null_device_pulls_the_mix_in_real_time() {
         let frames = Arc::new(AtomicU64::new(0));
         let f = frames.clone();
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let before = Instant::now(); // before the device thread's own start
-        let rate = open("", true, move |buf: &mut [f32]| {
-            f.fetch_add(buf.len() as u64 / 2, Ordering::SeqCst);
+        let thread = std::thread::spawn(move || {
+            run_null(move |buf: &mut [f32]| _ = f.fetch_add(buf.len() as u64 / 2, Ordering::SeqCst), &stop_rx)
         });
-        assert_eq!(rate, NULL_RATE);
         // Waits for the frames, not a fixed time: on a loaded machine the device thread may not run for a long while
         // (a fixed 200 ms saw too few frames), and this thread may oversleep (it then saw too many).
         while frames.load(Ordering::SeqCst) < 4800 && before.elapsed() < Duration::from_secs(60) {
             std::thread::sleep(Duration::from_millis(5));
         }
-        close();
+        let _ = stop_tx.send(());
+        thread.join().unwrap();
         let n = frames.load(Ordering::SeqCst);
         let seconds = before.elapsed().as_secs_f64();
         assert!(n >= 4800, "{n} frames in {seconds} s");
         // real time: never ahead of the clock (so the first 4,800 frames took 0.1 s or more)
         assert!(n as f64 <= seconds * f64::from(NULL_RATE), "{n} frames in {seconds} s");
-        let after = frames.load(Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(frames.load(Ordering::SeqCst), after, "closed: no more mixing");
+    }
+
+    #[test]
+    fn the_game_clocked_device_mixes_only_the_game_time() {
+        let frames = Arc::new(AtomicU64::new(0));
+        let f = frames.clone();
+        let rate = open("", Output::GameClock, move |buf: &mut [f32]| {
+            f.fetch_add(buf.len() as u64 / 2, Ordering::SeqCst);
+        });
+        assert_eq!(rate, NULL_RATE);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(frames.load(Ordering::SeqCst), 0, "no mix on real time");
+        advance_game_clock(5000); // the clock starts at the first advance
+        assert_eq!(frames.load(Ordering::SeqCst), 0);
+        advance_game_clock(5105); // 105 ms: ten periods, 5 ms owed
+        assert_eq!(frames.load(Ordering::SeqCst), 4800);
+        advance_game_clock(5110); // the owed 5 ms and 5 more: one period
+        assert_eq!(frames.load(Ordering::SeqCst), 5280);
+        advance_game_clock(100); // another game: the clock starts again there
+        assert_eq!(frames.load(Ordering::SeqCst), 5280);
+        advance_game_clock(1100);
+        assert_eq!(frames.load(Ordering::SeqCst), 5280 + 48000);
+        close();
+        advance_game_clock(5000);
+        assert_eq!(frames.load(Ordering::SeqCst), 5280 + 48000, "closed: no more mixing");
         close(); // twice is harmless
     }
 
