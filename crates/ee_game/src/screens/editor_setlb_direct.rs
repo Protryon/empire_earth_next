@@ -519,7 +519,7 @@ impl Drop for StagedTerrainLine {
 static STAGED_LINES: Mutex<Vec<StagedTerrainLine>> = Mutex::new(Vec::new());
 static STAGED_COLORS: Mutex<Vec<Vec<[f32; 3]>>> = Mutex::new(Vec::new());
 
-unsafe extern "C" fn terrain_line_make() -> *mut c_void {
+extern "C" fn terrain_line_make() -> *mut c_void {
     Box::into_raw(Box::new(EeScreensSeTerrainLine {
         name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
         texture: 0,
@@ -564,11 +564,11 @@ unsafe extern "C" fn terrain_line_assign(to: *mut c_void, from: *const c_void) {
     }
 }
 
-unsafe extern "C" fn null_line_text(_: *const c_void) -> *const core::ffi::c_char {
+extern "C" fn null_line_text(_: *const c_void) -> *const core::ffi::c_char {
     core::ptr::null()
 }
 
-unsafe extern "C" fn null_line_from_text(_: *const core::ffi::c_char) -> *mut c_void {
+extern "C" fn null_line_from_text(_: *const core::ffi::c_char) -> *mut c_void {
     core::ptr::null_mut()
 }
 
@@ -608,7 +608,7 @@ unsafe fn color_line_drop_buf(c: &mut ColorLine) {
     }
 }
 
-unsafe extern "C" fn color_line_make() -> *mut c_void {
+extern "C" fn color_line_make() -> *mut c_void {
     Box::into_raw(Box::new(ColorLine { first: core::ptr::null(), last: core::ptr::null(), end: core::ptr::null() }))
         .cast()
 }

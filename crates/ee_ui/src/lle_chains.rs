@@ -899,17 +899,14 @@ use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 /// # Safety
 /// `file` a live `FSFileSpec`, `m` the live manager.
 pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> core::ffi::c_long {
-    // SAFETY: the contract
-    unsafe {
-        ee_ui_font_tables(
-            EeUiFontsCall::Create,
-            file as isize,
-            m as isize,
-            0,
-            0,
-            Some(crate::lle_hosts::ee_ui_font_table_host),
-        ) as core::ffi::c_long
-    }
+    ee_ui_font_tables(
+        EeUiFontsCall::Create,
+        file as isize,
+        m as isize,
+        0,
+        0,
+        Some(crate::lle_hosts::ee_ui_font_table_host),
+    ) as core::ffi::c_long
 }
 /// `UIForm::Create(*file, m)`.
 ///
@@ -998,8 +995,7 @@ pub(crate) fn db_remove_backgrounds() {
 }
 /// `UIFontTable::DeleteAll()`.
 pub(crate) fn db_remove_fonts() {
-    // SAFETY: no arguments
-    unsafe { ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host)) };
+    ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
 }
 
 ops! {
@@ -1011,17 +1007,14 @@ ops! {
 
 /// `UIFontTable::CreateClosestFont(a, b)`.
 pub(crate) fn tbl_font_closest(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // SAFETY: the host contract
-    unsafe {
-        ee_ui_font_tables(
-            EeUiFontsCall::CreateClosestFont,
-            ul(a),
-            ul(b),
-            0,
-            0,
-            Some(crate::lle_hosts::ee_ui_font_table_host),
-        )
-    }
+    ee_ui_font_tables(
+        EeUiFontsCall::CreateClosestFont,
+        ul(a),
+        ul(b),
+        0,
+        0,
+        Some(crate::lle_hosts::ee_ui_font_table_host),
+    )
 }
 
 // ---- the combo box's parts (`PartOf(i)`: the Rust combo box's part `i`, a C++ control)

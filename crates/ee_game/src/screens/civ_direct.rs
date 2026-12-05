@@ -964,7 +964,7 @@ thread_local! {
 }
 
 /// The set walk's visit: the type kept (`EECivcCollect::Execute`, which goes on).
-unsafe extern "C" fn collect_type(_functor: *mut c_void, unit_type: u32) -> bool {
+extern "C" fn collect_type(_functor: *mut c_void, unit_type: u32) -> bool {
     SET_TYPES.with(|t| t.borrow_mut().push(unit_type as c_ulong as c_long as i64));
     true
 }

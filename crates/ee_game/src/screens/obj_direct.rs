@@ -1689,17 +1689,14 @@ mod round13 {
     fn closest_font(index: c_ulong, height: c_ulong) -> usize {
         use ee_ui::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
         use ee_ui::lle_hosts::ee_ui_font_table_host;
-        // SAFETY: the game's font table host
-        unsafe {
-            ee_ui_font_tables(
-                EeUiFontsCall::CreateClosestFont,
-                index as isize,
-                height as isize,
-                0,
-                0,
-                Some(ee_ui_font_table_host),
-            ) as usize
-        }
+        ee_ui_font_tables(
+            EeUiFontsCall::CreateClosestFont,
+            index as isize,
+            height as isize,
+            0,
+            0,
+            Some(ee_ui_font_table_host),
+        ) as usize
     }
     /// A `UIControlsTable*`'s data (its Rust table's).
     fn table_data<'a>(table: usize) -> &'a ee_ui::tableobj::EeUiControlsTableData {

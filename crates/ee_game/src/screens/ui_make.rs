@@ -1591,15 +1591,15 @@ struct WonStatLine {
     text: EeUWideStringObj,
 }
 
-unsafe extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
+extern "C" fn won_null_text(_: *const c_void) -> *const c_char {
     ptr::null()
 }
 
-unsafe extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
+extern "C" fn won_null_from_text(_: *const c_char) -> *mut c_void {
     ptr::null_mut()
 }
 
-unsafe extern "C" fn won_rooms_make() -> *mut c_void {
+extern "C" fn won_rooms_make() -> *mut c_void {
     Box::into_raw(Box::new(WonRoomsLine {
         fields: Default::default(),
         name: EeUWideStringObj { rec: ee_uwstring_new() },
@@ -1651,7 +1651,7 @@ static WON_ROOMS_OPS: EeUiLineOps = EeUiLineOps {
     wide: false,
 };
 
-unsafe extern "C" fn won_games_make() -> *mut c_void {
+extern "C" fn won_games_make() -> *mut c_void {
     Box::into_raw(Box::new(WonGamesLine {
         fields: Default::default(),
         name: EeUWideStringObj { rec: ee_uwstring_new() },
@@ -1699,7 +1699,7 @@ static WON_GAMES_OPS: EeUiLineOps = EeUiLineOps {
     wide: false,
 };
 
-unsafe extern "C" fn won_stat_make() -> *mut c_void {
+extern "C" fn won_stat_make() -> *mut c_void {
     Box::into_raw(Box::new(WonStatLine {
         fields: Default::default(),
         text: EeUWideStringObj { rec: ee_uwstring_new() },

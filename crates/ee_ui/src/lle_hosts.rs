@@ -727,7 +727,7 @@ pub mod ge_game {
     /// # Safety
     /// None (the game's contract: `p` a shell [`line_new`] made).
     #[cfg(any(test, feature = "no_cpp"))]
-    pub unsafe fn prim_delete(_p: usize) {}
+    pub fn prim_delete(_p: usize) {}
 }
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's

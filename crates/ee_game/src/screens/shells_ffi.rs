@@ -65,7 +65,7 @@ impl ShellHost for CppHost {
             // SAFETY: the shell's live control; the host's float buffer is four floats
             // the cases that are Rust's over the C++ shims (shell_calls.rs), else the C++ host
             _ => crate::screens::shell_calls::call(&mut crate::screens::game_cpp::Ffi, ctl as usize, op, a, b, f)
-                .unwrap_or_else(|| unsafe { cpp_shell(ctl, op, a, b, f) }),
+                .unwrap_or_else(|| cpp_shell(ctl, op, a, b, f)),
         }
     }
 }
@@ -134,7 +134,7 @@ fn list_member(ctl: Cpp, op: u32, a: isize) -> i64 {
 ///
 /// # Safety
 /// `ctl` is the shell's live control (a form shell's `UIForm*`).
-unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
+fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     use crate::screens::shells::{EE_SCREENS_SH_BASE, EE_SCREENS_SH_FORM_BASE, EE_SCREENS_SH_FORM_SELF};
     if op >= EE_SCREENS_SH_FORM_BASE {
         crate::screens::list_kinds::shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f)

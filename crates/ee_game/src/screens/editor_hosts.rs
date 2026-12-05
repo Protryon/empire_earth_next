@@ -92,7 +92,7 @@ const SETS_NAMES: usize = 2;
 ///
 /// # Safety
 /// `out` is a live [`EeScenarioNames`].
-unsafe fn names_into(which: u32, out: usize) {
+fn names_into(which: u32, out: usize) {
     let m = crate::screens::editor_trigx_ffi::scenario_manager();
     ee_scenario_en_list(m, EE_SCENARIO_LS_NAMES, which, 0, 0, out as *mut c_void);
 }
@@ -105,8 +105,7 @@ fn with_names<R>(k: usize, f: impl FnOnce(&mut EeScenarioNames) -> R) -> R {
 /// The kept list `k` filled from the scenario manager's names `which`.
 fn names_get(k: usize, which: u32) {
     let mut v = with_names(k, core::mem::take);
-    // SAFETY: a live list, out of the cell while the manager fills it
-    unsafe { names_into(which, &mut v as *mut EeScenarioNames as usize) };
+    names_into(which, &mut v as *mut EeScenarioNames as usize);
     with_names(k, |n| *n = v);
 }
 

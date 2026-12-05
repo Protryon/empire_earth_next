@@ -153,7 +153,7 @@ impl CppWideVec {
 
 // ---- UWideString line ops (mirrors C++ UILineOps<UWideString>) ----
 
-unsafe extern "C" fn wline_make() -> *mut c_void {
+extern "C" fn wline_make() -> *mut c_void {
     Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new() })).cast()
 }
 

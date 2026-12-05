@@ -643,7 +643,7 @@ fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
 ///
 /// # Safety
 /// `form` is the live editor form, `entity` the event's control.
-pub unsafe fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: u32, b: u32) -> Option<u32> {
+pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_form::*;
     use crate::screens::scenario_editor::*;
@@ -837,7 +837,7 @@ pub unsafe fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u
 ///
 /// # Safety
 /// `p`, `i`, `f` are the op's arguments.
-pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_events::*;
     use crate::screens::editor_form::*;
