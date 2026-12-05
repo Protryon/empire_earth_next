@@ -1419,15 +1419,7 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
                 unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(combo) as usize }
             }
         }
-        K::ShellList => {
-            let list = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-            if list.is_null() {
-                0
-            } else {
-                // SAFETY: live string list
-                unsafe { (*list).text(0) }
-            }
-        }
+        K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
         K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
     };
@@ -1536,10 +1528,9 @@ pub(crate) fn sh_tree_mark_player(tree: usize) {
 }
 
 pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
-    let list = direct::find(direct::Kind::List, control as Cpp) as *const ee_ui::listobj::EeUiList;
-    if !list.is_null() {
-        // SAFETY: live string list and NUL-terminated C string `text`
-        unsafe { (*list).insert_text(text as *const c_char, index as c_ulong as usize, false) };
+    if let Some(list) = direct::list(control as Cpp) {
+        // SAFETY: a NUL-terminated C string `text`
+        unsafe { list.insert_text(text as *const c_char, index as c_ulong as usize, false) };
     }
 }
 

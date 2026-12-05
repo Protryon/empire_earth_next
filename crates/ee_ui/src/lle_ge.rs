@@ -626,10 +626,8 @@ pub(crate) fn form_help_clear() {
 }
 
 pub(crate) fn control_help_string(control: usize) -> bool {
-    with_tl_wstr(&HELP_STRING, |s| {
-        direct::control_call(control as Cpp, crate::controlobj::EeUiControlCall::HelpString, s as *mut _ as isize, 0)
-            != 0
-    })
+    // the virtual call (`CTL(control)->GetHelpString(sUIFormHelpString)`), not `UIControl`'s base body
+    with_tl_wstr(&HELP_STRING, |s| crate::ctlslots::help_string(control as Cpp, s as *mut _ as isize))
 }
 
 pub(crate) fn event_initialize(event: usize) {

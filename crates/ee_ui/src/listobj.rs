@@ -307,7 +307,7 @@ pub(crate) fn list_kind_of(list: *const EeUiList) -> Option<EeUiListKind> {
     LISTS.get(list).map(|o| o.kind())
 }
 
-#[cfg(not(test))]
+/// The list of the handle `list` (`None` for NULL or a dropped one).
 pub(crate) fn get_list(list: *const EeUiList) -> Option<std::sync::Arc<EeUiList>> {
     LISTS.get(list)
 }

@@ -112,6 +112,12 @@ pub fn made<T>(kind: Kind, cpp: *mut c_void, obj: *mut T) -> *mut T {
     obj
 }
 
+/// The list box `control`'s Rust list (`None` for another control). The registry holds a list's handle (a
+/// `HandleTable` index, not an address): never dereference [`find`]`(Kind::List, ..)`, resolve it here.
+pub fn list(control: Cpp) -> Option<std::sync::Arc<crate::listobj::EeUiList>> {
+    crate::listobj::get_list(find(Kind::List, control) as *const crate::listobj::EeUiList)
+}
+
 /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
 pub fn list_text(control: Cpp, index: usize) -> usize {
     let o = find(Kind::List, control) as *const crate::listobj::EeUiList;

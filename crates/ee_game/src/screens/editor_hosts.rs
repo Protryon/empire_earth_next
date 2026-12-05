@@ -545,21 +545,12 @@ fn minimap() -> *mut c_void {
 
 /// A string list box's `AppendStringArray(lines)` (its kind's slot, the lines as `UWideString`s).
 fn list_append_lines(c: Cpp, lines: &[Vec<u8>]) {
-    let list = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-    if list.is_null() {
+    let Some(list) = direct::list(c) else {
         return;
-    }
+    };
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
-    // SAFETY: the live list; `v` holds live strings one handle apart (the list copies them)
-    unsafe {
-        (*list).virt(
-            ee_ui::listobj::EeUiListSlot::AppendStringArray,
-            v.as_ptr() as isize,
-            v.len() as isize,
-            0,
-            &mut [0.0; 4],
-        );
-    }
+    // `v` holds live strings one handle apart (the list copies them)
+    list.virt(ee_ui::listobj::EeUiListSlot::AppendStringArray, v.as_ptr() as isize, v.len() as isize, 0, &mut [0.0; 4]);
     for s in v.iter_mut() {
         // SAFETY: each temporary freed once (the list copied them)
         unsafe { s.free() };
