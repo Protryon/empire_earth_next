@@ -619,23 +619,23 @@ fn the_peer_data_is_the_flows_own() {
     assert_eq!(p.expire_delta(CERT_NOW), 500);
     assert_eq!(real_peer(true, -5).expire_delta(CERT_NOW), 0);
     // through the C ABI: a new reference each time, the same object
-    let a = unsafe { ee_won_auth_flow_peer_data(&f) };
-    let b = unsafe { ee_won_auth_flow_peer_data(&f) };
-    assert!(a != b && unsafe { peerobj::ee_won_authobj_same(a, b) });
+    let a = ee_won_auth_flow_peer_data(&f);
+    let b = ee_won_auth_flow_peer_data(&f);
+    assert!(a != b && unsafe { peerobj::ee_won_authobj_same(a.as_ref(), b.as_ref()) });
     unsafe {
         peerobj::ee_won_authobj_free(a);
         peerobj::ee_won_authobj_free(b);
-        ee_won_auth_flow_set_peer_data(&f, std::ptr::null());
     }
+    ee_won_auth_flow_set_peer_data(&f, None);
     assert!(f.peer_data().is_none());
     // a light op's member
     let l = ee_won_light_cert_new();
-    assert!(unsafe { ee_won_light_cert_peer(l) }.is_null());
+    assert!(ee_won_light_cert_peer(unsafe { &*l }).is_null());
     let h = peerobj::peer_ref(p.clone());
     unsafe {
-        ee_won_light_cert_set_peer(l, h);
-        let got = ee_won_light_cert_peer(l);
-        assert!(peerobj::ee_won_authobj_same(got, h));
+        ee_won_light_cert_set_peer(&*l, h.as_ref());
+        let got = ee_won_light_cert_peer(&*l);
+        assert!(peerobj::ee_won_authobj_same(got.as_ref(), h.as_ref()));
         peerobj::ee_won_authobj_free(got);
         peerobj::ee_won_authobj_free(h);
         ee_won_light_cert_free(l);

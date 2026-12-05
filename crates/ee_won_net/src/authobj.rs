@@ -16,7 +16,7 @@ use std::ffi::{c_long, c_void};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::ThreadId;
 
-use crate::authflow::{self, EeWonAuthFlow, EeWonAuthFlowHooks, EeWonLightCert};
+use crate::authflow::{EeWonAuthFlow, EeWonAuthFlowHooks, EeWonLightCert};
 use crate::authlogin::{self, EeWonAuthLogin};
 use crate::elgamal::ElGamal;
 use crate::peerobj::{self, unix_now, EeWonAuthObj, PeerData};
@@ -377,11 +377,8 @@ pub unsafe fn ee_won_authctx_login(c: *const EeWonAuthCtx) -> *const EeWonAuthLo
 }
 
 /// `GetPeerData()`: a new reference (`ee_won_authobj_free`), NULL for none.
-///
-/// # Safety
-/// `c` a live context.
-pub unsafe fn ee_won_authctx_peer_data(c: *const EeWonAuthCtx) -> *mut EeWonAuthObj {
-    unsafe { ctx(c) }.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
+pub fn ee_won_authctx_peer_data(c: &EeWonAuthCtx) -> *mut EeWonAuthObj {
+    c.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
 /// `GetPeerData()->...`: a number of the context's peer data (`EE_WON_AUTHOBJ_*`, as `ee_won_authobj_num`), 0 without
@@ -393,13 +390,9 @@ pub unsafe fn ee_won_authctx_peer_num(c: *const EeWonAuthCtx, which: i32) -> i64
     unsafe { ctx(c) }.peer_data().map_or(0, |p| peerobj::peer_num(&p, which, 0, peerobj::unix_now()))
 }
 
-/// `SetPeerData(data)` (NULL, or anything but peer data: none).
-///
-/// # Safety
-/// `c` a live context, `peer` NULL or a live object.
-pub unsafe fn ee_won_authctx_set_peer_data(c: *const EeWonAuthCtx, peer: *const EeWonAuthObj) {
-    // SAFETY: the caller's object
-    unsafe { ctx(c) }.set_peer_data(unsafe { peerobj::peer_of(peer) })
+/// `SetPeerData(data)` (none, or anything but peer data: none).
+pub fn ee_won_authctx_set_peer_data(c: &EeWonAuthCtx, peer: Option<&EeWonAuthObj>) {
+    c.set_peer_data(peerobj::peer_of(peer))
 }
 
 /// `IsExpired(extra)`.
@@ -419,11 +412,8 @@ pub unsafe extern "C" fn ee_won_authctx_auto_refresh_callback(c: *const EeWonAut
 }
 
 /// `StopAutoRefresh()`.
-///
-/// # Safety
-/// `c` a live context.
-pub unsafe fn ee_won_authctx_stop_auto_refresh(c: *const EeWonAuthCtx) {
-    unsafe { ctx(c) }.stop_auto_refresh()
+pub fn ee_won_authctx_stop_auto_refresh(c: &EeWonAuthCtx) {
+    c.stop_auto_refresh()
 }
 
 /// `SetDoAutoRefresh(enabled)`.
@@ -443,11 +433,8 @@ pub unsafe fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
 }
 
 /// `StartAutoRefresh(force)`.
-///
-/// # Safety
-/// `c` a live context.
-pub unsafe fn ee_won_authctx_start_auto_refresh(c: *const EeWonAuthCtx, force: bool) {
-    unsafe { ctx(c) }.start_auto_refresh(force)
+pub fn ee_won_authctx_start_auto_refresh(c: &EeWonAuthCtx, force: bool) {
+    c.start_auto_refresh(force)
 }
 
 /// `GetCertCallback(op)` (the completing `GetCertOp`'s `RefCount*`).
@@ -458,26 +445,20 @@ pub unsafe extern "C" fn ee_won_authctx_get_cert_callback(c: *const EeWonAuthCtx
     unsafe { ctx(c) }.get_cert_callback(op)
 }
 
-/// `RefreshAsync(op, cert, timeout)`: `light` NULL or a waiting op's run, `cert` its member (borrowed).
-///
-/// # Safety
-/// `c` a live context; `light` NULL or a live op; `cert` NULL or from `ee_won_light_cert_new`.
-pub unsafe fn ee_won_authctx_refresh_async(
-    c: *const EeWonAuthCtx,
+/// `RefreshAsync(op, cert, timeout)`: `light` NULL or a waiting op's run, `cert` its member (the set takes a
+/// reference of its own).
+pub fn ee_won_authctx_refresh_async(
+    c: &EeWonAuthCtx,
     light: *mut c_void,
-    cert: *const EeWonLightCert,
+    cert: Option<&Arc<EeWonLightCert>>,
     timeout: u32,
 ) {
-    // SAFETY: the caller's object
-    unsafe { ctx(c) }.refresh_async(light, unsafe { authflow::light_ref(cert) }, timeout)
+    c.refresh_async(light, cert.cloned(), timeout)
 }
 
 /// `RefreshBlock(timeout)`: the status.
-///
-/// # Safety
-/// `c` a live context.
-pub unsafe fn ee_won_authctx_refresh_block(c: *const EeWonAuthCtx, timeout: u32) -> c_long {
-    unsafe { ctx(c) }.refresh_block(timeout)
+pub fn ee_won_authctx_refresh_block(c: &EeWonAuthCtx, timeout: u32) -> c_long {
+    c.refresh_block(timeout)
 }
 
 /// `SetServerContext(context)` (a `ServerContext`'s `RefCount*`, NULL: none; a reference of its own).
@@ -501,26 +482,18 @@ pub unsafe fn ee_won_authctx_server_context_borrowed(c: *const EeWonAuthCtx) -> 
 
 /// `Init()`'s verifier file: unless a file was checked already (in this process), `LoadVerifierKey(dir +
 /// "_wonkver.pub")`.
-///
-/// # Safety
-/// `dir` holds `len` bytes.
-pub unsafe fn ee_won_auth_verifier_init(dir: *const u8, len: usize) {
+pub fn ee_won_auth_verifier_init(dir: &[u8]) {
     if verifier(|_, checked| *checked) {
         return;
     }
-    // SAFETY: the caller's bytes
-    let mut path = unsafe { crate::ffi::bytes(dir, len) }.to_vec();
+    let mut path = dir.to_vec();
     path.extend_from_slice(b"_wonkver.pub");
     load_verifier(&path);
 }
 
 /// `AuthContext::LoadVerifierKey(filename)`.
-///
-/// # Safety
-/// `path` holds `len` bytes.
-pub unsafe fn ee_won_auth_verifier_load(path: *const u8, len: usize) -> bool {
-    // SAFETY: the caller's bytes
-    load_verifier(unsafe { crate::ffi::bytes(path, len) })
+pub fn ee_won_auth_verifier_load(path: &[u8]) -> bool {
+    load_verifier(path)
 }
 
 #[cfg(test)]

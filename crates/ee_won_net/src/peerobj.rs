@@ -21,15 +21,12 @@
 //! Reached by the Internet login (GetCertOp's certificates and peer data) and by the LAN game's direct connect with
 //! the CD key check on (LanLogic's peer authentication, after a certificate from the WON servers, which are gone).
 
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::auth::{AuthBlock, Body, Kind};
 use crate::blowfish::Blowfish;
 use crate::elgamal::ElGamal;
-use crate::ffi::{
-    bytes, give, EeWonByteSink, EE_WON_AUTH_CERTIFICATE, EE_WON_AUTH_CERTIFICATE2, EE_WON_AUTH_PUB_KEY_BLOCK,
-};
+use crate::ffi::{EE_WON_AUTH_CERTIFICATE, EE_WON_AUTH_CERTIFICATE2, EE_WON_AUTH_PUB_KEY_BLOCK};
 use crate::peerauth::{self, EeWonAuthSession, EeWonPeerState, Outcome, PeerEnv};
 
 /// `time(NULL)`.
@@ -339,29 +336,20 @@ fn obj(h: Held) -> *mut EeWonAuthObj {
     Box::into_raw(Box::new(EeWonAuthObj(h)))
 }
 
-/// # Safety
-/// `o` is null or a live object.
-unsafe fn held<'a>(o: *const EeWonAuthObj) -> Option<&'a Held> {
-    if o.is_null() {
-        None
-    } else {
-        Some(unsafe { &(*o).0 })
-    }
+fn held(o: Option<&EeWonAuthObj>) -> Option<&Held> {
+    o.map(|o| &o.0)
 }
 
-/// # Safety
-/// `o` is null or a live object.
-unsafe fn cert_of(o: *const EeWonAuthObj) -> Option<Arc<Cert>> {
-    match unsafe { held(o) } {
+fn cert_of(o: Option<&EeWonAuthObj>) -> Option<Arc<Cert>> {
+    match held(o) {
         Some(Held::Cert(c)) => Some(c.clone()),
         _ => None,
     }
 }
 
-/// # Safety
-/// `o` is null or a live object.
-pub(crate) unsafe fn peer_of(o: *const EeWonAuthObj) -> Option<Arc<PeerData>> {
-    match unsafe { held(o) } {
+/// The peer data an object holds (none for none or a certificate).
+pub(crate) fn peer_of(o: Option<&EeWonAuthObj>) -> Option<Arc<PeerData>> {
+    match held(o) {
         Some(Held::Peer(p)) => Some(p.clone()),
         _ => None,
     }
@@ -383,61 +371,45 @@ pub(crate) fn peer_ref(peer: Arc<PeerData>) -> *mut EeWonAuthObj {
 /// # Safety
 /// `o` is null or a live object nothing uses afterwards.
 pub(crate) unsafe fn take_peer(o: *mut EeWonAuthObj) -> Option<Arc<PeerData>> {
-    let p = unsafe { peer_of(o) };
+    // SAFETY: the caller's object, freed below
+    let p = peer_of(unsafe { o.as_ref() });
     unsafe { ee_won_authobj_free(o) };
     p
 }
 
 /// `new AuthCertificate(data, len)` (`EE_WON_AUTH_CERTIFICATE`), `Auth2Certificate` or `AuthPubKeyBlock`; another
 /// kind is the base block.
-///
-/// # Safety
-/// `data` holds `length` bytes (or is null with 0).
-pub unsafe fn ee_won_cert_new(kind: u32, data: *const u8, length: usize) -> *mut EeWonAuthObj {
+pub fn ee_won_cert_new(kind: u32, data: &[u8]) -> *mut EeWonAuthObj {
     let kind = match kind {
         EE_WON_AUTH_CERTIFICATE => Kind::Certificate,
         EE_WON_AUTH_CERTIFICATE2 => Kind::Certificate2,
         EE_WON_AUTH_PUB_KEY_BLOCK => Kind::PubKeyBlock,
         _ => Kind::Base,
     };
-    obj(Held::Cert(Arc::new(Cert::new(kind, unsafe { bytes(data, length) }))))
+    obj(Held::Cert(Arc::new(Cert::new(kind, data))))
 }
 
-/// `new AuthPeerData(keyBlock)` (null: a new empty block).
-///
-/// # Safety
-/// `block` is null or a live object.
-pub unsafe fn ee_won_peer_new_empty(block: *const EeWonAuthObj) -> *mut EeWonAuthObj {
-    obj(Held::Peer(Arc::new(PeerData::empty(unsafe { cert_of(block) }))))
+/// `new AuthPeerData(keyBlock)` (none: a new empty block).
+pub fn ee_won_peer_new_empty(block: Option<&EeWonAuthObj>) -> *mut EeWonAuthObj {
+    obj(Held::Peer(Arc::new(PeerData::empty(cert_of(block)))))
 }
 
 /// `new AuthPeerData(certificate, keyBlock, key, delta, certificate2)` (the key copied).
-///
-/// # Safety
-/// The objects are null or live; `key` is a live key.
-pub unsafe fn ee_won_peer_new(
-    cert: *const EeWonAuthObj,
-    block: *const EeWonAuthObj,
-    key: *const ElGamal,
+pub fn ee_won_peer_new(
+    cert: Option<&EeWonAuthObj>,
+    block: Option<&EeWonAuthObj>,
+    key: &ElGamal,
     delta: i64,
-    cert2: *const EeWonAuthObj,
+    cert2: Option<&EeWonAuthObj>,
 ) -> *mut EeWonAuthObj {
-    let p = PeerData {
-        cert: unsafe { cert_of(cert) },
-        cert2: unsafe { cert_of(cert2) },
-        block: unsafe { cert_of(block) },
-        private_key: unsafe { (*key).clone() },
-        delta,
-    };
+    let p =
+        PeerData { cert: cert_of(cert), cert2: cert_of(cert2), block: cert_of(block), private_key: key.clone(), delta };
     obj(Held::Peer(Arc::new(p)))
 }
 
 /// Another reference to the same object.
-///
-/// # Safety
-/// `o` is a live object.
-pub unsafe fn ee_won_authobj_clone(o: *const EeWonAuthObj) -> *mut EeWonAuthObj {
-    match unsafe { &(*o).0 } {
+pub fn ee_won_authobj_clone(o: &EeWonAuthObj) -> *mut EeWonAuthObj {
+    match &o.0 {
         Held::Cert(c) => obj(Held::Cert(c.clone())),
         Held::Peer(p) => obj(Held::Peer(p.clone())),
     }
@@ -453,12 +425,9 @@ pub unsafe fn ee_won_authobj_free(o: *mut EeWonAuthObj) {
     }
 }
 
-/// Whether two references name the same object (null: only another null).
-///
-/// # Safety
-/// The objects are null or live.
-pub unsafe fn ee_won_authobj_same(a: *const EeWonAuthObj, b: *const EeWonAuthObj) -> bool {
-    match unsafe { (held(a), held(b)) } {
+/// Whether two references name the same object (none: only another none).
+pub fn ee_won_authobj_same(a: Option<&EeWonAuthObj>, b: Option<&EeWonAuthObj>) -> bool {
+    match (held(a), held(b)) {
         (None, None) => true,
         (Some(Held::Cert(x)), Some(Held::Cert(y))) => Arc::ptr_eq(x, y),
         (Some(Held::Peer(x)), Some(Held::Peer(y))) => Arc::ptr_eq(x, y),
@@ -551,11 +520,8 @@ pub(crate) fn peer_num(p: &PeerData, which: i32, a: i64, now: i64) -> i64 {
 }
 
 /// A number of the object (`EE_WON_AUTHOBJ_*`), at the current time.
-///
-/// # Safety
-/// `o` is a live object.
-pub unsafe fn ee_won_authobj_num(o: *const EeWonAuthObj, which: i32, a: i64, b: i64, c: i64) -> i64 {
-    match unsafe { &(*o).0 } {
+pub fn ee_won_authobj_num(o: &EeWonAuthObj, which: i32, a: i64, b: i64, c: i64) -> i64 {
+    match &o.0 {
         Held::Cert(x) => cert_num(x, which, a, b, c, unix_now()),
         Held::Peer(p) => peer_num(p, which, a, unix_now()),
     }
@@ -563,11 +529,8 @@ pub unsafe fn ee_won_authobj_num(o: *const EeWonAuthObj, which: i32, a: i64, b: 
 
 /// Peer data's certificate, second certificate or key block (`EE_WON_AUTHOBJ_PEER_*`): a new reference, null for
 /// none.
-///
-/// # Safety
-/// `o` is a live object.
-pub unsafe fn ee_won_authobj_get(o: *const EeWonAuthObj, which: i32) -> *mut EeWonAuthObj {
-    let Some(p) = (unsafe { peer_of(o) }) else { return std::ptr::null_mut() };
+pub fn ee_won_authobj_get(o: &EeWonAuthObj, which: i32) -> *mut EeWonAuthObj {
+    let Some(p) = peer_of(Some(o)) else { return std::ptr::null_mut() };
     let c = match which {
         EE_WON_AUTHOBJ_PEER_CERT => p.cert.clone(),
         EE_WON_AUTHOBJ_PEER_CERT2 => p.cert2.clone(),
@@ -578,12 +541,9 @@ pub unsafe fn ee_won_authobj_get(o: *const EeWonAuthObj, which: i32) -> *mut EeW
 }
 
 /// A key block's (or peer data's) `Verify(other)`.
-///
-/// # Safety
-/// The objects are null or live.
-pub unsafe fn ee_won_authobj_verify(o: *const EeWonAuthObj, other: *const EeWonAuthObj) -> bool {
-    let Some(other) = (unsafe { cert_of(other) }) else { return false };
-    match unsafe { held(o) } {
+pub fn ee_won_authobj_verify(o: Option<&EeWonAuthObj>, other: Option<&EeWonAuthObj>) -> bool {
+    let Some(other) = cert_of(other) else { return false };
+    match held(o) {
         Some(Held::Cert(k)) => k.verify(&other),
         Some(Held::Peer(p)) => p.verify(&other),
         None => false,
@@ -591,31 +551,13 @@ pub unsafe fn ee_won_authobj_verify(o: *const EeWonAuthObj, other: *const EeWonA
 }
 
 /// `IsValidAndVerified(key)`.
-///
-/// # Safety
-/// `o` is live; `key` is a live key.
-pub unsafe fn ee_won_authobj_verified_by(o: *const EeWonAuthObj, key: *const ElGamal) -> bool {
-    unsafe { cert_of(o) }.is_some_and(|c| c.is_valid_and_verified(unsafe { &*key }))
+pub fn ee_won_authobj_verified_by(o: Option<&EeWonAuthObj>, key: &ElGamal) -> bool {
+    cert_of(o).is_some_and(|c| c.is_valid_and_verified(key))
 }
 
-/// The first key's `Encrypt(data)` to the sink; false (no call) when it gives NULL.
-///
-/// # Safety
-/// `o` is live; `data` holds `length` bytes; the sink is valid with `context`.
-pub unsafe fn ee_won_authobj_encrypt(
-    o: *const EeWonAuthObj,
-    data: *const u8,
-    length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
-    match unsafe { cert_of(o) }.and_then(|c| c.encrypt(unsafe { bytes(data, length) })) {
-        Some(v) => {
-            unsafe { give(sink, context, &v) };
-            true
-        }
-        None => false,
-    }
+/// The first key's `Encrypt(data)`; none when it gives NULL.
+pub fn ee_won_authobj_encrypt(o: Option<&EeWonAuthObj>, data: &[u8]) -> Option<Vec<u8>> {
+    cert_of(o).and_then(|c| c.encrypt(data))
 }
 
 /// `PeerAuthClient` (`server` false) or `PeerAuthServer`; free with [`ee_won_peerauth_free`].
@@ -650,11 +592,8 @@ pub const EE_WON_PEERAUTH_OTHER_USER: i32 = 6;
 pub const EE_WON_PEERAUTH_OTHER_PERMITS: i32 = 7;
 
 /// A setter (`EE_WON_PEERAUTH_*`).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_won_peerauth_set(p: *const EeWonPeerAuth, which: i32, num: i64) {
-    let mut a = lock(unsafe { &(*p).0 });
+pub fn ee_won_peerauth_set(p: &EeWonPeerAuth, which: i32, num: i64) {
+    let mut a = lock(&p.0);
     match which {
         EE_WON_PEERAUTH_USE_AUTH2 => a.set_use_auth2(num != 0),
         EE_WON_PEERAUTH_CLIENT_KEY => a.set_client_key_size(num as u8, (num >> 8) & 1 != 0),
@@ -664,11 +603,8 @@ pub unsafe fn ee_won_peerauth_set(p: *const EeWonPeerAuth, which: i32, num: i64)
 }
 
 /// A read (`EE_WON_PEERAUTH_*`).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_won_peerauth_num(p: *const EeWonPeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64 {
-    let s = lock(unsafe { &(*p).0 });
+pub fn ee_won_peerauth_num(p: &EeWonPeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64 {
+    let s = lock(&p.0);
     other_num(&s, which, a, b, c)
 }
 
@@ -685,51 +621,25 @@ pub(crate) fn other_num(s: &PeerAuth, which: i32, a: i64, b: i64, c: i64) -> i64
     }
 }
 
-/// `Start(peer, type, lfs)`: the client's request to the sink.
-///
-/// # Safety
-/// `p` is live, `peer` null or a live object; the sink is valid with `context`.
-pub unsafe fn ee_won_peerauth_start(
-    p: *const EeWonPeerAuth,
-    peer: *const EeWonAuthObj,
+/// `Start(peer, type, lfs)`: the client's request (none when it sends nothing).
+pub fn ee_won_peerauth_start(
+    p: &EeWonPeerAuth,
+    peer: Option<&EeWonAuthObj>,
     auth_type: i32,
     lfs: u8,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let peer = unsafe { peer_of(peer) };
-    let out = lock(unsafe { &(*p).0 }).start(peer, auth_type, lfs, unix_now());
-    if let Some(m) = out {
-        unsafe { give(sink, context, &m) };
-    }
+) -> Option<Vec<u8>> {
+    let peer = peer_of(peer);
+    lock(&p.0).start(peer, auth_type, lfs, unix_now())
 }
 
-/// `HandleRecvMsg`: the status; the out message to the sink when there is one (`*has_out`).
-///
-/// # Safety
-/// `p` is live; `data` holds `length` bytes; the sink is valid with `context`.
-pub unsafe fn ee_won_peerauth_recv(
-    p: *const EeWonPeerAuth,
-    data: *const u8,
-    length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-    has_out: *mut bool,
-) -> i32 {
-    let (st, out) = lock(unsafe { &(*p).0 }).recv(unsafe { bytes(data, length) }, unix_now());
-    unsafe { *has_out = out.is_some() };
-    if let Some(m) = out {
-        unsafe { give(sink, context, &m) };
-    }
-    st
+/// `HandleRecvMsg`: the status and the out message, when there is one.
+pub fn ee_won_peerauth_recv(p: &EeWonPeerAuth, data: &[u8]) -> (i32, Option<Vec<u8>>) {
+    lock(&p.0).recv(data, unix_now())
 }
 
-/// The session the last step made (the caller owns it, an `AuthSession`'s), or null.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_won_peerauth_take_session(p: *const EeWonPeerAuth) -> *mut EeWonAuthSession {
-    lock(unsafe { &(*p).0 }).session.take().map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)))
+/// The session the last step made (the caller owns it, an `AuthSession`'s), or none.
+pub fn ee_won_peerauth_take_session(p: &EeWonPeerAuth) -> Option<Box<EeWonAuthSession>> {
+    lock(&p.0).session.take().map(Box::new)
 }
 
 #[cfg(test)]

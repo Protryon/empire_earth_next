@@ -150,7 +150,7 @@ pub unsafe fn ee_won_authctx_new_default(
         crate::objreg::enter(ctx, crate::cppcore::EeWonCoreObject::AuthCtx, c.cast());
         crate::authobj::ee_won_authctx_set_server_context(c, servers);
         let dir = crate::hostnative::file_directory();
-        crate::authobj::ee_won_auth_verifier_init(dir.as_ptr(), dir.len());
+        crate::authobj::ee_won_auth_verifier_init(&dir);
         c
     }
 }
