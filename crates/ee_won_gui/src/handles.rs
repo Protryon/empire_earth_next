@@ -25,43 +25,67 @@ impl<T> StateCell<T> {
 
 pub struct HandleTable<T> {
     tag: u8,
-    slots: Mutex<Vec<Option<Arc<T>>>>,
+    slots: Mutex<Vec<Slot<T>>>,
 }
+
+/// A table slot: its object, and its generation (bumped each time the object is removed, so a handle to an
+/// earlier object of the slot no longer matches).
+struct Slot<T> {
+    generation: u32,
+    value: Option<Arc<T>>,
+}
+
+/// The generation's bits in a handle (above the slot and the tag).
+const GEN_SHIFT: u32 = 32;
+const GEN_MASK: u32 = 0x00ff_ffff;
+const SLOT_MASK: usize = 0x00ff_ffff;
 
 impl<T> HandleTable<T> {
     pub(crate) const fn new(tag: u8) -> Self {
         Self { tag, slots: Mutex::new(Vec::new()) }
     }
 
+    fn encode(&self, idx: usize, generation: u32) -> usize {
+        ((generation as usize & GEN_MASK as usize) << GEN_SHIFT) | ((idx + 1) << 8) | usize::from(self.tag)
+    }
+
+    /// The slot index of `handle` and its generation, if the handle is this table's.
+    fn decode(&self, handle: usize) -> Option<(usize, u32)> {
+        if handle == 0 || (handle & 0xff) != usize::from(self.tag) {
+            return None;
+        }
+        let idx = ((handle >> 8) & SLOT_MASK).checked_sub(1)?;
+        Some((idx, (handle >> GEN_SHIFT) as u32 & GEN_MASK))
+    }
+
     pub(crate) fn insert(&self, value: T) -> usize {
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         let arc = Arc::new(value);
-        for (i, slot) in slots.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(arc);
-                return ((i + 1) << 8) | usize::from(self.tag);
-            }
+        if let Some(i) = slots.iter().position(|s| s.value.is_none()) {
+            slots[i].value = Some(arc);
+            return self.encode(i, slots[i].generation);
         }
-        slots.push(Some(arc));
-        (slots.len() << 8) | usize::from(self.tag)
+        assert!(slots.len() < SLOT_MASK, "handle table {} full", self.tag);
+        slots.push(Slot { generation: 0, value: Some(arc) });
+        self.encode(slots.len() - 1, 0)
     }
 
     pub(crate) fn get(&self, handle: usize) -> Option<Arc<T>> {
-        if handle == 0 || (handle & 0xff) != usize::from(self.tag) {
-            return None;
-        }
-        let idx = (handle >> 8).checked_sub(1)?;
+        let (idx, generation) = self.decode(handle)?;
         let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        slots.get(idx).and_then(|s| s.as_ref().map(Arc::clone))
+        let slot = slots.get(idx).filter(|s| s.generation & GEN_MASK == generation)?;
+        slot.value.as_ref().map(Arc::clone)
     }
 
     pub(crate) fn remove(&self, handle: usize) -> Option<Arc<T>> {
-        if handle == 0 || (handle & 0xff) != usize::from(self.tag) {
-            return None;
-        }
-        let idx = (handle >> 8).checked_sub(1)?;
+        let (idx, generation) = self.decode(handle)?;
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        slots.get_mut(idx).and_then(Option::take)
+        let slot = slots.get_mut(idx).filter(|s| s.generation & GEN_MASK == generation)?;
+        let v = slot.value.take();
+        if v.is_some() {
+            slot.generation = slot.generation.wrapping_add(1);
+        }
+        v
     }
 }
 
@@ -149,5 +173,37 @@ impl<T: Copy> SyncCell<T> {
     }
     pub(crate) fn replace(&self, value: T) -> T {
         std::mem::replace(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()), value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Probe(u32);
+    static PROBES: HandleTable<Probe> = HandleTable::new(250);
+    impl Handled for Probe {
+        fn handle_table() -> &'static HandleTable<Self> {
+            &PROBES
+        }
+    }
+
+    #[test]
+    fn a_stale_handle_finds_nothing_after_its_slot_is_reused() {
+        let a = insert_handle(Probe(1));
+        assert_eq!(a.get().map(|p| p.0), Some(1));
+        assert!(remove::<Probe>(a.raw()).is_some());
+        assert!(a.get().is_none());
+        // the slot is reused for a new object: the old handle still finds nothing, the new one its object
+        let b = insert_handle(Probe(2));
+        assert_eq!(a.raw() & 0xffff_ffff, b.raw() & 0xffff_ffff, "same slot and tag");
+        assert_ne!(a, b);
+        assert!(a.get().is_none());
+        assert!(remove::<Probe>(a.raw()).is_none(), "a stale remove leaves the new object");
+        assert_eq!(b.get().map(|p| p.0), Some(2));
+        assert!(remove::<Probe>(b.raw()).is_some());
+        // other tables' values and 0 are never this table's
+        assert!(Handle::<Probe>::NONE.get().is_none());
+        assert!(lookup::<Probe>(b.raw() & !0xff | 1).is_none());
     }
 }
