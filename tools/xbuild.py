@@ -58,6 +58,7 @@ IS_MACOS = sys.platform == "darwin"
 
 PLATFORM_HEADERS = ROOT / "include"
 TEST_PLATFORM_HEADERS = ROOT / "tests" / "platform" / "include"
+TEST_LLE_HEADERS = ROOT / "tests" / "lle" / "include"
 # the platform layer that is still C++; the rest is Rust (rust/crates/ee_base/src/plat_core and ee_plat_sys, in ee_rust:
 # rust_libs below)
 POSIX_IMPL = []
@@ -430,7 +431,7 @@ def cmd_tcptest(a):
     exe = out / ("tcp_test" + t.exe_suffix)
     game = [*TCP_ENGINE_UNITS, ROOT / "tools" / "tcp_test" / "tcp_test.cpp"]
     # the game's include path and dialect (tools/clang_build.py; on POSIX the census's, include/compat/ first)
-    inc = [TEST_PLATFORM_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [TEST_PLATFORM_HEADERS, TEST_LLE_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     defs = ["EE_STATIC", "WIN32", "NDEBUG", "_WINDOWS"]
     # the engine units with the engine's module define (tools/ee.py MODULE_FLAGS "lle")
     unit_defs = lambda src: [*defs, *(["LOWLEVELENGINE_EXPORTS"] if src in TCP_ENGINE_UNITS else [])]
@@ -1052,7 +1053,7 @@ TEST_LINK_LOOSE = {"windows": ["/FORCE:UNRESOLVED"], "linux": ["-Wl,--unresolved
 
 def test_include_path(first_inc=None):
     """The include path of a tests/won or tests/net program's game units."""
-    inc = [*([first_inc] if first_inc else []), TEST_PLATFORM_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    inc = [*([first_inc] if first_inc else []), TEST_PLATFORM_HEADERS, TEST_LLE_HEADERS, ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
     # the original units' copies (tests/net/orig_*) include the Rust headers by the names they had before the crate
     # restructure: forwarding headers to the module headers, after the include path
     inc.append(ROOT / "tests" / "net" / "rust_names")
@@ -1147,32 +1148,9 @@ WON_TEST_TIMEOUT = 20 * 60
 
 
 def cmd_wontest(a):
-    t = Target(a.target)
-    why = t.can_build()
-    if why:
-        sys.exit(f"{t.name}: {why}")
-    result = 0
-    failed = []
-    for name, units in WON_TESTS.items():
-        if a.programs and name not in a.programs:
-            continue
-        if isinstance(units, str):   # the same units as another program
-            units = WON_TESTS[units]
-        exe = build_won_test(t, name, units)
-        print(f"built {exe}")
-        if not a.no_run:
-            # each program in its own directory: their scratch files (won_regkey.yaml as $EE_CONFIG, the config,
-            # file and persist tests' files) are relative to the current directory, and two runs, or two programs,
-            # sharing one would see each other's
-            scratch = exe.parent / "run"
-            scratch.mkdir(exist_ok=True)
-            code = run_program(t, exe, cwd=scratch, timeout=WON_TEST_TIMEOUT, mem_mb=TEST_MEM_MB)
-            if code:
-                failed.append(name)
-            result |= code
-    if failed:
-        print(f"wontest: {len(failed)} failed: {' '.join(failed)}")
-    return result
+    """Run the pure-Rust WON test suites (tests/won/ C++ differential drivers were retired after zero-C++)."""
+    import rust_build
+    return rust_build.run_cargo(["test", "-p", "ee_won_net", "-p", "ee_won_gui", "-p", "ee_won_lobby"])
 
 
 # ---- nettest: the Network Engine's whole Rust classes against the original units (tests/net)

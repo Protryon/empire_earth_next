@@ -1884,7 +1884,7 @@
   "EEAmbientSoundRecord": {
    "name": "EEAmbientSoundRecord",
    "size": 152,
-   "source": "include/ee/EEAmbientSound.h",
+   "source": "rust/crates/ee_data/src/tables.rs",
    "size_check": [
     152,
     "static_assert"
@@ -1897,7 +1897,7 @@
      "type": "str",
      "count": 100,
      "cls": "label",
-     "comment": "+0x000 the row name (the game never reads it; the text's label)"
+     "comment": ""
     },
     {
      "name": "mUnusedDatabaseID",
@@ -1906,7 +1906,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x064 the database row id (not read)"
+     "comment": ""
     },
     {
      "name": "mIndex",
@@ -1915,7 +1915,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x68 (the slot; < 0: unused)"
+     "comment": ""
     },
     {
      "name": "mSoundID",
@@ -1924,7 +1924,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x6c"
+     "comment": ""
     },
     {
      "name": "mMaximumVolume",
@@ -1933,7 +1933,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x70"
+     "comment": ""
     },
     {
      "name": "mStartVolume",
@@ -1942,7 +1942,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x74"
+     "comment": ""
     },
     {
      "name": "mFadeUp",
@@ -1951,7 +1951,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x78 (Init copies it to +0x28 with a plain mov)"
+     "comment": ""
     },
     {
      "name": "mFadeDown",
@@ -1960,7 +1960,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x7c (to +0x2c)"
+     "comment": ""
     },
     {
      "name": "mProbability",
@@ -1969,7 +1969,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x80"
+     "comment": ""
     },
     {
      "name": "_u84",
@@ -1987,7 +1987,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x90"
+     "comment": ""
     },
     {
      "name": "_u94",
@@ -12118,7 +12118,7 @@
   "EEWorldTableEntry": {
    "name": "EEWorldTableEntry",
    "size": 28,
-   "source": "include/ee/EEDatabaseTables.h",
+   "source": "rust/crates/ee_data/src/tables.rs",
    "size_check": [
     28,
     "static_assert"
