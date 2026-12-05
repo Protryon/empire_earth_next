@@ -16,11 +16,10 @@ import re
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SCHEMA = HERE / 'rules_schema.json'
-INC = ROOT / 'include' / 'ee'
 RUST_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'rules_gen.rs'
-HEADERS = [('../rust/sim/unit_ids.h', 'kUnitCategory'), ('../rust/sim/unit_ids.h', 'kUnitType'),
-           ('../../rust/crates/ee_base/src/string_ids.rs', 'IDS_'), ('../rust/sim/tech_tree_ids.h', 'kTech'),
-           ('../rust/sim/tech_consts.h', 'kCivPower')]
+HEADERS = [('crates/ee_sim/src/unit_ids.rs', 'kUnitCategory'), ('crates/ee_sim/src/unit_ids.rs', 'kUnitType'),
+           ('crates/ee_base/src/string_ids.rs', 'IDS_'), ('crates/ee_sim/src/tech_tree_ids.rs', 'kTech'),
+           ('crates/ee_sim/src/tech_consts.rs', 'kCivPower')]
 
 
 def load():
@@ -31,7 +30,7 @@ def _symbols(schema):
     """{symbol: int}: the constants the schema's defaults name, from the C++ headers and the schema's enums."""
     out = {}
     for header, prefix in HEADERS:
-        text = (INC / header).read_text(encoding='latin-1')
+        text = (ROOT / header).read_text(encoding='latin-1')
         out.update({n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)})
         out.update({n: int(v, 0) for n, v in re.findall(r'#define\s+(' + prefix + r'\w*)\s+(0x[0-9a-fA-F]+|\d+)', text)})
     for e in schema['enums'].values():
