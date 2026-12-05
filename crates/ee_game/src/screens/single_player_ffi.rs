@@ -15,6 +15,7 @@ pub unsafe extern "C" fn ee_screens_valid_name(text: *const core::ffi::c_char, l
 
 /// EEAJoinOrHostAGameRestartClient: the join's message box callback (a `void (*)(UIForm*)`; the form is unused; was
 /// EEARust.cpp's): the communications object replaced with a freshly started client.
+#[cfg(not(test))]
 pub extern "C" fn ee_screens_join_restart_client(_form: *mut core::ffi::c_void) {
     use crate::gamecpp::{h, O};
     h(O::CommDeleteDetached, 0, &[]);

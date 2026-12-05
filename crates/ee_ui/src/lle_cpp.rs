@@ -313,11 +313,11 @@ macro_rules! shims {
 }
 
 shims! {
-    // UIManager.cpp's (lle_manager.rs)
-    fn mouse_left_handed() -> bool = ee_ui_mouse_left_handed;
-    fn mouse_set_left_handed(left: bool) = ee_ui_mouse_set_left_handed;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
+    // UIManager.cpp's (lle_manager.rs)
+    fn mouse_left_handed() -> bool = crate::lle_manager::ee_ui_mouse_left_handed;
+    fn mouse_set_left_handed(left: bool) = crate::lle_manager::ee_ui_mouse_set_left_handed;
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = crate::lle_hosts::hook_create_form;
     // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
     fn strings_new() -> usize = crate::lle_make::strings_new;

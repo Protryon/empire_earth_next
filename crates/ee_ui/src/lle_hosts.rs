@@ -627,7 +627,7 @@ pub mod ge {
     ///
     /// # Safety
     /// `p` is NULL or a shell [`make`] made of `T`, not used again.
-    unsafe fn free<T>(p: isize, destroy: unsafe extern "C" fn(*mut T)) {
+    unsafe fn free<T>(p: isize, destroy: unsafe fn(*mut T)) {
         if p != 0 {
             // SAFETY: the contract
             unsafe { destroy(Box::from_raw(p as *mut Shell<T>).rust) }

@@ -178,8 +178,11 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
 ///
 /// # Safety
 /// `value` is writable.
-pub unsafe fn ee_screenscpp_team_wonder_countdown(team: u32, value: *mut c_ulong) -> usize {
-    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value) as usize
+pub unsafe fn ee_screenscpp_team_wonder_countdown(
+    team: u32,
+    value: crate::screens::game_cpp::EeScreensShimULongOut,
+) -> usize {
+    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value.0) as usize
 }
 
 /// `gWorld.GetNumTeams()`.

@@ -196,7 +196,7 @@ pub(crate) fn event_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub unsafe fn ee_ui_event_host(
+pub unsafe extern "C" fn ee_ui_event_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
     a: isize,
@@ -355,10 +355,13 @@ pub fn ee_ui_mouse_set_left_handed(left: bool) {
     MOUSE_LEFT_HANDED.store(left, core::sync::atomic::Ordering::Relaxed)
 }
 
-/// `UIManager::SetMouseLeftHanded` (the C++ member's body).
-#[cfg(not(any(test, feature = "no_cpp")))]
+/// `UIManager::SetMouseLeftHanded` (the C++ member's body; nothing in a `no_cpp` build, which has no manager).
+#[cfg(not(test))]
 pub fn ee_ui_manager_set_mouse_left_handed(left: bool) {
+    #[cfg(not(feature = "no_cpp"))]
     set_mouse_left_handed(&mut crate::lle_cpp::Ffi, left);
+    #[cfg(feature = "no_cpp")]
+    let _ = left;
 }
 
 #[cfg(test)]

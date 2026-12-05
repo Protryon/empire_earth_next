@@ -14,18 +14,6 @@ fn name_with(f: impl FnOnce(Out), extension: &[u8]) -> Vec<u8> {
     name
 }
 
-/// `Clear`: no open files and every flag cleared.
-pub(crate) fn clear<C: Cpp + ?Sized>(c: &mut C, m: usize) {
-    c.sci_map_null(m);
-    c.sci_file_null(m);
-    c.sci_sound_null(m);
-    c.sci_clear_loading(m);
-    c.sci_clear_in_game(m);
-    c.sci_clear_ba0(m);
-    c.sci_clear_campaign(m);
-    c.sci_clear_scroll(m);
-}
-
 /// `DeleteObjects`: the map, scenario and sound files deleted.
 pub(crate) fn delete_objects<C: Cpp + ?Sized>(c: &mut C, m: usize) {
     c.sci_delete_map(m);
@@ -179,12 +167,11 @@ mod tests {
     const M: usize = 0x30;
 
     #[test]
-    fn clear_and_delete_reset_every_file() {
+    fn delete_resets_every_file() {
         let mut f = Fake::default();
-        clear(&mut f, M);
         delete_objects(&mut f, M);
         let calls = f.calls();
-        assert!(calls.starts_with("sci_map_null(48)\nsci_file_null(48)\nsci_sound_null(48)\nsci_clear_loading(48)"));
+        assert!(calls.starts_with("sci_delete_map(48)\nsci_map_null(48)"));
         assert!(calls.ends_with("sci_delete_sound(48)\nsci_sound_null(48)"));
     }
 

@@ -336,15 +336,6 @@ fn eegame_layer(op: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
         _ => None,
     }
 }
-#[cfg(test)]
-fn eegame_layer(_: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
-    None
-}
-
-type GlueFn = unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
-
-/// The C++ glue host (EELobbyGlueHost.cpp's GlueHost): the ops [`host`] does not answer.
-static CPP_HOST: AtomicUsize = AtomicUsize::new(0);
 
 /// `gEELobbyOpen` and `gEELobbyShown` (EELobbyGlueHost.cpp's statics until R6 WON lobby and network round 45).
 static LOBBY_OPEN: AtomicBool = AtomicBool::new(false);
@@ -493,28 +484,16 @@ unsafe extern "C" fn forward_event(event: *const c_void) {
 #[cfg(not(test))]
 static CORE: AtomicUsize = AtomicUsize::new(0);
 
-/// The game's glue host: [`host`]'s answer, else the C++ host's case.
-unsafe extern "C" fn glue_host(op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
-    if let Some(r) = host(op, a, b, c) {
-        return r;
-    }
-    let h = CPP_HOST.load(Ordering::Acquire);
-    if h == 0 {
-        return 0;
-    }
-    // SAFETY: the host function `ee_app_won_glue_set_game_host` stored
-    unsafe { std::mem::transmute::<usize, GlueFn>(h)(op, a, b, c, d, e, f) }
+/// The game's glue host: [`host`]'s answer, else 0 (the C++ host's cases are gone).
+#[cfg(not(test))]
+unsafe extern "C" fn glue_host(op: Op, a: isize, b: isize, c: isize, _: isize, _: isize, _: isize) -> isize {
+    host(op, a, b, c).unwrap_or(0)
 }
 
-/// An op of the C++ glue host alone (its statics' addresses: `PlayerRecord`, `HostMe`).
+/// An op of the C++ glue host alone (its statics' addresses: `PlayerRecord`, `HostMe`): 0, the C++ host is gone.
 #[cfg(not(test))]
-fn cpp_out(op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
-    let h = CPP_HOST.load(Ordering::Acquire);
-    if h == 0 {
-        return 0;
-    }
-    // SAFETY: the host function `ee_app_won_glue_set_game_host` stored
-    unsafe { std::mem::transmute::<usize, GlueFn>(h)(op, a, b, c, d, e, f) }
+fn cpp_out(_: Op, _: isize, _: isize, _: isize, _: isize, _: isize, _: isize) -> isize {
+    0
 }
 
 /// A call into the glue (`EELobbyShow(a)` ...: `Glue(call, a)`); 0.
@@ -1507,10 +1486,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         _ => return None,
     })
 }
-#[cfg(test)]
-fn host(_: Op, _: isize, _: isize, _: isize) -> Option<isize> {
-    None
-}
 
 /// `gUIManager->SetMusicVolume(v)` (the UI manager's Rust object); 0.
 #[cfg(not(test))]
@@ -1554,10 +1529,6 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
             sm::ee_sound_manager_load(m(), name, 0, 1) as isize
         }
     }
-}
-#[cfg(test)]
-unsafe extern "C" fn sound_host(_: *mut c_void, _: ee_won_lobby::eesound::EeWonEeSoundOp, _: isize) -> isize {
-    0
 }
 
 #[cfg(test)]

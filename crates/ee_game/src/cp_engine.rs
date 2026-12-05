@@ -358,6 +358,11 @@ pub fn ee_cp_engine_by_choice(choice: u64) -> *const EeCpAiEntry {
     entry_ptr(by_choice(choice))
 }
 
+/// [`ee_cp_engine_by_choice`] as an address (the screens' `tt_engine_ai`).
+pub fn engine_by_choice_addr(choice: u64) -> usize {
+    ee_cp_engine_by_choice(choice) as usize
+}
+
 /// `EECPClassicAI` (NULL: none).
 pub fn ee_cp_engine_classic() -> *const EeCpAiEntry {
     entry_ptr(classic())

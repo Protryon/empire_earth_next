@@ -74,6 +74,14 @@ pub struct EeRtsGraphicsFields {
     pub mLockMode: c_long,
 }
 
+/// `pack_row`'s shim: the Graphics Engine's BGRX row packer (the shim's contract: `source` and `row` hold `width`
+/// pixels, as the C++ host's call had them).
+#[cfg(not(test))]
+fn pack_bgrx_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) {
+    // SAFETY: the shim's contract above
+    unsafe { ee_render::ge::pixel::ee_ge_pack_bgrx_row(source, row, width, format) }
+}
+
 ee_base::cpp_shims! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
@@ -147,7 +155,7 @@ ee_base::cpp_shims! {
     fn surf_bytes_per_row(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_bytes_per_row;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
-    fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = ee_ge_pack_bgrx_row;
+    fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = self::pack_bgrx_row;
     fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
     fn mouse_save_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_save_under;
     fn mouse_draw(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_draw;

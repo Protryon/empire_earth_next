@@ -112,10 +112,10 @@ unsafe fn shim_out(out: *mut c_void, text: &[u8]) {
 ///
 /// # Safety
 /// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-pub unsafe fn ee_screenscpp_gt_world_campaign_name(out: *mut c_void) {
+pub unsafe fn ee_screenscpp_gt_world_campaign_name(out: crate::screens::game_cpp::EeScreensShimOut) {
     let name = with(|h| h.campaign_name.clone());
     // SAFETY: the caller's contract
-    unsafe { shim_out(out, &name) };
+    unsafe { shim_out(out.0, &name) };
 }
 
 /// The records' count.
@@ -127,10 +127,10 @@ pub fn ee_screenscpp_gt_record_count() -> u32 {
 ///
 /// # Safety
 /// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-pub unsafe fn ee_screenscpp_gt_record_name(index: u32, out: *mut c_void) {
+pub unsafe fn ee_screenscpp_gt_record_name(index: u32, out: crate::screens::game_cpp::EeScreensShimOut) {
     let name = with(|h| h.records.get(index as usize).map(|r| r.name.clone()).unwrap_or_default());
     // SAFETY: the caller's contract
-    unsafe { shim_out(out, &name) };
+    unsafe { shim_out(out.0, &name) };
 }
 
 /// `gWorld.mStatistics.GetRecords().size() == 1`.

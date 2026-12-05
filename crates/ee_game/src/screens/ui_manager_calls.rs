@@ -246,7 +246,7 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIManager::CreateScenarioEditor` (`manager` the `EEUIManager*`).
