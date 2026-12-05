@@ -7,9 +7,9 @@
 //! performance without the lock, as the original did; it is an atomic here.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Score, Timing};
 use crate::sound::mixerobj::{self, EeSoundMixer};
@@ -25,13 +25,13 @@ struct Inner {
     /// The folder the score files are read from, NUL-terminated.
     folder: Vec<u8>,
     mixer: *mut EeSoundMixer,
-    loader: *mut c_void,
+    loader: usize,
 }
 
 /// The conductor.
 pub struct EeSoundConductor {
     lock: *mut c_void,
-    performance: AtomicPtr<c_void>,
+    performance: AtomicUsize,
     inner: UnsafeCell<Inner>,
 }
 
@@ -50,47 +50,43 @@ impl Host for Dm<'_> {
         }
     }
     fn start(&mut self, rate: u32) -> bool {
-        let mut loader = null_mut();
-        let mut performance = null_mut();
-        unsafe {
-            if sys::DmLoader_create(&mut loader, sys::DM_LOADER_DOWNLOAD) != sys::DM_SUCCESS {
-                return false;
-            }
-            let me = self.c as *const EeSoundConductor as *mut c_void;
-            if sys::DmLoader_addResolver(loader, resolve, me) == sys::DM_SUCCESS
-                && sys::DmPerformance_create(&mut performance, rate) == sys::DM_SUCCESS
-            {
-                self.i.loader = loader;
-                self.c.performance.store(performance, Ordering::SeqCst);
-                return true;
-            }
-            sys::DmLoader_release(loader);
+        let mut loader = 0usize;
+        let mut performance = 0usize;
+        if sys::dm_loader_create(&mut loader, sys::DM_LOADER_DOWNLOAD) != sys::DM_SUCCESS {
+            return false;
         }
+        let me = self.c as *const EeSoundConductor as usize;
+        let resolver = Box::new(move |file: &str| resolve(me, file));
+        if sys::dm_loader_add_resolver(loader, resolver) == sys::DM_SUCCESS
+            && sys::dm_performance_create(&mut performance, rate) == sys::DM_SUCCESS
+        {
+            self.i.loader = loader;
+            self.c.performance.store(performance, Ordering::SeqCst);
+            return true;
+        }
+        sys::dm_loader_release(loader);
         false
     }
     fn release(&mut self) {
-        unsafe {
-            sys::DmPerformance_release(self.c.performance.load(Ordering::SeqCst));
-            sys::DmLoader_release(self.i.loader);
-        }
-        self.c.performance.store(null_mut(), Ordering::SeqCst);
-        self.i.loader = null_mut();
+        sys::dm_performance_release(self.c.performance.load(Ordering::SeqCst));
+        sys::dm_loader_release(self.i.loader);
+        self.c.performance.store(0, Ordering::SeqCst);
+        self.i.loader = 0;
     }
     fn set_music_source(&mut self, on: bool) {
-        let me = self.c as *const EeSoundConductor as *mut c_void;
+        let me = self.c as *const EeSoundConductor as usize;
         if on {
             unsafe { mixerobj::ee_sound_mixer_set_music_source(self.i.mixer, Some(render), me) }
         } else if !self.i.mixer.is_null() {
             // the device thread no longer renders after this returns
-            unsafe { mixerobj::ee_sound_mixer_set_music_source(self.i.mixer, None, null_mut()) }
+            unsafe { mixerobj::ee_sound_mixer_set_music_source(self.i.mixer, None, 0) }
         }
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
-        let mut z = name.to_vec();
-        z.push(0);
-        let mut segment = null_mut();
-        let r = unsafe { sys::DmLoader_getSegment(self.i.loader, z.as_ptr() as *const c_char, &mut segment) };
-        if r != sys::DM_SUCCESS || segment.is_null() {
+        let name = String::from_utf8_lossy(name);
+        let mut segment = 0usize;
+        let r = sys::dm_loader_get_segment(self.i.loader, &name, &mut segment);
+        if r != sys::DM_SUCCESS || segment == 0 {
             return None;
         }
         Some(Score(objects::score_new(segment, false).cast()))
@@ -102,45 +98,43 @@ impl Host for Dm<'_> {
         unsafe { (*(s.0 as *const EeSoundScore)).secondary }
     }
     fn play(&mut self, s: Option<Score>, timing: Timing) -> bool {
-        let segment = s.map_or(null_mut(), |s| unsafe { (*(s.0 as *const EeSoundScore)).segment });
+        let segment = s.map_or(0, |s| unsafe { (*(s.0 as *const EeSoundScore)).segment });
         let p = self.c.performance.load(Ordering::SeqCst);
-        unsafe { sys::DmPerformance_playSegment(p, segment, timing as i32) == sys::DM_SUCCESS }
+        sys::dm_performance_play_segment(p, segment, timing as i32) == sys::DM_SUCCESS
     }
     fn play_transition(&mut self, s: Score, pattern: Embellishment) -> bool {
         let segment = unsafe { (*(s.0 as *const EeSoundScore)).segment };
         let p = self.c.performance.load(Ordering::SeqCst);
-        unsafe {
-            sys::DmPerformance_playTransition(p, segment, pattern as i32, sys::DM_TIMING_MEASURE) == sys::DM_SUCCESS
-        }
+        sys::dm_performance_play_transition(p, segment, pattern as i32, sys::DM_TIMING_MEASURE) == sys::DM_SUCCESS
     }
     fn set_performance_volume(&mut self, amplitude: f32) {
-        unsafe { sys::DmPerformance_setVolume(self.c.performance.load(Ordering::SeqCst), amplitude) }
+        sys::dm_performance_set_volume(self.c.performance.load(Ordering::SeqCst), amplitude);
     }
     fn set_groove_level(&mut self, level: u8) {
-        unsafe { sys::DmPerformance_setGrooveLevel(self.c.performance.load(Ordering::SeqCst), level) }
+        sys::dm_performance_set_groove_level(self.c.performance.load(Ordering::SeqCst), level);
     }
     fn stop_all(&mut self, lookahead_ms: u32) {
-        unsafe { sys::DmPerformance_stop(self.c.performance.load(Ordering::SeqCst), lookahead_ms) }
+        sys::dm_performance_stop(self.c.performance.load(Ordering::SeqCst), lookahead_ms);
     }
     fn set_reverb(&mut self, enabled: bool, gain: f32, mix: f32, time: f32, hf_ratio: f32) {
         let p = self.c.performance.load(Ordering::SeqCst);
-        unsafe { sys::DmPerformance_setReverb(p, enabled as i32, gain, mix, time, hf_ratio) }
+        sys::dm_performance_set_reverb(p, enabled, gain, mix, time, hf_ratio);
     }
 }
 
 impl EeSoundConductor {
     /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
     pub(crate) fn new() -> Self {
-        let lock = unsafe { sys::ee_ts_section_new() };
+        let lock = sys::ee_ts_section_new().cast();
         EeSoundConductor {
             lock,
-            performance: AtomicPtr::new(null_mut()),
+            performance: AtomicUsize::new(0),
             inner: UnsafeCell::new(Inner {
                 table: Conductor::new(),
                 fields: ConductorFields::new(),
                 folder: vec![0],
                 mixer: null_mut(),
-                loader: null_mut(),
+                loader: 0,
             }),
         }
     }
@@ -182,59 +176,36 @@ impl EeSoundConductor {
     }
 }
 
-/// The mixer's device thread: the next `count` stereo frames of music (interleaved float).
-unsafe extern "C" fn render(conductor: *mut c_void, frames: *mut f32, count: c_ulong) {
+/// The mixer's device thread: the next stereo frames of music (interleaved float).
+fn render(conductor: usize, frames: &mut [f32]) {
     let c = unsafe { &*(conductor as *const EeSoundConductor) };
     let p = c.performance.load(Ordering::SeqCst);
-    if !p.is_null() {
-        unsafe { sys::DmPerformance_renderPcm(p, frames.cast(), 2 * count as usize, sys::DM_RENDER_FLOAT_STEREO) };
+    if p != 0 {
+        sys::dm_performance_render_pcm(p, frames, sys::DM_RENDER_FLOAT_STEREO);
     }
 }
 
-/// The music engine's loader: a score file (segment, style or instrument collection: a SoundFont, `X.sf2` for the
-/// original's `X.dls`) from the music folder in a `malloc`'d buffer (the engine frees it); NULL when it cannot be
-/// opened (`length` untouched then). A `gm.sf2` the folder lacks is the general MIDI set built into the program
-/// (`crate::dmusic::GENERAL_MIDI`, EE.sf2; main 32b4344f4: the original took the system's `gm.dls`).
-unsafe extern "C" fn resolve(conductor: *mut c_void, file: *const c_char, length: *mut usize) -> *mut c_void {
+/// The music engine's loader: a score file from the music folder, or `GENERAL_MIDI` for a missing `gm.sf2`.
+fn resolve(conductor: usize, file: &str) -> Option<Vec<u8>> {
     let c = unsafe { &*(conductor as *const EeSoundConductor) };
     let folder = unsafe { &(*c.inner.get()).folder };
     let folder = &folder[..folder.len() - 1];
-    let file = unsafe { CStr::from_ptr(file) }.to_bytes();
+    let file_bytes = file.as_bytes();
     let mut path = Vec::with_capacity(MAX_PATH);
     if !folder.is_empty() {
         path.extend_from_slice(folder);
         path.push(b'\\');
     }
-    path.extend_from_slice(file);
+    path.extend_from_slice(file_bytes);
     path.truncate(MAX_PATH - 1);
     path.push(0);
-    unsafe {
-        let stream = sys::PlatFOpen(path.as_ptr() as *const c_char, c"rb".as_ptr());
-        if stream.is_null() {
-            if !file.eq_ignore_ascii_case(b"gm.sf2") {
-                return null_mut();
-            }
-            let mut n = 0usize;
-            let set = sys::SEGeneralMIDISet(&mut n);
-            let copy = sys::malloc(n);
-            if !copy.is_null() {
-                std::ptr::copy_nonoverlapping(set, copy.cast::<u8>(), n);
-            }
-            *length = if copy.is_null() { 0 } else { n };
-            return copy;
-        }
-        sys::fseek(stream, 0, 2);
-        let n = sys::ftell(stream);
-        sys::fseek(stream, 0, 0);
-        let mut data = if n > 0 { sys::malloc(n as usize) } else { null_mut() };
-        if !data.is_null() && sys::fread(data, 1, n as usize, stream) != n as usize {
-            sys::free(data);
-            data = null_mut();
-        }
-        sys::fclose(stream);
-        *length = if data.is_null() { 0 } else { n as usize };
-        data
+    if let Some(data) = sys::read_plat_file(&path) {
+        return Some(data);
     }
+    if file_bytes.eq_ignore_ascii_case(b"gm.sf2") {
+        return Some(sys::general_midi_set().to_vec());
+    }
+    None
 }
 
 /// `SEConductor::GetCurrentlyPlayingScore` (-1: none or not running).

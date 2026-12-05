@@ -10,8 +10,6 @@
 //! The mixing itself (volumes, pan, pitch, the channels) is the plug-in's: `ee_mixer` (R3.1); the choice of channel
 //! and the voice limits are the sound manager's: [`crate::manager`].
 
-use std::ffi::c_void;
-
 /// `kErrorOK`, `kErrorNotFound`, `kErrorNoMoreFiles`, `kErrorFailed`, `kErrorBeyondEnd`.
 pub(crate) const OK: i32 = 0;
 pub(crate) const NOT_FOUND: i32 = 3;
@@ -19,12 +17,9 @@ pub(crate) const NO_MORE_FILES: i32 = 7;
 pub(crate) const FAILED: i32 = 9;
 pub(crate) const BEYOND_END: i32 = 10;
 
-/// An `SEMixer*` (never null).
+/// An `SEMixer` handle (never 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mixer(pub *mut c_void);
-
-// SAFETY: a mixer handle is only an address here; the registry never dereferences it.
-unsafe impl Send for Mixer {}
+pub struct Mixer(pub usize);
 
 /// The registered mixers in creation order (`SEMixer::sMixers`).
 #[derive(Debug, Default)]
@@ -160,7 +155,7 @@ mod tests {
     use super::*;
 
     fn m(i: usize) -> Mixer {
-        Mixer(i as *mut c_void)
+        Mixer(i)
     }
 
     #[test]

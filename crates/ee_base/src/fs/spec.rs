@@ -218,6 +218,90 @@ pub unsafe fn file_name(spec: *const c_void) -> *const c_char {
     unsafe { (*(spec as *const EeFsSpec)).file.string() }
 }
 
+/// Safe helper for downstream crates (e.g. `ee_audio`): reads a live `FSFileSpec` (disk or memory file)
+/// and returns `(file_name_bytes, file_contents)`.
+pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    if spec == 0 {
+        return None;
+    }
+    let spec_ptr = spec as *mut c_void;
+    // SAFETY: `spec` is a live `FSFileSpec*`.
+    unsafe {
+        let name = CStr::from_ptr(file_name(spec_ptr)).to_bytes().to_vec();
+        let memory = memory_contents(spec_ptr);
+        if memory.is_null() {
+            let mut path = [0 as c_char; 260];
+            full_path(spec_ptr, path.as_mut_ptr(), path.len());
+            let stream = PlatFOpen(path.as_ptr(), c"rb".as_ptr());
+            if stream.is_null() {
+                return None;
+            }
+            extern "C" {
+                fn fseek(stream: *mut c_void, offset: c_long, origin: c_int) -> c_int;
+                fn ftell(stream: *mut c_void) -> c_long;
+            }
+            fseek(stream, 0, 2);
+            let length = ftell(stream);
+            fseek(stream, 0, 0);
+            let mut file = Vec::new();
+            let mut size = 0usize;
+            if length > 0 {
+                file.resize(length as usize, 0);
+                size = fread(file.as_mut_ptr().cast(), 1, length as usize, stream);
+            }
+            fclose(stream);
+            file.truncate(size);
+            if size == 0 {
+                return None;
+            }
+            Some((name, file))
+        } else {
+            let mut size: c_ulong = 0;
+            if crate::fs::ffi::ee_fs_mem_get_length(memory, &mut size) != 0 {
+                return None;
+            }
+            let ptr = crate::fs::ffi::ee_fs_mem_data(memory);
+            let bytes = if ptr.is_null() || size == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(ptr, size as usize).to_vec()
+            };
+            Some((name, bytes))
+        }
+    }
+}
+
+/// Safe helper: reads a file at `path` through `PlatFOpen` (preserving platform path forms).
+pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
+    let mut z = path.to_vec();
+    if z.last() != Some(&0) {
+        z.push(0);
+    }
+    // SAFETY: `z` is NUL-terminated.
+    unsafe {
+        let stream = PlatFOpen(z.as_ptr() as *const c_char, c"rb".as_ptr());
+        if stream.is_null() {
+            return None;
+        }
+        extern "C" {
+            fn fseek(stream: *mut c_void, offset: c_long, origin: c_int) -> c_int;
+            fn ftell(stream: *mut c_void) -> c_long;
+        }
+        fseek(stream, 0, 2);
+        let length = ftell(stream);
+        fseek(stream, 0, 0);
+        let mut file = Vec::new();
+        let mut size = 0usize;
+        if length > 0 {
+            file.resize(length as usize, 0);
+            size = fread(file.as_mut_ptr().cast(), 1, length as usize, stream);
+        }
+        fclose(stream);
+        file.truncate(size);
+        (size != 0).then_some(file)
+    }
+}
+
 /// A temporary `FSFileSpec` of the original's (`FSFileSpec theSpec(thePath)`): its strings are freed on drop, it is
 /// never opened.
 pub struct TempSpec(pub EeFsSpec);

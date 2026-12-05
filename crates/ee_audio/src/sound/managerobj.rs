@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::{Cell, UnsafeCell};
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_ulong, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -107,9 +107,9 @@ impl Host for Objects {
         Sample(s.cast())
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
-        let mut copy = null_mut();
-        unsafe { self.spim().duplicate_sample.expect("SPIMDuplicateSample")(s.0, &mut copy) };
-        (!copy.is_null()).then_some(Sample(copy))
+        let mut copy = 0usize;
+        self.spim().duplicate_sample.expect("SPIMDuplicateSample")(s.0 as usize, &mut copy);
+        (copy != 0).then_some(Sample(copy as *mut c_void))
     }
     fn sample_delete(&mut self, s: Option<Sample>) {
         if let Some(s) = s {
@@ -129,49 +129,38 @@ impl Host for Objects {
         unsafe { sys::ee_soundcpp_file_delete(f.0) }
     }
     fn stop_channel(&mut self, channel: u32) {
-        unsafe { self.spim().stop_channel.expect("SPIMStopChannel")(wide(channel)) };
+        self.spim().stop_channel.expect("SPIMStopChannel")(channel);
     }
     fn set_sample_offset(&mut self, s: Sample, offset: u32) {
-        unsafe { self.spim().set_sample_offset.expect("SPIMSetSampleOffset")(s.0, offset as c_ulong) };
+        self.spim().set_sample_offset.expect("SPIMSetSampleOffset")(s.0 as usize, offset);
     }
     fn channel_state(&mut self, channel: u32) -> i32 {
-        unsafe { self.spim().is_channel_busy_playing.expect("SPIMIsChannelBusyPlaying")(wide(channel)) as i32 }
+        self.spim().is_channel_busy_playing.expect("SPIMIsChannelBusyPlaying")(channel)
     }
     fn playback_time(&mut self, s: Sample) -> (i32, i32) {
-        let (mut total, mut remaining): (c_long, c_long) = (0, 0);
-        unsafe {
-            self.spim().get_sample_playback_time.expect("SPIMGetSamplePlayBackTime")(s.0, &mut total, &mut remaining)
-        };
-        (total as i32, remaining as i32)
+        let (mut total, mut remaining) = (0i32, 0i32);
+        self.spim().get_sample_playback_time.expect("SPIMGetSamplePlayBackTime")(
+            s.0 as usize,
+            &mut total,
+            &mut remaining,
+        );
+        (total, remaining)
     }
     fn set_channel_sample(&mut self, channel: u32, s: Sample) -> i32 {
-        unsafe { self.spim().set_channel_sample.expect("SPIMSetChannelSample")(wide(channel), s.0) as i32 }
+        self.spim().set_channel_sample.expect("SPIMSetChannelSample")(channel, s.0 as usize)
     }
     fn play_channel(&mut self, channel: u32) {
-        unsafe { self.spim().play_channel.expect("SPIMPlayChannel")(wide(channel)) };
+        self.spim().play_channel.expect("SPIMPlayChannel")(channel);
     }
     fn stop_all_channels(&mut self) {
-        unsafe { self.spim().stop_all_channels.expect("SPIMStopAllChannels")() };
+        self.spim().stop_all_channels.expect("SPIMStopAllChannels")();
     }
     fn destroy_channels(&mut self) {
-        unsafe { self.spim().destroy_channels.expect("SPIMDestroyChannels")() };
+        self.spim().destroy_channels.expect("SPIMDestroyChannels")();
     }
     fn create_channels(&mut self, count: u32) -> i32 {
         let mut description = [0u32; 3];
-        unsafe {
-            self.spim().create_channels.expect("SPIMCreateChannels")(count as c_ulong, description.as_mut_ptr().cast())
-                as i32
-        }
-    }
-}
-
-/// A channel as an `unsigned long`: a none (-1) or paused (-2) channel keeps all bits set on LP64, as the C++ passed
-/// its `unsigned long` member.
-fn wide(v: u32) -> c_ulong {
-    if v >= 0xffff_fffe {
-        v as i32 as c_long as c_ulong
-    } else {
-        v as c_ulong
+        self.spim().create_channels.expect("SPIMCreateChannels")(count, description.as_mut_ptr() as usize)
     }
 }
 
@@ -219,7 +208,7 @@ pub unsafe extern "C" fn ee_sound_manager_new(
         unsafe { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() as u32 }
     };
     let state = SoundManager::new(category_count, channels);
-    let lock = unsafe { sys::ee_ts_section_new() };
+    let lock = sys::ee_ts_section_new();
     let m = Box::into_raw(Box::new(EeSoundManager {
         busy: Cell::new(false),
         state: UnsafeCell::new(state),
@@ -278,9 +267,9 @@ unsafe extern "C" fn scavenger(manager: *mut c_void) -> c_ulong {
     sys::verify(!manager.is_null(), b"inThisObject != NULL\0", 2626);
     let m = unsafe { &*(manager as *const EeSoundManager) };
     let events = [m.exit as *const c_void];
-    unsafe { sys::ee_soundcpp_fp_precision53() };
+    sys::ee_soundcpp_fp_precision53();
     loop {
-        unsafe { sys::ee_soundcpp_fp_check() };
+        sys::ee_soundcpp_fp_check();
         m.locked(|s, h| s.update_one_shots(h));
         match unsafe { sys::ee_ts_event_wait_any(events.as_ptr(), 1, 1000) } {
             0 => {
@@ -290,10 +279,10 @@ unsafe extern "C" fn scavenger(manager: *mut c_void) -> c_ulong {
             sys::WAIT_TIMEOUT => {
                 let muted = m.muted.load(Ordering::SeqCst);
                 m.locked(|s, h| s.scavenge(h, muted));
-                unsafe { sys::PlatSleep(1) };
+                sys::PlatSleep(1);
             }
             sys::WAIT_FAILED => {
-                unsafe { sys::PlatGetLastError() };
+                sys::PlatGetLastError();
             }
             _ => {}
         }
@@ -770,11 +759,9 @@ pub unsafe extern "C" fn ee_sound_manager_set_muted(m: *const EeSoundManager, mu
 #[no_mangle]
 pub unsafe extern "C" fn ee_sound_manager_mixer_value(m: *const EeSoundManager, which: u32) -> u32 {
     let s = unsafe { spim(me(m).mixer) };
-    unsafe {
-        match which {
-            0 => s.get_highest_timer_delay.expect("SPIMGetHighestTimerDelay")() as u32,
-            _ => s.get_maximum_channel_count.expect("SPIMGetMaximumChannelCount")() as u32,
-        }
+    match which {
+        0 => s.get_highest_timer_delay.expect("SPIMGetHighestTimerDelay")() as u32,
+        _ => s.get_maximum_channel_count.expect("SPIMGetMaximumChannelCount")() as u32,
     }
 }
 
@@ -806,19 +793,4 @@ pub unsafe extern "C" fn ee_sound_manager_set_latency(m: *const EeSoundManager, 
 #[no_mangle]
 pub unsafe extern "C" fn ee_sound_manager_mix_ahead(m: *const EeSoundManager) -> i32 {
     unsafe { spim(me(m).mixer).mix_ahead.expect("SPIMMixAhead")() as i32 }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn none_and_paused_channels_keep_every_bit() {
-        assert_eq!(wide(3), 3);
-        assert_eq!(wide(NONE) as u64 & 0xffff_ffff, 0xffff_ffff);
-        assert_eq!(wide(NONE - 1) as u64 & 0xffff_ffff, 0xffff_fffe);
-        if std::mem::size_of::<c_ulong>() == 8 {
-            assert_eq!(wide(NONE) as u64, u64::MAX);
-        }
-    }
 }

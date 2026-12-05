@@ -1,23 +1,22 @@
 //! Channels and mixing, as the C++ `Mixer.cpp` (linear interpolation, per-side gains, loop by `fmod`, the master
 //! volume over the effects, the music added after the effects' gain).
 
-use std::ffi::{c_ulong, c_void};
 use std::sync::{Arc, Mutex};
 
 /// A channel's "no sample" value of `SESample::GetMixerChannel` (`-1`).
 pub const CHANNEL_NONE: u32 = u32::MAX;
 
-/// A sample as the channel layer sees it (the C++ `SESample*`).
-pub type SampleHandle = *mut c_void;
+/// A sample as the channel layer sees it (0 = none).
+pub type SampleHandle = usize;
 
 /// The audio source callbacks of the conductor: add interleaved stereo floats.
-pub type SourceFn = unsafe extern "C" fn(context: *mut c_void, frames: *mut f32, count: c_ulong);
+pub type SourceFn = fn(context: usize, frames: &mut [f32]);
 
 /// The `SESample` accessors the mixer uses.
 pub trait SampleHost: Send + Sync + 'static {
     fn mixer_channel(&self, sample: SampleHandle) -> u32;
     fn set_mixer_channel(&self, sample: SampleHandle, channel: u32);
-    fn data(&self, sample: SampleHandle) -> *const SampleData;
+    fn data(&self, sample: SampleHandle) -> Option<Arc<SampleData>>;
     fn is_looping(&self, sample: SampleHandle) -> bool;
     fn pan(&self, sample: SampleHandle) -> f32;
     fn pitch(&self, sample: SampleHandle) -> f32;
@@ -289,7 +288,7 @@ impl<H: SampleHost> Mixer<H> {
         if busy != CHANNEL_IDLE {
             return busy;
         }
-        if sample.is_null() {
+        if sample == 0 {
             self.stop_channel(channel);
             return OK;
         }
@@ -304,17 +303,8 @@ impl<H: SampleHost> Mixer<H> {
         {
             let mut state = self.state();
             let c = &mut state.channels[channel as usize];
-            c.sample = Some(sample as usize);
-            let data = self.host.data(sample);
-            c.data = if data.is_null() {
-                None
-            } else {
-                // SAFETY: the sample's data pointer is a live `Arc<SampleData>` raw pointer (see `sample_create`)
-                unsafe {
-                    Arc::increment_strong_count(data);
-                    Some(Arc::from_raw(data))
-                }
-            };
+            c.sample = Some(sample);
+            c.data = self.host.data(sample);
             c.position = 0.0;
             c.playing = false;
         }
@@ -328,7 +318,7 @@ impl<H: SampleHost> Mixer<H> {
 
     fn channel_of<'a>(&self, state: &'a mut State, sample: SampleHandle) -> Option<&'a mut Channel> {
         let index = self.host.mixer_channel(sample);
-        state.channels.get_mut(index as usize).filter(|c| c.sample == Some(sample as usize))
+        state.channels.get_mut(index as usize).filter(|c| c.sample == Some(sample))
     }
 
     pub fn set_sample_looping(&self, sample: SampleHandle, looping: bool) {
@@ -428,8 +418,8 @@ impl<H: SampleHost> Mixer<H> {
         self.state().muted = muted;
     }
 
-    pub fn set_music_source(&self, source: Option<SourceFn>, context: *mut c_void) {
-        self.sources.lock().expect("no panics while locked").music = source.map(|s| (s, context as usize));
+    pub fn set_music_source(&self, source: Option<SourceFn>, context: usize) {
+        self.sources.lock().expect("no panics while locked").music = source.map(|s| (s, context));
     }
 
     /// The device thread: mixes every playing channel (linear interpolation), then the music.
@@ -460,8 +450,7 @@ impl<H: SampleHost> Mixer<H> {
             }
             sources.buffer[..out.len()].fill(0.0);
             if let Some((source, context)) = sources.music {
-                // SAFETY: the conductor's contract: its render callback adds `frames` stereo frames
-                unsafe { source(context as *mut c_void, sources.buffer.as_mut_ptr(), frames as c_ulong) };
+                source(context, &mut sources.buffer[..out.len()]);
             }
         }
         for (i, sample) in out.iter_mut().enumerate() {
@@ -511,7 +500,7 @@ mod tests {
     #[derive(Default)]
     struct SampleState {
         channel: u32,
-        data: usize,
+        data: Option<Arc<SampleData>>,
         looping: bool,
         pan: f32,
         pitch: f32,
@@ -525,37 +514,37 @@ mod tests {
 
     impl SampleHost for Mock {
         fn mixer_channel(&self, s: SampleHandle) -> u32 {
-            self.samples.lock().unwrap()[&(s as usize)].channel
+            self.samples.lock().unwrap()[&s].channel
         }
         fn set_mixer_channel(&self, s: SampleHandle, channel: u32) {
-            self.samples.lock().unwrap().get_mut(&(s as usize)).unwrap().channel = channel;
+            self.samples.lock().unwrap().get_mut(&s).unwrap().channel = channel;
         }
-        fn data(&self, s: SampleHandle) -> *const SampleData {
-            self.samples.lock().unwrap()[&(s as usize)].data as *const SampleData
+        fn data(&self, s: SampleHandle) -> Option<Arc<SampleData>> {
+            self.samples.lock().unwrap()[&s].data.clone()
         }
         fn is_looping(&self, s: SampleHandle) -> bool {
-            self.samples.lock().unwrap()[&(s as usize)].looping
+            self.samples.lock().unwrap()[&s].looping
         }
         fn pan(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&(s as usize)].pan
+            self.samples.lock().unwrap()[&s].pan
         }
         fn pitch(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&(s as usize)].pitch
+            self.samples.lock().unwrap()[&s].pitch
         }
         fn volume(&self, s: SampleHandle) -> f32 {
-            self.samples.lock().unwrap()[&(s as usize)].volume
+            self.samples.lock().unwrap()[&s].volume
         }
         fn set_is_looping(&self, s: SampleHandle, looping: bool) {
-            self.samples.lock().unwrap().get_mut(&(s as usize)).unwrap().looping = looping;
+            self.samples.lock().unwrap().get_mut(&s).unwrap().looping = looping;
         }
         fn set_pan(&self, s: SampleHandle, pan: f32) {
-            self.samples.lock().unwrap().get_mut(&(s as usize)).unwrap().pan = pan;
+            self.samples.lock().unwrap().get_mut(&s).unwrap().pan = pan;
         }
         fn set_pitch(&self, s: SampleHandle, pitch: f32) {
-            self.samples.lock().unwrap().get_mut(&(s as usize)).unwrap().pitch = pitch;
+            self.samples.lock().unwrap().get_mut(&s).unwrap().pitch = pitch;
         }
         fn set_volume(&self, s: SampleHandle, volume: f32) {
-            self.samples.lock().unwrap().get_mut(&(s as usize)).unwrap().volume = volume;
+            self.samples.lock().unwrap().get_mut(&s).unwrap().volume = volume;
         }
     }
 
@@ -570,14 +559,14 @@ mod tests {
             id,
             SampleState {
                 channel: CHANNEL_NONE,
-                data: Arc::as_ptr(data) as usize,
+                data: Some(data.clone()),
                 looping: false,
                 pan: 0.0,
                 pitch: 1.0,
                 volume: 1.0,
             },
         );
-        id as SampleHandle
+        id
     }
 
     const GOLDEN: &str = include_str!("golden.txt");
@@ -729,7 +718,7 @@ mod tests {
         assert_eq!(m.stop_channel(0), OK);
         assert_eq!(m.stop_channel(0), CHANNEL_BUSY, "already empty");
         assert_eq!(m.host.mixer_channel(s), CHANNEL_NONE);
-        assert_eq!(m.set_channel_sample(0, std::ptr::null_mut()), OK);
+        assert_eq!(m.set_channel_sample(0, 0), OK);
     }
 
     #[test]
@@ -844,20 +833,20 @@ mod tests {
 
     #[test]
     fn sources_add_after_the_effects_volume() {
-        unsafe extern "C" fn tone(context: *mut c_void, frames: *mut f32, count: c_ulong) {
-            let value = unsafe { *(context as *const f32) };
-            for i in 0..count as usize * 2 {
-                unsafe { *frames.add(i) += value };
+        fn tone(context: usize, frames: &mut [f32]) {
+            let value = f32::from_bits(context as u32);
+            for s in frames.iter_mut() {
+                *s += value;
             }
         }
         let m = mixer();
-        let mut music = 0.25f32;
-        m.set_music_source(Some(tone), &mut music as *mut f32 as *mut c_void);
+        let music = 0.25f32;
+        m.set_music_source(Some(tone), music.to_bits() as usize);
         m.set_volume(0.0); // the music is not subject to the effects volume
         let mut out = [0.0f32; 4];
         m.mix(&mut out);
         assert_eq!(out, [0.25; 4]);
-        m.set_music_source(None, std::ptr::null_mut());
+        m.set_music_source(None, 0);
         m.mix(&mut out);
         assert_eq!(out, [0.0; 4]);
     }

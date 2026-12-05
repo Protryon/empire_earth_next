@@ -375,8 +375,13 @@ mod sys {
         ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)
     }
     pub fn output_device(name: *const c_char) {
-        // SAFETY: the settings' NUL-ended device name
-        unsafe { ee_audio::mixer::ffi::SPIMSetOutputDevice(name) }
+        let s = if name.is_null() {
+            ""
+        } else {
+            // SAFETY: the settings' NUL-ended device name
+            unsafe { std::ffi::CStr::from_ptr(name) }.to_str().unwrap_or("")
+        };
+        ee_audio::mixer::ffi::SPIMSetOutputDevice(s)
     }
 }
 

@@ -16,15 +16,16 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::fmt::Write as _;
 use std::ptr::null_mut;
 
+use crate::dmusic::loader::Resolve;
+use crate::mixer::mixer::SourceFn;
 use crate::sound::conductorobj::*;
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::*;
 use crate::sound::objects::*;
-use crate::sound::sys::DmResolver;
 
 // ---- the fakes' state (the driver's globals)
 #[derive(Default)]
@@ -44,7 +45,7 @@ struct World {
     play_time: i32,
     volume: f32,
     output_rate: u32,
-    music_source: Option<(usize, usize)>,
+    music_source: Option<(SourceFn, usize)>,
     module_valid: [bool; 4],
     module_index: i32,
     module_count: i32,
@@ -98,76 +99,80 @@ fn next_ts() -> i32 {
     })
 }
 
+/// Re-exported fakes for `sound::sys` under `cfg(test)`.
+pub(crate) mod fakes {
+    pub(crate) use super::{
+        dm_loader_add_resolver, dm_loader_create, dm_loader_get_segment, dm_loader_release, dm_performance_create,
+        dm_performance_play_segment, dm_performance_play_transition, dm_performance_release, dm_performance_render_pcm,
+        dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
+        dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
+        ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
+        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new,
+        ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
+        ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_new, ee_ts_thread_set_name,
+        ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
+        next_module, read_plat_file, PlatGetLastError, PlatSleep,
+    };
+}
+
 /// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
-#[export_name = "ee_sound_fake_ee_util_register_shutdown"]
-extern "C" fn ee_util_register_shutdown(_function: unsafe extern "C" fn(bool)) -> std::ffi::c_long {
+pub(crate) fn ee_util_register_shutdown(_function: unsafe extern "C" fn(bool)) -> std::ffi::c_long {
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_section_new"]
-extern "C" fn ee_ts_section_new() -> *mut c_void {
+pub(crate) fn ee_ts_section_new() -> *mut c_void {
     let id = next_ts();
     t(format!("cs+{id}"));
     Box::into_raw(Box::new(Section { id, depth: 0 })).cast()
 }
-#[export_name = "ee_sound_fake_ee_ts_section_free"]
-unsafe extern "C" fn ee_ts_section_free(s: *mut c_void) {
+pub(crate) unsafe fn ee_ts_section_free(s: *mut c_void) {
     if s.is_null() {
         return;
     }
     let s = unsafe { Box::from_raw(s as *mut Section) };
     t(format!("cs-{}/{}", s.id, s.depth));
 }
-#[export_name = "ee_sound_fake_ee_ts_section_enter"]
-unsafe extern "C" fn ee_ts_section_enter(s: *const c_void) {
+pub(crate) unsafe fn ee_ts_section_enter(s: *const c_void) {
     let s = unsafe { &mut *(s as *mut Section) };
     s.depth += 1;
     t(format!("E{}", s.id));
 }
-#[export_name = "ee_sound_fake_ee_ts_section_leave"]
-unsafe extern "C" fn ee_ts_section_leave(s: *const c_void) {
+pub(crate) unsafe fn ee_ts_section_leave(s: *const c_void) {
     let s = unsafe { &mut *(s as *mut Section) };
     s.depth -= 1;
     t(format!("L{}", s.id));
 }
-#[export_name = "ee_sound_fake_ee_ts_event_new"]
-unsafe extern "C" fn ee_ts_event_new(out: *mut *mut c_void, manual: bool) -> c_long {
+pub(crate) unsafe fn ee_ts_event_new(out: *mut *mut c_void, manual: bool) -> c_long {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
     unsafe { *out = Box::into_raw(Box::new(Event { id })).cast() };
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_event_free"]
-unsafe extern "C" fn ee_ts_event_free(e: *mut c_void) {
+pub(crate) unsafe fn ee_ts_event_free(e: *mut c_void) {
     if e.is_null() {
         return;
     }
     let e = unsafe { Box::from_raw(e as *mut Event) };
     t(format!("ev-{}", e.id));
 }
-#[export_name = "ee_sound_fake_ee_ts_event_set"]
-unsafe extern "C" fn ee_ts_event_set(e: *const c_void) -> c_long {
+pub(crate) unsafe fn ee_ts_event_set(e: *const c_void) -> c_long {
     t(format!("set{}", unsafe { (*(e as *const Event)).id }));
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_event_clear"]
-unsafe extern "C" fn ee_ts_event_clear(e: *const c_void) -> c_long {
+pub(crate) unsafe fn ee_ts_event_clear(e: *const c_void) -> c_long {
     t(format!("clr{}", unsafe { (*(e as *const Event)).id }));
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_event_wait"]
-unsafe extern "C" fn ee_ts_event_wait(e: *const c_void, timeout: u32) -> c_long {
+pub(crate) unsafe fn ee_ts_event_wait(e: *const c_void, timeout: u32) -> c_long {
     t(format!("wait{}/{timeout}", unsafe { (*(e as *const Event)).id }));
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_event_wait_any"]
-unsafe extern "C" fn ee_ts_event_wait_any(events: *const *const c_void, count: u32, timeout: u32) -> i32 {
+pub(crate) unsafe fn ee_ts_event_wait_any(events: *const *const c_void, count: u32, timeout: u32) -> i32 {
     let r = w(|w| if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) });
     let id = unsafe { (*(*events as *const Event)).id };
     t(format!("any{id}/{count}/{timeout}>{r}"));
     r
 }
-#[export_name = "ee_sound_fake_ee_ts_thread_new"]
-unsafe extern "C" fn ee_ts_thread_new(
+pub(crate) unsafe fn ee_ts_thread_new(
     out: *mut *mut c_void,
     function: crate::sound::sys::EeSoundThreadFunction,
     parameter: *mut c_void,
@@ -180,8 +185,7 @@ unsafe extern "C" fn ee_ts_thread_new(
     unsafe { *out = Box::into_raw(Box::new(Thread { id })).cast() };
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_thread_free"]
-unsafe extern "C" fn ee_ts_thread_free(th: *mut c_void) -> c_long {
+pub(crate) unsafe fn ee_ts_thread_free(th: *mut c_void) -> c_long {
     if th.is_null() {
         return 0;
     }
@@ -189,58 +193,44 @@ unsafe extern "C" fn ee_ts_thread_free(th: *mut c_void) -> c_long {
     t(format!("th-{}", th.id));
     0
 }
-#[export_name = "ee_sound_fake_ee_ts_thread_set_name"]
-unsafe extern "C" fn ee_ts_thread_set_name(th: *const c_void, name: *const c_char) {
+pub(crate) unsafe fn ee_ts_thread_set_name(th: *const c_void, name: *const c_char) {
     let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap();
     t(format!("name{}={name}", unsafe { (*(th as *const Thread)).id }));
 }
 
 // ---- the platform, the engine's leaves, the C++ trampolines
 #[allow(non_snake_case)]
-#[export_name = "ee_sound_fake_PlatSleep"]
-extern "C" fn PlatSleep(ms: u32) {
+pub(crate) fn PlatSleep(ms: u32) {
     t(format!("sleep{ms}"));
 }
 #[allow(non_snake_case)]
-#[export_name = "ee_sound_fake_PlatGetLastError"]
-extern "C" fn PlatGetLastError() -> u32 {
+pub(crate) fn PlatGetLastError() -> u32 {
     0
 }
-extern "C" {
-    fn fopen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-}
-#[allow(non_snake_case)]
-#[export_name = "ee_sound_fake_PlatFOpen"]
-unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
-    let p = unsafe { CStr::from_ptr(path) }.to_bytes().to_vec();
+pub(crate) fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
+    let s = std::str::from_utf8(path.strip_suffix(b"\0").unwrap_or(path)).ok()?;
     #[cfg(not(windows))]
-    let p: Vec<u8> = p.into_iter().map(|b| if b == b'\\' { b'/' } else { b }).collect();
-    let mut z = p;
-    z.push(0);
-    unsafe { fopen(z.as_ptr() as *const c_char, mode) }
+    let s = s.replace('\\', "/");
+    let data = std::fs::read(s).ok()?;
+    (!data.is_empty()).then_some(data)
 }
-#[no_mangle]
-unsafe extern "C" fn ee_soundcpp_verify(_expression: *const c_char, line: u32) {
+pub(crate) fn ee_soundcpp_verify(_expression: &str, line: u32) {
     t(format!("VERIFY {line}"));
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_fp_precision53() {
+pub(crate) fn ee_soundcpp_fp_precision53() {
     t("fpp=10000".into());
     w(|w| w.precision = 0x10000);
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_fp_check() {
+pub(crate) fn ee_soundcpp_fp_check() {
     if w(|w| w.precision) != 0x10000 {
         ee_soundcpp_fp_precision53();
     }
 }
 /// A path is the address of `W.path_refs[i]`'s index + 1.
-#[no_mangle]
-extern "C" fn ee_soundcpp_path_reference(path: *mut c_void) {
+pub(crate) unsafe fn ee_soundcpp_path_reference(path: *mut c_void) {
     w(|w| w.path_refs[path as usize - 1] += 1);
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_path_dereference(path: *mut c_void) {
+pub(crate) unsafe fn ee_soundcpp_path_dereference(path: *mut c_void) {
     let zero = w(|w| {
         w.path_refs[path as usize - 1] -= 1;
         w.path_refs[path as usize - 1] == 0
@@ -251,8 +241,7 @@ extern "C" fn ee_soundcpp_path_dereference(path: *mut c_void) {
 }
 /// A file spec: its name.
 struct Spec(Vec<u8>);
-#[no_mangle]
-unsafe extern "C" fn ee_soundcpp_find_file(_path: *mut c_void, name: *const c_char) -> *mut c_void {
+pub(crate) unsafe fn ee_soundcpp_find_file(_path: *mut c_void, name: *const c_char) -> *mut c_void {
     let name = unsafe { CStr::from_ptr(name) }.to_bytes().to_vec();
     t(format!("find:{}", String::from_utf8_lossy(&name)));
     w(|w| w.finds += 1);
@@ -261,34 +250,20 @@ unsafe extern "C" fn ee_soundcpp_find_file(_path: *mut c_void, name: *const c_ch
     }
     Box::into_raw(Box::new(Spec(name))).cast()
 }
-#[no_mangle]
-unsafe extern "C" fn ee_soundcpp_file_delete(f: *mut c_void) {
+pub(crate) unsafe fn ee_soundcpp_file_delete(f: *mut c_void) {
     drop(unsafe { Box::from_raw(f as *mut Spec) });
-}
-#[no_mangle]
-unsafe extern "C" fn ee_soundcpp_module_entry(_module: *mut c_void, name: *const c_char) -> *mut c_void {
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes();
-    match entry(name) {
-        Some(p) => p,
-        None => {
-            t(format!("noentry:{}", String::from_utf8_lossy(name)));
-            null_mut()
-        }
-    }
 }
 fn is_valid() -> bool {
     t("isvalid".into());
     w(|w| w.module_valid[w.module_index as usize])
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_module_is_valid(_module: *mut c_void) -> bool {
+pub(crate) fn module_is_valid(_module: usize) -> bool {
     is_valid()
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_module_unload(_module: *mut c_void) {
+pub(crate) fn module_unload(_module: usize) {
     t("unload".into());
 }
-fn get_module(start: *mut c_void, first: bool) -> i32 {
+fn get_module(start: &mut EeSoundMixerStart, first: bool) -> i32 {
     let (next, count) = w(|w| {
         if first {
             w.module_next = 0;
@@ -303,113 +278,109 @@ fn get_module(start: *mut c_void, first: bool) -> i32 {
         w.module_index = w.module_next as i32;
         w.module_next += 1;
     });
-    unsafe { (*(start as *mut EeSoundMixerStart)).module = 1 as *mut c_void };
+    start.module = 1;
     0
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_first_module(start: *mut c_void) -> i32 {
+pub(crate) fn first_module(start: &mut EeSoundMixerStart) -> i32 {
     get_module(start, true)
 }
-#[no_mangle]
-extern "C" fn ee_soundcpp_next_module(start: *mut c_void) -> i32 {
+pub(crate) fn next_module(start: &mut EeSoundMixerStart) -> i32 {
     get_module(start, false)
 }
 
 // ---- the mixer plug-in
-fn label(s: *const c_void) -> i32 {
-    w(|w| w.samples.get(&(s as usize)).copied().unwrap_or(-1))
+fn label(s: usize) -> i32 {
+    w(|w| w.samples.get(&s).copied().unwrap_or(-1))
 }
-fn fail() -> c_long {
-    w(|w| std::mem::take(&mut w.fail_next)) as c_long
+fn fail() -> i32 {
+    w(|w| std::mem::take(&mut w.fail_next))
 }
-fn new_label(s: *mut c_void) -> i32 {
+fn new_label(s: usize) -> i32 {
     w(|w| {
         w.next_sample += 1;
-        w.samples.insert(s as usize, w.next_sample);
+        w.samples.insert(s, w.next_sample);
         w.next_sample
     })
 }
-unsafe extern "C" fn activate_mixer() -> c_long {
+fn activate_mixer() -> i32 {
     t("activate".into());
     fail()
 }
-unsafe extern "C" fn deactivate_mixer() -> c_long {
+fn deactivate_mixer() -> i32 {
     t("deactivate".into());
     fail()
 }
-unsafe extern "C" fn create_channels(count: c_ulong, _out: *mut c_void) -> c_long {
+fn create_channels(count: u32, _out: usize) -> i32 {
     t(format!("create{count}"));
-    w(|w| w.channels = count as u32);
+    w(|w| w.channels = count);
     0
 }
-unsafe extern "C" fn destroy_channels() -> c_long {
+fn destroy_channels() -> i32 {
     t("destroy".into());
     w(|w| w.channels = 0);
     0
 }
-unsafe extern "C" fn delete_wave_data(s: *mut c_void) {
+fn delete_wave_data(s: usize) {
     t(format!("delwave:S{}", label(s)));
-    w(|w| w.samples.remove(&(s as usize)));
+    w(|w| w.samples.remove(&s));
 }
-unsafe extern "C" fn duplicate_sample(s: *const c_void, out: *mut *mut c_void) -> c_long {
-    let copy = unsafe { ee_sound_sample_duplicate(s.cast()) };
-    unsafe { ee_sound_sample_set_data(copy, ee_sound_sample_data(s as *mut _)) };
+fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
+    let copy = unsafe { ee_sound_sample_duplicate(s as *const EeSoundSample) };
+    unsafe { ee_sound_sample_set_data(copy, ee_sound_sample_data(s as *mut EeSoundSample)) };
     let from = label(s);
-    let n = new_label(copy.cast());
+    let n = new_label(copy as usize);
     t(format!("dup:S{from}>S{n}"));
-    unsafe { *out = copy.cast() };
+    *out = copy as usize;
     0
 }
-unsafe extern "C" fn get_channel_count() -> c_ulong {
+fn get_channel_count() -> u32 {
     t("chcount".into());
-    w(|w| w.channels) as c_ulong
+    w(|w| w.channels)
 }
-unsafe extern "C" fn get_cpu_usage() -> f32 {
+fn get_cpu_usage() -> f32 {
     t("cpu".into());
     0.25
 }
-unsafe extern "C" fn get_direct_sound_interface() -> *mut c_void {
+fn get_direct_sound_interface() -> usize {
     t("ds".into());
-    null_mut()
+    0
 }
-unsafe extern "C" fn get_highest_timer_delay() -> c_ulong {
+fn get_highest_timer_delay() -> u32 {
     t("delay".into());
     7
 }
-unsafe extern "C" fn get_maximum_channel_count() -> c_ulong {
+fn get_maximum_channel_count() -> u32 {
     t("maxch".into());
-    w(|w| w.max_channels) as c_ulong
+    w(|w| w.max_channels)
 }
-unsafe extern "C" fn get_sample_playback_time(s: *mut c_void, total: *mut c_long, remaining: *mut c_long) -> c_long {
+fn get_sample_playback_time(s: usize, total: &mut i32, remaining: &mut i32) -> i32 {
     let l = label(s);
     let p = w(|w| w.play_time);
-    unsafe {
-        *total = (1000 + l * 10 + p) as c_long;
-        *remaining = (l * 7 + p) as c_long;
-    }
+    *total = 1000 + l * 10 + p;
+    *remaining = l * 7 + p;
     t(format!("ptime:S{l}"));
     0
 }
-unsafe extern "C" fn get_sample_offset(s: *mut c_void) -> c_ulong {
+fn get_sample_offset(s: usize) -> u32 {
     t(format!("offset:S{}", label(s)));
     3
 }
-unsafe extern "C" fn get_volume() -> f32 {
+fn get_volume() -> f32 {
     t("getvol".into());
     w(|w| w.volume)
 }
-unsafe extern "C" fn initialize_mixer(window: *mut c_void) {
-    t(format!("init{}", !window.is_null() as i32));
+fn initialize_mixer(window: usize) {
+    t(format!("init{}", (window != 0) as i32));
 }
-unsafe extern "C" fn is_channel_busy_playing(channel: c_ulong) -> c_long {
+fn is_channel_busy_playing(channel: u32) -> i32 {
     t(format!("busy{channel}"));
-    if (channel as u64) < 64 {
-        w(|w| w.busy[channel as usize]) as c_long
+    if channel < 64 {
+        w(|w| w.busy[channel as usize])
     } else {
         0
     }
 }
-unsafe extern "C" fn load_wave_data(spec: *mut c_void, s: *mut c_void) -> c_long {
+fn load_wave_data(spec: usize, s: usize) -> i32 {
     let name = unsafe { &(*(spec as *const Spec)).0 }.clone();
     let n = new_label(s);
     t(format!("loadwave:{}>S{n}", String::from_utf8_lossy(&name)));
@@ -430,123 +401,119 @@ unsafe extern "C" fn load_wave_data(spec: *mut c_void, s: *mut c_void) -> c_long
     }
     0
 }
-unsafe extern "C" fn mix_ahead() -> c_long {
+fn mix_ahead() -> i32 {
     t("mixahead".into());
     4
 }
-unsafe extern "C" fn play_channel(channel: c_ulong) -> c_long {
+fn play_channel(channel: u32) -> i32 {
     t(format!("playch{channel}"));
     fail()
 }
-unsafe extern "C" fn process_message(message: c_ulong, _p1: *mut c_void, _p2: *mut c_void) -> bool {
+fn process_message(message: u32, _p1: usize, _p2: usize) -> bool {
     t(format!("msg{message}"));
     true
 }
-unsafe extern "C" fn set_channel_sample(channel: c_ulong, s: *mut c_void) -> c_long {
+fn set_channel_sample(channel: u32, s: usize) -> i32 {
     t(format!("setch{channel}:S{}", label(s)));
     let r = fail();
     if r == 0 {
-        unsafe { ee_sound_sample_set_mixer_channel(s.cast(), channel as u32) };
+        unsafe { ee_sound_sample_set_mixer_channel(s as *mut EeSoundSample, channel) };
     }
     r
 }
-unsafe extern "C" fn set_latency(ms: c_ulong) -> c_long {
+fn set_latency(ms: u32) -> i32 {
     t(format!("latency{ms}"));
     0
 }
-unsafe extern "C" fn set_sample_looping(s: *mut c_void, looping: bool) {
+fn set_sample_looping(s: usize, looping: bool) {
     t(format!("loop:S{}={}", label(s), looping as i32));
-    unsafe { ee_sound_sample_set_the_is_looping(s.cast(), looping) };
+    unsafe { ee_sound_sample_set_the_is_looping(s as *mut EeSoundSample, looping) };
 }
-unsafe extern "C" fn set_sample_offset(s: *mut c_void, offset: c_ulong) -> c_long {
+fn set_sample_offset(s: usize, offset: u32) -> i32 {
     t(format!("setoff:S{}={offset}", label(s)));
     0
 }
-unsafe extern "C" fn set_sample_pan(s: *mut c_void, v: f32) -> c_long {
+fn set_sample_pan(s: usize, v: f32) -> i32 {
     t(format!("pan:S{}={}", label(s), bits(v)));
     let r = fail();
-    unsafe { ee_sound_sample_set_the_pan(s.cast(), v) };
+    unsafe { ee_sound_sample_set_the_pan(s as *mut EeSoundSample, v) };
     r
 }
-unsafe extern "C" fn set_sample_pitch(s: *mut c_void, v: f32) -> c_long {
+fn set_sample_pitch(s: usize, v: f32) -> i32 {
     t(format!("pitch:S{}={}", label(s), bits(v)));
     let r = fail();
-    unsafe { ee_sound_sample_set_the_pitch(s.cast(), v) };
+    unsafe { ee_sound_sample_set_the_pitch(s as *mut EeSoundSample, v) };
     r
 }
-unsafe extern "C" fn set_sample_volume(s: *mut c_void, v: f32) -> c_long {
+fn set_sample_volume(s: usize, v: f32) -> i32 {
     t(format!("vol:S{}={}", label(s), bits(v)));
     let r = fail();
-    unsafe { ee_sound_sample_set_the_volume(s.cast(), v) };
+    unsafe { ee_sound_sample_set_the_volume(s as *mut EeSoundSample, v) };
     r
 }
-unsafe extern "C" fn set_volume(v: f32) -> c_long {
+fn set_volume(v: f32) -> i32 {
     t(format!("mastervol={}", bits(v)));
     w(|w| w.volume = v);
     0
 }
-unsafe extern "C" fn stop_all_channels() -> c_long {
+fn stop_all_channels() -> i32 {
     t("stopall".into());
     0
 }
-unsafe extern "C" fn stop_channel(channel: c_ulong) -> c_long {
-    t(format!("stopch{}", channel as u32));
+fn stop_channel(channel: u32) -> i32 {
+    t(format!("stopch{channel}"));
     0
 }
-unsafe extern "C" fn get_output_rate() -> c_ulong {
+fn get_output_rate() -> u32 {
     t("rate".into());
-    w(|w| w.output_rate) as c_ulong
+    w(|w| w.output_rate)
 }
-unsafe extern "C" fn set_music_source(source: EeSoundSource, context: *mut c_void) {
+fn set_music_source(source: EeSoundSource, context: usize) {
     t(format!("musicsrc{}", source.is_some() as i32));
-    w(|w| w.music_source = source.map(|f| (f as usize, context as usize)));
+    w(|w| w.music_source = source.map(|f| (f, context)));
 }
 
-fn entry(name: &[u8]) -> Option<*mut c_void> {
-    let name = &name[..name.len() - usize::from(name.last() == Some(&0))];
-    let p: *mut c_void = match name {
-        b"SPIMActivateMixer" => activate_mixer as *mut c_void,
-        b"SPIMCreateChannels" => create_channels as *mut c_void,
-        b"SPIMDeactivateMixer" => deactivate_mixer as *mut c_void,
-        b"SPIMDeleteWaveData" => delete_wave_data as *mut c_void,
-        b"SPIMDestroyChannels" => destroy_channels as *mut c_void,
-        b"SPIMDuplicateSample" => duplicate_sample as *mut c_void,
-        b"SPIMGetChannelCount" => get_channel_count as *mut c_void,
-        b"SPIMGetCPUUsage" => get_cpu_usage as *mut c_void,
-        b"SPIMGetDirectSoundInterface" => get_direct_sound_interface as *mut c_void,
-        b"SPIMGetHighestTimerDelay" => get_highest_timer_delay as *mut c_void,
-        b"SPIMGetMaximumChannelCount" => get_maximum_channel_count as *mut c_void,
-        b"SPIMGetSamplePlayBackTime" => get_sample_playback_time as *mut c_void,
-        b"SPIMGetSampleOffset" => get_sample_offset as *mut c_void,
-        b"SPIMGetVolume" => get_volume as *mut c_void,
-        b"SPIMInitializeMixer" => initialize_mixer as *mut c_void,
-        b"SPIMIsChannelBusyPlaying" => is_channel_busy_playing as *mut c_void,
-        b"SPIMLoadWaveData" => load_wave_data as *mut c_void,
-        b"SPIMMixAhead" => mix_ahead as *mut c_void,
-        b"SPIMPlayChannel" => play_channel as *mut c_void,
-        b"SPIMProcessMessage" => process_message as *mut c_void,
-        b"SPIMSetChannelSample" => set_channel_sample as *mut c_void,
-        b"SPIMSetLatency" => set_latency as *mut c_void,
-        b"SPIMSetSampleLooping" => set_sample_looping as *mut c_void,
-        b"SPIMSetSampleOffset" => set_sample_offset as *mut c_void,
-        b"SPIMSetSamplePan" => set_sample_pan as *mut c_void,
-        b"SPIMSetSamplePitch" => set_sample_pitch as *mut c_void,
-        b"SPIMSetSampleVolume" => set_sample_volume as *mut c_void,
-        b"SPIMSetVolume" => set_volume as *mut c_void,
-        b"SPIMStopAllChannels" => stop_all_channels as *mut c_void,
-        b"SPIMStopChannel" => stop_channel as *mut c_void,
-        b"SPIMGetOutputRate" => get_output_rate as *mut c_void,
-        b"SPIMSetMusicSource" => set_music_source as *mut c_void,
-        _ => return None,
-    };
-    Some(p)
+pub(crate) fn load_spim(_module: usize) -> EeSoundSpim {
+    EeSoundSpim {
+        activate_mixer: Some(activate_mixer),
+        create_channels: Some(create_channels),
+        deactivate_mixer: Some(deactivate_mixer),
+        delete_wave_data: Some(delete_wave_data),
+        destroy_channels: Some(destroy_channels),
+        duplicate_sample: Some(duplicate_sample),
+        get_channel_count: Some(get_channel_count),
+        get_cpu_usage: Some(get_cpu_usage),
+        get_direct_sound_interface: Some(get_direct_sound_interface),
+        get_highest_timer_delay: Some(get_highest_timer_delay),
+        get_maximum_channel_count: Some(get_maximum_channel_count),
+        get_sample_playback_time: Some(get_sample_playback_time),
+        get_sample_offset: Some(get_sample_offset),
+        get_volume: Some(get_volume),
+        initialize_mixer: Some(initialize_mixer),
+        is_channel_busy_playing: Some(is_channel_busy_playing),
+        load_wave_data: Some(load_wave_data),
+        play_channel: Some(play_channel),
+        process_message: Some(process_message),
+        set_channel_sample: Some(set_channel_sample),
+        mix_ahead: Some(mix_ahead),
+        set_latency: Some(set_latency),
+        set_sample_offset: Some(set_sample_offset),
+        set_sample_looping: Some(set_sample_looping),
+        set_sample_pan: Some(set_sample_pan),
+        set_sample_pitch: Some(set_sample_pitch),
+        set_sample_volume: Some(set_sample_volume),
+        set_volume: Some(set_volume),
+        stop_all_channels: Some(stop_all_channels),
+        stop_channel: Some(stop_channel),
+        get_output_rate: Some(get_output_rate),
+        set_music_source: Some(set_music_source),
+    }
 }
 
 // ---- dmusic
 struct Loader {
     id: i32,
-    resolve: Option<DmResolver>,
-    context: *mut c_void,
+    resolve: Option<Resolve>,
 }
 struct Segment {
     id: i32,
@@ -565,100 +532,80 @@ fn mark(fail: bool) -> &'static str {
         ""
     }
 }
-#[no_mangle]
-unsafe extern "C" fn DmLoader_create(out: *mut *mut c_void, options: c_int) -> c_int {
+pub(crate) fn dm_loader_create(out: &mut usize, options: i32) -> i32 {
     let f = w(|w| w.fail_loader);
     t(format!("dmloader{options}{}", mark(f)));
     if f {
         return 1;
     }
     let id = next_dm();
-    unsafe { *out = Box::into_raw(Box::new(Loader { id, resolve: None, context: null_mut() })).cast() };
+    *out = Box::into_raw(Box::new(Loader { id, resolve: None })) as usize;
     0
 }
-#[no_mangle]
-unsafe extern "C" fn DmLoader_release(l: *mut c_void) {
-    let id = if l.is_null() { 0 } else { unsafe { Box::from_raw(l as *mut Loader) }.id };
+pub(crate) fn dm_loader_release(l: usize) {
+    let id = if l == 0 { 0 } else { unsafe { Box::from_raw(l as *mut Loader) }.id };
     t(format!("dmloader-{id}"));
 }
-#[no_mangle]
-unsafe extern "C" fn DmLoader_addResolver(l: *mut c_void, resolve: DmResolver, context: *mut c_void) -> c_int {
+pub(crate) fn dm_loader_add_resolver(l: usize, resolve: Resolve) -> i32 {
     t("resolver".into());
     let l = unsafe { &mut *(l as *mut Loader) };
     l.resolve = Some(resolve);
-    l.context = context;
     0
 }
-extern "C" {
-    fn free(p: *mut c_void);
-}
-#[no_mangle]
-unsafe extern "C" fn DmLoader_getSegment(l: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_int {
-    let l = unsafe { &*(l as *const Loader) };
-    let mut len: usize = 99;
-    let data = unsafe { l.resolve.unwrap()(l.context, name, &mut len) };
-    let mut text = if data.is_null() {
-        b"-".to_vec()
-    } else {
-        unsafe { std::slice::from_raw_parts(data as *const u8, len) }.to_vec()
-    };
+pub(crate) fn dm_loader_get_segment(l: usize, name: &str, out: &mut usize) -> i32 {
+    let l = unsafe { &mut *(l as *mut Loader) };
+    let data = l.resolve.as_mut().unwrap()(name);
+    let len = data.as_ref().map_or(99, |d| d.len());
+    let mut text = data.as_ref().map_or_else(|| b"-".to_vec(), |d| d.clone());
     for b in &mut text {
         if *b == b' ' || *b == b'\r' || *b == b'\n' {
             *b = b'_';
         }
     }
-    let n = unsafe { CStr::from_ptr(name) }.to_str().unwrap();
-    t(format!("getseg:{n}={len}:{}", String::from_utf8_lossy(&text)));
-    unsafe { free(data) };
-    if data.is_null() || text[0] == b'F' {
+    t(format!("getseg:{name}={len}:{}", String::from_utf8_lossy(&text)));
+    if data.is_none() || text.first() == Some(&b'F') {
         return 2;
     }
     let id = next_dm();
-    unsafe { *out = Box::into_raw(Box::new(Segment { id, repeats: 0 })).cast() };
+    *out = Box::into_raw(Box::new(Segment { id, repeats: 0 })) as usize;
     0
 }
-#[no_mangle]
-unsafe extern "C" fn DmSegment_release(s: *mut c_void) {
+pub(crate) fn dm_segment_release(s: usize) {
     let s = unsafe { Box::from_raw(s as *mut Segment) };
     t(format!("seg-{}", s.id));
 }
-#[no_mangle]
-unsafe extern "C" fn DmSegment_getRepeats(s: *const c_void) -> u32 {
+pub(crate) fn dm_segment_get_repeats(s: usize) -> u32 {
     let s = unsafe { &*(s as *const Segment) };
     t(format!("getrep{}", s.id));
     s.repeats
 }
-#[no_mangle]
-unsafe extern "C" fn DmSegment_setRepeats(s: *mut c_void, r: u32) {
+pub(crate) fn dm_segment_set_repeats(s: usize, r: u32) {
     let s = unsafe { &mut *(s as *mut Segment) };
     t(format!("setrep{}={r}", s.id));
     s.repeats = r;
 }
-#[no_mangle]
-unsafe extern "C" fn DmPerformance_create(out: *mut *mut c_void, rate: u32) -> c_int {
+pub(crate) fn dm_performance_create(out: &mut usize, rate: u32) -> i32 {
     let f = w(|w| w.fail_performance);
     t(format!("dmperf{rate}{}", mark(f)));
     if f {
         return 1;
     }
     let id = next_dm();
-    unsafe { *out = Box::into_raw(Box::new(id)).cast() };
+    *out = Box::into_raw(Box::new(id)) as usize;
     0
 }
-#[no_mangle]
-unsafe extern "C" fn DmPerformance_release(p: *mut c_void) {
-    let id = if p.is_null() { 0 } else { *unsafe { Box::from_raw(p as *mut i32) } };
+pub(crate) fn dm_performance_release(p: usize) {
+    let id = if p == 0 { 0 } else { *unsafe { Box::from_raw(p as *mut i32) } };
     t(format!("dmperf-{id}"));
 }
-fn seg_id(s: *mut c_void) -> i32 {
-    if s.is_null() {
+fn seg_id(s: usize) -> i32 {
+    if s == 0 {
         0
     } else {
         unsafe { (*(s as *const Segment)).id }
     }
 }
-#[no_mangle]
-unsafe extern "C" fn DmPerformance_playSegment(_p: *mut c_void, s: *mut c_void, timing: c_int) -> c_int {
+pub(crate) fn dm_performance_play_segment(_p: usize, s: usize, timing: i32) -> i32 {
     let f = w(|w| w.fail_play);
     t(format!("playseg{}/{timing}{}", seg_id(s), mark(f)));
     if f {
@@ -667,8 +614,7 @@ unsafe extern "C" fn DmPerformance_playSegment(_p: *mut c_void, s: *mut c_void, 
         0
     }
 }
-#[no_mangle]
-unsafe extern "C" fn DmPerformance_playTransition(_p: *mut c_void, s: *mut c_void, e: c_int, timing: c_int) -> c_int {
+pub(crate) fn dm_performance_play_transition(_p: usize, s: usize, e: i32, timing: i32) -> i32 {
     let f = w(|w| w.fail_play);
     t(format!("trans{}/{e}/{timing}{}", seg_id(s), mark(f)));
     if f {
@@ -677,39 +623,25 @@ unsafe extern "C" fn DmPerformance_playTransition(_p: *mut c_void, s: *mut c_voi
         0
     }
 }
-#[no_mangle]
-extern "C" fn DmPerformance_setVolume(_p: *mut c_void, v: f32) {
+pub(crate) fn dm_performance_set_volume(_p: usize, v: f32) {
     t(format!("dmvol={}", bits(v)));
 }
-#[no_mangle]
-extern "C" fn DmPerformance_setGrooveLevel(_p: *mut c_void, level: u8) {
+pub(crate) fn dm_performance_set_groove_level(_p: usize, level: u8) {
     t(format!("groove={level}"));
 }
-#[no_mangle]
-extern "C" fn DmPerformance_stop(_p: *mut c_void, lookahead_ms: u32) {
+pub(crate) fn dm_performance_stop(_p: usize, lookahead_ms: u32) {
     t(format!("dmstop{lookahead_ms}"));
 }
-#[no_mangle]
-extern "C" fn DmPerformance_setReverb(_p: *mut c_void, enabled: c_int, gain: f32, mix: f32, time: f32, hf: f32) {
-    t(format!("reverb{enabled}/{}/{}/{}/{}", bits(gain), bits(mix), bits(time), bits(hf)));
+pub(crate) fn dm_performance_set_reverb(_p: usize, enabled: bool, gain: f32, mix: f32, time: f32, hf: f32) {
+    t(format!("reverb{}/{}/{}/{}/{}", enabled as i32, bits(gain), bits(mix), bits(time), bits(hf)));
 }
 /// The built-in general MIDI set (SEGeneralMIDI.c): four bytes here.
-#[no_mangle]
-extern "C" fn SEGeneralMIDISet(length: *mut usize) -> *const u8 {
-    unsafe { *length = 4 };
-    b"RIFF".as_ptr()
+pub(crate) fn general_midi_set() -> &'static [u8] {
+    b"RIFF"
 }
-#[no_mangle]
-unsafe extern "C" fn DmPerformance_renderPcm(
-    _p: *mut c_void,
-    buffer: *mut c_void,
-    count: usize,
-    options: c_int,
-) -> c_int {
-    t(format!("render{count}/{options}"));
-    for i in 0..count {
-        unsafe { *(buffer as *mut f32).add(i) = 0.5 };
-    }
+pub(crate) fn dm_performance_render_pcm(_p: usize, buffer: &mut [f32], options: i32) -> i32 {
+    t(format!("render{}/{options}", buffer.len()));
+    buffer.fill(0.5);
     0
 }
 
@@ -817,7 +749,7 @@ impl Replay {
                     let mut start = EeSoundMixerStart {
                         directory: null_mut(),
                         window: if seed.is_multiple_of(5) || seed % 2 == 1 { 8 as *mut c_void } else { null_mut() },
-                        module: null_mut(),
+                        module: 0,
                     };
                     let r = ee_sound_mixers_initialize(&mut start);
                     format!("{r} {}", ee_sound_mixer_count())
@@ -1145,9 +1077,8 @@ impl Replay {
                 }
                 "crender" => match w(|w| w.music_source) {
                     Some((f, ctx)) => {
-                        let f: unsafe extern "C" fn(*mut c_void, *mut f32, c_ulong) = std::mem::transmute(f);
-                        let mut frames = [0f32; 16];
-                        f(ctx as *mut c_void, frames.as_mut_ptr(), 4);
+                        let mut frames = [0f32; 8];
+                        f(ctx, &mut frames);
                         bits(frames[0])
                     }
                     None => "none".into(),

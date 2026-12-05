@@ -4,7 +4,6 @@
 //! shutdown. Here the same ops run against [`mixers`] with a fake host printing what the fake plug-ins and the
 //! C++ constructor and destructor print, and the whole text must come out the same.
 
-use std::ffi::c_void;
 use std::fmt::Write;
 
 use crate::sound::mixers::{self, EngineHost, Host, Mixer, Registry};
@@ -25,7 +24,7 @@ struct Fake {
 
 /// A mixer handle is its module's index plus one (mixers of one module never coexist here).
 fn label(m: Mixer) -> usize {
-    m.0 as usize - 1
+    m.0 - 1
 }
 
 impl Host for Fake {
@@ -77,7 +76,7 @@ impl EngineHost for Fake {
     }
     fn create_mixer(&mut self) -> Mixer {
         // the constructor: registered, then the plug-in initialised
-        let m = Mixer((self.current + 1) as *mut c_void);
+        let m = Mixer(self.current + 1);
         self.reg.register(m);
         writeln!(self.out, "initialize {}", self.current).unwrap();
         m

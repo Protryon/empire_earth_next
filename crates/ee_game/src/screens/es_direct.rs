@@ -1033,8 +1033,21 @@ fn output_names() -> *mut [core::ffi::c_char; 128] {
 
 /// `SPIMGetOutputDevices(names, 16)`.
 pub fn tt_output_devices() -> u32 {
-    // SAFETY: the slot holds 16 names of 128 bytes
-    unsafe { ee_audio::mixer::ffi::SPIMGetOutputDevices(output_names(), 16) as u32 }
+    let devices = ee_audio::mixer::ffi::SPIMGetOutputDevices();
+    let out = output_names();
+    let mut n = 0u32;
+    for name in devices.into_iter().take(16) {
+        let bytes = name.as_bytes();
+        let len = bytes.len().min(127);
+        // SAFETY: the slot holds 16 names of 128 bytes
+        unsafe {
+            let slot = &mut *out.add(n as usize);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr() as *const core::ffi::c_char, slot.as_mut_ptr(), len);
+            slot[len] = 0;
+        }
+        n += 1;
+    }
+    n
 }
 
 /// `EEShimOutC(out, names[index])`.

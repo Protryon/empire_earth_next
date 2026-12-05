@@ -3,7 +3,6 @@
 //! and kept in a cache by its reference's GUID. The collections are SoundFonts: `tools/dls2sf2.py` turned each
 //! DirectMusic collection (`X.dls`) into `X.sf2` once, at data build time, so a reference to `X.dls` loads `X.sf2`.
 
-use std::ffi::{c_char, c_void, CString};
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -67,33 +66,9 @@ pub struct Loader {
     collections: Mutex<Vec<Arc<Collection>>>,
 }
 
-/// A C resolver (`DmLoaderResolverCallback`): a `malloc`'d buffer the loader frees, its length written.
-pub type CResolve = unsafe extern "C" fn(*mut c_void, *const c_char, *mut usize) -> *mut c_void;
-
 impl Loader {
     pub fn add_resolver(&self, resolve: Resolve) {
         self.resolvers.lock().expect("no panics while locked").push(resolve);
-    }
-
-    /// A C resolver and its context; what it returns is copied and freed with the C runtime's `free`.
-    ///
-    /// # Safety
-    /// The callback must stay callable with `context` for the loader's lifetime and return NULL or a `malloc`'d
-    /// buffer of the length it writes.
-    pub unsafe fn add_c_resolver(&self, resolve: CResolve, context: *mut c_void) {
-        let context = context as usize;
-        self.add_resolver(Box::new(move |name| {
-            let name = CString::new(name).ok()?;
-            let mut length = 0usize;
-            // SAFETY: the caller's contract
-            let data = unsafe { resolve(context as *mut c_void, name.as_ptr(), &mut length) };
-            if data.is_null() {
-                return None;
-            }
-            let bytes = unsafe { std::slice::from_raw_parts(data as *const u8, length) }.to_vec();
-            unsafe { crate::sound::sys::free(data) };
-            Some(bytes)
-        }));
     }
 
     /// `DmLoader_resolveName`: the first resolver that knows the file.
