@@ -324,17 +324,3 @@ pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> c_long {
 pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
     civ_list::tabbed_to(&mut Host, list as usize)
 }
-
-unsafe fn upgrades<'a>(upgrades: *const u32, count: usize) -> &'a [u32] {
-    if upgrades.is_null() || count == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(upgrades, count) }
-    }
-}
-
-/// `SetCivilizationUpgrades`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cbl_set_civilization_upgrades(list: *mut c_void, ids: *const u32, count: usize) {
-    civ_list::set_civilization_upgrades(&mut Host, list as usize, unsafe { upgrades(ids, count) })
-}

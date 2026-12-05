@@ -430,7 +430,7 @@ mod hosts {
         // SAFETY (every arm): the caller's contract
         unsafe {
             match op {
-                EE_UNITS_PLAYER_BODY_EXECUTE => crate::lle::nemsg::ee_ne_msg_execute(ptr(ua)),
+                EE_UNITS_PLAYER_BODY_EXECUTE => crate::lle::nemsg::execute(ua),
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
                     let list = &*(swaps as *const crate::physics::EePhysicsSwapList);

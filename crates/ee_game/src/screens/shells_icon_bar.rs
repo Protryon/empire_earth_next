@@ -48,7 +48,7 @@ impl IconBarFfi for Ffi {
     fn call(&self, which: u32, state: *mut c_void, ctl: Cpp) -> i64 {
         use crate::screens::icon_bar_ffi::*;
         // SAFETY: the bar's live state and control
-        unsafe {
+        {
             match which {
                 IB_FREE => {
                     ee_screens_icon_bar_free(state, ctl);

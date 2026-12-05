@@ -61,18 +61,6 @@ mod sys {
             y: core::ffi::c_long,
             scale: f32,
         ) -> u64;
-        pub fn ee_screens_sefm_get(form: *const core::ffi::c_void, slot: u32) -> usize;
-        pub fn ee_screens_segr_tab(g: usize) -> usize;
-        pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32;
-        pub fn ee_screens_aem_find(
-            m: *const core::ffi::c_void,
-            kind: core::ffi::c_long,
-            x: f32,
-            y: f32,
-            player: c_ulong,
-            mode: bool,
-            out: *mut core::ffi::c_void,
-        ) -> *mut core::ffi::c_void;
     }
 }
 
@@ -409,13 +397,14 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
         35 => {
             #[cfg(not(test))]
             {
-                let ed = crate::gamecpp::server_direct::form_by_id(35) as *const c_void;
-                let tab = sys::ee_screens_segr_tab(sys::ee_screens_sefm_get(
+                let ed = crate::gamecpp::server_direct::form_by_id(35) as *const crate::screens::editor_form_ffi::EeScreensSeForm;
+                let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     ed,
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                ));
-                sys::ee_screens_seun_get(tab, 2) as c_long as i64 as u64
+                );
+                let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
+                crate::screens::editor_unit_ffi::ee_screens_seun_get(tab.cast(), 2) as c_long as i64 as u64
             }
             #[cfg(test)]
             0
@@ -946,8 +935,8 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
             {
                 let pid = (*rec::pl_rts(g_fields().mPlayer as usize)).mPlayerID;
                 i64::from(
-                    !sys::ee_screens_aem_find(
-                        addr_of!(gobj::gAEManager).cast(),
+                    !crate::screens::civ_whole_ffi::ee_screens_aem_find(
+                        addr_of!(gobj::gAEManager).cast_mut().cast(),
                         3,
                         (b as c_long) as f32,
                         (c as c_long) as f32,

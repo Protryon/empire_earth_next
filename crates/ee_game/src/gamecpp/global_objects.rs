@@ -494,7 +494,7 @@ pub(crate) unsafe fn new_game_options_copy(other: usize) -> usize {
                 base: unsafe { core::mem::zeroed() },
                 mName: UWideStringM { rec: ee_uwstring_new() },
             };
-            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot.base = crate::app::game_options::player_default();
             slot
         }),
         mCampaignName: UWideStringM { rec: ee_uwstring_new() },
@@ -535,7 +535,7 @@ unsafe fn init_game_options(o: *mut GameOptionsM) {
     use ee_base::ustring::ee_uwstring_new;
     unsafe {
         for slot in &mut (*o).mPlayers {
-            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot.base = crate::app::game_options::player_default();
             slot.mName = UWideStringM { rec: ee_uwstring_new() };
         }
         (*o).mCampaignName = UWideStringM { rec: ee_uwstring_new() };

@@ -39,7 +39,6 @@ use ee_sim::scenario::world_route::ee_scenario_f32_bits;
 use ee_sim::world::layout::layout;
 
 use crate::app::camera::{EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
-use crate::app::camera_ffi::{ee_app_camera_move_to, ee_app_camera_set_location};
 use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
@@ -122,7 +121,6 @@ pub(crate) unsafe fn camera_move_to(
                 crate::rts::units::ee_rts_unit_handle_id(ee_sim::units::rec::rts(u as u64))
             }
         };
-        let cam = camera_io::fields();
         let m = EeAppCameraMove {
             unit_a: id(unit_a),
             location_a: loc_a,
@@ -135,7 +133,7 @@ pub(crate) unsafe fn camera_move_to(
             turn_yaw: yaw,
             turn_pitch: pitch,
         };
-        ee_app_camera_move_to(cam, cam.cast(), camera_io::ee_gamecpp_camera_host, &m);
+        camera_io::move_to(&m);
     }
     #[cfg(test)]
     let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
@@ -169,17 +167,7 @@ unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time:
         EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::pref().mSideScrollSpeed),
         EE_SCENARIO_ROUND_CAMERA_SET_START => {
             #[cfg(not(test))]
-            {
-                let cam = camera_io::fields();
-                ee_app_camera_set_location(
-                    cam,
-                    cam.cast(),
-                    camera_io::ee_gamecpp_camera_host,
-                    core::ptr::addr_of!(ROUND_START),
-                    false,
-                    true,
-                );
-            }
+            camera_io::set_location(core::ptr::addr_of!(ROUND_START), false, true);
             0
         }
         EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(*addr_of!(g::gF4BE374)),

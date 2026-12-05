@@ -135,16 +135,6 @@ pub unsafe fn list_append(m: P, from: *const u8, count: usize) {
 
 /// `EEMRecord::ListBytes`: the list's bytes and their count.
 ///
-/// # Safety
-/// `message` is a live game record; `size` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_list(message: *const c_void, size: *mut usize) -> *const u8 {
-    let (data, n) = list_bytes(message as P);
-    // SAFETY: the caller's out
-    unsafe { *size = n };
-    data
-}
-
 /// `~EEMRecord`: the list freed.
 ///
 /// # Safety
@@ -327,17 +317,6 @@ pub extern "C" fn ee_gamecpp_msg_export_size(message: *mut c_void) -> c_ulong {
 
 /// EEMessage::ImportMessage: the codec's import into the members.
 ///
-/// # Safety
-/// `data` holds the received message (NULL fails the check).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_import(message: *mut c_void, data: *mut u8) {
-    verify(!data.is_null(), 64);
-    let mut slots = empty_slots();
-    let (class, n) = codec_slots(message as P, &mut slots);
-    // SAFETY: the received bytes and the message's slots
-    unsafe { ee_netmsg_import(class, data, slots.as_mut_ptr(), n) };
-}
-
 // ---- EEMRecord (p the record as an NEMessage*)
 
 /// Member `index`'s address in the record, its kind and size verified (EEMRecord::Field).

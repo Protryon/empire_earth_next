@@ -140,7 +140,7 @@ fn limits(load: bool) -> EeAppOptionsLimits {
 /// `o->mPlayers[i] = EEGameOptionsPlayer()`: an empty, closed slot with no name.
 fn slot_empty(o: P, i: u32) {
     // SAFETY: the slot's plain members
-    unsafe { crate::app::ffi::ee_app_options_player_default(slot(o, i)) };
+    unsafe { *slot(o, i) = crate::app::game_options::player_default() };
     wstr::assign(gobj::opt_slot_name(o, i), b"");
 }
 

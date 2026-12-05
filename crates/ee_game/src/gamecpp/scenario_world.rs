@@ -37,17 +37,6 @@ use crate::app::camera::EeAppCameraKey;
 use crate::gamecpp::calamity_objects as cal;
 use crate::gamecpp::records::{g_fields, g_player, g_rts, g_world, un};
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_screens_ui_post_icon_bar_once(rec: *mut c_void);
-        pub fn ee_screens_sci_get() -> usize;
-        pub fn ee_screens_sci_set_blinking(blinking: bool);
-    }
-}
-
 /// The answer to world operation `op` (arguments `a`; `ctx` its context: an effect run's `EESMEffectRun*` for the
 /// run's statements), None for the C++ host's.
 pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
@@ -292,7 +281,9 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             #[cfg(not(test))]
             // SAFETY: live gUserInterface
             unsafe {
-                sys::ee_screens_ui_post_icon_bar_once((*core::ptr::addr_of!(super::globals::gUserInterface)).cast());
+                crate::screens::ui_objects_ffi::ee_screens_ui_post_icon_bar_once(
+                    (*core::ptr::addr_of!(super::globals::gUserInterface)).cast(),
+                );
             }
         }
         EE_SCENARIO_WY_SOUND_REGISTER => {
@@ -305,8 +296,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WY_SCI_FORM => {
             #[cfg(not(test))]
-            // SAFETY: live scenario info form
-            return Some(unsafe { sys::ee_screens_sci_get() } as i64);
+            return Some(crate::screens::sci_calls::ffi::ee_screens_sci_get() as i64);
             #[cfg(test)]
             return Some(0);
         }
@@ -329,10 +319,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WY_FORM_BLINK => {
             #[cfg(not(test))]
-            // SAFETY: live scenario info form
-            unsafe {
-                sys::ee_screens_sci_set_blinking(true);
-            }
+            crate::screens::sci_calls::ffi::ee_screens_sci_set_blinking(true);
         }
         _ => return None,
     }

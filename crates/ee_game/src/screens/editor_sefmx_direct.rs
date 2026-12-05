@@ -351,17 +351,11 @@ fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
 
 /// The world's camera's `SetOffsetTurn(sSefxTurn, immediate)` (`offset`) or `SetViewTurn(sSefxTurn, false)`.
 fn camera_turn(offset: bool, immediate: bool) {
-    use crate::app::camera_ffi::{ee_app_camera_set_offset_turn, ee_app_camera_set_view_turn};
     let t = *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let rec = crate::gamecpp::camera_io::fields();
-    let host = crate::gamecpp::camera_io::ee_gamecpp_camera_host;
-    // SAFETY: the world's camera (its record is the host's context too, as `&gWorld.mCameraControl` twice)
-    unsafe {
-        if offset {
-            ee_app_camera_set_offset_turn(rec, rec as *mut c_void, host, &t, immediate)
-        } else {
-            ee_app_camera_set_view_turn(rec, rec as *mut c_void, host, &t, immediate)
-        }
+    if offset {
+        crate::gamecpp::camera_io::set_offset_turn(&t, immediate);
+    } else {
+        crate::gamecpp::camera_io::set_view_turn(&t, immediate);
     }
 }
 

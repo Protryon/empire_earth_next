@@ -576,19 +576,6 @@ pub extern "C" fn ee_gamecpp_fw_placed(
     create(m, &a, handle)
 }
 
-/// CreateTransformationEffect: at a transformation.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_transformation(
-    m: *mut EeGfxEffectManager,
-    t: *const GeTransformation,
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> c_long {
-    // SAFETY: the caller's transformation
-    let a = EeGfxEffectArgs { transformation: unsafe { *t }, ..args(EeGfxEffectEntry::Transformation, effect) };
-    create(m, &a, handle)
-}
-
 /// CreateEffectBetween: between two points.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fw_between(

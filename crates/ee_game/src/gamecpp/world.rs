@@ -1811,12 +1811,11 @@ mod tests {
 pub(crate) mod direct {
     use super::P;
     #[cfg(not(test))]
-    use std::ffi::{c_long, c_ulong, c_void};
+    use std::ffi::{c_ulong, c_void};
 
     #[cfg(not(test))]
     extern "C" {
         fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long);
     }
 
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
@@ -1857,16 +1856,13 @@ pub(crate) mod direct {
     /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).
     pub fn scenario_round(op: u32) {
         #[cfg(not(test))]
-        // SAFETY: the world's live scenario manager
-        unsafe {
-            ee_scenario_en_round(
-                crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void,
-                op,
-                std::ptr::null(),
-                0,
-                0,
-            )
-        };
+        ee_sim::scenario::entry::ee_scenario_en_round(
+            crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void,
+            op,
+            std::ptr::null(),
+            0,
+            0,
+        );
         #[cfg(test)]
         panic!("no C++ in the tests (the scenario round {op})")
     }

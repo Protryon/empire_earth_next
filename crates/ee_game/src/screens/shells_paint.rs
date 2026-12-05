@@ -303,7 +303,7 @@ impl TerrainPaint {
         {
             let tab = c.call(EE_SCREENS_SH_TERRAIN_RUST, self.tab, 0);
             // SAFETY: the tab's Rust outlives its paint area (NULL: none)
-            unsafe { crate::screens::editor_terrain_ffi::ee_screens_setn_paint(tab as *const _, c.ctl) as i64 }
+            crate::screens::editor_terrain_ffi::ee_screens_setn_paint(tab as *const _, c.ctl) as i64
         }
         #[cfg(test)]
         {

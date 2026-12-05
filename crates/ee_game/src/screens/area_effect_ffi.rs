@@ -10,7 +10,7 @@ use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::AtomicBool;
 
 use ee_sim::tech::area_effect::{
-    is_immunity, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeCxxAreaEffect,
+    is_immunity, EeAreaEffectFields, EeAreaEffectList, EeCxxAreaEffect,
 };
 
 use crate::screens::ae_direct;
@@ -44,18 +44,6 @@ pub extern "C" fn ee_screens_ael_clear(list: *mut EeAreaEffectList) {
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_assign(list: *mut EeAreaEffectList, other: *const EeAreaEffectList) {
     ae_direct::ael_list_assign(list as usize, other as usize)
-}
-
-/// `&gAEManager`'s registration is its storage's (gamecpp global_objects.rs); its destructor: `Clear`, then its
-/// arrays freed.
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_destroy(manager: *mut EeAreaEffectManagerFields) {
-    obj::manager_clear(&mut Ffi, manager as usize);
-    // SAFETY: the live manager
-    unsafe {
-        (*manager).mTemplates.free();
-        (*manager).mEffects.free();
-    }
 }
 
 /// `Checksum()`: the location's bits, the player and the owner's id (0 without one).

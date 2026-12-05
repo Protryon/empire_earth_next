@@ -19,16 +19,10 @@ use super::sim_ops::{h, hd, hf, ht, EeSimDriverSim as O, UiLock};
 
 /// cbindgen:ignore
 mod sys {
-    // the sweeps' Rust (ee_sim units pick_sweep.rs, ag_sweep.rs, unit_sweep.rs, netmsg decisions.rs) and the AI
-    // manifest (cp_engine.rs)
     extern "C" {
         pub fn ee_units_select_pick_sweep();
         pub fn ee_units_fill_sweep();
-        pub fn ee_units_ag_sweep();
-        pub fn ee_units_unit_sweep(call: i64);
         pub fn ee_netmsg_capture_decision_sweep(rates: *const f32);
-        pub fn ee_cp_engine_ai_count() -> usize;
-        // the combat formulas' folded records (ee_sim combat capture_fold.rs)
         pub fn ee_combat_capture_fold_flush();
     }
 }
@@ -516,7 +510,7 @@ pub fn wonders(player: u64) -> c_long {
 
 /// The AI manifest's ids.
 pub fn engine_ids() -> Vec<String> {
-    (0..unsafe { sys::ee_cp_engine_ai_count() })
+    (0..crate::cp_engine::ee_cp_engine_ai_count())
         .map(|k| {
             let ai = crate::cp_engine::ee_cp_engine_ai_at(k);
             // SAFETY: the manifest's entry and its id (bytes, no terminator), alive for the program
@@ -884,8 +878,7 @@ pub fn sweep(kind: i32, arg: c_long) {
         EE_SIM_DRIVER_SWEEP_CALAMITIES => {
             calamity_capture::ee_gamecpp_capture_cast_calamities(arg); // --calamities
         }
-        // SAFETY: the unit sweep over the world views
-        EE_SIM_DRIVER_SWEEP_UNITS => unsafe { sys::ee_units_unit_sweep(arg as i64) }, // --unit-sweep
+        EE_SIM_DRIVER_SWEEP_UNITS => ee_sim::units::unit_sweep::ee_units_unit_sweep(arg as i64), // --unit-sweep
         EE_SIM_DRIVER_SWEEP_MINUTE => {
             // every game minute: the mini map's cells (MMSN; ee_game app world_capture.rs), the tile sight (TSGT)
             if crate::gamecpp::globals::have!(gMiniMap) {
@@ -926,8 +919,7 @@ fn end_sweep(arg: c_long) {
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
-        // SAFETY: the active groups' sweep over the world views (ee_sim units ag_sweep.rs)
-        unsafe { sys::ee_units_ag_sweep() };
+        ee_sim::units::ag_sweep::ee_units_ag_sweep();
         combat_flush();
         cap::ee_app_capture_close();
         return;

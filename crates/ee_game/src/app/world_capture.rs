@@ -17,7 +17,6 @@ use ee_sim::app::capture;
 
 use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
-use crate::app::minimap_ffi::ee_app_minimap_cell;
 
 /// MAPK: `EEMap::GetChecksum`'s cursor before, its result and the cursor after.
 #[no_mangle]
@@ -112,29 +111,18 @@ pub unsafe extern "C" fn ee_app_capture_minimap_snapshot(map: *const EeAppMiniMa
     if !capture::ee_app_capture_active() || map.is_null() {
         return;
     }
+    // SAFETY: live mini map for the duration of the snapshot
+    let m = unsafe { &*map };
     let mut r = Payload::default();
     for i in 0..0x1000u32 {
-        let mut count = 0u16;
-        let (mut dots, mut units) = (std::ptr::null(), std::ptr::null());
-        let (mut dot_count, mut unit_count): (c_long, c_long) = (0, 0);
-        // SAFETY: a live mini map, an index below 4096, live outputs
-        unsafe {
-            ee_app_minimap_cell(map, i as c_long, &mut count, &mut dots, &mut dot_count, &mut units, &mut unit_count)
-        };
+        let idx = i as usize;
         let pixel = if pixels.is_null() {
             0
         } else {
             // SAFETY: the caller's surface
             unsafe { *pixels.add(pitch as usize * (i & 0x3f) as usize + (i >> 6) as usize) }
         };
-        // SAFETY: the cell's lists (live until the mini map changes, not during this call)
-        let (dots, units) = unsafe {
-            (
-                std::slice::from_raw_parts(dots, dot_count as usize),
-                std::slice::from_raw_parts(units, unit_count as usize),
-            )
-        };
-        snapshot_cell(&mut r, i, count, pixel, dots, units);
+        snapshot_cell(&mut r, i, m.counts[idx], pixel, &m.dots[idx], &m.units[idx]);
     }
     capture::commit(tag(b"MMSN"), &r.0);
 }
