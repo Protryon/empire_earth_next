@@ -426,7 +426,7 @@ fn replay(lines: Vec<String>) {
         names: Mutex::new(Vec::new()),
     }));
     ME.with(|m| m.set(0));
-    let mut server: Option<Box<Server<Replay>>> = None;
+    let mut server: Option<Arc<Server<Replay>>> = None;
     let mut comms: Option<Arc<Comms>> = None;
     loop {
         let Some(line) = host.0.lines.lock().unwrap().pop_front() else { break };

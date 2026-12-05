@@ -542,7 +542,7 @@ impl ServerHost for SvFfiHost {
 }
 
 /// NESynchronousServer whole in Rust.
-pub struct EeNetServer(Box<Server<SvFfiHost>>);
+pub struct EeNetServer(std::sync::Arc<Server<SvFfiHost>>);
 
 fn sv<'a>(s: *const EeNetServer) -> &'a Server<SvFfiHost> {
     unsafe { &(*s).0 }

@@ -17,9 +17,9 @@
 //! message (the number was set past the stored ones) sends nothing (the original sent NULL). Transfers still queued when the manager is freed
 //! release their file specs (the original leaked them).
 
-use std::cell::UnsafeCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
+use std::sync::Mutex;
 
 use crate::net::rlock::RLock;
 
@@ -133,13 +133,9 @@ pub struct MsgMgr<H: Host> {
     pub host: H,
     s_lock: RLock,
     x_lock: RLock,
-    s: UnsafeCell<SState>,
-    x: UnsafeCell<XState>,
+    s: Mutex<SState>,
+    x: Mutex<XState>,
 }
-
-// The state is reached only under its lock and never across a call out (see the module's notes).
-unsafe impl<H: Host + Sync> Sync for MsgMgr<H> {}
-unsafe impl<H: Host + Send> Send for MsgMgr<H> {}
 
 impl SState {
     /// `GetSentMessage`: the ring entry of a message number, while it is one of the last 50
@@ -158,7 +154,7 @@ impl<H: Host> MsgMgr<H> {
             host,
             s_lock: RLock::new(),
             x_lock: RLock::new(),
-            s: UnsafeCell::new(SState {
+            s: Mutex::new(SState {
                 sent: vec![Sent::default(); RING],
                 current: 0,
                 clients: BTreeMap::new(),
@@ -166,21 +162,19 @@ impl<H: Host> MsgMgr<H> {
                 num_clients: 0,
                 force_ct: false,
             }),
-            x: UnsafeCell::new(XState { xfers: BTreeMap::new(), next_id: 1 }),
+            x: Mutex::new(XState { xfers: BTreeMap::new(), next_id: 1 }),
         }
     }
 
     /// The sent-message state, under its lock, for a closure that makes no call out.
     fn with_s<R>(&self, f: impl FnOnce(&mut SState) -> R) -> R {
         let _g = self.s_lock.lock();
-        // SAFETY: the lock is held, and no other borrow is alive: every borrow ends before any call out
-        f(unsafe { &mut *self.s.get() })
+        f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn with_x<R>(&self, f: impl FnOnce(&mut XState) -> R) -> R {
         let _g = self.x_lock.lock();
-        // SAFETY: as with_s
-        f(unsafe { &mut *self.x.get() })
+        f(&mut self.x.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The destructor: the stored messages released, the queued transfers' file specs freed.

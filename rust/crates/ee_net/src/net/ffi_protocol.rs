@@ -21,88 +21,222 @@ pub type EeNetPrSink = unsafe extern "C" fn(context: *mut c_void, bytes: *const 
 #[cfg(not(test))]
 mod sys {
     use super::EeNetPrSink;
+    use crate::net::tcp_host as h;
     use std::ffi::c_void;
-    extern "C" {
-        pub fn ee_tcp_activate() -> i32;
-        pub fn ee_tcp_deactivate() -> i32;
-        pub fn ee_tcp_is_valid() -> bool;
-        pub fn ee_tcp_get_status() -> i32;
-        pub fn ee_tcp_accept(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32;
-        pub fn ee_tcp_accept_for_xfer(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32;
-        pub fn ee_tcp_allow_new_connections(server: *mut *mut c_void, allow: bool);
-        pub fn ee_tcp_close_connection(connection: *mut *mut c_void) -> i32;
-        pub fn ee_tcp_close_server(server: *mut *mut c_void) -> i32;
-        #[allow(clippy::too_many_arguments)]
-        pub fn ee_tcp_connect(
-            name: *const u8,
-            name_length: usize,
-            host: *const u8,
-            host_length: usize,
-            address: *const u8,
-            address_length: usize,
-            kind: i32,
-            event: *mut c_void,
-            connection: *mut *mut c_void,
-            adapter: u32,
-        ) -> i32;
-        pub fn ee_tcp_connect_for_xfer(
-            host: *mut *mut c_void,
-            mode: i32,
-            event: *mut c_void,
-            connection: *mut *mut c_void,
-        ) -> i32;
-        pub fn ee_tcp_get_client_address(
-            server: *mut *mut c_void,
-            index: u32,
-            sink: EeNetPrSink,
-            context: *mut c_void,
-        ) -> i32;
-        pub fn ee_tcp_get_detected_game(
-            index: u32,
-            sink_name: EeNetPrSink,
-            context_name: *mut c_void,
-            sink_host: EeNetPrSink,
-            context_host: *mut c_void,
-            sink_address: EeNetPrSink,
-            context_address: *mut c_void,
-        ) -> i32;
-        pub fn ee_tcp_get_detected_game_count() -> u32;
-        pub fn ee_tcp_get_local_address(adapter: u32, sink: EeNetPrSink, context: *mut c_void);
-        pub fn ee_tcp_enumerate_adapters(sink: EeNetPrSink, context: *mut c_void) -> u32;
-        pub fn ee_tcp_is_alive(connection: *mut *mut c_void) -> bool;
-        #[allow(clippy::too_many_arguments)]
-        pub fn ee_tcp_publish(
-            name: *const u8,
-            name_length: usize,
-            address: *const u8,
-            address_length: usize,
-            flags: u32,
-            data_event: *mut c_void,
-            listen_event: *mut c_void,
-            accept_event: *mut c_void,
-            server: *mut *mut c_void,
-            flag55: bool,
-            announce: bool,
-            adapter: u32,
-        ) -> i32;
-        pub fn ee_tcp_receive(connection: *mut *mut c_void, size: u32, buffer: *mut u8, received: *mut u32) -> i32;
-        pub fn ee_tcp_receive_from(
-            server: *mut *mut c_void,
-            size: u32,
-            buffer: *mut u8,
-            received: *mut u32,
-            index: *mut u32,
-        ) -> i32;
-        pub fn ee_tcp_reset_client_connection(server: *mut *mut c_void, index: u32);
-        pub fn ee_tcp_reset_xfer(server: *mut *mut c_void);
-        pub fn ee_tcp_search_for_game(name: *const u8, length: usize, start: bool) -> i32;
-        pub fn ee_tcp_send(connection: *mut *mut c_void, data: *mut u8, length: u32) -> i32;
-        pub fn ee_tcp_send_single(host: *const u8, host_length: usize, port: u32, data: *const u8, length: u32) -> i32;
-        pub fn ee_tcp_send_to(server: *mut *mut c_void, index: u32, data: *mut u8, length: u32) -> i32;
-        pub fn ee_tcp_xfer_receive(size: u32, buffer: *mut u8, received: *mut u32) -> i32;
-        pub fn ee_tcp_xfer_send_to(server: *mut *mut c_void, index: u32, data: *const u8, length: u32) -> i32;
-        /// `TSEvent::GetHandle` (a `TSEvent*` is the Rust event, ee_ts)
-        pub fn ee_ts_event_handle(event: *const c_void) -> *mut c_void;
+
+    unsafe fn slice<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+        if len == 0 || ptr.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts(ptr, len)
+        }
+    }
+    unsafe fn slice_mut<'a>(ptr: *mut u8, len: usize) -> &'a mut [u8] {
+        if len == 0 || ptr.is_null() {
+            &mut []
+        } else {
+            std::slice::from_raw_parts_mut(ptr, len)
+        }
+    }
+    unsafe fn give(sink: EeNetPrSink, context: *mut c_void, data: &[u8]) {
+        sink(context, data.as_ptr(), data.len());
+    }
+
+    pub fn ee_tcp_activate() -> i32 {
+        h::activate()
+    }
+    pub fn ee_tcp_deactivate() -> i32 {
+        h::deactivate()
+    }
+    pub fn ee_tcp_is_valid() -> bool {
+        h::is_valid()
+    }
+    pub fn ee_tcp_get_status() -> i32 {
+        h::get_status()
+    }
+    pub unsafe fn ee_tcp_accept(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32 {
+        let (r, c) = h::accept(*server);
+        *connection = c;
+        r
+    }
+    pub unsafe fn ee_tcp_accept_for_xfer(server: *mut *mut c_void, connection: *mut *mut c_void) -> i32 {
+        let (r, c) = h::accept_for_xfer(*server);
+        *connection = c;
+        r
+    }
+    pub unsafe fn ee_tcp_allow_new_connections(server: *mut *mut c_void, allow: bool) {
+        h::allow_new_connections(*server, allow);
+    }
+    pub unsafe fn ee_tcp_close_connection(connection: *mut *mut c_void) -> i32 {
+        let r = h::close_connection(*connection);
+        if r == 0 {
+            *connection = std::ptr::null_mut();
+        }
+        r
+    }
+    pub unsafe fn ee_tcp_close_server(server: *mut *mut c_void) -> i32 {
+        let r = h::close_server(*server);
+        if r == 0 {
+            *server = std::ptr::null_mut();
+        }
+        r
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ee_tcp_connect(
+        name: *const u8,
+        name_length: usize,
+        host: *const u8,
+        host_length: usize,
+        address: *const u8,
+        address_length: usize,
+        kind: i32,
+        event: *mut c_void,
+        connection: *mut *mut c_void,
+        adapter: u32,
+    ) -> i32 {
+        let (r, c) = h::connect(
+            slice(name, name_length),
+            slice(host, host_length),
+            slice(address, address_length),
+            kind,
+            event as usize,
+            adapter,
+        );
+        *connection = c;
+        r
+    }
+    pub unsafe fn ee_tcp_connect_for_xfer(
+        host: *mut *mut c_void,
+        mode: i32,
+        event: *mut c_void,
+        connection: *mut *mut c_void,
+    ) -> i32 {
+        let (r, c) = h::connect_for_xfer(*host, mode, event as usize);
+        *connection = c;
+        r
+    }
+    pub unsafe fn ee_tcp_get_client_address(
+        server: *mut *mut c_void,
+        index: u32,
+        sink: EeNetPrSink,
+        context: *mut c_void,
+    ) -> i32 {
+        let (r, addr) = h::get_client_address(*server, index);
+        if r == 0 {
+            give(sink, context, &addr);
+        }
+        r
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ee_tcp_get_detected_game(
+        index: u32,
+        sink_name: EeNetPrSink,
+        context_name: *mut c_void,
+        sink_host: EeNetPrSink,
+        context_host: *mut c_void,
+        sink_address: EeNetPrSink,
+        context_address: *mut c_void,
+    ) -> i32 {
+        match h::get_detected_game(index) {
+            Some(g) => {
+                give(sink_name, context_name, &g.name);
+                give(sink_host, context_host, &g.host);
+                give(sink_address, context_address, &g.address);
+                0
+            }
+            None => ee_net_tcp::plugin::BAD_INDEX,
+        }
+    }
+    pub fn ee_tcp_get_detected_game_count() -> u32 {
+        h::get_detected_game_count()
+    }
+    pub unsafe fn ee_tcp_get_local_address(adapter: u32, sink: EeNetPrSink, context: *mut c_void) {
+        let addr = h::get_local_address(adapter);
+        give(sink, context, &addr);
+    }
+    pub unsafe fn ee_tcp_enumerate_adapters(sink: EeNetPrSink, context: *mut c_void) -> u32 {
+        let adapters = h::enumerate_adapters();
+        for a in &adapters {
+            give(sink, context, a);
+        }
+        adapters.len() as u32
+    }
+    pub unsafe fn ee_tcp_is_alive(connection: *mut *mut c_void) -> bool {
+        h::is_alive(*connection)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ee_tcp_publish(
+        name: *const u8,
+        name_length: usize,
+        address: *const u8,
+        address_length: usize,
+        flags: u32,
+        data_event: *mut c_void,
+        listen_event: *mut c_void,
+        accept_event: *mut c_void,
+        server: *mut *mut c_void,
+        flag55: bool,
+        announce: bool,
+        adapter: u32,
+    ) -> i32 {
+        let (r, s) = h::publish(
+            slice(name, name_length),
+            slice(address, address_length),
+            flags,
+            data_event as usize,
+            listen_event as usize,
+            accept_event as usize,
+            flag55,
+            announce,
+            adapter,
+        );
+        *server = s;
+        r
+    }
+    pub unsafe fn ee_tcp_receive(connection: *mut *mut c_void, size: u32, buffer: *mut u8, received: *mut u32) -> i32 {
+        h::receive(*connection, slice_mut(buffer, size as usize), &mut *received)
+    }
+    pub unsafe fn ee_tcp_receive_from(
+        server: *mut *mut c_void,
+        size: u32,
+        buffer: *mut u8,
+        received: *mut u32,
+        index: *mut u32,
+    ) -> i32 {
+        h::receive_from(*server, slice_mut(buffer, size as usize), &mut *received, &mut *index)
+    }
+    pub unsafe fn ee_tcp_reset_client_connection(server: *mut *mut c_void, index: u32) {
+        h::reset_client_connection(*server, index);
+    }
+    pub unsafe fn ee_tcp_reset_xfer(server: *mut *mut c_void) {
+        h::reset_xfer(*server);
+    }
+    pub unsafe fn ee_tcp_search_for_game(name: *const u8, length: usize, start: bool) -> i32 {
+        h::search_for_game(slice(name, length), start)
+    }
+    pub unsafe fn ee_tcp_send(connection: *mut *mut c_void, data: *mut u8, length: u32) -> i32 {
+        h::send(*connection, slice_mut(data, length as usize))
+    }
+    pub unsafe fn ee_tcp_send_single(
+        host: *const u8,
+        host_length: usize,
+        port: u32,
+        data: *const u8,
+        length: u32,
+    ) -> i32 {
+        h::send_single(slice(host, host_length), port, slice(data, length as usize))
+    }
+    pub unsafe fn ee_tcp_send_to(server: *mut *mut c_void, index: u32, data: *mut u8, length: u32) -> i32 {
+        h::send_to(*server, index, slice_mut(data, length as usize))
+    }
+    pub unsafe fn ee_tcp_xfer_receive(size: u32, buffer: *mut u8, received: *mut u32) -> i32 {
+        h::xfer_receive(slice_mut(buffer, size as usize), &mut *received)
+    }
+    pub unsafe fn ee_tcp_xfer_send_to(server: *mut *mut c_void, index: u32, data: *mut u8, length: u32) -> i32 {
+        h::xfer_send_to(*server, index, slice(data, length as usize))
+    }
+    pub unsafe fn ee_ts_event_handle(event: *const c_void) -> *mut c_void {
+        ee_base::ts::ee_ts_event_handle(event.cast())
     }
 }
 #[cfg(test)]
@@ -152,7 +286,7 @@ unsafe fn handle(event: *const c_void) -> *mut c_void {
 pub extern "C" fn ee_net_pr_new() -> *mut EeNetProtocol {
     let p = Box::into_raw(Box::new(EeNetProtocol { sent: AtomicU32::new(0), received: AtomicU32::new(0) }));
     registry().push(p as usize);
-    unsafe { ee_tcp_activate() };
+    ee_tcp_activate();
     p
 }
 
@@ -174,7 +308,7 @@ pub unsafe extern "C" fn ee_net_pr_free(p: *mut EeNetProtocol) {
 #[no_mangle]
 pub extern "C" fn ee_net_pr_initialize() -> i32 {
     let p = ee_net_pr_new();
-    if !unsafe { ee_tcp_is_valid() } {
+    if !ee_tcp_is_valid() {
         unsafe { ee_net_pr_free(p) };
     }
     if ee_net_pr_count() > 0 {

@@ -44,19 +44,19 @@ pub mod stub {
         String::from_utf8_lossy(std::slice::from_raw_parts(p, n)).into_owned()
     }
 
-    pub unsafe fn ee_tcp_activate() -> i32 {
+    pub fn ee_tcp_activate() -> i32 {
         log("activate".into());
         answer()
     }
-    pub unsafe fn ee_tcp_deactivate() -> i32 {
+    pub fn ee_tcp_deactivate() -> i32 {
         log("deactivate".into());
         answer()
     }
-    pub unsafe fn ee_tcp_is_valid() -> bool {
+    pub fn ee_tcp_is_valid() -> bool {
         log("is_valid".into());
         answer() == 0
     }
-    pub unsafe fn ee_tcp_get_status() -> i32 {
+    pub fn ee_tcp_get_status() -> i32 {
         log("status".into());
         answer()
     }

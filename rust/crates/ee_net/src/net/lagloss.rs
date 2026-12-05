@@ -14,7 +14,6 @@
 //! Kept as the original did: messages still lagged when the lag is turned off without a flush, or when the
 //! simulator is freed, are never released.
 
-use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
@@ -30,7 +29,7 @@ pub struct LagLoss<H: QHost> {
     pub host: H,
     lock: RLock,
     /// (release time, message), sorted by time
-    list: UnsafeCell<Vec<(u32, Msg)>>,
+    list: Mutex<Vec<(u32, Msg)>>,
     random: Mutex<URandom>,
     thread: AtomicUsize,
     queue_changed: AtomicUsize,
@@ -47,9 +46,6 @@ pub struct LagLoss<H: QHost> {
     flush_on_disable: AtomicBool,
 }
 
-// The list is reached only under `lock`, never across a call out except where the original held its lock.
-unsafe impl<H: QHost + Sync> Sync for LagLoss<H> {}
-
 impl<H: QHost> LagLoss<H> {
     /// The constructor: lag and loss off, the series seeded with the clock (as stored: a 0 stays 0).
     pub fn new(host: H) -> Self {
@@ -57,7 +53,7 @@ impl<H: QHost> LagLoss<H> {
         LagLoss {
             host,
             lock: RLock::new(),
-            list: UnsafeCell::new(Vec::new()),
+            list: Mutex::new(Vec::new()),
             random: Mutex::new(URandom { seed }),
             thread: AtomicUsize::new(0),
             queue_changed: AtomicUsize::new(0),
@@ -83,8 +79,7 @@ impl<H: QHost> LagLoss<H> {
     }
 
     fn with_list<R>(&self, f: impl FnOnce(&mut Vec<(u32, Msg)>) -> R) -> R {
-        // SAFETY: callers hold `lock`; `f` makes no call out
-        f(unsafe { &mut *self.list.get() })
+        f(&mut self.list.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn roll(&self) -> f32 {

@@ -14,10 +14,9 @@
 //! members (the game's `EEServer` overrides them), the base class's fields and the published name, all reached
 //! through the host.
 
-use std::cell::UnsafeCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::net::ffi::EeNetMmOp;
 use crate::net::msgmgr::MsgMgr;
@@ -164,18 +163,14 @@ pub trait ServerHost: QHost {
     fn process_system_message(&self, m: Msg);
 }
 
-/// A pointer back to the server for the objects it owns (it frees them first)
+/// A weak pointer back to the server for the objects it owns (it frees them first)
 pub struct Back<H: ServerHost + 'static> {
-    srv: *const Server<H>,
+    srv: Weak<Server<H>>,
 }
 
-unsafe impl<H: ServerHost> Send for Back<H> {}
-unsafe impl<H: ServerHost> Sync for Back<H> {}
-
 impl<H: ServerHost> Back<H> {
-    fn s(&self) -> &Server<H> {
-        // SAFETY: the server outlives the objects it owns and is shared by its threads as the original was
-        unsafe { &*self.srv }
+    fn s(&self) -> Arc<Server<H>> {
+        self.srv.upgrade().expect("server outlives its owned objects")
     }
 }
 
@@ -505,16 +500,16 @@ pub struct Server<H: ServerHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    mm: UnsafeCell<Option<MsgMgr<MmVia<Back<H>>>>>,
-    tune: UnsafeCell<Option<Tune<Back<H>>>>,
-    rec: UnsafeCell<Option<RecPlay<Back<H>>>>,
+    mm: OnceLock<MsgMgr<MmVia<Back<H>>>>,
+    tune: OnceLock<Tune<Back<H>>>,
+    rec: OnceLock<RecPlay<Back<H>>>,
     /// mChecksumResponses and mOOSSlots under mChecksumResponsesLock
     checks: Mutex<Checks>,
     is_oos: AtomicBool,
     inputs_lock: RLock,
-    inputs: UnsafeCell<VecDeque<Msg>>,
+    inputs: Mutex<VecDeque<Msg>>,
     s2aw_lock: RLock,
-    s2aw: UnsafeCell<Vec<S2aw>>,
+    s2aw: Mutex<Vec<S2aw>>,
     pause_lock: RLock,
     sct_lock: RLock,
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
@@ -557,26 +552,22 @@ pub struct Server<H: ServerHost + 'static> {
     processing_s2aw: AtomicBool,
 }
 
-// The queues are reached only under their locks, never across a call out; the owned objects are set once by the
-// constructor and only read after.
-unsafe impl<H: ServerHost + Sync> Sync for Server<H> {}
-
 impl<H: ServerHost> Server<H> {
     /// The constructor: protocol 0, the fields, the message manager with the server's own slot, the tuning, four
     /// events and Publish ("EEService"); published, the threads' events and the recorder passing.
-    pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Box<Self> {
-        let s = Box::new(Server {
+    pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
+        let s = Arc::new(Server {
             host,
             comms,
-            mm: UnsafeCell::new(None),
-            tune: UnsafeCell::new(None),
-            rec: UnsafeCell::new(None),
+            mm: OnceLock::new(),
+            tune: OnceLock::new(),
+            rec: OnceLock::new(),
             checks: Mutex::new(Checks::default()),
             is_oos: AtomicBool::new(false),
             inputs_lock: RLock::new(),
-            inputs: UnsafeCell::new(VecDeque::new()),
+            inputs: Mutex::new(VecDeque::new()),
             s2aw_lock: RLock::new(),
-            s2aw: UnsafeCell::new(Vec::new()),
+            s2aw: Mutex::new(Vec::new()),
             pause_lock: RLock::new(),
             sct_lock: RLock::new(),
             send_to_slot: Mutex::new(BTreeMap::new()),
@@ -627,14 +618,13 @@ impl<H: ServerHost> Server<H> {
         s.protocol.store(protocol, SeqCst);
         s.verify(r == ERROR_OK, 140);
         s.verify((a.max_players as u32) < 0xff + 1, 149);
-        let me: *const Server<H> = &*s;
-        let mm = MsgMgr::new(MmVia(Back { srv: me }));
-        // SAFETY: set once, before any reader
-        unsafe { *s.mm.get() = Some(mm) };
+        let me = Arc::downgrade(&s);
+        let mm = MsgMgr::new(MmVia(Back { srv: me.clone() }));
+        let _ = s.mm.set(mm);
         s.mm().register_slot(SLOT_SERVER);
         s.application_start_time.store(s.host.time(), SeqCst);
-        let tune = Tune::new(Back { srv: me }, a.send_interval_decrement);
-        unsafe { *s.tune.get() = Some(tune) };
+        let tune = Tune::new(Back { srv: me.clone() }, a.send_interval_decrement);
+        let _ = s.tune.set(tune);
         for (e, line) in EVENTS_BEFORE_PUBLISH {
             s.new_event(e, line);
         }
@@ -650,7 +640,7 @@ impl<H: ServerHost> Server<H> {
             s.new_event(e, line);
         }
         let rec = RecPlay::new(Back { srv: me });
-        unsafe { *s.rec.get() = Some(rec) };
+        let _ = s.rec.set(rec);
         s.rec().unwrap().pass_mode();
         s
     }
@@ -686,15 +676,14 @@ impl<H: ServerHost> Server<H> {
     }
 
     pub fn mm(&self) -> &MsgMgr<MmVia<Back<H>>> {
-        // SAFETY: set by the constructor
-        unsafe { (*self.mm.get()).as_ref().unwrap() }
+        self.mm.get().unwrap()
     }
     pub fn tune(&self) -> &Tune<Back<H>> {
-        unsafe { (*self.tune.get()).as_ref().unwrap() }
+        self.tune.get().unwrap()
     }
     /// The recorder (none when the server was not published)
     pub fn rec(&self) -> Option<&RecPlay<Back<H>>> {
-        unsafe { (*self.rec.get()).as_ref() }
+        self.rec.get()
     }
     fn ev(&self, i: usize) -> Ev {
         self.events[i].load(SeqCst)
@@ -714,12 +703,10 @@ impl<H: ServerHost> Server<H> {
         }
     }
     fn with_inputs<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
-        // SAFETY: callers hold inputs_lock; `f` makes no call out
-        f(unsafe { &mut *self.inputs.get() })
+        f(&mut self.inputs.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn with_s2aw<R>(&self, f: impl FnOnce(&mut Vec<S2aw>) -> R) -> R {
-        // SAFETY: callers hold s2aw_lock; `f` makes no call out
-        f(unsafe { &mut *self.s2aw.get() })
+        f(&mut self.s2aw.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn checks(&self) -> std::sync::MutexGuard<'_, Checks> {
         self.checks.lock().unwrap_or_else(|e| e.into_inner())

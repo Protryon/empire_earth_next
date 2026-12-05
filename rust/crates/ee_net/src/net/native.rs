@@ -18,28 +18,58 @@ type ThreadFn = Option<unsafe extern "C" fn(*mut c_void) -> c_ulong>;
 mod sys {
     use super::ThreadFn;
     use std::ffi::{c_char, c_long, c_void};
-    extern "C" {
-        pub fn ee_time_get() -> u32;
-        pub fn ee_ts_event_new(out: *mut *mut c_void, manual: bool) -> c_long;
-        pub fn ee_ts_event_free(event: *mut c_void);
-        pub fn ee_ts_event_set(event: *const c_void) -> c_long;
-        pub fn ee_ts_event_clear(event: *const c_void) -> c_long;
-        pub fn ee_ts_event_wait(event: *const c_void, timeout: u32) -> c_long;
-        pub fn ee_ts_event_wait_any(events: *const *const c_void, count: u32, timeout: u32) -> i32;
-        pub fn ee_ts_thread_new(
-            out: *mut *mut c_void,
-            f: ThreadFn,
-            p: *mut c_void,
-            stack: u32,
-            suspended: bool,
-        ) -> c_long;
-        pub fn ee_ts_thread_free(thread: *mut c_void) -> c_long;
-        pub fn ee_ts_thread_set_priority(thread: *const c_void, priority: i32) -> c_long;
-        pub fn ee_ts_thread_set_name(thread: *const c_void, name: *const c_char);
-        pub fn PlatSleep(milliseconds: u32);
-        pub fn ee_error_verify(file: *const c_char, line: std::ffi::c_ulong, expression: *const c_char);
-        pub fn ee_util_fp_set_precision(precision: std::ffi::c_ulong);
-        pub fn ee_util_fp_check();
+
+    pub fn ee_time_get() -> u32 {
+        ee_base::time::ee_time_get()
+    }
+    pub unsafe fn ee_ts_event_new(out: *mut *mut c_void, manual: bool) -> c_long {
+        ee_base::ts::ee_ts_event_new(out.cast(), manual)
+    }
+    pub unsafe fn ee_ts_event_free(event: *mut c_void) {
+        ee_base::ts::ee_ts_event_free(event.cast())
+    }
+    pub unsafe fn ee_ts_event_set(event: *const c_void) -> c_long {
+        ee_base::ts::ee_ts_event_set(event.cast())
+    }
+    pub unsafe fn ee_ts_event_clear(event: *const c_void) -> c_long {
+        ee_base::ts::ee_ts_event_clear(event.cast())
+    }
+    pub unsafe fn ee_ts_event_wait(event: *const c_void, timeout: u32) -> c_long {
+        ee_base::ts::ee_ts_event_wait(event.cast(), timeout)
+    }
+    pub unsafe fn ee_ts_event_wait_any(events: *const *const c_void, count: u32, timeout: u32) -> i32 {
+        ee_base::ts::ee_ts_event_wait_any(events.cast(), count, timeout)
+    }
+    pub unsafe fn ee_ts_thread_new(
+        out: *mut *mut c_void,
+        f: ThreadFn,
+        p: *mut c_void,
+        stack: u32,
+        suspended: bool,
+    ) -> c_long {
+        ee_base::ts::ee_ts_thread_new(out.cast(), f, p, stack, suspended)
+    }
+    pub unsafe fn ee_ts_thread_free(thread: *mut c_void) -> c_long {
+        ee_base::ts::ee_ts_thread_free(thread.cast())
+    }
+    pub unsafe fn ee_ts_thread_set_priority(thread: *const c_void, priority: i32) -> c_long {
+        ee_base::ts::ee_ts_thread_set_priority(thread.cast(), priority)
+    }
+    pub unsafe fn ee_ts_thread_set_name(thread: *const c_void, name: *const c_char) {
+        ee_base::ts::ee_ts_thread_set_name(thread.cast(), name)
+    }
+    #[allow(non_snake_case)]
+    pub fn PlatSleep(milliseconds: u32) {
+        ee_base::plat_core::time::PlatSleep(milliseconds)
+    }
+    pub unsafe fn ee_error_verify(file: *const c_char, line: std::ffi::c_ulong, expression: *const c_char) {
+        ee_base::error::ee_error_verify(file, line, expression)
+    }
+    pub fn ee_util_fp_set_precision(precision: std::ffi::c_ulong) {
+        ee_base::util::ee_util_fp_set_precision(precision)
+    }
+    pub fn ee_util_fp_check() {
+        ee_base::util::ee_util_fp_check()
     }
 }
 
@@ -49,7 +79,7 @@ mod sys {
 mod sys {
     use super::ThreadFn;
     use std::ffi::{c_char, c_long, c_void};
-    pub unsafe fn ee_time_get() -> u32 {
+    pub fn ee_time_get() -> u32 {
         unreachable!()
     }
     pub unsafe fn ee_ts_event_new(_: *mut *mut c_void, _: bool) -> c_long {
@@ -82,16 +112,16 @@ mod sys {
     pub unsafe fn ee_ts_thread_set_name(_: *const c_void, _: *const c_char) {
         unreachable!()
     }
-    pub unsafe fn PlatSleep(_: u32) {
+    pub fn PlatSleep(_: u32) {
         unreachable!()
     }
     pub unsafe fn ee_error_verify(_: *const c_char, _: std::ffi::c_ulong, _: *const c_char) {
         unreachable!()
     }
-    pub unsafe fn ee_util_fp_set_precision(_: std::ffi::c_ulong) {
+    pub fn ee_util_fp_set_precision(_: std::ffi::c_ulong) {
         unreachable!()
     }
-    pub unsafe fn ee_util_fp_check() {
+    pub fn ee_util_fp_check() {
         unreachable!()
     }
 }
@@ -103,7 +133,7 @@ const PRIORITY_TIME_CRITICAL: i32 = 15;
 
 /// `TMGetTime()`
 pub fn time() -> u32 {
-    unsafe { ee_time_get() }
+    ee_time_get()
 }
 
 /// `TSScheduler::CreateEvent(out)` (manually reset): NULL when it failed
@@ -147,7 +177,7 @@ pub fn thread_priority(t: Thr) {
 
 /// `PlatSleep(ms)`
 pub fn sleep(ms: u32) {
-    unsafe { PlatSleep(ms) }
+    PlatSleep(ms)
 }
 
 /// `SetName(name)`
@@ -178,12 +208,12 @@ pub fn verify(unit: u32, line: u32) {
 
 /// `UMSetFloatingPointPrecision(kFPPrecision53)`: a queue thread's start
 pub fn fpu_start() {
-    unsafe { ee_util_fp_set_precision(0x10000) }
+    ee_util_fp_set_precision(0x10000)
 }
 
 /// `ee_util_fp_check()`
 pub fn fpu_check() {
-    unsafe { ee_util_fp_check() }
+    ee_util_fp_check()
 }
 
 macro_rules! entries {

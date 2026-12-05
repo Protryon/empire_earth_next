@@ -441,7 +441,7 @@ fn replay(lines: Vec<String>) {
         client: Mutex::new(0),
     }));
     ME.with(|m| m.set(0));
-    let mut client: Option<Box<Client<Replay>>> = None;
+    let mut client: Option<Arc<Client<Replay>>> = None;
     // the C++ base class's fields (the driver's "base" steps set them)
     let comms = Arc::new(Comms::new(0));
     loop {

@@ -41,7 +41,7 @@ pub mod rlock;
 /// cbindgen:ignore
 pub mod server;
 #[cfg(not(test))]
-pub mod tcp_ffi;
+pub mod tcp_host;
 /// cbindgen:ignore
 pub mod tune;
 

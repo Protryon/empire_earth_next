@@ -446,7 +446,7 @@ impl ClientHost for ClFfiHost {
 }
 
 /// The lock-step client (`NESynchronousClient`).
-pub struct EeNetClient(Box<Client<ClFfiHost>>);
+pub struct EeNetClient(std::sync::Arc<Client<ClFfiHost>>);
 
 fn cl<'a>(c: *const EeNetClient) -> &'a Client<ClFfiHost> {
     unsafe { &(*c).0 }

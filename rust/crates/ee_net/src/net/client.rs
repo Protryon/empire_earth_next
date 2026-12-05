@@ -11,10 +11,9 @@
 //! without a lock. The C++ class keeps the type callers hold, its virtual members (the game's `EEClient` overrides
 //! them) and the base class's fields, all reached through the host.
 
-use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
@@ -168,75 +167,67 @@ pub trait ClientHost: QHost {
 /// The queues' host: the client's, except that their callbacks are the client's methods and their threads the
 /// client's kinds.
 pub struct ClientQ<H: ClientHost + 'static> {
-    client: *const Client<H>,
+    client: Weak<Client<H>>,
 }
 
-// The client outlives its queues (it frees them first) and is shared by its threads as the original was.
-unsafe impl<H: ClientHost> Send for ClientQ<H> {}
-unsafe impl<H: ClientHost> Sync for ClientQ<H> {}
-
 impl<H: ClientHost> ClientQ<H> {
-    fn c(&self) -> &Client<H> {
-        // SAFETY: see above
-        unsafe { &*self.client }
-    }
-    fn h(&self) -> &H {
-        &self.c().host
+    fn c(&self) -> Arc<Client<H>> {
+        self.client.upgrade().expect("client outlives its queues")
     }
 }
 
 impl<H: ClientHost> QHost for ClientQ<H> {
     fn time(&self) -> u32 {
-        self.h().time()
+        self.c().host.time()
     }
     fn verify(&self, unit: u32, line: u32) {
-        self.h().verify(unit, line)
+        self.c().host.verify(unit, line)
     }
     fn fpu_start(&self) {
-        self.h().fpu_start()
+        self.c().host.fpu_start()
     }
     fn fpu_check(&self) {
-        self.h().fpu_check()
+        self.c().host.fpu_check()
     }
     fn event_new(&self) -> Ev {
-        self.h().event_new()
+        self.c().host.event_new()
     }
     fn event_free(&self, e: Ev) {
-        self.h().event_free(e)
+        self.c().host.event_free(e)
     }
     fn event_set(&self, e: Ev) {
-        self.h().event_set(e)
+        self.c().host.event_set(e)
     }
     fn event_clear(&self, e: Ev) {
-        self.h().event_clear(e)
+        self.c().host.event_clear(e)
     }
     fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.h().event_wait(e, timeout)
+        self.c().host.event_wait(e, timeout)
     }
     fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
         let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
-        self.h().thread_new(kind, obj, out)
+        self.c().host.thread_new(kind, obj, out)
     }
     fn thread_name(&self, t: Thr, name: &str) {
-        self.h().thread_name(t, name)
+        self.c().host.thread_name(t, name)
     }
     fn thread_free(&self, t: Thr) {
-        self.h().thread_free(t)
+        self.c().host.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
-        self.h().msg_reference(m)
+        self.c().host.msg_reference(m)
     }
     fn msg_dereference(&self, m: Msg) {
-        self.h().msg_dereference(m)
+        self.c().host.msg_dereference(m)
     }
     fn msg_export_size(&self, m: Msg) -> u32 {
-        self.h().msg_export_size(m)
+        self.c().host.msg_export_size(m)
     }
     fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32 {
-        self.h().msg_export(m, buf)
+        self.c().host.msg_export(m, buf)
     }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        self.h().msg_from_bytes(data)
+        self.c().host.msg_from_bytes(data)
     }
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         let c = self.c();
@@ -253,28 +244,28 @@ impl<H: ClientHost> QHost for ClientQ<H> {
         }
     }
     fn file_create(&self, f: FileH) -> i32 {
-        self.h().file_create(f)
+        self.c().host.file_create(f)
     }
     fn file_delete(&self, f: FileH) -> i32 {
-        self.h().file_delete(f)
+        self.c().host.file_delete(f)
     }
     fn file_open(&self, f: FileH, access: u32) -> i32 {
-        self.h().file_open(f, access)
+        self.c().host.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {
-        self.h().file_close(f)
+        self.c().host.file_close(f)
     }
     fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
-        self.h().file_write(f, data)
+        self.c().host.file_write(f, data)
     }
     fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
-        self.h().file_write_u32(f, value)
+        self.c().host.file_write_u32(f, value)
     }
     fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
-        self.h().file_read_u32(f, value)
+        self.c().host.file_read_u32(f, value)
     }
     fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
-        self.h().file_read(f, buf)
+        self.c().host.file_read(f, buf)
     }
 }
 
@@ -303,12 +294,12 @@ pub struct Client<H: ClientHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    lag: UnsafeCell<Option<LagLoss<ClientQ<H>>>>,
-    rec: UnsafeCell<Option<RecPlay<ClientQ<H>>>>,
+    lag: OnceLock<LagLoss<ClientQ<H>>>,
+    rec: OnceLock<RecPlay<ClientQ<H>>>,
     incoming_lock: RLock,
-    incoming: UnsafeCell<VecDeque<Msg>>,
+    incoming: Mutex<VecDeque<Msg>>,
     outgoing_lock: RLock,
-    outgoing: UnsafeCell<VecDeque<Msg>>,
+    outgoing: Mutex<VecDeque<Msg>>,
     last_tick_response: AtomicUsize,
     protocol: AtomicUsize,
     connection: AtomicUsize,
@@ -327,14 +318,10 @@ pub struct Client<H: ClientHost + 'static> {
     my_send_to_slot: AtomicU8,
 }
 
-// The queues are reached only under their locks, never across a call out; the queue objects are set once by the
-// constructor and only read after.
-unsafe impl<H: ClientHost + Sync> Sync for Client<H> {}
-
 impl<H: ClientHost> Client<H> {
     /// The constructor: protocol 0, the threads' events, the lag simulator with lag and loss off, the recorder
     /// passing, the receive thread allowed to go.
-    pub fn new(host: H, comms: Arc<Comms>) -> Box<Self> {
+    pub fn new(host: H, comms: Arc<Comms>) -> Arc<Self> {
         if host.protocol_count() == 0 {
             host.verify(UNIT, 38);
         }
@@ -350,15 +337,15 @@ impl<H: ClientHost> Client<H> {
                 host.verify(UNIT, 57 + i as u32);
             }
         }
-        let c = Box::new(Client {
+        let c = Arc::new(Client {
             host,
             comms,
-            lag: UnsafeCell::new(None),
-            rec: UnsafeCell::new(None),
+            lag: OnceLock::new(),
+            rec: OnceLock::new(),
             incoming_lock: RLock::new(),
-            incoming: UnsafeCell::new(VecDeque::new()),
+            incoming: Mutex::new(VecDeque::new()),
             outgoing_lock: RLock::new(),
-            outgoing: UnsafeCell::new(VecDeque::new()),
+            outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: AtomicUsize::new(0),
             protocol: AtomicUsize::new(protocol),
             connection: AtomicUsize::new(0),
@@ -376,15 +363,14 @@ impl<H: ClientHost> Client<H> {
             num_connection_trys: AtomicU32::new(0),
             my_send_to_slot: AtomicU8::new(SLOT_NONE),
         });
-        let me: *const Client<H> = &*c;
-        let lag = LagLoss::new(ClientQ { client: me });
-        // SAFETY: set once, before any reader
-        unsafe { *c.lag.get() = Some(lag) };
+        let me = Arc::downgrade(&c);
+        let lag = LagLoss::new(ClientQ { client: me.clone() });
+        let _ = c.lag.set(lag);
         c.lag().disable_lag(false);
         c.lag().disable_receive_loss();
         c.lag().disable_send_loss();
         let rec = RecPlay::new(ClientQ { client: me });
-        unsafe { *c.rec.get() = Some(rec) };
+        let _ = c.rec.set(rec);
         c.rec().pass_mode();
         c.host.event_set(c.ev(EV_RECEIVE_CAN_GO));
         c
@@ -408,11 +394,10 @@ impl<H: ClientHost> Client<H> {
     }
 
     pub fn lag(&self) -> &LagLoss<ClientQ<H>> {
-        // SAFETY: set by the constructor
-        unsafe { (*self.lag.get()).as_ref().unwrap() }
+        self.lag.get().unwrap()
     }
     pub fn rec(&self) -> &RecPlay<ClientQ<H>> {
-        unsafe { (*self.rec.get()).as_ref().unwrap() }
+        self.rec.get().unwrap()
     }
     fn ev(&self, i: usize) -> Ev {
         self.events[i].load(SeqCst)
@@ -423,12 +408,10 @@ impl<H: ClientHost> Client<H> {
         }
     }
     fn with_incoming<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
-        // SAFETY: callers hold incoming_lock; `f` makes no call out
-        f(unsafe { &mut *self.incoming.get() })
+        f(&mut self.incoming.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn with_outgoing<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
-        // SAFETY: callers hold outgoing_lock; `f` makes no call out
-        f(unsafe { &mut *self.outgoing.get() })
+        f(&mut self.outgoing.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     // ---- the accessors (the header's inline members)

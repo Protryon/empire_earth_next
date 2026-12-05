@@ -12,6 +12,106 @@ pub mod imp;
 #[path = "socket_win32.rs"]
 pub mod imp;
 
+/// Safe Rust wrappers over `PlatSocket*` so upper crates (`ee_net`, `ee_won_net`) need zero `unsafe`.
+pub mod safe {
+    use super::imp::*;
+    use crate::plat_sys::constants::{PlatNetAdapter, PlatSockAddrIn, PlatSocket};
+    use std::ffi::{c_char, c_int, c_void};
+
+    fn with_c_str<R>(text: &[u8], f: impl FnOnce(*const c_char) -> R) -> R {
+        let mut bytes = Vec::with_capacity(text.len() + 1);
+        bytes.extend_from_slice(text);
+        bytes.push(0);
+        f(bytes.as_ptr().cast())
+    }
+
+    pub fn startup() -> bool {
+        unsafe { PlatSocketStartup() != 0 }
+    }
+    pub fn cleanup() -> bool {
+        unsafe { PlatSocketCleanup() != 0 }
+    }
+    pub fn last_error() -> u32 {
+        unsafe { PlatSocketLastError() }
+    }
+    pub fn open(kind: i32) -> PlatSocket {
+        unsafe { PlatSocketOpen(kind as c_int) }
+    }
+    pub fn close(socket: PlatSocket) -> bool {
+        unsafe { PlatSocketClose(socket) != 0 }
+    }
+    pub fn bind(socket: PlatSocket, address: &PlatSockAddrIn) -> bool {
+        unsafe { PlatSocketBind(socket, address) != 0 }
+    }
+    pub fn listen(socket: PlatSocket, backlog: i32) -> bool {
+        unsafe { PlatSocketListen(socket, backlog as c_int) != 0 }
+    }
+    pub fn accept(socket: PlatSocket, peer: Option<&mut PlatSockAddrIn>) -> PlatSocket {
+        let peer = peer.map_or(std::ptr::null_mut(), |p| p as *mut PlatSockAddrIn);
+        unsafe { PlatSocketAccept(socket, peer) }
+    }
+    pub fn connect(socket: PlatSocket, address: &PlatSockAddrIn) -> bool {
+        unsafe { PlatSocketConnect(socket, address) != 0 }
+    }
+    pub fn get_name(socket: PlatSocket, address: &mut PlatSockAddrIn) -> bool {
+        unsafe { PlatSocketGetName(socket, address) != 0 }
+    }
+    pub fn set_non_blocking(socket: PlatSocket, non_blocking: bool) -> bool {
+        unsafe { PlatSocketSetNonBlocking(socket, c_int::from(non_blocking)) != 0 }
+    }
+    pub fn set_broadcast(socket: PlatSocket, broadcast: bool) -> bool {
+        unsafe { PlatSocketSetBroadcast(socket, c_int::from(broadcast)) != 0 }
+    }
+    pub fn send(socket: PlatSocket, data: &[u8]) -> i32 {
+        unsafe { PlatSocketSend(socket, data.as_ptr().cast::<c_void>(), data.len() as u32) }
+    }
+    pub fn recv(socket: PlatSocket, data: &mut [u8]) -> i32 {
+        unsafe { PlatSocketRecv(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32) }
+    }
+    pub fn peek(socket: PlatSocket, data: &mut [u8]) -> i32 {
+        unsafe { PlatSocketPeek(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32) }
+    }
+    pub fn send_to(socket: PlatSocket, data: &[u8], to: &PlatSockAddrIn) -> i32 {
+        unsafe { PlatSocketSendTo(socket, data.as_ptr().cast::<c_void>(), data.len() as u32, to) }
+    }
+    pub fn recv_from(socket: PlatSocket, data: &mut [u8], from: &mut PlatSockAddrIn) -> i32 {
+        unsafe { PlatSocketRecvFrom(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32, from) }
+    }
+    pub fn select_event(socket: PlatSocket, event: usize, mask: u32) -> bool {
+        unsafe { PlatSocketSelectEvent(socket, (event as *mut c_void).cast(), mask) != 0 }
+    }
+    pub fn get_host_name(name: &mut [u8]) -> bool {
+        unsafe { PlatSocketGetHostName(name.as_mut_ptr().cast::<c_char>(), name.len() as u32) != 0 }
+    }
+    pub fn resolve_ipv4(name: &[u8], addresses: &mut [u32]) -> u32 {
+        with_c_str(name, |p| unsafe { PlatSocketResolveIPv4(p, addresses.as_mut_ptr(), addresses.len() as u32) })
+    }
+    pub fn reverse_lookup(address: u32, name: &mut [u8]) -> bool {
+        unsafe { PlatSocketReverseLookup(address, name.as_mut_ptr().cast::<c_char>(), name.len() as u32) != 0 }
+    }
+    pub fn parse_ipv4(text: &[u8]) -> u32 {
+        with_c_str(text, |p| unsafe { PlatSocketParseIPv4(p) })
+    }
+    pub fn format_ipv4(address: u32) -> Vec<u8> {
+        let mut text = [0u8; 16];
+        unsafe { PlatSocketFormatIPv4(address, text.as_mut_ptr().cast::<c_char>()) };
+        let end = text.iter().position(|&b| b == 0).unwrap_or(16);
+        text[..end].to_vec()
+    }
+    pub fn adapters(max: u32) -> Vec<(Vec<u8>, u32, u32)> {
+        let mut raw = vec![PlatNetAdapter { mDescription: [0; 132], mAddress: 0, mNetmask: 0 }; max as usize];
+        let count = unsafe { PlatSocketGetAdapters(raw.as_mut_ptr(), max) }.min(max) as usize;
+        raw[..count]
+            .iter()
+            .map(|a| {
+                let end = a.mDescription.iter().position(|&c| c == 0).unwrap_or(132);
+                let description = a.mDescription[..end].to_vec();
+                (description, a.mAddress, a.mNetmask)
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::imp::*;
