@@ -258,7 +258,7 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
     let text = TEXT.with(|t| t.borrow().clone());
     let lines = || LINES.with(|l| l.borrow().clone());
     let m = |border: c_ulong| {
-        let mut m = args(c.id, form, c.index, border, *f);
+        let mut m = args(c.id as u32, form, c.index as u32, border, *f);
         m.font = font as isize;
         m
     };

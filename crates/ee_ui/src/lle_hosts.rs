@@ -355,7 +355,7 @@ fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &m
             }
             1 => {
                 let k = &*(c as *const crate::managerobj::EeUiImeComposition);
-                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 1, k.string, k.attributes, k.cursor) as isize
+                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 1, k.string, k.attributes, k.cursor as u32) as isize
             }
             2 => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 2, none, none, 0) as isize,
             _ => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 3, none, none, 0) as isize,

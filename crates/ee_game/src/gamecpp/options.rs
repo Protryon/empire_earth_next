@@ -8,7 +8,7 @@
 //! slots' names are `UWideString`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::{c_long, c_ulong, c_void, CStr};
 
 use ee_base::ustring::{ee_uwstring_load_file, ee_uwstring_save_file};
 
@@ -248,17 +248,27 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
     }
 }
 
-/// The map type the first generator's name ("" with none).
+/// The map type: "Continental" when the generators have it, else the first one ("" with none). Continental and not
+/// the first keeps the original default now that the mod's "Age of AI" type sorts before it.
 fn first_generator(o: P) {
     let map_type = o + gobj::OPT_MAP_TYPE;
-    if ee_sim::rmap::object::ee_rmap_generator_count() >= 1 {
-        // `EERMGetGeneratorName(0)`: a string of the name, assigned
-        // SAFETY: the list's C string, copied at once
-        let name = unsafe { std::ffi::CStr::from_ptr(ee_sim::rmap::object::ee_rmap_generator_text(0, false)) };
-        wstr::assign_from(map_type, WStr::from_text(name.to_bytes()).0);
-    } else {
+    let count = ee_sim::rmap::object::ee_rmap_generator_count();
+    if count == 0 {
         set_text(map_type, true, b"");
+        return;
     }
+    let mut chosen = 0;
+    for i in 0..count {
+        let name = ee_sim::rmap::object::ee_rmap_generator_text(i, false);
+        // SAFETY: the generator's name is NUL terminated and lives until the list changes
+        if unsafe { CStr::from_ptr(name) }.to_bytes() == b"Continental" {
+            chosen = i;
+            break;
+        }
+    }
+    let name = ee_sim::rmap::object::ee_rmap_generator_text(chosen, false);
+    // SAFETY: as above
+    wstr::assign_from(map_type, WStr::from_text(unsafe { CStr::from_ptr(name) }.to_bytes()).0);
 }
 
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,

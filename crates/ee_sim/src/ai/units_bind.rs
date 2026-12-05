@@ -1084,6 +1084,18 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
         lua_setfield(l, -2, c"allies".as_ptr());
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
+        // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
+        {
+            // SAFETY: a live player's name record; its text is NULL when the record was never made
+            let names = crate::units::player_objects::names_of(other.handle());
+            let text = unsafe { ee_base::ustring::ee_uwstring_text((*names).mName.rec) };
+            set_str(l, c"name", if text.is_null() { c"".as_ptr() } else { text });
+        }
+        // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
+        let color = other.color();
+        set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as c_long);
+        set_int(l, c"color_g", (color[1] * 255.0 + 0.5) as c_long);
+        set_int(l, c"color_b", (color[2] * 255.0 + 0.5) as c_long);
         n += 1;
         lua_rawseti(l, -2, n);
     }
@@ -3075,7 +3087,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
 
 type Binding = unsafe extern "C-unwind" fn(*mut c_void) -> c_int;
 
-const UNITS_FUNCTION_COUNT: usize = 89;
+const UNITS_FUNCTION_COUNT: usize = 96;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", ee_ai_units_lua_me),
@@ -3158,12 +3170,19 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"lock", ee_ai_units_lua_lock),
     (c"tribute", more::ee_ai_units_lua_tribute),
     (c"trade", more::ee_ai_units_lua_trade),
+    (c"request_help", more::ee_ai_units_lua_request_help),
     (c"diplomacy", more::ee_ai_units_lua_diplomacy),
     (c"patrol", ee_ai_units_lua_patrol),
     (c"tuning", more::ee_ai_units_lua_tuning),
     (c"techs", more::ee_ai_units_lua_techs),
     (c"epoch", more::ee_ai_units_lua_epoch),
     (c"gatherers", ee_ai_units_lua_gatherers),
+    (c"llm", more::ee_ai_units_lua_llm),
+    (c"say", more::ee_ai_units_lua_say),
+    (c"chat", more::ee_ai_units_lua_chat),
+    (c"name", more::ee_ai_units_lua_name),
+    (c"color", more::ee_ai_units_lua_color),
+    (c"civ", more::ee_ai_units_lua_civ),
     (c"place", more::ee_ai_units_lua_place),
     (c"site_blocked", more::ee_ai_units_lua_site_blocked),
     (c"build_unsafe", more::ee_ai_units_lua_build_unsafe),
@@ -3268,6 +3287,13 @@ static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = [
     traced::<86>,
     traced::<87>,
     traced::<88>,
+    traced::<89>,
+    traced::<90>,
+    traced::<91>,
+    traced::<92>,
+    traced::<93>,
+    traced::<94>,
+    traced::<95>,
 ];
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the

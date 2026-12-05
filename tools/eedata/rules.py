@@ -112,7 +112,8 @@ def gameoptions(ids, spec):
     for sid, name, factor in [('slow', 'IDS_INGAME_SLOW', 'game_speed_slow_normal.F'),
                               ('normal', 'IDS_STANDARD', 'game_speed_slow_normal.F2'),
                               ('fast', 'IDS_INGAME_FAST', 'game_speed_fast_fastest.F'),
-                              ('very_fast', 'IDS_VERY_FAST', 'game_speed_fast_fastest.F2')]:
+                              ('very_fast', 'IDS_VERY_FAST', 'game_speed_fast_fastest.F2'),
+                              ('fastest', 'IDS_VERY_FAST', '4.0')]:
         out.append(f'  - id: {sid}\n    name: {s[name]}\n    factor: {factor}\n')
     out.append('speed_default: normal\n')
     out.append('difficulties:                      # the damage table: the scale when exactly one side is "human" '

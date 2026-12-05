@@ -426,7 +426,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::UsgFileName => ee_ustring_text((*(p as *const EeFsSpec)).file.rec) as usize as i64,
 
             // ---- Empire Earth.cpp (EEGameStateOp)
-            O::OptPlayer => gobj::opt_slot(p, a[0] as c_ulong) as i64,
+            O::OptPlayer => gobj::opt_slot(p, a[0] as u32) as i64,
             O::OptMapType => (p + gobj::OPT_MAP_TYPE) as i64,
             O::OptCampaignNameLength => ee_uwstring_length(wstr::state(p + gobj::OPT_CAMPAIGN_NAME)) as i64,
             O::OptCopyCampaignName => {
@@ -2177,8 +2177,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     pr.mScreenID as c_ulong,
                     *addr_of!(g::gTextureManager),
                     win,
-                    ee_ge_win_size(win_rust, false),
-                    ee_ge_win_size(win_rust, true),
+                    ee_ge_win_size(win_rust, false) as u32,
+                    ee_ge_win_size(win_rust, true) as u32,
                     pr.mScreenMode as u32,
                     a[0] != 0,
                     a[1] as u32,

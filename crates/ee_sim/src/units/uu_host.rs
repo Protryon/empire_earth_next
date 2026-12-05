@@ -180,6 +180,7 @@ impl UuHost for Game {
     }
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
         (crate::host::game().ee_gamecpp_map_raised_corners)(map as usize as *mut c_void, x as c_ulong, y as c_ulong)
+            as i32
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         // SAFETY: as map_tile

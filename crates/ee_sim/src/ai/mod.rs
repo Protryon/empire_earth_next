@@ -22,7 +22,9 @@
 //! piece against what the unmodified C++ gave (a scratch driver over the original functions).
 
 pub mod binding_trace;
+pub mod chat;
 pub mod json;
+pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
 /// cbindgen:ignore
 pub mod lua_api;

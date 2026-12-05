@@ -876,11 +876,11 @@ pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
 }
 /// `t->GetStringTableBegin()`.
 pub(crate) fn table_string_begin(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_begin)
+    table(t as Cpp, |t| t.fields.string_table_begin) as i32
 }
 /// `t->GetStringTableEnd()`.
 pub(crate) fn table_string_end(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_end)
+    table(t as Cpp, |t| t.fields.string_table_end) as i32
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 pub(crate) fn table_get(index: u32) -> usize {

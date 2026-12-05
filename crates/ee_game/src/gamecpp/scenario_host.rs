@@ -127,7 +127,7 @@ pub(crate) unsafe fn camera_move_to(
 pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
     let gfx = *addr_of!(g::gGraphics) as *const EeRtsGraphicsFields;
     if !gfx.is_null() {
-        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg, value as *mut c_void, null_mut(), true);
+        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg as c_ulong, value as *mut c_void, null_mut(), true);
     }
 }
 
@@ -239,7 +239,7 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
         }
         EE_SCENARIO_ROUND_MESSAGE_MOVE_TO | EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING => {
             let msg = &*(*m).mMessages.mData.add(a as usize);
-            let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID) as usize;
+            let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID as u32) as usize;
             let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
             let (ub, yaw) =
                 if op == EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING { (u, 3.1415927f32) } else { (0, 0.0f32) };
@@ -402,7 +402,7 @@ pub(crate) unsafe extern "C" fn stream_io(
             #[cfg(not(test))]
             {
                 let s = *(*stream).strings.add(slot as usize) as *mut EeUWideStringObj;
-                sys::ee_uwstring_load_file((*s).rec.cast(), (*stream).file)
+                sys::ee_uwstring_load_file((*s).rec.cast(), (*stream).file) as i32
             }
             #[cfg(test)]
             0
@@ -411,7 +411,7 @@ pub(crate) unsafe extern "C" fn stream_io(
             #[cfg(not(test))]
             {
                 let s = *(*stream).strings.add(slot as usize) as *const EeUWideStringObj;
-                sys::ee_uwstring_save_file((*s).rec.cast(), (*stream).file)
+                sys::ee_uwstring_save_file((*s).rec.cast(), (*stream).file) as i32
             }
             #[cfg(test)]
             0
@@ -1305,7 +1305,7 @@ pub(crate) unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i
                             ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
                             i,
                         ) as usize;
-                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
+                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as c_ulong {
                             herds.push(herd);
                         }
                     }
@@ -1665,9 +1665,9 @@ pub(crate) unsafe extern "C" fn host_players(
         };
         let hdr: [*const c_long; 3] = [v.as_ptr(), v.as_ptr().add(v.len()), v.as_ptr().add(v.capacity())];
         sys::ee_scenario_cap_players(
-            kind,
+            kind as c_long,
             single,
-            result,
+            result as c_long,
             if listed { hdr.as_ptr().cast() } else { core::ptr::null() },
             seed,
         );

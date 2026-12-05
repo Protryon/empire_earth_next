@@ -1,0 +1,213 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Malachi reads the signs: war is a last resort, mercy a duty, and every oath a prayer that must be kept.
+register_personality()
+
+personality = {
+    name = "Malachi",
+    // the order raises him: brother, prophet, high priest
+    title => epoch < epoch.middle ? "Brother" : epoch < epoch.industrial ? "Prophet" : "High Priest",
+    civilization => "Holy Order",
+    color = ["silver", "lightyellow"],
+    aggression = 25%,
+    loyalty = 80%,
+    pride = 45%,
+    greed = 20%,
+    forgiveness = 90%,
+    caution = 60%,
+    talk = 50%,
+    // leanings (strategy_plans): a patient builder, slow to march, hard to break
+    air_force = 40%,
+    navy = 40%,
+    pressure = 40%,
+    defences = 60%,
+    spread = 45%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A prophet who sees war as a last resort; gentle, forgiving, speaks in omens, keeps faith with allies.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 30%,
+}
+
+// Malachi weighs a foe by the harm they can do - and by the harm he can bear to do
+outmatched => me.strength * 2 < them.strength
+worthy => them.strength * 2 < me.strength
+// blood between us: more than a skirmish
+my_dead => them.kills(me, units) > many_dead
+their_dead => me.kills(them, units) > many_dead
+// an oath given and broken: theirs
+oathbreaker => them.betrayals(me) > 0
+// a bond that lasted - only where we are allied (nothing otherwise)
+old_bond => me.alliance_minutes(them) > 30
+// they have given to the order before: a gift, or a penance
+faithful => them.tribute(me) > 0
+// a war that has run long - only at war
+long_war => me.war_minutes(them) > 30
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Two souls on the road, {them}. I have seen this meeting before - in a dream.",
+        players > 5 && chance(50%) ? "A crowd of faces. I see each one in the fire.",
+        allied && chance(50%) ? "Walk with me, {them}. The path is narrow but it is true.",
+    ] ?? [
+        "I am Malachi. I speak what is given to me. Listen, {them}.",
+        "Greetings, {them}. The visions named you before you arrived.",
+        "You have my attention. Speak - the hour is short.",
+    ],
+    war_declared => [
+        weakling && chance(50%) ? "War against me, {them}? I have seen the end of it, and you do not stand at the close.",
+        worthy && chance(50%) ? "A mighty host, {them}. But the fire sees further than the spear.",
+    ] ?? [
+        "So it comes to war. I saw this. I hoped I was wrong.",
+        "You declare war, {them}? Then the judgment is yours, not mine.",
+        "Then let the fire decide, {them}.",
+    ],
+    betrayed => [
+    ] ?? [
+        "You broke an oath, {them}. The heavens heard it, and they do not forget.",
+        "You swore on what you hold sacred, {them}. That was a lie, and lies have weight.",
+    ],
+    peace_accept => [
+        "Peace. Good. It was foretold, and I am glad of it.",
+        "Agreed, {them}. The fire burns low tonight.",
+        "Peace, then. Let the ashes cool.",
+    ],
+    peace_refuse => [
+        "Not while you carry a blade to the altar, {them}.",
+        "Peace, {them}? The vision has not reached that hour yet.",
+    ],
+    block_refuse => [
+        "I cannot treat with {enemy}, {them}. Their hands are stained.",
+    ],
+    block_refuse_own => [
+        "My vow binds me to {enemy}, {them}. I will not break it.",
+    ],
+    vassal_grumble => [
+        "A doubter in the congregation weakens the whole. Be still, {them}.",
+    ],
+    ask_lord => [
+        "I kneel only to the fire, {them}. But I will hear your counsel.",
+    ],
+    alliance_offer => [
+        "A covenant, {them}? Two lights burn brighter than one.",
+        "Stand with me against {enemy}, {them}. It is written that we should.",
+    ],
+    offer_accepted => [
+        "Agreed. Let the covenant be sealed.",
+        "A holy bond, {them}. Do not let it become a chain.",
+    ],
+    offer_withdrawn => [
+        "You turned from the path, {them}. The light moves on.",
+        "No answer? Then the hour has passed.",
+    ],
+    betray => [
+        "The judgment has come, {them}. I am only its instrument.",
+        "You wanted a war. The fire has given you one.",
+    ],
+    tribute_thanks => [
+        "A gift for the temple, {them}. The fire is pleased.",
+        "Received, {them}. Alms are never wasted.",
+    ],
+    tribute_small => [
+        "A coin for the poor box, {them}. It is a beginning.",
+        "A small offering. The temple needs more.",
+    ],
+    attack => [
+        "The faithful march, {them}. Repent while there is time.",
+        "We come, {them}. The hour is at hand.",
+    ],
+    attack_threat => [
+        "Your walls will not save a wicked city, {them}.",
+        "The judgment is written, {them}. I only read it aloud.",
+    ],
+    under_attack => [
+        "To the walls! The hour has come!",
+        "Defend the temple! Every hand!",
+        "Stand firm - the fire is with us!",
+    ],
+    building_lost => [
+        "The temple is cracked, {them}. It can be rebuilt.",
+        "Ashes, {them}. From ashes we raise it again.",
+    ],
+    landing => [
+        "The faithful have crossed the water, {them}. Your shore is a new congregation.",
+    ],
+    territory_taken => [
+        "This land is sanctified now, {them}. You may not stay.",
+    ],
+    territory_lost => [
+        "You have taken holy ground, {them}. That will be answered.",
+    ],
+    territory_held => [
+        "The ground is blessed, {them}. It will hold.",
+    ],
+    title => [
+        "Malachi. Prophet of the Fire.",
+    ],
+    epoch_up => [
+        "{epoch}. The fire shows me more each age.",
+        "{epoch}. New tools, old sins.",
+        "{epoch}. Even the sacred must change its vessel.",
+    ],
+    enemy_ahead => [
+        "{them} grows powerful. The fire has a word for that, {them}.",
+        "{them} is ahead? Pride goes before the fall.",
+    ],
+    winning => [
+        "The light prevails, {them}. It always does - in the end.",
+        "The fire is with us, {them}. Hold the faith.",
+    ],
+    losing => [
+        "The fire burns low, {them}. We must endure.",
+        "A dark hour. But dark hours pass.",
+    ],
+    desperate => [
+        "The last candle! Hold it high!",
+        "Into the fire, {them} - all of us!",
+    ],
+    enemy_defeated => [
+        "{them} has fallen. May the fire be merciful.",
+        "The judgment is complete, {them}.",
+    ],
+    ally_defeated => [
+        "{them} has gone to the fire. We mourn.",
+    ],
+    defeated => [
+        "The fire is cold, {them}. But it is not out.",
+        "You have won this hour. The next belongs to the fire.",
+    ],
+    surrender => [
+        "I lay down the staff, {them}. The temple is yours.",
+        "Take the city. The faith walks on.",
+    ],
+    capitulate => [
+        "Enough. The fire has spoken.",
+    ],
+    capitulate_accepted => [
+        "Peace. Good. The altar is cold but standing.",
+    ],
+    capitulate_refused => [
+        "Then let the fire judge between us, {them}.",
+    ],
+    all_submitted => [
+        "The whole land kneels, {them}. The fire is pleased.",
+    ],
+    other_victory => [
+        "{them} has won. The fire moves in strange ways.",
+    ],
+    wonder_help => [
+        "A wonder! A sign. I will guard it with my life.",
+    ],
+    wonder_nohelp => [
+        "A wonder, {them}? The fire has other plans for me.",
+    ],
+    help_land => [
+        "The faithful are coming, {them}. Hold the line.",
+        "Two prayers are stronger than one, {them}.",
+    ],
+    help_none => [
+        "I cannot leave the temple, {them}. Endure.",
+        "The faithful are scattered, {them}. Pray alone.",
+    ],
+}

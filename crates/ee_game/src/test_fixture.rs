@@ -167,9 +167,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = rec::g_mouse_rts().mPosition.y;
             0
         }
-        Op::FxModifierState => i64::from(
-            ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2),
-        ),
+        Op::FxModifierState => {
+            (ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2))
+                as i64
+        }
         Op::FxTileSeenByLocal => {
             i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
         }
@@ -507,7 +508,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxCalamityClassTarget => {
             // SAFETY: c.h is a live EECalamityClass*
             let kind = unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum };
-            ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind) as c_long as i64
+            ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind as i32) as c_long as i64
         }
         // ---- WON lobby & GUI walk
         Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
@@ -886,7 +887,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::ClassStep => {
             let pm = rec::uc_links(p).mPhysicsModel as *const c_long;
             // SAFETY: pm is a live EEPhysicsModel* (mKind is its first field) and a[0] is a live EEComplexUnit*
-            unsafe { sys::ee_units_pm_step0(*pm, a[0] as *mut c_void) };
+            unsafe { sys::ee_units_pm_step0(*pm as i32, a[0] as *mut c_void) };
             0
         }
         O::GroupCommandSweep => {
@@ -1499,13 +1500,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::PaintSetArea => {
             #[cfg(not(test))]
             {
-                crate::screens::ui14a_direct::sh_paint_area(
-                    p,
-                    a[0] as c_long,
-                    a[1] as c_long,
-                    a[2] as c_long,
-                    a[3] as c_long,
-                )
+                crate::screens::ui14a_direct::sh_paint_area(p, a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32)
             }
             #[cfg(test)]
             0

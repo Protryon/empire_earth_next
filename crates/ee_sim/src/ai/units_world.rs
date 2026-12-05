@@ -44,15 +44,35 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as c_long, b as c_long) as i64,
         more::EE_AI_UNITS_HOST_CITIZEN_UPGRADE => i64::from(citizen_upgrade(me, a)),
         more::EE_AI_UNITS_HOST_TRIBUTE => {
-            let to = {
+            let (to, receiver_cp, sender) = {
                 let t = unsafe { WorldRead::begin() };
-                WorldView::global(&t).and_then(|w| w.player(a as usize)).map_or(0, |p| p.handle())
-            } as i64;
+                let receiver = WorldView::global(&t).and_then(|w| w.player(a as usize));
+                let sender = unsafe { (*crate::world::player_fields::rts_of(me as u64)).mPlayerID as i64 };
+                (
+                    receiver.map_or(0, |p| p.handle()) as i64,
+                    receiver.map_or(0, |p| p.computer_player_handle()) as i64,
+                    sender,
+                )
+            };
             let me64 = me as usize as i64;
             cpp(EE_AI_UNITS_HOST_TAKE_RESOURCE, me, me64, b, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me, me64, b & 0xffff_ffff, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_RESOURCE, me, to, b, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me, to, (1 << 32) | (b & 0xffff_ffff), c, std::ptr::null_mut());
+            if receiver_cp != 0 {
+                // SAFETY: a live computer player's own record; its next state may not be made yet
+                let objects = crate::cp::objects::objects_of(receiver_cp as u64);
+                let next = unsafe { (*objects).mNextState };
+                if !next.is_null() {
+                    // SAFETY: the receiver's live next-engine state; the event is merged like its others
+                    crate::ai::next_game::next_event_add(
+                        next.cast(),
+                        crate::ai::names::EVENT_TRIBUTE as c_long,
+                        sender as c_long,
+                        c as c_long,
+                    );
+                }
+            }
             0
         }
         EE_AI_UNITS_HOST_WALL_CLASS => epoch_class(me, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class),

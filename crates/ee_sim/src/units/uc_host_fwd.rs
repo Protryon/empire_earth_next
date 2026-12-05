@@ -1383,7 +1383,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     class,
                     crate::world::layout::layout().class_links as usize,
                 );
-                (*links).mButton = (crate::host::game().ee_units_btn_get)(rec.mButton).cast();
+                (*links).mButton = (crate::host::game().ee_units_btn_get)(rec.mButton as c_long).cast();
                 0
             }
             EE_UNITS_UC_SET_MODEL => {

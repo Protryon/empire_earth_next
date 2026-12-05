@@ -149,7 +149,7 @@ unsafe extern "C" fn improvement_host(
         EE_UNITS_IMPROVEMENT_NAME_LOAD => {
             #[cfg(not(test))]
             {
-                sys::ee_uwstring_load_file((*c.upgrade).mName.rec.cast(), c.file)
+                sys::ee_uwstring_load_file((*c.upgrade).mName.rec.cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -157,7 +157,7 @@ unsafe extern "C" fn improvement_host(
         EE_UNITS_IMPROVEMENT_NAME_SAVE => {
             #[cfg(not(test))]
             {
-                sys::ee_uwstring_save_file((*c.upgrade).mName.rec.cast(), c.file)
+                sys::ee_uwstring_save_file((*c.upgrade).mName.rec.cast(), c.file) as i32
             }
             #[cfg(test)]
             0

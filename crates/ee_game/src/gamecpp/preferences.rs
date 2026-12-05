@@ -16,7 +16,7 @@ use crate::app::game_options::EeAppOptionsFields;
 use crate::app::settings::{
     self, EeAppSettingsFields, Records, Strings, EE_APP_SETTINGS_HOST_GAME_NAME, EE_APP_SETTINGS_LAST_AUTO_SAVE,
     EE_APP_SETTINGS_LAST_GAME_FILE, EE_APP_SETTINGS_LAST_QUICK_SAVE, EE_APP_SETTINGS_MAP_TYPE,
-    EE_APP_SETTINGS_PLAYER_NAME,
+    EE_APP_SETTINGS_PLAYER_NAME, EE_APP_SETTINGS_SCENARIO_AI,
 };
 use crate::app::settings_ffi::PlatConfig;
 
@@ -48,8 +48,15 @@ pub fn member(id: u32) -> Member {
         EE_APP_SETTINGS_LAST_AUTO_SAVE => wide(gobj::SET_LAST_AUTO_SAVE),
         EE_APP_SETTINGS_MAP_TYPE => wide(gobj::SET_MAP_TYPE),
         EE_APP_SETTINGS_LAST_GAME_FILE => Member { off: gobj::SET_LAST_GAME_FILE, wide: false },
+        EE_APP_SETTINGS_SCENARIO_AI => Member { off: gobj::SET_SCENARIO_AI, wide: false },
         _ => Member { off: gobj::SET_LAST_SCENARIO_FILE, wide: false },
     }
+}
+
+/// `gGamePreferences.mSettings.mScenarioAI`: the AI id a scenario's computer players play when the scenario names
+/// none (`ai.scenario_engine`; empty: the classic).
+pub fn scenario_ai() -> Vec<u8> {
+    get_text(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_SCENARIO_AI, false)
 }
 
 /// A string member's text (a `UString` through its `UWideString` conversion, as the callback read it).
@@ -64,18 +71,37 @@ pub fn get_text(m: P, wide: bool) -> Vec<u8> {
 /// A string member set to a text (no NUL inside: the text ends at the first; a `UString` through a `UWideString`
 /// of the text, the same bytes).
 pub fn set_text(m: P, wide: bool, text: &[u8]) {
+    use ee_base::ustring::{ee_ustring_new, ee_uwstring_new, EeUString, EeUWideString};
     if wide {
+        if wstr::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUWideString) = ee_uwstring_new() };
+        }
         wstr::assign(m, text)
     } else {
+        if narrow::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUString) = ee_ustring_new() };
+        }
         narrow::assign(m, text)
     }
 }
 
-/// A string member copied from another of the same kind.
+/// A string member copied from another of the same kind (a member the fixed globals left unconstructed gets its
+/// record first: the simplified `EEGameSettings` has no string members for C++ to construct).
 fn copy(m: P, wide: bool, from: P) {
+    use ee_base::ustring::{ee_ustring_new, ee_uwstring_new, EeUString, EeUWideString};
     if wide {
+        if wstr::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUWideString) = ee_uwstring_new() };
+        }
         wstr::assign_from(m, from)
     } else {
+        if narrow::state(m).is_null() {
+            // SAFETY: the member's record slot, written by its owner
+            unsafe { *(m as *mut *mut EeUString) = ee_ustring_new() };
+        }
         narrow::assign_from(m, from)
     }
 }
@@ -398,7 +424,7 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::settings::EE_APP_SETTINGS_LAST_SCENARIO_FILE;
+    use crate::app::settings::{EE_APP_SETTINGS_LAST_SCENARIO_FILE, EE_APP_SETTINGS_SCENARIO_AI};
 
     #[test]
     fn the_string_rows_name_their_members() {
@@ -411,6 +437,7 @@ mod tests {
         );
         assert!(member(EE_APP_SETTINGS_LAST_AUTO_SAVE).wide && member(EE_APP_SETTINGS_LAST_QUICK_SAVE).wide);
         assert!(member(EE_APP_SETTINGS_HOST_GAME_NAME).wide);
+        assert_eq!(member(EE_APP_SETTINGS_SCENARIO_AI), Member { off: gobj::SET_SCENARIO_AI, wide: false });
     }
 
     #[test]

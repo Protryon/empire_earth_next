@@ -575,7 +575,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         EE_UNITS_UB_SET_POINTS_AND_MAX => {
             let cost = UB_SCRATCH.with(|s| s.borrow().cost);
             let f = crate::civilization::fields(player_civ(a) as P);
-            let max = f.mMaxPoints.wrapping_add(cost as u32);
+            let max = f.mMaxPoints.wrapping_add(cost);
             f.mAvailablePoints = max;
             f.mMaxPoints = max;
             0
@@ -586,7 +586,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             0
         }
         EE_UNITS_UB_SET_POINTS => {
-            crate::civilization::fields(player_civ(a) as P).mAvailablePoints = c as u32;
+            crate::civilization::fields(player_civ(a) as P).mAvailablePoints = c as c_ulong;
             0
         }
         EE_UNITS_UB_NO_TARGET_TRACE => 0,
@@ -625,12 +625,12 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 let area = UB_SCRATCH.with(|s| s.borrow().area);
                 sys::ee_units_sr_search_target(
                     a,
-                    area[1],
-                    area[3],
-                    area[2],
-                    area[0],
-                    c as c_long,
-                    d as c_long,
+                    area[1] as i32,
+                    area[3] as i32,
+                    area[2] as i32,
+                    area[0] as i32,
+                    (c as c_long) as i32,
+                    (d as c_long) as i32,
                     f32::from_bits(e as u32),
                 ) as i64
             }
@@ -884,6 +884,29 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             UB_SCRATCH.with(|s| s.borrow_mut().corners.clear());
             0
         }
+        EE_UNITS_UB_PICK_WALL_PIECES => {
+            // the corner of every wall tile of the previewed line: a as the caller's std::vector<EETileCoordinate>
+            let len = if a == 0 {
+                0
+            } else {
+                // SAFETY: the vector's header (begin, end, capacity)
+                unsafe {
+                    let begin = *(a as *const usize);
+                    let end = *((a as *const usize).add(1));
+                    end.saturating_sub(begin) / core::mem::size_of::<[i32; 2]>()
+                }
+            };
+            let mut corners = UB_SCRATCH.with(|s| core::mem::take(&mut s.borrow_mut().corners));
+            corners.resize(len, 0);
+            // SAFETY: the caller's tile vector, the live world map and the corner array `len` long
+            ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces(
+                rec::g_rts().mMap as usize as u64,
+                a as *const c_void,
+                corners.as_mut_ptr(),
+            );
+            UB_SCRATCH.with(|s| s.borrow_mut().corners = corners);
+            0
+        }
         _ => 0,
     }
 }
@@ -975,7 +998,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
                     obj.cast(),
                     b as usize as *mut c_void,
-                    i64::from(unit_type),
+                    unit_type as i64,
                     c,
                 );
                 obj as usize as i64
