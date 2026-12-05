@@ -3255,8 +3255,7 @@ pub fn ee_won_routelogic_call(p: *const EeWonRouteLogic, call: EeWonRouteLogicCa
 ///
 /// # Safety
 /// `sink` is the pointer the op was given.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routelogic_push(sink: *mut c_void, value: u64) {
+pub unsafe fn ee_won_routelogic_push(sink: *mut c_void, value: u64) {
     // SAFETY: the caller's: the sink is a `Vec<u64>` of the op's caller.
     unsafe { (*(sink as *mut Vec<u64>)).push(value) };
 }

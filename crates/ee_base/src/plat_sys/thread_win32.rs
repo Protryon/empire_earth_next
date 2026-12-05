@@ -51,13 +51,11 @@ pub unsafe extern "C" fn PlatGetLastError() -> u32 {
     GetLastError()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCurrentThreadId() -> u32 {
+pub unsafe fn PlatCurrentThreadId() -> u32 {
     GetCurrentThreadId()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexCreate() -> *mut PlatMutex {
+pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
     let mutex = try_box(std::mem::zeroed::<PlatMutex>());
     if !mutex.is_null() {
         InitializeCriticalSection(&raw mut (*mutex).section);
@@ -65,8 +63,7 @@ pub unsafe extern "C" fn PlatMutexCreate() -> *mut PlatMutex {
     mutex
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexDestroy(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexDestroy(mutex: *mut PlatMutex) {
     if mutex.is_null() {
         return;
     }
@@ -74,38 +71,31 @@ pub unsafe extern "C" fn PlatMutexDestroy(mutex: *mut PlatMutex) {
     drop(Box::from_raw(mutex));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexLock(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexLock(mutex: *mut PlatMutex) {
     EnterCriticalSection(&raw mut (*mutex).section);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexUnlock(mutex: *mut PlatMutex) {
+pub unsafe fn PlatMutexUnlock(mutex: *mut PlatMutex) {
     LeaveCriticalSection(&raw mut (*mutex).section);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
+pub unsafe fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
     (TryEnterCriticalSection(&raw mut (*mutex).section) != 0) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
+pub unsafe fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
     CreateEventA(null(), (manual_reset != 0) as i32, (initially_set != 0) as i32, null()).cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventDestroy(event: *mut PlatEvent) {
+pub unsafe fn PlatEventDestroy(event: *mut PlatEvent) {
     CloseHandle(event_handle(event));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventSet(event: *mut PlatEvent) -> i32 {
+pub unsafe fn PlatEventSet(event: *mut PlatEvent) -> i32 {
     (SetEvent(event_handle(event)) != 0) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventReset(event: *mut PlatEvent) -> i32 {
+pub unsafe fn PlatEventReset(event: *mut PlatEvent) -> i32 {
     (ResetEvent(event_handle(event)) != 0) as i32
 }
 
@@ -126,8 +116,7 @@ pub fn wait_result(result: u32, count: u32) -> i32 {
     PLAT_WAIT_FAILED
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
     if let Some(result) = sim_wait(&[event_handle(event)], timeout_ms) {
         return wait_result(result, 1);
     }
@@ -140,8 +129,7 @@ unsafe fn sim_wait(handles: &[HANDLE], timeout_ms: u32) -> Option<u32> {
     crate::plat_core::time::sim_wait(handles, timeout_ms)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
     if count == 0 || count > PLAT_WAIT_MAX {
         SetLastError(ERROR_INVALID_PARAMETER);
         return PLAT_WAIT_FAILED;
@@ -175,8 +163,7 @@ unsafe extern "system" fn thread_proc(start: *mut c_void) -> u32 {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadCreate(
+pub unsafe fn PlatThreadCreate(
     main: PlatThreadMain,
     parameter: *mut c_void,
     stack_size: u32,
@@ -201,8 +188,7 @@ pub unsafe extern "C" fn PlatThreadCreate(
     handle.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadOpenCurrent() -> *mut PlatThread {
+pub unsafe fn PlatThreadOpenCurrent() -> *mut PlatThread {
     let mut thread: HANDLE = null_mut();
     if DuplicateHandle(
         GetCurrentProcess(),
@@ -219,13 +205,11 @@ pub unsafe extern "C" fn PlatThreadOpenCurrent() -> *mut PlatThread {
     thread.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadClose(thread: *mut PlatThread) {
+pub unsafe fn PlatThreadClose(thread: *mut PlatThread) {
     CloseHandle(thread_handle(thread));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_code: *mut u32) -> i32 {
+pub unsafe fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_code: *mut u32) -> i32 {
     let mut code = 0u32;
     if GetExitCodeThread(thread_handle(thread), &mut code) == 0 {
         return 0;
@@ -234,35 +218,29 @@ pub unsafe extern "C" fn PlatThreadGetExitCode(thread: *mut PlatThread, exit_cod
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadWait(thread: *mut PlatThread, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatThreadWait(thread: *mut PlatThread, timeout_ms: u32) -> i32 {
     if let Some(result) = sim_wait(&[thread_handle(thread)], timeout_ms) {
         return wait_result(result, 1);
     }
     wait_result(WaitForSingleObject(thread_handle(thread), timeout_ms), 1)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadGetPriority(thread: *mut PlatThread) -> i32 {
+pub unsafe fn PlatThreadGetPriority(thread: *mut PlatThread) -> i32 {
     GetThreadPriority(thread_handle(thread))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadSetPriority(thread: *mut PlatThread, priority: i32) -> i32 {
+pub unsafe fn PlatThreadSetPriority(thread: *mut PlatThread, priority: i32) -> i32 {
     (SetThreadPriority(thread_handle(thread), priority) != 0) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadSuspend(thread: *mut PlatThread) -> u32 {
+pub unsafe fn PlatThreadSuspend(thread: *mut PlatThread) -> u32 {
     SuspendThread(thread_handle(thread))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadResume(thread: *mut PlatThread) -> u32 {
+pub unsafe fn PlatThreadResume(thread: *mut PlatThread) -> u32 {
     ResumeThread(thread_handle(thread))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatThreadTerminate(thread: *mut PlatThread) -> i32 {
+pub unsafe fn PlatThreadTerminate(thread: *mut PlatThread) -> i32 {
     (TerminateThread(thread_handle(thread), 0) != 0) as i32
 }

@@ -73,14 +73,12 @@ pub fn fail(error: &io::Error) -> i32 {
 
 const SOCKADDR_SIZE: i32 = size_of::<SOCKADDR_IN>() as i32;
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketStartup() -> i32 {
+pub unsafe fn PlatSocketStartup() -> i32 {
     let mut data: WSADATA = std::mem::zeroed();
     status(WSAStartup(0x0002, &mut data))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketCleanup() -> i32 {
+pub unsafe fn PlatSocketCleanup() -> i32 {
     status(WSACleanup())
 }
 
@@ -89,8 +87,7 @@ pub unsafe extern "C" fn PlatSocketLastError() -> u32 {
     WSAGetLastError() as u32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketOpen(kind: i32) -> PlatSocket {
+pub unsafe fn PlatSocketOpen(kind: i32) -> PlatSocket {
     let kind = if kind == PLAT_SOCKET_STREAM { SOCK_STREAM } else { SOCK_DGRAM };
     let s = socket(AF_INET as i32, kind, 0);
     if s == INVALID_SOCKET {
@@ -100,23 +97,19 @@ pub unsafe extern "C" fn PlatSocketOpen(kind: i32) -> PlatSocket {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketClose(s: PlatSocket) -> i32 {
+pub unsafe fn PlatSocketClose(s: PlatSocket) -> i32 {
     status(closesocket(native(s)))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketBind(s: PlatSocket, addr: *const PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketBind(s: PlatSocket, addr: *const PlatSockAddrIn) -> i32 {
     status(bind(native(s), address(addr), SOCKADDR_SIZE))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketListen(s: PlatSocket, backlog: i32) -> i32 {
+pub unsafe fn PlatSocketListen(s: PlatSocket, backlog: i32) -> i32 {
     status(listen(native(s), backlog))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketAccept(s: PlatSocket, peer: *mut PlatSockAddrIn) -> PlatSocket {
+pub unsafe fn PlatSocketAccept(s: PlatSocket, peer: *mut PlatSockAddrIn) -> PlatSocket {
     let mut length = SOCKADDR_SIZE;
     let length_ptr: *mut i32 = if peer.is_null() { null_mut() } else { &mut length };
     let accepted = accept(native(s), peer.cast(), length_ptr);
@@ -127,19 +120,16 @@ pub unsafe extern "C" fn PlatSocketAccept(s: PlatSocket, peer: *mut PlatSockAddr
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketConnect(s: PlatSocket, addr: *const PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketConnect(s: PlatSocket, addr: *const PlatSockAddrIn) -> i32 {
     status(connect(native(s), address(addr), SOCKADDR_SIZE))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetName(s: PlatSocket, out: *mut PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketGetName(s: PlatSocket, out: *mut PlatSockAddrIn) -> i32 {
     let mut length = SOCKADDR_SIZE;
     status(getsockname(native(s), out.cast(), &mut length))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketShutdown(s: PlatSocket, how: i32) -> i32 {
+pub unsafe fn PlatSocketShutdown(s: PlatSocket, how: i32) -> i32 {
     status(shutdown(native(s), how))
 }
 
@@ -152,8 +142,7 @@ fn set_of(s: SOCKET, member: bool) -> FD_SET {
     set
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketWait(s: PlatSocket, mask: u32, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatSocketWait(s: PlatSocket, mask: u32, timeout_ms: u32) -> i32 {
     let handle = native(s);
     let mut read = set_of(handle, mask & PLAT_SOCKET_WAIT_READ != 0);
     let mut write = set_of(handle, mask & PLAT_SOCKET_WAIT_WRITE != 0);
@@ -176,44 +165,28 @@ pub unsafe extern "C" fn PlatSocketWait(s: PlatSocket, mask: u32, timeout_ms: u3
     ready as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSend(s: PlatSocket, data: *const c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketSend(s: PlatSocket, data: *const c_void, length: u32) -> i32 {
     send(native(s), data.cast(), length as i32, 0)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketRecv(s: PlatSocket, data: *mut c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketRecv(s: PlatSocket, data: *mut c_void, length: u32) -> i32 {
     recv(native(s), data.cast(), length as i32, 0)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketPeek(s: PlatSocket, data: *mut c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketPeek(s: PlatSocket, data: *mut c_void, length: u32) -> i32 {
     recv(native(s), data.cast(), length as i32, MSG_PEEK)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSendTo(
-    s: PlatSocket,
-    data: *const c_void,
-    length: u32,
-    to: *const PlatSockAddrIn,
-) -> i32 {
+pub unsafe fn PlatSocketSendTo(s: PlatSocket, data: *const c_void, length: u32, to: *const PlatSockAddrIn) -> i32 {
     sendto(native(s), data.cast(), length as i32, 0, address(to), SOCKADDR_SIZE)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketRecvFrom(
-    s: PlatSocket,
-    data: *mut c_void,
-    length: u32,
-    from: *mut PlatSockAddrIn,
-) -> i32 {
+pub unsafe fn PlatSocketRecvFrom(s: PlatSocket, data: *mut c_void, length: u32, from: *mut PlatSockAddrIn) -> i32 {
     let mut size = SOCKADDR_SIZE;
     let size_ptr: *mut i32 = if from.is_null() { null_mut() } else { &mut size };
     recvfrom(native(s), data.cast(), length as i32, 0, from.cast(), size_ptr)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSelectEvent(s: PlatSocket, event: *mut PlatEvent, mask: u32) -> i32 {
+pub unsafe fn PlatSocketSelectEvent(s: PlatSocket, event: *mut PlatEvent, mask: u32) -> i32 {
     status(WSAEventSelect(native(s), event as isize, mask as i32))
 }

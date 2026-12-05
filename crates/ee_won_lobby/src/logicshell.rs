@@ -314,7 +314,7 @@ pub fn dialogs(kind: EeWonLogicShellKind) -> &'static [DialogRow] {
 /// The C++ hook of a dialog lookup: `SafeGetDialog(config, logic->mDialog[slot], kind, name, file, line)` under
 /// WonGuard (`EE_WON_LOBBY_THROWN` when it threw).
 pub type EeWonLogicShellFindFn = Option<
-    unsafe extern "C" fn(
+    fn(
         logic: *mut c_void,
         config: *mut c_void,
         slot: i32,
@@ -350,8 +350,8 @@ unsafe fn run(rust: *mut c_void, r: Route) -> isize {
 /// # Safety
 /// `rust` is the live Rust object of `kind`; `logic` and `find` are the shell and its hook; the arguments are the
 /// virtual's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_virtual(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_won_logicshell_virtual(
     kind: EeWonLogicShellKind,
     rust: *mut c_void,
     v: EeWonLogicShellV,
@@ -365,8 +365,7 @@ pub unsafe extern "C" fn ee_won_logicshell_virtual(
     if v == EeWonLogicShellV::InitComponent {
         if let Some(find) = find {
             for r in dialogs(kind) {
-                // SAFETY: the shell's hook on the shell; the texts are NUL-ended statics
-                if unsafe { find(logic, a as *mut c_void, r.slot, r.kind, r.name.as_ptr(), r.file.as_ptr(), r.line) }
+                if find(logic, a as *mut c_void, r.slot, r.kind, r.name.as_ptr(), r.file.as_ptr(), r.line)
                     == EE_WON_LOBBY_THROWN
                 {
                     return EE_WON_LOBBY_THROWN;
@@ -394,8 +393,8 @@ pub unsafe extern "C" fn ee_won_logicshell_virtual(
 ///
 /// # Safety
 /// As [`ee_won_logicshell_virtual`]; `remove` untracks `op` from `logic` (LobbyLogic::RemoveTrackedOp).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_done(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_won_logicshell_done(
     kind: EeWonLogicShellKind,
     rust: *mut c_void,
     done: EeWonLogicShellDone,
@@ -512,7 +511,7 @@ unsafe extern "C" fn made_untrack(logic: *mut c_void, op: *mut c_void) -> bool {
     unsafe { ee_won_net::opobj::ee_won_op_tracker_remove(made_of(logic).tracker, op) }
 }
 
-unsafe extern "C" fn made_find_dialog(
+fn made_find_dialog(
     logic: *mut c_void,
     config: *mut c_void,
     slot: i32,
@@ -556,23 +555,19 @@ pub(crate) fn made_virtual(logic: *mut c_void, v: EeWonLogicShellV, a: isize, b:
 }
 
 /// C++ helpers for a Rust-made `RustLogic`.
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_rust(logic: *const c_void) -> *mut c_void {
+pub fn ee_won_logicshell_made_rust(logic: *const c_void) -> *mut c_void {
     made_of(logic).rust.get()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_slot(logic: *const c_void, slot: i32) -> *mut c_void {
+pub fn ee_won_logicshell_made_slot(logic: *const c_void, slot: i32) -> *mut c_void {
     made_of(logic).slots[slot as usize].get()
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_set_slot(logic: *mut c_void, slot: i32, obj: *mut c_void) {
+pub fn ee_won_logicshell_made_set_slot(logic: *mut c_void, slot: i32, obj: *mut c_void) {
     assign_rc(&made_of(logic).slots[slot as usize], obj);
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_made_dialog(logic: *const c_void, slot: i32) -> *mut c_void {
+pub fn ee_won_logicshell_made_dialog(logic: *const c_void, slot: i32) -> *mut c_void {
     made_of(logic).dialogs[slot as usize].get()
 }
 
@@ -584,8 +579,7 @@ pub fn ee_won_logicshell_made_killed(logic: *const c_void) -> bool {
 ///
 /// # Safety
 /// `logic` must be a live Rust-made `RustLogic`; if `len > 0`, `data` must point to `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_made_set_text(logic: *mut c_void, data: *const u8, len: usize) {
+pub unsafe fn ee_won_logicshell_made_set_text(logic: *mut c_void, data: *const u8, len: usize) {
     let mut t = made_of(logic).text.borrow_mut();
     t.clear();
     if !data.is_null() && len > 0 {
@@ -598,8 +592,7 @@ pub unsafe extern "C" fn ee_won_logicshell_made_set_text(logic: *mut c_void, dat
 ///
 /// # Safety
 /// `logic` must be a live Rust-made `RustLogic`; `out_len` must be null or writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logicshell_made_text(logic: *const c_void, out_len: *mut usize) -> *const u8 {
+pub unsafe fn ee_won_logicshell_made_text(logic: *const c_void, out_len: *mut usize) -> *const u8 {
     let t = made_of(logic).text.borrow();
     if !out_len.is_null() {
         // SAFETY: caller's out pointer
@@ -672,8 +665,7 @@ pub(crate) fn lobby_completion(
 
 /// `new ShellCompletion(logic, done)` for the LAN kind's C++ host cases (WONLobbyPrv.cpp; the class went in R6 WON
 /// round 52): a Rust-made completion of the shell `logic`, untracked, code 0 (null unbound).
-#[no_mangle]
-pub extern "C" fn ee_won_logicshell_completion(logic: *mut c_void, done: EeWonLogicShellDone) -> *mut c_void {
+pub fn ee_won_logicshell_completion(logic: *mut c_void, done: EeWonLogicShellDone) -> *mut c_void {
     completion(logic, done, 0, false)
 }
 

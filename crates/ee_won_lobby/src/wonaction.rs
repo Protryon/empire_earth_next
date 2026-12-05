@@ -107,7 +107,7 @@ pub struct EeWonActionLine {
 }
 
 /// The host: `EEAWonNet.cpp`'s `WonActionHost`.
-pub type EeWonActionHost = unsafe extern "C" fn(op: EeWonActionOp, a: isize, b: isize) -> isize;
+pub type EeWonActionHost = fn(op: EeWonActionOp, a: isize, b: isize) -> isize;
 
 const FORM_LOBBY: isize = 26;
 const FORM_AVAILABLE_ROOMS: isize = 31;

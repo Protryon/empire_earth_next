@@ -62,7 +62,7 @@ mod tests {
         static HAVE: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
-    unsafe extern "C" fn get_text() -> *mut c_char {
+    extern "C" fn get_text() -> *mut c_char {
         HAVE.with(|h| match h.borrow().as_ref() {
             None => std::ptr::null_mut(),
             Some(t) => {

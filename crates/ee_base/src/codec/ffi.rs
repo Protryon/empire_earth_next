@@ -21,8 +21,7 @@ unsafe fn bytes<'a>(data: *const u8, length: usize) -> &'a [u8] {
 ///
 /// # Safety
 /// `text` is valid for `length` bytes; `sink` is called once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ue_encrypt_ustring(
+pub unsafe fn ee_ue_encrypt_ustring(
     text: *const u8,
     length: usize,
     capacity: usize,
@@ -37,13 +36,7 @@ pub unsafe extern "C" fn ee_ue_encrypt_ustring(
 ///
 /// # Safety
 /// `text` is valid for `length` bytes; `sink` is called once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ue_decrypt_ustring(
-    text: *const u8,
-    length: usize,
-    sink: EeCodecSink,
-    context: *mut c_void,
-) -> bool {
+pub unsafe fn ee_ue_decrypt_ustring(text: *const u8, length: usize, sink: EeCodecSink, context: *mut c_void) -> bool {
     let (out, ok) = encryption::decrypt_ustring(unsafe { bytes(text, length) });
     unsafe { sink(context, out.as_ptr(), out.len()) };
     ok

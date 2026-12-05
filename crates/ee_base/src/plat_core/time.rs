@@ -561,7 +561,7 @@ mod imp {
                 match timer.callback {
                     Some(callback) => callback(timer.user),
                     None => {
-                        crate::plat_core::seam::PlatEventSet(timer.event);
+                        crate::plat_sys::thread::imp::PlatEventSet(timer.event.cast());
                     }
                 }
             }
@@ -575,8 +575,7 @@ mod imp {
             timers.thread_started = std::thread::Builder::new().spawn(timer_thread).is_ok();
         }
         if !timers.thread_started {
-            // SAFETY: a plain C function.
-            unsafe { crate::plat_core::seam::ee_plat_posix_set_last_error(8) }; // ERROR_NOT_ENOUGH_MEMORY
+            crate::plat_sys::last_error::set(crate::plat_sys::last_error::ERROR_NOT_ENOUGH_MEMORY);
             return 0;
         }
         let id = timers.next_id;
@@ -644,7 +643,6 @@ pub extern "C" fn PlatTimeMilliseconds() -> u32 {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn PlatTimeMilliseconds64() -> u64 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds64(imp::counter_ticks()),
@@ -652,13 +650,11 @@ pub extern "C" fn PlatTimeMilliseconds64() -> u64 {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn PlatCounterFrequency() -> i64 {
+pub fn PlatCounterFrequency() -> i64 {
     imp::counter_frequency()
 }
 
-#[no_mangle]
-pub extern "C" fn PlatCounterTicks() -> i64 {
+pub fn PlatCounterTicks() -> i64 {
     match sim_clock::scale() {
         Some(scale) => scale.counter(imp::counter_ticks()),
         None => imp::counter_ticks(),
@@ -675,16 +671,14 @@ pub extern "C" fn PlatSleep(milliseconds: u32) {
 
 /// `PlatSimSetTimeFactor` (platform/PlatSim.h, TEST ONLY): the harness clock runs `num`/`den` times real time from
 /// now on -> 1; 0 for a factor outside 1/1000..4096, and nothing changes.
-#[no_mangle]
-pub extern "C" fn PlatSimSetTimeFactor(num: u32, den: u32) -> c_int {
+pub fn PlatSimSetTimeFactor(num: u32, den: u32) -> c_int {
     let real = (imp::counter_ticks(), imp::counter_frequency());
     let now = (PlatCounterTicks(), PlatTimeMilliseconds(), PlatTimeMilliseconds64());
     sim_clock::set(num, den, real, now) as c_int
 }
 
 /// `PlatSimGetTimeFactor`: the factor in force (1/1 when none was set).
-#[no_mangle]
-pub unsafe extern "C" fn PlatSimGetTimeFactor(num: *mut u32, den: *mut u32) {
+pub unsafe fn PlatSimGetTimeFactor(num: *mut u32, den: *mut u32) {
     let (n, d) = sim_clock::scale().map_or((1, 1), |s| (s.num, s.den));
     if !num.is_null() {
         *num = n;
@@ -703,28 +697,23 @@ pub unsafe fn sim_wait(handles: &[*mut c_void], timeout_ms: u32) -> Option<u32> 
     imp::wait_nanoseconds(handles, nanoseconds)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatTimeBeginPeriod(milliseconds: u32) {
+pub fn PlatTimeBeginPeriod(milliseconds: u32) {
     imp::begin_period(milliseconds)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatTimeEndPeriod(milliseconds: u32) {
+pub fn PlatTimeEndPeriod(milliseconds: u32) {
     imp::end_period(milliseconds)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatGetLocalTime(out: *mut PlatDateTime) {
+pub unsafe fn PlatGetLocalTime(out: *mut PlatDateTime) {
     imp::get_local_time(out)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatTimeWallClock100ns() -> u64 {
+pub fn PlatTimeWallClock100ns() -> u64 {
     imp::wall_clock_100ns()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatTimerStartCallback(
+pub unsafe fn PlatTimerStartCallback(
     interval_ms: u32,
     periodic: c_int,
     callback: PlatTimerCallback,
@@ -733,13 +722,11 @@ pub unsafe extern "C" fn PlatTimerStartCallback(
     imp::start_callback(interval_ms, periodic, callback, user)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatTimerStartEvent(interval_ms: u32, periodic: c_int, event: *mut PlatEvent) -> u32 {
+pub unsafe fn PlatTimerStartEvent(interval_ms: u32, periodic: c_int, event: *mut PlatEvent) -> u32 {
     imp::start_event(interval_ms, periodic, event)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatTimerStop(id: u32) -> c_int {
+pub fn PlatTimerStop(id: u32) -> c_int {
     imp::stop(id)
 }
 
@@ -970,11 +957,7 @@ mod tests {
     #[cfg(unix)]
     mod unix {
         use super::*;
-        extern "C" {
-            fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent;
-            fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32;
-            fn PlatEventDestroy(event: *mut PlatEvent);
-        }
+        use crate::plat_sys::thread::imp::{PlatEventCreate, PlatEventDestroy, PlatEventWait};
 
         #[test]
         fn null_arguments_are_refused() {
@@ -986,7 +969,7 @@ mod tests {
         fn event_timers_set_the_event() {
             let _guard = crate::plat_core::test_globals();
             let event = unsafe { PlatEventCreate(0, 0) };
-            let id = unsafe { PlatTimerStartEvent(5, 0, event) };
+            let id = unsafe { PlatTimerStartEvent(5, 0, event.cast()) };
             assert_ne!(id, 0);
             PlatSleep(100);
             assert_eq!(unsafe { PlatEventWait(event, 0) }, 0, "the timer set the event");

@@ -981,8 +981,7 @@ impl Plan for HttpGet {
 ///
 /// # Safety
 /// The texts hold their lengths' bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_httpget_new(
+pub unsafe fn ee_won_httpget_new(
     host: *const u8,
     host_len: usize,
     path: *const u8,
@@ -997,8 +996,7 @@ pub unsafe extern "C" fn ee_won_httpget_new(
 ///
 /// # Safety
 /// `url` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_httpget_new_url(url: *const u8, len: usize) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_httpget_new_url(url: *const u8, len: usize) -> *mut EeWonHostOp {
     // SAFETY: the contract
     EeWonHostOp::boxed(HttpGet::from_url(unsafe { crate::ffi::bytes(url, len) }))
 }
@@ -1008,8 +1006,7 @@ pub unsafe extern "C" fn ee_won_httpget_new_url(url: *const u8, len: usize) -> *
 ///
 /// # Safety
 /// As [`ee_won_httpget_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_httpget_open(
+pub unsafe fn ee_won_httpget_open(
     host: *const u8,
     host_len: usize,
     path: *const u8,
@@ -1025,8 +1022,7 @@ pub unsafe extern "C" fn ee_won_httpget_open(
 ///
 /// # Safety
 /// `url` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_httpget_open_url(url: *const u8, len: usize) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_httpget_open_url(url: *const u8, len: usize) -> *mut EeWonHostOp {
     // SAFETY: the contract
     let op = unsafe { ee_won_httpget_new_url(url, len) };
     crate::hostnative::read_proxy_file(&crate::hostnative::file_directory());

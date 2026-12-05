@@ -149,8 +149,7 @@ pub fn status_text(status: i32) -> (EeWonLobbyRes, bool) {
 }
 
 /// `GetWONStatusString`'s choice for `status`.
-#[no_mangle]
-pub extern "C" fn ee_won_status_lobby_text(status: i32) -> EeWonStatusLobbyText {
+pub fn ee_won_status_lobby_text(status: i32) -> EeWonStatusLobbyText {
     let (res, general) = status_text(status);
     EeWonStatusLobbyText { res, general }
 }

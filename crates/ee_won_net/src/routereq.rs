@@ -40,14 +40,12 @@ unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
 }
 
 /// A builder with no value (the C++ frees it with `ee_won_routereq_free`).
-#[no_mangle]
-pub extern "C" fn ee_won_routereq_new() -> *mut EeWonRouteReq {
+pub fn ee_won_routereq_new() -> *mut EeWonRouteReq {
     Box::into_raw(Box::default())
 }
 /// # Safety
 /// `r` is NULL or a builder from `ee_won_routereq_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_free(r: *mut EeWonRouteReq) {
+pub unsafe fn ee_won_routereq_free(r: *mut EeWonRouteReq) {
     if !r.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(r) });
@@ -58,21 +56,14 @@ pub unsafe extern "C" fn ee_won_routereq_free(r: *mut EeWonRouteReq) {
 ///
 /// # Safety
 /// `r` is a live builder; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_add(r: *mut EeWonRouteReq, num: i64, data: *const u8, len: usize) {
+pub unsafe fn ee_won_routereq_add(r: *mut EeWonRouteReq, num: i64, data: *const u8, len: usize) {
     unsafe { (*r).add(num, slice(data, len)) }
 }
 /// `W(text)`: `count` `wchar_t`s of `wchar_size` bytes.
 ///
 /// # Safety
 /// `r` is a live builder; `wide` holds `count` characters.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_wide(
-    r: *mut EeWonRouteReq,
-    wide: *const c_void,
-    wchar_size: u32,
-    count: usize,
-) {
+pub unsafe fn ee_won_routereq_wide(r: *mut EeWonRouteReq, wide: *const c_void, wchar_size: u32, count: usize) {
     let u = unsafe { crate::ffi::wide_units(wide, wchar_size, count) };
     unsafe { (*r).wide(&u) }
 }
@@ -80,8 +71,7 @@ pub unsafe extern "C" fn ee_won_routereq_wide(
 ///
 /// # Safety
 /// `r` is a live builder; `ids` holds `count` ids.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routereq_ids(r: *mut EeWonRouteReq, ids: *const u16, count: usize) {
+pub unsafe fn ee_won_routereq_ids(r: *mut EeWonRouteReq, ids: *const u16, count: usize) {
     unsafe { (*r).ids(slice(ids, count)) }
 }
 

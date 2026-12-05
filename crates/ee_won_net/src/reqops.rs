@@ -542,8 +542,7 @@ pub fn new_op(kind: i32, members: &[Member]) -> Option<Box<dyn RequestOp>> {
 ///
 /// # Safety
 /// `values` holds `count` values whose byte ranges are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqops_new(
+pub unsafe fn ee_won_reqops_new(
     kind: i32,
     values: *const crate::admin::EeWonAdminValue,
     count: usize,
@@ -566,8 +565,7 @@ pub unsafe extern "C" fn ee_won_reqops_new(
 ///
 /// # Safety
 /// `name` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_user_id(name: *const u8, len: usize) -> *mut EeWonReqOp {
+pub unsafe fn ee_won_reqop_user_id(name: *const u8, len: usize) -> *mut EeWonReqOp {
     let name = utf16_from_le_bytes(unsafe { crate::ffi::bytes(name, len) });
     EeWonReqOp::new(Box::new(UserIdOp { name, ..Default::default() }))
 }
@@ -576,8 +574,7 @@ pub unsafe extern "C" fn ee_won_reqop_user_id(name: *const u8, len: usize) -> *m
 ///
 /// # Safety
 /// Each pointer holds its length's bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_version_check(
+pub unsafe fn ee_won_reqop_version_check(
     product: *const u8,
     product_len: usize,
     config: *const u8,

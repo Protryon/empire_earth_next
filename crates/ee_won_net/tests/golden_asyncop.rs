@@ -935,7 +935,7 @@ trait SocketThread {
 }
 
 struct Simple {
-    ops: *mut EeWonSocketThread,
+    ops: Option<Box<EeWonSocketThread>>,
     thread: Option<Box<EeWonThread>>,
 }
 // SAFETY: the Rust objects are shared with the thread as in the C++ class
@@ -946,15 +946,13 @@ unsafe extern "C" fn simple_run(p: *mut c_void) {
     let s = unsafe { &*(p as *const Simple) };
     let th = s.thread.as_deref().unwrap();
     while !th.is_stopped() {
-        // SAFETY: its live op set and thread
-        unsafe { ee_won_socket_thread_pump_wait(s.ops, th as *const EeWonThread, 20) };
+        ee_won_socket_thread_pump_wait(s.ops(), th, 20);
     }
 }
 unsafe extern "C" fn simple_delete(_p: *mut c_void) {}
 impl Simple {
     fn new() -> Box<Simple> {
-        // SAFETY: the table lives for the program
-        let mut s = Box::new(Simple { ops: unsafe { ee_won_socket_thread_new(core()) }, thread: None });
+        let mut s = Box::new(Simple { ops: Some(ee_won_socket_thread_new(core())), thread: None });
         let ctx = &mut *s as *mut Simple as *mut c_void;
         s.thread = Some(Box::new(EeWonThread::new(EeWonThreadBody {
             run: Some(simple_run),
@@ -963,11 +961,14 @@ impl Simple {
         })));
         s
     }
+    fn ops(&self) -> &EeWonSocketThread {
+        self.ops.as_deref().unwrap()
+    }
 }
 impl Drop for Simple {
     fn drop(&mut self) {
-        // SAFETY: ~SocketThreadSimple (every op held killed), then ~ThreadBase (dropped via field)
-        unsafe { ee_won_socket_thread_free(self.ops) };
+        // ~SocketThreadSimple (every op held killed), then ~ThreadBase (dropped via field)
+        drop(self.ops.take());
     }
 }
 impl SocketThread for Simple {
@@ -975,18 +976,17 @@ impl SocketThread for Simple {
         true
     }
     fn add(&self, p: &P) {
-        // SAFETY: live objects (here and below)
-        unsafe { ee_won_socket_thread_add(self.ops, p.0) }
+        ee_won_socket_thread_add(self.ops(), p.0)
     }
     fn remove(&self, p: &P) {
-        unsafe { ee_won_socket_thread_remove(self.ops, p.0) }
+        ee_won_socket_thread_remove(self.ops(), p.0)
     }
     fn pump(&self, wait: u32) {
         let th = self.thread.as_deref().unwrap();
-        unsafe { ee_won_socket_thread_pump_wait(self.ops, th as *const EeWonThread, wait) }
+        ee_won_socket_thread_pump_wait(self.ops(), th, wait)
     }
     fn purge(&self) {
-        unsafe { ee_won_socket_thread_purge(self.ops) }
+        ee_won_socket_thread_purge(self.ops())
     }
     fn start(&self) {
         unsafe { self.thread.as_deref().unwrap().start() }

@@ -1301,8 +1301,7 @@ fn game_image_op(op: EeWonLobbyCtlOp) -> Option<EeWonLobbyCtlOp> {
 }
 
 /// `string_row` for the drivers: the row, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_string_row(s: isize) -> i32 {
+pub fn ee_won_lobbyctl_string_row(s: isize) -> i32 {
     string_row(s).map_or(-1, |r| r as i32)
 }
 
@@ -3157,14 +3156,12 @@ impl Ext {
 }
 
 /// The look-up `index` of `SLOTS` (NULL past the end).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_slot(index: u32) -> *const EeWonLobbyCtlSlot {
+pub fn ee_won_lobbyctl_slot(index: u32) -> *const EeWonLobbyCtlSlot {
     SLOTS.get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
 }
 
 /// The number of look-ups in `SLOTS`.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_slot_count() -> u32 {
+pub fn ee_won_lobbyctl_slot_count() -> u32 {
     SLOTS.len() as u32
 }
 
@@ -3222,14 +3219,14 @@ pub(crate) fn of_ctl(ctl: isize) -> Option<*const EeWonLobbyCtl> {
 ///
 /// # Safety
 /// `a` as the call says.
-unsafe extern "C" fn dlg_ctl_layer(
+fn dlg_ctl_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let ctl = obj as *const EeWonLobbyCtl;
@@ -3255,13 +3252,13 @@ unsafe extern "C" fn dlg_ctl_layer(
             return ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Timer, a, 0, 0);
         }
         // SAFETY: the dispatch's flag
-        _ => unsafe { *done = false },
+        _ => *done = false,
     }
     0
 }
 
 /// The control's free at its component's end: its layer popped, then its Rust object.
-unsafe fn dlg_ctl_sub_free(c: isize, obj: isize) {
+fn dlg_ctl_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(dlg_ctl_layer));
     ee_won_lobbyctl_free(obj as *mut EeWonLobbyCtl);
 }

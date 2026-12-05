@@ -3170,10 +3170,10 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
             unsafe { ee_won_net::rckind::boxed_extra(a as *const c_void) as isize }
         }
         O::LanNewSocket => {
-            unsafe extern "C" fn lan_client_add_ref(client: *mut c_void) {
+            extern "C" fn lan_client_add_ref(client: *mut c_void) {
                 crate::hostops::rc(true, client as isize);
             }
-            unsafe extern "C" fn lan_client_release(client: *mut c_void) {
+            extern "C" fn lan_client_release(client: *mut c_void) {
                 crate::hostops::rc(false, client as isize);
             }
             unsafe extern "C" fn lan_client_set_socket(client: *mut c_void, socket: *mut c_void) {

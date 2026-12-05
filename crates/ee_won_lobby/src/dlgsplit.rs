@@ -24,22 +24,13 @@ use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
 /// The calls out: a dialog op to the host the dialog was made with.
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 
-/// cbindgen:ignore
-// the platform layer's search (ee_base plat_sys, `include/platform/PlatFile.h`)
-mod sys {
-    use ee_base::plat_sys::constants::PlatFindData;
-    use std::ffi::{c_char, c_void};
-    extern "C" {
-        pub fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut c_void;
-        pub fn PlatFindNext(find: *mut c_void, out: *mut PlatFindData) -> i32;
-        pub fn PlatFindClose(find: *mut c_void);
-    }
-}
-use sys::*;
+// the platform layer's search (ee_base plat_sys)
+use ee_base::plat_sys::constants::PlatFileResult;
+use ee_base::plat_sys::file::imp::{PlatFind, PlatFindClose, PlatFindFirst, PlatFindNext};
 
 /// The file dialog's search record (EELobbyFind as it was: the search and its entry).
 struct Find {
-    find: *mut c_void,
+    find: *mut PlatFind,
     data: PlatFindData,
 }
 
@@ -127,7 +118,7 @@ pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWo
             // SAFETY: a record FindFirst made
             let f = unsafe { &mut *(a as *mut Find) };
             // SAFETY: its live search
-            Some((unsafe { PlatFindNext(f.find, &mut f.data) } == 0) as isize)
+            Some((unsafe { PlatFindNext(f.find, &mut f.data) } == PlatFileResult::Ok) as isize)
         }
         Op::FindClose => {
             // SAFETY: a record FindFirst made, freed once

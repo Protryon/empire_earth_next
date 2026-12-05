@@ -75,7 +75,7 @@ fn scroller() -> *const EeWonScroller {
     with(|r| r.scroller as *const EeWonScroller)
 }
 
-unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
+fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
     let me = comp as isize;
     let n = op as u32;
     match op {

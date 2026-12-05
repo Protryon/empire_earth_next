@@ -239,8 +239,7 @@ fn make<T>(table: &'static EeWonRowTable, state: T, text: bool) -> (isize, *cons
     let s = Box::into_raw(Box::new(state));
     let row: *mut EeWonRow = rowobj::new(table, s as *mut c_void);
     let item = h(Op::RowShellNew, row as isize, text as isize, 0);
-    // SAFETY: a new row
-    unsafe { rowobj::bind(row, item as *mut c_void) };
+    rowobj::bind(row, item as *mut c_void);
     (item, s)
 }
 
@@ -259,7 +258,7 @@ fn row_field(f: isize) -> Option<F> {
 /// The other row's state in a Compare (its `EeWonRow*`).
 fn other_of<T>(row: isize, table: &'static EeWonRowTable) -> Option<&'static T> {
     // SAFETY: the shell passes its own row
-    unsafe { rowobj::state(row as *const EeWonRow, table) }.map(|s| unsafe { &*(s as *const T) })
+    rowobj::state(row as *const EeWonRow, table).map(|s| unsafe { &*(s as *const T) })
 }
 
 // ---- RoomListItem
@@ -659,8 +658,7 @@ impl Server {
 static EE_DETAILS: AtomicBool = AtomicBool::new(false);
 
 /// The game list's rows are the EE game's from now on (the glue's `SetFactories`).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_rows_ee_details() {
+pub fn ee_won_lobby_rows_ee_details() {
     EE_DETAILS.store(true, Ordering::Relaxed);
 }
 
@@ -1036,20 +1034,13 @@ pub(crate) fn ctl_op(op: LOp, a: isize, b: isize, c: isize) -> Option<isize> {
 }
 
 /// `icon_res` for the drivers: the picture's resource row.
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_rows_icon_row(icon: isize) -> i32 {
+pub fn ee_won_lobby_rows_icon_row(icon: isize) -> i32 {
     icon_res(icon) as i32
 }
 
 /// The controls' row ops from C++ and the drivers (`ctl_op`; `INTPTR_MIN` when the op is not a row op or its row
 /// is not of the op's kind).
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_rows_ctl_op(
-    op: crate::lobbyctl::EeWonLobbyCtlOp,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub fn ee_won_lobby_rows_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize, c: isize) -> isize {
     ctl_op(op, a, b, c).unwrap_or(isize::MIN)
 }
 

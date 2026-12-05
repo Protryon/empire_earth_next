@@ -18,6 +18,7 @@ use std::ptr::null_mut;
 
 use ee_base::plat_sys::thread::imp as plat;
 
+use crate::platlock::Held;
 use crate::server::{keep_alive_ms, no_op};
 use crate::status::*;
 
@@ -93,32 +94,6 @@ pub struct EeWonServerConn {
 
 // SAFETY: the state is touched under `lock` only; no borrow lives across a hook
 unsafe impl Send for EeWonServerConn {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonServerConn {}
-
-/// The socket's lock, held for a scope (an `AutoCrit`); `leave` releases it early as `AutoCrit::Leave` did.
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
 
 /// A reference held for a scope (a C++ local `SmartPtr`): released on drop.
 struct Ref<'a> {
@@ -408,8 +383,7 @@ impl Drop for EeWonServerConn {
 ///
 /// # Safety
 /// `core` and `cpp` are static tables; `conn` and `lock` outlive the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_new(
+pub unsafe fn ee_won_servconn_new(
     conn: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     cpp: *const crate::cppcore::EeWonServerConnCpp,
@@ -426,8 +400,7 @@ pub unsafe extern "C" fn ee_won_servconn_new(
 ///
 /// # Safety
 /// `c` came from `ee_won_servconn_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_free(c: *mut EeWonServerConn) {
+pub unsafe fn ee_won_servconn_free(c: *mut EeWonServerConn) {
     if !c.is_null() {
         crate::objreg::leave(c as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -447,48 +420,42 @@ macro_rules! c {
 /// # Safety
 /// `c` is a live connection object (so for every `ee_won_servconn_` call); the objects passed are live C++ objects
 /// of the kinds named, or null where the C++ allowed it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_set_auth(c: *const EeWonServerConn, context: *mut c_void, auth_type: i32) {
+pub unsafe fn ee_won_servconn_set_auth(c: *const EeWonServerConn, context: *mut c_void, auth_type: i32) {
     c!(c).set_auth(context, auth_type)
 }
 /// `ConnectCallback(op)`.
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_callback(c: *const EeWonServerConn, op: *mut c_void) {
+pub unsafe fn ee_won_servconn_connect_callback(c: *const EeWonServerConn, op: *mut c_void) {
     c!(c).connect_callback(op as usize)
 }
 /// `KeepAliveCallback(op)`.
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_keep_alive_callback(c: *const EeWonServerConn, op: *mut c_void) {
+pub unsafe fn ee_won_servconn_keep_alive_callback(c: *const EeWonServerConn, op: *mut c_void) {
     c!(c).keep_alive_callback(op as usize)
 }
 /// `SetConnectCompletion(c)`.
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_set_connect_completion(c: *const EeWonServerConn, completion: *mut c_void) {
+pub unsafe fn ee_won_servconn_set_connect_completion(c: *const EeWonServerConn, completion: *mut c_void) {
     c!(c).set_connect_completion(completion)
 }
 /// `CloseHook`.
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_close_hook(c: *const EeWonServerConn) {
+pub unsafe fn ee_won_servconn_close_hook(c: *const EeWonServerConn) {
     c!(c).close_hook()
 }
 /// `KillHook`.
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
+pub unsafe fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
     c!(c).kill_hook()
 }
 /// `ConnectAsync(address, timeout)`: the peer authentication op (borrowed). `address` is the C++ `IPAddr*`, handed
@@ -496,8 +463,7 @@ pub unsafe extern "C" fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
 ///
 /// # Safety
 /// As `ee_won_servconn_set_auth`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_connect_async(
+pub unsafe fn ee_won_servconn_connect_async(
     c: *const EeWonServerConn,
     address: *const c_void,
     timeout: c_long,

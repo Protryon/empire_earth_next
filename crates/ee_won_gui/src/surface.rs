@@ -1026,8 +1026,7 @@ impl EeWonSurface {
 // ---- the C entry points (the C++ SurfaceBase's forwarders)
 
 /// `SurfaceBase::GetNewSurface(format)`: a new surface, or null for an unknown format.
-#[no_mangle]
-pub extern "C" fn ee_won_surface_new(format: i32) -> *mut EeWonSurface {
+pub fn ee_won_surface_new(format: i32) -> *mut EeWonSurface {
     match EeWonSurface::new(format) {
         Some(s) => Box::into_raw(Box::new(s)),
         None => std::ptr::null_mut(),
@@ -1038,8 +1037,7 @@ pub extern "C" fn ee_won_surface_new(format: i32) -> *mut EeWonSurface {
 ///
 /// # Safety
 /// `s` is null or from `ee_won_surface_new` / `ee_won_surface_duplicate`, not freed before.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_free(s: *mut EeWonSurface) {
+pub unsafe fn ee_won_surface_free(s: *mut EeWonSurface) {
     if !s.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(s) });
@@ -1050,8 +1048,7 @@ pub unsafe extern "C" fn ee_won_surface_free(s: *mut EeWonSurface) {
 ///
 /// # Safety
 /// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_create(s: *mut EeWonSurface, width: i32, height: i32) {
+pub unsafe fn ee_won_surface_create(s: *mut EeWonSurface, width: i32, height: i32) {
     // SAFETY: the contract
     unsafe { (*s).create(width, height) }
 }

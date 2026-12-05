@@ -94,12 +94,10 @@ impl EeWonImgText {
     /// `ImageTextButton::Paint`: ImageButton's paint, then the caption in black, one pixel lower and to the right
     /// while the button is held down.
     fn paint(&self, c: isize, g: isize) {
-        // SAFETY: a live component and its Graphics (the dispatch's)
-        unsafe { ee_won_gui::compobj::ee_won_comp_base(c as *mut c_void, K::Paint, g, 0, 0) };
-        let b = ee_won_gui::compmade::button_rust(c) as *const ee_won_gui::btnobj::EeWonButton;
+        ee_won_gui::compobj::ee_won_comp_base(c as *mut c_void, K::Paint, g, 0, 0);
+        let b = ee_won_gui::compmade::button_of(c);
         use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall, EeWonBtnField};
-        // SAFETY: the button's own Rust button
-        let flags = unsafe { ee_won_btn_call(b, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) };
+        let flags = ee_won_btn_call(b, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0);
         let down = i32::from(flags & 0x20 != 0);
         let font_height = if self.font == 0 {
             0
@@ -187,15 +185,7 @@ impl EeWonImgText {
 ///
 /// # Safety
 /// `obj` the live object; `a` as the call says.
-unsafe extern "C" fn imgtext_layer(
-    me: *mut c_void,
-    obj: *mut c_void,
-    k: K,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    done: *mut bool,
-) -> isize {
+fn imgtext_layer(me: *mut c_void, obj: *mut c_void, k: K, a: isize, _b: isize, _c: isize, done: &mut bool) -> isize {
     // SAFETY: the layer's object (the contract); the dispatch does not re-enter it while it runs
     let p = unsafe { &mut *(obj as *mut EeWonImgText) };
     match k {
@@ -212,8 +202,7 @@ unsafe extern "C" fn imgtext_layer(
             0
         }
         _ => {
-            // SAFETY: the dispatch's flag (the base's call: ImageButton's layer, then the component's)
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }
@@ -247,8 +236,7 @@ unsafe fn imgtext_free(c: isize, obj: isize) {
 /// `new ImageTextButton("")` (grabbing its background, the default font, an empty caption) or
 /// `new CrossPromotionButton` (the same, subscribed to the lobby's broadcasts): a Rust-made ImageButton with this
 /// object and its layer, the link opened through `host`. No reference to it yet.
-#[no_mangle]
-pub extern "C" fn ee_won_imgtext_make(kind: EeWonImgTextKind, host: EeWonImgTextHostFn) -> *mut c_void {
+pub fn ee_won_imgtext_make(kind: EeWonImgTextKind, host: EeWonImgTextHostFn) -> *mut c_void {
     use ee_won_gui::compmade::{ee_won_comp_made_new, EeWonMadeClass as M};
     let c = ee_won_comp_made_new(M::ImageButton, 0) as isize;
     let k = ee_won_gui::compobj::comp();
@@ -274,8 +262,7 @@ pub extern "C" fn ee_won_imgtext_make(kind: EeWonImgTextKind, host: EeWonImgText
 
 /// Sets a member of the caption button `c` (`EeWonImgTextField`; `v` a Font, an Image or a GUIStringData, held
 /// here). Nothing for another component.
-#[no_mangle]
-pub extern "C" fn ee_won_imgtext_set(c: *mut c_void, field: EeWonImgTextField, v: *mut c_void) {
+pub fn ee_won_imgtext_set(c: *mut c_void, field: EeWonImgTextField, v: *mut c_void) {
     let p = ee_won_gui::compmade::sub_of(c as isize, imgtext_free) as *mut EeWonImgText;
     if !p.is_null() {
         // SAFETY: the button's live object

@@ -450,8 +450,7 @@ pub fn named_borders(k: EeWonCfgKind, name: &[u8]) -> Option<&'static [i32]> {
 // ---- the C ABI
 
 /// Whether kind `k` is `ancestor` or derives from it (the C++'s `dynamic_cast` of the original classes).
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_kind_is(k: EeWonCfgKind, ancestor: EeWonCfgKind) -> bool {
+pub fn ee_won_cfg_kind_is(k: EeWonCfgKind, ancestor: EeWonCfgKind) -> bool {
     is_a(k, ancestor)
 }
 

@@ -214,8 +214,7 @@ pub(crate) fn session_hooks(session: *mut c_void) -> EeWonHttpSessionHooks {
 ///
 /// # Safety
 /// `core` is the library's static table; `conn` outlives the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_new_core(
+pub unsafe fn ee_won_http_conn_new_core(
     conn: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonHttpConn {
@@ -229,8 +228,7 @@ pub unsafe extern "C" fn ee_won_http_conn_new_core(
 ///
 /// # Safety
 /// As `ee_won_http_conn_new_core`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_new_core(
+pub unsafe fn ee_won_http_session_new_core(
     session: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonHttpSession {

@@ -729,40 +729,34 @@ pub static SCHEDULER: Scheduler = Scheduler::new();
 ///
 /// # Safety
 /// `thread` is a live thread object.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ts_thread_main(thread: *mut c_void) -> u32 {
     (*(thread as *const EeTsThread)).run()
 }
 
 /// `TSScheduler::CreateCriticalSection` (never fails: a NULL platform mutex fails its verification).
-#[no_mangle]
-pub extern "C" fn ee_ts_section_new() -> *mut EeTsSection {
+pub fn ee_ts_section_new() -> *mut EeTsSection {
     Box::into_raw(Box::new(EeTsSection::new(&PlatHost)))
 }
 /// # Safety
 /// `section` is NULL or from [`ee_ts_section_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_section_free(section: *mut EeTsSection) {
+pub unsafe fn ee_ts_section_free(section: *mut EeTsSection) {
     if !section.is_null() {
         Box::from_raw(section).destroy(&PlatHost);
     }
 }
 /// # Safety
 /// `section` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_section_enter(section: *const EeTsSection) {
+pub unsafe fn ee_ts_section_enter(section: *const EeTsSection) {
     (*section).enter(&PlatHost)
 }
 /// # Safety
 /// `section` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_section_leave(section: *const EeTsSection) {
+pub unsafe fn ee_ts_section_leave(section: *const EeTsSection) {
     (*section).leave(&PlatHost)
 }
 /// # Safety
 /// `section` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_section_try_enter(section: *const EeTsSection) -> bool {
+pub unsafe fn ee_ts_section_try_enter(section: *const EeTsSection) -> bool {
     (*section).try_enter(&PlatHost)
 }
 
@@ -770,8 +764,7 @@ pub unsafe extern "C" fn ee_ts_section_try_enter(section: *const EeTsSection) ->
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_new(out: *mut *mut EeTsEvent, manual: bool) -> c_long {
+pub unsafe fn ee_ts_event_new(out: *mut *mut EeTsEvent, manual: bool) -> c_long {
     match EeTsEvent::create(&PlatHost, manual) {
         Ok(e) => {
             *out = Box::into_raw(e);
@@ -782,44 +775,38 @@ pub unsafe extern "C" fn ee_ts_event_new(out: *mut *mut EeTsEvent, manual: bool)
 }
 /// # Safety
 /// `event` is NULL or from [`ee_ts_event_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_free(event: *mut EeTsEvent) {
+pub unsafe fn ee_ts_event_free(event: *mut EeTsEvent) {
     if !event.is_null() {
         Box::from_raw(event).destroy(&PlatHost);
     }
 }
 /// # Safety
 /// `event` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_set(event: *const EeTsEvent) -> c_long {
+pub unsafe fn ee_ts_event_set(event: *const EeTsEvent) -> c_long {
     (*event).set(&PlatHost)
 }
 /// # Safety
 /// `event` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_clear(event: *const EeTsEvent) -> c_long {
+pub unsafe fn ee_ts_event_clear(event: *const EeTsEvent) -> c_long {
     (*event).clear(&PlatHost)
 }
 /// # Safety
 /// `event` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> c_long {
+pub unsafe fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> c_long {
     (*event).wait(&PlatHost, timeout)
 }
 /// The event's platform handle (`TSEvent::mHandle`, `operator void*`).
 ///
 /// # Safety
 /// `event` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_handle(event: *const EeTsEvent) -> *mut c_void {
+pub unsafe fn ee_ts_event_handle(event: *const EeTsEvent) -> *mut c_void {
     (*event).handle()
 }
 /// `TSEvent::WaitAny`.
 ///
 /// # Safety
 /// `events` holds `count` live events.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_wait_any(events: *const *const EeTsEvent, count: u32, timeout: u32) -> i32 {
+pub unsafe fn ee_ts_event_wait_any(events: *const *const EeTsEvent, count: u32, timeout: u32) -> i32 {
     if count as usize > WAIT_MAX {
         return EE_TS_WAIT_FAILED;
     }
@@ -835,8 +822,7 @@ pub unsafe extern "C" fn ee_ts_event_wait_any(events: *const *const EeTsEvent, c
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> c_long {
+pub unsafe fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> c_long {
     match EeTsLock::create(&PlatHost) {
         Ok(l) => {
             *out = Box::into_raw(l);
@@ -847,37 +833,32 @@ pub unsafe extern "C" fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> c_long {
 }
 /// # Safety
 /// `lock` is NULL or from [`ee_ts_lock_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_free(lock: *mut EeTsLock) {
+pub unsafe fn ee_ts_lock_free(lock: *mut EeTsLock) {
     if !lock.is_null() {
         Box::from_raw(lock).destroy(&PlatHost);
     }
 }
 /// # Safety
 /// `lock` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_read(lock: *const EeTsLock) {
+pub unsafe fn ee_ts_lock_read(lock: *const EeTsLock) {
     (*lock).read_lock(&PlatHost);
     held::note(lock as usize, 1, 0);
 }
 /// # Safety
 /// `lock` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_read_unlock(lock: *const EeTsLock) {
+pub unsafe fn ee_ts_lock_read_unlock(lock: *const EeTsLock) {
     held::note(lock as usize, -1, 0);
     (*lock).read_unlock(&PlatHost)
 }
 /// # Safety
 /// `lock` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_write(lock: *const EeTsLock) {
+pub unsafe fn ee_ts_lock_write(lock: *const EeTsLock) {
     (*lock).write_lock(&PlatHost);
     held::note(lock as usize, 0, 1);
 }
 /// # Safety
 /// `lock` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_lock_write_unlock(lock: *const EeTsLock) {
+pub unsafe fn ee_ts_lock_write_unlock(lock: *const EeTsLock) {
     held::note(lock as usize, 0, -1);
     (*lock).write_unlock(&PlatHost)
 }
@@ -886,8 +867,7 @@ pub unsafe extern "C" fn ee_ts_lock_write_unlock(lock: *const EeTsLock) {
 ///
 /// # Safety
 /// `out` is writable; the function may run on the new thread with its parameter.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_new(
+pub unsafe fn ee_ts_thread_new(
     out: *mut *mut EeTsThread,
     function: EeTsThreadFunction,
     parameter: *mut c_void,
@@ -900,31 +880,26 @@ pub unsafe extern "C" fn ee_ts_thread_new(
 ///
 /// # Safety
 /// `thread` is NULL or a thread object (a registered one is freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_free(thread: *mut EeTsThread) -> c_long {
+pub unsafe fn ee_ts_thread_free(thread: *mut EeTsThread) -> c_long {
     SCHEDULER.destroy_thread(&PlatHost, thread)
 }
 /// `TSScheduler::GetCurrentThread`.
-#[no_mangle]
-pub extern "C" fn ee_ts_thread_current() -> *mut EeTsThread {
+pub fn ee_ts_thread_current() -> *mut EeTsThread {
     SCHEDULER.current(&PlatHost)
 }
 /// # Safety
 /// `thread` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_priority(thread: *const EeTsThread) -> i32 {
+pub unsafe fn ee_ts_thread_priority(thread: *const EeTsThread) -> i32 {
     (*thread).priority(&PlatHost)
 }
 /// # Safety
 /// `thread` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> c_long {
+pub unsafe fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> c_long {
     (*thread).set_priority(&PlatHost, priority)
 }
 /// # Safety
 /// `thread` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_post(
+pub unsafe fn ee_ts_thread_post(
     thread: *const EeTsThread,
     message: c_ulong,
     p1: *mut c_void,
@@ -937,8 +912,7 @@ pub unsafe extern "C" fn ee_ts_thread_post(
 ///
 /// # Safety
 /// `thread` is live; the outputs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_receive(
+pub unsafe fn ee_ts_thread_receive(
     thread: *const EeTsThread,
     message: *mut c_ulong,
     p1: *mut *mut c_void,
@@ -954,8 +928,7 @@ pub unsafe extern "C" fn ee_ts_thread_receive(
 }
 /// # Safety
 /// `thread` is live; `name` is NULL or NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_set_name(thread: *const EeTsThread, name: *const std::ffi::c_char) {
+pub unsafe fn ee_ts_thread_set_name(thread: *const EeTsThread, name: *const std::ffi::c_char) {
     let bytes = if name.is_null() { &b""[..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
     (*thread).set_name(bytes)
 }
@@ -963,36 +936,30 @@ pub unsafe extern "C" fn ee_ts_thread_set_name(thread: *const EeTsThread, name: 
 ///
 /// # Safety
 /// `thread` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_message_lock(thread: *const EeTsThread) -> *const EeTsSection {
+pub unsafe fn ee_ts_thread_message_lock(thread: *const EeTsThread) -> *const EeTsSection {
     (*thread).message_lock()
 }
 /// `TSThread::SetEventPump`.
-#[no_mangle]
-pub extern "C" fn ee_ts_set_event_pump(pump: EeTsPump, thread_id: u32) {
+pub fn ee_ts_set_event_pump(pump: EeTsPump, thread_id: u32) {
     SCHEDULER.set_pump(pump, thread_id)
 }
 /// `TSThread::DispatchWindowEvents`.
-#[no_mangle]
-pub extern "C" fn ee_ts_dispatch_window_events() {
+pub fn ee_ts_dispatch_window_events() {
     SCHEDULER.dispatch(&PlatHost)
 }
 /// `TSInitialize` after C++ registered [`ee_ts_shutdown`]: registers the calling (main) thread.
-#[no_mangle]
-pub extern "C" fn ee_ts_initialize() -> c_long {
+pub fn ee_ts_initialize() -> c_long {
     SCHEDULER.initialize(&PlatHost)
 }
 /// `TSInitialize`: registers [`ee_ts_shutdown`] with the engine's shutdown list (ee_util), then the calling (main)
 /// thread (`kErrorFailed` when the registration fails, as the original; it never does).
-#[no_mangle]
-pub extern "C" fn ee_ts_system_initialize() -> c_long {
+pub fn ee_ts_system_initialize() -> c_long {
     if crate::util::ee_util_register_shutdown(ee_ts_shutdown) != 0 {
         return 9;
     }
     ee_ts_initialize()
 }
 /// The Thread System's shutdown (`URegisterShutdown`): destroys the calling thread's object.
-#[no_mangle]
 pub extern "C" fn ee_ts_shutdown(_forced: bool) {
     SCHEDULER.shutdown(&PlatHost)
 }

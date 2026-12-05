@@ -17,10 +17,9 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::asyncop::{FinishAction, OpState, RunAction, TimerAction};
 use crate::ops::{self, OpTiming};
+use crate::platlock::PlatLock;
 use crate::status::*;
 use crate::thread::EeWonOpContainer;
 
@@ -120,37 +119,12 @@ impl Drop for HeldRef {
     }
 }
 
-/// A recursive platform lock held for a scope; `leave` ends it early (`AutoCrit::Leave`).
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: `m` is the owner's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
-
 /// `AsyncOp`'s state, lock, completion and container.
 pub struct EeWonAsyncOp {
     /// the C++ `AsyncOp*` the hooks get
     op: *mut c_void,
     hooks: &'static EeWonAsyncOpHooks,
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     status: AtomicI32,
     run_mode: AtomicI32,
     start: AtomicU32,
@@ -170,8 +144,6 @@ pub struct EeWonAsyncOp {
 
 // SAFETY: the fields are atomics or set once; the hooks' contract makes the C++ calls thread-safe as the C++ was
 unsafe impl Send for EeWonAsyncOp {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonAsyncOp {}
 
 impl EeWonAsyncOp {
     /// `AsyncOp::AsyncOp`: idle, an infinite timeout, async, no completion or container.
@@ -180,8 +152,7 @@ impl EeWonAsyncOp {
         EeWonAsyncOp {
             op,
             hooks,
-            // SAFETY: a plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
+            lock: PlatLock::new(),
             status: AtomicI32::new(s.status),
             run_mode: AtomicI32::new(s.run_mode),
             start: AtomicU32::new(s.start),
@@ -246,7 +217,7 @@ impl EeWonAsyncOp {
 
     /// One transition under the lock; the lock is left before the result is acted on.
     fn locked<R>(&self, f: impl FnOnce(&mut OpState) -> R) -> R {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let mut s = self.state();
         let r = f(&mut s);
         self.set_state(&s);
@@ -415,7 +386,7 @@ impl EeWonAsyncOp {
     /// `Complete`: a pending completion is delivered: the timer entry goes, the cleanup hook runs, then the
     /// completion (a reference held across its call).
     pub fn complete(&self) {
-        let mut held = Held::new(self.lock);
+        let mut held = self.lock.hold();
         let mut s = self.state();
         let deliver = s.complete();
         self.set_state(&s);
@@ -512,8 +483,6 @@ impl Drop for EeWonAsyncOp {
         // `~AsyncOp`: the completion's reference, then the lock
         // SAFETY: null
         unsafe { self.set_completion(null_mut()) };
-        // SAFETY: the object's mutex; nothing holds it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 
@@ -524,23 +493,16 @@ impl Drop for EeWonAsyncOp {
 /// duplicate ids allowed, duplicate ops not). The lock is the platform's recursive mutex.
 pub struct EeWonOpTracker {
     hooks: &'static EeWonAsyncOpHooks,
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     entries: UnsafeCell<Vec<(u32, *mut c_void)>>,
 }
 
 // SAFETY: `entries` is touched under `lock` only; no borrow lives across a hook
 unsafe impl Send for EeWonOpTracker {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonOpTracker {}
 
 impl EeWonOpTracker {
     pub fn new(hooks: &'static EeWonAsyncOpHooks) -> EeWonOpTracker {
-        EeWonOpTracker {
-            hooks,
-            // SAFETY: a plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
-            entries: UnsafeCell::new(Vec::new()),
-        }
+        EeWonOpTracker { hooks, lock: PlatLock::new(), entries: UnsafeCell::new(Vec::new()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -558,7 +520,7 @@ impl EeWonOpTracker {
 
     /// `AddOp`: tracks `op` under `id` unless it is tracked already; returns `op`.
     pub fn add(&self, op: *mut c_void, id: u32) -> *mut c_void {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let e = self.entries();
         if e.iter().any(|&(_, o)| o == op) {
             return op;
@@ -571,7 +533,7 @@ impl EeWonOpTracker {
 
     /// `RemoveOp`: stops tracking `op`; whether it was tracked.
     pub fn remove(&self, op: *mut c_void) -> bool {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let e = self.entries();
         let Some(at) = e.iter().position(|&(_, o)| o == op) else {
             return false;
@@ -583,7 +545,7 @@ impl EeWonOpTracker {
 
     /// `KillAll`: each op in turn untracked and killed with its completion (a reference held across the kill).
     pub fn kill_all(&self) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         loop {
             let op = {
                 let e = self.entries();
@@ -599,7 +561,7 @@ impl EeWonOpTracker {
 
     /// The number of ops tracked.
     pub fn len(&self) -> usize {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.entries().len()
     }
 
@@ -609,7 +571,7 @@ impl EeWonOpTracker {
 
     /// The op tracked at `index` in id order (null past the end); its id in `id`.
     pub fn at(&self, index: usize) -> (*mut c_void, u32) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.entries().get(index).map_or((null_mut(), 0), |&(i, o)| (o, i))
     }
 }
@@ -621,8 +583,6 @@ impl Drop for EeWonOpTracker {
         for (_, op) in entries {
             self.call(self.hooks.op_release, op);
         }
-        // SAFETY: the object's mutex; nothing holds it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 
@@ -630,8 +590,7 @@ impl Drop for EeWonOpTracker {
 
 /// # Safety
 /// `hooks` lives for the program; `op` is the C++ op being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
+pub unsafe fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
     // SAFETY: the caller's contract
     let o = Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })));
     crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::Op, o.cast());
@@ -640,8 +599,7 @@ pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWon
 
 /// # Safety
 /// `o` came from `ee_won_asyncop_new` (or is null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
+pub unsafe fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
     if !o.is_null() {
         crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -651,16 +609,14 @@ pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
 
 /// # Safety
 /// `hooks` lives for the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_new(hooks: *const EeWonAsyncOpHooks) -> *mut EeWonOpTracker {
+pub unsafe fn ee_won_op_tracker_new(hooks: *const EeWonAsyncOpHooks) -> *mut EeWonOpTracker {
     // SAFETY: the caller's contract
     Box::into_raw(Box::new(EeWonOpTracker::new(unsafe { &*hooks })))
 }
 
 /// # Safety
 /// `t` came from `ee_won_op_tracker_new` (or is null).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
+pub unsafe fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
     if !t.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(t) });
@@ -669,32 +625,28 @@ pub unsafe extern "C" fn ee_won_op_tracker_free(t: *mut EeWonOpTracker) {
 
 /// # Safety
 /// `t` is valid; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_add(t: *const EeWonOpTracker, op: *mut c_void, id: u32) -> *mut c_void {
+pub unsafe fn ee_won_op_tracker_add(t: *const EeWonOpTracker, op: *mut c_void, id: u32) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*t).add(op, id) }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_remove(t: *const EeWonOpTracker, op: *mut c_void) -> bool {
+pub unsafe fn ee_won_op_tracker_remove(t: *const EeWonOpTracker, op: *mut c_void) -> bool {
     // SAFETY: the caller's contract
     unsafe { (*t).remove(op) }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_kill_all(t: *const EeWonOpTracker) {
+pub unsafe fn ee_won_op_tracker_kill_all(t: *const EeWonOpTracker) {
     // SAFETY: the caller's contract
     unsafe { (*t).kill_all() }
 }
 
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usize {
+pub unsafe fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usize {
     // SAFETY: the caller's contract
     unsafe { (*t).len() }
 }
@@ -703,8 +655,7 @@ pub unsafe extern "C" fn ee_won_op_tracker_len(t: *const EeWonOpTracker) -> usiz
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: usize) -> *mut c_void {
+pub unsafe fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: usize) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*t).at(index).0 }
 }
@@ -713,8 +664,7 @@ pub unsafe extern "C" fn ee_won_op_tracker_at(t: *const EeWonOpTracker, index: u
 ///
 /// # Safety
 /// `c` is a live body (a `RustCompletion`'s); `op` the op it completes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_run(c: *const EeWonCompletion, op: *mut c_void) {
+pub unsafe fn ee_won_completion_run(c: *const EeWonCompletion, op: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { ((*c).call)(op) }
 }
@@ -741,7 +691,6 @@ struct RcCompletion {
 ///
 /// # Safety
 /// `body` came from [`EeWonCompletion::make_with`]'s box (it is taken).
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_completion_new_rc(body: *mut EeWonCompletion) -> *mut c_void {
     Box::into_raw(Box::new(RcCompletion { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMPLETION, body }))
         as *mut c_void
@@ -775,8 +724,7 @@ pub(crate) unsafe fn run_rust_completion(c: *mut c_void, op: *mut c_void) -> boo
 ///
 /// # Safety
 /// `c` came from [`ee_won_completion_new_rc`], not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_free_rc(c: *mut c_void) {
+pub unsafe fn ee_won_completion_free_rc(c: *mut c_void) {
     // SAFETY: the contract: made by Box
     let rc = unsafe { Box::from_raw(c as *mut RcCompletion) };
     // SAFETY: its body
@@ -787,8 +735,7 @@ pub unsafe extern "C" fn ee_won_completion_free_rc(c: *mut c_void) {
 ///
 /// # Safety
 /// `c` came from [`EeWonCompletion::make`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_completion_free(c: *mut EeWonCompletion) {
+pub unsafe fn ee_won_completion_free(c: *mut EeWonCompletion) {
     if !c.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(c) });
@@ -803,8 +750,7 @@ pub type EeWonRemoveTrackedFn = unsafe extern "C" fn(logic: *mut c_void, op: *mu
 ///
 /// # Safety
 /// `remove` is valid with `logic` and `op`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_logic_completion_runs(
+pub unsafe fn ee_won_logic_completion_runs(
     killed: bool,
     check_tracker: bool,
     remove: EeWonRemoveTrackedFn,

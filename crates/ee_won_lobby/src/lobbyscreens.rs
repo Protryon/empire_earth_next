@@ -157,8 +157,7 @@ fn call(c: usize, call: C, a: isize, op: &dyn Fn(Op, isize, isize) -> isize) -> 
 ///
 /// # Safety
 /// `host` answers the ops for `container` (a live LobbyContainer).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_lobbyscreens_call(
+pub unsafe fn ee_won_lobbyscreens_call(
     container: *mut c_void,
     host: EeWonLobbyScreensHostFn,
     which: EeWonLobbyScreensCall,
@@ -234,18 +233,17 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
 ///
 /// # Safety
 /// `me` the live container, `obj` its `GameScreens`; `a` the call's ComponentInit.
-unsafe extern "C" fn screens_layer(
+fn screens_layer(
     me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     if k != ee_won_gui::compobj::EeWonCompCall::InitComponent {
-        // SAFETY: the dispatch's flag
-        unsafe { *done = false };
+        *done = false;
         return 0;
     }
     // SAFETY: the ComponentInit: its type, a config init's config after it
@@ -271,8 +269,7 @@ unsafe fn screens_sub_free(c: isize, obj: isize) {
 
 /// `new LobbyContainer` in the game: a Rust-made Container with its current screen and its layer. No reference to
 /// it yet.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyscreens_make() -> *mut c_void {
+pub fn ee_won_lobbyscreens_make() -> *mut c_void {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
     let g = Box::into_raw(Box::new(GameScreens { cur: std::cell::Cell::new(std::ptr::null_mut()) }));
     ee_won_gui::compmade::set_sub(c as isize, g as isize, screens_sub_free);
@@ -281,12 +278,7 @@ pub extern "C" fn ee_won_lobbyscreens_make() -> *mut c_void {
 }
 
 /// One of the game's lobby container's calls (`container` one `ee_won_lobbyscreens_make` made; 0 for any other).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyscreens_game_call(
-    container: *mut c_void,
-    which: EeWonLobbyScreensCall,
-    a: isize,
-) -> isize {
+pub fn ee_won_lobbyscreens_game_call(container: *mut c_void, which: EeWonLobbyScreensCall, a: isize) -> isize {
     let g = ee_won_gui::compmade::sub_of(container as isize, screens_sub_free) as *const GameScreens;
     // SAFETY: the container's live object
     match unsafe { g.as_ref() } {

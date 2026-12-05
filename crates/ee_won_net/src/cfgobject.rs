@@ -1011,8 +1011,7 @@ fn cx_of(o: *mut EeWonCfgObject, x: *mut c_void) -> Cx {
 }
 
 /// A new group for the C++ object `owner`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_cfgo_new(owner: *mut c_void, host: EeWonCfgoHost) -> *mut EeWonCfgObject {
+pub fn ee_won_cfgo_new(owner: *mut c_void, host: EeWonCfgoHost) -> *mut EeWonCfgObject {
     Box::into_raw(Box::new(EeWonCfgObject {
         owner,
         host,
@@ -1085,8 +1084,7 @@ pub unsafe fn set_game_name(o: *mut c_void, name: &[u8]) {
 }
 
 /// The Rust object of the game's ConfigObject `owner` (its constructor's; a subclass's C++ or Rust maker).
-#[no_mangle]
-pub extern "C" fn ee_won_cfgo_new_game(owner: *mut c_void) -> *mut EeWonCfgObject {
+pub fn ee_won_cfgo_new_game(owner: *mut c_void) -> *mut EeWonCfgObject {
     ee_won_cfgo_new(owner, game_host)
 }
 
@@ -1194,8 +1192,7 @@ pub(crate) unsafe fn free_made(p: *mut c_void) {
 ///
 /// # Safety
 /// `o` is from `ee_won_cfgo_new`, not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_free(o: *mut EeWonCfgObject) {
+pub unsafe fn ee_won_cfgo_free(o: *mut EeWonCfgObject) {
     if o.is_null() {
         return;
     }
@@ -1216,15 +1213,13 @@ pub unsafe extern "C" fn ee_won_cfgo_free(o: *mut EeWonCfgObject) {
 
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_clear(o: *mut EeWonCfgObject) {
+pub unsafe fn ee_won_cfgo_clear(o: *mut EeWonCfgObject) {
     clear(cx_of(o, std::ptr::null_mut()), o);
 }
 
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_rewind(o: *mut EeWonCfgObject) {
+pub unsafe fn ee_won_cfgo_rewind(o: *mut EeWonCfgObject) {
     rewind(o);
 }
 
@@ -1232,8 +1227,7 @@ pub unsafe extern "C" fn ee_won_cfgo_rewind(o: *mut EeWonCfgObject) {
 ///
 /// # Safety
 /// `o` is a group, `child` a C++ ConfigObject.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_add_child(o: *mut EeWonCfgObject, child: *mut c_void) {
+pub unsafe fn ee_won_cfgo_add_child(o: *mut EeWonCfgObject, child: *mut c_void) {
     add_child(cx_of(o, std::ptr::null_mut()), o, child);
 }
 
@@ -1241,8 +1235,7 @@ pub unsafe extern "C" fn ee_won_cfgo_add_child(o: *mut EeWonCfgObject, child: *m
 ///
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_next_child(o: *mut EeWonCfgObject) -> *mut c_void {
+pub unsafe fn ee_won_cfgo_next_child(o: *mut EeWonCfgObject) -> *mut c_void {
     let me = unsafe { obj(o) };
     match me.itr {
         Itr::End => std::ptr::null_mut(),
@@ -1257,8 +1250,7 @@ pub unsafe extern "C" fn ee_won_cfgo_next_child(o: *mut EeWonCfgObject) -> *mut 
 ///
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_child_count(o: *mut EeWonCfgObject) -> usize {
+pub unsafe fn ee_won_cfgo_child_count(o: *mut EeWonCfgObject) -> usize {
     unsafe { obj(o) }.children.len()
 }
 
@@ -1266,13 +1258,7 @@ pub unsafe extern "C" fn ee_won_cfgo_child_count(o: *mut EeWonCfgObject) -> usiz
 ///
 /// # Safety
 /// `o` is a group; `key` holds `n` bytes; `v` a C++ ConfigValueBase.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_register_key_value(
-    o: *mut EeWonCfgObject,
-    key: *const u8,
-    n: usize,
-    v: *mut c_void,
-) {
+pub unsafe fn ee_won_cfgo_register_key_value(o: *mut EeWonCfgObject, key: *const u8, n: usize, v: *mut c_void) {
     let cx = cx_of(o, std::ptr::null_mut());
     let key = unsafe { text(key, n) };
     cx.op(EeWonCfgoOp::ValAddRef, v, 0, 0, 0, 0);
@@ -1289,8 +1275,7 @@ pub unsafe extern "C" fn ee_won_cfgo_register_key_value(
 ///
 /// # Safety
 /// `o` is a group; `key` holds `n` bytes; `object` NULL or a C++ ConfigObject.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_register_key_group(
+pub unsafe fn ee_won_cfgo_register_key_group(
     o: *mut EeWonCfgObject,
     key: *const u8,
     n: usize,
@@ -1317,8 +1302,7 @@ pub unsafe extern "C" fn ee_won_cfgo_register_key_group(
 ///
 /// # Safety
 /// Both are groups.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_copy_key_vals_from(o: *mut EeWonCfgObject, from: *mut EeWonCfgObject) {
+pub unsafe fn ee_won_cfgo_copy_key_vals_from(o: *mut EeWonCfgObject, from: *mut EeWonCfgObject) {
     let cx = cx_of(o, std::ptr::null_mut());
     let a: Vec<(Vec<u8>, *mut c_void)> = unsafe { obj(o) }.keys.clone();
     let b: Vec<(Vec<u8>, *mut c_void)> = unsafe { obj(from) }.keys.clone();
@@ -1340,8 +1324,7 @@ pub unsafe extern "C" fn ee_won_cfgo_copy_key_vals_from(o: *mut EeWonCfgObject, 
 ///
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_reset(o: *mut EeWonCfgObject, reset_name: bool) {
+pub unsafe fn ee_won_cfgo_reset(o: *mut EeWonCfgObject, reset_name: bool) {
     reset(cx_of(o, std::ptr::null_mut()), o, reset_name);
 }
 
@@ -1349,8 +1332,7 @@ pub unsafe extern "C" fn ee_won_cfgo_reset(o: *mut EeWonCfgObject, reset_name: b
 ///
 /// # Safety
 /// `o` is a group; `key` holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_get_key_value(
+pub unsafe fn ee_won_cfgo_get_key_value(
     o: *mut EeWonCfgObject,
     key: *const u8,
     n: usize,
@@ -1372,8 +1354,7 @@ pub unsafe extern "C" fn ee_won_cfgo_get_key_value(
 ///
 /// # Safety
 /// `o` is a group.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_get_all_key_values(
+pub unsafe fn ee_won_cfgo_get_all_key_values(
     o: *mut EeWonCfgObject,
     sink: crate::ffi::EeWonByteSink,
     context: *mut c_void,
@@ -1394,8 +1375,7 @@ pub unsafe extern "C" fn ee_won_cfgo_get_all_key_values(
 ///
 /// # Safety
 /// `o` is a group, `p` a C++ ConfigParser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_read_group_start(
+pub unsafe fn ee_won_cfgo_read_group_start(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     name: crate::ffi::EeWonByteSink,
@@ -1419,8 +1399,7 @@ pub unsafe extern "C" fn ee_won_cfgo_read_group_start(
 ///
 /// # Safety
 /// `o` is a group, `p` a C++ ConfigParser, `x` the record; `path` NULL or holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_parse_top_level(
+pub unsafe fn ee_won_cfgo_parse_top_level(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     path: *const u8,
@@ -1435,8 +1414,7 @@ pub unsafe extern "C" fn ee_won_cfgo_parse_top_level(
 ///
 /// # Safety
 /// As `ee_won_cfgo_parse_top_level`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_parse_group(
+pub unsafe fn ee_won_cfgo_parse_group(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     check: bool,
@@ -1452,8 +1430,7 @@ pub unsafe extern "C" fn ee_won_cfgo_parse_group(
 ///
 /// # Safety
 /// As `ee_won_cfgo_parse_top_level`; `child` a C++ ConfigObject.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_parse_child(
+pub unsafe fn ee_won_cfgo_parse_child(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     child: *mut c_void,
@@ -1468,8 +1445,7 @@ pub unsafe extern "C" fn ee_won_cfgo_parse_child(
 ///
 /// # Safety
 /// As `ee_won_cfgo_parse_top_level`; `name` holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_include(
+pub unsafe fn ee_won_cfgo_include(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     group: bool,
@@ -1487,8 +1463,7 @@ pub unsafe extern "C" fn ee_won_cfgo_include(
 ///
 /// # Safety
 /// As `ee_won_cfgo_parse_top_level`; `instruction` holds `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_handle_instruction(
+pub unsafe fn ee_won_cfgo_handle_instruction(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     instruction: *const u8,
@@ -1503,8 +1478,7 @@ pub unsafe extern "C" fn ee_won_cfgo_handle_instruction(
 ///
 /// # Safety
 /// As `ee_won_cfgo_handle_instruction`; `sp` a C++ StringParser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgo_handle_value_instruction(
+pub unsafe fn ee_won_cfgo_handle_value_instruction(
     o: *mut EeWonCfgObject,
     p: *mut c_void,
     instruction: *const u8,

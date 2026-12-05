@@ -46315,3 +46315,33 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Holding `&mut self` across a host call can alias** (the continent passes, the path manager, the computer
   player's save, the tech walks, patrol groups): a callee reaches the same object through a global or a pointer.
   Those keep a raw-pointer form (or a `NonNull` wrapper handing out brief borrows) until phase 3 owns the state.
+
+
+## Unsafe burndown round 1: WON and base (2026-12-05)
+
+- **Stripping exports by script: read and write bytes.** `Path.read_text` turns CRLF into LF; writing that back
+  rewrote whole CRLF files (8,600 changed lines for a 1,450-line change). Decode the bytes, edit, encode.
+- **An export that is passed as a callback must keep `extern "C"`** even when its `#[no_mangle]` goes: the compiler
+  names each one (`expected "C" fn, found "Rust" fn`); restore it for those, or turn the fn-pointer type into a
+  Rust fn type when every implementer is Rust.
+- **"No caller" is not "dead" in WON**: most exports with no caller were the Internet code's C ABI (auth, peer auth,
+  GameSpy, routing), which the owner keeps. They became plain Rust fns; their logic stays reachable from tests.
+- **Unneeded `unsafe impl Sync`**: removing every Sync impl in ee_won_net and compiling showed only two were needed
+  (a hooks table in a static, an `Arc`'d auth context). A wrapper that lives only inside a type with its own Send
+  impl needs none.
+- **Cross-checking POSIX from Windows**: `cargo clippy --target x86_64-unknown-linux-gnu` with rust_build.py's
+  Linux env works once ee_base's build.rs skips the SDL3 cmake build (a local, uncommitted early return). It found a
+  `#[cfg(test)]` helper the POSIX code used and LP64 `c_ulong`/`wchar_t` mismatches in the lobby.
+- **Handle macros with swapped parameters fail silently**: a layer macro that named its parameters `(obj, _comp)`
+  while the dispatch passed `(me, obj)` made every handle-table widget's override look up the wrong key and return
+  None, so the overrides never ran. A typed `Handle<T>` would have made that a compile error.
+- **A `thread_local!` object table is a representation change across threads**: the lobby's objects were raw
+  pointers any thread could follow; tables made thread-local left the game thread's session messages with an empty
+  table ("lobby model: a NULL object"). A table the game and the lobby share is process-wide (SharedTable).
+- **Hoisting a lookup out of a `match` changes which ops run it**: a transfer lookup moved above the match read
+  every op's argument as a RefCount (a NULL deref on the first op). Keep argument interpretation inside the arms.
+- **Live gates are the only proof for WON code**: unit tests and goldens passed through all of the above; the LAN
+  game (four crashes, one dead button) found each. Symbolize a fault's frames with `llvm-symbolizer
+  --obj=build/clang-test/exe/EE-AOC.exe 0xADDR` (the staged copy has no PDB); a panic's backtrace there is unknown
+  frames, so a temporary NULL read in the panicking spot gives the fault handler's frame list instead.
+||||||| 6a841526c

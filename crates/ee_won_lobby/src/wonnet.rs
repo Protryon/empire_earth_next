@@ -459,8 +459,7 @@ pub type EeWonNetHostFn =
 static HOST: AtomicUsize = AtomicUsize::new(0);
 
 /// Sets the host (EEWonNet.cpp at static initialisation, a driver before its first call).
-#[no_mangle]
-pub extern "C" fn ee_won_wonnet_set_host(host: EeWonNetHostFn) {
+pub fn ee_won_wonnet_set_host(host: EeWonNetHostFn) {
     HOST.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
@@ -476,8 +475,7 @@ pub struct WonNetSink {
 ///
 /// # Safety
 /// `sink` is a live [`WonNetSink`], `data` holds `count` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_sink(sink: *mut c_void, data: *const c_void, count: usize, unit: u32) {
+pub unsafe fn ee_won_wonnet_sink(sink: *mut c_void, data: *const c_void, count: usize, unit: u32) {
     let s = &mut *(sink as *mut WonNetSink);
     s.set = true;
     for i in 0..count {
@@ -495,8 +493,7 @@ pub unsafe extern "C" fn ee_won_wonnet_sink(sink: *mut c_void, data: *const c_vo
 ///
 /// # Safety
 /// `ctx` is a live [`Records`], `record` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_record(ctx: *mut c_void, record: *const EeWonRouteRecord) {
+pub unsafe fn ee_won_wonnet_record(ctx: *mut c_void, record: *const EeWonRouteRecord) {
     let r = &*record;
     let out = &mut *(ctx as *mut Records);
     match r.kind {
@@ -2474,8 +2471,7 @@ use EeWonNetCall as Call;
 use EeWonNetOp as Op;
 
 /// A new front end for the C++ object `cpp` (its constructor; the body runs as the `Construct` call).
-#[no_mangle]
-pub extern "C" fn ee_won_wonnet_new(cpp: *mut c_void) -> *mut EeWonNet {
+pub fn ee_won_wonnet_new(cpp: *mut c_void) -> *mut EeWonNet {
     Box::into_raw(Box::new(EeWonNet::new(cpp)))
 }
 
@@ -2483,8 +2479,7 @@ pub extern "C" fn ee_won_wonnet_new(cpp: *mut c_void) -> *mut EeWonNet {
 ///
 /// # Safety
 /// `obj` from `ee_won_wonnet_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_free(obj: *mut EeWonNet) {
+pub unsafe fn ee_won_wonnet_free(obj: *mut EeWonNet) {
     if obj.is_null() {
         return;
     }
@@ -2497,8 +2492,7 @@ pub unsafe extern "C" fn ee_won_wonnet_free(obj: *mut EeWonNet) {
 ///
 /// # Safety
 /// `obj` from `ee_won_wonnet_new` (or NULL: NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_objects(obj: *const EeWonNet) -> *mut EeWonNetObjects {
+pub unsafe fn ee_won_wonnet_objects(obj: *const EeWonNet) -> *mut EeWonNetObjects {
     if obj.is_null() {
         return core::ptr::null_mut();
     }
@@ -2529,8 +2523,7 @@ fn current() -> *const EeWonNet {
 }
 
 /// Sets `gWonNet`'s Rust object (null: none).
-#[no_mangle]
-pub extern "C" fn ee_won_wonnet_set_current(obj: *mut EeWonNet) {
+pub fn ee_won_wonnet_set_current(obj: *mut EeWonNet) {
     CURRENT.store(obj, Ordering::Release);
 }
 
@@ -2539,8 +2532,7 @@ pub extern "C" fn ee_won_wonnet_set_current(obj: *mut EeWonNet) {
 ///
 /// # Safety
 /// `obj` NULL or from `ee_won_wonnet_new`; `op` the finished `AsyncOp*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_complete(obj: *const EeWonNet, call: EeWonNetCall, routing: bool, op: isize) {
+pub unsafe fn ee_won_wonnet_complete(obj: *const EeWonNet, call: EeWonNetCall, routing: bool, op: isize) {
     if obj.is_null() {
         return;
     }
@@ -2555,8 +2547,7 @@ pub unsafe extern "C" fn ee_won_wonnet_complete(obj: *const EeWonNet, call: EeWo
 ///
 /// # Safety
 /// `obj` from `ee_won_wonnet_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonnet_dump_text(obj: *const EeWonNet) -> *const c_char {
+pub unsafe fn ee_won_wonnet_dump_text(obj: *const EeWonNet) -> *const c_char {
     thread_local! {
         static TEXT: RefCell<std::ffi::CString> = RefCell::new(std::ffi::CString::default());
     }

@@ -14,9 +14,8 @@
 use std::ffi::c_void;
 
 /// The host: `(component, op, a, b, c, d) -> result`. `component` is the C++ object the Rust one belongs to.
-pub type EeWonGuiHostFn = Option<
-    unsafe extern "C" fn(component: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize,
->;
+pub type EeWonGuiHostFn =
+    Option<fn(component: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// A base class field the Rust object reads or writes (`Get` / `Set`).
 #[repr(u32)]
@@ -84,9 +83,8 @@ pub enum EeWonGuiCursor {
 
 /// The `Cursor*` a host op's cursor names (GuiHost.cpp's CursorOf until R6 WON GUI round 36): the standard
 /// table's cursor of its kind (cursorobj.rs), NULL for `None`, an unknown value or a kind never set.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_cursor(cursor: isize) -> isize {
-    standard_cursor_kind(cursor).map_or(0, |kind| crate::cursorobj::ee_won_cursor_standard(kind))
+pub fn ee_won_gui_cursor(cursor: isize) -> isize {
+    standard_cursor_kind(cursor).map_or(0, crate::cursorobj::ee_won_cursor_standard)
 }
 
 /// The StandardCursor a host op's cursor is (None for `None` and unknown values).
@@ -1290,8 +1288,7 @@ impl EeWonGuiEvent {
 /// no event code needs a case of its own in the C++ (round 23's lists fired every event but InputReturn as
 /// InputTextChanged through such a switch). The goldens trace the type listeners receive through this function and
 /// compare it with the original's enum.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_event_type(event: EeWonGuiEvent) -> i32 {
+pub fn ee_won_gui_event_type(event: EeWonGuiEvent) -> i32 {
     match event {
         EeWonGuiEvent::Scroll => 16,
         EeWonGuiEvent::InputReturn => 20,
@@ -1306,13 +1303,7 @@ pub extern "C" fn ee_won_gui_event_type(event: EeWonGuiEvent) -> i32 {
 ///
 /// # Safety
 /// `sink` is the `b` of a take op; `units` holds `count` units of `unit_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_sink_units(
-    sink: *mut c_void,
-    units: *const c_void,
-    count: usize,
-    unit_size: usize,
-) {
+pub unsafe fn ee_won_gui_sink_units(sink: *mut c_void, units: *const c_void, count: usize, unit_size: usize) {
     if sink.is_null() || units.is_null() || count == 0 {
         return;
     }

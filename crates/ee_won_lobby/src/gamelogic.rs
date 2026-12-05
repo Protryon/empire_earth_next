@@ -45,7 +45,7 @@ use ee_won_gui::compmem;
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
-use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall, EeWonWinField};
+use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
 use ee_won_gui::wmobj::{ee_won_wm_call, EeWonWmCall, EeWonWmField};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
@@ -279,7 +279,7 @@ pub fn game_ping_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c
         O::ReplyNew => modelbuf::game_writer_new_cfg(3, true),
         O::BufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `b` points to `c` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as _) };
             0
         }
         O::WriteSummary => {
@@ -618,8 +618,7 @@ pub fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize
         O::RootWindow => ee_won_lobby_root_window() as isize,
         O::KeyMod => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: `p.win` is a live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0) }
+                p.win.get().map_or(0, |w| w.call(EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0))
             } else {
                 0
             }
@@ -1027,8 +1026,7 @@ pub(crate) fn game_lobbycpp_host(
     let b = in_b as isize;
     match op {
         O::StSetMyClientFromNet => {
-            // SAFETY: netdisp call
-            let cl = unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::MyClient, 0, 0) } as *mut c_void;
+            let cl = ee_won_netdisp_call(None, EeWonNetDispCall::MyClient, 0, 0) as *mut c_void;
             ee_won_logicshell_made_set_slot(logic, K_STAGING_MY_CLIENT, cl);
             ee_won_logicshell_made_slot(logic, K_STAGING_MY_CLIENT) as isize
         }
@@ -1107,7 +1105,7 @@ pub(crate) fn game_lobbycpp_host(
         O::WbufNew => modelbuf::game_writer_new(),
         O::WbufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `in_c` points to `in_d` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as _) };
             0
         }
         O::ClientWritePlayer => {
@@ -1139,13 +1137,13 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::BufSkip => {
             let r = modelbuf::reader(b);
-            r.pos = r.pos.wrapping_add(in_c as i32);
+            r.pos = r.pos.wrapping_add(in_c as _);
             0
         }
         O::HandleBytes => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as _) };
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             let data_ptr = rb.data.wrapping_add(rb.pos as usize) as isize;
             let rem = rb.length.saturating_sub(rb.pos) as isize;
@@ -1161,8 +1159,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetSendToCaptain => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::SendToCaptain, msg as isize, 0) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::SendToCaptain, msg as isize, 0);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }
@@ -1170,8 +1167,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetBroadcastToGame => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::BroadcastToGame, msg as isize, 0) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::BroadcastToGame, msg as isize, 0);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }
@@ -1179,8 +1175,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetSendToClient => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::SendToClient, b, msg as isize) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::SendToClient, b, msg as isize);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }
@@ -1246,8 +1241,7 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::LanStagingBytes => {
-            // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_lobby_staging_bytes(in_c as *const c_void, in_d as usize, in_b) };
+            ee_won_lobby_staging_bytes(in_c as *const c_void, in_d as usize, in_b);
             0
         }
         O::SetClientIgnored => {
@@ -1332,7 +1326,7 @@ pub(crate) fn game_lobbycpp_host(
         O::LanGameReadSummary => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as _) };
             isize::from(
                 modelbuf::game_call(b, EeWonModelBufCall::ReadSummary, &mut rb as *mut EeWonReadBuffer as isize, 0, 0)
                     != 0,

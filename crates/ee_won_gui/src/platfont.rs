@@ -242,8 +242,7 @@ unsafe fn units<'a>(text: *const c_void, len: u16) -> &'a [WChar] {
 ///
 /// # Safety
 /// `face` is NUL-terminated (or null: no face).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_font_new(face: *const c_char, size: i32, style: i32) -> *mut EeWonPlatFont {
+pub unsafe fn ee_won_plat_font_new(face: *const c_char, size: i32, style: i32) -> *mut EeWonPlatFont {
     let f: &[u8] = if face.is_null() {
         &[]
     } else {
@@ -254,8 +253,7 @@ pub unsafe extern "C" fn ee_won_plat_font_new(face: *const c_char, size: i32, st
 }
 
 /// The font's destruction (its platform fonts with it).
-#[no_mangle]
-pub extern "C" fn ee_won_plat_font_free(f: *mut EeWonPlatFont) {
+pub fn ee_won_plat_font_free(f: *mut EeWonPlatFont) {
     handles::remove::<Mutex<EeWonPlatFont>>(f as usize);
 }
 
@@ -272,11 +270,7 @@ pub(crate) fn font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
 }
 
 /// `GetHeight()` (0), `GetAscent()` (1), `GetDescent()` (2).
-///
-/// # Safety
-/// `f` is a live font.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
+pub fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
     font_metric(f, which)
 }
 
@@ -290,8 +284,7 @@ pub(crate) fn font_width(f: *const EeWonPlatFont, text: &[WChar]) -> i32 {
 ///
 /// # Safety
 /// `f` is a live font; `text` holds `len` units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_font_width(f: *const EeWonPlatFont, text: *const c_void, len: u16) -> i32 {
+pub unsafe fn ee_won_plat_font_width(f: *const EeWonPlatFont, text: *const c_void, len: u16) -> i32 {
     // SAFETY: the contract
     font_width(f, unsafe { units(text, len) })
 }
@@ -302,11 +295,7 @@ pub(crate) fn font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
 }
 
 /// `GetCharacterWidth(inChar)`: the width of the one unit `(wchar_t)inChar`.
-///
-/// # Safety
-/// `f` is a live font.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
+pub fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
     font_char_width(f, ch)
 }
 
@@ -316,9 +305,8 @@ pub unsafe extern "C" fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch
 ///
 /// # Safety
 /// `f` is a live font; `s` null or a live surface; `text` holds `len` units; `line` holds three ints.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_plat_font_draw(
+pub unsafe fn ee_won_plat_font_draw(
     f: *mut EeWonPlatFont,
     s: *mut EeWonSurface,
     scale: f32,

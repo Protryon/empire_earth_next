@@ -271,18 +271,15 @@ pub fn direct_event(existed: bool) -> i32 {
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_recv(op_ok: bool, is_captain: bool, socket_has_client: bool) -> EeWonLanRecv {
+pub fn ee_won_lanlogic_recv(op_ok: bool, is_captain: bool, socket_has_client: bool) -> EeWonLanRecv {
     recv(op_ok, is_captain, socket_has_client)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_message_offset(is_captain: bool, from_me: bool) -> usize {
+pub fn ee_won_lanlogic_message_offset(is_captain: bool, from_me: bool) -> usize {
     message_offset(is_captain, from_me)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_send_to_client(
+pub fn ee_won_lanlogic_send_to_client(
     is_captain: bool,
     connected: bool,
     to_me: bool,
@@ -291,17 +288,11 @@ pub extern "C" fn ee_won_lanlogic_send_to_client(
     send_to_client(is_captain, connected, to_me, has_socket)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_send_to_captain(
-    connected: bool,
-    is_captain: bool,
-    has_server_socket: bool,
-) -> EeWonLanRoute {
+pub fn ee_won_lanlogic_send_to_captain(connected: bool, is_captain: bool, has_server_socket: bool) -> EeWonLanRoute {
     send_to_captain(connected, is_captain, has_server_socket)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_socket_closed(
+pub fn ee_won_lanlogic_socket_closed(
     have_socket: bool,
     is_captain: bool,
     has_client: bool,
@@ -310,48 +301,35 @@ pub extern "C" fn ee_won_lanlogic_socket_closed(
     socket_closed(have_socket, is_captain, has_client, is_server_socket)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_summary(read_ok: bool, existed: bool) -> EeWonLanSummary {
+pub fn ee_won_lanlogic_summary(read_ok: bool, existed: bool) -> EeWonLanSummary {
     summary_outcome(read_ok, existed)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_can_broadcast(
-    is_captain: bool,
-    discovery: bool,
-    have_game: bool,
-    game_type: i32,
-) -> bool {
+pub fn ee_won_lanlogic_can_broadcast(is_captain: bool, discovery: bool, have_game: bool, game_type: i32) -> bool {
     can_broadcast(is_captain, discovery, have_game, game_type)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_advertises(game_type: i32) -> bool {
+pub fn ee_won_lanlogic_advertises(game_type: i32) -> bool {
     advertises(game_type)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_needs_peer_auth(game_type: i32, cd_key_check: bool) -> bool {
+pub fn ee_won_lanlogic_needs_peer_auth(game_type: i32, cd_key_check: bool) -> bool {
     needs_peer_auth(game_type, cd_key_check)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_join_step(status: i32) -> EeWonLanJoinStep {
+pub fn ee_won_lanlogic_join_step(status: i32) -> EeWonLanJoinStep {
     join_step(status)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_reply_role(id: u16, my_id: u16, captain_id: u16) -> i32 {
+pub fn ee_won_lanlogic_reply_role(id: u16, my_id: u16, captain_id: u16) -> i32 {
     reply_role(id, my_id, captain_id)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_client_action(connected: bool, room_spec: i32, has_client: bool, action: i32) -> i32 {
+pub fn ee_won_lanlogic_client_action(connected: bool, room_spec: i32, has_client: bool, action: i32) -> i32 {
     client_action(connected, room_spec, has_client, action)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_chat_command(
+pub fn ee_won_lanlogic_chat_command(
     connected: bool,
     room_flags: i32,
     command: i32,
@@ -360,38 +338,31 @@ pub extern "C" fn ee_won_lanlogic_chat_command(
     chat_command(connected, room_flags, command, has_target)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_whisper_received(whisper: bool, from_me: bool) -> bool {
+pub fn ee_won_lanlogic_whisper_received(whisper: bool, from_me: bool) -> bool {
     whisper_received(whisper, from_me)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_refresh(screen: i32) -> i32 {
+pub fn ee_won_lanlogic_refresh(screen: i32) -> i32 {
     refresh(screen)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_name_accepted(result: i32, name_length: usize) -> bool {
+pub fn ee_won_lanlogic_name_accepted(result: i32, name_length: usize) -> bool {
     lan_name_accepted(result, name_length)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_port_accepted(result: i32, old_port: i32, new_port: i32) -> bool {
+pub fn ee_won_lanlogic_port_accepted(result: i32, old_port: i32, new_port: i32) -> bool {
     lan_port_accepted(result, old_port, new_port)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_direct_default_port(have_config: bool, config_port: i32, lobby_port: i32) -> i32 {
+pub fn ee_won_lanlogic_direct_default_port(have_config: bool, config_port: i32, lobby_port: i32) -> i32 {
     direct_default_port(have_config, config_port, lobby_port)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_direct_name_is_address(name_length: usize) -> bool {
+pub fn ee_won_lanlogic_direct_name_is_address(name_length: usize) -> bool {
     direct_name_is_address(name_length)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_lanlogic_direct_event(existed: bool) -> i32 {
+pub fn ee_won_lanlogic_direct_event(existed: bool) -> i32 {
     direct_event(existed)
 }
 

@@ -209,8 +209,7 @@ impl EeWonGrabber {
             }
         }
         match self.host {
-            // SAFETY: the host was given with this grabber; no borrow of the state is live here
-            Some(h) => unsafe { h(self.me as *mut c_void, Op::Grab, w as isize, b, c, d) },
+            Some(h) => h(self.me as *mut c_void, Op::Grab, w as isize, b, c, d),
             None => 0,
         }
     }

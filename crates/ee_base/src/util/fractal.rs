@@ -114,8 +114,7 @@ impl EeUtilFractal {
 // ---- the C interface (lle/U2DFractal.h)
 
 /// `U2DFractal(dimension)`: an uncomputed map (all 0).
-#[no_mangle]
-pub extern "C" fn ee_util_fractal_new(dimension: c_ulong) -> *mut EeUtilFractal {
+pub fn ee_util_fractal_new(dimension: c_ulong) -> *mut EeUtilFractal {
     Box::into_raw(Box::new(EeUtilFractal::new(dimension as u32)))
 }
 
@@ -123,8 +122,7 @@ pub extern "C" fn ee_util_fractal_new(dimension: c_ulong) -> *mut EeUtilFractal 
 ///
 /// # Safety
 /// `fractal` came from `ee_util_fractal_new` and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_fractal_free(fractal: *mut EeUtilFractal) {
+pub unsafe fn ee_util_fractal_free(fractal: *mut EeUtilFractal) {
     if !fractal.is_null() {
         drop(Box::from_raw(fractal));
     }
@@ -134,8 +132,7 @@ pub unsafe extern "C" fn ee_util_fractal_free(fractal: *mut EeUtilFractal) {
 ///
 /// # Safety
 /// `fractal` is a live map.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_fractal_compute(fractal: *mut EeUtilFractal, corner: f32, range: f32, seed: c_ulong) {
+pub unsafe fn ee_util_fractal_compute(fractal: *mut EeUtilFractal, corner: f32, range: f32, seed: c_ulong) {
     (*fractal).compute(corner, range, seed as u32);
 }
 
@@ -143,8 +140,7 @@ pub unsafe extern "C" fn ee_util_fractal_compute(fractal: *mut EeUtilFractal, co
 ///
 /// # Safety
 /// `fractal` is a live map.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_fractal_value(fractal: *const EeUtilFractal, x: c_ulong, y: c_ulong) -> f32 {
+pub unsafe fn ee_util_fractal_value(fractal: *const EeUtilFractal, x: c_ulong, y: c_ulong) -> f32 {
     (*fractal).value(x as u32, y as u32)
 }
 

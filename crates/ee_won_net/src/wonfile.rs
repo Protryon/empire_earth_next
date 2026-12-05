@@ -12,19 +12,10 @@ use crate::path;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_char;
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32;
-        pub fn PlatDeleteFile(path: *const c_char) -> i32;
-        pub fn PlatCreateDirectory(path: *const c_char) -> i32;
-        pub fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32;
-        pub fn PlatFileOpen(path: *const c_char, access: u32) -> *mut c_void;
-        pub fn PlatFileClose(file: *mut c_void) -> i32;
-        pub fn PlatFileGetSize(file: *mut c_void) -> u32;
-        pub fn PlatFileGetWriteTime(file: *mut c_void, time: *mut u64) -> i32;
-    }
+    pub use ee_base::plat_sys::file::imp::{
+        PlatCreateDirectory, PlatDeleteFile, PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen,
+        PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes,
+    };
 }
 
 const ATTR_READONLY: u32 = 0x01;
@@ -268,7 +259,7 @@ impl EeWonFile {
         }
         let p = c_str(&self.path);
         // SAFETY: a C string
-        unsafe { sys::PlatCreateDirectory(p.as_ptr()) == 0 }
+        unsafe { sys::PlatCreateDirectory(p.as_ptr()) == ee_base::plat_sys::constants::PlatFileResult::Ok }
     }
 
     /// `NormalizePath`: false for an empty path; only the directory's cache dropped.
@@ -291,8 +282,7 @@ impl EeWonFile {
 ///
 /// # Safety
 /// `path` (when not NULL) holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_new(path: *const u8, length: usize) -> *mut EeWonFile {
+pub unsafe fn ee_won_file_new(path: *const u8, length: usize) -> *mut EeWonFile {
     let p =
         if path.is_null() { current_directory().unwrap_or_default() } else { unsafe { bytes(path, length) }.to_vec() };
     Box::into_raw(Box::new(EeWonFile::new(&p)))
@@ -300,8 +290,7 @@ pub unsafe extern "C" fn ee_won_file_new(path: *const u8, length: usize) -> *mut
 
 /// # Safety
 /// `f` is from `ee_won_file_new` / `_clone` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_free(f: *mut EeWonFile) {
+pub unsafe fn ee_won_file_free(f: *mut EeWonFile) {
     if !f.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(f) });
@@ -351,14 +340,7 @@ pub const EE_WON_FILE_NORMALIZE: i32 = 13;
 ///
 /// # Safety
 /// `f` is a live file; `data` holds `length` bytes (NULL for none).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_file_op(
-    f: *mut EeWonFile,
-    which: i32,
-    value: i64,
-    data: *const u8,
-    length: usize,
-) -> i64 {
+pub unsafe fn ee_won_file_op(f: *mut EeWonFile, which: i32, value: i64, data: *const u8, length: usize) -> i64 {
     // SAFETY: the contract
     let f = unsafe { &mut *f };
     match which {

@@ -13,7 +13,7 @@ thread_local! {
     static ANSWER: RefCell<Option<Answer>> = const { RefCell::new(None) };
 }
 
-unsafe extern "C" fn test_host(op: Op, a: isize, b: isize, c: isize) -> isize {
+extern "C" fn test_host(op: Op, a: isize, b: isize, c: isize) -> isize {
     TRACE.with(|t| t.borrow_mut().push((op, a, b, c)));
     ANSWER.with(|f| f.borrow().as_ref().map_or(0, |f| f(op, a, b, c)))
 }

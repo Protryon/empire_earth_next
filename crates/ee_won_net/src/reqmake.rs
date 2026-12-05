@@ -64,8 +64,7 @@ unsafe fn wide(text: *const c_void, count: usize, wchar: u32) -> Vec<u16> {
 ///
 /// # Safety
 /// `path` holds `path_len` characters of `wchar` bytes; `types` holds `type_count` C strings (or is NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_get_dir(
+pub unsafe fn ee_won_reqmake_get_dir(
     flags: u32,
     path: *const c_void,
     path_len: usize,
@@ -87,8 +86,7 @@ pub unsafe extern "C" fn ee_won_reqmake_get_dir(
 ///
 /// # Safety
 /// `paths` and `lengths` hold `count` entries; each path `lengths[i]` characters of `wchar` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_get_multi_dir(
+pub unsafe fn ee_won_reqmake_get_multi_dir(
     flags: u32,
     paths: *const *const c_void,
     lengths: *const usize,
@@ -111,8 +109,7 @@ pub unsafe extern "C" fn ee_won_reqmake_get_multi_dir(
 ///
 /// # Safety
 /// `product_dir` is NULL or holds `product_len` characters of `wchar` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_init_dirs(
+pub unsafe fn ee_won_reqmake_init_dirs(
     flags: u32,
     product_dir: *const c_void,
     product_len: usize,
@@ -143,8 +140,7 @@ fn init_dirs(flags: u32, product_dir: Option<Vec<u16>>, count: i32) -> Members {
 ///
 /// # Safety
 /// `path` and `name` hold their counts of `wchar`-byte characters; `addr` holds `addr_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_get_service(
+pub unsafe fn ee_won_reqmake_get_service(
     path: *const c_void,
     path_len: usize,
     name: *const c_void,
@@ -160,8 +156,7 @@ pub unsafe extern "C" fn ee_won_reqmake_get_service(
 }
 
 /// `GetAccountOp` with an empty profile.
-#[no_mangle]
-pub extern "C" fn ee_won_reqmake_get_account() -> *mut EeWonReqOp {
+pub fn ee_won_reqmake_get_account() -> *mut EeWonReqOp {
     op(EE_WON_REQOPS_ACCOUNT_GET, Members::default().profile())
 }
 
@@ -169,8 +164,7 @@ pub extern "C" fn ee_won_reqmake_get_account() -> *mut EeWonReqOp {
 ///
 /// # Safety
 /// `password` holds `password_len` characters of `wchar` bytes; `email` holds `email_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_update_account(
+pub unsafe fn ee_won_reqmake_update_account(
     password: *const c_void,
     password_len: usize,
     wchar: u32,
@@ -186,8 +180,8 @@ pub unsafe extern "C" fn ee_won_reqmake_update_account(
 ///
 /// # Safety
 /// `user` and `password` hold their counts of `wchar`-byte characters; `email` holds `email_len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqmake_create_account(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_won_reqmake_create_account(
     user: *const c_void,
     user_len: usize,
     password: *const c_void,
@@ -209,8 +203,7 @@ pub unsafe extern "C" fn ee_won_reqmake_create_account(
 }
 
 /// A routing server's group list request with its flags.
-#[no_mangle]
-pub extern "C" fn ee_won_reqmake_group_list(flags: u8) -> *mut EeWonReqOp {
+pub fn ee_won_reqmake_group_list(flags: u8) -> *mut EeWonReqOp {
     op(EE_WON_REQOPS_GROUP_LIST, Members::default().n(i64::from(flags)))
 }
 

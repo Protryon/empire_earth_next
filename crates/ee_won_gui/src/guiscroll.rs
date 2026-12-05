@@ -288,8 +288,7 @@ pub fn scroll_button_condition(
 // ---- the C ABI
 
 /// `scrollbar_condition`: -1 leave the bar alone (no change), 0 / 1 the visibility to set, 2 set nothing.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scrollbar_condition(
+pub fn ee_won_gui_scrollbar_condition(
     condition: i32,
     setting_conditions: bool,
     visible: bool,
@@ -304,8 +303,7 @@ pub extern "C" fn ee_won_gui_scrollbar_condition(
 }
 
 /// `scroll_button_condition`: -1 leave the pair alone, else bit 0 show the first, bit 1 show the second.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scroll_button_condition(
+pub fn ee_won_gui_scroll_button_condition(
     condition: i32,
     setting_conditions: bool,
     visible_first: bool,

@@ -115,7 +115,7 @@ fn less(x: isize, y: isize, kind: isize) -> bool {
     }
 }
 
-unsafe extern "C" fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let n = op as u32;
     let comp = comp as isize;
     match op {
@@ -624,7 +624,7 @@ fn a_changed_answer_is_seen() {
 fn a_row_keeps_and_gives_back_its_cells() {
     use std::sync::atomic::{AtomicIsize, Ordering};
     static REFS: AtomicIsize = AtomicIsize::new(0);
-    unsafe extern "C" fn host(_c: *mut c_void, op: Op, _a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
+    fn host(_c: *mut c_void, op: Op, _a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
         match op {
             Op::ItemHold => REFS.fetch_add(1, Ordering::SeqCst),
             Op::ItemRelease => REFS.fetch_sub(1, Ordering::SeqCst),

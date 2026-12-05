@@ -193,8 +193,7 @@ pub fn bar_item_size(text_width: i32, font_height: i32) -> (i32, i32) {
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menu_submenu_flags() -> i32 {
+pub fn ee_won_gui_menu_submenu_flags() -> i32 {
     SUBMENU_POPUP_FLAGS
 }
 

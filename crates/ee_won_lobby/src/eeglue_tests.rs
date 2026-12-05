@@ -361,15 +361,7 @@ thread_local! {
     static LOG: RefCell<Vec<(EeWonEeGlueOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn log_host(
-    op: EeWonEeGlueOp,
-    a: isize,
-    b: isize,
-    _c: isize,
-    _d: isize,
-    _e: isize,
-    _f: isize,
-) -> isize {
+extern "C" fn log_host(op: EeWonEeGlueOp, a: isize, b: isize, _c: isize, _d: isize, _e: isize, _f: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b)));
     match op {
         EeWonEeGlueOp::LobbyRun => 0,

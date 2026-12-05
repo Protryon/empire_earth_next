@@ -406,8 +406,7 @@ impl Plan for FilePush {
 ///
 /// # Safety
 /// `addr` points to six bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_filepush_new(addr: *const u8) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_filepush_new(addr: *const u8) -> *mut EeWonHostOp {
     let mut a = [0u8; 6];
     // SAFETY: six bytes (the contract)
     a.copy_from_slice(unsafe { std::slice::from_raw_parts(addr, 6) });

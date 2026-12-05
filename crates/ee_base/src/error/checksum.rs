@@ -101,8 +101,7 @@ unsafe fn set<'a>(c: *const EeErrorChecksum) -> &'a EeErrorChecksum {
 }
 
 /// A new checksum set (`ESChecksum(verbose)`).
-#[no_mangle]
-pub extern "C" fn ee_error_checksum_new(verbose: bool) -> *mut EeErrorChecksum {
+pub fn ee_error_checksum_new(verbose: bool) -> *mut EeErrorChecksum {
     Box::into_raw(Box::new(EeErrorChecksum::new(verbose)))
 }
 
@@ -110,8 +109,7 @@ pub extern "C" fn ee_error_checksum_new(verbose: bool) -> *mut EeErrorChecksum {
 ///
 /// # Safety
 /// Both are live sets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_assign(to: *mut EeErrorChecksum, from: *const EeErrorChecksum) {
+pub unsafe fn ee_error_checksum_assign(to: *mut EeErrorChecksum, from: *const EeErrorChecksum) {
     if !std::ptr::eq(to, from) {
         *to = set(from).clone();
     }
@@ -121,8 +119,7 @@ pub unsafe extern "C" fn ee_error_checksum_assign(to: *mut EeErrorChecksum, from
 ///
 /// # Safety
 /// `c` is NULL or a set from `ee_error_checksum_new` / `_clone`, not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_free(c: *mut EeErrorChecksum) {
+pub unsafe fn ee_error_checksum_free(c: *mut EeErrorChecksum) {
     if !c.is_null() {
         drop(Box::from_raw(c));
     }
@@ -132,8 +129,7 @@ pub unsafe extern "C" fn ee_error_checksum_free(c: *mut EeErrorChecksum) {
 ///
 /// # Safety
 /// `c` is a live set; `description` a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_add(c: *mut EeErrorChecksum, description: *const c_char, value: c_ulong) {
+pub unsafe fn ee_error_checksum_add(c: *mut EeErrorChecksum, description: *const c_char, value: c_ulong) {
     #[allow(clippy::unnecessary_cast)] // `unsigned long` is 64-bit on LP64 systems: the entry keeps 32 bits
     (*c).add(CStr::from_ptr(description).to_bytes(), value as u32);
 }
@@ -142,8 +138,7 @@ pub unsafe extern "C" fn ee_error_checksum_add(c: *mut EeErrorChecksum, descript
 ///
 /// # Safety
 /// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_total(c: *const EeErrorChecksum) -> u32 {
+pub unsafe fn ee_error_checksum_total(c: *const EeErrorChecksum) -> u32 {
     set(c).total()
 }
 
@@ -151,8 +146,7 @@ pub unsafe extern "C" fn ee_error_checksum_total(c: *const EeErrorChecksum) -> u
 ///
 /// # Safety
 /// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_verbose(c: *const EeErrorChecksum) -> bool {
+pub unsafe fn ee_error_checksum_verbose(c: *const EeErrorChecksum) -> bool {
     set(c).verbose
 }
 
@@ -160,8 +154,7 @@ pub unsafe extern "C" fn ee_error_checksum_verbose(c: *const EeErrorChecksum) ->
 ///
 /// # Safety
 /// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_set_verbose(c: *mut EeErrorChecksum, verbose: bool) {
+pub unsafe fn ee_error_checksum_set_verbose(c: *mut EeErrorChecksum, verbose: bool) {
     (*c).verbose = verbose;
 }
 
@@ -169,8 +162,7 @@ pub unsafe extern "C" fn ee_error_checksum_set_verbose(c: *mut EeErrorChecksum, 
 ///
 /// # Safety
 /// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_count(c: *const EeErrorChecksum) -> usize {
+pub unsafe fn ee_error_checksum_count(c: *const EeErrorChecksum) -> usize {
     set(c).entries.len()
 }
 
@@ -179,8 +171,7 @@ pub unsafe extern "C" fn ee_error_checksum_count(c: *const EeErrorChecksum) -> u
 ///
 /// # Safety
 /// `c` is a live set; `out` holds `capacity` bytes (or is NULL with 0); `out_value` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_entry(
+pub unsafe fn ee_error_checksum_entry(
     c: *const EeErrorChecksum,
     i: usize,
     out: *mut c_char,
@@ -207,8 +198,7 @@ pub unsafe extern "C" fn ee_error_checksum_entry(
 ///
 /// # Safety
 /// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_clear(c: *mut EeErrorChecksum) {
+pub unsafe fn ee_error_checksum_clear(c: *mut EeErrorChecksum) {
     (*c).entries.clear();
 }
 
@@ -216,8 +206,7 @@ pub unsafe extern "C" fn ee_error_checksum_clear(c: *mut EeErrorChecksum) {
 ///
 /// # Safety
 /// `c` is a live set; `description` a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_push(c: *mut EeErrorChecksum, description: *const c_char, value: u32) {
+pub unsafe fn ee_error_checksum_push(c: *mut EeErrorChecksum, description: *const c_char, value: u32) {
     (*c).entries.push(Entry { description: CStr::from_ptr(description).to_bytes().to_vec(), checksum: value });
 }
 
@@ -226,8 +215,7 @@ pub unsafe extern "C" fn ee_error_checksum_push(c: *mut EeErrorChecksum, descrip
 ///
 /// # Safety
 /// Both are live sets; `sink` takes `target` and a NUL-terminated text valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_compare(
+pub unsafe fn ee_error_checksum_compare(
     c: *const EeErrorChecksum,
     other: *const EeErrorChecksum,
     sink: unsafe extern "C" fn(target: *mut c_void, text: *const c_char),
@@ -246,8 +234,7 @@ pub unsafe extern "C" fn ee_error_checksum_compare(
 ///
 /// # Safety
 /// `c` is a live set, `s` a live string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_add_wide(c: *mut EeErrorChecksum, s: *const EeUWideString) {
+pub unsafe fn ee_error_checksum_add_wide(c: *mut EeErrorChecksum, s: *const EeUWideString) {
     let text: &[u8] = if (*s).string.is_null() { b"(null)" } else { CStr::from_ptr((*s).string.cast()).to_bytes() };
     let mut description = b"UWideString (".to_vec();
     description.extend_from_slice(text);

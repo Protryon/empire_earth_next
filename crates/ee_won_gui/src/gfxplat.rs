@@ -80,9 +80,8 @@ pub unsafe fn surface_hook(
 ///
 /// # Safety
 /// As `ee_won_gfx_call`; `s` is null or a live surface no one else uses during a drawing hook.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gfx_plat_call(
+pub unsafe fn ee_won_gfx_plat_call(
     g: *mut c_void,
     host: EeWonGfxHost,
     o: *mut EeWonGfx,
@@ -122,14 +121,12 @@ pub struct EeWonGfxPlat {
 }
 
 /// A new Graphics': no surface, scale 1.
-#[no_mangle]
-pub extern "C" fn ee_won_gfx_plat_none() -> EeWonGfxPlat {
+pub fn ee_won_gfx_plat_none() -> EeWonGfxPlat {
     EeWonGfxPlat { surface: std::ptr::null_mut(), scale: 1.0 }
 }
 
 /// `PlatGraphics::Attach`'s: the context's surface and its pixel scale (1 when it is not positive).
-#[no_mangle]
-pub extern "C" fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> EeWonGfxPlat {
+pub fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> EeWonGfxPlat {
     EeWonGfxPlat { surface, scale: if scale > 0.0 { scale } else { 1.0 } }
 }
 
@@ -141,9 +138,8 @@ pub extern "C" fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> 
 /// # Safety
 /// `f` is a live font; `s` and the Graphics' surface are null or live surfaces; `st` and `plat` are both null or
 /// both live; `text` holds `len` units.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gfx_font_draw(
+pub unsafe fn ee_won_gfx_font_draw(
     f: *mut EeWonPlatFont,
     s: *mut EeWonSurface,
     scale: f32,

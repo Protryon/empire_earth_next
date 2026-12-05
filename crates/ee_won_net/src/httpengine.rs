@@ -529,16 +529,14 @@ macro_rules! conn {
 
 /// # Safety
 /// `hooks` points to a hook table whose context outlives the connection.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_new(hooks: *const EeWonHttpConnHooks) -> *mut EeWonHttpConn {
+pub unsafe fn ee_won_http_conn_new(hooks: *const EeWonHttpConnHooks) -> *mut EeWonHttpConn {
     // SAFETY: the caller's table
     Box::into_raw(Box::new(EeWonHttpConn::new(unsafe { *hooks })))
 }
 
 /// # Safety
 /// `c` is from `ee_won_http_conn_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_free(c: *mut EeWonHttpConn) {
+pub unsafe fn ee_won_http_conn_free(c: *mut EeWonHttpConn) {
     if !c.is_null() {
         // SAFETY: the caller's connection
         drop(unsafe { Box::from_raw(c) });
@@ -547,44 +545,38 @@ pub unsafe extern "C" fn ee_won_http_conn_free(c: *mut EeWonHttpConn) {
 
 /// # Safety
 /// `c` a connection.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_kill(c: *const EeWonHttpConn) {
+pub unsafe fn ee_won_http_conn_kill(c: *const EeWonHttpConn) {
     conn!(c).kill()
 }
 
 /// # Safety
 /// `c` a connection, `op` an `HTTPGetOp`'s `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_queue_op(c: *const EeWonHttpConn, op: *mut c_void) {
+pub unsafe fn ee_won_http_conn_queue_op(c: *const EeWonHttpConn, op: *mut c_void) {
     conn!(c).queue_op(op)
 }
 
 /// # Safety
 /// `c` a connection, `op` the completing op's `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_op_callback(c: *const EeWonHttpConn, op: *mut c_void) {
+pub unsafe fn ee_won_http_conn_op_callback(c: *const EeWonHttpConn, op: *mut c_void) {
     conn!(c).op_callback(op)
 }
 
 /// # Safety
 /// `c` a connection.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_num_ops(c: *const EeWonHttpConn) -> c_int {
+pub unsafe fn ee_won_http_conn_num_ops(c: *const EeWonHttpConn) -> c_int {
     conn!(c).num_ops()
 }
 
 /// # Safety
 /// `hooks` points to a hook table whose context outlives the session.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_new(hooks: *const EeWonHttpSessionHooks) -> *mut EeWonHttpSession {
+pub unsafe fn ee_won_http_session_new(hooks: *const EeWonHttpSessionHooks) -> *mut EeWonHttpSession {
     // SAFETY: the caller's table
     Box::into_raw(Box::new(EeWonHttpSession::new(unsafe { *hooks })))
 }
 
 /// # Safety
 /// `s` is from `ee_won_http_session_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_free(s: *mut EeWonHttpSession) {
+pub unsafe fn ee_won_http_session_free(s: *mut EeWonHttpSession) {
     if !s.is_null() {
         // SAFETY: the caller's session
         drop(unsafe { Box::from_raw(s) });
@@ -593,26 +585,20 @@ pub unsafe extern "C" fn ee_won_http_session_free(s: *mut EeWonHttpSession) {
 
 /// # Safety
 /// `s` a session, `op` an `HTTPGetOp`'s `RefCount*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_add_op(s: *const EeWonHttpSession, op: *mut c_void) {
+pub unsafe fn ee_won_http_session_add_op(s: *const EeWonHttpSession, op: *mut c_void) {
     // SAFETY: a live session (contract)
     unsafe { &*s }.add_op(op)
 }
 
 /// # Safety
 /// `s` a session.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_kill_all(s: *const EeWonHttpSession) {
+pub unsafe fn ee_won_http_session_kill_all(s: *const EeWonHttpSession) {
     // SAFETY: a live session (contract)
     unsafe { &*s }.kill_all()
 }
 
-/// # Safety
-/// `s` a session.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_session_num_ops(s: *const EeWonHttpSession) -> c_int {
-    // SAFETY: a live session (contract)
-    unsafe { &*s }.num_ops()
+pub fn ee_won_http_session_num_ops(s: &EeWonHttpSession) -> c_int {
+    s.num_ops()
 }
 
 #[cfg(test)]

@@ -28,8 +28,7 @@ unsafe fn c_bytes<'a>(text: *const c_char) -> &'a [u8] {
 // ---- FSMemoryFile ----
 
 /// Creates `FSMemoryFile(inBlockSize, inGrowByDoubling, inBlockCount)`.
-#[no_mangle]
-pub extern "C" fn ee_fs_mem_new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> *mut EeFsMemFile {
+pub fn ee_fs_mem_new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> *mut EeFsMemFile {
     Box::into_raw(Box::new(EeFsMemFile::new(block_size, grow_by_doubling, block_count)))
 }
 
@@ -37,8 +36,7 @@ pub extern "C" fn ee_fs_mem_new(block_size: usize, grow_by_doubling: bool, block
 ///
 /// # Safety
 /// `data` is valid for `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_new_over(
+pub unsafe fn ee_fs_mem_new_over(
     data: *const u8,
     length: usize,
     block_size: usize,
@@ -53,8 +51,7 @@ pub unsafe extern "C" fn ee_fs_mem_new_over(
 ///
 /// # Safety
 /// `file` is null or came from this crate and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_free(file: *mut EeFsMemFile) {
+pub unsafe fn ee_fs_mem_free(file: *mut EeFsMemFile) {
     if !file.is_null() {
         // SAFETY: the function's contract
         drop(unsafe { Box::from_raw(file) });
@@ -103,8 +100,7 @@ pub unsafe fn ee_fs_mem_open(file: *mut EeFsMemFile) -> i32 {
 ///
 /// # Safety
 /// `file` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
+pub unsafe fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
     // SAFETY: the function's contract
     unsafe { (*file).data() }.unwrap_or(std::ptr::null())
 }
@@ -162,8 +158,7 @@ pub unsafe fn ee_fs_mem_set_position(file: *mut EeFsMemFile, offset: i64, origin
 ///
 /// # Safety
 /// `file` is live, `file_obj` the live C++ `FSFile` (any subclass).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_load_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_mem_load_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (file, ops) = (unsafe { &mut *file }, &mut CppFile(file_obj));
     file.load_prefixed(ops)
@@ -186,8 +181,7 @@ pub unsafe extern "C" fn ee_fs_mem_save_prefixed(file: *mut EeFsMemFile, file_ob
 ///
 /// # Safety
 /// `chunk` is valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_init(chunk: *mut EeFsChunk) {
+pub unsafe fn ee_fs_chunk_init(chunk: *mut EeFsChunk) {
     // SAFETY: the function's contract
     unsafe { chunk.write(EeFsChunk::new()) };
 }
@@ -196,8 +190,7 @@ pub unsafe extern "C" fn ee_fs_chunk_init(chunk: *mut EeFsChunk) {
 ///
 /// # Safety
 /// `chunk` is valid; its `data` is null or live and not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_free(chunk: *mut EeFsChunk) {
+pub unsafe fn ee_fs_chunk_free(chunk: *mut EeFsChunk) {
     // SAFETY: the function's contract
     unsafe { (*chunk).free() };
 }
@@ -206,8 +199,7 @@ pub unsafe extern "C" fn ee_fs_chunk_free(chunk: *mut EeFsChunk) {
 ///
 /// # Safety
 /// `chunk` and `out_size` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mut c_ulong) -> bool {
+pub unsafe fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mut c_ulong) -> bool {
     // SAFETY: the function's contract
     match unsafe { (*chunk).size() } {
         Some(size) => {
@@ -223,8 +215,7 @@ pub unsafe extern "C" fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mu
 ///
 /// # Safety
 /// `chunk` is valid; `ops` the live C++ `FSFile` (any subclass).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_load_header(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_chunk_load_header(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (chunk, ops) = (unsafe { &mut *chunk }, &mut CppFile(file_obj));
     chunk.load_header(ops)
@@ -234,8 +225,7 @@ pub unsafe extern "C" fn ee_fs_chunk_load_header(chunk: *mut EeFsChunk, file_obj
 ///
 /// # Safety
 /// As `ee_fs_chunk_load_header`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_load_from_file(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_chunk_load_from_file(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (chunk, ops) = (unsafe { &mut *chunk }, &mut CppFile(file_obj));
     chunk.load_from_file(ops)
@@ -245,8 +235,7 @@ pub unsafe extern "C" fn ee_fs_chunk_load_from_file(chunk: *mut EeFsChunk, file_
 ///
 /// # Safety
 /// As `ee_fs_chunk_load_header`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_save_to_file(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_chunk_save_to_file(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (chunk, ops) = (unsafe { &mut *chunk }, &mut CppFile(file_obj));
     chunk.save_to_file(ops)
@@ -256,8 +245,7 @@ pub unsafe extern "C" fn ee_fs_chunk_save_to_file(chunk: *mut EeFsChunk, file_ob
 ///
 /// # Safety
 /// As `ee_fs_chunk_load_header`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_skip(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_chunk_skip(chunk: *mut EeFsChunk, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (chunk, ops) = (unsafe { &mut *chunk }, &mut CppFile(file_obj));
     chunk.skip(ops)
@@ -269,12 +257,7 @@ pub unsafe extern "C" fn ee_fs_chunk_skip(chunk: *mut EeFsChunk, file_obj: *mut 
 ///
 /// # Safety
 /// `archive` is valid; `name` and `value` NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_archive_set_tag(
-    archive: *mut Archive,
-    name: *const c_char,
-    value: *const c_char,
-) -> i32 {
+pub unsafe fn ee_fs_archive_set_tag(archive: *mut Archive, name: *const c_char, value: *const c_char) -> i32 {
     // SAFETY: the function's contract
     unsafe { (*archive).set_tag(c_bytes(name), c_bytes(value)) };
     status::OK
@@ -287,8 +270,7 @@ pub type EeFsTextSink = unsafe extern "C" fn(context: *mut c_void, text: *const 
 ///
 /// # Safety
 /// `archive` is valid; `name` NUL-terminated; `sink` callable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_archive_get_tag(
+pub unsafe fn ee_fs_archive_get_tag(
     archive: *const Archive,
     name: *const c_char,
     sink: EeFsTextSink,
@@ -316,8 +298,7 @@ fn give_text(sink: EeFsTextSink, context: *mut c_void, text: &[u8]) {
 ///
 /// # Safety
 /// `archive` is valid; `pattern` NUL-terminated; `sink` callable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_archive_list(
+pub unsafe fn ee_fs_archive_list(
     archive: *const Archive,
     pattern: *const c_char,
     sink: EeFsTextSink,
@@ -397,14 +378,8 @@ mod tests {
 
 /// cbindgen:ignore
 mod disk {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatGetTempDirectory(path: *mut c_char, size: u32) -> u32;
-        pub fn PlatCreateTempFile(directory: *const c_char, prefix: *const c_char, path: *mut c_char) -> i32;
-        pub fn PlatGetLastError() -> u32;
-    }
+    pub use crate::plat_sys::file::imp::{PlatCreateTempFile, PlatDeleteFile, PlatFOpen, PlatGetTempDirectory};
+    pub use crate::plat_sys::thread::imp::PlatGetLastError;
 }
 
 /// The memory file's contents, compacted, written to a stdio stream (none when empty); the compaction's result.
@@ -451,8 +426,7 @@ pub unsafe fn ee_fs_mem_close_disk(
 ///
 /// # Safety
 /// As [`ee_fs_mem_close_disk`]; an owned `file` is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_finish(
+pub unsafe fn ee_fs_mem_finish(
     file: *mut EeFsMemFile,
     owns: bool,
     stream: *mut *mut c_void,

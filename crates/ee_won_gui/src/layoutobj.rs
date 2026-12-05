@@ -119,8 +119,7 @@ impl EeWonLayout {
             return r;
         }
         match self.host {
-            // SAFETY: the host's contract (the component pointers are the C++ caller's)
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, 0),
             None => 0,
         }
     }
@@ -376,8 +375,7 @@ impl EeWonLayoutMgr {
             return r;
         }
         match self.host {
-            // SAFETY: the host's contract
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, 0, 0, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, 0, 0, 0),
             None => 0,
         }
     }
@@ -552,8 +550,7 @@ pub fn percent_anchors(given: [isize; 4]) -> [isize; 4] {
 ///
 /// # Safety
 /// `given` holds four pointers and `ints` eight integers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_layout_init_percent(
+pub unsafe fn ee_won_layout_init_percent(
     target: *mut c_void,
     given: *const *mut c_void,
     ints: *const i32,
@@ -569,8 +566,7 @@ pub unsafe extern "C" fn ee_won_layout_init_percent(
 
 /// `ChildLayoutInstruction(flags, child, reference, x, y, width, height)`'s numbers (`child_init`), for the one
 /// instruction class's constructor.
-#[no_mangle]
-pub extern "C" fn ee_won_layout_init_child(
+pub fn ee_won_layout_init_child(
     flags: i32,
     child: *mut c_void,
     reference: *mut c_void,
@@ -583,8 +579,7 @@ pub extern "C" fn ee_won_layout_init_child(
 }
 
 /// Frees a Rust instruction (its list held no references).
-#[no_mangle]
-pub extern "C" fn ee_won_layout_free(lay: *mut EeWonLayout) {
+pub fn ee_won_layout_free(lay: *mut EeWonLayout) {
     handles::remove::<EeWonLayout>(lay as usize);
 }
 
@@ -623,16 +618,15 @@ pub(crate) fn rc_layout(init: &EeWonLayoutInit) -> *mut c_void {
 ///
 /// # Safety
 /// `init` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_layout_rc(init: *const EeWonLayoutInit) -> *mut c_void {
+pub unsafe fn ee_won_layout_rc(init: *const EeWonLayoutInit) -> *mut c_void {
     // SAFETY: the contract
     rc_layout(unsafe { &*init })
 }
 
 /// `new ChildLayoutInstructionBase(kind, r0, r1, i0, i1, i2, horz, vert)` (a `CenterLayout` is the kind Center): a
 /// layout instruction of a class (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_layout_rc_basic(
+#[allow(clippy::too_many_arguments)]
+pub fn ee_won_layout_rc_basic(
     kind: EeWonLayoutKind,
     r0: *mut c_void,
     r1: *mut c_void,
@@ -725,15 +719,13 @@ pub(crate) unsafe fn free_layout_rc(p: *mut c_void) {
 }
 
 /// One of an instruction's methods (`EeWonLayoutCall`).
-#[no_mangle]
-pub extern "C" fn ee_won_layout_call(lay: *const EeWonLayout, call: EeWonLayoutCall, a: isize, b: isize) -> isize {
+pub fn ee_won_layout_call(lay: *const EeWonLayout, call: EeWonLayoutCall, a: isize, b: isize) -> isize {
     handles::lookup::<EeWonLayout>(lay as usize).map_or(0, |l| l.call(call, a, b))
 }
 
 /// `CenterLayout::Center(parent, child, horz, vert)`: a temporary centre layout (centre box the parent, the child
 /// listed) run on the parent.
-#[no_mangle]
-pub extern "C" fn ee_won_layout_center(host: EeWonGuiHostFn, parent: isize, child: isize, horz: bool, vert: bool) {
+pub fn ee_won_layout_center(host: EeWonGuiHostFn, parent: isize, child: isize, horz: bool, vert: bool) {
     let init = EeWonLayoutInit { kind: EeWonLayoutKind::Center, refs: [parent, 0, 0, 0, 0], ints: [0; 8], horz, vert };
     let l = EeWonLayout::new(std::ptr::null_mut(), host, &init);
     l.add(child);

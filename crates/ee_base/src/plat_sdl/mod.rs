@@ -10,6 +10,6 @@
 #![cfg_attr(test, allow(dead_code, unused_imports))]
 
 #[cfg(not(test))]
-mod exports;
+pub mod exports;
 #[cfg(not(test))]
 mod ffi;

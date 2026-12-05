@@ -81,7 +81,7 @@ fn menu() -> &'static EeWonMenu {
     unsafe { &*with(|r| r.menu) }
 }
 
-unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let n = op as u32;
     match op {
         Op::Get => with(|r| r.fields[a as usize] as isize),

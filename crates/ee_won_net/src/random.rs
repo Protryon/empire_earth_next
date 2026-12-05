@@ -106,8 +106,7 @@ static TEST_SEED: AtomicI64 = AtomicI64::new(0);
 
 /// From now on [`system_seed`] gives `seed` plus a use counter, the same sequence in every run (0: the clocks
 /// again). For the `tests/won` drivers only: nothing in the game calls it.
-#[no_mangle]
-pub extern "C" fn ee_won_random_test_seed(seed: i64) {
+pub fn ee_won_random_test_seed(seed: i64) {
     with_test_seed(|t| t.store(seed, Ordering::Relaxed));
     with_usage(|u| u.store(0, Ordering::Relaxed));
 }

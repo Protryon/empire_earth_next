@@ -439,8 +439,7 @@ impl EeFsPath {
 ///
 /// # Safety
 /// `p` is live, `archive` a live `FSArchive`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_add_archive(p: *mut EeFsPath, archive: *const EeFsArchiveObj, append: bool) {
+pub unsafe fn ee_fs_path_add_archive(p: *mut EeFsPath, archive: *const EeFsArchiveObj, append: bool) {
     // SAFETY: the caller's contract
     unsafe { (*p).add_archive(archive, append) };
 }
@@ -449,8 +448,7 @@ pub unsafe extern "C" fn ee_fs_path_add_archive(p: *mut EeFsPath, archive: *cons
 ///
 /// # Safety
 /// `p` is live, `directory` a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_add_directory(p: *mut EeFsPath, directory: *const EeFsSpec, append: bool) {
+pub unsafe fn ee_fs_path_add_directory(p: *mut EeFsPath, directory: *const EeFsSpec, append: bool) {
     // SAFETY: the caller's contract
     unsafe { (*p).add_directory(directory, append) };
 }
@@ -459,8 +457,7 @@ pub unsafe extern "C" fn ee_fs_path_add_directory(p: *mut EeFsPath, directory: *
 ///
 /// # Safety
 /// `p` is live, `name` a live `UString`, `out_file` writable, `out_directory` null or a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_find_file(
+pub unsafe fn ee_fs_path_find_file(
     p: *const EeFsPath,
     name: *const EeFsString,
     out_file: *mut *mut EeFsSpec,
@@ -480,8 +477,7 @@ pub unsafe extern "C" fn ee_fs_path_find_file(
 ///
 /// # Safety
 /// `p` is live, `name` a live `UString` (or `UWideString`: its text).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_has_file(p: *const EeFsPath, name: *const c_char) -> c_long {
+pub unsafe fn ee_fs_path_has_file(p: *const EeFsPath, name: *const c_char) -> c_long {
     // SAFETY: the caller's contract
     unsafe {
         let mut text = EeFsString::blank();
@@ -496,12 +492,7 @@ pub unsafe extern "C" fn ee_fs_path_has_file(p: *const EeFsPath, name: *const c_
 ///
 /// # Safety
 /// `p` is live, `name` a C string, `archived` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_archive_status(
-    p: *const EeFsPath,
-    name: *const c_char,
-    archived: *mut bool,
-) -> bool {
+pub unsafe fn ee_fs_path_archive_status(p: *const EeFsPath, name: *const c_char, archived: *mut bool) -> bool {
     // SAFETY: the caller's contract
     unsafe {
         let mut text = EeFsString::blank();
@@ -580,8 +571,7 @@ pub unsafe fn list_names_of(path: *const c_void, pattern: *const c_char, out: &m
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_archive(p: *const EeFsPath, index: c_ulong) -> *mut EeFsArchiveObj {
+pub unsafe fn ee_fs_path_archive(p: *const EeFsPath, index: c_ulong) -> *mut EeFsArchiveObj {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     p.archives.get(index as usize).copied().unwrap_or(std::ptr::null_mut())
@@ -592,13 +582,7 @@ pub unsafe extern "C" fn ee_fs_path_archive(p: *const EeFsPath, index: c_ulong) 
 ///
 /// # Safety
 /// `p` is live; `out` a live `FSArchive` (or `FSFileSpec` for a directory).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_get(
-    p: *const EeFsPath,
-    directory: bool,
-    index: c_ulong,
-    out: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_fs_path_get(p: *const EeFsPath, directory: bool, index: c_ulong, out: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe {
         let p = &*p;
@@ -621,8 +605,7 @@ pub unsafe extern "C" fn ee_fs_path_get(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_path_count(p: *const EeFsPath, directory: bool) -> c_ulong {
+pub unsafe fn ee_fs_path_count(p: *const EeFsPath, directory: bool) -> c_ulong {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     (if directory { p.directories.len() } else { p.archives.len() }) as c_ulong

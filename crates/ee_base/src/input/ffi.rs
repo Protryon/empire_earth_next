@@ -92,8 +92,7 @@ fn mouse_lock() -> MutexGuard<'static, Option<Mouse>> {
 }
 
 /// Creates the system keyboard's and mouse's devices (`ISInitialize`); a second call keeps the first ones.
-#[no_mangle]
-pub extern "C" fn ee_input_system_init() {
+pub fn ee_input_system_init() {
     for slot in [&KEYBOARD_DEVICE, &MOUSE_DEVICE] {
         slot.write().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Device::new);
     }
@@ -101,8 +100,7 @@ pub extern "C" fn ee_input_system_init() {
 
 /// Destroys both system devices (`ISShutdown`, after the keyboard and the mouse that read them). A call that is
 /// using a device on another thread (the window thread inside `ee_input_handle_event`) finishes first.
-#[no_mangle]
-pub extern "C" fn ee_input_system_shutdown() {
+pub fn ee_input_system_shutdown() {
     for slot in [&KEYBOARD_DEVICE, &MOUSE_DEVICE] {
         let old = slot.write().unwrap_or_else(|e| e.into_inner()).take();
         drop(old); // outside the slot's lock
@@ -111,21 +109,18 @@ pub extern "C" fn ee_input_system_shutdown() {
 
 /// `ISHandleEvent`: a window event's type and the fields the Input System reads (the key's scan code, the mouse's
 /// motion, button and wheel; only those of the event's type are used).
-#[no_mangle]
-pub extern "C" fn ee_input_handle_event(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32) {
+pub fn ee_input_handle_event(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32) {
     let (keyboard, mouse) = (device(&KEYBOARD_DEVICE), device(&MOUSE_DEVICE));
     handle_event(keyboard.as_ref(), mouse.as_ref(), kind, scan_code, dx, dy, button, wheel);
 }
 
 /// `ISSetDoublePressTimeDelta` (and `ISInitialize`'s delay): the longest time between two presses of a double press.
-#[no_mangle]
-pub extern "C" fn ee_input_set_double_press_delay(delay_ms: c_ulong) {
+pub fn ee_input_set_double_press_delay(delay_ms: c_ulong) {
     DOUBLE_PRESS_DELAY.store(delay_ms as u64, Ordering::Relaxed);
 }
 
 /// `ISKeyboard::ComputeModifierState`: a scan code's modifier bit (1 Shift, 2 Control, 4 Alt).
-#[no_mangle]
-pub extern "C" fn ee_input_modifier_state(key: c_ulong) -> c_ulong {
+pub fn ee_input_modifier_state(key: c_ulong) -> c_ulong {
     modifier_state(key)
 }
 
@@ -140,8 +135,7 @@ pub(crate) fn keyboard_create(names: Option<&[CString]>, time: c_ulong) -> *cons
 }
 
 /// Destroys the system keyboard (its entities read as released from now on).
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_destroy(_k: *const EeInputKeyboard) {
+pub fn ee_input_keyboard_destroy(_k: *const EeInputKeyboard) {
     *keyboard_lock() = None;
 }
 
@@ -149,8 +143,7 @@ pub extern "C" fn ee_input_keyboard_destroy(_k: *const EeInputKeyboard) {
 ///
 /// # Safety
 /// `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_input_keyboard_entity(
+pub unsafe fn ee_input_keyboard_entity(
     k: *const EeInputKeyboard,
     index: c_ulong,
     out: *mut *const EeInputEntity,
@@ -171,8 +164,7 @@ pub fn keyboard_modifiers() -> c_ulong {
 }
 
 /// `GetModifierState`: the modifiers held (1 Shift, 2 Control, 4 Alt).
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_modifiers(k: *const EeInputKeyboard) -> c_ulong {
+pub fn ee_input_keyboard_modifiers(k: *const EeInputKeyboard) -> c_ulong {
     if k.is_null() {
         return 0;
     }
@@ -180,30 +172,26 @@ pub extern "C" fn ee_input_keyboard_modifiers(k: *const EeInputKeyboard) -> c_ul
 }
 
 /// `GetShouldUpdate`: events were read, or a key is or was held.
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_should_update(k: *const EeInputKeyboard) -> bool {
+pub fn ee_input_keyboard_should_update(k: *const EeInputKeyboard) -> bool {
     !k.is_null() && keyboard_lock().as_ref().is_some_and(|kb| kb.should_update())
 }
 
 /// `Refresh` (`time` is `TMGetTime`).
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_refresh(k: *const EeInputKeyboard, time: c_ulong) {
+pub fn ee_input_keyboard_refresh(k: *const EeInputKeyboard, time: c_ulong) {
     if let (false, Some(kb)) = (k.is_null(), keyboard_lock().as_mut()) {
         kb.refresh(device(&KEYBOARD_DEVICE).as_ref(), time, delay());
     }
 }
 
 /// `Resume`: the device acquired and the whole state read again.
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_resume(k: *const EeInputKeyboard, time: c_ulong) {
+pub fn ee_input_keyboard_resume(k: *const EeInputKeyboard, time: c_ulong) {
     if let (false, Some(kb)) = (k.is_null(), keyboard_lock().as_mut()) {
         kb.resume(device(&KEYBOARD_DEVICE).as_ref(), time, delay());
     }
 }
 
 /// `Suspend`: the device's events no longer buffered.
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_suspend(k: *const EeInputKeyboard) {
+pub fn ee_input_keyboard_suspend(k: *const EeInputKeyboard) {
     if let (false, Some(kb)) = (k.is_null(), keyboard_lock().as_mut()) {
         kb.suspend(device(&KEYBOARD_DEVICE).as_ref());
     }
@@ -213,16 +201,14 @@ pub extern "C" fn ee_input_keyboard_suspend(k: *const EeInputKeyboard) {
 
 /// Creates the system mouse on the system device (`ISMouse`'s constructor, without the window's relative mode, which
 /// C++ sets). A second call replaces it.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_create() -> *const EeInputMouse {
+pub fn ee_input_mouse_create() -> *const EeInputMouse {
     let m = Mouse::new(device(&MOUSE_DEVICE).as_ref());
     *mouse_lock() = Some(m);
     &SYSTEM_MOUSE
 }
 
 /// Destroys the system mouse.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_destroy(_m: *const EeInputMouse) {
+pub fn ee_input_mouse_destroy(_m: *const EeInputMouse) {
     *mouse_lock() = None;
 }
 
@@ -230,12 +216,7 @@ pub extern "C" fn ee_input_mouse_destroy(_m: *const EeInputMouse) {
 ///
 /// # Safety
 /// `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_input_mouse_entity(
-    m: *const EeInputMouse,
-    index: c_ulong,
-    out: *mut *const EeInputEntity,
-) -> c_long {
+pub unsafe fn ee_input_mouse_entity(m: *const EeInputMouse, index: c_ulong, out: *mut *const EeInputEntity) -> c_long {
     let live = !m.is_null() && mouse_lock().is_some();
     let (result, present) = if live { Mouse::entity(index) } else { (ERROR_BEYOND_END, false) };
     *out = if present { &MOUSE_ENTITIES[index as usize] } else { ptr::null() };
@@ -243,46 +224,40 @@ pub unsafe extern "C" fn ee_input_mouse_entity(
 }
 
 /// `GetShouldUpdate`: events were read, a button changed or the mouse moved.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_should_update(m: *const EeInputMouse) -> bool {
+pub fn ee_input_mouse_should_update(m: *const EeInputMouse) -> bool {
     !m.is_null() && mouse_lock().as_ref().is_some_and(|ms| ms.should_update())
 }
 
 /// `Refresh` (`time` is `TMGetTime`).
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_refresh(m: *const EeInputMouse, time: c_ulong) {
+pub fn ee_input_mouse_refresh(m: *const EeInputMouse, time: c_ulong) {
     if let (false, Some(ms)) = (m.is_null(), mouse_lock().as_mut()) {
         ms.refresh(device(&MOUSE_DEVICE).as_ref(), time, delay());
     }
 }
 
 /// `RefreshXY`: the motion since the last read.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_refresh_xy(m: *const EeInputMouse) {
+pub fn ee_input_mouse_refresh_xy(m: *const EeInputMouse) {
     if let (false, Some(ms)) = (m.is_null(), mouse_lock().as_mut()) {
         ms.refresh_xy(device(&MOUSE_DEVICE).as_ref());
     }
 }
 
 /// `Resume`: the device acquired and the state read again (C++ puts the window's pointer in relative mode first).
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_resume(m: *const EeInputMouse) {
+pub fn ee_input_mouse_resume(m: *const EeInputMouse) {
     if let (false, Some(ms)) = (m.is_null(), mouse_lock().as_mut()) {
         ms.resume(device(&MOUSE_DEVICE).as_ref());
     }
 }
 
 /// `Suspend` (C++ takes the window's pointer out of relative mode after it).
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_suspend(m: *const EeInputMouse) {
+pub fn ee_input_mouse_suspend(m: *const EeInputMouse) {
     if let (false, Some(ms)) = (m.is_null(), mouse_lock().as_mut()) {
         ms.suspend(device(&MOUSE_DEVICE).as_ref());
     }
 }
 
 /// `SetUseBufferedMovement`: false keeps the motion at zero.
-#[no_mangle]
-pub extern "C" fn ee_input_mouse_set_use_buffered_movement(m: *const EeInputMouse, used: bool) {
+pub fn ee_input_mouse_set_use_buffered_movement(m: *const EeInputMouse, used: bool) {
     if let (false, Some(ms)) = (m.is_null(), mouse_lock().as_mut()) {
         ms.set_use_buffered_movement(used);
     }
@@ -307,32 +282,27 @@ fn read<T: Default>(
 }
 
 /// `GetValue`: a key or button 1 held, 0 not; an axis its motion since the last refresh.
-#[no_mangle]
-pub extern "C" fn ee_input_entity_value(e: *const EeInputEntity) -> c_long {
+pub fn ee_input_entity_value(e: *const EeInputEntity) -> c_long {
     read(e, |k, i| k.value(i), |m, i| m.value(i))
 }
 
 /// `GetNormalizedValue`: a key or button 0x7fff held; an axis its motion over its granularity (the wheel in notches).
-#[no_mangle]
-pub extern "C" fn ee_input_entity_normalized_value(e: *const EeInputEntity) -> c_long {
+pub fn ee_input_entity_normalized_value(e: *const EeInputEntity) -> c_long {
     read(e, |k, i| k.normalized_value(i), |m, i| m.normalized_value(i))
 }
 
 /// `JustPressed`: pressed since the last refresh.
-#[no_mangle]
-pub extern "C" fn ee_input_entity_just_pressed(e: *const EeInputEntity) -> bool {
+pub fn ee_input_entity_just_pressed(e: *const EeInputEntity) -> bool {
     read(e, |k, i| k.just_pressed(i), |m, i| m.pressed_amount(i) > 0)
 }
 
 /// `JustUnpressed`: released since the last refresh.
-#[no_mangle]
-pub extern "C" fn ee_input_entity_just_unpressed(e: *const EeInputEntity) -> bool {
+pub fn ee_input_entity_just_unpressed(e: *const EeInputEntity) -> bool {
     read(e, |k, i| k.just_unpressed(i), |m, i| m.unpressed_amount(i) > 0)
 }
 
 /// `JustDoublePressed`: the press of the last refresh was a double press.
-#[no_mangle]
-pub extern "C" fn ee_input_entity_just_double_pressed(e: *const EeInputEntity) -> bool {
+pub fn ee_input_entity_just_double_pressed(e: *const EeInputEntity) -> bool {
     read(e, |k, i| k.just_double_pressed(i), |m, i| m.just_double_pressed(i))
 }
 
@@ -340,8 +310,7 @@ pub extern "C" fn ee_input_entity_just_double_pressed(e: *const EeInputEntity) -
 ///
 /// # Safety
 /// `e` is NULL or an entity from `ee_input_keyboard_entity` / `ee_input_mouse_entity`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_input_entity_index(e: *const EeInputEntity) -> c_ulong {
+pub unsafe fn ee_input_entity_index(e: *const EeInputEntity) -> c_ulong {
     e.as_ref().map_or(0, |e| e.index as c_ulong)
 }
 
@@ -350,8 +319,7 @@ pub unsafe extern "C" fn ee_input_entity_index(e: *const EeInputEntity) -> c_ulo
 ///
 /// # Safety
 /// As `ee_input_entity_index`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_input_entity_name(e: *const EeInputEntity) -> *const c_char {
+pub unsafe fn ee_input_entity_name(e: *const EeInputEntity) -> *const c_char {
     let Some(e) = e.as_ref() else { return c"".as_ptr() };
     if e.mouse {
         return Mouse::name(e.index as usize).unwrap_or(c"").as_ptr();

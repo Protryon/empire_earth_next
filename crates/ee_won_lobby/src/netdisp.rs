@@ -6,7 +6,7 @@
 //! logic's branches (an Internet game) run only in the unit tests.
 
 /// The host: `(op, a, b, c) -> result`.
-pub type EeWonNetDispHostFn = Option<unsafe extern "C" fn(op: EeWonNetDispOp, a: isize, b: isize, c: isize) -> isize>;
+pub type EeWonNetDispHostFn = Option<fn(op: EeWonNetDispOp, a: isize, b: isize, c: isize) -> isize>;
 
 /// The host's ops: each one C++ statement. `logic` is a `NetLogic*`.
 #[repr(u32)]
@@ -244,22 +244,12 @@ fn shell(a: isize, f: crate::modelobj::EeWonModelField) -> Option<isize> {
 }
 
 /// One of the network entry points over the host `host`.
-///
-/// # Safety
-/// `host` answers the ops (NetHost).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netdisp_call(
-    host: EeWonNetDispHostFn,
-    call: EeWonNetDispCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub fn ee_won_netdisp_call(host: EeWonNetDispHostFn, call: EeWonNetDispCall, a: isize, b: isize) -> isize {
     let op = |o: Op, a: isize, b: isize, c: isize| {
         let game = game_op(o, a).or_else(|| crate::gameprv::netdisp_op(o, a, b, c));
         match (game, host) {
             (Some(r), _) => r,
-            // SAFETY: the contract
-            (None, Some(f)) => unsafe { f(o, a, b, c) },
+            (None, Some(f)) => f(o, a, b, c),
             (None, None) => 0,
         }
     };
@@ -271,16 +261,14 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
 static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Gives the game's host.
-#[no_mangle]
-pub extern "C" fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
+pub fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
     GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// One entry point over the game's host (`None` before the game gave it: the drivers').
 pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<isize> {
     if ee_won_gui::compobj::is_real_game() {
-        // SAFETY: `gameprv::netdisp_op` answers every op in the game
-        return Some(unsafe { ee_won_netdisp_call(None, call, a, b) });
+        return Some(ee_won_netdisp_call(None, call, a, b));
     }
     let h = GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if h == 0 {
@@ -288,8 +276,7 @@ pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<is
     }
     // SAFETY: the value stored by ee_won_netdisp_set_host (a function of the host type)
     let f: EeWonNetDispHostFn = unsafe { std::mem::transmute::<usize, EeWonNetDispHostFn>(h) };
-    // SAFETY: the game's host answers the ops
-    Some(unsafe { ee_won_netdisp_call(f, call, a, b) })
+    Some(ee_won_netdisp_call(f, call, a, b))
 }
 
 #[cfg(test)]

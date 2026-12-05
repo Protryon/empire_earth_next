@@ -616,8 +616,7 @@ pub fn action_name(action: i64) -> &'static str {
 ///
 /// # Safety
 /// `name` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_password_email(name: *const u8, len: usize) -> *mut EeWonReqOp {
+pub unsafe fn ee_won_reqop_password_email(name: *const u8, len: usize) -> *mut EeWonReqOp {
     let m = Member { num: 0, bytes: unsafe { crate::ffi::bytes(name, len) }.to_vec() };
     EeWonReqOp::new(Box::new(AdminOp::new(EE_WON_ADMINOP_PASSWORD_EMAIL, vec![m])))
 }
@@ -626,8 +625,7 @@ pub unsafe extern "C" fn ee_won_reqop_password_email(name: *const u8, len: usize
 ///
 /// # Safety
 /// `email` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_info_email(email: *const u8, len: usize) -> *mut EeWonReqOp {
+pub unsafe fn ee_won_reqop_info_email(email: *const u8, len: usize) -> *mut EeWonReqOp {
     let m = Member { num: 0, bytes: unsafe { crate::ffi::bytes(email, len) }.to_vec() };
     EeWonReqOp::new(Box::new(AdminOp::new(EE_WON_ADMINOP_ACCOUNT_INFO_EMAIL, vec![m])))
 }

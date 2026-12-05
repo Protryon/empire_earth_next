@@ -398,8 +398,7 @@ pub(crate) fn answer(
 ///
 /// # Safety
 /// `session` is a live session handle (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_session_hold(session: *mut c_void) {
+pub unsafe fn ee_won_session_hold(session: *mut c_void) {
     add_ref(Obj(session as usize))
 }
 
@@ -407,8 +406,7 @@ pub unsafe extern "C" fn ee_won_session_hold(session: *mut c_void) {
 ///
 /// # Safety
 /// `session` is a reference the caller held (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_session_release(session: *mut c_void) {
+pub unsafe fn ee_won_session_release(session: *mut c_void) {
     release(Obj(session as usize))
 }
 
@@ -419,8 +417,7 @@ pub unsafe extern "C" fn ee_won_session_release(session: *mut c_void) {
 /// # Safety
 /// `session` is a live handle or NULL; `data` holds `len` bytes; `sink` is valid with `context`; `replaced` is
 /// writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_session_crypt(
+pub unsafe fn ee_won_session_crypt(
     session: *mut c_void,
     decrypt: bool,
     data: *const u8,
