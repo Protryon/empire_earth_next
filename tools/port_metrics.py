@@ -187,7 +187,7 @@ def measure(repo, rev):
     m["logic"] = m["code"] - m["shim"]
     m["classes"] = len(classes)
     m["rust_hdrs"] = sum(1 for f in repo.files(rev, ("include/rust",)) if f.endswith(".h"))
-    for f in repo.files(rev, ("rust/crates",)):
+    for f in repo.files(rev, ("crates", "rust/crates")):
         if not f.endswith(".rs"):
             continue
         text = repo.read(rev, f)

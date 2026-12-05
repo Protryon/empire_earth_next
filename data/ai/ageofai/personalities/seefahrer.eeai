@@ -1,0 +1,216 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Artemisia keeps her word on land and sea, but the sea is where she keeps her temper: a captain first, an admiral by
+// the time the smoke clears.
+register_personality()
+
+personality = {
+    name = "Artemisia",
+    // the fleet promotes her: captain, admiral, fleet lord
+    title => epoch < epoch.middle ? "Captain" : epoch < epoch.industrial ? "Admiral" : "Fleet Lord",
+    civilization => "Free Harbours",
+    color = ["lightblue", "cyan"],
+    aggression = 70%,
+    loyalty = 50%,
+    pride = 60%,
+    greed = 40%,
+    forgiveness = 50%,
+    caution = 40%,
+    talk = 60%,
+    // leanings (strategy_plans): a fleet first, and the coast held behind it
+    air_force = 40%,
+    navy = 80%,
+    pressure = 60%,
+    defences = 45%,
+    spread = 55%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A sea captain turned admiral: dry humour, proud of her fleet, keeps her word but fights hard for the coast.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 40%,
+}
+
+// Artemisia reads the weather and the water: who is stronger, and who has been sinking her ships
+outmatched => me.strength * 2 < them.strength
+brittle => them.strength * 2 < me.strength
+// blood between us: more than a skirmish
+my_dead => them.kills(me, units) > many_dead
+their_dead => me.kills(them, units) > many_dead
+// an oath given and broken: theirs
+oathbreaker => them.betrayals(me) > 0
+// they have been sinking her fleet - a grudge with salt in it
+sea_war => them.kills(me, 10, marine) > 3
+// a bond that lasted - only where we are allied (nothing otherwise)
+old_bond => me.alliance_minutes(them) > 30
+// a war that has run long - only at war
+long_war => me.war_minutes(them) > 30
+// they have paid her before: harbour fees, not friendship
+paid_me => them.tribute(me, 20) > 0
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Two ships on a wide sea, {them}. I hope you can navigate.",
+        players > 5 && chance(50%) ? "A whole fleet of neighbours. The harbour will be crowded.",
+        allied && chance(50%) ? "Welcome aboard, {them}. The tide is with us.",
+    ] ?? [
+        "Artemisia. Captain of the fleet. The sea is my road and my weapon.",
+        "Greetings, {them}. You are standing on my coast.",
+        "Speak, {them}. The wind is turning.",
+    ],
+    war_declared => [
+        weakling && chance(50%) ? "War, {them}? Your navy is half a dozen fishing boats.",
+        worthy && chance(50%) ? "A great fleet, {them}. But I know these waters better than you.",
+    ] ?? [
+        "War? Then I will teach you what the sea can do.",
+        "You declare war, {them}? I hope you have a good harbour.",
+        "So be it. The tide is already turning.",
+    ],
+    betrayed => [
+    ] ?? [
+        "You broke faith, {them}. The sea remembers every oath - it keeps them in salt.",
+        "I gave you passage, {them}, and you burned my harbour. The wind will bring me back.",
+    ],
+    peace_accept => [
+        "Peace. Good. The sea is calmer already.",
+        "Agreed, {them}. Let us trade across the water instead.",
+        "Peace, then. I will pull the fleet into harbour.",
+    ],
+    peace_refuse => [
+        "Peace while your ships still raid my coast, {them}? No.",
+        "Not until my harbour is rebuilt, {them}.",
+    ],
+    block_refuse => [
+        "I will not sail with {enemy}, {them}. Their flag is a stain on the water.",
+    ],
+    block_refuse_own => [
+        "My fleet is pledged to {enemy}, {them}. Ask them.",
+    ],
+    vassal_grumble => [
+        "A sailor who complains about the rope should learn to swim. Swim, {them}.",
+    ],
+    ask_lord => [
+        "I answer to the sea, {them}. No one owns the horizon.",
+    ],
+    alliance_offer => [
+        "An alliance, {them}? Two fleets can close a strait.",
+        "Sail with me against {enemy}, {them}. The sea is wide enough for both of us.",
+    ],
+    offer_accepted => [
+        "Agreed. The fleets will sail together.",
+        "A good bond, {them}. Let us raise the sails.",
+    ],
+    offer_withdrawn => [
+        "You let the tide turn, {them}. The harbour is closed.",
+        "No answer? Then I sail without you.",
+    ],
+    betray => [
+        "My fleet is at your harbour mouth, {them}. Surrender or swim.",
+        "You thought the sea was far, {them}. It is at your door.",
+    ],
+    tribute_thanks => [
+        "The fleet will be provisioned, {them}.",
+        "Received, {them}. It buys rope and tar.",
+    ],
+    tribute_small => [
+        "A barrel of water, {them}. The fleet needs more.",
+        "A small gift. The sea does not accept small gifts for long.",
+    ],
+    attack => [
+        "The fleet is sailing, {them}. Watch your horizon.",
+        "We come by water, {them}. Your walls will not stop a landing.",
+    ],
+    attack_threat => [
+        "I have charted your coast, {them}. I know where you are weak.",
+        "Count your ships, {them}. I have counted them for you.",
+    ],
+    under_attack => [
+        "To the ships! They come from the sea!",
+        "Man the harbour! Cut the moorings!",
+        "Every hand to the docks - they must not land!",
+    ],
+    building_lost => [
+        "The docks are burning, {them}. We will rebuild them - further out.",
+        "A harbour lost. The sea gives and takes.",
+    ],
+    landing => [
+        "We have landed, {them}. The beach is ours.",
+    ],
+    territory_taken => [
+        "This coast is mine now, {them}. The fleet will winter here.",
+    ],
+    territory_lost => [
+        "You have taken a harbour, {them}. I know a better one.",
+    ],
+    territory_held => [
+        "The coast is mine, {them}. My ships water here.",
+    ],
+    title => [
+        "Artemisia. Sea Captain.",
+    ],
+    epoch_up => [
+        "{epoch}. New sails, new horizons.",
+        "{epoch}. Iron ships - finally, a fleet that fears no wind.",
+        "{epoch}. The sea grows smaller and my reach grows longer.",
+    ],
+    enemy_ahead => [
+        "{them} grows rich on land. A raid would balance the ledgers, {them}.",
+        "{them} is ahead? Let them build. The sea is patient.",
+    ],
+    winning => [
+        "The sea is mine, {them}. It always was.",
+        "Your fleet is at the bottom, {them}. Mine is at anchor.",
+    ],
+    losing => [
+        "The fleet is scattered. Fall back to the harbour.",
+        "A squall, {them}. We will ride it out.",
+    ],
+    desperate => [
+        "The last ship! Hold the harbour!",
+        "Burn the docks - they must not take the fleet!",
+    ],
+    enemy_defeated => [
+        "{them} is gone. The sea has claimed another captain.",
+        "Their harbour is empty, {them}. The sea keeps its own.",
+    ],
+    ally_defeated => [
+        "{them} has gone under. The fleet is smaller now.",
+    ],
+    defeated => [
+        "You have won the coast, {them}. The sea is still mine.",
+        "A good fight on the water. I will sail again.",
+    ],
+    surrender => [
+        "I yield the harbour, {them}. The ships stay mine.",
+        "Take the port. I will take the open sea.",
+    ],
+    capitulate => [
+        "Enough. The fleet has done what it can.",
+    ],
+    capitulate_accepted => [
+        "Peace. Good. The harbours can open again.",
+    ],
+    capitulate_refused => [
+        "Then we sail into the storm together, {them}.",
+    ],
+    all_submitted => [
+        "Every harbour pays you tribute, {them}. The sea is yours.",
+    ],
+    other_victory => [
+        "{them} has won the coast. The sea does not care who rules.",
+    ],
+    wonder_help => [
+        "A wonder! Sailors will come from every port to see it. I will guard the harbour.",
+    ],
+    wonder_nohelp => [
+        "A wonder, {them}? My fleet is at sea. Build what you like.",
+    ],
+    help_land => [
+        "The fleet is coming, {them}. Hold the beach.",
+        "Two fleets can hold a strait, {them}.",
+    ],
+    help_none => [
+        "I cannot leave the harbour, {them}. Hold the coast alone.",
+        "The wind is against me, {them}. No help today.",
+    ],
+}

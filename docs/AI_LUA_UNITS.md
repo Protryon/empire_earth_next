@@ -194,7 +194,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 |---|---|---|
 | `ai.me()` | the player id | |
 | `ai.time()` | game ms | as `view.time` |
-| `ai.players()` | an array: `id`, `team`, `ally`, `enemy`, `alive`, `civ`, `epoch` (only where the game's UI shows it to a human), `human` | |
+| `ai.players()` | an array: `id`, `team`, `ally`, `enemy`, `alive`, `civ`, `epoch` (only where the game's UI shows it to a human), `human`, `color_r`, `color_g`, `color_b` (the colour the UI draws, 0..255) | |
 | `ai.map()` | `width`, `height`, `water` (bool), the start tile, `epoch_max` | |
 | `ai.units{...}` | ids, own only | filter keys: `type` (a class id or a list), `category` (`citizen`, `soldier`, `ship`, `boat`, `building`, `transport`, `siege`, `air`, `hero`, `priest`), `near = {x, y, r}` (tiles; sorted by distance, then id), `idle = true` (no goal, or an idle action), `action` (`gather`, `build`, `move`, `attack`, `garrisoned`, `carried`, `produce`...), `held` (`lua` / `engine`), `built` (buildings: finished or not), `inside = id`, `limit = n` |
 | `ai.unit(id)` | a record, or nil (dead, gone, or not seen) | own and allied units: every field; others: the fields of §2.3 that are marked seen |
@@ -405,8 +405,12 @@ route skips:
 | `ai.rally(building, x, y)` / `ai.rally(building, target)` | SetRallyGoal | | |
 | `ai.pack(ids, on)` | PackUnpack | | |
 | `ai.cast(ids, power, target or x, y)` | CastCalamity | | |
-| `ai.tribute(player, amounts)`, `ai.trade(resource, buy, n)`, `ai.diplomacy(player, stance)` | PayTribute, ExchangeResources, SetDiplomaticStance | | |
-| `ai.air(...)` | the airport messages | stage L6 or later | |
+| `ai.tribute(player, amounts)`, `ai.trade(resource, buy, n)`, `ai.request_help(player, n)`, `ai.diplomacy(player, stance)` | PayTribute, ExchangeResources, the `help_request` event, SetDiplomaticStance | | |
+| `ai.air(...)` | the airport messages | stage L6 or later |
+| `ai.llm(config)` / `ai.llm(prompt[, system])` / `ai.llm([seq])` | the AI's voice: a table configures the LLM transport (`url`, `api_key`, `model`, `timeout`, `enabled`, `think`); a string starts one request on a worker thread and returns the sequence to poll with (nil when disabled or busy); a number returns this AI's answer to that request or a later one, once (nil while none), with the answer's sequence as a second result; no argument returns the last answer. Each player has its own answer slot, so AIs never read each other's lines, and a caller that passes its request's sequence reads the answer once instead of at every step. Plain HTTP; never blocks the step (`ee_ai llm.rs`). | this port |
+| `ai.say(text)` | a chat line as the computer player (the game's in-game chat); false in the headless simulation. | this port |
+| `ai.chat()` | the next in-game chat line since the last call: `text, player`, or nil. The inbox keeps the last 32 lines; the AI's own lines are in it too (`voice.lua` skips by the player id). | this port | |
+| `ai.name(text)` / `ai.color(r, g, b)` / `ai.civ(text)` | the AI's identity in the game's UI and chat: its player name, its colour, and the civilization name the game shows (upstream persona.c's `civilization =>`, e.g. "Walled Cities"; the civilization's upgrades and bonuses stay the game's random premade pick). | this port | |
 
 **The ownership calls (§7):**
 - `ai.take(ids)`, `ai.release(ids)`;
@@ -541,6 +545,8 @@ open question: is rebuilding enough?
   computers at war with it attack it, its allies defend it; the classic's AttackPlayer / DefendPlayer);
 - `research_done` `{tech}`;
 - `epoch` `{epoch}`;
+- `tribute` `{player, amount}` (the sender and the total this step);
+- `help_request` `{player, count}` (another AI asked for up to `count` soldiers);
 - today's `unit_lost`, `production_lost`, `advance_lost`, `no_site`, `group_wants`, until their verbs go.
 
 **Determinism.**

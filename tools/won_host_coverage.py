@@ -19,8 +19,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOBBY = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONLobby"
 GUI = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONGUI"
-HDR = ROOT / "include" / "rust"
-RS = ROOT / "rust" / "crates"
+RS = ROOT / "crates"
 
 # (the C enum, its generated header, the C++ host files, the Rust answering files and function, values allowed
 # without a case and why)
@@ -330,11 +329,7 @@ CHECKS = [
          # the scalar members are RootScreen's record (R6 WON lobby and network round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "rootscreen.rs", "game_call")],
          allowed={"EventControlId": "R6 WON GUI round 40: rootscreen.rs's op reads it in the game (lobbytext.rs); the tests' hosts answer it"}),
-    # the game's WON front end (R6 WON round 31: wonnet.rs; its host's statements are ee/EEWonNetHost.inl)
-    dict(enum="EeWonNetOp", header="won_lobby/wonnet.h",
-         hosts=[ROOT / "tests" / "won" / "won_wonnet_host.inl"],
-         # the routing connection's calls over its Rust objects (R6 WON lobby and network round 41)
-         rust=[(RS / "ee_won_lobby" / "src" / "wonnet.rs", "game_routing_op")], allowed={}),
+    # (EeWonNetOp retired with tests/won/won_wonnet_host.inl)
     # the WONGUI component hosts' one-statement cases (R6 WON round 32: guisplit.rs composes them; checked from the
     # round's first value on: the older ops are answered by the components' Rust objects and hosts this tool does
     # not follow)
@@ -358,9 +353,7 @@ CHECKS = [
               [(RS / "ee_won_gui" / "src" / "gamehost.rs", "gui_op")],
          allowed={"TextDrawSeg": "gamewin.rs text_host_op draws the segment before its match (R6 WON GUI round 44)"}),
     # the front end's screens (R6 WON round 32: wonfront.rs; its host's statements are ee/EEWonFrontHost.inl)
-    # the front end's UI-thread action (R6 WON lobby and network round 37: wonaction.rs; ee/EEAWonNetHost.inl)
-    dict(enum="EeWonActionOp", header="won_lobby/wonaction.h",
-         hosts=[ROOT / "tests" / "won" / "won_action_host.inl"], rust=[], allowed={}),
+    # (EeWonActionOp retired with tests/won/won_action_host.inl)
     dict(enum="EeWonFrontOp", header="won_lobby/wonfront.h",
          hosts=[], rust=[(RS / "ee_game" / "src" / "won_front.rs", "front_host")], allowed={}),
     # R6 WON round 33 (lobby): WONLobbyPrv (lobbyprv.rs), the model's buffers (modelbuf.rs), ChatCtrl's link
@@ -386,9 +379,7 @@ CHECKS = [
     # R6 WON round 34 (net): the model's directory reads (dirread.rs)
     dict(enum="EeWonDirReadOp", header="won_lobby/dirread.h", hosts=[],
          rust=[(RS / "ee_won_lobby" / "src" / "dirread.rs", "game_op")], allowed={}),
-    # R6 WON lobby and network round 35: the typed config values' containers (the drivers' C++ members since WON lobby/net 43), the logic manager, the error screen
-    dict(enum="EeWonCfgValOp", header="won_net/cfgval.h",
-         hosts=[ROOT / "tests" / "won" / "drv" / "won_drv_Config_ConfigObject.inl"], rust=[], allowed={}),  # (the drivers' only)
+    # R6 WON lobby and network round 35: the logic manager, the error screen (EeWonCfgValOp retired with tests/won/)
     dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref"), (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logicmgr_op"), (RS / "ee_won_lobby" / "src" / "logicmgr.rs", "op")], allowed={}),
     dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[], rust=[(RS / "ee_won_lobby" / "src" / "gameprv.rs", "errscreen_op")],
          allowed={v: "R6 WON round 54: the game builds the dialog in Rust (errscreen.rs game_build, no op); won_logic35's world answers it"
@@ -403,17 +394,20 @@ CHECKS = [
 ]
 
 
+_ENUMS = {}
+
+
 def enum_values(header, name):
-    text = (HDR / header).read_text(encoding="utf-8")
-    # a type another module's header names lives in its crate's records header (xtask split.rs)
-    records = (HDR / header).with_name("records.h")
-    if records.exists():
-        text += records.read_text(encoding="utf-8")
-    m = re.search(r"enum class " + name + r"\b[^{]*\{(.*?)\n\};", text, re.S)
-    if not m:
-        return None
-    body = re.sub(r"///[^\n]*", "", m.group(1))
-    return [v for v in re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,", body, re.M)]
+    """The variants of the Rust enum `name` (its `pub enum` under crates/; once read from the cbindgen header
+    `header` under include/rust, deleted with the C++)."""
+    if not _ENUMS:
+        for path in sorted(RS.rglob("*.rs")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for m in re.finditer(r"^\s*pub enum (\w+)\s*\{(.*?)^\s*\}", text, re.S | re.M):
+                body = re.sub(r"//[^\n]*", "", m.group(2))
+                body = re.sub(r"#\[[^\]]*\]", "", body)
+                _ENUMS.setdefault(m.group(1), re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,?\s*$", body, re.M))
+    return _ENUMS.get(name)
 
 
 def host_cases(paths, mentions=False):
@@ -449,7 +443,7 @@ def rust_arms(path, fn, mentions=False):
     body = text[i:j]
     if mentions:  # a table's entries (`S::Value` anywhere in the function)
         return set(re.findall(r"\b\w+::(\w+)\b", body))
-    return set(re.findall(r"\b\w+::(\w+)\s*(?:\|[^=]*)?(?:\{[^}]*\})?\s*=>", body)) | \
+    return set(re.findall(r"\b\w+::(\w+)\s*(?:\|[^=;{}]*)?(?:\{[^}]*\})?\s*=>", body)) | \
         set(re.findall(r"\|\s*\w+::(\w+)", body))
 
 
@@ -461,7 +455,7 @@ def main():
     for c in CHECKS:
         values = enum_values(c["header"], c["enum"])
         if values is None:
-            print(f"{c['enum']}: not in include/rust/{c['header']}")
+            print(f"{c['enum']}: no pub enum {c['enum']} under crates/")
             bad += 1
             continue
         if "since" in c:

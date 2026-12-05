@@ -1,0 +1,190 @@
+//! The continent manager's inline lookups the C++ header wrote out (ee/EEAIContinentManager.h: the tile and unit
+//! overloads of GetContinentID, GetContinentAt, GetPathSector, GetPathSubSectorID, GetPathSubSectorAt, the area
+//! lookups by a unit, CanGetToUnit) and the list fillers of its members that hand back vectors (the adjacent ids,
+//! the choke points, the tiles next to an area): each member is now one call of these. A unit is its handle, read
+//! through the world's views (its tile); none of these writes a capture record of its own (the CNTQ records are
+//! the queries' they call, in the order the C++ called them).
+
+#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
+
+use std::ffi::c_long;
+
+use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+use crate::astar::cm_queries::{self, CmArea};
+use crate::astar::continent_grid::EePoint;
+
+/// A unit's tile (the C++ `ee_astar_unit_tile`).
+fn unit_tile(unit: u64) -> (c_long, c_long) {
+    let t = cm_queries::unit_tile(unit);
+    (t.x as c_long, t.y as c_long)
+}
+
+impl EeAStarCmRecord {
+    /// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
+    pub fn continent_of_id(&self, id: u16) -> u64 {
+        if id == 0 {
+            0
+        } else {
+            self.table_at(EeAStarCmTable::Continents, id as usize)
+        }
+    }
+
+    /// The path sector at tile (x, y) (`GetPathSector(tile)`): 0 off the map.
+    pub fn sector_at(&self, x: c_long, y: c_long) -> u64 {
+        self.sector_index(x, y).map_or(0, |i| self.table_at(EeAStarCmTable::PathSectors, i))
+    }
+
+    /// The sub sector of id `id` (`GetPathSubSectorAt`'s second half): 0 for id 0.
+    pub fn sub_sector_of_id(&self, id: u16) -> u64 {
+        if id == 0 {
+            0
+        } else {
+            self.table_at(EeAStarCmTable::PathSubSectors, id as usize)
+        }
+    }
+
+    /// `GetContinentID(unit)`: the id at the unit's tile (0 off the grid).
+    pub fn unit_continent_id(&self, unit: u64) -> u16 {
+        let (x, y) = unit_tile(unit);
+        self.continent_id_at(x, y)
+    }
+
+    /// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
+    pub fn continent_at(&self, x: c_long, y: c_long) -> u64 {
+        self.continent_of_id(self.continent_id_at(x, y))
+    }
+
+    /// `GetContinentAt(unit)`: the continent at the unit's tile (0 off the grid or none).
+    pub fn unit_continent_at(&self, unit: u64) -> u64 {
+        let (x, y) = unit_tile(unit);
+        self.continent_at(x, y)
+    }
+
+    /// `GetContinent(unit, kind)`: the region id of kind `kind` at the unit's tile (with its CNTQ record).
+    pub fn unit_region_id(&self, unit: u64, kind: c_long) -> u16 {
+        let (x, y) = unit_tile(unit);
+        self.region_id(x, y, kind)
+    }
+
+    /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
+    pub fn unit_area_at(&self, kind: CmArea, unit: u64) -> u64 {
+        let (x, y) = unit_tile(unit);
+        self.area_at(kind, x, y)
+    }
+
+    /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
+    pub fn sub_sector_at(&self, x: c_long, y: c_long) -> u64 {
+        self.sub_sector_of_id(self.sub_sector_id_at(x, y))
+    }
+}
+
+/// `CanGetToUnit(unit, target)`: `CanGetTo(unit, the target's tile)`.
+#[cfg(not(test))]
+pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
+    let (x, y) = unit_tile(target);
+    // SAFETY: live unit handle
+    unsafe { crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x, y) }
+}
+
+/// `EEAIContinentManager::Clear(map)` of the registered manager: with the world's influence region size (0 without
+/// the table; was EEAIContinentSave.cpp's).
+///
+/// # Safety
+/// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
+#[cfg(not(test))]
+pub unsafe fn clear_world(map: u64) {
+    crate::astar::cm_passes::clear(map, crate::astar::modifier_obj::influence_region_size() as c_long);
+}
+
+/// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
+/// are kept but in a small game (the map's `mL195610` under 0x4b, under 5 players and a population limit under
+/// 1000).
+///
+/// # Safety
+/// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
+#[cfg(not(test))]
+pub unsafe fn build_regions_world(map: u64) {
+    let small = {
+        // SAFETY: a read of the world and the caller's map
+        let t = unsafe { crate::world::WorldRead::begin() };
+        let side: c_long =
+            unsafe { crate::world::MapView::of(&t, map) }.map_or(0, |m| crate::world_field!(m.rts(), mL195610));
+        crate::world::WorldView::global(&t)
+            .is_some_and(|w| side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000)
+    };
+    let (inputs, ids) = crate::scenario::entry::region_inputs();
+    crate::astar::cm_passes::build_regions(
+        map,
+        crate::astar::modifier_obj::influence_region_size() as c_long,
+        &inputs,
+        &ids,
+        !small,
+    );
+}
+
+/// `EEAIRectangleArea::GetRandomPoint`'s choice when the area's random tile is off the map: the area's tiles
+/// (`points`, BuildPointList's order) that are on the map, walked from the back, shuffled by `EEAIRandomShuffle`
+/// (`random(min, max)` the physics' draws), the first of them; none when no tile is on the map.
+pub fn rect_on_map_point(
+    points: &[EePoint],
+    on_map: impl Fn(EePoint) -> bool,
+    random: impl FnMut(i32, i32) -> i32,
+) -> Option<EePoint> {
+    let mut tiles: Vec<EePoint> = points.iter().rev().copied().filter(|&p| on_map(p)).collect();
+    crate::units::uu_direct::ai_random_shuffle(&mut tiles, random);
+    tiles.first().copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record() -> EeAStarCmRecord {
+        EeAStarCmRecord::new()
+    }
+
+    #[test]
+    fn the_rectangles_point_is_a_shuffled_on_map_tile() {
+        let p = |x, y| EePoint { x, y };
+        let points = [p(1, 1), p(2, 1), p(3, 1), p(4, 1)];
+        // the on-map tiles from the back: (4,1), (2,1), (1,1); draws (0, 1) -> 0, (0, 2) -> 2
+        let mut draws = vec![];
+        let got = rect_on_map_point(
+            &points,
+            |q| q.x != 3,
+            |a, b| {
+                draws.push((a, b));
+                if b == 2 {
+                    2
+                } else {
+                    0
+                }
+            },
+        );
+        assert_eq!(draws, vec![(0, 1), (0, 2)]);
+        // [(4,1),(2,1),(1,1)] -> swap(1,0) -> [(2,1),(4,1),(1,1)] -> swap(2,2) -> first (2,1)
+        assert_eq!(got, Some(p(2, 1)));
+        assert_eq!(rect_on_map_point(&points, |_| false, |_, _| 0), None);
+    }
+
+    #[test]
+    fn lookups_of_an_empty_manager_are_none() {
+        let r = record();
+        assert_eq!(r.continent_id_at(3, 4), 0);
+        assert_eq!(r.continent_at(-1, 4), 0);
+        assert_eq!(r.sector_at(0, 0), 0);
+        assert_eq!(r.sub_sector_id_at(0, 0), 0);
+        assert_eq!(r.sub_sector_at(0, 0), 0);
+    }
+
+    #[test]
+    fn ids_of_a_table_entry() {
+        let mut r = record();
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, 0);
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = 0x50;
+        assert_eq!(r.continent_of_id(2), 0x50);
+        assert_eq!(r.continent_of_id(0), 0);
+        assert_eq!(r.continent_of_id(7), 0);
+        assert_eq!(r.sub_sector_of_id(0), 0);
+    }
+}

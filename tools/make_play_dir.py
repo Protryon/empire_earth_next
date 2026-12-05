@@ -131,6 +131,13 @@ def main():
     open_data.refresh_scripts(out)
     open_data.refresh_db(out)
     print("Data/db and Data/ai from this checkout's data/db and data/ai", flush=True)
+    # seed the AgeOfAI options file only if the tree did not already bring one
+    opts_file = out / "Data" / "Random Map Scripts" / "AgeOfAI Options.txt"
+    src_opts = ROOT / "tools" / "AgeOfAI Options.txt"
+    if not opts_file.is_file() and src_opts.is_file():
+        opts_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_opts, opts_file)
+        print(f"options: seeded {opts_file}", flush=True)
     if a.posix_exe:
         posix_files(exe, out)
     else:

@@ -19,6 +19,8 @@ python -I build.py -j 10 --sim                                     # + build/cla
 python -I tools/sim_bench.py --name X --seeds 2-7 --jobs 2         # EE-SIM games: seeds x settings (README "Testing")
 python -I tools/clang_build.py [-j N] [module ...]                 # compile census, ranked error summary
 python -I tools/rust_build.py gate                                 # the Rust library: tests, clippy, rustfmt, header check
+python -I setup.py                                                 # first-time setup: tools, pinned sources, media, build
+python -I update.py                                                # pull, refresh the pins, rebuild, fetch changed media
 ```
 
 - The Rust crates (rust/crates, docs/progress/crate-restructure.md): `ee_base` (platform, leaves, files, input, the GE

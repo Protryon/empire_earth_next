@@ -285,18 +285,183 @@ local function events(view, memory)
     ARMY.on_events(view, memory, list)
 end
 
+local function nomad_needed(view)
+    -- a settlement, town centre or capitol (a foundation counts) means the start is done; the placement's town tile
+    -- alone does not: a citizen or a boat can set it before a town exists
+    if #ai.units{type = C.settlement} > 0 then
+        return false
+    end
+    if #ai.units{type = C.town_center} > 0 then
+        return false
+    end
+    if #ai.units{type = C.capitol} > 0 then
+        return false
+    end
+    return true
+end
+
+local function nomad_containers()
+    local ids = {}
+    for _, category in ipairs({"ship", "transport", "boat"}) do
+        for _, id in ipairs(ai.units{category = category}) do
+            ids[#ids + 1] = id
+        end
+    end
+    return ids
+end
+
+-- the water tile beside a shore tile on the same sea (one of the four sides: the transport must end beside the shore
+-- to unload); the side nearest the transport, so it does not sail round the headland
+local function nomad_water(x, y, sea, from_x, from_y)
+    local best, best_d
+    for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+        local wx, wy = x + d[1], y + d[2]
+        local t = ai.tile(wx, wy)
+        if t ~= nil and t.sea ~= nil and t.sea ~= 0 and (sea == nil or t.sea == sea) then
+            local dx, dy = wx - from_x, wy - from_y
+            local dd = dx * dx + dy * dy
+            if best == nil or dd < best_d then
+                best, best_d = {wx, wy}, dd
+            end
+        end
+    end
+    if best ~= nil then
+        return best[1], best[2]
+    end
+end
+
+-- whether the seat has no town yet (a settlement, finished or not, does not count here: the transport's citizens
+-- still have to land and the settlement is the only town)
+local function nomad_townless()
+    return #ai.units{type = C.town_center} == 0 and #ai.units{type = C.capitol} == 0
+end
+
+-- whether a container still has citizens aboard (the bootstrap's work is not done until it is empty)
+local function nomad_aboard()
+    for _, id in ipairs(nomad_containers()) do
+        local u = ai.unit(id)
+        if u ~= nil and (u.cargo or 0) > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+-- sail each loaded container to the nearest shore and unload it there; whether one was ordered to sail
+local function nomad_sail(view, memory)
+    memory.nomad = memory.nomad or {}
+    if view.time < (memory.nomad.order_at or 0) then
+        return false
+    end
+    memory.nomad.order_at = view.time + 5000
+    local sailed = false
+    for _, id in ipairs(nomad_containers()) do
+        local u = ai.unit(id)
+        if u ~= nil and u.inside == nil and (u.cargo or 0) > 0
+                and u.action ~= "move" and u.action ~= "unload" then
+            -- the shore must be on the boat's own sea: a land tile on another water body is not a linked landing
+            local ut = ai.tile(u.x, u.y)
+            local from_sea = ut ~= nil and ut.sea or nil
+            local sx, sy, sea = ai.shore(u.x, u.y, {sea = from_sea, max = 40})
+            if sx ~= nil then
+                local beside = (u.x == sx and math.abs(u.y - sy) <= 1) or (u.y == sy and math.abs(u.x - sx) <= 1)
+                if beside then
+                    ai.unload({id}, sx, sy)
+                else
+                    local wx, wy = nomad_water(sx, sy, sea, u.x, u.y)
+                    if wx ~= nil then
+                        ai.move({id}, wx, wy, {forced = true})
+                    else
+                        -- the water in front is unexplored: the move still takes the boat toward the beach
+                        ai.move({id}, sx, sy, {forced = true})
+                    end
+                    sailed = true
+                end
+            elseif ai.explore ~= nil then
+                -- no shore in sight: the transport looks for one (there is no citizen ashore to scout)
+                ai.explore({id})
+                sailed = true
+            end
+        end
+    end
+    return sailed
+end
+
+local function nomad_bootstrap(view, memory)
+    -- the citizens ashore build the first settlement; a no-capitol start whose citizens are already out of the ship
+    -- has nothing to unload and lands here at once. A boat with more citizens still sails and unloads alongside.
+    local avail = {}
+    for _, id in ipairs(ai.units{category = "citizen"}) do
+        local u = ai.unit(id)
+        if u ~= nil and u.inside == nil and u.x ~= nil and u.x >= 0 then
+            avail[#avail + 1] = id
+        end
+    end
+    if #avail == 0 then
+        -- no one ashore yet: sail the loaded containers to a shore and unload; the settlement waits for them
+        nomad_sail(view, memory)
+        return
+    end
+    nomad_sail(view, memory)
+    local sites = {}
+    for _, id in ipairs(avail) do
+        local u = ai.unit(id)
+        sites[#sites + 1] = {u.x, u.y}
+    end
+    for _, id in ipairs(nomad_containers()) do
+        local u = ai.unit(id)
+        if u ~= nil and u.inside == nil then
+            local sx, sy = ai.shore(u.x, u.y, {max = 40})
+            if sx ~= nil then
+                sites[#sites + 1] = {sx, sy}
+            else
+                sites[#sites + 1] = {u.x, u.y}
+            end
+        end
+    end
+    for _, site in ipairs(sites) do
+        if site[1] ~= nil and site[1] >= 0 then
+            local x, y = ai.find_site(C.settlement, site[1], site[2], {min = 0, max = 8, margin = true})
+            if x ~= nil then
+                local builder = nil
+                for _, id in ipairs(avail) do
+                    local u = ai.unit(id)
+                    if u ~= nil and u.inside == nil and u.action ~= "build" then
+                        builder = id
+                        break
+                    end
+                end
+                if builder ~= nil then
+                    ai.build({builder}, C.settlement, x, y)
+                end
+                return
+            end
+        end
+    end
+end
+
 function M.step(view, memory)
     R.begin_step(view)
     local cp = memory.cp
     local t = T.load(memory)
     R.sees_all = t.sees_all == true and ai.enemy_near ~= nil
     if not cp.started then
+        if nomad_needed(view) then
+            nomad_bootstrap(view, memory)
+            return {}
+        end
         enable_managers(view, memory)
         set_next_attack(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
         R.update_groups(view, memory)
         choose_favorite_land(view, memory)
         cp.started = true
+    end
+    -- a settlement can stand while the transport that brought the citizens is still loaded: with no Town Center or
+    -- Capitol the seat is still a nomad, so finish the unloading before the normal step
+    if nomad_townless() and nomad_aboard() then
+        nomad_sail(view, memory)
+        return {}
     end
     -- who is who (the militia's tests in the micro step read them)
     memory.me = ai.me()

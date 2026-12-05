@@ -1,6 +1,6 @@
 name: sim-linux
 
-# The headless simulation on Linux (tools/xbuild.py sim -> ee-sim; docs/DEVELOPING.md "Testing"): the build, then short seeded
+# The headless simulation on Linux (tools/xbuild.py sim -> ee-sim; README "Testing"): the build, then short seeded
 # AI games on the released data (tools/fetch_data.py, this repository's own releases) on a machine without display
 # or GPU (SDL's dummy video driver, Mesa's lavapipe), each seed twice: the repeats must print identical traces.
 # The reports and traces are uploaded (tools/sim_compare.py compares them with a Windows bench of the same command);

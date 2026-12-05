@@ -46282,9 +46282,83 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Guarding deleted-header layout tests**: `gamecpp::global_objects::tests::offsets_match_the_build_layout` reads `build/clang/layout.json`; when a C++ class header (`EEGameOptions`, `EEGameState`, `EEGameSettings`, `EEWorld`) is deleted so no C++ TU sees its definition, guard its `layout.json` assertions with `if layout.contains_key(...)`.
 - **Tooling-pinned floor (~780 `cpp_lines`)**: the remaining 8 `.cpp` files (~254 lines total) and ~526 header lines are largely pinned by build/harness/data tooling (`EEPlayer::SetGameResult` & `EEPointUnitOrTile` for `HARNESS_HOOKS`, `EEGraphics::Main` Win32 `Sleep(1)` for timeshim, `EEWorldLayout.cpp` for `records_census`, `EEUnitClassRecord.h`/`EEAmbientSound.h` for `eedata/overlay.py`, `EEControlEventID.h`/`EEStringIDs.h` for Rust const-parity tests, `User Interface.cpp`/`EETestFixture.cpp` for `/include:EETest*`).
 
+## Merging 287 more upstream commits: the scenario editor's C++ host went away (branch rust, 2026-12-04)
+
+- **The two modify/delete conflicts were features, not deletions.** Upstream's UI17 deleted `EEUIFScenarioEditor.cpp`
+  (the scenario editor's last ops are Rust now) and the sim burn-down removed `EEFOFindNewTargetNearOldTarget.cpp` (the
+  unit hosts are Rust). Keep the deletions and move our cases into the new hosts: the engine box's get/set/apply became
+  `editor_seunx_direct::sepx`'s `SEPX_OPTIONS_ENGINE`/`SET_OPTIONS_ENGINE`/`APPLY_ENGINE`, and the wall preview's
+  `EE_UNITS_UB_PICK_WALL_PIECES` became `unit_ai_host::ub_host`.
+- **The simplified `EEGamePreferences.h` wins; our `mScenarioAI` stays in the Rust `GameSettingsM`.** The C++ string
+  members are gone (upstream's direction). `read_settings`'s `set`/`set_default` now allocate a member's string record
+  when it is null: the fresh test profile's config reached an unconstructed member and `ee_ustring_assign(_text)`
+  dereferenced null.
+- **Upstream deleted `include/ee/EERules.h` but its `tools/eedata/cppgate` still included it.** The gate now holds an
+  `EeDataRules*` (`ee_data_rules_new`/`load`/`music_from_dbmusic`/`dump`/`free`) and calls the Rust rules directly;
+  `Refresh()` mirrored them into `EERulesData` for C++ readers the gate does not use.
+- **Checked:** both profiles link 0/0; `rust_build.py gate` PASS; `eedata.py check` PASS; `cppgate` PASS (37/37
+  tables and the dumps, 146/146 parity, 104 rules cases); `gates.sh` PASS (tour, seeded AI game to the time cap, LAN).
+
 ## 2026-12-04: Zero C++ milestone (780 -> 0 cpp_lines, 0 cpp_files, 0 classes) & main merge
 
 - **Pure-Rust unit/class/pool ownership (`unit_objs.rs`)**: ported `EEUnit`, `EEComplexUnit`, `EEUnitClass`, `gUnitClassTable`, `UMemoryPool<EEComplexUnit>`, `UList<EEComplexUnit*>::sNodePool`, and `ee_world_layout_fill` to `#[repr(C)]` Rust structs + `RawVec<T>` (MSVC `std::vector` `{first, last, end}` layout) backed by `ee_base::util::pool`. Always import `EE_UNITS_*_DO_*` constants from `ee_sim::units::*` rather than hardcoding op numbers.
 - **Harness hooks & linker includes without C++ TUs**: exported `EEGraphics::Main` (with Win32 `Sleep(1)` for `timeshim.c`), `EEPlayer::SetGameResult` (for `no_human_defeat.py`), and `EEPointUnitOrTile` (for `human.py`) as `#[inline(never)]` Rust functions under their exact MSVC x64 mangled names; moved the 9 `/INCLUDE:EETestUI*` & `/INCLUDE:EETestComms*` pragmas into `tools/build.py` `LINK_FLAGS`.
 - **Zero-C++ `/NODEFAULTLIB` link requires explicit `legacy_stdio_*.lib`**: once 0 C++ `.obj` files are linked, nothing pulls in `legacy_stdio_definitions.lib` / `legacy_stdio_wide_specifiers.lib`, leaving Rust `libc::snprintf`'s `__imp_snprintf` unresolved at `0x400000`. Adding both libs to `RUNTIME_LIBS` in `tools/ee.py` fixes it cleanly.
 - **Tooling decoupled from C++ headers**: moved `EEWorldTableEntry` and `EEAmbientSoundRecord` (`DbAmbientSound`) into `ee_data/src/tables.rs` (`37/37` Rust structs in `eedata/overlay.py`), relocated frozen `WONRouting.h` and `EEStringIDs.h` to `tests/won/drv/ee/` for `xbuild.py wontest`, and deleted all remaining `.cpp`/`.h`/`.inl` files under `src/`, `include/ee/`, and `include/lle/`.
+
+## Unsafe burndown round 1, sim lane (us-sim1, 2026-12-05)
+
+- **A `#[no_mangle]` export can be imported by a macro, not only by an `extern "C" {}` block.** ee_base's
+  `cpp_shims!` (`fn name(args) = symbol;`) declares its imports inside the macro; a census of extern blocks misses
+  them. Stripping `#[no_mangle]` from `ee_units_player_clear` and `ee_app_capture_active` left them unresolved in
+  ee_game's test link (hidden by /FORCE:UNRESOLVED, a hard error in the release link). Grep `= symbol;` lines too
+  before dropping an export.
+- **Link-time imports of a higher crate become a registered table.** ee_sim's 200 imports of ee_game/ee_render
+  functions and 9 globals are the fields of `ee_sim::host::GameHost` (C-ABI fn pointers, the functions' own
+  safety), filled by path in `ee_game/src/sim_host.rs` and registered by `ee_rust_init`. A missing function is a
+  compile error in the struct literal; a call before registration panics with the table's name. ee_sim's test
+  programs then link without /FORCE:UNRESOLVED (ee_game's still need it for ee_ui's imports).
+- **The table showed eleven declarations whose pointer types differed from the definition** (e.g. `*const f32` for
+  a `*const Ge3DPoint`, a `bool` return for an `i32` one: `ee_preload_find_turret_part`). The linker never checked
+  them; the struct literal does. The field takes the definition's type and the caller casts; records ee_sim cannot
+  name go through five small adapters in sim_host.rs.
+- **Rewriting call sites by regex needs three guards**: skip comment lines (doc comments were rewritten too), skip
+  files that alias the name (`use x::cond_host as ee_units_cls_cond_host` points the name at a wrapper), and accept
+  any path prefix (`crate::units::host_fwd::sys::name`), with a check that no other fn of the same name exists.
+- **`/FORCE:UNRESOLVED` prints `error LNK2019` lines and still links**: a test log full of them is not a failed
+  link; count `test result:` lines instead.
+- **`&raw mut STATIC_MUT` is safe code** (rustc 1.82+): the globals' accessors in the table are plain closures
+  `|| &raw mut gFreeCamera`, no unsafe.
+- **Holding `&mut self` across a host call can alias** (the continent passes, the path manager, the computer
+  player's save, the tech walks, patrol groups): a callee reaches the same object through a global or a pointer.
+  Those keep a raw-pointer form (or a `NonNull` wrapper handing out brief borrows) until phase 3 owns the state.
+
+
+## Unsafe burndown round 1: WON and base (2026-12-05)
+
+- **Stripping exports by script: read and write bytes.** `Path.read_text` turns CRLF into LF; writing that back
+  rewrote whole CRLF files (8,600 changed lines for a 1,450-line change). Decode the bytes, edit, encode.
+- **An export that is passed as a callback must keep `extern "C"`** even when its `#[no_mangle]` goes: the compiler
+  names each one (`expected "C" fn, found "Rust" fn`); restore it for those, or turn the fn-pointer type into a
+  Rust fn type when every implementer is Rust.
+- **"No caller" is not "dead" in WON**: most exports with no caller were the Internet code's C ABI (auth, peer auth,
+  GameSpy, routing), which the owner keeps. They became plain Rust fns; their logic stays reachable from tests.
+- **Unneeded `unsafe impl Sync`**: removing every Sync impl in ee_won_net and compiling showed only two were needed
+  (a hooks table in a static, an `Arc`'d auth context). A wrapper that lives only inside a type with its own Send
+  impl needs none.
+- **Cross-checking POSIX from Windows**: `cargo clippy --target x86_64-unknown-linux-gnu` with rust_build.py's
+  Linux env works once ee_base's build.rs skips the SDL3 cmake build (a local, uncommitted early return). It found a
+  `#[cfg(test)]` helper the POSIX code used and LP64 `c_ulong`/`wchar_t` mismatches in the lobby.
+- **Handle macros with swapped parameters fail silently**: a layer macro that named its parameters `(obj, _comp)`
+  while the dispatch passed `(me, obj)` made every handle-table widget's override look up the wrong key and return
+  None, so the overrides never ran. A typed `Handle<T>` would have made that a compile error.
+- **A `thread_local!` object table is a representation change across threads**: the lobby's objects were raw
+  pointers any thread could follow; tables made thread-local left the game thread's session messages with an empty
+  table ("lobby model: a NULL object"). A table the game and the lobby share is process-wide (SharedTable).
+- **Hoisting a lookup out of a `match` changes which ops run it**: a transfer lookup moved above the match read
+  every op's argument as a RefCount (a NULL deref on the first op). Keep argument interpretation inside the arms.
+- **Live gates are the only proof for WON code**: unit tests and goldens passed through all of the above; the LAN
+  game (four crashes, one dead button) found each. Symbolize a fault's frames with `llvm-symbolizer
+  --obj=build/clang-test/exe/EE-AOC.exe 0xADDR` (the staged copy has no PDB); a panic's backtrace there is unknown
+  frames, so a temporary NULL read in the panicking spot gives the fault handler's frame list instead.
+||||||| 6a841526c

@@ -10,7 +10,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUT = ROOT / 'src' / 'Empire Earth' / 'Database' / 'EEDataTextSpecs.h'
-WORLD_OUT = ROOT / 'rust' / 'crates' / 'ee_data' / 'src' / 'world_constants.rs'
+WORLD_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'world_constants.rs'
 # the records whose C++ structs Empire Earth.cpp pins (the others are Rust records or read through ee_data)
 PINS = ('EEWorldTableEntry', 'EECPBehavior', 'EETechTreeRecord', 'EEUnitClassRecord')
 
