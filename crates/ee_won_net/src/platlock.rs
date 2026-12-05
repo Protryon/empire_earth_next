@@ -8,7 +8,6 @@ use ee_base::plat_sys::thread::imp::{self as plat, PlatMutex};
 /// An owned platform mutex: created with its object, destroyed when dropped.
 pub(crate) struct PlatLock(*mut PlatMutex);
 
-
 impl PlatLock {
     /// `PlatMutexCreate`.
     pub(crate) fn new() -> PlatLock {
@@ -76,7 +75,6 @@ impl Drop for Held {
 
 /// An owned platform event (auto-reset, unsignalled: `WONCommon::Event`), destroyed when dropped.
 pub(crate) struct PlatSignal(*mut plat::PlatEvent);
-
 
 impl PlatSignal {
     /// `PlatEventCreate(0, 0)`.

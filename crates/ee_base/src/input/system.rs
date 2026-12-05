@@ -14,16 +14,8 @@ use std::ffi::{c_int, c_long, c_ulong, c_void, CString};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-/// cbindgen:ignore
 #[cfg(not(test))]
-mod sys {
-    use std::ffi::{c_int, c_void};
-    extern "C" {
-        pub(super) fn PlatMouseSetRelative(window: *mut c_void, relative: c_int) -> c_int;
-    }
-}
-#[cfg(not(test))]
-use sys::PlatMouseSetRelative;
+use crate::plat_sdl::exports::PlatMouseSetRelative;
 
 /// The test build's window layer: records the calls.
 #[cfg(test)]
@@ -57,11 +49,11 @@ fn set_relative(relative: c_int) {
         #[cfg(not(test))]
         // SAFETY: the window outlives the Input System (ISShutdown runs before the window goes)
         unsafe {
-            PlatMouseSetRelative(window, relative);
+            PlatMouseSetRelative(window.cast(), relative);
         }
         #[cfg(test)]
         {
-            PlatMouseSetRelative(window, relative);
+            PlatMouseSetRelative(window.cast(), relative);
         }
     }
 }

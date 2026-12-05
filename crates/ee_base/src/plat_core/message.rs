@@ -340,8 +340,7 @@ pub unsafe extern "C" fn PlatMessageShow(title: *const c_char, text: *const c_ch
     imp::show(title, text, flags)
 }
 
-#[no_mangle]
-pub extern "C" fn PlatMessageSetHandler(handler: PlatMessageHandler) {
+pub fn PlatMessageSetHandler(handler: PlatMessageHandler) {
     imp::set_handler(handler)
 }
 

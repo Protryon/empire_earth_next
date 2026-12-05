@@ -1,9 +1,7 @@
 //! POSIX: the per-thread last error behind `PlatGetLastError`. The values are the Win32 error codes the engine
 //! already records and a few callers compare against, so a trace reads the same on every system; an errno without a
 //! Win32 twin is `0x20000000 | errno` (the Win32 "customer" bit: never a system code).
-//!
-//! `ee_plat_posix_set_last_error` and `..._errno` are the link-time seam `ee_plat_core` calls, so the last error of
-//! PlatPath, PlatTime and the like lives here too.
+//! PlatPath, PlatTime and the like (plat_core) set it here too.
 
 use std::cell::Cell;
 use std::ffi::c_int;
@@ -85,21 +83,6 @@ pub fn fail_errno() -> c_int {
 pub fn fail(error: u32) -> c_int {
     set(error);
     0
-}
-
-/// For `ee_plat_core`, which cannot depend on this crate: sets the calling thread's last error (POSIX; Windows has
-/// `SetLastError`).
-#[cfg(unix)]
-#[no_mangle]
-pub extern "C" fn ee_plat_posix_set_last_error(error: u32) {
-    set(error);
-}
-
-/// For `ee_plat_core`: sets the calling thread's last error from an errno value.
-#[cfg(unix)]
-#[no_mangle]
-pub extern "C" fn ee_plat_posix_set_last_error_errno(errno: c_int) {
-    set(from_errno(errno));
 }
 
 #[cfg(test)]

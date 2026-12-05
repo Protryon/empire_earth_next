@@ -84,18 +84,15 @@ pub unsafe fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
     (TryEnterCriticalSection(&raw mut (*mutex).section) != 0) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
+pub unsafe fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
     CreateEventA(null(), (manual_reset != 0) as i32, (initially_set != 0) as i32, null()).cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventDestroy(event: *mut PlatEvent) {
+pub unsafe fn PlatEventDestroy(event: *mut PlatEvent) {
     CloseHandle(event_handle(event));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventSet(event: *mut PlatEvent) -> i32 {
+pub unsafe fn PlatEventSet(event: *mut PlatEvent) -> i32 {
     (SetEvent(event_handle(event)) != 0) as i32
 }
 
@@ -120,8 +117,7 @@ pub fn wait_result(result: u32, count: u32) -> i32 {
     PLAT_WAIT_FAILED
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
     if let Some(result) = sim_wait(&[event_handle(event)], timeout_ms) {
         return wait_result(result, 1);
     }
@@ -134,8 +130,7 @@ unsafe fn sim_wait(handles: &[HANDLE], timeout_ms: u32) -> Option<u32> {
     crate::plat_core::time::sim_wait(handles, timeout_ms)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
     if count == 0 || count > PLAT_WAIT_MAX {
         SetLastError(ERROR_INVALID_PARAMETER);
         return PLAT_WAIT_FAILED;

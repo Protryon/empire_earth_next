@@ -561,7 +561,7 @@ mod imp {
                 match timer.callback {
                     Some(callback) => callback(timer.user),
                     None => {
-                        crate::plat_core::seam::PlatEventSet(timer.event);
+                        crate::plat_sys::thread::imp::PlatEventSet(timer.event.cast());
                     }
                 }
             }
@@ -575,8 +575,7 @@ mod imp {
             timers.thread_started = std::thread::Builder::new().spawn(timer_thread).is_ok();
         }
         if !timers.thread_started {
-            // SAFETY: a plain C function.
-            unsafe { crate::plat_core::seam::ee_plat_posix_set_last_error(8) }; // ERROR_NOT_ENOUGH_MEMORY
+            crate::plat_sys::last_error::set(crate::plat_sys::last_error::ERROR_NOT_ENOUGH_MEMORY);
             return 0;
         }
         let id = timers.next_id;
@@ -644,7 +643,6 @@ pub extern "C" fn PlatTimeMilliseconds() -> u32 {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn PlatTimeMilliseconds64() -> u64 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds64(imp::counter_ticks()),
@@ -959,11 +957,7 @@ mod tests {
     #[cfg(unix)]
     mod unix {
         use super::*;
-        extern "C" {
-            fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent;
-            fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32;
-            fn PlatEventDestroy(event: *mut PlatEvent);
-        }
+        use crate::plat_sys::thread::imp::{PlatEventCreate, PlatEventDestroy, PlatEventWait};
 
         #[test]
         fn null_arguments_are_refused() {

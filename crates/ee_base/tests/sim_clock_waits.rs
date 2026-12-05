@@ -3,18 +3,13 @@
 
 extern crate ee_base;
 
-use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 const PLAT_WAIT_TIMEOUT: i32 = -1; // platform/PlatThread.h
 
-extern "C" {
-    fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut c_void;
-    fn PlatEventDestroy(event: *mut c_void);
-    fn PlatEventSet(event: *mut c_void) -> i32;
-    fn PlatEventWait(event: *mut c_void, timeout_ms: u32) -> i32;
-    fn PlatEventWaitAny(events: *const *mut c_void, count: u32, timeout_ms: u32) -> i32;
-}
+use ee_base::plat_sys::thread::imp::{
+    PlatEventCreate, PlatEventDestroy, PlatEventSet, PlatEventWait, PlatEventWaitAny,
+};
 
 #[test]
 fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {

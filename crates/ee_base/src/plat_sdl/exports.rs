@@ -12,6 +12,8 @@ use crate::plat_ui::font::{c_bytes, c_terminated};
 use crate::plat_ui::keys;
 use crate::plat_ui::window::*;
 
+use crate::plat_core::message::PlatMessageSetHandler;
+use crate::plat_core::time::PlatTimeMilliseconds;
 use crate::plat_sdl::ffi::*;
 
 const INIT_VIDEO: u32 = 0x20;
@@ -78,7 +80,7 @@ impl Host for SdlHost {
         unsafe { SDL_GetModState() }
     }
     fn time_ms(&self) -> u32 {
-        unsafe { PlatTimeMilliseconds() }
+        PlatTimeMilliseconds()
     }
     fn wake_event(&self) -> u32 {
         WAKE_EVENT.load(Ordering::SeqCst)
@@ -565,8 +567,7 @@ pub unsafe extern "C" fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut 
     mouse_buttons(buttons)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
+pub unsafe fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
     c_int::from(SDL_SetWindowRelativeMouseMode((*window).window, relative != 0))
 }
 

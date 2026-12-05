@@ -163,8 +163,7 @@ unsafe fn wait_until(deadline: &libc::timespec) -> bool {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
+pub unsafe fn PlatEventCreate(manual_reset: i32, initially_set: i32) -> *mut PlatEvent {
     init_event_condition();
     let event = try_box(PlatEvent { manual_reset: manual_reset != 0, set: initially_set != 0 });
     if event.is_null() {
@@ -173,15 +172,13 @@ pub unsafe extern "C" fn PlatEventCreate(manual_reset: i32, initially_set: i32) 
     event
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventDestroy(event: *mut PlatEvent) {
+pub unsafe fn PlatEventDestroy(event: *mut PlatEvent) {
     if !event.is_null() {
         drop(Box::from_raw(event));
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventSet(event: *mut PlatEvent) -> i32 {
+pub unsafe fn PlatEventSet(event: *mut PlatEvent) -> i32 {
     if event.is_null() {
         return last_error::fail(ERROR_INVALID_HANDLE);
     }
@@ -217,8 +214,7 @@ unsafe fn take_first_set(events: *const *mut PlatEvent, count: u32) -> i32 {
     -1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWaitAny(events: *const *mut PlatEvent, count: u32, timeout_ms: u32) -> i32 {
     if count == 0 || count > PLAT_WAIT_MAX || events.is_null() {
         set_last_error(ERROR_INVALID_PARAMETER);
         return PLAT_WAIT_FAILED;
@@ -257,8 +253,7 @@ pub unsafe extern "C" fn PlatEventWaitAny(events: *const *mut PlatEvent, count: 
     result
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatEventWait(event: *mut PlatEvent, timeout_ms: u32) -> i32 {
     let events = [event];
     PlatEventWaitAny(events.as_ptr(), 1, timeout_ms)
 }
