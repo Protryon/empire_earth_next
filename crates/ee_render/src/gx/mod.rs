@@ -42,7 +42,7 @@ pub mod surface;
 pub mod uniform;
 
 #[cfg(not(test))]
-pub(crate) mod ffi;
+pub mod ffi;
 
 #[cfg(test)]
 mod fake;

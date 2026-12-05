@@ -150,6 +150,7 @@ mod runtime {
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::area_effect_ffi::ee_screens_ael_clear;
     use ee_base::error::ee_error_verify;
+    use ee_render::ge::modobj::ee_ge_pm_set_model;
     use ee_sim::units::goals::ee_units_gq_copy;
     use ee_sim::units::goals::ee_units_gq_free;
     use ee_sim::units::goals::ee_units_gq_new;
@@ -173,7 +174,6 @@ mod runtime {
             v: *const [f32; 3],
             m: *const [[f32; 4]; 4],
         ) -> i64;
-        fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void);
         fn ee_units_cu_leaked_push(unit: usize);
     }
 

@@ -599,31 +599,42 @@ mod imp {
     use super::super::records as rec;
     use super::super::{map, rast, O, P};
 
+    use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
+    use ee_base::error::ee_error_verify;
+    use ee_base::fs::cppfile::ee_fs_file_close;
+    use ee_base::fs::cppfile::ee_fs_file_open;
+    use ee_render::ge::tmobj::ee_ge_tm_is_valid;
+    use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
+    use ee_sim::app::unit_sets::ee_unit_sets_contains;
+    use ee_sim::astar::cm_inline::ee_astar_cmq_unit_region_id;
+    use ee_sim::astar::cm_queries::ee_astar_cmq_region_id;
+    use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
+    use ee_sim::units::cu_body::game::ee_units_cu_body;
+    use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
+    use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
+    use ee_sim::units::eu_body::game::ee_units_eu_body;
+    use ee_sim::units::goal_calls::ee_units_goal_new_call;
+    use ee_sim::units::goal_calls::ee_units_goal_new_location;
+    use ee_sim::units::goal_calls::ee_units_goal_new_point;
+    use ee_sim::units::goals::ee_units_unit_set_goal;
+    use ee_sim::units::group_host::ee_units_group_tell;
+    use ee_sim::units::group_host::ee_units_selection;
+    use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    use ee_sim::units::player_kind::ee_units_player_pay;
+    use ee_sim::units::player_lists::ee_units_off_map_info;
+    use ee_sim::units::player_rest::game::ee_units_player_rest;
+    use ee_sim::units::player_units::ee_units_player_units;
+    use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
+    use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
+    use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
+    use ee_sim::units::waypoints::ee_units_waypoints_drop;
+    use ee_sim::units::waypoints::ee_units_waypoints_len;
+    use ee_sim::units::waypoints::ee_units_waypoints_next;
+    use ee_sim::units::waypoints::ee_units_waypoints_start;
     extern "C" {
         fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64);
-        fn ee_units_eu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
-        fn ee_units_uc_host(
-            op: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut [f32; 4],
-        ) -> i64;
-        fn ee_units_cu_tiny(
-            what: i32,
-            unit: *mut c_void,
-            a: *const c_void,
-            b: i64,
-            c: i64,
-            x: f32,
-            y: f32,
-            z: f32,
-        ) -> i64;
         fn ee_units_cu_more(
             what: i32,
             unit: *mut c_void,
@@ -636,39 +647,8 @@ mod imp {
             out_x: *mut f32,
             out_y: *mut f32,
         ) -> f32;
-        fn ee_units_cu_outermost_carrier(unit: *mut c_void) -> *mut c_void;
-        fn ee_units_cu_set_velocity(unit: *const c_void, cx: *mut c_void, value: f32);
-        fn ee_units_waypoints_len(list: *const c_void) -> usize;
-        fn ee_units_waypoints_next(unit: u64) -> i32;
-        fn ee_units_waypoints_start(list: *const c_void, out: *mut f32, length: *mut f32) -> i32;
-        fn ee_units_waypoints_drop(unit: u64);
-        fn ee_units_group_tell(g: *mut c_void, unit: *mut c_void, location: *const [f32; 3]);
-        fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32);
         fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64;
         fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64;
-        fn ee_units_goal_new_point(kind: u8, arg: bool, op: i32, x: f32, y: f32, z: f32) -> *mut c_void;
-        fn ee_units_goal_new_call(
-            kind: u8,
-            arg: bool,
-            op: i32,
-            a: u64,
-            b: u64,
-            i0: i64,
-            i1: i64,
-            i2: i64,
-        ) -> *mut c_void;
-        fn ee_units_goal_new_location(
-            arg: bool,
-            x: f32,
-            y: f32,
-            z: f32,
-            forced_move: bool,
-            should_face: bool,
-            yaw: f32,
-            auto_waypoint: bool,
-            group_path_state: u8,
-        ) -> *mut c_void;
         fn ee_units_uck_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: f32) -> i64;
         fn ee_units_uck_dispatch(
             row: usize,
@@ -688,45 +668,7 @@ mod imp {
             c: i64,
             f: *mut [f32; 4],
         ) -> i64;
-        fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32;
-        fn ee_units_player_virtual(
-            refs: *const c_void,
-            op: i32,
-            object: *mut c_void,
-            a: i64,
-            b: i64,
-            base: bool,
-        ) -> i64;
-        fn ee_units_player_units(refs: *const c_void, what: u32, unit: *mut c_void, a: bool, b: bool) -> c_long;
-        fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: c_long, fraction: f32);
-        fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
-        fn ee_units_selection(
-            player: *mut c_void,
-            op: i32,
-            unit: *mut c_void,
-            id: i64,
-            ids: *const c_long,
-            n: usize,
-            flag: bool,
-            flag2: bool,
-        ) -> bool;
-        fn ee_units_off_map_info(lists: *mut c_void, unit: u64) -> *mut ee_sim::units::player_lists::EeUnitsOffMapInfo;
-        fn ee_units_uu_compute_sound(
-            volume: f32,
-            location: *const [f32; 3],
-            volume_out: *mut f32,
-            pan: *mut f32,
-            pitch: *mut f32,
-        );
-        fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool;
-        fn ee_astar_cmq_unit_region_id(r: *const c_void, unit: u64, kind: c_long) -> u16;
-        fn ee_astar_cmq_region_id(r: *const c_void, x: c_long, y: c_long, kind: c_long) -> u16;
-        fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void;
-        fn ee_ge_tm_is_valid(mesh: *const c_void, x: c_ulong, y: c_ulong, tile: bool) -> bool;
-        fn ee_fs_file_open(file: *mut c_void, access: c_ulong) -> c_long;
-        fn ee_fs_file_close(file: *mut c_void) -> c_long;
         fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong) -> c_long;
-        fn ee_error_verify(file: *const std::ffi::c_char, line: c_ulong, expression: *const std::ffi::c_char);
     }
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
@@ -1319,7 +1261,7 @@ mod imp {
     pub(crate) fn cx_outermost_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_units_cu_outermost_carrier(v(p)) as i64 }
+        unsafe { ee_units_cu_outermost_carrier(v(p).cast()) as i64 }
     }
 
     /// `CxWaypointCount`.
@@ -1330,7 +1272,7 @@ mod imp {
         unsafe {
             {
                 let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_len(list) as i64
+                ee_units_waypoints_len(list.cast()) as i64
             }
         }
     }
@@ -1351,7 +1293,8 @@ mod imp {
         unsafe {
             {
                 let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_start(list, &mut at::<Ge3DPoint>(a[0]).x, a[1] as usize as *mut f32) as c_long as i64
+                ee_units_waypoints_start(list.cast(), &mut at::<Ge3DPoint>(a[0]).x, a[1] as usize as *mut f32) as c_long
+                    as i64
             }
         }
     }
@@ -1397,7 +1340,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_group_tell(v(p), a[0] as usize as *mut c_void, at::<[f32; 3]>(a[1]));
+                ee_units_group_tell(v(p).cast(), a[0] as usize as *mut c_void, at::<[f32; 3]>(a[1]));
                 0
             }
         }
@@ -1433,8 +1376,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_goal(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_unit_set_goal(p as u64, a[0] as u64, b(a[1]), l(a[2]) as i32);
                 0
@@ -1449,7 +1391,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_cu_set_velocity(rec::un_fields(p) as *const c_void, rec::cx_fields(p) as *mut c_void, f[0]);
+                ee_units_cu_set_velocity(rec::un_fields(p), rec::cx_fields(p), f[0]);
                 0
             }
         }
@@ -1676,8 +1618,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn new_attack_ground(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
                 ee_units_goal_new_point(GOAL_ATTACK_GROUND, b(a[1]), EE_COMBAT_GOAL_NEW_GROUND, t.x, t.y, t.z) as i64
@@ -1719,8 +1660,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn new_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
                 ee_units_goal_new_location(b(a[1]), t.x, t.y, t.z, b(a[2]), b(a[3]), f[0], b(a[4]), a[5] as u8) as i64
@@ -2162,8 +2102,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn unit_set_contains(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_unit_sets_contains(a[1] as c_ulong as usize, l(a[0]) as u32) as i64 }
+        ee_unit_sets_contains(a[1] as c_ulong as usize, l(a[0]) as u32) as i64
     }
 
     /// `ContinentOfUnit`.
@@ -2171,7 +2110,7 @@ mod imp {
     pub(crate) fn continent_of_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_astar_cmq_unit_region_id(continents(), p as u64, AI_PATH_NON_SPACE) as i64 }
+        unsafe { ee_astar_cmq_unit_region_id(continents().cast(), p as u64, AI_PATH_NON_SPACE) as i64 }
     }
 
     /// `ContinentOfTile`.
@@ -2179,7 +2118,7 @@ mod imp {
     pub(crate) fn continent_of_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_astar_cmq_region_id(continents(), l(a[0]), l(a[1]), AI_PATH_NON_SPACE) as i64 }
+        unsafe { ee_astar_cmq_region_id(continents().cast(), l(a[0]), l(a[1]), AI_PATH_NON_SPACE) as i64 }
     }
 
     /// `ViewportInverseApply`.
@@ -2327,8 +2266,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn gfx_effect_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_gfx_geffect_get(l(a[0]) as c_ulong) as i64 }
+        ee_gfx_geffect_get(l(a[0]) as c_ulong) as i64
     }
 
     /// `SoundObjectGet`.
@@ -2482,7 +2420,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_fs_file_open(v(p), FILE_ACCESS_READ);
+                ee_fs_file_open(v(p).cast(), FILE_ACCESS_READ);
                 0
             }
         }
@@ -2495,7 +2433,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_fs_file_close(v(p));
+                ee_fs_file_close(v(p).cast());
                 0
             }
         }
@@ -2551,8 +2489,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_height_at_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let t = *at::<Ge3DPoint>(a[1]);
                 f64::from(ee_units_ucn_height_at(p as u64, a[0] as u64, t.x, t.y, t.z))

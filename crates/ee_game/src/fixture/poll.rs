@@ -12,16 +12,8 @@ use super::text;
 const EE_FIXTURE_LIST_KINDS: [&str; 4] = ["", "combo", "check", "list"];
 
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-extern "C" {
-    fn GXTestSetPresentHook(hook: Option<extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void)>);
-    fn GXTestReadFrame(
-        frame: *mut std::ffi::c_void,
-        out_pixels: *mut std::ffi::c_void,
-        capacity: std::os::raw::c_ulong,
-        out_width: *mut std::os::raw::c_ulong,
-        out_height: *mut std::os::raw::c_ulong,
-    ) -> std::os::raw::c_long;
-}
+use ee_render::gx::ffi::GXTestReadFrame;
+use ee_render::gx::ffi::GXTestSetPresentHook;
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
@@ -81,8 +73,7 @@ pub fn configure() {
 pub fn start() {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    // SAFETY: the renderer's TEST ONLY hook (ee_render gx ffi.rs)
-    unsafe { GXTestSetPresentHook(Some(present_hook)) };
+    GXTestSetPresentHook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go();
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {

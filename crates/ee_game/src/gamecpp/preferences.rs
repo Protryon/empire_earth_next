@@ -340,27 +340,21 @@ pub fn ee_gamecpp_prefs_init_defaults() {
 mod sys {
     use std::ffi::{c_char, c_long, c_ulong};
 
-    extern "C" {
-        fn gx_set_render_percent(percent: c_ulong);
-        fn gx_set_frame_limit(frames_per_second: c_long);
-        fn gx_set_texture_filtering(mode: c_ulong);
-        fn gx_set_brightness(gamma: f32);
-    }
+    use ee_render::gx::ffi::gx_set_brightness;
+    use ee_render::gx::ffi::gx_set_frame_limit;
+    use ee_render::gx::ffi::gx_set_render_percent;
+    use ee_render::gx::ffi::gx_set_texture_filtering;
     pub fn render_percent(percent: c_ulong) {
-        // SAFETY: plain values
-        unsafe { gx_set_render_percent(percent) }
+        gx_set_render_percent(percent)
     }
     pub fn frame_limit(frames_per_second: c_long) {
-        // SAFETY: as above
-        unsafe { gx_set_frame_limit(frames_per_second) }
+        gx_set_frame_limit(frames_per_second)
     }
     pub fn texture_filtering(mode: c_ulong) {
-        // SAFETY: as above
-        unsafe { gx_set_texture_filtering(mode) }
+        gx_set_texture_filtering(mode)
     }
     pub fn brightness(gamma: f32) {
-        // SAFETY: as above
-        unsafe { gx_set_brightness(gamma) }
+        gx_set_brightness(gamma)
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)
