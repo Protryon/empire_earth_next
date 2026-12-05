@@ -17,10 +17,9 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::asyncop::{FinishAction, OpState, RunAction, TimerAction};
 use crate::ops::{self, OpTiming};
+use crate::platlock::PlatLock;
 use crate::status::*;
 use crate::thread::EeWonOpContainer;
 
@@ -120,37 +119,12 @@ impl Drop for HeldRef {
     }
 }
 
-/// A recursive platform lock held for a scope; `leave` ends it early (`AutoCrit::Leave`).
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: `m` is the owner's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
-
 /// `AsyncOp`'s state, lock, completion and container.
 pub struct EeWonAsyncOp {
     /// the C++ `AsyncOp*` the hooks get
     op: *mut c_void,
     hooks: &'static EeWonAsyncOpHooks,
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     status: AtomicI32,
     run_mode: AtomicI32,
     start: AtomicU32,
@@ -180,8 +154,7 @@ impl EeWonAsyncOp {
         EeWonAsyncOp {
             op,
             hooks,
-            // SAFETY: a plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
+            lock: PlatLock::new(),
             status: AtomicI32::new(s.status),
             run_mode: AtomicI32::new(s.run_mode),
             start: AtomicU32::new(s.start),
@@ -246,7 +219,7 @@ impl EeWonAsyncOp {
 
     /// One transition under the lock; the lock is left before the result is acted on.
     fn locked<R>(&self, f: impl FnOnce(&mut OpState) -> R) -> R {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let mut s = self.state();
         let r = f(&mut s);
         self.set_state(&s);
@@ -415,7 +388,7 @@ impl EeWonAsyncOp {
     /// `Complete`: a pending completion is delivered: the timer entry goes, the cleanup hook runs, then the
     /// completion (a reference held across its call).
     pub fn complete(&self) {
-        let mut held = Held::new(self.lock);
+        let mut held = self.lock.hold();
         let mut s = self.state();
         let deliver = s.complete();
         self.set_state(&s);
@@ -512,8 +485,6 @@ impl Drop for EeWonAsyncOp {
         // `~AsyncOp`: the completion's reference, then the lock
         // SAFETY: null
         unsafe { self.set_completion(null_mut()) };
-        // SAFETY: the object's mutex; nothing holds it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 
@@ -524,7 +495,7 @@ impl Drop for EeWonAsyncOp {
 /// duplicate ids allowed, duplicate ops not). The lock is the platform's recursive mutex.
 pub struct EeWonOpTracker {
     hooks: &'static EeWonAsyncOpHooks,
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     entries: UnsafeCell<Vec<(u32, *mut c_void)>>,
 }
 
@@ -535,12 +506,7 @@ unsafe impl Sync for EeWonOpTracker {}
 
 impl EeWonOpTracker {
     pub fn new(hooks: &'static EeWonAsyncOpHooks) -> EeWonOpTracker {
-        EeWonOpTracker {
-            hooks,
-            // SAFETY: a plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
-            entries: UnsafeCell::new(Vec::new()),
-        }
+        EeWonOpTracker { hooks, lock: PlatLock::new(), entries: UnsafeCell::new(Vec::new()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -558,7 +524,7 @@ impl EeWonOpTracker {
 
     /// `AddOp`: tracks `op` under `id` unless it is tracked already; returns `op`.
     pub fn add(&self, op: *mut c_void, id: u32) -> *mut c_void {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let e = self.entries();
         if e.iter().any(|&(_, o)| o == op) {
             return op;
@@ -571,7 +537,7 @@ impl EeWonOpTracker {
 
     /// `RemoveOp`: stops tracking `op`; whether it was tracked.
     pub fn remove(&self, op: *mut c_void) -> bool {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let e = self.entries();
         let Some(at) = e.iter().position(|&(_, o)| o == op) else {
             return false;
@@ -583,7 +549,7 @@ impl EeWonOpTracker {
 
     /// `KillAll`: each op in turn untracked and killed with its completion (a reference held across the kill).
     pub fn kill_all(&self) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         loop {
             let op = {
                 let e = self.entries();
@@ -599,7 +565,7 @@ impl EeWonOpTracker {
 
     /// The number of ops tracked.
     pub fn len(&self) -> usize {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.entries().len()
     }
 
@@ -609,7 +575,7 @@ impl EeWonOpTracker {
 
     /// The op tracked at `index` in id order (null past the end); its id in `id`.
     pub fn at(&self, index: usize) -> (*mut c_void, u32) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.entries().get(index).map_or((null_mut(), 0), |&(i, o)| (o, i))
     }
 }
@@ -621,8 +587,6 @@ impl Drop for EeWonOpTracker {
         for (_, op) in entries {
             self.call(self.hooks.op_release, op);
         }
-        // SAFETY: the object's mutex; nothing holds it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 

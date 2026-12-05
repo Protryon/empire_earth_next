@@ -24,6 +24,7 @@ use std::ops::Bound;
 use std::rc::Rc;
 
 use crate::chat::{self, ChatCtype, CrtChat};
+use crate::platlock::Held;
 use crate::{routeop, strcase, text};
 
 // ---- the records
@@ -1959,7 +1960,7 @@ pub unsafe fn ee_won_smart_locked(
     c: isize,
     d: isize,
 ) -> i64 {
-    let _held = SmartLock::new(lock as *mut ee_base::plat_sys::thread::imp::PlatMutex);
+    let _held = Held::new(lock as *mut ee_base::plat_sys::thread::imp::PlatMutex);
     // SAFETY: the contract, per call (the lock is given back after the call's value is made)
     unsafe {
         match call {
@@ -2019,28 +2020,6 @@ mod locked_tests {
             assert_eq!(ee_won_smart_locked(lock, r, EeWonSmartLocked::ClientId, 0, 0, 0, 0), 0);
             assert_eq!(ee_won_smart_locked(lock, r, EeWonSmartLocked::Start, 0, 0, 0, 0), 1);
             ee_won_smart_free(r);
-        }
-    }
-}
-
-/// The connection's lock held for a scope (AutoCrit; the mutex is recursive: a request made inside takes it again).
-struct SmartLock(*mut ee_base::plat_sys::thread::imp::PlatMutex);
-
-impl SmartLock {
-    fn new(m: *mut ee_base::plat_sys::thread::imp::PlatMutex) -> SmartLock {
-        if !m.is_null() {
-            // SAFETY: the connection's live mutex
-            unsafe { ee_base::plat_sys::thread::imp::PlatMutexLock(m) };
-        }
-        SmartLock(m)
-    }
-}
-
-impl Drop for SmartLock {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: locked in `new`
-            unsafe { ee_base::plat_sys::thread::imp::PlatMutexUnlock(self.0) };
         }
     }
 }

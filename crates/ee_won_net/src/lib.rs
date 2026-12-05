@@ -92,6 +92,7 @@ pub mod peerobj;
 pub mod peerop;
 pub mod perftimer;
 pub mod plaintext;
+pub(crate) mod platlock;
 pub mod qsock;
 pub mod random;
 pub mod rc;
