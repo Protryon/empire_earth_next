@@ -213,9 +213,9 @@ Phase 3 is done when `EeWorldLayout`, `world_field!`, `records.rs` and the ee_ba
   stay until each driver's class goes: move the driver's checks into Rust tests (a golden first), then delete the
   driver and its exports together.
 - **`tools/gx_test` no longer builds.** Port its checks to Rust tests or delete it with its exports (above).
-- **`tools/port/gemini_sweep.py` ops pass.** It counts only `X::Y` match arms, so it is noisy, and it is slow (as is
-  the hoist pass). Teach it bare-ident and or-pattern arms, and add a pass for swapped macro parameters (the
-  `comp_layer_safe` (me, obj) bug of round 1).
+- **`tools/port/gemini_sweep.py` ops pass.** It runs in about 17 s but reports about 600 hits, mostly ops whose
+  arm is reached another way (a range, a wildcard, a forwarder). Cut the noise, and add a pass for swapped macro
+  parameters (the `comp_layer_safe` (me, obj) bug of round 1).
 - **`ee_game/src/gamecpp/scenario_host.rs` (about line 1403), `world_y`**: decoded outside the op's `match` arm (a
   hoist). Dead in the game today; fix it when the file is touched.
 - **Hotkey labels**: a key with no name shows as "(D + )". Find where the modifier+key text is built.
