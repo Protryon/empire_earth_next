@@ -83,14 +83,10 @@ pub unsafe fn ee_won_cdkey_registry_clear(root: i32, path: *const c_char, produc
 pub unsafe fn ee_won_cdkey_file_write(path: *const c_char, data: *const u8, data_len: usize) -> bool {
     // SAFETY: the caller's C string and bytes
     let (p, d) = unsafe { (CStr::from_ptr(path).to_bytes(), bytes(data, data_len)) };
-    let f = crate::hostnative::plat_fopen(p, c"wb");
-    if f.is_null() {
+    let Some(mut f) = crate::cfile::CFile::open_bytes(p, c"wb") else {
         return false;
-    }
-    // SAFETY: the open file, closed once
-    let written = unsafe { crate::hostnative::fwrite(f, d) };
-    unsafe { crate::hostnative::fclose(f) };
-    written == d.len()
+    };
+    f.write(d) == d.len()
 }
 
 /// `LoadFromFile`'s read: up to 2,048 bytes of the file to `sink` (false when it does not open).

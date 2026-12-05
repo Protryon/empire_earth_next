@@ -1018,15 +1018,21 @@ unsafe extern "C" fn n_file_open(p: *const u8, n: usize, binary: bool, append: b
         (false, false) => c"w",
     };
     // SAFETY: the caller's bytes
-    crate::hostnative::plat_fopen(unsafe { crate::ffi::bytes(p, n) }, mode)
+    let path = unsafe { crate::ffi::bytes(p, n) };
+    crate::cfile::CFile::open_bytes(path, mode).map_or(null_mut(), crate::cfile::CFile::into_raw)
 }
 unsafe extern "C" fn n_file_write(f: *mut c_void, d: *const u8, n: usize) -> usize {
-    // SAFETY: the caller's open file and bytes
-    unsafe { crate::hostnative::fwrite(f, crate::ffi::bytes(d, n)) }
+    // SAFETY: the caller's open file (n_file_open's) and bytes; the file stays the caller's
+    let (file, data) = unsafe { (crate::cfile::CFile::from_raw(f), crate::ffi::bytes(d, n)) };
+    file.map_or(0, |mut file| {
+        let wrote = file.write(data);
+        file.into_raw();
+        wrote
+    })
 }
 unsafe extern "C" fn n_file_close(f: *mut c_void) -> i32 {
-    // SAFETY: the caller's open file, closed once
-    unsafe { crate::hostnative::fclose(f) }
+    // SAFETY: the caller's open file (n_file_open's), closed once
+    unsafe { crate::cfile::CFile::from_raw(f) }.map_or(-1, crate::cfile::CFile::close)
 }
 unsafe extern "C" fn n_file_set_time(p: *const u8, n: usize, t: i64) {
     // SAFETY: the caller's bytes
@@ -1043,7 +1049,8 @@ unsafe extern "C" fn n_progress(o: *mut c_void, c: *mut c_void) {
         x.set_subject(o);
         x.set_completion(c);
     }
-    x.run(n_op_mode(o), 0);
+    // SAFETY: the live receiving op
+    x.run(unsafe { n_op_mode(o) }, 0);
 }
 /// `AsyncSocket::Accept` (R6 WON lobby and network round 36: the C++ body and AsyncOp.cpp's CoreAccept are gone):
 /// under the socket's lock the system accept, then a new socket of the same class (the virtual `Duplicate`) that

@@ -8,6 +8,7 @@
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
+#![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod admin;
 pub mod adminop;
@@ -30,6 +31,7 @@ pub mod certhost;
 pub mod cfgobject;
 pub mod cfgparser;
 pub mod cfgval;
+pub mod cfile;
 pub mod chat;
 pub mod config;
 pub mod configobj;

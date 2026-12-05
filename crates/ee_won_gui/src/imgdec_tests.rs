@@ -9,9 +9,7 @@ use ee_won_net::file::EeWonFileReader;
 /// A FileReader over memory, as `FileReader(const void*, unsigned long)` opens one.
 fn reader(b: &[u8]) -> EeWonFileReader {
     let mut r = EeWonFileReader::new();
-    r.buffer = if b.is_empty() { b"".as_ptr() } else { b.as_ptr() };
-    r.length = b.len() as _;
-    r.memory_mode = true;
+    r.open_memory(b);
     r
 }
 

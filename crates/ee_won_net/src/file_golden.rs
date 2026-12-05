@@ -99,7 +99,7 @@ impl Run {
             "w.open" => {
                 let p = self.path(arg);
                 // the read-only retry is the C++'s (WONFile); the files here are never read-only
-                b(unsafe { self.writer.open(p.as_ptr()) })
+                b(self.writer.open_path(&p))
             }
             "w.close" => {
                 self.writer.close();
@@ -125,11 +125,11 @@ impl Run {
             "w.rawwstring" => ok(self.writer.write(&le(&wide(arg)))),
             "r.open" => {
                 let p = self.path(arg);
-                b(unsafe { self.reader.open(p.as_ptr()) })
+                b(self.reader.open_path(&p))
             }
             "r.opentext" => {
                 let p = self.path(arg);
-                b(unsafe { self.reader.open_text(p.as_ptr()) })
+                b(self.reader.open_text_path(&p))
             }
             "r.mem" => {
                 self.memory = if arg == "-" {
@@ -138,9 +138,7 @@ impl Run {
                     (0..arg.len() / 2).map(|i| u8::from_str_radix(&arg[2 * i..2 * i + 2], 16).unwrap()).collect()
                 };
                 // an empty buffer is still a buffer (the C++ passes "")
-                static EMPTY: [u8; 1] = [0];
-                let p = if self.memory.is_empty() { EMPTY.as_ptr() } else { self.memory.as_ptr() };
-                self.reader.open_memory(p, self.memory.len() as c_ulong);
+                self.reader.open_memory(&self.memory);
                 Ok("ok".into())
             }
             "r.close" => {
@@ -170,7 +168,8 @@ impl Run {
             "r.intomem" => ok(self.reader.read_into_memory()),
             "r.maxbytes" => {
                 let mut data = [0u8; 256];
-                let (count, st) = unsafe { self.reader.read_max(data.as_mut_ptr(), number(arg) as i32) };
+                let n = (number(arg) as i32).clamp(0, data.len() as i32) as usize;
+                let (count, st) = self.reader.read_some(&mut data[..n]);
                 ok(st)?;
                 Ok(format!("{count} {}", hex(&data[..count.max(0) as usize])))
             }
@@ -252,7 +251,7 @@ fn status_texts_have_no_nul() {
 fn memory_reads_without_a_file() {
     let data = [1u8, 2, 3, 4, 5, 6];
     let mut r = EeWonFileReader::new();
-    r.open_memory(data.as_ptr(), 6);
+    r.open_memory(&data);
     assert_eq!(r.read_i32(), (0x0403_0201, WON_FILE_OK));
     assert_eq!(r.read_u16(), (0x0605, WON_FILE_OK));
     assert!(r.end_of_file());

@@ -171,7 +171,7 @@ impl World {
         q.name = name.as_bytes().to_vec();
         let sep = name.rfind('/').or_else(|| name.rfind('\\'));
         q.file_path = sep.map(|s| name.as_bytes()[..s + 1].to_vec()).unwrap_or_default();
-        let (open, status) = unsafe { open_file(&mut q.reader, &mut q.unicode, real.as_ptr()) };
+        let (open, status) = open_file(&mut q.reader, &mut q.unicode, &real);
         assert_eq!(status, WON_FILE_OK);
         open
     }

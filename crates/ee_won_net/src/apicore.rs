@@ -80,20 +80,13 @@ impl EeWonApiCore {
         }
         let mut path = crate::hostnative::file_directory();
         path.extend_from_slice(b"_wonapiversion.txt");
-        let file = crate::hostnative::plat_fopen(&path, c"r");
-        if file.is_null() {
+        let Some(file) = crate::cfile::CFile::open_bytes(&path, c"r") else {
             return;
-        }
-        // SAFETY (the files): opened here, closed once
-        unsafe { crate::hostnative::fclose(file) };
-        let file = crate::hostnative::plat_fopen(&path, c"w");
-        if !file.is_null() {
+        };
+        drop(file);
+        if let Some(mut file) = crate::cfile::CFile::open_bytes(&path, c"w") {
             // `fprintf(file, "%s\n", version)`
-            // SAFETY: as above
-            unsafe {
-                crate::hostnative::fwrite(file, &[&self.version[..], b"\n"].concat());
-                crate::hostnative::fclose(file);
-            }
+            file.write(&[&self.version[..], b"\n"].concat());
         }
     }
 

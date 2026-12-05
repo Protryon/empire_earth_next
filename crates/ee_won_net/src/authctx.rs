@@ -9,8 +9,9 @@
 //! Reached only by the internet login (the servers are gone) and by direct-connect games with the CD-key check (peer
 //! auth reads the certificate, not these).
 
-use std::ffi::{c_char, c_ulong};
+use std::ffi::{c_ulong, CStr};
 
+use crate::cfile::CFile;
 use crate::md5::Md5;
 use crate::wire::Writer;
 
@@ -258,57 +259,33 @@ pub fn auto_refresh_wait(enabled: bool, force: bool, peer_valid: bool, expire_de
 
 // ---- the C ABI (WONAuth/AuthContext.cpp)
 
-/// cbindgen:ignore
-mod stdio {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn fclose(file: *mut c_void) -> c_int;
-        pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn fwrite(data: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    }
-}
-
 /// `LoadSecretList` into a list (authlogin.rs's login holds one).
-///
-/// # Safety
-/// `path` is a C string.
-pub(crate) unsafe fn load_secrets(list: &mut Secrets, path: *const c_char) -> bool {
+pub(crate) fn load_secrets(list: &mut Secrets, path: &CStr) -> bool {
     list.list.clear();
-    let file = unsafe { stdio::PlatFOpen(path, c"rb".as_ptr()) };
-    if file.is_null() {
+    let Some(mut file) = CFile::open(path, c"rb") else {
         return false;
-    }
+    };
     let mut data = Vec::new();
     let mut buffer = [0u8; 4096];
     loop {
-        // SAFETY: the open FILE*, a local buffer
-        let n = unsafe { stdio::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), file) };
+        let n = file.read(&mut buffer);
         data.extend_from_slice(&buffer[..n]);
         if n < buffer.len() {
             break;
         }
     }
-    unsafe { stdio::fclose(file) };
+    drop(file);
     list.list = parse_secret_file(&data);
     true
 }
 
 /// `SaveSecretList` of a list.
-///
-/// # Safety
-/// `path` is a C string.
-pub(crate) unsafe fn save_secrets(list: &Secrets, path: *const c_char) -> bool {
+pub(crate) fn save_secrets(list: &Secrets, path: &CStr) -> bool {
     let bytes = list.file_bytes();
-    let file = unsafe { stdio::PlatFOpen(path, c"wb".as_ptr()) };
-    if file.is_null() {
+    let Some(mut file) = CFile::open(path, c"wb") else {
         return false;
-    }
-    // SAFETY: the open FILE*
-    unsafe {
-        stdio::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file);
-        stdio::fclose(file);
-    }
+    };
+    file.write(&bytes);
     true
 }
 
