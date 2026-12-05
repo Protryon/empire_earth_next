@@ -25,47 +25,39 @@ impl SeplHost for Host {
     }
 }
 
-/// The elevation tab (opaque to C++).
-pub struct EeScreensSeElevation(ElevationTab);
+use std::sync::Arc;
+
+use crate::screens::handle_table::HandleTable;
+
+/// The elevation tab (opaque handle type).
+pub struct EeScreensSeElevation;
+
+static TABS: HandleTable<Arc<ElevationTab>> = HandleTable::new();
 
 /// `EEUIFSEElevation`'s constructor: every control made on `form` from the control index `*index` (advanced), the
 /// paint area over the form's edge `scroll` and `brushes`. Freed by `ee_screens_seel_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-pub unsafe extern "C" fn ee_screens_seel_new(
+pub fn ee_screens_seel_new(
     form: *mut c_void,
     scroll: *mut c_void,
     brushes: *mut c_void,
-    index: *mut u32,
+    index: &mut u32,
 ) -> *mut EeScreensSeElevation {
-    let mut next = unsafe { *index };
-    let t = ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, &mut next);
-    unsafe { *index = next };
-    Box::into_raw(Box::new(EeScreensSeElevation(t)))
+    let t = ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, index);
+    TABS.insert(Arc::new(t)) as *mut EeScreensSeElevation
 }
 
 /// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seel_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_screens_seel_free(tab: *mut EeScreensSeElevation) {
-    if tab.is_null() {
-        return;
+pub fn ee_screens_seel_free(tab: *mut EeScreensSeElevation) {
+    if let Some(b) = TABS.remove(tab as usize) {
+        b.destroy(&mut Host);
     }
-    let b = unsafe { Box::from_raw(tab) };
-    b.0.destroy(&mut Host);
 }
 
 /// `Update` (`EE_SCREENS_SEEL_UPDATE`) or `MouseMove` at (`x`, `y`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seel_new` (or is NULL).
-pub unsafe extern "C" fn ee_screens_seel_call(tab: *const EeScreensSeElevation, what: u32, x: f32, y: f32) {
-    if tab.is_null() {
+pub fn ee_screens_seel_call(tab: *const EeScreensSeElevation, what: u32, x: f32, y: f32) {
+    let Some(t) = TABS.cloned(tab as usize) else {
         return;
-    }
-    let t = unsafe { &(*tab).0 };
+    };
     match what {
         EE_SCREENS_SEEL_UPDATE => t.update(&mut Host),
         EE_SCREENS_SEEL_MOUSE_MOVE => t.mouse_move(&mut Host, [x, y]),

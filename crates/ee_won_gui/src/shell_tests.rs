@@ -9,14 +9,7 @@ thread_local! {
 }
 
 /// A scripted host: every op traced; a read answers 7.
-pub(crate) unsafe extern "C" fn host(
-    _me: *mut c_void,
-    op: EeWonShellHostOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub(crate) fn host(_me: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     let line = if op == EeWonShellHostOp::Draw {
         // SAFETY: the op's draw operation
         let o = unsafe { &*(b as *const EeWonDrawOp) };
@@ -35,16 +28,14 @@ pub(crate) fn take() -> Vec<String> {
 #[test]
 fn the_kinds_bases_and_names() {
     let s = ee_won_shell_new(EeWonShellKind::MsCheckbox, 0x5e11 as *mut c_void, std::ptr::null_mut(), Some(host));
-    // SAFETY: the shell just made
-    unsafe {
-        assert_eq!(CStr::from_ptr(ee_won_shell_name(s)).to_str().unwrap(), "MSCheckbox");
-        assert_eq!(ee_won_shell_kind(s), EeWonShellKind::MsCheckbox);
-        assert_eq!(ee_won_shell_overrides(s), bit(EeWonShellVirt::Paint));
-        // an op of another kind does nothing
-        assert_eq!(ee_won_shell_op(s, EeWonShellOp::SetDirection, 3, 0), 0);
-        ee_won_shell_free(s);
-        ee_won_shell_free(std::ptr::null_mut());
-    }
+    assert_eq!(ee_won_shell_name(s).to_str().unwrap(), "MSCheckbox");
+    assert_eq!(ee_won_shell_kind(s), Some(EeWonShellKind::MsCheckbox));
+    assert_eq!(ee_won_shell_overrides(s), bit(EeWonShellVirt::Paint));
+    // an op of another kind does nothing
+    assert_eq!(ee_won_shell_op(s, EeWonShellOp::SetDirection, 3, 0), 0);
+    ee_won_shell_free(s);
+    ee_won_shell_free(crate::handles::Handle::NONE);
+
     assert_eq!(ee_won_shell_base(EeWonShellKind::MsInputBox), EeWonShellBase::Input);
     assert_eq!(ee_won_shell_base(EeWonShellKind::MaxSplitterButton), EeWonShellBase::Button);
     assert_eq!(ee_won_shell_base(EeWonShellKind::MsLabel), EeWonShellBase::MsButton);
@@ -54,7 +45,7 @@ fn the_kinds_bases_and_names() {
 
 #[test]
 fn without_the_game_every_call_is_a_host_op() {
-    let sh = Sh { comp: 0x5e12, me: std::ptr::null_mut(), host: Some(host) };
+    let sh = Sh { comp: 0x5e12, me: 0, host: Some(host) };
     take();
     sh.set_flags(8, true);
     sh.set_button_flags(0x400, false);
@@ -73,7 +64,7 @@ fn without_the_game_every_call_is_a_host_op() {
 
 #[test]
 fn an_ms_paint_runs_its_plan_and_its_text_call() {
-    let sh = Sh { comp: 0x5e13, me: std::ptr::null_mut(), host: Some(host) };
+    let sh = Sh { comp: 0x5e13, me: 0, host: Some(host) };
     take();
     // the label's plan: the face unless transparent, then the text
     sh.ms_paint(9, &ms_paint_of(EeWonMsPaintKind::Label, 30, 20, 0, 0, 0, 0), true);

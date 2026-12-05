@@ -38,8 +38,7 @@ impl Fake {
         let upgrade = EeUnitsUnitClassUpgradeFields { mAttack: 12.0, mMaxHitPoints: 100, ..Default::default() };
         Fake {
             effects: Vec::new(),
-            // SAFETY: a plain record (zero pointers are null)
-            player: Box::new(unsafe { std::mem::zeroed() }),
+            player: Box::default(),
             class: Box::new(class),
             upgrade: Box::new(upgrade),
             events: Vec::new(),

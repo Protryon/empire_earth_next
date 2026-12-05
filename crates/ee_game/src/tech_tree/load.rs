@@ -16,9 +16,9 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_sim::tech::capture_rec::ee_tech_capture_walk_begin;
 use ee_sim::tech::ffi::{ee_tech_class_costs, ee_tech_epoch_build_time, ee_tech_needs_unit_media};
 use ee_sim::tech::nodes::{
-    ee_tech_fill_from_record, ee_tech_node_assign, ee_tech_walk_tree, EeTechHostIo, EeTechNodeDataFields,
-    EeTechNodeFields, EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG,
-    EE_TECH_HOST_WRITE_BOOL, EE_TECH_HOST_WRITE_LONG,
+    ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields,
+    EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG, EE_TECH_HOST_WRITE_BOOL,
+    EE_TECH_HOST_WRITE_LONG,
 };
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::tech_ids::{ee_tech_epoch_count, ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
@@ -89,8 +89,8 @@ fn read_record(node: P, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
     }
     // SAFETY: the node's new data record
     unsafe { (*node_data(node)).class_table_mut().classes = classes };
-    // SAFETY: the node's records and the read record are live
-    unsafe { ee_tech_fill_from_record(node_fields(node), node_data(node), &record, epoch) };
+    // SAFETY: the node's records are live
+    unsafe { fill_from_record(&mut *node_fields(node), &mut *node_data(node), &record, epoch) };
     (record, result)
 }
 
@@ -215,11 +215,11 @@ pub extern "C" fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
         (*t).mMediaID = 0;
         (*t).mEpochNameID = TB_PREHISTORIC_AGE;
         (*t).mIsLoaded = false;
-        (*t).mSaved = std::ptr::null_mut();
+        (*t).mSaved = None;
         (*t).mEpochsBeforeWonders = 1;
         (*t).mPlayerIndex = 0;
         (*t).mPlayer = std::ptr::null_mut();
-        (*t).mEpochs = 0;
+        (*t).mEpochs = None;
     }
     ob::epochs_resize(tree, ee_tech_epoch_count() as i64);
 }

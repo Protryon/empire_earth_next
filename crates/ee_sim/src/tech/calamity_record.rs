@@ -386,8 +386,7 @@ impl CalamityIo for FfiIo {
 ///
 /// # Safety
 /// `fields` valid for reads and writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_record_reset(fields: *mut EeCalamityFields) {
+pub unsafe fn ee_calamity_record_reset(fields: *mut EeCalamityFields) {
     // SAFETY: the caller's contract
     let mut f = unsafe { *fields };
     reset(&mut f);
@@ -399,8 +398,7 @@ pub unsafe extern "C" fn ee_calamity_record_reset(fields: *mut EeCalamityFields)
 ///
 /// # Safety
 /// `fields` valid for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_record_checksum(
+pub unsafe fn ee_calamity_record_checksum(
     fields: *const EeCalamityFields,
     target_x: f32,
     target_y: f32,
@@ -417,8 +415,7 @@ pub unsafe extern "C" fn ee_calamity_record_checksum(
 ///
 /// # Safety
 /// `fields` valid for reads and writes; `io`'s callback valid, not touching `*fields`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
+pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
     // SAFETY: the caller's contract
     let mut f = unsafe { *fields };
     let result = load(&mut FfiIo(io), &mut f);
@@ -431,8 +428,7 @@ pub unsafe extern "C" fn ee_calamity_record_load(fields: *mut EeCalamityFields, 
 ///
 /// # Safety
 /// `fields` valid for reads; `io`'s callback valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
+pub unsafe fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
     // SAFETY: the caller's contract
     let f = unsafe { *fields };
     save(&mut FfiIo(io), &f)

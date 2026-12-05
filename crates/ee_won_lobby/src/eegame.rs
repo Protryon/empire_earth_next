@@ -531,6 +531,10 @@ impl EeWonEeGame {
     /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
     /// `SetPath(EELobbyFn2988E9() + mName)`.
     fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
+        // `a` is a transfer only for the transfer ops: never read it as one otherwise
+        if !matches!(op, Op::TransferSetName | Op::TransferName | Op::TransferSetSavesPath) || a == 0 {
+            return None;
+        }
         let p = self.xfer_rust(a);
         match op {
             Op::TransferSetName => {
@@ -1769,10 +1773,7 @@ impl EeWonEeGame {
 
 use EeWonEeGameOp as Op;
 
-thread_local! {
-    static EEGAMES: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonEeGame>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static EEGAMES: ee_won_net::shared::SharedTable<EeWonEeGame> = ee_won_net::shared::SharedTable::new();
 
 fn eegame_insert(g: EeWonEeGame) -> *mut EeWonEeGame {
     let x = std::rc::Rc::new(g);
@@ -1833,8 +1834,7 @@ pub fn ee_won_eegame_call(
 }
 
 /// EELobbyPlayer::IsTeammate's rule: team 0 (no team) has no teammates.
-#[no_mangle]
-pub extern "C" fn ee_won_eegame_is_teammate(mine: u8, theirs: u8) -> bool {
+pub fn ee_won_eegame_is_teammate(mine: u8, theirs: u8) -> bool {
     is_teammate(mine, theirs)
 }
 

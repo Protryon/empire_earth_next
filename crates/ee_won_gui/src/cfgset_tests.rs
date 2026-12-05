@@ -189,14 +189,7 @@ fn the_host_keeps_the_setters_on_cpp_members() {
 
 #[test]
 fn a_setter_reaches_the_components_object_through_the_registry() {
-    unsafe extern "C" fn quiet(
-        _: *mut c_void,
-        _: crate::guihost::EeWonGuiOp,
-        _: isize,
-        _: isize,
-        _: isize,
-        _: isize,
-    ) -> isize {
+    fn quiet(_: *mut c_void, _: crate::guihost::EeWonGuiOp, _: isize, _: isize, _: isize, _: isize) -> isize {
         0
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -218,7 +211,7 @@ fn a_setter_reaches_the_components_object_through_the_registry() {
     h.arg = carg;
     assert!(super::apply(&h, id(EE_WON_CFG_KEYS_LABELCONFIG_VIRTUAL24_INSTRUCTION, 2)));
     // SAFETY: the live label
-    let color = unsafe { crate::labelobj::ee_won_label_call(label, EeWonLabelCall::TextColor, 0, 0, 0) };
+    let color = crate::labelobj::ee_won_label_call(label, EeWonLabelCall::TextColor, 0, 0, 0);
     assert_eq!(color, 0x123456);
     // SAFETY: made above, not used again
     unsafe {

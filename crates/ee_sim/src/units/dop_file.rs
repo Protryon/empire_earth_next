@@ -432,8 +432,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `dop` is a live `EEComplexDoppelganger` (null for the contacts' restore), `a` live as the body needs it.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dop_body(what: i32, dop: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_dop_body(what: i32, dop: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
         let (d, a) = (dop as usize as u64, a as usize as u64);
         match what {
             EE_UNITS_DOP_DO_LOAD => return load(&mut Game, d, a, b, c),

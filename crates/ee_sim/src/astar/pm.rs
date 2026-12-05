@@ -488,16 +488,14 @@ impl PathManager {
         self.find_in(&self.paths, unit, id).is_none()
     }
 
-    /// `GetPathGoal`: false and the goal tile when a tile search is queued for the unit, else true and (0, 0).
-    pub fn path_goal(&self, host: &mut dyn PathHost, unit: u64) -> (bool, (i32, i32)) {
+    /// `GetPathGoal`: the goal tile of the unit's queued tile search (the C++ answered false and the tile with one
+    /// queued, else true).
+    pub fn path_goal(&self, host: &mut dyn PathHost, unit: u64) -> Option<(i32, i32)> {
         if self.paths.is_empty() || unit == 0 {
-            return (true, (0, 0));
+            return None;
         }
         let id = Self::unit_id(host, unit);
-        match self.find_in(&self.paths, unit, id) {
-            Some(i) => (false, self.node(self.paths[i]).tile),
-            None => (true, (0, 0)),
-        }
+        self.find_in(&self.paths, unit, id).map(|i| self.node(self.paths[i]).tile)
     }
 
     /// `FindPath(EEComplexUnit*)`: the unit's queued tile search.
@@ -1775,10 +1773,10 @@ impl PathManager {
                 && s.g.machine[7] as i64 == subsectors + 1
                 && sector_ok(host, s.g.goal[15])
                 && sector_ok(host, s.g.goal[16]);
-            let mut modifier = 0;
+            let mut modifier = None;
             if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
-                modifier = crate::astar::modifier_obj::from_saved(&s.g) as u64;
-                ok = modifier != 0;
+                modifier = crate::astar::modifier_obj::from_saved(&s.g);
+                ok = modifier.is_some();
             }
             let mut machine = 0;
             if ok {
@@ -1786,7 +1784,12 @@ impl PathManager {
                 ok = op(
                     host,
                     EE_PATH_GM_LOAD,
-                    &[machine, &s.g as *const EePathSavedGraph as u64, modifier, goal_unit],
+                    &[
+                        machine,
+                        &s.g as *const EePathSavedGraph as u64,
+                        crate::astar::modifier_obj::handle_of(modifier.as_ref()),
+                        goal_unit,
+                    ],
                     &[s.storage.as_ptr() as i64, s.storage.len() as i64],
                 ) != 0;
             }
@@ -1809,10 +1812,8 @@ impl PathManager {
             } else if machine != 0 {
                 self.release_graph_machine(host, machine);
             }
-            // SAFETY: the maker's reference
-            unsafe {
-                crate::astar::modifier_obj::release(modifier as *mut crate::astar::modifier_obj::EeAStarModifier)
-            };
+            // the maker's reference
+            drop(modifier);
             if unit != 0 && !ok {
                 // (as the load did before 0.278)
                 self.request_pending_path(host, unit, (s.node[1], s.node[2]));
@@ -1838,7 +1839,7 @@ fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
     op(host, EE_PATH_REQUEST_LOAD, &[r as *const RequestRecord as u64], &[]) as u64
 }
 
-// ---- the C ABI
+// ---- the game's manager
 
 /// The C++ host: `(context, op, io) -> the answer`.
 pub type EePathHostFn = unsafe extern "C" fn(*mut c_void, i32, *mut EePathIo) -> i64;
@@ -1846,7 +1847,8 @@ pub type EePathHostFn = unsafe extern "C" fn(*mut c_void, i32, *mut EePathIo) ->
 struct FnHost {
     ctx: *mut c_void,
     f: EePathHostFn,
-    /// the manager's bounded machine (`EePathManager::bounded`)
+    /// the manager's bounded machine (`EePathManager::bounded`): a raw pointer, read afresh on each operation,
+    /// since the manager's calls nest (a host call may enter the manager again)
     bounded: *mut *mut crate::astar::path_search::PathSearch,
 }
 
@@ -1871,364 +1873,293 @@ impl PathHost for FnHost {
     }
 }
 
-/// The C++ manager's handle: the manager and its host.
+/// The game's manager (`gPathManager.mRust`): the manager and its host.
 pub struct EePathManager {
     m: PathManager,
-    host: FnHost,
+    ctx: *mut c_void,
+    f: EePathHostFn,
     /// the bounded machine (`mBoundedMachine`; null for none): a Rust search (path_search.rs)
     bounded: *mut crate::astar::path_search::PathSearch,
 }
 
-/// A new manager over the host (`f` called with `ctx`).
-#[no_mangle]
-pub extern "C" fn ee_path_manager_new(f: EePathHostFn, ctx: *mut c_void) -> *mut EePathManager {
-    let p = Box::into_raw(Box::new(EePathManager {
-        m: PathManager::default(),
-        host: FnHost { ctx, f, bounded: std::ptr::null_mut() },
-        bounded: std::ptr::null_mut(),
-    }));
-    // SAFETY: just made; the box does not move
-    unsafe { (*p).host.bounded = &mut (*p).bounded };
-    // the first is the game's (gPathManager): the Rust callers' (pm_entry.rs)
+/// The game's manager (null before `gPathManager` is constructed); made once, never freed.
+static GLOBAL: AtomicPtr<EePathManager> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Makes the game's manager over the host (`f` called with `ctx`): the first one made is the one every call
+/// reaches. Returns it for `gPathManager.mRust`.
+pub fn install(f: EePathHostFn, ctx: *mut c_void) -> *mut EePathManager {
+    let p = Box::into_raw(Box::new(EePathManager { m: PathManager::default(), ctx, f, bounded: std::ptr::null_mut() }));
     let _ = GLOBAL.compare_exchange(std::ptr::null_mut(), p, Ordering::AcqRel, Ordering::Acquire);
     p
 }
 
-/// The game's manager (`gPathManager.mRust`; null before it is made).
-static GLOBAL: AtomicPtr<EePathManager> = AtomicPtr::new(std::ptr::null_mut());
-
-/// The game's manager (null before `gPathManager` is constructed).
-pub fn global() -> *mut EePathManager {
-    GLOBAL.load(Ordering::Acquire)
+/// Runs `body` over the game's manager and its host; `None` before the manager is made.
+///
+/// This keeps the raw-pointer form: the manager is reentered by the host's calls (a unit asking its path again
+/// while its search finishes), so no borrow of it outlives one call, and each call reads the queues afresh after
+/// every host call, as the C++ did.
+pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
+    let p = GLOBAL.load(Ordering::Acquire);
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: the leaked box `install` made, never freed; the calls nest on the simulation thread
+    let (m, ctx, f, bounded) = unsafe { (&mut (*p).m, (*p).ctx, (*p).f, &raw mut (*p).bounded) };
+    let mut host = FnHost { ctx, f, bounded };
+    Some(body(m, &mut host))
 }
 
-/// # Safety
-/// `p` from `ee_path_manager_new` (or NULL), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_free(p: *mut EePathManager) {
-    if !p.is_null() {
-        let _ = GLOBAL.compare_exchange(p, std::ptr::null_mut(), Ordering::AcqRel, Ordering::Acquire);
-        drop(Box::from_raw(p));
+/// The game's manager's bounded machine (null for none).
+#[cfg(not(test))]
+fn bounded() -> *const c_void {
+    let p = GLOBAL.load(Ordering::Acquire);
+    if p.is_null() {
+        return std::ptr::null();
+    }
+    // SAFETY: as `with_manager`
+    unsafe { (*p).bounded as *const c_void }
+}
+
+/// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
+/// requests, flags and modifiers as their handles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PathCall {
+    Update,
+    Reset,
+    Clear,
+    FreePaths,
+    RequestPendingPaths,
+    SetRegionUpdates {
+        on: bool,
+        now: bool,
+    },
+    CancelPaths {
+        unit: u64,
+        auto_paths: bool,
+    },
+    CancelAutoPathRequest {
+        request: u64,
+    },
+    CompletePath {
+        unit: u64,
+    },
+    CompleteAutoPath {
+        request: u64,
+    },
+    HasAutoPath {
+        unit: u64,
+    },
+    IsPathDone {
+        unit: u64,
+    },
+    /// `GetPathGoal`
+    PathGoal {
+        unit: u64,
+    },
+    /// `RequestPath`: `flags` an `EECPASGFlags`
+    RequestPath {
+        player: i64,
+        from: (i32, i32),
+        to: (i32, i32),
+        flags: u64,
+        kind: i64,
+        revs: i64,
+        modifier: u64,
+        unlimited: bool,
+    },
+    RequestUnitPath {
+        unit: u64,
+        from: (i32, i32),
+        to: (i32, i32),
+        unlimited: bool,
+        revs: i64,
+        graph: bool,
+        modifier: u64,
+        arg8: bool,
+    },
+    /// `AddPending`: unit id `unit` waits for the map to ask its path to `tile`
+    AddPending {
+        unit: u32,
+        tile: (i32, i32),
+    },
+    /// the loaded running state put back (the loaded game's first tick)
+    ApplyRunning,
+    /// the loaded graph searches back in their queue (the loaded game's first tick)
+    ResolveGraphs,
+    /// the loaded tile searches back in their queue (the loaded game's first tick)
+    RestoreSearches,
+}
+
+/// A call's answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PathReply {
+    Done,
+    /// `HasAutoPath`, `IsPathDone`
+    Flag(bool),
+    /// `GetPathGoal`: the goal tile of the unit's queued tile search
+    Goal(Option<(i32, i32)>),
+    /// `RequestPath`: the request (one reference, the caller's)
+    Request(u64),
+}
+
+impl PathReply {
+    /// The answer of `HasAutoPath` or `IsPathDone` (false for the others).
+    pub fn flag(self) -> bool {
+        matches!(self, PathReply::Flag(true))
+    }
+
+    /// The request of `RequestPath` (0 for the others).
+    pub fn request(self) -> u64 {
+        match self {
+            PathReply::Request(r) => r,
+            _ => 0,
+        }
     }
 }
 
-/// Runs `body` over the manager. The manager is reentered only by the host's calls that the C++ never makes
-/// during one of these (the original's call graph: a unit asking its path again while its search finishes goes
-/// through the queues, which `body` reads again after each host call).
-unsafe fn with<R>(p: *mut EePathManager, body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> R {
-    let p = &mut *p;
-    let mut host = FnHost { ctx: p.host.ctx, f: p.host.f, bounded: p.host.bounded };
-    body(&mut p.m, &mut host)
+impl PathManager {
+    /// One call's body.
+    fn run(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
+        use PathCall as C;
+        match c {
+            C::Update => self.update(host),
+            C::Reset => self.reset(host),
+            C::Clear => self.clear(host),
+            C::FreePaths => self.free_paths(host),
+            C::RequestPendingPaths => self.request_pending_paths(host),
+            C::SetRegionUpdates { on, now } => self.set_region_updates(host, on, now),
+            C::CancelPaths { unit, auto_paths } => self.cancel_paths(host, unit, auto_paths),
+            C::CancelAutoPathRequest { request } => self.cancel_auto_path_request(host, request),
+            C::CompletePath { unit } => self.complete_path(host, unit),
+            C::CompleteAutoPath { request } => self.complete_auto_path(host, request),
+            C::HasAutoPath { unit } => return PathReply::Flag(self.has_auto_path(host, unit)),
+            C::IsPathDone { unit } => return PathReply::Flag(self.is_path_done(host, unit)),
+            C::PathGoal { unit } => return PathReply::Goal(self.path_goal(host, unit)),
+            C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
+                return PathReply::Request(
+                    self.request_path(host, player, from, to, flags, kind, revs, modifier, unlimited),
+                )
+            }
+            C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
+                self.request_unit_path(host, unit, from, to, unlimited, revs, graph, modifier, arg8)
+            }
+            C::AddPending { unit, tile } => self.pending.push(Pending { unit, x: tile.0, y: tile.1 }),
+            C::ApplyRunning => self.apply_running(),
+            C::ResolveGraphs => self.resolve_graphs(host),
+            C::RestoreSearches => self.restore_searches(host),
+        }
+        PathReply::Done
+    }
 }
 
-/// The manager's calls (`what`; tiles as `i`, handles as `h`; the answer, `io` for the out values):
-/// 1 `Update`, 2 `Reset`, 3 `Clear`, 4 `FreePaths`, 5 `RequestPendingPaths`, 6 `SetRegionUpdates(i0, i1)`,
-/// 7 `CancelPaths(h0, i0)`, 8 `CancelAutoPathRequest(h0)`, 9 `CompletePath(h0)`, 10 `CompleteAutoPath(h0)`,
-/// 11 `HasAutoPath(h0)`, 12 `IsPathDone(h0)`, 13 `GetPathGoal(h0)` (the tile in `i0`, `i1`),
-/// 14 `RequestPath(player i0, from (i1, i2), to (i3, i4), flags h0, type i5, revs i6, modifier h1, unlimited i7)`,
-/// 15 `RequestUnitPath(h0, from (i0, i1), to (i2, i3), unlimited i4, revs i5, graph i6, modifier h1, i7)`,
-/// 16 `RequestPendingPath(h0, (i0, i1))`, 17 `AddPending(unit i0, (i1, i2))`, 18 the loaded running state
-/// put back, 19 the graph searches' resolve, 20 the pending count, 21 the queued count, 22 `mLCC`,
-/// 23 `mNextRequestID`, 24 `mNextRegionTime`, 25 `mIsUpdatingRegions`, 26 the loaded tile searches put back,
-/// 27 `FindPath` (pm_bounded.rs; the path and visited tiles appended to the `Vec<EePoint>`s `h2` and `h3`),
-/// 28 `FindBoundedPath` (its points appended to the `Vec<EePathPoint>` `i6`): pm_entry.rs makes both.
-///
-/// # Safety
-/// `p` a live manager, `io` live; the handles live objects of their kinds.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_call(p: *mut EePathManager, what: i32, io: *mut EePathIo) -> i64 {
-    let io = &mut *io;
-    with(p, |m, host| {
-        let io_in = *io;
-        let scope = crate::astar::pm_capture::open_call(m, host, what, &io_in);
-        let r = call(m, host, what, io);
+/// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
+pub fn call(c: PathCall) -> PathReply {
+    with_manager(|m, host| {
+        let scope = crate::astar::pm_capture::open_call(m, host, &c);
+        let r = m.run(host, c);
         if scope {
-            crate::astar::pm_capture::close_call(m, host, what, io, r);
+            crate::astar::pm_capture::close_call(m, host, &c, &r);
         }
         r
     })
+    .unwrap_or(PathReply::Done)
 }
 
-/// `ee_path_manager_call`'s body.
-fn call(m: &mut PathManager, host: &mut dyn PathHost, what: i32, io: &mut EePathIo) -> i64 {
-    let (h, i) = (io.h, io.i);
-    let t = |a: usize| (i[a] as i32, i[a + 1] as i32);
-    match what {
-        1 => {
-            m.update(host);
-            0
-        }
-        2 => {
-            m.reset(host);
-            0
-        }
-        3 => {
-            m.clear(host);
-            0
-        }
-        4 => {
-            m.free_paths(host);
-            0
-        }
-        5 => {
-            m.request_pending_paths(host);
-            0
-        }
-        6 => {
-            m.set_region_updates(host, i[0] != 0, i[1] != 0);
-            0
-        }
-        7 => {
-            m.cancel_paths(host, h[0], i[0] != 0);
-            0
-        }
-        8 => {
-            m.cancel_auto_path_request(host, h[0]);
-            0
-        }
-        9 => {
-            m.complete_path(host, h[0]);
-            0
-        }
-        10 => {
-            m.complete_auto_path(host, h[0]);
-            0
-        }
-        11 => m.has_auto_path(host, h[0]) as i64,
-        12 => m.is_path_done(host, h[0]) as i64,
-        13 => {
-            let (r, tile) = m.path_goal(host, h[0]);
-            io.i[0] = tile.0 as i64;
-            io.i[1] = tile.1 as i64;
-            r as i64
-        }
-        14 => m.request_path(host, i[0], t(1), t(3), h[0], i[5], i[6], h[1], i[7] != 0) as i64,
-        15 => {
-            m.request_unit_path(host, h[0], t(0), t(2), i[4] != 0, i[5], i[6] != 0, h[1], i[7] != 0);
-            0
-        }
-        16 => {
-            m.request_pending_path(host, h[0], t(0));
-            0
-        }
-        17 => {
-            m.pending.push(Pending { unit: i[0] as u32, x: i[1] as i32, y: i[2] as i32 });
-            0
-        }
-        18 => {
-            m.apply_running();
-            0
-        }
-        19 => {
-            m.resolve_graphs(host);
-            0
-        }
-        20 => m.pending.len() as i64,
-        21 => (m.paths.len() + m.auto_paths.len()) as i64,
-        22 => m.lcc as i64,
-        23 => m.next_request_id as i64,
-        24 => m.next_region_time as i64,
-        25 => m.updating_regions as i64,
-        26 => {
-            m.restore_searches(host);
-            0
-        }
-        27 => {
-            let b = [i[4] as i32, i[5] as i32, i[6] as i32, i[7] as i32];
-            crate::astar::pm_bounded::find_path(host, h[0], h[1], t(0), t(2), b, h[2], i[8], i[9], i[10] as u64, h[3]);
-            0
-        }
-        28 => {
-            let (reached, path) =
-                crate::astar::pm_bounded::find_bounded_path(host, h[0], h[1], i[4], t(0), t(2), i[5] as i32);
-            // SAFETY: `i6` is the caller's live `Vec<EePathPoint>` (pm_entry.rs)
-            unsafe {
-                (*(i[6] as u64 as usize as *mut Vec<crate::astar::path_splice::EePathPoint>)).extend_from_slice(&path)
-            };
-            reached as i64
-        }
-        _ => -1,
-    }
+/// The saved game's parts of the manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedPart {
+    /// the running state
+    Running,
+    /// the tile searches
+    Searches,
+    /// the graph searches
+    GraphSearches,
 }
 
-/// Runs `body` over the manager and its host (the capture's scopes of the C++ calls).
-///
-/// # Safety
-/// `p` a live manager.
-pub(crate) unsafe fn with_manager<R>(
-    p: *mut EePathManager,
-    body: impl FnOnce(&PathManager, &mut dyn PathHost) -> R,
-) -> R {
-    with(p, |m, host| body(m, host))
-}
-
-/// The saved game's parts: `what` 0 the running state, 1 the tile searches, 2 the graph searches; `load` reads
-/// (the answer the file's error, 0 done), else writes.
-///
-/// # Safety
-/// `p` a live manager; `f` called with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_file(p: *mut EePathManager, what: i32, load: bool, file: *mut c_void) -> i32 {
-    let mut file = CFile(CppFile(file));
-    let r = with(p, |m, host| match (what, load) {
-        (0, false) => {
-            m.save_running(&mut file);
-            0
-        }
-        (0, true) => m.load_running(&mut file),
-        (1, false) => {
-            m.save_searches(host, &mut file);
-            0
-        }
-        (1, true) => m.load_searches(&mut file),
-        (2, false) => {
-            m.save_graph_searches(host, &mut file);
-            0
-        }
-        (2, true) => m.load_graph_searches(host, &mut file),
-        _ => -1,
+/// Writes the game's manager's part `part` into the saved game's file.
+pub fn save_part(part: SavedPart, file: CppFile) {
+    let mut file = CFile(file);
+    with_manager(|m, host| match part {
+        SavedPart::Running => m.save_running(&mut file),
+        SavedPart::Searches => m.save_searches(host, &mut file),
+        SavedPart::GraphSearches => m.save_graph_searches(host, &mut file),
     });
-    // a loaded running state (18) and tile searches (26) go back at the loaded game's first tick
-    if load && r == 0 && what < 2 {
-        ee_path_after_load(if what == 0 { after_load_running } else { after_load_searches });
-    }
-    r
 }
 
-#[cfg(not(test))]
-extern "C" {
-    /// `EEAfterLoad(fixup)` (ee_game path_host.rs).
-    fn ee_path_after_load(f: extern "C" fn());
-}
-
-#[cfg(test)]
-extern "C" fn ee_path_after_load(_: extern "C" fn()) {}
-
-/// One call of the game's manager with no values (the after-load fixups).
-fn call_global(what: i32) {
-    let p = GLOBAL.load(Ordering::Acquire);
-    if !p.is_null() {
-        let mut io = EePathIo::default();
-        // SAFETY: the game's live manager
-        unsafe { ee_path_manager_call(p, what, &mut io) };
+/// Reads the game's manager's part `part` from the C++ file; the file's error when it fails. A loaded running
+/// state and tile searches go back at the loaded game's first tick.
+pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
+    let mut file = CFile(file);
+    let r = with_manager(|m, host| match part {
+        SavedPart::Running => m.load_running(&mut file),
+        SavedPart::Searches => m.load_searches(&mut file),
+        SavedPart::GraphSearches => m.load_graph_searches(host, &mut file),
+    })
+    .unwrap_or(-1);
+    if r != 0 {
+        return Err(r);
     }
+    match part {
+        SavedPart::Running => (crate::host::game().ee_path_after_load)(after_load_running),
+        SavedPart::Searches => (crate::host::game().ee_path_after_load)(after_load_searches),
+        SavedPart::GraphSearches => {}
+    }
+    Ok(())
 }
 
 extern "C" fn after_load_running() {
-    call_global(18);
+    call(PathCall::ApplyRunning);
 }
 
 extern "C" fn after_load_searches() {
-    call_global(26);
+    call(PathCall::RestoreSearches);
 }
 
-/// A dump's text into `out` (up to `cap` bytes, no terminator); its length. `what` 0: `DumpSim`'s (TEST ONLY, EE-SIM's
-/// state dumps: the searches in progress, the pending requests, the timers, then the bounded machine's storage as
-/// a digest of its bytes); 1: `DumpOutOfSynch`'s (the sub sectors and the queued searches).
-///
-/// # Safety
-/// `p` a live manager, `out` writable for `cap` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_dump(p: *mut EePathManager, what: i32, out: *mut u8, cap: u32) -> u32 {
-    let s = dump_text(p, what);
-    let n = s.len().min(cap as usize);
-    std::ptr::copy_nonoverlapping(s.as_ptr(), out, n);
-    s.len() as u32
+/// The dumps of the game's manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathDump {
+    /// `DumpSim`
+    Sim,
+    /// `DumpOutOfSynch`
+    OutOfSynch,
 }
 
-/// `DumpSim` (`what` 0) / `DumpOutOfSynch` (1): the dump's text written to the C++ stream `file`.
+/// The dump's text written to the C++ stream `file`.
 ///
 /// # Safety
-/// `p` a live manager, `file` an open `FILE*`.
+/// `file` an open `FILE*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_dump_file(p: *mut EePathManager, what: i32, file: *mut c_void) {
-    let s = dump_text(p, what);
+pub unsafe fn dump_file(dump: PathDump, file: *mut c_void) {
+    let s = dump_text(dump);
     if !s.is_empty() {
-        libc::fwrite(s.as_ptr().cast(), 1, s.len(), file.cast());
+        // SAFETY: the caller's open stream
+        unsafe { libc::fwrite(s.as_ptr().cast(), 1, s.len(), file.cast()) };
     }
-}
-
-/// `EEPathManager::Call(what, h0, h1, values, out)`: the call's io from the handles and the `n` values, then
-/// [`ee_path_manager_call`]; `out` (when not null) gets the io's first two values after it.
-///
-/// # Safety
-/// `p` a live manager; `values` holds `n` (at most 12) values; `out` null or writable for two.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_call_values(
-    p: *mut EePathManager,
-    what: i32,
-    h0: u64,
-    h1: u64,
-    values: *const i64,
-    n: usize,
-    out: *mut i64,
-) -> i64 {
-    let mut io = EePathIo::default();
-    io.h[0] = h0;
-    io.h[1] = h1;
-    if n != 0 {
-        io.i[..n].copy_from_slice(std::slice::from_raw_parts(values, n));
-    }
-    let r = ee_path_manager_call(p, what, &mut io);
-    if !out.is_null() {
-        *out = io.i[0];
-        *out.add(1) = io.i[1];
-    }
-    r
-}
-
-/// `GetPathGoal(unit, out)` (call 13): the answer, the goal tile into `out` (two `long`s).
-///
-/// # Safety
-/// `p` a live manager; `unit` a live unit; `out` writable for two `long`s.
-#[no_mangle]
-#[allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-pub unsafe extern "C" fn ee_path_manager_path_goal(
-    p: *mut EePathManager,
-    unit: u64,
-    out: *mut std::ffi::c_long,
-) -> bool {
-    let mut io = EePathIo::default();
-    io.h[0] = unit;
-    let r = ee_path_manager_call(p, 13, &mut io) != 0;
-    *out = io.i[0] as std::ffi::c_long;
-    *out.add(1) = io.i[1] as std::ffi::c_long;
-    r
-}
-
-/// The destructor: `Clear` (call 3), then the manager freed; null (the handle's new value).
-///
-/// # Safety
-/// `p` from `ee_path_manager_new`, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_destroy(p: *mut EePathManager) -> *mut EePathManager {
-    let mut io = EePathIo::default();
-    ee_path_manager_call(p, 3, &mut io);
-    ee_path_manager_free(p);
-    std::ptr::null_mut()
 }
 
 #[cfg(test)]
 #[path = "pm_tests.rs"]
 mod tests;
 
-/// A dump's text (`ee_path_manager_dump`'s `what`).
-///
-/// # Safety
-/// `p` a live manager.
-unsafe fn dump_text(p: *mut EePathManager, what: i32) -> String {
-    let bounded = (*p).bounded as *const c_void;
-    with(p, |m, host| if what == 0 { m.dump(host) + &dump_bounded(bounded) } else { m.dump_out_of_synch(host) })
+/// A dump's text (empty before the manager is made).
+#[cfg(not(test))]
+fn dump_text(dump: PathDump) -> String {
+    let bounded = bounded();
+    with_manager(|m, host| match dump {
+        PathDump::Sim => m.dump(host) + &dump_bounded(bounded),
+        PathDump::OutOfSynch => m.dump_out_of_synch(host),
+    })
+    .unwrap_or_default()
 }
 
 /// `DumpSim`'s last line: the bounded machine (null for none) and its storage's digest.
+#[cfg(not(test))]
 fn dump_bounded(bounded: *const c_void) -> String {
-    let mut i = crate::astar::path_search::EeAStarPathSearchInfo { storage_hash: 2_166_136_261, ..Default::default() };
-    if !bounded.is_null() {
-        // SAFETY: the manager's live bounded machine
-        unsafe { crate::astar::path_search::ee_astar_path_search_info(bounded, true, &mut i) };
-    }
+    let i = if bounded.is_null() {
+        crate::astar::path_search::EeAStarPathSearchInfo { storage_hash: 2_166_136_261, ..Default::default() }
+    } else {
+        crate::astar::path_search::path_search_info(bounded, true)
+    };
     let mut s =
         format!("BOUNDED {} bytes={} hash={:08x}", i32::from(!bounded.is_null()), i.storage_len, i.storage_hash);
     if !bounded.is_null() {
@@ -2288,11 +2219,7 @@ impl PathManager {
                     continue;
                 }
                 if q == 0 {
-                    let mut i = crate::astar::path_search::EeAStarPathSearchInfo::default();
-                    // SAFETY: a queued search's machine
-                    unsafe {
-                        crate::astar::path_search::ee_astar_path_search_info(e.machine as *const c_void, false, &mut i)
-                    };
+                    let i = crate::astar::path_search::path_search_info(e.machine as *const c_void, false);
                     let _ = writeln!(
                         s,
                         "{P} Revs completed: {}. Tile Cap is: {} Pathfinder Type is: {}",

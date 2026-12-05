@@ -37,11 +37,7 @@ pub fn can_stand_on(x: i32, y: i32, unit: u64) -> bool {
 
 /// `EEIsLineBlocked` with its outputs dropped.
 pub fn line_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    game!({
-        let (mut wall, mut written, mut last) = (0u64, 0u8, [0i32; 2]);
-        // SAFETY: three live locals
-        unsafe { ffi::ee_units_uu_line_blocked(x1, y1, x2, y2, &mut wall, &mut written, &mut last) != 0 }
-    })
+    game!(ffi::line_blocked(x1, y1, x2, y2).0)
 }
 
 /// `EEGetAttackPart`.
@@ -56,28 +52,24 @@ pub fn deposit_load(unit: u64, container: u64) {
 
 /// `EEFindResourceSpot` (`which` 1), `EEFindNextFreeTile` (2): `io` in and out.
 pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    // SAFETY: a live point
-    game!(unsafe { ffi::ee_units_uu_spot(which, unit, target, io) != 0 })
+    game!(ffi::spot(which, unit, target, io))
 }
 
 /// `EEIsWithinReachOf`.
 pub fn within_reach_of(point: [f32; 3], unit: u64, target: u64) -> bool {
-    // SAFETY: a live point
-    game!(unsafe { ffi::ee_units_uu_within_reach(unit, target, &point) != 0 })
+    game!(ffi::within_reach(unit, target, Some(point)))
 }
 
 /// `EEIsWithinReach(unit, target)` (from the unit's own position).
 pub fn within_reach(unit: u64, target: u64) -> bool {
-    // SAFETY: no point
-    game!(unsafe { ffi::ee_units_uu_within_reach(unit, target, std::ptr::null()) != 0 })
+    game!(ffi::within_reach(unit, target, None))
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
 pub fn path_length_to(unit: u64, tile: Tile, limit: u32, walls: bool) -> f32 {
     game!({
         let mut t = tile;
-        // SAFETY: a live tile
-        unsafe { ffi::ee_units_uu_path_length_to(unit, &mut t, limit, u8::from(walls)) }
+        ffi::path_length_to(unit, &mut t, limit, walls)
     })
 }
 
@@ -150,8 +142,7 @@ pub fn farm_drop_sites(farm: u64) -> (bool, Vec<u64>) {
 
 /// `EEFindFreeFarm(unit, free_only, ring)`: the farm's complex unit (0: none), the ring reached in `ring`.
 pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    // SAFETY: a live ring
-    game!(unsafe { ffi::ee_units_uu_find_free_farm(unit, u8::from(free_only), ring) })
+    game!(ffi::find_free_farm(unit, free_only, ring))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`
@@ -186,8 +177,7 @@ pub fn place_on_tile(
     square: i32,
     io: &mut [f32; 3],
 ) -> bool {
-    // SAFETY: a live point
-    game!(unsafe { ffi::ee_units_uu_find_place_on_tile(unit, class, x, y, size, to_x, to_y, square, io) != 0 })
+    game!(ffi::find_place_on_tile(unit, class, x, y, size, to_x, to_y, square, io))
 }
 
 /// `EEGetUnitsInRadius`.

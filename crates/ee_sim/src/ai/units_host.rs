@@ -51,7 +51,10 @@ mod k {
 
 fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe { super::tech_ops::op(op, me, a, b).unwrap_or_else(|| ee_ai_units_host_cpp(op, me, a, b, c, out)) }
+    unsafe {
+        super::tech_ops::op(op, me, a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
+    }
 }
 
 /// The computer player's id (`me` its `EEPlayer*`; 0: none).
@@ -142,8 +145,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(c_long, c_long)>) ->
 /// `EE_AI_UNITS_HOST_FACTS`: the goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
-    // SAFETY: the caller's record
-    unsafe { ee_ai_units_facts_reset(f) };
+    f.reset();
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the caller's live complex unit
     let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
@@ -155,7 +157,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         f.tx = ee_base::math::um::floor(place[0]) as c_long;
         f.ty = ee_base::math::um::floor(place[1]) as c_long;
         let call = |op: i32| {
-            let mut io: crate::units::rust_goal::EeUnitsGoalIo = unsafe { std::mem::zeroed() };
+            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
             // SAFETY: the unit's live goal (the C++ inline Call)
             let r = unsafe {
                 crate::units::goal_obj::ee_units_goal_call(
@@ -190,12 +192,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
                     && call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
                 target
             }
-            Some(k::GOAL_ATTACK_UNIT) => {
-                let mut a: crate::combat::goal_attack::EeCombatAttackGoal = unsafe { std::mem::zeroed() };
-                // SAFETY: the live attack goal
-                unsafe { crate::combat::goal_attack::ee_combat_attack_get(g, &mut a) };
-                a.target
-            }
+            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
             _ => 0,
         };
         // SAFETY: as above
@@ -238,8 +235,7 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;
-        // SAFETY: the manager's record (its CNTQ record, as the C++ inline)
-        t.largest_sea = unsafe { crate::astar::cm_queries::ee_astar_cmq_largest_continent(r, k::CATEGORY_WATER) };
+        t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
     t.fills_garrison = q(more::EE_AI_UNITS_HOST_FILLS_GARRISON, 0) != 0;
     t.sees_all = q(EE_AI_UNITS_HOST_SEES_ALL, 0) != 0;
@@ -372,16 +368,8 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
         } else {
             (EeAStarContinentList::Hills, table(r, EeAStarCmTable::Hills))
         };
-        let mut count = 0usize;
         // SAFETY: the live continent's id list
-        let ids = unsafe {
-            crate::astar::continent::ee_astar_continent_ids(
-                crate::astar::cm_io::continent(land) as *const _,
-                list,
-                &mut count,
-            )
-        };
-        let ids: &[u16] = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
+        let ids: &[u16] = unsafe { crate::astar::cm_io::continent(land) }.lists().map_or(&[], |l| l.ids(list));
         let mut found = Vec::new();
         for &id in ids {
             let area = objects.get(id as usize).copied().unwrap_or(0);
@@ -392,11 +380,8 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
             // SAFETY: the listed live area's record
             let inside = unsafe { crate::astar::area_ops::ee_astar_area_hull_contains(a, hull_point(x, y)) };
             if inside
-                || distance2(
-                    unsafe { crate::astar::area_ops::ee_astar_area_closest_hull_point(a, hull_point(x, y)) },
-                    x,
-                    y,
-                ) <= radius.wrapping_mul(radius)
+                || distance2(crate::astar::area_ops::closest_hull_point(unsafe { &*a }, hull_point(x, y)), x, y)
+                    <= radius.wrapping_mul(radius)
             {
                 found.push(area);
             }
@@ -407,24 +392,9 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
         return;
     }
     // the choke points of the land; of the `r` nearest (by their closest point) when r is above 0
-    extern "C" fn push(list: *mut c_void, choke: u64) {
-        // SAFETY: the vector below
-        unsafe { (*(list as *mut Vec<u64>)).push(choke) }
-    }
     let mut chokes: Vec<u64> = Vec::new();
     let id = crate::astar::cm_io::continent(land).id as u16;
-    // SAFETY: the manager's record (its CNTQ record, as the C++ inline)
-    unsafe {
-        crate::astar::cm_queries::ee_astar_cmq_choke_points(
-            r,
-            id,
-            false,
-            std::ptr::null(),
-            0,
-            (&mut chokes as *mut Vec<u64>).cast(),
-            push,
-        )
-    };
+    crate::astar::cm_queries::choke_points(r, id, false, &mut chokes);
     p.total = chokes.len() as c_long;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)
@@ -449,18 +419,16 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
 /// The largest water body's shore tiles next to the land mass at the tile; -1 when it does not touch it.
 unsafe fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     let Some(r) = record() else { return -1 };
-    // SAFETY: the manager's record (CNTQ, as the C++ inline)
-    let water_id = unsafe { crate::astar::cm_queries::ee_astar_cmq_largest_continent(r, k::CATEGORY_WATER) } as u16;
+    let water_id = r.largest_continent(k::CATEGORY_WATER) as u16;
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
-    let land_id = crate::astar::cm_io::continent_id_at(r, t.from[0], t.from[1]);
+    let land_id = r.continent_id_at(t.from[0], t.from[1]);
     let land = if land_id != 0 { continents[land_id as usize] } else { 0 };
     if water == 0 || land == 0 {
         return -1;
     }
     let land_id = crate::astar::cm_io::continent(land).id as c_long;
-    // SAFETY: the record's adjacency flags
-    let adjacent = unsafe { *r.tile_flags.add((water_id as c_long * r.flags_width + land_id) as usize) };
+    let adjacent = r.adjacent(water_id as usize, land_id as usize);
     if !adjacent {
         return -1;
     }

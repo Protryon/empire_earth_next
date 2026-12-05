@@ -58,8 +58,7 @@ pub unsafe extern "C" fn PlatPathGetAttributes(path: *const c_char) -> u32 {
     GetFileAttributesA(path.cast())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32 {
+pub unsafe fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32 {
     result_of(SetFileAttributesA(path.cast(), attributes))
 }
 
@@ -68,13 +67,11 @@ pub unsafe extern "C" fn PlatDeleteFile(path: *const c_char) -> i32 {
     result_of(DeleteFileA(path.cast()))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCopyFile(source: *const c_char, destination: *const c_char, fail_if_exists: i32) -> i32 {
+pub unsafe fn PlatCopyFile(source: *const c_char, destination: *const c_char, fail_if_exists: i32) -> i32 {
     result_of(CopyFileA(source.cast(), destination.cast(), (fail_if_exists != 0) as i32))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCreateDirectory(path: *const c_char) -> PlatFileResult {
+pub unsafe fn PlatCreateDirectory(path: *const c_char) -> PlatFileResult {
     if CreateDirectoryA(path.cast(), null()) != 0 {
         return PlatFileResult::Ok;
     }
@@ -85,23 +82,19 @@ pub unsafe extern "C" fn PlatCreateDirectory(path: *const c_char) -> PlatFileRes
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatRemoveDirectory(path: *const c_char) -> i32 {
+pub unsafe fn PlatRemoveDirectory(path: *const c_char) -> i32 {
     result_of(RemoveDirectoryA(path.cast()))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32 {
     GetCurrentDirectoryA(size, path.cast())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatGetTempDirectory(path: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatGetTempDirectory(path: *mut c_char, size: u32) -> u32 {
     GetTempPathA(size, path.cast())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCreateTempFile(directory: *const c_char, prefix: *const c_char, path: *mut c_char) -> i32 {
+pub unsafe fn PlatCreateTempFile(directory: *const c_char, prefix: *const c_char, path: *mut c_char) -> i32 {
     (GetTempFileNameA(directory.cast(), prefix.cast(), 0, path.cast()) != 0) as i32
 }
 
@@ -136,8 +129,7 @@ pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> 
     fopen(path, mode)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileCreateNew(path: *const c_char) -> PlatFileResult {
+pub unsafe fn PlatFileCreateNew(path: *const c_char) -> PlatFileResult {
     let file = CreateFileA(path.cast(), 0, 0, null(), CREATE_NEW, FILE_ATTRIBUTE_NORMAL, null_mut());
     if file != INVALID_HANDLE_VALUE {
         CloseHandle(file);
@@ -155,21 +147,14 @@ pub unsafe extern "C" fn PlatFileClose(file: *mut PlatFile) -> i32 {
     result_of(CloseHandle(handle(file)))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileRead(file: *mut PlatFile, data: *mut c_void, length: u32, read: *mut u32) -> i32 {
+pub unsafe fn PlatFileRead(file: *mut PlatFile, data: *mut c_void, length: u32, read: *mut u32) -> i32 {
     let mut done = 0u32;
     let succeeded = ReadFile(handle(file), data.cast(), length, &mut done, null_mut());
     *read = done;
     (succeeded == 1) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileWrite(
-    file: *mut PlatFile,
-    data: *const c_void,
-    length: u32,
-    written: *mut u32,
-) -> i32 {
+pub unsafe fn PlatFileWrite(file: *mut PlatFile, data: *const c_void, length: u32, written: *mut u32) -> i32 {
     let mut done = 0u32;
     let succeeded = WriteFile(handle(file), data.cast(), length, &mut done, null_mut());
     *written = done;
@@ -181,8 +166,7 @@ pub unsafe extern "C" fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
     GetFileSize(handle(file), null_mut())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileSeek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
+pub unsafe fn PlatFileSeek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
     let method = match origin {
         PLAT_SEEK_BEGIN => FILE_BEGIN,
         PLAT_SEEK_CURRENT => FILE_CURRENT,
@@ -191,8 +175,7 @@ pub unsafe extern "C" fn PlatFileSeek(file: *mut PlatFile, offset: i32, origin: 
     SetFilePointer(handle(file), offset, null_mut(), method)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileTruncate(file: *mut PlatFile) -> i32 {
+pub unsafe fn PlatFileTruncate(file: *mut PlatFile) -> i32 {
     result_of(SetEndOfFile(handle(file)))
 }
 
@@ -206,8 +189,7 @@ pub unsafe extern "C" fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u6
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileMap(file: *mut PlatFile, view: *mut *const c_void) -> *mut PlatFileMapping {
+pub unsafe fn PlatFileMap(file: *mut PlatFile, view: *mut *const c_void) -> *mut PlatFileMapping {
     let mapping = CreateFileMappingA(handle(file), null(), PAGE_READONLY | SEC_COMMIT, 0, 0, null());
     if mapping.is_null() {
         return null_mut();
@@ -223,8 +205,7 @@ pub unsafe extern "C" fn PlatFileMap(file: *mut PlatFile, view: *mut *const c_vo
     mapping.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileUnmap(mapping: *mut PlatFileMapping, view: *const c_void) {
+pub unsafe fn PlatFileUnmap(mapping: *mut PlatFileMapping, view: *const c_void) {
     UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view.cast_mut() });
     CloseHandle(mapping.cast());
 }

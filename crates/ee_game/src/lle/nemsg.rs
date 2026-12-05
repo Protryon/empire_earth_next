@@ -15,7 +15,6 @@
 //! `mFastSelectionID` and `mCanSendWhenOut` where the ABI puts them after the header (the C++ hands their address).
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
-use core::sync::atomic::{AtomicPtr, Ordering};
 
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{EeNetMmOp, EeNetQOp};
@@ -32,65 +31,6 @@ pub(crate) const COUNT_AT: usize = 0;
 pub(crate) const TYPE_AT: usize = COUNT_AT + core::mem::size_of::<c_ulong>();
 /// `NEMRecord::mRecord`'s offset (then `mStrings[2]`, `mPlayerInputs`).
 pub(crate) const RECORD_FIELDS_AT: usize = (TYPE_AT + 4 + 7) & !7;
-
-/// The C++ calls a message needs (lle/NEMessage.h `kNECppCalls`, registered by `NEMessage::RegisterKnownMessages`).
-#[repr(C)]
-pub struct EeNeCppCalls {
-    /// `new unsigned char[size]`
-    pub bytes_new: unsafe extern "C" fn(size: usize) -> *mut u8,
-    /// `delete[] bytes`
-    pub bytes_delete: unsafe extern "C" fn(bytes: *mut u8),
-}
-
-static CPP: AtomicPtr<EeNeCppCalls> = AtomicPtr::new(core::ptr::null_mut());
-
-/// Registers the C++ calls (`NEMessage::RegisterKnownMessages`).
-///
-/// # Safety
-/// `calls` lives as long as the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_cpp_register(calls: *const EeNeCppCalls) {
-    CPP.store(calls as *mut EeNeCppCalls, Ordering::Release);
-}
-
-/// A game message's calls when it is not the game's (tests/net's ne_message_test stands in a game message of its
-/// own, with `NEMessage`'s defaults for the rest: available, not while paused, counted, no wait ID, no response, no
-/// body); not registered: `EEMRecord`'s (gamecpp mrecord.rs).
-#[repr(C)]
-pub struct EeNeGameCalls {
-    /// `ExportSize()`
-    pub export_size: unsafe extern "C" fn(message: *mut c_void) -> c_ulong,
-    /// `ExportMessage(out, size)`
-    pub export: unsafe extern "C" fn(message: *mut c_void, out: *mut *mut u8, size: *mut c_ulong),
-    /// `GetMessageLabel()`
-    pub label: unsafe extern "C" fn(message: *mut c_void) -> *const c_char,
-    /// `delete message` (its last reference)
-    pub free: unsafe extern "C" fn(message: *mut c_void),
-}
-
-static GAME: AtomicPtr<EeNeGameCalls> = AtomicPtr::new(core::ptr::null_mut());
-
-/// Registers a game message's export calls in place of `EEMRecord`'s (the drivers' stand-in game messages).
-///
-/// # Safety
-/// `calls` lives as long as the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_game_register(calls: *const EeNeGameCalls) {
-    GAME.store(calls as *mut EeNeGameCalls, Ordering::Release);
-}
-
-fn game() -> Option<&'static EeNeGameCalls> {
-    let g = GAME.load(Ordering::Acquire);
-    // SAFETY: a registered table lives as long as the program
-    (!g.is_null()).then(|| unsafe { &*g })
-}
-
-fn cpp() -> &'static EeNeCppCalls {
-    let c = CPP.load(Ordering::Acquire);
-    assert!(!c.is_null(), "NEMessage::RegisterKnownMessages has not run");
-    // SAFETY: a registered table lives as long as the program
-    unsafe { &*c }
-}
 
 /// `new NEMRecord(data)` (a Rust record, netrecord.rs).
 pub fn make_from(data: *mut u8) -> usize {
@@ -112,14 +52,16 @@ pub fn make_fixed(message_type: u8, values: *const u32, count: usize) -> usize {
 
 /// `new unsigned char[size]`.
 pub fn bytes_new(size: usize) -> *mut u8 {
-    // SAFETY: the registered allocation
-    unsafe { (cpp().bytes_new)(size) }
+    // SAFETY: libc::malloc of at least 1 byte
+    unsafe { libc::malloc(size.max(1)).cast() }
 }
 
 /// `delete[] bytes`.
 pub fn bytes_delete(bytes: *mut u8) {
-    // SAFETY: a block `bytes_new` (or the C++ `new[]`) made
-    unsafe { (cpp().bytes_delete)(bytes) }
+    if !bytes.is_null() {
+        // SAFETY: block allocated by `bytes_new`
+        unsafe { libc::free(bytes.cast()) };
+    }
 }
 
 fn byte(m: usize, at: usize) -> u8 {
@@ -181,13 +123,10 @@ pub fn release(m: usize) {
     if *count != 0 {
         return;
     }
-    let message = m as *mut c_void;
     // SAFETY: the registered deletions, on the message whose last reference this was
     unsafe {
         if kind(m) == EE_NETMSG_KIND_ENGINE {
             super::netrecord::free(m)
-        } else if let Some(g) = game() {
-            (g.free)(message)
         } else {
             crate::gamecpp::mrecord::free_record(m)
         }
@@ -196,7 +135,7 @@ pub fn release(m: usize) {
 
 /// `GetIsAvailableToSend()`: `EEMessage`'s `!gLocalPlayerOut || mCanSendWhenOut`, else `NEMessage`'s true.
 pub fn is_available_to_send(m: usize) -> bool {
-    if kind(m) != EE_NETMSG_KIND_GAME || game().is_some() {
+    if kind(m) != EE_NETMSG_KIND_GAME {
         return true;
     }
     // `mCanSendWhenOut` follows `mFastSelectionID`
@@ -208,7 +147,7 @@ pub fn can_send_while_paused(m: usize) -> bool {
     let t = message_type(m);
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).flags & EE_NETMSG_NE_PAUSED != 0,
-        EE_NETMSG_KIND_GAME if game().is_none() => ee_netmsg_record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
+        EE_NETMSG_KIND_GAME => ee_netmsg_record_flags(t) & EE_NETMSG_RECORD_PAUSED != 0,
         _ => false,
     }
 }
@@ -226,9 +165,7 @@ pub fn s2aw_id(m: usize, out: &mut c_ulong) -> bool {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(&mut super::netrecord::Native, m, out),
         // SAFETY: a live game message, a writable out
-        EE_NETMSG_KIND_GAME if game().is_none() => unsafe {
-            crate::gamecpp::mrecord::ee_gamecpp_mrecord_wait_id(m as *const c_void, out)
-        },
+        EE_NETMSG_KIND_GAME => unsafe { crate::gamecpp::mrecord::ee_gamecpp_mrecord_wait_id(m as *const c_void, out) },
         _ => false,
     }
 }
@@ -237,9 +174,7 @@ pub fn s2aw_id(m: usize, out: &mut c_ulong) -> bool {
 pub fn set_s2aw_id(m: usize, id: c_ulong) {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::set_s2aw_id(&mut super::netrecord::Native, m, id),
-        EE_NETMSG_KIND_GAME if game().is_none() => {
-            crate::gamecpp::mrecord::ee_gamecpp_mrecord_set_wait_id(m as *mut c_void, id)
-        }
+        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::ee_gamecpp_mrecord_set_wait_id(m as *mut c_void, id),
         _ => {}
     }
 }
@@ -248,7 +183,7 @@ pub fn set_s2aw_id(m: usize, id: c_ulong) {
 pub fn is_response(m: usize, other: usize) -> bool {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::is_response(&mut super::netrecord::Native, m, other),
-        EE_NETMSG_KIND_GAME if game().is_none() => {
+        EE_NETMSG_KIND_GAME => {
             crate::gamecpp::mrecord::ee_gamecpp_mrecord_is_response(m as *mut c_void, other as *mut c_void)
         }
         _ => false,
@@ -259,11 +194,7 @@ pub fn is_response(m: usize, other: usize) -> bool {
 pub fn export_size(m: usize) -> c_ulong {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::export_size(&mut super::netrecord::Native, m),
-        _ => match game() {
-            // SAFETY: the registered call on a live message
-            Some(g) => unsafe { (g.export_size)(m as *mut c_void) },
-            None => crate::gamecpp::mrecord::ee_gamecpp_msg_export_size(m as *mut c_void),
-        },
+        _ => crate::gamecpp::mrecord::ee_gamecpp_msg_export_size(m as *mut c_void),
     }
 }
 
@@ -276,143 +207,34 @@ pub unsafe fn export(m: usize, out: *mut *mut u8, size: *mut c_ulong) {
     unsafe {
         match kind(m) {
             EE_NETMSG_KIND_ENGINE => super::netrecord::export(&mut super::netrecord::Native, m, out, size),
-            _ => match game() {
-                Some(g) => (g.export)(m as *mut c_void, out, size),
-                None => crate::gamecpp::mrecord::ee_gamecpp_msg_export(m as *mut c_void, out, size),
-            },
+            _ => crate::gamecpp::mrecord::ee_gamecpp_msg_export(m as *mut c_void, out, size),
         }
     }
 }
 
-/// `GetMessageLabel()`: the type's label (an engine record's, a game record's), or a stand-in's.
+/// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
 pub fn label(m: usize) -> *const c_char {
     let t = message_type(m);
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).label,
-        _ => match game() {
-            // SAFETY: the registered call on a live message
-            Some(g) => unsafe { (g.label)(m as *mut c_void) },
-            None => ee_sim::netmsg::records::ee_netmsg_record_label(t),
-        },
+        _ => ee_sim::netmsg::records::ee_netmsg_record_label(t),
     }
 }
 
-/// `Execute()`: an engine record and a stand-in have no body; a game record runs its type's
+/// `Execute()`: an engine record has no body; a game record runs its type's
 /// ([`crate::gamecpp::mrecord::execute`], unframed).
 pub fn execute(m: usize) {
-    if kind(m) == EE_NETMSG_KIND_ENGINE || game().is_some() {
+    if kind(m) == EE_NETMSG_KIND_ENGINE {
         return;
     }
     crate::gamecpp::mrecord::execute(m, 0)
-}
-
-// ---- `NEMessage`'s members (lle/NEMessage.h's inline members call these; `m` a live message in each)
-
-/// `Reference()`.
-///
-/// # Safety
-/// `m` is a live message.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_reference(m: *mut c_void) {
-    reference(m as usize)
-}
-/// `Dereference()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_release(m: *mut c_void) {
-    release(m as usize)
-}
-/// `Execute()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_execute(m: *mut c_void) {
-    execute(m as usize)
-}
-/// `GetIsAvailableToSend()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_available(m: *const c_void) -> bool {
-    is_available_to_send(m as usize)
-}
-/// `GetCanSendWhilePaused()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_paused(m: *const c_void) -> bool {
-    can_send_while_paused(m as usize)
-}
-/// `GetCountsTowardsPlayerInputThrottle()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_throttle(m: *const c_void) -> bool {
-    counts_towards_throttle(m as usize)
-}
-/// `GetSendToAllAndWaitMessageID(out)`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`]; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_s2aw_id(m: *const c_void, out: *mut c_ulong) -> bool {
-    // SAFETY: the caller's out
-    s2aw_id(m as usize, unsafe { &mut *out })
-}
-/// `SetSendToAllAndWaitMessageID(id)`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_set_s2aw_id(m: *mut c_void, id: c_ulong) {
-    set_s2aw_id(m as usize, id)
-}
-/// `IsResponse(other)`.
-///
-/// # Safety
-/// `m` and `other` are live messages.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_is_response(m: *mut c_void, other: *mut c_void) -> bool {
-    is_response(m as usize, other as usize)
-}
-/// `ExportSize()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_export_size(m: *mut c_void) -> c_ulong {
-    export_size(m as usize)
-}
-/// `ExportMessage(out, size)`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`]; the outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_export(m: *mut c_void, out: *mut *mut u8, size: *mut c_ulong) {
-    // SAFETY: the caller's outs
-    unsafe { export(m as usize, out, size) }
-}
-/// `GetMessageLabel()`.
-///
-/// # Safety
-/// As [`ee_ne_msg_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_msg_label(m: *const c_void) -> *const c_char {
-    label(m as usize)
 }
 
 /// `NEMessage::ConvertMemoryToMessage(data)`: the registered builder's message (NULL for a type with none).
 ///
 /// # Safety
 /// `data` holds a received message (NULL fails the check).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ne_convert_memory(data: *mut u8) -> *mut c_void {
+pub(crate) unsafe fn convert_memory(data: *mut u8) -> *mut c_void {
     super::netrecord::verify_at(!data.is_null(), 31, c"inMemory != NULL");
     // SAFETY: the function's contract
     unsafe { ee_sim::netmsg::ne_records::ee_netmsg_build(data) }
@@ -732,7 +554,7 @@ pub unsafe extern "C" fn ee_lle_ne_queue_host(
                 bytes_delete(data);
                 size as isize
             }
-            O::MsgFromBytes => ee_ne_convert_memory(a as *mut u8) as isize,
+            O::MsgFromBytes => convert_memory(a as *mut u8) as isize,
             O::FileCreate => f::file_create(file) as isize,
             O::FileDelete => f::file_delete(file) as isize,
             O::FileOpen => f::file_open(file, b as c_ulong) as isize,

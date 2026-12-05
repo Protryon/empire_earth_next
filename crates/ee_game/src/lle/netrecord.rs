@@ -277,7 +277,7 @@ impl RecordCpp for Native {
     }
     fn message_from_memory(&mut self, data: *const u8) -> usize {
         // SAFETY: received bytes
-        unsafe { super::nemsg::ee_ne_convert_memory(data as *mut u8) as usize }
+        unsafe { super::nemsg::convert_memory(data as *mut u8) as usize }
     }
     fn record_new(&mut self, data: *mut u8) -> usize {
         // SAFETY: received bytes of an engine type
@@ -611,112 +611,6 @@ pub unsafe fn build<C: RecordCpp>(c: &mut C, data: *mut u8) -> usize {
 mod ffi {
     use super::Native as Ffi;
     use super::*;
-
-    /// `new NEMRecord(type, {values}, {strings})` (`NEMRecordValue`s: one `long long` each).
-    ///
-    /// # Safety
-    /// The arrays hold their counts; the strings are C texts.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_new(
-        message_type: u8,
-        values: *const i64,
-        value_count: usize,
-        strings: *const *const c_char,
-        string_count: usize,
-    ) -> *mut c_void {
-        let v = if value_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(values, value_count) } };
-        let s = if string_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(strings, string_count) } };
-        unsafe { new_filled(message_type, v, s) as *mut c_void }
-    }
-
-    /// `Field`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_field(record: *const c_void, index: u32, size: usize) -> *mut u8 {
-        field_at(&mut Ffi, record as usize, index, size)
-    }
-
-    /// `Value`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_value(record: *const c_void, index: u32) -> usize {
-        value(&mut Ffi, record as usize, index)
-    }
-
-    /// `GetString` (the `UWideString`'s address).
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_string(record: *const c_void, index: u32) -> *const c_void {
-        string(&mut Ffi, record as usize, index) as *const c_void
-    }
-
-    /// `GetSendToAllAndWaitMessageID`.
-    ///
-    /// # Safety
-    /// `out` is writable.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_s2aw_id(record: *const c_void, out: *mut c_ulong) -> bool {
-        s2aw_id(&mut Ffi, record as usize, unsafe { &mut *out })
-    }
-
-    /// `SetSendToAllAndWaitMessageID`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_set_s2aw_id(record: *mut c_void, id: c_ulong) {
-        set_s2aw_id(&mut Ffi, record as usize, id)
-    }
-
-    /// `IsResponse`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_is_response(record: *mut c_void, other: *mut c_void) -> bool {
-        is_response(&mut Ffi, record as usize, other as usize)
-    }
-
-    /// `AddPlayerInput`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_add_input(record: *mut c_void, input: *mut c_void) -> c_long {
-        add_player_input(&mut Ffi, record as usize, input as usize)
-    }
-
-    /// `GetNumberOfPlayerInputs`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_input_count(record: *const c_void) -> c_ulong {
-        Ffi.inputs_size(record as usize) as c_ulong
-    }
-
-    /// `GetPlayerInput`.
-    ///
-    /// # Safety
-    /// `out` is writable.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_input(record: *mut c_void, index: c_ulong, out: *mut *mut c_void) -> c_long {
-        let mut found = 0usize;
-        let r = player_input(&mut Ffi, record as usize, index, &mut found);
-        if r == OK {
-            unsafe { *out = found as *mut c_void };
-        }
-        r
-    }
-
-    /// `ExportSize`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_export_size(record: *mut c_void) -> c_ulong {
-        export_size(&mut Ffi, record as usize)
-    }
-
-    /// `ExportMessage`.
-    ///
-    /// # Safety
-    /// The outs are writable.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_export(record: *mut c_void, out_data: *mut *mut u8, out_size: *mut c_ulong) {
-        unsafe { export(&mut Ffi, record as usize, out_data, out_size) }
-    }
-
-    /// `ImportMessage`.
-    ///
-    /// # Safety
-    /// `data` holds a received message of the record's type.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_import(record: *mut c_void, data: *mut u8) {
-        unsafe { import(&mut Ffi, record as usize, data) }
-    }
 
     /// `BuildNEMessage`.
     ///

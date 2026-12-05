@@ -149,32 +149,3 @@ pub unsafe fn copy(p: *mut EeDx7Surface, target: H, from: *const f32, to: *const
         K_OK
     }
 }
-
-/// A memory surface as the store gate's digest reads it.
-#[repr(C)]
-pub struct EeDx7StoreSurface {
-    pub pixels: *const u8,
-    pub pixels_len: usize,
-    pub lock_count: c_ulong,
-    pub locked: bool,
-}
-
-/// The memory of surface `p` into `out`; false when it is not a memory surface.
-///
-/// # Safety
-/// `p` is a live surface, `out` valid.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7sf_store(p: *mut EeDx7Surface, out: *mut EeDx7StoreSurface) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        let Some(m) = (*p).store.as_ref() else { return false };
-        *out = EeDx7StoreSurface {
-            pixels: m.pixels.as_ptr(),
-            pixels_len: m.pixels.len(),
-            lock_count: m.lock_count,
-            locked: (*p).locked,
-        };
-    }
-    true
-}

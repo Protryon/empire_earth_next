@@ -210,8 +210,7 @@ pub const EE_WON_REQOP_SERVER_ERROR: i32 = 3;
 ///
 /// # Safety
 /// `op` came from a Rust op constructor (or is NULL) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_free(op: *mut EeWonReqOp) {
+pub unsafe fn ee_won_reqop_free(op: *mut EeWonReqOp) {
     if !op.is_null() {
         drop(unsafe { Box::from_raw(op) });
     }
@@ -221,8 +220,7 @@ pub unsafe extern "C" fn ee_won_reqop_free(op: *mut EeWonReqOp) {
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_length_field_size(op: *const EeWonReqOp) -> u8 {
+pub unsafe fn ee_won_reqop_length_field_size(op: *const EeWonReqOp) -> u8 {
     unsafe { (*op).op.length_field_size() }
 }
 
@@ -231,8 +229,7 @@ pub unsafe extern "C" fn ee_won_reqop_length_field_size(op: *const EeWonReqOp) -
 ///
 /// # Safety
 /// `op` is a live op; `finish` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_run_hook(op: *mut EeWonReqOp, auth_type: i32, finish: *mut i32) -> bool {
+pub unsafe fn ee_won_reqop_run_hook(op: *mut EeWonReqOp, auth_type: i32, finish: *mut i32) -> bool {
     let op = unsafe { &mut (*op).op };
     if let Some(s) = op.refuses(auth_type) {
         unsafe { *finish = s };
@@ -246,13 +243,7 @@ pub unsafe extern "C" fn ee_won_reqop_run_hook(op: *mut EeWonReqOp, auth_type: i
 ///
 /// # Safety
 /// `op` is a live op; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_bytes(
-    op: *const EeWonReqOp,
-    which: i32,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> bool {
+pub unsafe fn ee_won_reqop_bytes(op: *const EeWonReqOp, which: i32, sink: EeWonByteSink, context: *mut c_void) -> bool {
     match unsafe { (*op).op.bytes(which) } {
         Some(b) => {
             unsafe { sink(context, b.as_ptr(), b.len()) };
@@ -266,8 +257,7 @@ pub unsafe extern "C" fn ee_won_reqop_bytes(
 ///
 /// # Safety
 /// `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reqop_num(op: *const EeWonReqOp, which: i32) -> i64 {
+pub unsafe fn ee_won_reqop_num(op: *const EeWonReqOp, which: i32) -> i64 {
     unsafe { (*op).op.num(which) }
 }
 

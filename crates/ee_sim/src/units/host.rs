@@ -426,10 +426,6 @@ pub mod game {
     use crate::units::patrol_group as pg;
     use crate::world::layout::layout;
 
-    fn pg_of(route: u64) -> *mut pg::EeUnitsPatrolGroup {
-        route as usize as *mut pg::EeUnitsPatrolGroup
-    }
-
     /// The player's id (`mPlayerID`)
     fn player_id(player: HostRef) -> u32 {
         // SAFETY: as view_of's; the player is live
@@ -503,7 +499,7 @@ pub mod game {
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             // SAFETY: a goal the host created and nothing consumed: its `mKind`
-            unsafe { crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize) }
+            crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize)
         }
         fn goal_release(&mut self, goal: GoalHandle) {
             // SAFETY: as above; the handle is consumed
@@ -573,8 +569,7 @@ pub mod game {
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);
             let (x, y) = view_of(target, |u| u.tile_xy()).unwrap_or((0, 0));
-            // SAFETY: the unit's live patrol group
-            unsafe { pg::ee_units_pg_add_point(pg_of(route), x as f32, y as f32, player_id(player)) }
+            pg::game_add_point(route, x as f32, y as f32, player_id(player))
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             HostRef(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0) as usize as *mut c_void)
@@ -612,15 +607,13 @@ pub mod game {
         fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
             let object = crate::units::ffi::ee_units_resolve(unit);
             let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);
-            // SAFETY: the unit's live patrol group, the point after the unit
-            unsafe { pg::ee_units_pg_insert_at(pg_of(route), x, y, player_id(player), object) }
+            pg::game_insert_at(route, x, y, player_id(player), object as usize as u64)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
             HostRef(uh::unit_goal_patrol_route(&mut UhGame, unit) as usize as *mut c_void)
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            // SAFETY: a live patrol group
-            unsafe { pg::ee_units_pg_add_point(route.0.cast(), x, y, player_id(player)) }
+            pg::game_add_point(route.0 as usize as u64, x, y, player_id(player))
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
@@ -813,7 +806,7 @@ pub mod game {
             let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
             p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
                 // SAFETY: the node's live data record
-                unsafe { crate::tech::nodes::ee_tech_node_classes_contains(d.ptr(), unit_type as std::os::raw::c_long) }
+                unsafe { &*d.ptr() }.contains_class(unit_type as std::os::raw::c_long)
             })
         }
         fn unit_power(&mut self, unit: u32) -> i64 {
@@ -948,10 +941,9 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe {
-                    crate::units::goals::ee_units_gq_timer(*q, 2, 0);
-                    crate::units::goals::ee_units_gq_timer(*q, 1, ms as i32 as std::os::raw::c_long);
-                }
+                let q = unsafe { &mut **q };
+                q.reset_timer();
+                q.add_time_now(ms as i32 as std::os::raw::c_long);
             }
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
@@ -996,7 +988,7 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe { crate::units::goals::ee_units_gq_clear(*q) };
+                unsafe { crate::units::goals::EeUnitsGoalQueue::clear(*q, &mut crate::units::goals::Goals) };
             }
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {

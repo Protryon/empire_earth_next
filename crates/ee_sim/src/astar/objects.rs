@@ -10,17 +10,13 @@
 
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_kinds::{
-    ee_astar_choke_free, ee_astar_choke_init, ee_astar_path_area_free, ee_astar_path_area_init, EeAStarChokeRecord,
-    EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
+    EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
 };
 use crate::astar::cm::EeAStarCmTable;
 use crate::astar::cm_io::EeAStarCmLayout;
-use crate::astar::continent::{ee_astar_continent_free, ee_astar_continent_init, EeAStarContinentRecord};
+use crate::astar::continent::EeAStarContinentRecord;
 use crate::astar::ffi::EeSparseArray;
-use crate::astar::sector_rec::{
-    ee_astar_sector_free, ee_astar_sector_init, ee_astar_sub_sector_free, ee_astar_sub_sector_init,
-    EeAStarSectorRecord, EeAStarSubSectorRecord,
-};
+use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 use std::mem::offset_of;
 
 /// `EEAIArea`: the record, then `mTiles`' handle (`U2DSparseArrayPointContainer`, a handle and no vtable).
@@ -112,38 +108,16 @@ fn boxed<T>(v: T) -> u64 {
 /// A new object of table `t`'s kind; its handle.
 pub fn new_object(t: EeAStarCmTable) -> u64 {
     use EeAStarCmTable as T;
-    // SAFETY: each `init` writes the whole record it is given
-    unsafe {
-        match t {
-            T::Continents => {
-                let mut o = Box::new(EeAStarContinentObj { base: area_base(), rec: std::mem::zeroed() });
-                ee_astar_continent_init(&mut o.rec);
-                Box::into_raw(o) as u64
-            }
-            T::PathAreas => {
-                let mut o = Box::new(EeAStarPathAreaObj { base: area_base(), rec: std::mem::zeroed() });
-                ee_astar_path_area_init(&mut o.rec);
-                Box::into_raw(o) as u64
-            }
-            T::Forests => boxed(EeAStarForestObj { base: area_base(), rec: EeAStarForestRecord::default() }),
-            T::Hills => boxed(EeAStarHillObj { base: area_base(), rec: EeAStarHillRecord::default() }),
-            T::ChokePoints => {
-                let mut o = Box::new(EeAStarChokeObj { base: area_base(), rec: std::mem::zeroed() });
-                ee_astar_choke_init(&mut o.rec);
-                Box::into_raw(o) as u64
-            }
-            T::RectangleAreas => boxed(EeAStarRectObj { base: area_base(), rec: EeAStarRectRecord::default() }),
-            T::PathSectors => {
-                let mut o = Box::new(EeAStarSectorObj { rec: std::mem::zeroed() });
-                ee_astar_sector_init(&mut o.rec);
-                Box::into_raw(o) as u64
-            }
-            T::PathSubSectors => {
-                let mut o =
-                    Box::new(EeAStarSubSectorObj { rec: std::mem::zeroed(), tiles: ee_base::sparse::ee_sparse_new() });
-                ee_astar_sub_sector_init(&mut o.rec);
-                Box::into_raw(o) as u64
-            }
+    match t {
+        T::Continents => boxed(EeAStarContinentObj { base: area_base(), rec: EeAStarContinentRecord::new() }),
+        T::PathAreas => boxed(EeAStarPathAreaObj { base: area_base(), rec: EeAStarPathAreaRecord::new() }),
+        T::Forests => boxed(EeAStarForestObj { base: area_base(), rec: EeAStarForestRecord::default() }),
+        T::Hills => boxed(EeAStarHillObj { base: area_base(), rec: EeAStarHillRecord::default() }),
+        T::ChokePoints => boxed(EeAStarChokeObj { base: area_base(), rec: EeAStarChokeRecord::new() }),
+        T::RectangleAreas => boxed(EeAStarRectObj { base: area_base(), rec: EeAStarRectRecord::default() }),
+        T::PathSectors => boxed(EeAStarSectorObj { rec: EeAStarSectorRecord::new() }),
+        T::PathSubSectors => {
+            boxed(EeAStarSubSectorObj { rec: EeAStarSubSectorRecord::new(), tiles: ee_base::sparse::ee_sparse_new() })
         }
     }
 }
@@ -170,19 +144,19 @@ pub unsafe fn delete_object(t: EeAStarCmTable, h: u64) {
     match t {
         T::Continents => {
             let mut o = Box::from_raw(h as *mut EeAStarContinentObj);
-            ee_astar_continent_free(&mut o.rec);
+            o.rec.free();
             free_area(&mut o.base);
         }
         T::PathAreas => {
             let mut o = Box::from_raw(h as *mut EeAStarPathAreaObj);
-            ee_astar_path_area_free(&mut o.rec);
+            o.rec.free();
             free_area(&mut o.base);
         }
         T::Forests => free_area(&mut Box::from_raw(h as *mut EeAStarForestObj).base),
         T::Hills => free_area(&mut Box::from_raw(h as *mut EeAStarHillObj).base),
         T::ChokePoints => {
             let mut o = Box::from_raw(h as *mut EeAStarChokeObj);
-            ee_astar_choke_free(&mut o.rec);
+            o.rec.free();
             free_area(&mut o.base);
         }
         T::RectangleAreas => free_area(&mut Box::from_raw(h as *mut EeAStarRectObj).base),
@@ -195,40 +169,18 @@ pub unsafe fn delete_object(t: EeAStarCmTable, h: u64) {
                     delete_object(T::PathSubSectors, s.sub);
                 }
             }
-            ee_astar_sector_free(&mut o.rec);
+            o.rec.free();
         }
         T::PathSubSectors => {
             let mut o = Box::from_raw(h as *mut EeAStarSubSectorObj);
-            ee_astar_sub_sector_free(&mut o.rec);
+            o.rec.free();
             ee_base::sparse::ee_sparse_free(o.tiles);
         }
     }
 }
 
-/// The objects' layout (the C++ checks its classes against it: EEAIRegisterContinentState).
-#[no_mangle]
-pub extern "C" fn ee_astar_cm_layout() -> EeAStarCmLayout {
-    LAYOUT
-}
-
-/// A new object of table `t` (`EeAStarCmTable`); its address (the C++ classes' `New`).
-#[no_mangle]
-pub extern "C" fn ee_astar_object_new(t: EeAStarCmTable) -> u64 {
-    new_object(t)
-}
-
-/// Frees object `h` of table `t` (the C++ classes' `Delete`).
-///
-/// # Safety
-/// As [`delete_object`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_object_delete(t: EeAStarCmTable, h: u64) {
-    delete_object(t, h)
-}
-
 /// The size of table `t`'s object (the C++ headers check their classes against it at load: `sizeof` must match).
-#[no_mangle]
-pub extern "C" fn ee_astar_object_size(t: EeAStarCmTable) -> usize {
+pub fn ee_astar_object_size(t: EeAStarCmTable) -> usize {
     use EeAStarCmTable as T;
     match t {
         T::Continents => std::mem::size_of::<EeAStarContinentObj>(),

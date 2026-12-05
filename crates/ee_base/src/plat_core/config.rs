@@ -11,12 +11,13 @@
 //! `parse` and `render` are pure and carry the format; `Store` is the tree and its file, and takes the file's path,
 //! so tests use their own files; the exported functions at the end use one shared `Store` under a lock.
 
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, c_int};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
-use crate::plat_core::c_text::{bytes, terminated};
+use crate::plat_core::c_text::bytes;
 use crate::yaml::{self, Tree};
 
 // ---- the tree
@@ -295,41 +296,26 @@ fn parse_int(text: &[u8]) -> Option<i32> {
 
 const SEPARATOR: u8 = if cfg!(windows) { b'\\' } else { b'/' };
 
-fn c_string(path: &[u8]) -> Vec<u8> {
-    terminated(path)
+fn os_path(path: &[u8]) -> Option<PathBuf> {
+    let end = path.iter().position(|&b| b == 0).unwrap_or(path.len());
+    let slice = &path[..end];
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(slice)))
+    }
+    #[cfg(windows)]
+    {
+        std::str::from_utf8(slice).ok().map(PathBuf::from)
+    }
 }
 
 fn read_file(path: &[u8]) -> Option<Vec<u8>> {
-    let c_path = c_string(path);
-    // SAFETY: both arguments are NUL-terminated.
-    let file = unsafe { libc::fopen(c_path.as_ptr().cast(), c"rb".as_ptr()) };
-    if file.is_null() {
-        return None;
-    }
-    let mut data = Vec::new();
-    let mut buffer = [0u8; 16 * 1024];
-    loop {
-        // SAFETY: `buffer` is writable for its length; `file` is open.
-        let n = unsafe { libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), file) };
-        data.extend_from_slice(&buffer[..n]);
-        if n == 0 {
-            break;
-        }
-    }
-    // SAFETY: `file` is open.
-    unsafe { libc::fclose(file) };
-    Some(data)
+    std::fs::read(os_path(path)?).ok()
 }
 
 fn file_exists(path: &[u8]) -> bool {
-    let c_path = c_string(path);
-    // SAFETY: both arguments are NUL-terminated.
-    let file = unsafe { libc::fopen(c_path.as_ptr().cast(), c"rb".as_ptr()) };
-    if !file.is_null() {
-        // SAFETY: just opened.
-        unsafe { libc::fclose(file) };
-    }
-    !file.is_null()
+    os_path(path).is_some_and(|p| p.is_file())
 }
 
 /// How long a replace waits for another process to let go of the file (Windows), in 10 ms steps.
@@ -337,27 +323,26 @@ fn file_exists(path: &[u8]) -> bool {
 const REPLACE_TRIES: u32 = 50;
 
 /// Replaces `path` with `temporary`. Another process that has the file open without delete sharing (a virus
-/// scanner, the search indexer, a reader such as an editor or a test's dump) makes MoveFileEx fail with access
+/// scanner, the search indexer, a reader such as an editor or a test's dump) makes rename fail with access
 /// denied or a sharing violation for as long as it holds it: the replace is retried for up to half a second then
 /// (`write_file` then rewrites the file in place).
 #[cfg(windows)]
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
-    use windows_sys::Win32::Foundation::{
-        GetLastError, ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+    let (Some(from), Some(to)) = (os_path(temporary), os_path(path)) else {
+        return false;
     };
-    use windows_sys::Win32::Storage::FileSystem::{MoveFileExA, MOVEFILE_REPLACE_EXISTING};
-    let (from, to) = (c_string(temporary), c_string(path));
     for _ in 0..REPLACE_TRIES {
-        // SAFETY: both are NUL-terminated.
-        if unsafe { MoveFileExA(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) } != 0 {
-            return true;
+        match std::fs::rename(&from, &to) {
+            Ok(()) => return true,
+            Err(e) => {
+                let error = e.raw_os_error().unwrap_or(0) as u32;
+                if error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
-        // SAFETY: no arguments.
-        let error = unsafe { GetLastError() };
-        if error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     false
 }
@@ -379,59 +364,46 @@ fn retry_replace(tries: u32, mut replace: impl FnMut() -> bool) -> bool {
 
 #[cfg(unix)]
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
-    let (from, to) = (c_string(temporary), c_string(path));
-    // SAFETY: both are NUL-terminated.
-    unsafe { libc::rename(from.as_ptr().cast(), to.as_ptr().cast()) == 0 }
+    let (Some(from), Some(to)) = (os_path(temporary), os_path(path)) else {
+        return false;
+    };
+    std::fs::rename(from, to).is_ok()
 }
 
 /// Writes the file through "<file>.new", which then replaces it.
 fn write_file(path: &[u8], data: &[u8]) -> bool {
     let mut temporary = path.to_vec();
     temporary.extend_from_slice(b".new");
-    let c_temporary = c_string(&temporary);
-    // SAFETY: both arguments are NUL-terminated.
-    let file = unsafe { libc::fopen(c_temporary.as_ptr().cast(), c"wb".as_ptr()) };
-    if file.is_null() {
+    let Some(temp_path) = os_path(&temporary) else {
+        return false;
+    };
+    if std::fs::write(&temp_path, data).is_err() {
         return false;
     }
-    // SAFETY: `data` is readable for its length and `file` is open until the fclose.
-    let written = unsafe { libc::fwrite(data.as_ptr().cast(), 1, data.len(), file) } == data.len();
-    let flushed = unsafe { libc::fflush(file) } == 0;
-    let closed = unsafe { libc::fclose(file) } == 0;
-    if written && flushed && closed && replace_file(&temporary, path) {
+    if replace_file(&temporary, path) {
         return true;
     }
-    // SAFETY: NUL-terminated.
-    unsafe { libc::remove(c_temporary.as_ptr().cast()) };
+    let _ = std::fs::remove_file(&temp_path);
     // a file another process keeps open without delete sharing cannot be replaced, but one that shares writing
     // (as scanners and the C runtime's readers do) can still be rewritten in place
-    written && flushed && closed && write_in_place(path, data)
+    write_in_place(path, data)
 }
 
 /// Rewrites the file itself (no replace): the last resort when another process holds it.
 fn write_in_place(path: &[u8], data: &[u8]) -> bool {
-    let c_path = c_string(path);
-    // SAFETY: both arguments are NUL-terminated.
-    let file = unsafe { libc::fopen(c_path.as_ptr().cast(), c"wb".as_ptr()) };
-    if file.is_null() {
-        return false;
-    }
-    // SAFETY: `data` is readable for its length and `file` is open until the fclose.
-    let written = unsafe { libc::fwrite(data.as_ptr().cast(), 1, data.len(), file) } == data.len();
-    let flushed = unsafe { libc::fflush(file) } == 0;
-    let closed = unsafe { libc::fclose(file) } == 0;
-    written && flushed && closed
+    os_path(path).is_some_and(|p| std::fs::write(p, data).is_ok())
 }
 
-fn getenv(name: &CStr) -> Option<Vec<u8>> {
-    // SAFETY: a NUL-terminated name; the value is copied before anything can change it.
-    let text = unsafe { libc::getenv(name.as_ptr()) };
-    if text.is_null() {
-        return None;
-    }
-    // SAFETY: a C string from getenv.
-    let value = unsafe { CStr::from_ptr(text) }.to_bytes();
-    (!value.is_empty()).then(|| value.to_vec())
+fn getenv(name: &str) -> Option<Vec<u8>> {
+    let val = std::env::var_os(name)?;
+    #[cfg(unix)]
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt;
+        val.as_bytes().to_vec()
+    };
+    #[cfg(windows)]
+    let bytes = val.into_string().ok()?.into_bytes();
+    (!bytes.is_empty()).then_some(bytes)
 }
 
 /// The data root's config.yaml, as a native path.
@@ -460,68 +432,36 @@ fn primary_path() -> Vec<u8> {
 fn user_directory() -> Option<Vec<u8>> {
     #[cfg(windows)]
     {
-        let mut path = getenv(c"APPDATA")?;
+        let mut path = getenv("APPDATA")?;
         path.extend_from_slice(b"\\Empire Earth AoC");
         Some(path)
     }
     #[cfg(target_os = "macos")]
     {
-        let mut path = getenv(c"HOME")?;
+        let mut path = getenv("HOME")?;
         path.extend_from_slice(b"/Library/Application Support/Empire Earth AoC");
         Some(path)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        if let Some(config) = getenv(c"XDG_CONFIG_HOME").filter(|c| c.first() == Some(&b'/')) {
+        if let Some(config) = getenv("XDG_CONFIG_HOME").filter(|c| c.first() == Some(&b'/')) {
             let mut path = config;
             path.extend_from_slice(b"/empire-earth-aoc");
             return Some(path);
         }
-        let mut path = getenv(c"HOME")?;
+        let mut path = getenv("HOME")?;
         path.extend_from_slice(b"/.config/empire-earth-aoc");
         Some(path)
     }
 }
 
-#[cfg(windows)]
-fn create_directory(path: &[u8]) -> bool {
-    extern "C" {
-        fn _errno() -> *mut c_int;
-    }
-    let c_path = c_string(path);
-    // SAFETY: NUL-terminated; `_errno` returns this thread's errno.
-    unsafe { libc::mkdir(c_path.as_ptr().cast()) == 0 || *_errno() == libc::EEXIST }
-}
-
-#[cfg(unix)]
-fn create_directory(path: &[u8]) -> bool {
-    let c_path = c_string(path);
-    // SAFETY: NUL-terminated.
-    unsafe {
-        libc::mkdir(c_path.as_ptr().cast(), 0o700) == 0
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST)
-    }
-}
-
-/// Every directory of `path`, the drive of a Windows path left out.
+/// Every directory of `path`.
 fn make_directories(path: &[u8]) -> bool {
-    for i in 1..=path.len() {
-        if i < path.len() && path[i] != b'/' && path[i] != b'\\' {
-            continue;
-        }
-        let prefix = &path[..i];
-        if prefix.len() == 2 && prefix[1] == b':' {
-            continue; // a Windows drive
-        }
-        if !create_directory(prefix) {
-            return false;
-        }
-    }
-    true
+    os_path(path).is_some_and(|p| std::fs::create_dir_all(p).is_ok())
 }
 
 fn choose_path() -> Vec<u8> {
-    if let Some(path) = getenv(c"EE_CONFIG") {
+    if let Some(path) = getenv("EE_CONFIG") {
         return path;
     }
     let primary = primary_path();
@@ -576,7 +516,7 @@ impl Store {
         let Some(mut user) = user_directory() else {
             return false;
         };
-        if getenv(c"EE_CONFIG").is_some() || !make_directories(&user) {
+        if getenv("EE_CONFIG").is_some() || !make_directories(&user) {
             return false;
         }
         user.push(SEPARATOR);
@@ -663,13 +603,7 @@ fn as_c_text(value: &[u8]) -> &[u8] {
     value.split(|&c| c == 0).next().unwrap_or(&[])
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigGetString(
-    block: *const c_char,
-    key: *const c_char,
-    out: *mut c_char,
-    size: u32,
-) -> c_int {
+pub unsafe fn PlatConfigGetString(block: *const c_char, key: *const c_char, out: *mut c_char, size: u32) -> c_int {
     if key.is_null() || out.is_null() || size == 0 {
         return 0;
     }
@@ -679,8 +613,7 @@ pub unsafe extern "C" fn PlatConfigGetString(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *mut i32) -> c_int {
+pub unsafe fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *mut i32) -> c_int {
     if out.is_null() || key.is_null() {
         return 0;
     }
@@ -700,43 +633,28 @@ pub unsafe extern "C" fn PlatConfigGetInt(block: *const c_char, key: *const c_ch
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetString(block: *const c_char, key: *const c_char, value: *const c_char) -> c_int {
+pub unsafe fn PlatConfigSetString(block: *const c_char, key: *const c_char, value: *const c_char) -> c_int {
     with_store(|store| store.set(bytes(block), bytes(key), bytes(value).to_vec(), false)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetInt(block: *const c_char, key: *const c_char, value: i32) -> c_int {
+pub unsafe fn PlatConfigSetInt(block: *const c_char, key: *const c_char, value: i32) -> c_int {
     with_store(|store| store.set(bytes(block), bytes(key), value.to_string().into_bytes(), true)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetBool(block: *const c_char, key: *const c_char, value: c_int) -> c_int {
+pub unsafe fn PlatConfigSetBool(block: *const c_char, key: *const c_char, value: c_int) -> c_int {
     let text = if value != 0 { &b"true"[..] } else { &b"false"[..] };
     with_store(|store| store.set(bytes(block), bytes(key), text.to_vec(), true)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigDelete(block: *const c_char, key: *const c_char) -> c_int {
+pub unsafe fn PlatConfigDelete(block: *const c_char, key: *const c_char) -> c_int {
     let key = (!key.is_null()).then(|| bytes(key));
     with_store(|store| store.delete(bytes(block), key)) as c_int
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigGetPath(out: *mut c_char, size: u32) -> u32 {
-    with_store(|store| {
-        if out.is_null() || store.path.len() + 1 > size as usize {
-            return 0;
-        }
-        std::ptr::copy_nonoverlapping(store.path.as_ptr(), out.cast::<u8>(), store.path.len());
-        *out.add(store.path.len()) = 0;
-        store.path.len() as u32
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plat_core::c_text::terminated;
     use crate::plat_core::{test_dir, test_globals, test_set_env};
 
     fn parsed(text: &[u8]) -> Node {
@@ -1327,10 +1245,6 @@ top: 3
         unsafe {
             *STORE.lock().unwrap() = None;
             let mut out = [0 as c_char; 260];
-            let n = PlatConfigGetPath(out.as_mut_ptr(), 260) as usize;
-            let got: Vec<u8> = out[..n].iter().map(|&c| c as u8).collect();
-            assert_eq!(got, path.to_str().unwrap().as_bytes());
-            assert_eq!(PlatConfigGetPath(out.as_mut_ptr(), 1), 0);
 
             let mut number = 0;
             assert_eq!(PlatConfigGetInt(c"A".as_ptr(), c"B".as_ptr(), &mut number), 1);

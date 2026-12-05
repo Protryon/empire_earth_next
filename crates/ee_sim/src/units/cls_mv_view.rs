@@ -87,7 +87,7 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i64::from(unsafe { crate::units::goal_obj::goal_kind_at(b as usize) })
+            i64::from(crate::units::goal_obj::goal_kind_at(b as usize))
         }
         EE_UNITS_CLS_MV_RESOURCE_IS_WOOD => i64::from(o()?.resource_type() == RESOURCE_WOOD),
         EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC => i64::from(air_traffic(&u()?)? != 0),
@@ -95,7 +95,7 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
         EE_UNITS_CLS_CR_ATC_SLOTS => {
             let atc = air_traffic(&u()?)?;
             // SAFETY: the player's live air traffic state
-            unsafe { crate::units::atc::ee_units_atc_slot_count(atc as usize as *const _) as u64 as i64 }
+            unsafe { (*(atc as usize as *const crate::units::atc::EeUnitsAtc)).slot_count() as u64 as i64 }
         }
         EE_UNITS_CLS_ST_CINEMATIC_INTERVAL => i64::from(WorldView::global(&t)?.in_cinematic()),
         EE_UNITS_CLS_ST_CLOAKED_ENEMY => {
@@ -195,7 +195,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
                 let t = WorldRead::begin();
                 let atc = air_traffic(&UnitView::of(&t, a)?)?;
                 drop(t);
-                let airport = crate::units::atc::ee_units_atc_slot_airport(atc as usize as *const _, 0);
+                let airport = (*(atc as usize as *const crate::units::atc::EeUnitsAtc)).slot_airport(0);
                 ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, u, airport as usize as i64, 0, 0);
             }
             EE_UNITS_CLS_LV_LINK_PART => {

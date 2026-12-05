@@ -182,8 +182,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// The pointers are the caller's live points and float.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_lf_ballistic_pitch(
+    pub unsafe fn ee_units_lf_ballistic_pitch(
         unit: u64,
         stats: u64,
         from: *const [f32; 3],
@@ -207,8 +206,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `point` holds three floats.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_lf_attach_point(unit: u64, point: *mut [f32; 3]) -> u8 {
+    pub unsafe fn ee_units_lf_attach_point(unit: u64, point: *mut [f32; 3]) -> u8 {
         let (found, p) = approach_attach_point(&mut game_host(), unit);
         // SAFETY: the caller's contract
         unsafe { *point = p };

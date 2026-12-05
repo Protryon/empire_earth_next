@@ -12,13 +12,13 @@
 //!
 //! The child window set is a `BTreeSet` of addresses: the original's `std::set<Window*>` ordered by pointer.
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 
 use crate::guictl::EeWonRect4;
 use crate::guievent;
 use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp as Op};
+use crate::handles::{self, HandleTable, Handled, StateCell};
 
 /// `Window::WindowState`.
 pub const EE_WON_WIN_OPEN: i32 = 0;
@@ -251,9 +251,16 @@ struct State {
 
 /// The Rust Window.
 pub struct EeWonWindow {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    st: RefCell<State>,
+    st: StateCell<State>,
+}
+
+static WINDOWS: HandleTable<EeWonWindow> = HandleTable::new(27);
+impl Handled for EeWonWindow {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &WINDOWS
+    }
 }
 
 impl EeWonWindow {
@@ -261,9 +268,9 @@ impl EeWonWindow {
     /// 0..64000.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonWindow {
-            comp,
+            comp: comp as usize,
             host,
-            st: RefCell::new(State {
+            st: StateCell::new(State {
                 window_state: EE_WON_WIN_CLOSED,
                 mouse_x: 0,
                 mouse_y: 0,
@@ -306,8 +313,7 @@ impl EeWonWindow {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's window; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -714,11 +720,49 @@ impl EeWonWindow {
         use EeWonWinField as F;
         let s = self.st.borrow();
         let b = isize::from;
-        if !(F::State as i32..=F::ChildCount as i32).contains(&f) {
+        const ALL: [F; 38] = [
+            F::State,
+            F::MouseX,
+            F::MouseY,
+            F::KeyMod,
+            F::MouseDown0,
+            F::MouseDown1,
+            F::MouseDown2,
+            F::InClient,
+            F::CurrentCursor,
+            F::NativeCursorShowing,
+            F::DownTick0,
+            F::DownTick1,
+            F::DownTick2,
+            F::Double0,
+            F::Double1,
+            F::Double2,
+            F::DetectDouble,
+            F::DoubleX,
+            F::DoubleY,
+            F::LastMoveTick,
+            F::MinWidth,
+            F::MinHeight,
+            F::MaxWidth,
+            F::MaxHeight,
+            F::NeedResize,
+            F::NewWidth,
+            F::NewHeight,
+            F::ResizeDelay,
+            F::LastResizeTick,
+            F::LastCheckCursorTick,
+            F::SuspendRootResize,
+            F::Style,
+            F::IsPopup,
+            F::OneComponent,
+            F::MinimizeOnRestore,
+            F::Parent,
+            F::IsShowing,
+            F::ChildCount,
+        ];
+        let Some(&field) = usize::try_from(f - 1).ok().and_then(|i| ALL.get(i)) else {
             return 0;
-        }
-        // SAFETY: in the enum's range (checked above); the enum is repr(u32) with consecutive values
-        let field: F = unsafe { std::mem::transmute::<u32, F>(f as u32) };
+        };
         match field {
             F::State => s.window_state as isize,
             F::MouseX => s.mouse_x as isize,
@@ -837,33 +881,35 @@ impl EeWonWindow {
 }
 
 /// A new Rust Window for the C++ `window`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_win_new(window: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWindow {
-    Box::into_raw(Box::new(EeWonWindow::new(window, host)))
+pub fn ee_won_win_new(window: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWindow {
+    handles::insert(EeWonWindow::new(window, host))
 }
 
 /// The window's object freed (the child set with it).
-///
-/// # Safety
-/// `win` came from `ee_won_win_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_free(win: *mut EeWonWindow) {
-    if !win.is_null() {
-        // SAFETY: the contract
-        crate::gamewin::unbind(unsafe { (*win).comp } as isize);
-        // SAFETY: the contract
-        unsafe { drop(Box::from_raw(win)) };
+pub fn ee_won_win_free(win: *mut EeWonWindow) {
+    if let Some(w) = handles::remove::<EeWonWindow>(win as usize) {
+        crate::gamewin::unbind(w.comp as isize);
     }
 }
 
-/// One of Window's methods (`EeWonWinCall`).
-///
-/// # Safety
-/// `win` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_call(win: *const EeWonWindow, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*win).call(call, a, b) }
+/// Safe internal window font lookup.
+pub(crate) fn win_get_font(
+    win: *const EeWonWindow,
+    map: *mut crate::fontmap::EeWonFontMap,
+    desc: isize,
+    face: &[u8],
+    style: i32,
+    size: i32,
+) -> isize {
+    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| {
+        // SAFETY: `face` is a valid slice
+        unsafe { w.get_font(map, desc, face.as_ptr(), face.len(), style, size) }
+    })
+}
+
+/// One of Window's methods (`EeWonWinCall`) on the window `win` (0 when it is gone).
+pub fn ee_won_win_call(win: crate::handles::Handle<EeWonWindow>, call: EeWonWinCall, a: isize, b: isize) -> isize {
+    win.get().map_or(0, |w| w.call(call, a, b))
 }
 
 impl EeWonWindow {
@@ -915,14 +961,13 @@ pub(crate) unsafe fn game_root(
     d: isize,
 ) -> isize {
     use crate::compobj::{ee_won_comp_call, host, EeWonCompCall as K};
-    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
+    use crate::ctobj::{ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
     use crate::rootobj::{ee_won_root_call, EeWonRootCall as R};
     use EeWonWinRoot as W;
-    // SAFETY (the three): the contract; each call re-enters through its object's own entry
-    let rc = |k: R, a: isize, b: isize, c: isize| unsafe { ee_won_root_call(obj, k, a, b, c) };
+    let rc = |k: R, a: isize, b: isize, c: isize| ee_won_root_call(obj, k, a, b, c);
+    // SAFETY: the contract; each call re-enters through its object's own entry
     let kc = |k: K, a: isize, b: isize| unsafe { ee_won_comp_call(comp as *mut c_void, host(), k, a, b, 0) };
-    let ct =
-        |k: T, a: isize| unsafe { ee_won_ct_call(crate::compmem::get(comp).ct as *const EeWonContainer, k, a, 0, 0) };
+    let ct = |k: T, a: isize| ct_call(crate::compmem::get(comp).ct as *const EeWonContainer, k, a, 0, 0);
     let m = crate::compmem::get(comp);
     match call {
         W::SetSize => kc(K::SetSize, b, c),
@@ -956,32 +1001,9 @@ pub(crate) unsafe fn game_root(
     }
 }
 
-/// `Window::GetFont`'s font (unheld: the C++ wraps it in its SmartPtr).
-///
-/// # Safety
-/// `win` is live; `map` is the window's font map; `desc` the `FontDescriptor*`; `face` its face's `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_get_font(
-    win: *const EeWonWindow,
-    map: *mut crate::fontmap::EeWonFontMap,
-    desc: isize,
-    face: *const u8,
-    n: usize,
-    style: i32,
-    size: i32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { (*win).get_font(map, desc, face, n, style, size) }
-}
-
 /// `Window::Create`: the manager's default icon when the window has none, then the create.
-///
-/// # Safety
-/// `win` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_create(win: *const EeWonWindow, width: i32, height: i32) {
-    // SAFETY: live (the contract)
-    let w = unsafe { &*win };
+pub fn ee_won_win_create(win: *const EeWonWindow, width: i32, height: i32) {
+    let Some(w) = handles::lookup::<EeWonWindow>(win as usize) else { return };
     if w.op(Op::WinHasIcon, 0, 0, 0, 0) == 0 {
         w.op(Op::WinIconDefault, 0, 0, 0, 0);
     }

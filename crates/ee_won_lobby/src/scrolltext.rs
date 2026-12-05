@@ -171,8 +171,7 @@ impl EeWonScrollText {
                 0
             }
             Op::BasePaint => {
-                // SAFETY: the live component; `a` its paint's Graphics
-                unsafe { ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0) };
+                ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0);
                 0
             }
             Op::SetColor => {
@@ -207,13 +206,10 @@ impl EeWonScrollText {
             Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
             // `g.SetFont(GetDefaultFont())`: the root window's manager is the game's one manager
             Op::SetDefaultFont => {
-                // SAFETY: the game's Graphics (its record first)
-                unsafe {
-                    ee_won_gui::gfxrun::ee_won_graphics_set_font(
-                        a as *mut _,
-                        ee_won_gui::gamewin::default_font() as *mut c_void,
-                    )
-                };
+                ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                    a as *mut _,
+                    ee_won_gui::gamewin::default_font() as *mut c_void,
+                );
                 0
             }
             _ => return None,
@@ -357,10 +353,7 @@ fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize,
     BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-thread_local! {
-    static SCROLLS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonScrollText>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static SCROLLS: ee_won_net::shared::SharedTable<EeWonScrollText> = ee_won_net::shared::SharedTable::new();
 
 fn scroll_get(p: *const EeWonScrollText) -> Option<std::rc::Rc<EeWonScrollText>> {
     let id = p as usize;
@@ -383,14 +376,14 @@ const FLAG_CLIP: isize = 0x2000;
 ///
 /// # Safety
 /// `a` the paint's Graphics.
-unsafe extern "C" fn scroll_layer(
+fn scroll_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let st = obj as *const EeWonScrollText;
@@ -398,15 +391,14 @@ unsafe extern "C" fn scroll_layer(
         K::Paint => ee_won_scrolltext_call(st, EeWonScrollTextCall::Paint, a, 0),
         K::TimerEvent => ee_won_scrolltext_call(st, EeWonScrollTextCall::Timer, a, 0),
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }
 }
 
 /// The scrolling text's end with its component: its lines and the object, then its layer popped.
-unsafe fn scroll_sub_free(c: isize, obj: isize) {
+fn scroll_sub_free(c: isize, obj: isize) {
     ee_won_scrolltext_free(obj as *mut EeWonScrollText);
     ee_won_gui::compkind::pop(c, Some(scroll_layer));
 }

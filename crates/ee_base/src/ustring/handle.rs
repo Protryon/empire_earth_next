@@ -96,14 +96,12 @@ pub extern "C" fn ee_ustring_startup_path(directory: bool) -> *mut EeUStringObj 
 }
 
 /// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
-#[no_mangle]
-pub extern "C" fn ee_ustring_blank() -> *mut EeUString {
+pub fn ee_ustring_blank() -> *mut EeUString {
     Box::into_raw(Box::new(blank()))
 }
 
 /// `UString()`.
-#[no_mangle]
-pub extern "C" fn ee_ustring_new() -> *mut EeUString {
+pub fn ee_ustring_new() -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record
     unsafe { ee_ustring_init(s) };
@@ -114,8 +112,7 @@ pub extern "C" fn ee_ustring_new() -> *mut EeUString {
 ///
 /// # Safety
 /// None beyond the call's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_new_capacity(capacity: c_ulong) -> *mut EeUString {
+pub unsafe fn ee_ustring_new_capacity(capacity: c_ulong) -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record
     unsafe { ee_ustring_init_capacity(s, capacity) };
@@ -126,8 +123,7 @@ pub unsafe extern "C" fn ee_ustring_new_capacity(capacity: c_ulong) -> *mut EeUS
 ///
 /// # Safety
 /// `source` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_new_copy(source: *const EeUString) -> *mut EeUString {
+pub unsafe fn ee_ustring_new_copy(source: *const EeUString) -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record; the caller's contract
     unsafe { ee_ustring_init_copy(s, source) };
@@ -138,8 +134,7 @@ pub unsafe extern "C" fn ee_ustring_new_copy(source: *const EeUString) -> *mut E
 ///
 /// # Safety
 /// `source` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_new_text(source: *const c_char) -> *mut EeUString {
+pub unsafe fn ee_ustring_new_text(source: *const c_char) -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record; the caller's contract
     unsafe { ee_ustring_init_text(s, source) };
@@ -150,8 +145,7 @@ pub unsafe extern "C" fn ee_ustring_new_text(source: *const c_char) -> *mut EeUS
 ///
 /// # Safety
 /// `s` is NULL or a record from one of the makers above, initialised or blank, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_delete(s: *mut EeUString) {
+pub unsafe fn ee_ustring_delete(s: *mut EeUString) {
     if s.is_null() {
         return;
     }
@@ -166,8 +160,7 @@ pub unsafe extern "C" fn ee_ustring_delete(s: *mut EeUString) {
 ///
 /// # Safety
 /// `s` is NULL or a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_text(s: *const EeUString) -> *const c_char {
+pub unsafe fn ee_ustring_text(s: *const EeUString) -> *const c_char {
     if s.is_null() {
         ptr::null()
     } else {
@@ -180,8 +173,7 @@ pub unsafe extern "C" fn ee_ustring_text(s: *const EeUString) -> *const c_char {
 ///
 /// # Safety
 /// As [`ee_ustring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_length(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_length(s: *const EeUString) -> c_ulong {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -194,8 +186,7 @@ pub unsafe extern "C" fn ee_ustring_length(s: *const EeUString) -> c_ulong {
 ///
 /// # Safety
 /// As [`ee_ustring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_capacity(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_capacity(s: *const EeUString) -> c_ulong {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -278,14 +269,12 @@ impl EeUWideStringObj {
 }
 
 /// A record to initialise (zeroed, no buffer): `UWideString(kUnset, ...)`'s, filled by an `ee_uwstring_*` call.
-#[no_mangle]
-pub extern "C" fn ee_uwstring_blank() -> *mut EeUWideString {
+pub fn ee_uwstring_blank() -> *mut EeUWideString {
     Box::into_raw(Box::new(blank_wide()))
 }
 
 /// `UWideString()`.
-#[no_mangle]
-pub extern "C" fn ee_uwstring_new() -> *mut EeUWideString {
+pub fn ee_uwstring_new() -> *mut EeUWideString {
     let s = ee_uwstring_blank();
     // SAFETY: a fresh record
     unsafe { ee_uwstring_init(s) };
@@ -293,8 +282,7 @@ pub extern "C" fn ee_uwstring_new() -> *mut EeUWideString {
 }
 
 /// `UWideString(unsigned long)`: room for that many characters.
-#[no_mangle]
-pub extern "C" fn ee_uwstring_new_characters(characters: c_ulong) -> *mut EeUWideString {
+pub fn ee_uwstring_new_characters(characters: c_ulong) -> *mut EeUWideString {
     let s = ee_uwstring_blank();
     // SAFETY: a fresh record
     unsafe { ee_uwstring_init_characters(s, characters) };
@@ -305,8 +293,7 @@ pub extern "C" fn ee_uwstring_new_characters(characters: c_ulong) -> *mut EeUWid
 ///
 /// # Safety
 /// `source` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_new_copy(source: *const EeUWideString) -> *mut EeUWideString {
+pub unsafe fn ee_uwstring_new_copy(source: *const EeUWideString) -> *mut EeUWideString {
     let s = ee_uwstring_blank();
     // SAFETY: a fresh record; the caller's contract
     unsafe { ee_uwstring_init_copy(s, source) };
@@ -317,8 +304,7 @@ pub unsafe extern "C" fn ee_uwstring_new_copy(source: *const EeUWideString) -> *
 ///
 /// # Safety
 /// `source` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_new_text(source: *const c_char) -> *mut EeUWideString {
+pub unsafe fn ee_uwstring_new_text(source: *const c_char) -> *mut EeUWideString {
     let s = ee_uwstring_blank();
     // SAFETY: a fresh record; the caller's contract
     unsafe { ee_uwstring_init_text(s, source) };
@@ -329,8 +315,7 @@ pub unsafe extern "C" fn ee_uwstring_new_text(source: *const c_char) -> *mut EeU
 ///
 /// # Safety
 /// `s` is NULL or a record from one of the makers above, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_delete(s: *mut EeUWideString) {
+pub unsafe fn ee_uwstring_delete(s: *mut EeUWideString) {
     if s.is_null() {
         return;
     }
@@ -345,8 +330,7 @@ pub unsafe extern "C" fn ee_uwstring_delete(s: *mut EeUWideString) {
 ///
 /// # Safety
 /// `s` is NULL or a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_text(s: *const EeUWideString) -> *const c_char {
+pub unsafe fn ee_uwstring_text(s: *const EeUWideString) -> *const c_char {
     // SAFETY: the caller's contract
     if s.is_null() {
         ptr::null()
@@ -359,8 +343,7 @@ pub unsafe extern "C" fn ee_uwstring_text(s: *const EeUWideString) -> *const c_c
 ///
 /// # Safety
 /// As [`ee_uwstring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_length(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> c_ulong {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -373,27 +356,12 @@ pub unsafe extern "C" fn ee_uwstring_length(s: *const EeUWideString) -> c_ulong 
 ///
 /// # Safety
 /// As [`ee_uwstring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_byte_length(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_byte_length(s: *const EeUWideString) -> c_ulong {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
     } else {
         unsafe { (*s).byte_length }
-    }
-}
-
-/// `GetAllocatedLength()`.
-///
-/// # Safety
-/// As [`ee_uwstring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_capacity(s: *const EeUWideString) -> c_ulong {
-    // SAFETY: the caller's contract
-    if s.is_null() {
-        0
-    } else {
-        unsafe { (*s).capacity }
     }
 }
 

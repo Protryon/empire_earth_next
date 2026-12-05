@@ -13,8 +13,7 @@ use std::ffi::{c_long, c_void};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture_record::{self, Record};
 
-use crate::app::camera::{EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
-use crate::app::camera_ffi::{ee_app_camera_set_clipping_distances, ee_app_camera_update, EeAppCameraFn};
+use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
 use super::{h, hd, ptr, O, P};
 
@@ -90,11 +89,9 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
     let c = camera as P;
-    let call: EeAppCameraFn = super::camera_io::ee_gamecpp_camera_host;
     ee_gamecpp_capture_camera(camera, 0, elapsed);
     let mut size = 0.0f32;
-    // SAFETY: the function's contract
-    let action = unsafe { ee_app_camera_update(fields(c), camera, call, elapsed, &mut size) };
+    let action = super::camera_io::with_camera(|f, h| camera::update(f, h, elapsed, &mut size));
     if action != EE_APP_CAMERA_UPDATE_DONE {
         if action == EE_APP_CAMERA_UPDATE_ORTHO {
             // GERectangle(-size, -size, size, size): left, top, right, bottom
@@ -115,8 +112,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: 
                 CAMERA_FIELD_OF_VIEW,
             )
         };
-        // SAFETY: as above
-        unsafe { ee_app_camera_set_clipping_distances(fields(c), camera, call) };
+        super::camera_io::with_camera(|f, h| camera::set_clipping_distances(f, h));
         if crate::gamecpp::globals::have!(gMiniMap) {
             super::minimap::refresh_view(crate::gamecpp::globals::get!(gMiniMap) as *mut c_void);
         }

@@ -458,35 +458,24 @@ pub struct EeWonRoomRoles {
     pub sender_ready: bool,
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_room_start_exit_code(i_am_captain: bool) -> i32 {
+pub fn ee_won_room_start_exit_code(i_am_captain: bool) -> i32 {
     start_exit_code(i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_game_is_full(players: i32, open_slots: i32) -> bool {
+pub fn ee_won_game_is_full(players: i32, open_slots: i32) -> bool {
     is_full(players, open_slots)
 }
 
 /// `join_status`: the status, or -1 to ask the game code's hook.
-#[no_mangle]
-pub extern "C" fn ee_won_game_join_status(
-    full: bool,
-    invite_only: bool,
-    invited: bool,
-    is_host: bool,
-    in_progress: bool,
-) -> i16 {
+pub fn ee_won_game_join_status(full: bool, invite_only: bool, invited: bool, is_host: bool, in_progress: bool) -> i16 {
     join_status(full, invite_only, invited, is_host, in_progress).unwrap_or(-1)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_game_host_join_check(full: bool, in_progress: bool) -> i16 {
+pub fn ee_won_game_host_join_check(full: bool, in_progress: bool) -> i16 {
     host_join_check(full, in_progress)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_game_matches_room_spec(flags: i32, game_type: i32) -> bool {
+pub fn ee_won_game_matches_room_spec(flags: i32, game_type: i32) -> bool {
     matches_room_spec(flags, game_type)
 }
 

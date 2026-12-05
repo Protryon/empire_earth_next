@@ -272,7 +272,7 @@ fn replay(n: usize, line: &str) -> bool {
                 let h = r.peer(p) as usize as *mut crate::peerobj::EeWonAuthObj;
                 // SAFETY: the op's live member; the handle (or NULL) made here, freed after
                 unsafe {
-                    crate::authflow::ee_won_light_cert_set_peer(cert, h);
+                    crate::authflow::ee_won_light_cert_set_peer(&*cert, h.as_ref());
                     crate::peerobj::ee_won_authobj_free(h);
                 }
                 r.at += 1;

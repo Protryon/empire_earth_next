@@ -200,8 +200,7 @@ fn player_of(rec: *mut EeUnitsRtsPlayerFields) -> u64 {
 ///
 /// # Safety
 /// `rec` points to the player's live record; `file` is its saved game's open `FSFile`; `f` is valid with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_rts_player_load(
+pub unsafe fn ee_units_rts_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsRtsPlayerFields,
@@ -217,8 +216,7 @@ pub unsafe extern "C" fn ee_units_rts_player_load(
 ///
 /// # Safety
 /// As [`ee_units_rts_player_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_rts_player_save(
+pub unsafe fn ee_units_rts_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsRtsPlayerFields,

@@ -497,7 +497,7 @@ pub(crate) unsafe fn new_game_options_copy(other: usize) -> usize {
                 base: unsafe { core::mem::zeroed() },
                 mName: UWideStringM { rec: ee_uwstring_new() },
             };
-            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot.base = crate::app::game_options::player_default();
             slot
         }),
         mCampaignName: UWideStringM { rec: ee_uwstring_new() },
@@ -538,7 +538,7 @@ unsafe fn init_game_options(o: *mut GameOptionsM) {
     use ee_base::ustring::ee_uwstring_new;
     unsafe {
         for slot in &mut (*o).mPlayers {
-            crate::app::ffi::ee_app_options_player_default(&mut slot.base);
+            slot.base = crate::app::game_options::player_default();
             slot.mName = UWideStringM { rec: ee_uwstring_new() };
         }
         (*o).mCampaignName = UWideStringM { rec: ee_uwstring_new() };
@@ -610,11 +610,11 @@ pub(crate) unsafe fn init_globals() {
         crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
         let pm = addr_of_mut!(gPathManager).cast::<PathManagerM>();
-        (*pm).mRust = ee_sim::astar::pm::ee_path_manager_new(crate::path_host::ee_game_path_host, pm.cast()).cast();
+        (*pm).mRust = ee_sim::astar::pm::install(crate::path_host::ee_game_path_host, pm.cast()).cast();
         (*pm).mLC8 = 5;
 
         let cm = addr_of_mut!(gContinentManager).cast::<ContinentManagerM>();
-        ee_sim::astar::cm::ee_astar_cm_init(addr_of_mut!((*cm).mRecord));
+        addr_of_mut!((*cm).mRecord).write(EeAStarCmRecord::new());
         ee_sim::astar::world_view::ee_astar_world_view_set_manager(addr_of_mut!((*cm).mRecord));
 
         let st = addr_of_mut!(gGameState).cast::<GameStateM>();

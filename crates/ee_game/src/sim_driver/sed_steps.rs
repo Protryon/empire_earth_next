@@ -323,7 +323,7 @@ pub fn step(w: &[String]) -> Step {
         "area" => Box::new(|_: &mut Vec<String>| {
             let a = x::sea_new(SEA_PAINT_AREA, 0, &[l(1), l(2)]);
             // SAFETY: the action's Rust record
-            unsafe { x::ee_screens_sew_area_corner(x::sea_action(a), l(3) as i32, l(4) as i32) };
+            x::ee_screens_sew_area_corner(x::sea_action(a), l(3) as i32, l(4) as i32);
             x::deref(a);
         }),
         "place" => Box::new(|_: &mut Vec<String>| {
@@ -412,7 +412,7 @@ pub fn step(w: &[String]) -> Step {
         "rotate" => Box::new(|_: &mut Vec<String>| {
             let a = kept(&ROTATE, SEA_ROTATE);
             // SAFETY: the action's Rust record
-            unsafe { x::ee_screens_sew_rotate(x::sea_action(a), f(1)) };
+            x::ee_screens_sew_rotate(x::sea_action(a), f(1));
         }),
         "delete" => Box::new(|_: &mut Vec<String>| {
             // delete UNIT | delete PLAYER group|first (the player's selection)
@@ -426,7 +426,7 @@ pub fn step(w: &[String]) -> Step {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            unsafe { x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32) };
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32);
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -454,23 +454,14 @@ pub fn step(w: &[String]) -> Step {
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
             let a = x::sea_new(SEA_PLACE_WALL, 0, &[]);
             // SAFETY: the action's Rust record
-            unsafe { x::ee_screens_sew_wall(x::sea_action(a), f(3), f(4), f(5), f(6), l(1) as i32, l(2) as i32) };
+            x::ee_screens_sew_wall(x::sea_action(a), f(3), f(4), f(5), f(6), l(1) as i32, l(2) as i32);
             x::deref(a);
         }),
         "gate" => Box::new(|_: &mut Vec<String>| {
             // gate PLAYER TECHNOLOGY X Y DIRECTION
             let a = x::sea_new(SEA_PLACE_GATE, 0, &[]);
             // SAFETY: the action's Rust record
-            unsafe {
-                x::ee_screens_sew_gate(
-                    x::sea_action(a),
-                    l(3) as i32,
-                    l(4) as i32,
-                    l(1) as i32,
-                    l(2) as i32,
-                    l(5) as i32,
-                )
-            };
+            x::ee_screens_sew_gate(x::sea_action(a), l(3) as i32, l(4) as i32, l(1) as i32, l(2) as i32, l(5) as i32);
             x::deref(a);
         }),
         "quicksave" => Box::new(|_: &mut Vec<String>| {
@@ -525,11 +516,11 @@ pub fn step(w: &[String]) -> Step {
             if c == "drop" {
                 let a = MOVE.load(Ordering::Relaxed);
                 if a != 0 {
-                    unsafe { x::ee_screens_sew_put_down(x::sea_action(a)) };
+                    x::ee_screens_sew_put_down(x::sea_action(a));
                 }
             } else {
                 let a = kept(&PLACE, SEA_PLACE_UNIT);
-                placed = unsafe { x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32) } != 0;
+                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32) != 0;
             }
             unsafe { x::ee_screens_seun_set_under_mouse(screen, -1) };
             clear_ghosts();
@@ -539,7 +530,7 @@ pub fn step(w: &[String]) -> Step {
             let a = MOVE.load(Ordering::Relaxed);
             if a != 0 {
                 // SAFETY: the action's Rust record
-                unsafe { x::ee_screens_sew_cancel(x::sea_action(a)) };
+                x::ee_screens_sew_cancel(x::sea_action(a));
             }
             clear_ghosts();
         }),
@@ -815,7 +806,7 @@ pub fn step(w: &[String]) -> Step {
         "unitbuild" => Box::new(|_: &mut Vec<String>| {
             // unitbuild wall X0 Y0 X1 Y1 | gate X Y DIRECTION | cancel: the tab's build tools
             // SAFETY: the unit tab group's parts (the EESEUnit)
-            let s = unsafe { x::ee_screens_segr_parts(x::tab_group(3)) };
+            let s = x::ee_screens_segr_parts(x::tab_group(3));
             let flags = unsafe { x::ee_screens_seun_get(x::unit_tab(), SEUN_GET_FLAGS) };
             match w1 {
                 // SAFETY (these): the EESEUnit's wall and gate placements, live while the tab is
@@ -1009,7 +1000,7 @@ pub fn step(w: &[String]) -> Step {
             use crate::screens::editor_form::{EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, EE_SCREENS_SEFM_GROUP_UPDATE};
             let t = x::tab_group(2);
             // SAFETY: the terrain tab group's Rust object
-            unsafe {
+            {
                 if w1 == "update" {
                     x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, 0);
                 } else {

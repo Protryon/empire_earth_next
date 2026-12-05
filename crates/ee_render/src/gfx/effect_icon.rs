@@ -212,14 +212,14 @@ pub fn save_icon<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 ///
 /// # Safety
 /// `r` is a live record.
-unsafe fn clear(r: *mut EeGfxEffectRecord) {
+fn clear(r: &mut EeGfxEffectRecord) {
     // SAFETY: the function's contract
     unsafe {
-        icon_clear(&mut *r);
-        if !(*r).orbit.orbitals.is_null() {
-            (*(*r).orbit.orbitals).list.clear();
+        icon_clear(r);
+        if !r.orbit.orbitals.is_null() {
+            (*r.orbit.orbitals).list.clear();
         }
-        (*r).orbit.count = 0;
+        r.orbit.count = 0;
     }
 }
 
@@ -228,10 +228,9 @@ unsafe fn clear(r: *mut EeGfxEffectRecord) {
 ///
 /// # Safety
 /// `r` is a live record, not referenced across the host's calls.
-unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY (every access below): the function's contract
-    let mut at =
-        if unsafe { (*r).icon.follow_unit } { h.unit_raised_position() } else { unsafe { (*r).icon.location } };
+    let mut at = if r.icon.follow_unit { h.unit_raised_position() } else { r.icon.location };
     at.x += g.param1;
     at.y += g.param2;
     at.z += g.param3;
@@ -239,19 +238,19 @@ unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFact
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
-    unsafe { (*r).transformation = t };
-    h.move_to();
+    r.transformation = t;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
 }
 
 /// Animation 13 of the kept graphic object restarted (`mFrame`, `mFrameCount`, `mFrameTime`, `mTime`).
 ///
 /// # Safety
 /// As `place`.
-unsafe fn restart<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) {
+fn restart<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     let a = h.animation();
     // SAFETY: the function's contract
-    unsafe {
-        let i = &mut (*r).icon;
+    {
+        let i = &mut r.icon;
         i.frame = a.start;
         i.frame_count = a.frame_count;
         i.frame_time = a.frame_time;
@@ -263,9 +262,9 @@ unsafe fn restart<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn icon<H: Effect3DHost, R: Raster>(
+pub(crate) fn icon<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -274,41 +273,41 @@ pub(crate) unsafe fn icon<H: Effect3DHost, R: Raster>(
     match op {
         // on a unit: it follows the unit
         EeGfxEffect3DOp::Create => {
-            unsafe {
-                (*r).icon.follow_unit = true;
-                (*r).icon.growing = false;
-                (*r).icon.scroll = 0.0;
+            {
+                r.icon.follow_unit = true;
+                r.icon.growing = false;
+                r.icon.scroll = 0.0;
             }
             0
         }
         // at the point the constructor left in `aged.location`
         EeGfxEffect3DOp::CreateAt => {
-            unsafe {
-                (*r).icon.follow_unit = false;
-                (*r).icon.location = (*r).aged.location;
-                (*r).aged.location = Ge3DPoint::default();
-                (*r).icon.growing = false;
-                (*r).icon.scroll = 0.0;
+            {
+                r.icon.follow_unit = false;
+                r.icon.location = r.aged.location;
+                r.aged.location = Ge3DPoint::default();
+                r.icon.growing = false;
+                r.icon.scroll = 0.0;
             }
             0
         }
         EeGfxEffect3DOp::SetUp => {
-            unsafe { clear(r) };
+            clear(r);
             h.reload_media();
-            unsafe {
+            {
                 restart(r, h);
                 copy_orbitals(r, h, false);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
                 place(r, g, h);
-                (*r).icon.scale = g.size;
+                r.icon.scale = g.size;
             }
             0
         }
         EeGfxEffect3DOp::Repair => {
             let result = h.load_media();
-            unsafe {
+            {
                 if g.has_effect {
-                    (*r).icon.scale = g.size;
+                    r.icon.scale = g.size;
                 }
                 copy_orbitals(r, h, false);
                 restart(r, h);
@@ -326,10 +325,10 @@ pub(crate) unsafe fn icon<H: Effect3DHost, R: Raster>(
                 int_param2: g.int_param2,
                 param11: g.param11,
             };
-            unsafe {
-                let result = icon_step(&mut *r, &t);
+            {
+                let result = icon_step(r, &t);
                 update_orbitals(r, g.tick_seconds);
-                (*r).bounding_radius = (*r).icon.scale;
+                r.bounding_radius = r.icon.scale;
                 place(r, g, h);
                 result
             }
@@ -342,26 +341,26 @@ pub(crate) unsafe fn icon<H: Effect3DHost, R: Raster>(
             if h.market_unbuilt() {
                 return 10;
             }
-            unsafe {
-                let i = &mut (*r).icon;
-                i.draw_transformation = (*r).transformation;
+            {
+                let i = &mut r.icon;
+                i.draw_transformation = r.transformation;
                 keep_angles(r);
-                let i = &mut (*r).icon;
+                let i = &mut r.icon;
                 i.draw_frame = i.frame;
                 i.draw_scroll = i.scroll;
-                icon_queue(&mut *r, g.param8, g.param9, g.param10);
+                icon_queue(r, g.param8, g.param9, g.param10);
             }
             h.queue_screen(4);
             0
         }
-        EeGfxEffect3DOp::DrawPass3 if unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_GOAL => {
-            let (left, location) = unsafe { ((*r).icon.time_left, (*r).icon.location) };
+        EeGfxEffect3DOp::DrawPass3 if r.kind == EE_GFX_EFFECT_KIND_GOAL => {
+            let (left, location) = (r.icon.time_left, r.icon.location);
             if left > 0 {
                 draw_label(x, left, &location);
             }
             0
         }
-        EeGfxEffect3DOp::DrawPass6 => unsafe { draw(r, g, h, x) },
+        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         _ => 0,
     }
 }
@@ -385,14 +384,9 @@ fn draw_label<R: Raster>(x: &mut R, left: u32, location: &Ge3DPoint) {
 ///
 /// # Safety
 /// As `icon`.
-unsafe fn draw<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) -> i32 {
     // SAFETY (every access below): the function's contract
-    let i = unsafe { (*r).icon };
+    let i = r.icon;
     let mut t = i.draw_transformation;
     let model = h.model_at(g.int_param1 as u32);
     let fog = x.get_fog();
@@ -422,9 +416,9 @@ unsafe fn draw<H: Effect3DHost, R: Raster>(
     x.model_opacity(model, i.opacity);
     x.model_prepare(model);
     unsafe {
-        let count = (*r).orbit.count;
+        let count = r.orbit.count;
         if count > 0 {
-            let o = &*(*r).orbit.orbitals;
+            let o = &*r.orbit.orbitals;
             let mut turn = identity();
             for k in 0..count as usize {
                 turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);

@@ -248,8 +248,7 @@ pub fn tiles_hash(tiles: impl IntoIterator<Item = (i32, i32)>) -> u64 {
 ///
 /// # Safety
 /// `xy` must point to `2 * count` longs (or be anything when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_tiles_hash(xy: *const c_long, count: usize) -> u64 {
+pub unsafe fn ee_scenario_tiles_hash(xy: *const c_long, count: usize) -> u64 {
     if count == 0 {
         return tiles_hash(std::iter::empty());
     }

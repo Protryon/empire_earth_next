@@ -553,8 +553,7 @@ fn find(config: isize, name: &std::ffi::CStr, line: i32, fits: impl Fn(*mut c_vo
 /// The tab control's call (`WONTabCall`).
 fn tab(root: &GameRoot, call: ee_won_gui::tabobj::EeWonTabCall, a: isize, b: isize) -> isize {
     let t = ee_won_gui::registry::find(root.tab_ctrl.get(), ee_won_gui::registry::EeWonGuiKind::Tab);
-    // SAFETY: the screen's live tab control (the original dereferenced it too)
-    unsafe { ee_won_gui::tabobj::ee_won_tab_call(t.cast(), call, a, b) }
+    ee_won_gui::tabobj::ee_won_tab_call(t.cast(), call, a, b)
 }
 
 /// A browser tab's `ResetBrowser()`.
@@ -609,9 +608,8 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
             assign_found(0);
             0
         }),
-        // SAFETY (both): the live screen
-        Op::BaseSizeChanged => zero(unsafe { ee_won_gui::compobj::ee_won_comp_base(screen, K::SizeChanged, 0, 0, 0) }),
-        Op::BaseEvent => zero(unsafe { ee_won_gui::compobj::ee_won_comp_base(screen, K::HandleEvent, a, 0, 0) }),
+        Op::BaseSizeChanged => zero(ee_won_gui::compobj::ee_won_comp_base(screen, K::SizeChanged, 0, 0, 0)),
+        Op::BaseEvent => zero(ee_won_gui::compobj::ee_won_comp_base(screen, K::HandleEvent, a, 0, 0)),
         Op::EventFromTabs => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {
@@ -652,11 +650,8 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
         }),
         Op::FindLowerDivider => zero({
             let sep = |c: *mut c_void| {
-                let sh = ee_won_gui::registry::find(c as isize, ee_won_gui::registry::EeWonGuiKind::Shell);
-                // SAFETY: the component's live shell
-                !sh.is_null()
-                    && unsafe { ee_won_gui::shell::ee_won_shell_kind(sh.cast()) }
-                        == ee_won_gui::shell::EeWonShellKind::MsSeperator
+                ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
+                    .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::MsSeperator)
             };
             assign(&root.parts[P::LowerDivider as usize], find(a, c"LowerDivider", 81, sep));
             0
@@ -743,10 +738,7 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
     Screen { host: &out }.call(call, a, b)
 }
 
-thread_local! {
-    static ROOTS: std::cell::RefCell<Vec<Option<std::rc::Rc<GameRoot>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static ROOTS: ee_won_net::shared::SharedTable<GameRoot> = ee_won_net::shared::SharedTable::new();
 
 fn root_get(id: usize) -> Option<std::rc::Rc<GameRoot>> {
     ROOTS.with(|cell| {
@@ -759,15 +751,7 @@ fn root_get(id: usize) -> Option<std::rc::Rc<GameRoot>> {
 ///
 /// # Safety
 /// `me` the live screen; `a` the call's argument.
-unsafe extern "C" fn root_layer(
-    me: *mut c_void,
-    obj: *mut c_void,
-    k: K,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    done: *mut bool,
-) -> isize {
+fn root_layer(me: *mut c_void, obj: *mut c_void, k: K, a: isize, _b: isize, _c: isize, done: &mut bool) -> isize {
     let Some(root) = root_get(obj as usize) else { return 0 };
     match k {
         K::InitComponent => game_call(me, &root, EeWonRootScreenCall::InitComponent, a, 0),
@@ -781,8 +765,7 @@ unsafe extern "C" fn root_layer(
             game_call(me, &root, EeWonRootScreenCall::Event, a, r.kind as isize)
         }
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }
@@ -790,7 +773,7 @@ unsafe extern "C" fn root_layer(
 
 /// The screen's end with its component (~RootScreen): its layer popped, the held members released in reverse
 /// order, the object freed.
-unsafe fn root_sub_free(c: isize, obj: isize) {
+fn root_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(root_layer));
     let root = ROOTS.with(|cell| {
         let mut v = cell.borrow_mut();

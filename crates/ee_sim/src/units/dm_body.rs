@@ -551,10 +551,6 @@ pub(crate) mod game {
     use ee_base::fs::{FsFile, FsWrite};
     use std::os::raw::c_void;
 
-    extern "C" {
-        fn ee_units_dm_host(op: i32, a: u64, b: i64, c: i64) -> i64;
-    }
-
     /// the game's host (dm_dop.rs's too)
     pub(crate) struct Game;
 
@@ -695,7 +691,10 @@ pub(crate) mod game {
                 _ => {}
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
-            unsafe { crate::units::host_fwd::dm(op, a, b, c).unwrap_or_else(|| ee_units_dm_host(op, a, b, c)) }
+            unsafe {
+                crate::units::host_fwd::dm(op, a, b, c)
+                    .unwrap_or_else(|| (crate::host::game().ee_units_dm_host)(op, a, b, c))
+            }
         }
     }
 

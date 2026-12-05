@@ -133,14 +133,12 @@ pub(crate) fn unit_types_sort(name: impl Fn(u32) -> Vec<u8>) {
 }
 
 /// `EEUnitClass::GetUnitTypes().size()`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_type_count() -> u32 {
+pub fn ee_units_unit_type_count() -> u32 {
     unit_types().len() as u32
 }
 
 /// `EEUnitClass::GetUnitTypes()[index]`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_type_at(index: u32) -> u32 {
+pub fn ee_units_unit_type_at(index: u32) -> u32 {
     unit_types()[index as usize]
 }
 /// `--class->mNumUnits` (its new value)
@@ -897,10 +895,7 @@ pub(crate) mod game {
             );
         }
         fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-            let mut out = [0.0f32; 3];
-            // SAFETY: the unit is live; the points are locals
-            unsafe { crate::units::uu_ffi::ee_units_uu_aim_point(unit, &target, &mut out) };
-            out
+            crate::units::uu_ffi::aim_point(unit, target)
         }
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near(center, radius)
@@ -972,8 +967,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class`, `unit` live; `sound` a live `EESoundObject` or NULL; the outs live floats.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_rest_sound(
+    pub unsafe fn ee_units_uc_rest_sound(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

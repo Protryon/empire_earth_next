@@ -689,13 +689,10 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
 
 /// `static_cast<UIFileListBox*>(list)->FindString(name, *index)` (the first line equal to the name).
 pub(crate) fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool {
-    let l = list_of(ui(list));
-    if l.is_null() {
+    let Some(l) = direct::list(ui(list)) else {
         return false;
-    }
+    };
     let name = direct::c_text(text(name));
-    // SAFETY: a live list box
-    let l = unsafe { &*l };
     for i in 0..l.line_count(0) {
         // SAFETY: the line's NUL-terminated text
         if unsafe { direct::c_bytes(l.line_text(i) as *const c_void) } == name[..name.len() - 1] {

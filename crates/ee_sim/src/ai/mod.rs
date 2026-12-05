@@ -24,7 +24,6 @@
 
 pub mod binding_trace;
 pub mod chat;
-pub mod ffi;
 pub mod json;
 pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers

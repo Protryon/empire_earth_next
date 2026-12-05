@@ -283,13 +283,6 @@ pub(crate) mod ffi {
 
     /// `RTSTile::HasUnit`.
     ///
-    /// # Safety
-    /// `tile` is a live tile.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_tile_has_unit(tile: *mut c_void, unit: *mut c_void) -> bool {
-        unsafe { has_unit(&mut Ffi, tile as usize, unit as usize) }
-    }
-
     /// `EETile::AddUnit`: takes a unit list node from the pool for `unit` (referencing it) ahead of `next`.
     ///
     /// # Safety
@@ -297,18 +290,6 @@ pub(crate) mod ffi {
     #[no_mangle]
     pub unsafe extern "C" fn ee_rts_tile_add_unit(unit: *mut c_void, next: *mut c_void) -> *mut c_void {
         rust::add_unit(unit as usize, next as usize) as *mut c_void
-    }
-
-    /// `EETile::ReleaseUnitListPool`: frees the tile unit list node pool.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_release_pool() {
-        rust::release_pool();
-    }
-
-    /// `EETile::SetUnitListPoolSize`: reserves capacity in the tile unit list node pool.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_set_pool_size(chunk_size: c_ulong, max_chunks: c_ulong) {
-        rust::set_pool_size(chunk_size, max_chunks);
     }
 }
 

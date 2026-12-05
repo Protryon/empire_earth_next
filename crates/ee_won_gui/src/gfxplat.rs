@@ -5,31 +5,24 @@
 //! `PlatGraphics`' statement, the [`crate::platgfx`] hook on the graphics' surface at its pixel scale in its colour
 //! (read when the hook runs, as `this->mColor` was). The image draws and the text stay the C++ host's (the image and
 //! font objects' calls).
-use crate::gfxobj::{EeWonGfx, EeWonGfxCall, EeWonGfxHook as H, EeWonGfxHost, EeWonGfxState, Gfx};
+use crate::gfxobj::{EeWonGfx, EeWonGfxCall, EeWonGfxHook as H, EeWonGfxHost, EeWonGfxState, Gfx, RawGfxStore};
 use crate::platfont::{ee_won_plat_font_draw, EeWonPlatFont};
-use crate::platgfx::{ee_won_plat_gfx, EeWonPlatGfx as P};
+use crate::platgfx::{hook_surface, EeWonPlatGfx as P};
 use crate::surface::EeWonSurface;
 use std::ffi::c_void;
 
-/// The surface's answer to a Graphics hook; `None` for the hooks that are not the surface's (the images, the text).
-///
-/// `DrawDottedRectHook` was Graphics' own (every other pixel of the four edges through `SetPixelHook`, the colour
-/// read at each pixel); `SetColorHook` did nothing.
-///
-/// # Safety
-/// `s` is null or a live surface no one else uses during the call; `st` is live.
-pub unsafe fn surface_hook(
-    s: *mut EeWonSurface,
+/// Safe version of [`surface_hook`] operating on an optional `&mut EeWonSurface`.
+pub fn surface_hook_safe(
+    mut s: Option<&mut EeWonSurface>,
     scale: f32,
-    st: *const EeWonGfxState,
+    color: impl Fn() -> u32,
     h: H,
     a: &[i32; 7],
 ) -> Option<u32> {
-    // SAFETY: live (the contract); read at each hook
-    let color = || unsafe { (*st).color };
-    // SAFETY: the contract
-    let plat =
-        |op: P, v: [i32; 6]| unsafe { ee_won_plat_gfx(s, scale, color(), op, v[0], v[1], v[2], v[3], v[4], v[5]) };
+    let mut plat = |op: P, v: [i32; 6]| match s.as_deref_mut() {
+        None => 0,
+        Some(surf) => hook_surface(surf, scale, color(), op, v[0], v[1], v[2], v[3], v[4], v[5]),
+    };
     let four = [a[0], a[1], a[2], a[3], 0, 0];
     Some(match h {
         H::ClearClipRect => plat(P::ClearClip, [0; 6]),
@@ -63,14 +56,32 @@ pub unsafe fn surface_hook(
     })
 }
 
+/// The surface's answer to a Graphics hook; `None` for the hooks that are not the surface's (the images, the text).
+///
+/// `DrawDottedRectHook` was Graphics' own (every other pixel of the four edges through `SetPixelHook`, the colour
+/// read at each pixel); `SetColorHook` did nothing.
+///
+/// # Safety
+/// `s` is null or a live surface no one else uses during the call; `st` is live.
+pub unsafe fn surface_hook(
+    s: *mut EeWonSurface,
+    scale: f32,
+    st: *const EeWonGfxState,
+    h: H,
+    a: &[i32; 7],
+) -> Option<u32> {
+    // SAFETY: live (the contract); read at each hook
+    let surf = (!s.is_null()).then(|| unsafe { &mut *s });
+    surface_hook_safe(surf, scale, || unsafe { (*st).color }, h, a)
+}
+
 /// One Graphics method on the C++ object `g` (as `ee_won_gfx_call`), its drawing hooks answered on the surface `s`
 /// (null: the graphics is attached to none) at pixel scale `scale`; the host gets the image and text hooks only.
 ///
 /// # Safety
 /// As `ee_won_gfx_call`; `s` is null or a live surface no one else uses during a drawing hook.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gfx_plat_call(
+pub unsafe fn ee_won_gfx_plat_call(
     g: *mut c_void,
     host: EeWonGfxHost,
     o: *mut EeWonGfx,
@@ -86,8 +97,7 @@ pub unsafe extern "C" fn ee_won_gfx_plat_call(
     let (args, scheme) =
         unsafe { (*(a as *const [i32; 7]), (!scheme.is_null()).then(|| *(scheme as *const [u32; 17]))) };
     let mut gfx = Gfx {
-        st,
-        obj: o,
+        store: RawGfxStore { st, obj: o },
         scheme,
         // SAFETY: the surface's and the host's contracts
         hook: |h: H, x: &[i32; 7], q: *const c_void| unsafe {
@@ -111,14 +121,12 @@ pub struct EeWonGfxPlat {
 }
 
 /// A new Graphics': no surface, scale 1.
-#[no_mangle]
-pub extern "C" fn ee_won_gfx_plat_none() -> EeWonGfxPlat {
+pub fn ee_won_gfx_plat_none() -> EeWonGfxPlat {
     EeWonGfxPlat { surface: std::ptr::null_mut(), scale: 1.0 }
 }
 
 /// `PlatGraphics::Attach`'s: the context's surface and its pixel scale (1 when it is not positive).
-#[no_mangle]
-pub extern "C" fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> EeWonGfxPlat {
+pub fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> EeWonGfxPlat {
     EeWonGfxPlat { surface, scale: if scale > 0.0 { scale } else { 1.0 } }
 }
 
@@ -130,9 +138,8 @@ pub extern "C" fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> 
 /// # Safety
 /// `f` is a live font; `s` and the Graphics' surface are null or live surfaces; `st` and `plat` are both null or
 /// both live; `text` holds `len` units.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gfx_font_draw(
+pub unsafe fn ee_won_gfx_font_draw(
     f: *mut EeWonPlatFont,
     s: *mut EeWonSurface,
     scale: f32,
@@ -151,9 +158,11 @@ pub unsafe extern "C" fn ee_won_gfx_font_draw(
     if unsafe { ee_won_plat_font_draw(f, s, scale, graphics, color & 0x00ff_ffff, text, len, x, y, line.as_mut_ptr()) }
     {
         // SAFETY: `graphics` (the font's answer is false without one); the Graphics' surface per the contract
-        unsafe {
-            ee_won_plat_gfx((*plat).surface, (*plat).scale, color, P::Line, line[0], line[1], line[2], line[1], 0, 0)
-        };
+        let (surf, sc) = unsafe { ((*plat).surface, (*plat).scale) };
+        if !surf.is_null() {
+            // SAFETY: live surface
+            hook_surface(unsafe { &mut *surf }, sc, color, P::Line, line[0], line[1], line[2], line[1], 0, 0);
+        }
     }
 }
 

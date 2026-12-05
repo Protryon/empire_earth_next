@@ -28,18 +28,6 @@ struct QueryContext {
     footprint: Vec<Tile>,
 }
 
-extern "C" {
-    /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
-    fn ee_units_cgq_intersects(
-        ctx: *mut c_void,
-        candidate: u64,
-        line: *const [f32; 6],
-        segment: i32,
-        lod: u32,
-        scale: f32,
-    ) -> i32;
-}
-
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
@@ -93,10 +81,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
     let answer = match code {
         EE_COMBAT_Q_DISTANCE_SQUARED => {
             let (a, b) = (unit(me, |u| Some(u.transform())), unit(object, |u| Some(u.transform())));
-            a.zip(b).map(|(a, b)| {
-                // SAFETY: two local transformations
-                unsafe { crate::units::u12a_small::game::ee_units_cu_distance_squared(&a, &b) }.to_bits()
-            })
+            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
         }
         // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
         EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
@@ -107,9 +92,8 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
         crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::{ee_units_pm_unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
-            // SAFETY: a live complex unit
-            Some(unsafe { ee_units_pm_unit_rate(p(object), EE_UNITS_PM_RATE_MAX_VELOCITY) }.to_bits())
+            use crate::units::pm_flight::{unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
+            Some(unit_rate(object, EE_UNITS_PM_RATE_MAX_VELOCITY).to_bits())
         }
         EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
@@ -120,7 +104,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         EE_COMBAT_Q_TAG_COUNT => Some(unsafe {
             let model = crate::units::host_fwd::unit_model(object);
             let anim = (*crate::units::rec::complex(object)).mAnimation as usize;
-            let tags = crate::units::host_fwd::sys::gobj_tag_points(model as usize as *const c_void, anim)
+            let tags = (crate::host::game().ee_units_gobj_tag_points)(model as usize as *const c_void, anim)
                 as *const crate::units::host_fwd::TagList;
             if tags.is_null() {
                 0
@@ -130,7 +114,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         }),
         EE_COMBAT_Q_TURRET_PARTS => Some(unsafe {
             let model = crate::units::host_fwd::unit_model(object);
-            crate::units::host_fwd::sys::gobj_vec_len(model as usize as *const c_void, 0) as u32
+            (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const c_void, 0) as u32
         }),
         _ => None,
     };
@@ -252,12 +236,16 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 0
             }
             EE_COMBAT_W_PATH_START_AT => {
-                let list = crate::units::waypoints::list(object);
-                crate::units::waypoints::ee_units_waypoints_start(
-                    list,
-                    a[0] as usize as *mut f32,
-                    a[1] as usize as *mut f32,
-                );
+                // `GetPathStart(a[0], a[1])`: the point and the length out, each if asked
+                if let Some((point, length)) = crate::units::waypoints::list(object).path_start() {
+                    let (out, out_length) = (a[0] as usize as *mut [f32; 3], a[1] as usize as *mut f32);
+                    if !out.is_null() {
+                        *out = point;
+                    }
+                    if !out_length.is_null() {
+                        *out_length = length;
+                    }
+                }
                 0
             }
             crate::combat::leaves::EE_COMBAT_W_FOOTPRINT => {
@@ -314,11 +302,11 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             }
             EE_COMBAT_W_DM_HAS_MODEL => {
                 let model = crate::units::host_fwd::unit_model(object);
-                u64::from(!crate::units::host_fwd::sys::gobj_main_model(model as usize as *const c_void).is_null())
+                u64::from(!(crate::host::game().ee_units_gobj_main_model)(model as usize as *const c_void).is_null())
             }
             EE_COMBAT_W_DM_DEFAULT_POINT => {
                 let model = crate::units::host_fwd::unit_model(object);
-                crate::units::host_fwd::sys::gobj_point(
+                (crate::host::game().ee_units_gobj_point)(
                     model as usize as *const c_void,
                     false,
                     a[0] as usize as *mut [f32; 3],
@@ -391,7 +379,7 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         handle,
         act,
         location,
-        intersects: ee_units_cgq_intersects,
+        intersects: (crate::host::game().ee_units_cgq_intersects),
         footprint_tile: crate::combat::cg_query::ee_units_cgq_footprint_tile,
     };
     body(&EeCombatWorldHost { query, op, class });

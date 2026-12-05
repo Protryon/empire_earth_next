@@ -61,23 +61,23 @@ pub fn is_shot(kind: i32) -> bool {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
+pub(crate) fn shot<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let kind = unsafe { (*r).kind };
+    let kind = r.kind;
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
     match op {
         EeGfxEffect3DOp::Create => {
             // the C++ put the weapon point in the path's start and the end in the location (and a tracer's colour)
-            let (start, end) = unsafe { ((*r).shot.path.start, (*r).shot.location) };
+            let (start, end) = (r.shot.path.start, r.shot.location);
             let mut direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-            unsafe {
-                let s = &mut (*r).shot;
+            {
+                let s = &mut r.shot;
                 s.location = Ge3DPoint::default();
                 s.position = 0.0;
                 s.draw_position = 0.0;
@@ -92,11 +92,11 @@ pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
             t.m[1][3] = start.y;
             t.m[2][3] = start.z;
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
-            unsafe { (*r).transformation = t };
-            h.move_to();
-            unsafe {
-                (*r).bounding_radius = g.size;
-                let s = &mut (*r).shot;
+            r.transformation = t;
+            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            {
+                r.bounding_radius = g.size;
+                let s = &mut r.shot;
                 let duration = g.duration as f32 * 0.00001;
                 s.speed = duration / s.path.direction.magnitude();
                 if ball {
@@ -110,9 +110,9 @@ pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    let t = (*r).transformation;
-                    let s = &mut (*r).shot;
+                {
+                    let t = r.transformation;
+                    let s = &mut r.shot;
                     s.draw_position = s.position;
                     if ball {
                         s.draw_scale = s.scale;
@@ -125,7 +125,7 @@ pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = unsafe { ((*r).transformation, (*r).shot) };
+            let (mut t, s) = (r.transformation, r.shot);
             let mut glow_t = t;
             let model = h.model();
             let glow = if ball { h.model_at(1) } else { std::ptr::null_mut() };
@@ -171,7 +171,7 @@ pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::DrawPass5 if kind == EE_GFX_EFFECT_KIND_SHELLS => {
-            let (mut t, s) = unsafe { ((*r).transformation, (*r).shot) };
+            let (mut t, s) = (r.transformation, r.shot);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBUFFER_TEST_ONLY);
@@ -191,32 +191,32 @@ pub(crate) unsafe fn shot<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::Step => {
-            let position = unsafe {
-                let s = &mut (*r).shot;
+            let position = {
+                let s = &mut r.shot;
                 s.position += g.tick_time * s.speed;
                 s.position
             };
             if position <= 1.0 {
-                unsafe {
-                    let point = (*r).shot.path.point_at(position);
-                    (*r).transformation.m[0][3] = point.x;
-                    (*r).transformation.m[1][3] = point.y;
-                    (*r).transformation.m[2][3] = point.z;
+                {
+                    let point = r.shot.path.point_at(position);
+                    r.transformation.m[0][3] = point.x;
+                    r.transformation.m[1][3] = point.y;
+                    r.transformation.m[2][3] = point.z;
                 }
-                h.move_to();
+                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
                 if ball {
-                    unsafe { pulse(&mut (*r).shot) };
+                    pulse(&mut r.shot);
                 }
                 0
             } else if ball {
                 if position < 1.5 {
-                    unsafe { explode(&mut (*r).shot) };
+                    explode(&mut r.shot);
                     0
                 } else {
                     7
                 }
             } else {
-                h.shot_hit();
+                h.shot_hit(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
                 7
             }
         }

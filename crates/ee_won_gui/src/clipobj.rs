@@ -5,7 +5,6 @@
 //! (`PlatClipboardGetText`, `PlatClipboardSetText` and the C runtime's `free` for the text the first returns) come as
 //! function pointers.
 use ee_base::plat_core::string::{PlatUtf8ToWide, PlatWideToUtf8, WChar, PLAT_TEXT_TERMINATED};
-use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 
 /// The platform's clipboard calls.
@@ -53,50 +52,17 @@ pub fn set(fns: &EeWonClipFns, text: &[WChar]) {
     }
 }
 
-thread_local! {
-    /// The text `ee_won_clip_get` last answered with (terminated).
-    static TEXT: RefCell<Vec<WChar>> = const { RefCell::new(Vec::new()) };
-}
-
-/// `Clipboard::Get()`: the clipboard's text as terminated wide units, empty when it holds none. The answer is this
-/// thread's until its next call.
-///
-/// # Safety
-/// `fns` is live and its functions are the platform's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_clip_get(fns: *const EeWonClipFns) -> *const c_void {
-    // SAFETY: the contract
-    let mut wide = get(unsafe { &*fns });
-    wide.push(0);
-    TEXT.with(|t| {
-        *t.borrow_mut() = wide;
-        t.borrow().as_ptr() as *const c_void
-    })
-}
-
-/// `Clipboard::Set(text)`: replaces the clipboard's contents with the `len` units at `text`.
-///
-/// # Safety
-/// `fns` as `ee_won_clip_get`; `text` holds `len` units (or is NULL with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_clip_set(fns: *const EeWonClipFns, text: *const c_void, len: usize) {
-    // SAFETY: the contract
-    let t: &[WChar] =
-        if text.is_null() || len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(text as *const WChar, len) } };
-    // SAFETY: the contract
-    set(unsafe { &*fns }, t);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use std::ffi::CStr;
 
     thread_local! {
         static HAVE: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
-    unsafe extern "C" fn get_text() -> *mut c_char {
+    extern "C" fn get_text() -> *mut c_char {
         HAVE.with(|h| match h.borrow().as_ref() {
             None => std::ptr::null_mut(),
             Some(t) => {
@@ -140,13 +106,6 @@ mod tests {
         HAVE.with(|h| *h.borrow_mut() = Some(Vec::new()));
         assert!(get(&FNS).is_empty());
         assert_eq!(log(), ["free"]);
-        // the FFI's answer is terminated and stays until the next call
-        HAVE.with(|h| *h.borrow_mut() = Some(b"xy".to_vec()));
-        // SAFETY: the test's functions
-        let p = unsafe { ee_won_clip_get(&FNS) } as *const WChar;
-        // SAFETY: three units
-        assert_eq!(unsafe { std::slice::from_raw_parts(p, 3) }, &[b'x' as WChar, b'y' as WChar, 0]);
-        log();
     }
 
     #[test]
@@ -161,8 +120,5 @@ mod tests {
         // a zero unit cuts the text for the platform (the original's c_str())
         set(&FNS, &[b'a' as WChar, 0, b'b' as WChar]);
         assert_eq!(log(), ["set [61]"]);
-        // SAFETY: NULL with no units
-        unsafe { ee_won_clip_set(&FNS, std::ptr::null(), 0) };
-        assert_eq!(log(), ["set []"]);
     }
 }

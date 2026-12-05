@@ -28,7 +28,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self) {
+    fn move_to_point(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
@@ -85,7 +85,7 @@ fn facts() -> EeGfxGraphicFacts {
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
     // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { effect2d(op, r, g, h, &mut x) };
+    let result = effect2d(op, r, g, h, &mut x);
     (result, x)
 }
 

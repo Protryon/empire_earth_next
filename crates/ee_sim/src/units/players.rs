@@ -81,8 +81,7 @@ pub fn with_players<R>(f: impl FnOnce(&mut Players) -> R) -> R {
 ///
 /// # Safety
 /// `enemies` points to 17 readable words.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_set(object: u64, id: u32, enemies: *const u32) {
+pub unsafe fn ee_units_player_set(object: u64, id: u32, enemies: *const u32) {
     let mut record = PlayerRecord { id, ..Default::default() };
     // SAFETY: the caller's contract
     record.enemies.copy_from_slice(unsafe { std::slice::from_raw_parts(enemies, EE_UNITS_PLAYER_COUNT) });
@@ -90,25 +89,8 @@ pub unsafe extern "C" fn ee_units_player_set(object: u64, id: u32, enemies: *con
 }
 
 /// The player object goes (`~RTSPlayer`).
-#[no_mangle]
-pub extern "C" fn ee_units_player_drop(object: u64) -> bool {
+pub fn ee_units_player_drop(object: u64) -> bool {
     with_players(|p| p.drop_player(object))
-}
-
-/// `mEnemies[other]` of the player object into `out`; false when it has no table (or `other` is out of range).
-///
-/// # Safety
-/// `out` points to a writable word.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_enemy(object: u64, other: u32, out: *mut u32) -> bool {
-    match with_players(|p| p.enemy(object, other)) {
-        Some(v) => {
-            // SAFETY: the caller's contract
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
 }
 
 /// TEST ONLY: the world's players' tables (`objects`, `ids`: `count` each; `enemies`: 17 words a player) against the
@@ -116,13 +98,7 @@ pub unsafe extern "C" fn ee_units_player_enemy(object: u64, other: u32, out: *mu
 ///
 /// # Safety
 /// The pointers hold `count` (`enemies`: `17 * count`) readable entries, or `count` is 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_check(
-    objects: *const u64,
-    ids: *const u32,
-    enemies: *const u32,
-    count: usize,
-) -> u32 {
+pub unsafe fn ee_units_player_check(objects: *const u64, ids: *const u32, enemies: *const u32, count: usize) -> u32 {
     if count == 0 {
         return 0;
     }
@@ -182,10 +158,7 @@ mod tests {
         let words: Vec<u32> = (0..17).collect();
         // SAFETY: 17 words
         unsafe { ee_units_player_set(0xfe00_0000, 5, words.as_ptr()) };
-        let mut out = 0;
-        // SAFETY: a word
-        assert!(unsafe { ee_units_player_enemy(0xfe00_0000, 16, &mut out) });
-        assert_eq!(out, 16);
+        assert_eq!(with_players(|p| p.enemy(0xfe00_0000, 16)), Some(16));
         let ids = [5u32];
         let objects = [0xfe00_0000u64];
         // SAFETY: one player's entries

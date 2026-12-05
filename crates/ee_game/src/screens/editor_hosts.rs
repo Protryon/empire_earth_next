@@ -549,21 +549,12 @@ fn minimap() -> *mut c_void {
 
 /// A string list box's `AppendStringArray(lines)` (its kind's slot, the lines as `UWideString`s).
 fn list_append_lines(c: Cpp, lines: &[Vec<u8>]) {
-    let list = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-    if list.is_null() {
+    let Some(list) = direct::list(c) else {
         return;
-    }
+    };
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
-    // SAFETY: the live list; `v` holds live strings one handle apart (the list copies them)
-    unsafe {
-        (*list).virt(
-            ee_ui::listobj::EeUiListSlot::AppendStringArray,
-            v.as_ptr() as isize,
-            v.len() as isize,
-            0,
-            &mut [0.0; 4],
-        );
-    }
+    // `v` holds live strings one handle apart (the list copies them)
+    list.virt(ee_ui::listobj::EeUiListSlot::AppendStringArray, v.as_ptr() as isize, v.len() as isize, 0, &mut [0.0; 4]);
     for s in v.iter_mut() {
         // SAFETY: each temporary freed once (the list copied them)
         unsafe { s.free() };
@@ -782,11 +773,8 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
     let k = i[1];
     match op {
         EE_SCREENS_SEET_OP_EVENT_PUSH => {
-            // SAFETY: p1 a live EESEERust, its Rust event
-            unsafe {
-                let e = see_of(p[1] as *mut c_void);
-                crate::screens::editor_whole_ffi::ee_screens_see_push_control(e as *mut _, at(i[0] as u32, k));
-            }
+            let e = see_of(p[1] as *mut c_void);
+            crate::screens::editor_whole_ffi::ee_screens_see_push_control(e as *mut _, at(i[0] as u32, k));
         }
         EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
         EE_SCREENS_SEET_OP_PLAYER => {

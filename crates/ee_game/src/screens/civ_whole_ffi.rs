@@ -146,16 +146,6 @@ pub extern "C" fn ee_screens_aes_load(file: *mut c_void) -> c_long {
     crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, io)
 }
 
-/// The running state's fix-up after a load (`aes_after_load`'s registered call; `state` the record).
-///
-/// # Safety
-/// `state` is a live `EeAreaEffectRunning`.
-pub unsafe extern "C" fn ee_screens_aes_restore(state: *const c_void) {
-    let state = state as *const ee_sim::tech::area_effect_save::EeAreaEffectRunning;
-    // SAFETY: the caller's record
-    unsafe { crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, state) }
-}
-
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_apply_modifiers(
@@ -323,18 +313,4 @@ pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> c_long {
 /// `TabbedTo`.
 pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
     civ_list::tabbed_to(&mut Host, list as usize)
-}
-
-unsafe fn upgrades<'a>(upgrades: *const u32, count: usize) -> &'a [u32] {
-    if upgrades.is_null() || count == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(upgrades, count) }
-    }
-}
-
-/// `SetCivilizationUpgrades`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cbl_set_civilization_upgrades(list: *mut c_void, ids: *const u32, count: usize) {
-    civ_list::set_civilization_upgrades(&mut Host, list as usize, unsafe { upgrades(ids, count) })
 }

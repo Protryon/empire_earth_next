@@ -18,9 +18,9 @@ use crate::gfx::raster::{Raster, BLEND_ONE, ZBUFFER_TEST_ONLY};
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn shockwave<H: Effect2DHost, R: Raster>(
+pub fn shockwave<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -29,33 +29,33 @@ pub unsafe fn shockwave<H: Effect2DHost, R: Raster>(
     match op {
         // 0xe6192 on a unit
         EeGfxEffect3DOp::Create => {
-            unsafe { (*r).aged.draw_age = 0.0 };
+            r.aged.draw_age = 0.0;
             0
         }
         // 0xe61e2 at a point (the C++ put it in the record's `sprite.start`): `SetPosition`
         EeGfxEffect3DOp::CreateAt => {
-            unsafe {
-                (*r).aged.draw_age = 0.0;
-                (*r).position = (*r).sprite.start;
+            {
+                r.aged.draw_age = 0.0;
+                r.position = r.sprite.start;
             }
-            h.move_to_point();
+            h.move_to_point(r.position);
             0
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
         EeGfxEffect3DOp::SetUp => {
             if g.has_unit {
                 let p = h.spawn_point(4);
-                unsafe { (*r).position = p };
-                h.move_to_point();
+                r.position = p;
+                h.move_to_point(r.position);
             }
-            unsafe { (*r).bounding_radius = g.size };
+            r.bounding_radius = g.size;
             h.object_media()
         }
         // `EEEffect2D::Queue`, then the draw copy and render queue 4
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe { (*r).aged.draw_age = (*r).aged.age };
+                r.aged.draw_age = r.aged.age;
                 h.queue(4);
             }
             result
@@ -65,7 +65,7 @@ pub unsafe fn shockwave<H: Effect2DHost, R: Raster>(
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            let age = unsafe { (*r).aged.draw_age };
+            let age = r.aged.draw_age;
             let fade = (1.0 - age) * (1.0 - age);
             let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
             x.set_zbuffer(ZBUFFER_TEST_ONLY);
@@ -76,7 +76,7 @@ pub unsafe fn shockwave<H: Effect2DHost, R: Raster>(
             x.model_texture(model, texture);
             let mut t = GeTransformation::default();
             t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
-            let p: Ge3DPoint = unsafe { (*r).position };
+            let p: Ge3DPoint = r.position;
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
@@ -94,10 +94,7 @@ pub unsafe fn shockwave<H: Effect2DHost, R: Raster>(
         // 0xe65e2
         EeGfxEffect3DOp::Step => {
             let mut tile = [0; 2];
-            let mut local = unsafe { r.read() };
-            let result = aged_step(&mut local, g.tick_seconds, g.duration, &mut tile);
-            unsafe { r.write(local) };
-            result
+            aged_step(r, g.tick_seconds, g.duration, &mut tile)
         }
         _ => 0,
     }

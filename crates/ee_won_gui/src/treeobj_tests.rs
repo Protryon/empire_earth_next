@@ -77,9 +77,8 @@ fn parse_fields(line: &str) -> [i32; 16] {
     f
 }
 
-fn list() -> &'static EeWonList {
-    // SAFETY: live while the replay runs
-    unsafe { &*with(|r| r.list) }
+fn list() -> std::sync::Arc<EeWonList> {
+    crate::handles::lookup::<EeWonList>(with(|r| r.list) as usize).expect("live list")
 }
 fn tree() -> &'static EeWonTree {
     // SAFETY: live while the replay runs
@@ -88,8 +87,7 @@ fn tree() -> &'static EeWonTree {
 fn node_call(row: isize, c: N, a: isize, b: isize, cc: isize) -> isize {
     let p = with(|r| r.nodes.get(&row).copied());
     match p {
-        // SAFETY: a row lives until its last reference goes (the replay drops it then)
-        Some(p) => unsafe { (*p).call(Some(tree()), c, a, b, cc) },
+        Some(p) => crate::handles::lookup::<EeWonTNode>(p as usize).map_or(0, |n| n.call(Some(tree()), c, a, b, cc)),
         None => 0,
     }
 }
@@ -106,7 +104,7 @@ fn less(x: isize, y: isize, kind: isize) -> bool {
     }
 }
 
-unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let n = op as u32;
     match op {
         Op::Get => with(|r| r.fields[a as usize] as isize),
@@ -216,7 +214,7 @@ unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize,
         Op::NewTreeItem => {
             let w = expect(&format!("{n} {a:x} {b:x} {c:x} {d:x} -> "));
             let id = w.first().map_or(0, |x| hex(x));
-            let p = Box::into_raw(Box::new(EeWonTNode::new(id as *mut c_void, Some(replay_host))));
+            let p = super::ee_won_tnode_new(id as *mut c_void, Some(replay_host));
             with(|r| r.nodes.insert(id, p));
             id
         }
@@ -281,8 +279,7 @@ unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize,
             if w.first().map(String::as_str) == Some("0") && is_row(a) {
                 // the row goes: its children's and item's references back (outside the replay's borrow)
                 if let Some(p) = with(|r| r.nodes.remove(&a)) {
-                    // SAFETY: made by the replay with Box::into_raw, now unreferenced
-                    drop(unsafe { Box::from_raw(p) });
+                    super::ee_won_tnode_free(p);
                 }
             }
             0
@@ -372,8 +369,7 @@ fn replay(lines: &[String]) -> Option<String> {
             nodes: BTreeMap::new(),
         })
     });
-    let list_box = Box::new(EeWonList::new(TREE as *mut c_void, Some(replay_host)));
-    let lp: *const EeWonList = &*list_box;
+    let lp = crate::listobj::ee_won_list_new(TREE as *mut c_void, Some(replay_host));
     let tree_box = Box::new(EeWonTree::new(TREE as *mut c_void, Some(replay_host), lp));
     with(|r| {
         r.list = lp;
@@ -402,7 +398,7 @@ fn replay(lines: &[String]) -> Option<String> {
             t.call(T::Init, 0, 0, 0);
             continue;
         }
-        let got = match run(t, l, &words) {
+        let got = match run(t, &l, &words) {
             Ok(g) => g,
             Err(e) => return Some(e),
         };
@@ -414,7 +410,8 @@ fn replay(lines: &[String]) -> Option<String> {
     }
     // the tree goes (its root and so every row's references), then the base (its rows)
     drop(tree_box);
-    drop(list_box);
+    drop(l);
+    crate::listobj::list_free(lp);
     let f = with(|r| {
         if r.failure.is_none() && r.lines.get(r.at).map(String::as_str) != Some("refs back") {
             let l = r.lines.get(r.at).cloned().unwrap_or_default();

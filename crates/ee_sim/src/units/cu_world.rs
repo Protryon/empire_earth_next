@@ -1207,8 +1207,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_sight_moved(unit: *mut c_void, ox: i64, oy: i64, nx: i64, ny: i64) {
+    pub unsafe fn ee_units_cu_sight_moved(unit: *mut c_void, ox: i64, oy: i64, nx: i64, ny: i64) {
         sight_moved(&mut Game, unit as usize as u64, ox, oy, nx, ny);
     }
 }

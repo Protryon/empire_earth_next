@@ -420,6 +420,34 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
     true
 }
 
+impl EeUnitsPatrolGroup {
+    /// `mID`
+    pub fn id(&self) -> u32 {
+        self.fields.id
+    }
+    /// `mIsLoop`
+    pub fn is_loop(&self) -> bool {
+        self.fields.is_loop
+    }
+    /// `mIsTownPatrol`
+    pub fn is_town_patrol(&self) -> bool {
+        self.fields.is_town_patrol
+    }
+    /// `mPatrolPoints` (unit handles)
+    pub fn points(&self) -> &[u64] {
+        &self.points
+    }
+}
+
+/// The group a holder keeps (`EEPPatrolGroup*`, a record's pointer) for a read.
+///
+/// # Safety
+/// `group` a live group's handle, not changed while the reference is held.
+pub unsafe fn group_ref<'a>(group: u64) -> &'a EeUnitsPatrolGroup {
+    // SAFETY: the caller's contract
+    unsafe { &*(group as usize as *const EeUnitsPatrolGroup) }
+}
+
 /// The state's side of a host: a group's points and fields are the object's own.
 pub fn group_points(group: u64) -> Vec<u64> {
     with_group(group, |g| g.points.clone())
@@ -433,19 +461,6 @@ pub fn group_fields(group: u64) -> GroupFields {
 pub fn set_group_fields(group: u64, fields: GroupFields) {
     with_group(group, |g| g.fields = fields);
 }
-
-// ee_game's body the route's unit removal calls (resolved in the game's library: ee_game is above ee_sim)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod game_calls {
-    extern "C" {
-        /// `RTSPlayer::KillUnit(unit, force)` (ee_game rts units.rs)
-        #[link_name = "ee_rts_player_kill_unit"]
-        pub(super) fn g_rts_player_kill_unit(player: *mut std::ffi::c_void, unit: *mut std::ffi::c_void, force: bool);
-    }
-}
-#[cfg(not(test))]
-use game_calls::g_rts_player_kill_unit;
 
 /// The object as the units' C calls take it.
 #[cfg(not(test))]
@@ -579,8 +594,7 @@ impl PatrolGroupHost for Ffi {
             };
         }
         let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));
-        // SAFETY: the unit and its owner are live
-        unsafe { g_rts_player_kill_unit(vp(player), vp(unit), false) };
+        (crate::host::game().ee_rts_player_kill_unit)(vp(player), vp(unit), false);
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
         let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));
@@ -627,110 +641,82 @@ impl PatrolGroupHost for Ffi {
     }
 }
 
-/// The members' operations of [`run`].
-pub const EE_UNITS_PG_OP_NEW_ID: i32 = 0;
-pub const EE_UNITS_PG_OP_RESET_IDS: i32 = 1;
-pub const EE_UNITS_PG_OP_DESTROY: i32 = 2;
-pub const EE_UNITS_PG_OP_ADD_POINT: i32 = 3;
-pub const EE_UNITS_PG_OP_APPEND: i32 = 4;
-pub const EE_UNITS_PG_OP_NEAREST: i32 = 5;
-pub const EE_UNITS_PG_OP_INDEX_OF: i32 = 6;
-pub const EE_UNITS_PG_OP_NEXT: i32 = 7;
-pub const EE_UNITS_PG_OP_PREVIOUS: i32 = 8;
-pub const EE_UNITS_PG_OP_LAST: i32 = 9;
-pub const EE_UNITS_PG_OP_INSERT_AT: i32 = 10;
-pub const EE_UNITS_PG_OP_INSERT: i32 = 11;
-pub const EE_UNITS_PG_OP_REMOVE: i32 = 12;
-pub const EE_UNITS_PG_OP_SELECT: i32 = 13;
-pub const EE_UNITS_PG_OP_LOAD: i32 = 14;
-pub const EE_UNITS_PG_OP_REPAIR: i32 = 15;
-pub const EE_UNITS_PG_OP_SAVE: i32 = 16;
-
-/// One call's arguments: a unit (or player, or file), a point, two integers (a player id, tile x/y, a flag, a save's
-/// version).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeUnitsPgArgs {
-    pub unit: u64,
-    pub file: u64,
-    pub point: [f32; 3],
-    pub a: i32,
-    pub b: i32,
-}
-
-/// Every member's body by its operation (`EE_UNITS_PG_OP_*`) over a host (the tests drive it with their mock).
-pub fn run(op: i32, group: u64, args: EeUnitsPgArgs, host: &mut dyn PatrolGroupHost) -> u64 {
-    let [x, y, z] = args.point;
-    match op {
-        EE_UNITS_PG_OP_NEW_ID => u64::from(next_id()),
-        EE_UNITS_PG_OP_RESET_IDS => {
-            reset_ids();
-            0
-        }
-        EE_UNITS_PG_OP_DESTROY => {
-            destroy(group, host);
-            0
-        }
-        EE_UNITS_PG_OP_ADD_POINT => {
-            add_point(group, x, y, args.a as u32, host);
-            0
-        }
-        EE_UNITS_PG_OP_APPEND => {
-            append_point(group, args.point, args.a as u32, host);
-            0
-        }
-        EE_UNITS_PG_OP_NEAREST => nearest(group, i64::from(args.a), i64::from(args.b), host),
-        EE_UNITS_PG_OP_INDEX_OF => index_of(group, args.unit, host) as u64,
-        EE_UNITS_PG_OP_NEXT => next(group, args.unit, host),
-        EE_UNITS_PG_OP_PREVIOUS => previous(group, args.unit, host),
-        EE_UNITS_PG_OP_LAST => last(group, host),
-        EE_UNITS_PG_OP_INSERT_AT => {
-            insert_point_at(group, x, y, args.a as u32, args.unit, host);
-            0
-        }
-        EE_UNITS_PG_OP_INSERT => {
-            insert_point(group, [x, y, z], args.a as u32, args.unit, host);
-            0
-        }
-        EE_UNITS_PG_OP_REMOVE => {
-            remove_unit(group, args.unit, host);
-            0
-        }
-        EE_UNITS_PG_OP_SELECT => {
-            select(group, args.unit, args.a != 0, host);
-            0
-        }
-        EE_UNITS_PG_OP_LOAD => load(group, args.a as u32, args.b as u32, host) as u32 as u64,
-        EE_UNITS_PG_OP_REPAIR => repair_pointers(group, host) as u32 as u64,
-        EE_UNITS_PG_OP_SAVE => save(group, args.a as u32, args.b as u32, host) as u32 as u64,
-        _ => 0,
-    }
-}
-
-/// `SetPatrolPoints`'s tiles (`inPoints`, U2DPoint<long> pairs) for the group of player `player`.
-///
-/// # Safety
-/// `tiles` holds `count` (x, y) pairs of `long`s (or is null with `count` 0), valid for the call.
+/// `SetPatrolPoints`'s tiles for the group of player `player`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_set_points(
-    group: *mut EeUnitsPatrolGroup,
-    tiles: *const std::ffi::c_long,
-    count: u32,
-    player: u32,
-) {
-    let pairs: Vec<(i64, i64)> = if tiles.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the function's contract
-        let raw = unsafe { std::slice::from_raw_parts(tiles, count as usize * 2) };
-        raw.chunks(2).map(|c| (c[0] as i64, c[1] as i64)).collect()
-    };
-    set_points(group as usize as u64, &pairs, player, &mut Ffi { file: 0 });
+pub fn game_set_points(group: u64, pairs: &[(i64, i64)], player: u32) {
+    set_points(group, pairs, player, &mut Ffi { file: 0 });
 }
 
-// ---- the class's members as entry points (the C++ class is gone; every holder calls these). For each: `group` is a
-// live group's handle (`EEPPatrolGroup*`), the units live complex units, a file a live `FSFile*`.
+/// `Dereference()` (the last one detaches and kills the points and frees the group)
+#[cfg(not(test))]
+pub fn game_dereference(group: u64) {
+    dereference(group, &mut Ffi { file: 0 });
+}
+
+/// `mIsTownPatrol = value` (EETown's patrols)
+#[cfg(not(test))]
+pub fn set_town_patrol(group: u64, value: bool) {
+    let mut f = group_fields(group);
+    f.is_town_patrol = value;
+    set_group_fields(group, f);
+}
+
+/// `AddPoint(point, player)`
+#[cfg(not(test))]
+pub fn game_add_point(group: u64, x: f32, y: f32, player: u32) {
+    add_point(group, x, y, player, &mut Ffi { file: 0 });
+}
+
+/// `InsertPatrolPointAt(point, player, after)`
+#[cfg(not(test))]
+pub fn game_insert_at(group: u64, x: f32, y: f32, player: u32, after: u64) {
+    insert_point_at(group, x, y, player, after, &mut Ffi { file: 0 });
+}
+
+/// `GetNext(unit)` (0: past the end)
+#[cfg(not(test))]
+pub fn game_next(group: u64, unit: u64) -> u64 {
+    next(group, unit, &mut Ffi { file: 0 })
+}
+
+/// `GetPrevious(unit)` (0: before the start)
+#[cfg(not(test))]
+pub fn game_previous(group: u64, unit: u64) -> u64 {
+    previous(group, unit, &mut Ffi { file: 0 })
+}
+
+/// `GetLast()` (0: none)
+#[cfg(not(test))]
+pub fn game_last(group: u64) -> u64 {
+    last(group, &mut Ffi { file: 0 })
+}
+
+/// `RemoveUnit(unit)` (the last point gone releases the group from its player)
+#[cfg(not(test))]
+pub fn game_remove(group: u64, unit: u64) {
+    remove_unit(group, unit, &mut Ffi { file: 0 });
+}
+
+/// `Load(major, minor, file)`: the first read error
+#[cfg(not(test))]
+pub fn game_load(group: u64, major: u32, minor: u32, file: u64) -> i32 {
+    load(group, major, minor, &mut Ffi { file })
+}
+
+/// `Save(major, minor, file)`: the first write error
+#[cfg(not(test))]
+pub fn game_save(group: u64, major: u32, minor: u32, file: u64) -> i32 {
+    save(group, major, minor, &mut Ffi { file })
+}
+
+/// `RepairPointers()`: 3 at the first id with no unit
+#[cfg(not(test))]
+pub fn game_repair(group: u64) -> i32 {
+    repair_pointers(group, &mut Ffi { file: 0 })
+}
+
+// ---- the class's members as entry points (for external callers). For each: `group` is a
+// live group's handle (`EEPPatrolGroup*`), the units live complex units.
 
 #[cfg(not(test))]
 fn g(group: *mut EeUnitsPatrolGroup) -> u64 {
@@ -749,202 +735,24 @@ fn h(unit: *mut std::ffi::c_void) -> u64 {
 
 /// `new EEPPatrolGroup` (one reference)
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
+pub fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
     new_group() as usize as *mut EeUnitsPatrolGroup
-}
-/// `Reference()`
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_reference(group: *mut EeUnitsPatrolGroup) {
-    reference(g(group));
-}
-/// `Dereference()` (the last one detaches and kills the points and frees the group)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_dereference(group: *mut EeUnitsPatrolGroup) {
-    dereference(g(group), &mut Ffi { file: 0 });
-}
-/// `mID`, `mIsLoop`, `mIsTownPatrol`, `mPatrolPoints.size()`, `mPatrolPoints[i]` (null past the end)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_id(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
-    group_fields(g(group as *mut _)).id as std::os::raw::c_ulong
-}
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_is_loop(group: *const EeUnitsPatrolGroup) -> bool {
-    group_fields(g(group as *mut _)).is_loop
-}
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_is_town_patrol(group: *const EeUnitsPatrolGroup) -> bool {
-    group_fields(g(group as *mut _)).is_town_patrol
-}
-/// `mIsTownPatrol = value` (EETown's patrols)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_set_town_patrol(group: *mut EeUnitsPatrolGroup, value: bool) {
-    let mut f = group_fields(g(group));
-    f.is_town_patrol = value;
-    set_group_fields(g(group), f);
-}
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_point_count(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
-    with_group(g(group as *mut _), |p| p.points.len()) as std::os::raw::c_ulong
-}
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_point(group: *const EeUnitsPatrolGroup, index: usize) -> *mut std::ffi::c_void {
-    ptr(with_group(g(group as *mut _), |p| p.points.get(index).copied().unwrap_or(0)))
-}
-/// `ResetIDs()`
-#[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_pg_reset_ids() {
-    reset_ids();
-}
-/// `AddPoint(point, player)`
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_add_point(group: *mut EeUnitsPatrolGroup, x: f32, y: f32, player: u32) {
-    add_point(g(group), x, y, player, &mut Ffi { file: 0 });
-}
-/// `InsertPatrolPointAt(point, player, after)`
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_insert_at(
-    group: *mut EeUnitsPatrolGroup,
-    x: f32,
-    y: f32,
-    player: u32,
-    after: *mut std::ffi::c_void,
-) {
-    insert_point_at(g(group), x, y, player, h(after), &mut Ffi { file: 0 });
 }
 /// `GetNearest(x, y)` (null: no point)
 ///
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
+pub unsafe fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
     ptr(nearest(g(group), i64::from(x), i64::from(y), &mut Ffi { file: 0 }))
-}
-/// `GetNext(unit)` (null: past the end)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_next(
-    group: *mut EeUnitsPatrolGroup,
-    unit: *mut std::ffi::c_void,
-) -> *mut std::ffi::c_void {
-    ptr(next(g(group), h(unit), &mut Ffi { file: 0 }))
-}
-/// `GetPrevious(unit)` (null: before the start)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_previous(
-    group: *mut EeUnitsPatrolGroup,
-    unit: *mut std::ffi::c_void,
-) -> *mut std::ffi::c_void {
-    ptr(previous(g(group), h(unit), &mut Ffi { file: 0 }))
-}
-/// `GetLast()` (null: none)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_last(group: *mut EeUnitsPatrolGroup) -> *mut std::ffi::c_void {
-    ptr(last(g(group), &mut Ffi { file: 0 }))
-}
-/// `RemoveUnit(unit)` (the last point gone releases the group from its player)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_remove(group: *mut EeUnitsPatrolGroup, unit: *mut std::ffi::c_void) {
-    remove_unit(g(group), h(unit), &mut Ffi { file: 0 });
 }
 /// `Select(player, flag)` (stops at the first point the player cannot select)
 ///
 /// # Safety
 /// See above; `player` is a live `EEPlayer*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
+pub unsafe fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
     select(g(group), h(player), flag, &mut Ffi { file: 0 });
-}
-/// `Load(major, minor, file)`: the first read error
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_load(
-    group: *mut EeUnitsPatrolGroup,
-    major: u32,
-    minor: u32,
-    file: *mut std::ffi::c_void,
-) -> i32 {
-    load(g(group), major, minor, &mut Ffi { file: h(file) })
-}
-/// `Save(major, minor, file)`: the first write error
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_save(
-    group: *mut EeUnitsPatrolGroup,
-    major: u32,
-    minor: u32,
-    file: *mut std::ffi::c_void,
-) -> i32 {
-    save(g(group), major, minor, &mut Ffi { file: h(file) })
-}
-/// `RepairPointers()`: 3 at the first id with no unit
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_repair(group: *mut EeUnitsPatrolGroup) -> i32 {
-    repair_pointers(g(group), &mut Ffi { file: 0 })
 }
 
 #[cfg(test)]

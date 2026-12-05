@@ -142,13 +142,11 @@ impl HerdHost for World {
                 // SAFETY: the operation's units and lists
                 let units = unsafe { std::slice::from_raw_parts(io.input, io.input_len) };
                 for &u in units {
-                    // SAFETY: as above
-                    unsafe { ee_cp_herd_push(io.list2, u as i64, 0, 0, 0) };
+                    ee_cp_herd_push(io.list2, u as i64, 0, 0, 0);
                 }
                 for s in &self.slots {
                     let b = |f: f32| i64::from(f.to_bits());
-                    // SAFETY: as above
-                    unsafe { ee_cp_herd_push(io.list, b(s[0]), b(s[1]), b(s[2]), b(s[3])) };
+                    ee_cp_herd_push(io.list, b(s[0]), b(s[1]), b(s[2]), b(s[3]));
                 }
                 0
             }
@@ -191,8 +189,7 @@ impl HerdHost for World {
             EE_CP_HERD_SAVE_FLAGS => 3,
             EE_CP_HERD_TILES => {
                 for &(x, y) in &self.hull {
-                    // SAFETY: the operation's list
-                    unsafe { ee_cp_herd_push(io.list, x, y, 0, 0) };
+                    ee_cp_herd_push(io.list, x, y, 0, 0);
                 }
                 0
             }

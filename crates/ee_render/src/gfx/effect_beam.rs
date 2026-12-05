@@ -35,9 +35,9 @@ pub struct EeGfxBeamUnit {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
+pub(crate) fn beam<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -47,8 +47,8 @@ pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Create => {
             // the C++ put the target in the end; the line is the original member's default (`GE3DLine()`: from
             // the origin along +x) until the beam aims, and an unaimed beam saves it so
-            unsafe {
-                let s = &mut (*r).shot;
+            {
+                let s = &mut r.shot;
                 s.end.z = g.param1 + s.end.z;
                 s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
                 s.active = false;
@@ -57,15 +57,15 @@ pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
         }
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
-            unsafe { (*r).bounding_radius = g.size };
+            r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    let t = (*r).transformation;
-                    let s = &mut (*r).shot;
+                {
+                    let t = r.transformation;
+                    let s = &mut r.shot;
                     s.draw_active = s.active;
                     s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 }
@@ -74,7 +74,7 @@ pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = unsafe { ((*r).transformation, (*r).shot) };
+            let (mut t, s) = (r.transformation, r.shot);
             let model = h.model();
             if !s.draw_active {
                 return 0;
@@ -106,14 +106,14 @@ pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
                 active = true;
                 if h.beam_hidden() {
                     active = false;
-                } else if !unsafe { (*r).shot.active } {
-                    unsafe { aim(r, h) };
-                    let middle = unsafe { (*r).shot.middle };
+                } else if !r.shot.active {
+                    aim(r, h);
+                    let middle = r.shot.middle;
                     h.place_linked(&middle);
                 }
             }
-            unsafe {
-                let s = &mut (*r).shot;
+            {
+                let s = &mut r.shot;
                 s.active = active;
                 if active {
                     s.scale = (1.0 - (g.game_time_bits & 7) as f32 * 0.03) * g.size;
@@ -130,14 +130,14 @@ pub(crate) unsafe fn beam<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `beam`.
-unsafe fn aim<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) {
+fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     let start = h.beam_start();
     // SAFETY: the function's contract
-    let end = unsafe { (*r).shot.end };
+    let end = r.shot.end;
     let mut d = ee_base::math::types::GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-    unsafe {
-        (*r).shot.path.start = start;
-        (*r).shot.path.direction = d;
+    {
+        r.shot.path.start = start;
+        r.shot.path.direction = d;
     }
     d.normalize();
     let yaw = um_arctan2(-d.x, d.y);
@@ -147,10 +147,10 @@ unsafe fn aim<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) {
     t.m[1][3] = d.y * 0.25 + start.y;
     t.m[2][3] = d.z * 0.25 + start.z;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
-    unsafe { (*r).transformation = t };
-    h.move_to();
-    unsafe {
-        (*r).shot.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
+    r.transformation = t;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    {
+        r.shot.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
     }
 }
 

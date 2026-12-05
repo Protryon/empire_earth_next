@@ -1130,8 +1130,7 @@ pub struct EeWonResource {
     pub new_section: bool,
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_resource_count() -> usize {
+pub fn ee_won_resource_count() -> usize {
     RESOURCES.len()
 }
 

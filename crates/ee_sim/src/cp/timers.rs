@@ -6,7 +6,7 @@
 //!
 //! Each array is its length (64) and its values; a load reads into a copy (0 where the file has fewer players, the
 //! words past 64 read and dropped) that the caller puts in place at the loaded game's first tick
-//! ([`ee_cp_timers_apply`](super::ffi::ee_cp_timers_apply)): the timers' block replaces the whole set (its claim
+//! ([`apply_loaded_timers`], [`apply_loaded_claims`]): the timers' block replaces the whole set (its claim
 //! ranges zero), then the resource state's block sets the claim ranges. Zero at program start, as the statics were.
 
 #![allow(non_snake_case)]
@@ -232,6 +232,23 @@ pub fn load_resource_state(f: &mut SaveFile) -> (i32, Option<EeCpClaims>) {
         p += 1;
     }
     (r, (r == OK).then_some((steps, last)))
+}
+
+/// At the loaded game's first tick: the loaded timers put in place (their claim ranges zero).
+pub fn apply_loaded_timers() {
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = s.loaded.take() {
+        s.running = t;
+    }
+}
+
+/// At the loaded game's first tick, after [`apply_loaded_timers`]: the loaded resource state's claim ranges.
+pub fn apply_loaded_claims() {
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((steps, last)) = s.claims.take() {
+        s.running.claim_steps = steps;
+        s.running.claim_last = last;
+    }
 }
 
 #[cfg(test)]

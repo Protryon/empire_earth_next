@@ -50,12 +50,10 @@ extern "C" {
     #[cfg(target_os = "macos")]
     pub fn SDL_Metal_DestroyView(view: *mut c_void);
     pub fn SDL_DestroyWindow(window: *mut SdlWindow);
-    pub fn SDL_SetWindowTitle(window: *mut SdlWindow, title: *const c_char) -> bool;
     pub fn SDL_ShowWindow(window: *mut SdlWindow) -> bool;
     pub fn SDL_HideWindow(window: *mut SdlWindow) -> bool;
     pub fn SDL_SetWindowSize(window: *mut SdlWindow, w: c_int, h: c_int) -> bool;
     pub fn SDL_GetWindowPosition(window: *mut SdlWindow, x: *mut c_int, y: *mut c_int) -> bool;
-    pub fn SDL_SetWindowPosition(window: *mut SdlWindow, x: c_int, y: c_int) -> bool;
     pub fn SDL_MinimizeWindow(window: *mut SdlWindow) -> bool;
     pub fn SDL_RaiseWindow(window: *mut SdlWindow) -> bool;
     pub fn SDL_GetWindowSizeInPixels(window: *mut SdlWindow, w: *mut c_int, h: *mut c_int) -> bool;
@@ -67,24 +65,19 @@ extern "C" {
     pub fn SDL_PollEvent(event: *mut SdlEvent) -> bool;
     pub fn SDL_WaitEventTimeout(event: *mut SdlEvent, timeout_ms: i32) -> bool;
     pub fn SDL_PushEvent(event: *mut SdlEvent) -> bool;
-    pub fn SDL_GetKeyboardState(numkeys: *mut c_int) -> *const bool;
-    pub fn SDL_GetMouseState(x: *mut f32, y: *mut f32) -> u32;
     pub fn SDL_GetGlobalMouseState(x: *mut f32, y: *mut f32) -> u32;
     pub fn SDL_GetModState() -> u16;
-    pub fn SDL_GetScancodeFromKey(key: u32, modstate: *mut u16) -> c_int;
     pub fn SDL_SetWindowRelativeMouseMode(window: *mut SdlWindow, enabled: bool) -> bool;
     pub fn SDL_GetWindowPixelDensity(window: *mut SdlWindow) -> f32;
     pub fn SDL_WarpMouseInWindow(window: *mut SdlWindow, x: f32, y: f32);
     pub fn SDL_ShowCursor() -> bool;
     pub fn SDL_HideCursor() -> bool;
-    pub fn SDL_SetWindowMouseGrab(window: *mut SdlWindow, grabbed: bool) -> bool;
     pub fn SDL_SetClipboardText(text: *const c_char) -> bool;
     pub fn SDL_HasClipboardText() -> bool;
     pub fn SDL_GetClipboardText() -> *mut c_char;
     pub fn SDL_free(mem: *mut c_void);
     pub fn SDL_SetTextInputArea(window: *mut SdlWindow, rect: *const SdlRect, cursor: c_int) -> bool;
     pub fn SDL_StartTextInput(window: *mut SdlWindow) -> bool;
-    pub fn SDL_StopTextInput(window: *mut SdlWindow) -> bool;
     pub fn SDL_ClearComposition(window: *mut SdlWindow) -> bool;
     pub fn SDL_GetWindowFromID(id: u32) -> *mut SdlWindow;
     #[cfg(windows)]
@@ -104,7 +97,4 @@ extern "C" {
 
     // the C runtime: PlatClipboardGetText's result is free()d by the caller
     pub fn malloc(size: usize) -> *mut c_void;
-    // the rest of the platform layer (ee_plat_core)
-    pub fn PlatTimeMilliseconds() -> u32;
-    pub fn PlatMessageSetHandler(handler: Option<unsafe extern "C" fn(*const c_char, *const c_char, u32)>);
 }

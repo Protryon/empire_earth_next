@@ -82,16 +82,13 @@ fn steps(kind: EeWonGuiCtor) -> &'static [(Op, isize)] {
 fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, kind: EeWonGuiCtor, arg: isize) {
     if kind == EeWonGuiCtor::TreeArea && !made.is_null() {
         // `TCall(EeWonTreeCall::Init)`: the tree's own Rust object
-        // SAFETY: `made` is the tree's new Rust object (the contract)
-        unsafe {
-            crate::treeobj::ee_won_tree_call(
-                made as *const crate::treeobj::EeWonTree,
-                crate::treeobj::EeWonTreeCall::Init,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::treeobj::ee_won_tree_call(
+            made as *const crate::treeobj::EeWonTree,
+            crate::treeobj::EeWonTreeCall::Init,
+            0,
+            0,
+            0,
+        );
     }
     // (a class with no C++ case left has no host in the game: R6 WON GUI round 48, the list header's)
     if host.is_none() && !crate::compobj::is_real_game() {
@@ -100,8 +97,7 @@ fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, ki
     // SAFETY: the component's own host, called as its Rust object calls it
     let op = |op: Op, a: isize| match crate::gamewin::common_op(component as isize, op, a, 0, 0) {
         Some(r) => r,
-        // SAFETY: as above
-        None => host.map_or(0, |h| unsafe { h(component, op, a, 0, 0, 0) }),
+        None => host.map_or(0, |h| h(component, op, a, 0, 0, 0)),
     };
     for &(o, a) in steps(kind) {
         // the constructor's argument where the statement takes it (the columns, the list area)
@@ -123,8 +119,7 @@ fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, ki
 ///
 /// # Safety
 /// `slot` the component's member for its Rust object; `component` the C++ component `host` answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_construct(
+pub unsafe fn ee_won_gui_construct(
     slot: *mut *mut c_void,
     made: *mut c_void,
     component: *mut c_void,
@@ -141,11 +136,7 @@ pub unsafe extern "C" fn ee_won_gui_construct(
 
 /// TextArea::AddSegment(text, color, font, lineBreak) (both overloads; the first passes the area's font): a new
 /// segment of the text in the colour and font, its line break, appended to the area.
-///
-/// # Safety
-/// `text` a live `GUIString*`; `component` the text area `host` answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_add_segment(
+pub fn ee_won_gui_add_segment(
     component: *mut c_void,
     host: EeWonGuiHostFn,
     text: *const c_void,
@@ -154,8 +145,7 @@ pub unsafe extern "C" fn ee_won_gui_add_segment(
     line_break: bool,
 ) {
     let Some(h) = host else { return };
-    // SAFETY: the component's own host
-    let op = |op: Op, a: isize, b: isize| unsafe { h(component, op, a, b, 0, 0) };
+    let op = |op: Op, a: isize, b: isize| h(component, op, a, b, 0, 0);
     let seg = op(Op::SegNew, 0, 0);
     op(Op::SegHold, seg, 0);
     op(Op::SegSetText, seg, text as isize);
@@ -176,7 +166,7 @@ mod tests {
         static DEFAULT_FONT: RefCell<bool> = const { RefCell::new(false) };
     }
 
-    unsafe extern "C" fn host(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize) -> isize {
+    fn host(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize) -> isize {
         LOG.with(|l| l.borrow_mut().push((op, a)));
         (op == Op::CtorLinkFontIsDefault && DEFAULT_FONT.with(|d| *d.borrow())) as isize
     }
@@ -205,10 +195,7 @@ mod tests {
 
     #[test]
     fn segments_are_made_held_and_given_back() {
-        // SAFETY: the test host (it answers 0 for every new object)
-        unsafe {
-            ee_won_gui_add_segment(0x10 as *mut c_void, Some(host), 0x20 as *const c_void, 7, 0x30 as *mut c_void, true)
-        };
+        ee_won_gui_add_segment(0x10 as *mut c_void, Some(host), 0x20 as *const c_void, 7, 0x30 as *mut c_void, true);
         let seg = LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
         assert_eq!(
             seg.iter().map(|s| s.0).collect::<Vec<_>>(),

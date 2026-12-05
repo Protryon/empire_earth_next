@@ -96,14 +96,14 @@ fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
     if u.is_null() {
         return name != c"held";
     }
-    // SAFETY: the player's live per-unit state
-    unsafe { crate::ai::units_bind::ee_ai_units_reflex_on(u, name.as_ptr()) }
+    // SAFETY: live objects (the caller's)
+    unsafe { crate::ai::units_bind::reflex_on(u, name) }
 }
 
 fn holds(me: *mut c_void, id: c_long) -> bool {
     let u = units_state_of(me);
-    // SAFETY: as above
-    !u.is_null() && unsafe { crate::ai::units_bind::ee_ai_units_holds(u, id) }
+    // SAFETY: live objects (the caller's)
+    !u.is_null() && unsafe { crate::ai::units_bind::holds_id(u, id) }
 }
 
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
@@ -318,8 +318,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 ///
 /// # Safety
 /// `me` is a live computer player, `citizen` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_ulong) {
+pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_ulong) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let Some(citizen) = g.unit(citizen) else { return };
@@ -397,8 +396,7 @@ pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, a
 ///
 /// # Safety
 /// `me` is a live computer player, `victim` a live unit, `attacker` 0 or a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
+pub unsafe fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };

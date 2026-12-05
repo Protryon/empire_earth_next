@@ -18,7 +18,7 @@
 //! registry does not hold (no C++ widget of that type has that address) is not made.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::barobj::EeWonBarCall;
 use crate::btnobj::EeWonBtnCall;
@@ -205,17 +205,18 @@ pub struct EeWonCfgSetTrace {
 pub type EeWonCfgSetTraceFn =
     extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
 
-static TRACE: AtomicUsize = AtomicUsize::new(0);
+static TRACE: std::sync::RwLock<Option<EeWonCfgSetTraceFn>> = std::sync::RwLock::new(None);
 static TRACE_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Installs a trace hook (NULL removes it), for the drivers.
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_set_trace(
+pub fn ee_won_cfg_set_trace(
     f: Option<extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace)>,
     ctx: *mut c_void,
 ) {
     TRACE_CTX.store(ctx, Ordering::SeqCst);
-    TRACE.store(f.map_or(0, |f| f as usize), Ordering::SeqCst);
+    if let Ok(mut g) = TRACE.write() {
+        *g = f;
+    }
 }
 
 struct Desc {
@@ -728,13 +729,24 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         use std::mem::transmute as tr;
         match c.fun {
             Fu::Btn => {
-                crate::btnobj::ee_won_btn_call(obj.cast(), tr::<u32, EeWonBtnCall>(c.op), a[0], a[1], a[2]);
+                crate::btnobj::ee_won_btn_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonBtnCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::MsBtn => {
                 crate::msbtnobj::ee_won_msbtn_call(obj.cast(), tr::<u32, EeWonMsBtnCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Shell => {
-                crate::shell::ee_won_shell_op(obj.cast(), tr::<u32, EeWonShellOp>(c.op), a[0], a[1]);
+                crate::shell::ee_won_shell_op(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonShellOp>(c.op),
+                    a[0],
+                    a[1],
+                );
             }
             Fu::Multi => {
                 crate::multiobj::ee_won_multi_call(obj.cast(), tr::<u32, EeWonMultiCall>(c.op), a[0], a[1], a[2]);
@@ -764,7 +776,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                 crate::inputobj::ee_won_input_call(obj.cast(), tr::<u32, EeWonInputCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Text => {
-                crate::textobj::ee_won_text_call(obj.cast(), tr::<u32, EeWonTextCall>(c.op), a[0], a[1], a[2]);
+                crate::textobj::ee_won_text_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonTextCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::Tree => {
                 crate::treeobj::ee_won_tree_call(obj.cast(), tr::<u32, EeWonTreeCall>(c.op), a[0], a[1], a[2]);
@@ -808,8 +826,7 @@ pub fn apply(host: &EeWonCfgTabHost, setter: i32) -> bool {
         return false;
     };
     let component = f.arg(EeWonCfgArg::Component, 0);
-    let hook = TRACE.load(Ordering::SeqCst);
-    if hook != 0 {
+    if let Some(hook) = TRACE.read().ok().and_then(|g| *g) {
         let mut t = EeWonCfgSetTrace {
             name: d.name.as_ptr(),
             name_len: d.name.len(),
@@ -824,8 +841,6 @@ pub fn apply(host: &EeWonCfgTabHost, setter: i32) -> bool {
             t.args[k] = *v;
         }
         t.calls[..d.calls.len()].copy_from_slice(&d.calls);
-        // SAFETY: the hook was installed as an EeWonCfgSetTraceFn
-        let hook: EeWonCfgSetTraceFn = unsafe { std::mem::transmute::<usize, EeWonCfgSetTraceFn>(hook) };
         hook(TRACE_CTX.load(Ordering::SeqCst), component as *mut c_void, setter, &t);
         return true;
     }

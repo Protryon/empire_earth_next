@@ -183,34 +183,28 @@ pub mod ffi {
     //! The C ABI (ee/EEMessageExecute.h's declarations; `ee_rust.h`).
     use super::*;
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {
+    pub fn ee_netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {
         selection_marks_local(is_server != 0, is_local != 0) as u8
     }
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_selection_copies(is_local: u8, message_id: u8, current_id: u8) -> u8 {
+    pub fn ee_netmsg_selection_copies(is_local: u8, message_id: u8, current_id: u8) -> u8 {
         selection_copies(is_local != 0, message_id, current_id) as u8
     }
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_command_runs(is_server: u8, message_type: u8, message_id: u8, last_id: u8) -> u8 {
+    pub fn ee_netmsg_command_runs(is_server: u8, message_type: u8, message_id: u8, last_id: u8) -> u8 {
         command_runs(is_server != 0, message_type, message_id, last_id) as u8
     }
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_selection_passes(executing_selection: u8) -> u32 {
+    pub fn ee_netmsg_selection_passes(executing_selection: u8) -> u32 {
         selection_passes(executing_selection != 0)
     }
 
     /// 0 nothing, 1 add, 2 take.
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_add_remove(add: u8, amount: u32, have: i64) -> u8 {
+    pub fn ee_netmsg_add_remove(add: u8, amount: u32, have: i64) -> u8 {
         add_remove(add != 0, amount, have) as u8
     }
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_trade_price(rate: f32, trade: i64, buy: u8) -> i64 {
+    pub fn ee_netmsg_trade_price(rate: f32, trade: i64, buy: u8) -> i64 {
         trade_price(rate, trade, buy != 0)
     }
 
@@ -220,8 +214,7 @@ pub mod ffi {
     ///
     /// # Safety
     /// `player` is a live `EEPlayer`; `resource` is 2..6.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_netmsg_player_trade_price(
+    pub unsafe fn ee_netmsg_player_trade_price(
         player: *mut std::os::raw::c_void,
         resource: std::os::raw::c_long,
         buy: u8,
@@ -241,48 +234,12 @@ pub mod ffi {
         trade_price(rate, trade as i64, buy != 0) as std::os::raw::c_long
     }
 
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_exchange_step(is_sell: u8, price: i64, have: i64) -> EeNetMsgExchangeStep {
+    pub fn ee_netmsg_exchange_step(is_sell: u8, price: i64, have: i64) -> EeNetMsgExchangeStep {
         exchange_step(is_sell != 0, price, have)
     }
 
-    /// The resources in `out_resources`; the count.
-    ///
-    /// # Safety
-    /// `amounts` points to 7 values, `out_resources` to room for 5.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_netmsg_tribute_order(amounts: *const u32, text: u8, out_resources: *mut u8) -> u32 {
-        let amounts = &*(amounts as *const [u32; 7]);
-        let order = tribute_order(amounts, text != 0);
-        for (i, &r) in order.iter().enumerate() {
-            *out_resources.add(i) = r;
-        }
-        order.len() as u32
-    }
-
-    #[no_mangle]
-    pub extern "C" fn ee_netmsg_tribute_viewer(local_is_from: u8, local_is_to: u8) -> u8 {
+    pub fn ee_netmsg_tribute_viewer(local_is_from: u8, local_is_to: u8) -> u8 {
         tribute_viewer(local_is_from != 0, local_is_to != 0)
-    }
-
-    /// 1 and the fraction in `out_fraction` when disbanded; 0 (`out_fraction` untouched) else.
-    ///
-    /// # Safety
-    /// `out_fraction` is writable.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_netmsg_disband_refund(
-        hit_points: i64,
-        max_hit_points: i64,
-        can_disband: u8,
-        out_fraction: *mut f32,
-    ) -> u8 {
-        match disband_refund(hit_points, max_hit_points, can_disband != 0) {
-            Some(f) => {
-                *out_fraction = f;
-                1
-            }
-            None => 0,
-        }
     }
 }
 
@@ -391,15 +348,10 @@ mod tests {
     }
 
     #[test]
-    fn the_ffi_tribute_and_refund() {
+    fn the_tribute_and_refund() {
         let amounts = [0u32, 0, 1, 0, 3, 0, 5];
-        let mut out = [0u8; 5];
-        let n = unsafe { ffi::ee_netmsg_tribute_order(amounts.as_ptr(), 0, out.as_mut_ptr()) };
-        assert_eq!((n, &out[..n as usize]), (3, &[2u8, 6, 4][..]));
-        let mut f = -1.0f32;
-        assert_eq!(unsafe { ffi::ee_netmsg_disband_refund(0, 10, 1, &mut f) }, 0);
-        assert_eq!(f, -1.0);
-        assert_eq!(unsafe { ffi::ee_netmsg_disband_refund(10, 10, 1, &mut f) }, 1);
-        assert_eq!(f, 0.75);
+        assert_eq!(tribute_order(&amounts, false), vec![2u8, 6, 4]);
+        assert_eq!(disband_refund(0, 10, true), None);
+        assert_eq!(disband_refund(10, 10, true), Some(0.75));
     }
 }

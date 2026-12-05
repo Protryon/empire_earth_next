@@ -80,8 +80,7 @@ fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player
 ///
 /// # Safety
 /// `tiles` is a live set; the caller holds the world (the AI's path searches).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_is_passable(tiles: *const EeSparseArray, player: c_long) -> bool {
+pub unsafe fn ee_astar_sub_sector_is_passable(tiles: *const EeSparseArray, player: c_long) -> bool {
     // SAFETY: the caller's contract
     let set = unsafe { &(*tiles).set };
     // SAFETY: as above

@@ -864,16 +864,14 @@ fn host() -> FfiHost {
 }
 
 /// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
-#[no_mangle]
-pub extern "C" fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
     let _ = HOST.set(f);
     Box::into_raw(Box::default())
 }
 
 /// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
     ee_units_atc_new(game::host)
 }
 
@@ -977,8 +975,7 @@ mod game {
 ///
 /// # Safety
 /// `p` came from [`ee_units_atc_new`] and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_delete(p: *mut EeUnitsAtc) {
+pub unsafe fn delete(p: *mut EeUnitsAtc) {
     if p.is_null() {
         return;
     }
@@ -987,140 +984,70 @@ pub unsafe extern "C" fn ee_units_atc_delete(p: *mut EeUnitsAtc) {
     drop(unsafe { Box::from_raw(p) });
 }
 
-// ---- the class's methods over the registered host (the C++ class is gone: its holders call these). For every
-// entry point: `p` is a live state and the units are live complex units.
+// ---- internal methods over the registered host
 
-/// `AddCargoWeight(unit)` (used cargo += the unit's weight)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_add_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
+pub fn host_add_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
     add_cargo_weight(AtcRef(p), &mut host(), unit);
 }
-/// `RemoveCargoWeight(unit)` (used cargo -= the unit's weight)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_remove_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
+pub fn host_remove_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
     remove_cargo_weight(AtcRef(p), &mut host(), unit);
 }
-/// `AddAirport(airport)`
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_add_airport(p: *mut EeUnitsAtc, airport: Unit) {
+pub fn host_add_airport(p: *mut EeUnitsAtc, airport: Unit) {
     add_airport(AtcRef(p), &mut host(), airport);
 }
+pub fn host_queue_request(p: *mut EeUnitsAtc, airport: Unit, unit: Unit, kind: c_long) -> c_long {
+    queue_request(AtcRef(p), &mut host(), airport, unit, kind) as c_long
+}
+pub fn host_free_cargo_weight(p: *mut EeUnitsAtc, airport: Unit) -> c_long {
+    free_cargo_weight(AtcRef(p), &mut host(), airport) as c_long
+}
+pub fn host_remove_from_takeoff_queues(p: *mut EeUnitsAtc, unit: Unit) -> bool {
+    remove_from_takeoff_queues(AtcRef(p), &mut host(), unit)
+}
+pub fn host_clear_airport_queue(p: *mut EeUnitsAtc, airport: Unit, kind: c_long) -> bool {
+    clear_airport_queue(AtcRef(p), &mut host(), airport, kind)
+}
+pub fn host_queue_length(p: *mut EeUnitsAtc, airport: Unit) -> c_ulong {
+    queue_length(AtcRef(p), airport) as c_ulong
+}
+pub fn host_queue_position(p: *mut EeUnitsAtc, unit: Unit, which: c_long) -> c_long {
+    queue_position(AtcRef(p), &mut host(), unit, which) as c_long
+}
+pub fn host_remove_plane(p: *mut EeUnitsAtc, airport: Unit, unit: Unit) {
+    remove_plane(AtcRef(p), &mut host(), airport, unit);
+}
+pub fn host_repair_pointers(p: *mut EeUnitsAtc) -> c_long {
+    repair_pointers(AtcRef(p), &mut host()) as c_long
+}
+pub fn host_find_nearest_airport(p: *mut EeUnitsAtc, unit: Unit) -> Unit {
+    find_nearest_airport(AtcRef(p), &mut host(), unit)
+}
+pub fn host_update(p: *mut EeUnitsAtc) {
+    update(AtcRef(p), &mut host());
+}
+
+// ---- external C ABI entry points
+
 /// `RemoveAirport(airport)` (the airport is gone)
 ///
 /// # Safety
-/// See above.
+/// `p` is a live state and `airport` a live complex unit.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport: Unit) {
     remove_airport(AtcRef(p), &mut host(), airport);
 }
-/// `QueueRequest(airport, unit, kind)`: 0 queued, 3 no such airport, 7 no room
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_queue_request(
-    p: *mut EeUnitsAtc,
-    airport: Unit,
-    unit: Unit,
-    kind: c_long,
-) -> c_long {
-    queue_request(AtcRef(p), &mut host(), airport, unit, kind) as c_long
-}
-/// `GetFreeCargoWeight(airport)` (-1 when unknown)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_free_cargo_weight(p: *mut EeUnitsAtc, airport: Unit) -> c_long {
-    free_cargo_weight(AtcRef(p), &mut host(), airport) as c_long
-}
-/// `RemoveFromTakeoffQueues(unit)`
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_remove_from_takeoff_queues(p: *mut EeUnitsAtc, unit: Unit) -> bool {
-    remove_from_takeoff_queues(AtcRef(p), &mut host(), unit)
-}
-/// `ClearAirportQueue(airport, kind)` (drops the idle takeoffs of a kind)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_clear_airport_queue(p: *mut EeUnitsAtc, airport: Unit, kind: c_long) -> bool {
-    clear_airport_queue(AtcRef(p), &mut host(), airport, kind)
-}
 /// `GetChecksum()` (the out-of-sync checksum)
 ///
 /// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> c_long {
+/// `p` is a live state.
+pub unsafe fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> c_long {
     checksum(AtcRef(p), &mut host()) as c_long
-}
-/// `GetQueueLength(airport)` (its takeoff queue's length)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_queue_length(p: *mut EeUnitsAtc, airport: Unit) -> c_ulong {
-    queue_length(AtcRef(p), airport) as c_ulong
-}
-/// `GetQueuePosition(unit, which)` (-1: not queued)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_queue_position(p: *mut EeUnitsAtc, unit: Unit, which: c_long) -> c_long {
-    queue_position(AtcRef(p), &mut host(), unit, which) as c_long
-}
-/// `RemovePlane(airport, unit)`
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_remove_plane(p: *mut EeUnitsAtc, airport: Unit, unit: Unit) {
-    remove_plane(AtcRef(p), &mut host(), airport, unit);
-}
-/// `RepairPointers()`: the saved ids back to units (3 at the first id with no unit)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_repair_pointers(p: *mut EeUnitsAtc) -> c_long {
-    repair_pointers(AtcRef(p), &mut host()) as c_long
-}
-/// `FindNearestAirport(unit)` (null: none)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_find_nearest_airport(p: *mut EeUnitsAtc, unit: Unit) -> Unit {
-    find_nearest_airport(AtcRef(p), &mut host(), unit)
-}
-/// `Update()` (the landings, then the takeoffs)
-///
-/// # Safety
-/// See above.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_update(p: *mut EeUnitsAtc) {
-    update(AtcRef(p), &mut host());
 }
 /// `Dump(file)`: the lines go to the host's `DUMP_LINE` with `file` as its context
 ///
 /// # Safety
-/// See above; `file` is the host's `FILE*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
+/// `p` is a live state; `file` is the host's `FILE*`.
+pub unsafe fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
     let mut h = host();
     h.ctx = file;
     dump(AtcRef(p), &mut h);
@@ -1128,9 +1055,8 @@ pub unsafe extern "C" fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void
 /// `ReplaceUnits`: `count` (old, new) pairs at `swaps` (the physics' `EEPUnitSwap`s: two unit pointers each)
 ///
 /// # Safety
-/// See above; `swaps` holds `2 * count` units (null with `count` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: *const Unit, count: usize) {
+/// `p` is a live state; `swaps` holds `2 * count` units (null with `count` 0).
+pub unsafe fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: *const Unit, count: usize) {
     let swaps: Vec<(Unit, Unit)> = if count == 0 || swaps.is_null() {
         Vec::new()
     } else {
@@ -1159,50 +1085,30 @@ impl AtcHost for Tiles {
 }
 
 /// `EEUnit::GetTileDistanceSquared(other)`.
-///
-/// # Safety
-/// `unit` and `other` are live units; the world layout is registered.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_tile_distance_squared(unit: Unit, other: Unit) -> f32 {
+pub fn unit_tile_distance_squared(unit: Unit, other: Unit) -> f32 {
     tile_distance_squared(&mut Tiles, unit, other)
 }
 
-/// The maximum (0) or the used (1) air cargo.
-///
-/// # Safety
-/// `p` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_cargo(p: *const EeUnitsAtc, which: i32) -> c_long {
-    // SAFETY: the contract
-    let a = unsafe { &*p };
-    if which == 0 {
-        a.max_cargo
-    } else {
-        a.used_cargo
+impl EeUnitsAtc {
+    /// The maximum (0) or the used (1) air cargo.
+    pub fn cargo(&self, which: i32) -> c_long {
+        if which == 0 {
+            self.max_cargo
+        } else {
+            self.used_cargo
+        }
     }
-}
 
-/// The number of airports.
-///
-/// # Safety
-/// `p` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_slot_count(p: *const EeUnitsAtc) -> c_ulong {
-    // SAFETY: the contract
-    let a = unsafe { &*p };
-    a.slots.len() as c_ulong
-}
+    /// The number of airports.
+    pub fn slot_count(&self) -> c_ulong {
+        self.slots.len() as c_ulong
+    }
 
-/// Airport `index` (null past the end).
-///
-/// # Safety
-/// `p` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_slot_airport(p: *const EeUnitsAtc, index: c_ulong) -> *mut c_void {
-    // SAFETY: the contract
-    let a = unsafe { &*p };
-    a.slots.get(index as usize).map_or(std::ptr::null_mut(), |s| s.airport)
+    /// Airport `index` (null past the end).
+    pub fn slot_airport(&self, index: c_ulong) -> *mut c_void {
+        self.slots.get(index as usize).map_or(std::ptr::null_mut(), |s| s.airport)
+    }
 }
 
 #[cfg(test)]

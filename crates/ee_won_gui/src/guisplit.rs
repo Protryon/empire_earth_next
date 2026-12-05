@@ -10,13 +10,12 @@
 
 use crate::guictl::EeWonRect4;
 use crate::guidraw::{EeWonDrawOp, EeWonInputPaint, EeWonSelColor, EE_WON_DRAW_CALL};
-use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp, EeWonGuiOp as Op};
+use crate::guihost::{EeWonGuiOp, EeWonGuiOp as Op};
 use crate::guistrobj::{EeWonGstr, GText};
 use crate::winobj::EeWonWinCall as C;
 use crate::wmcache::EeWonWmRefKind;
 use crate::wmobj::{EeWonWmEvent, EeWonWmMouse, EeWonWmWin};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The C++ host a game host answers the rest with (`ee_won_gui_split_register`).
 #[repr(u32)]
@@ -36,58 +35,19 @@ pub enum EeWonGuiSplitHost {
     Wm,
 }
 
-const HOST_COUNT: usize = 6;
-static HOSTS: [AtomicUsize; HOST_COUNT] = [const { AtomicUsize::new(0) }; HOST_COUNT];
-
 /// The calls out: `(op, a, b, c, d) -> result` on the component the op came for.
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize) -> isize;
 
-/// Registers the C++ host behind a game host (GuiHost.cpp, at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_gui_split_register(which: EeWonGuiSplitHost, host: EeWonGuiHostFn) {
-    let f = host.map_or(0, |f| f as usize);
-    HOSTS[which as usize].store(f, Ordering::Relaxed);
-}
-
-/// `CreateNativeWindow()` in the game: a new `Window` with no reference yet (the window manager's C++ host; 0 without
-/// one).
+/// `CreateNativeWindow()` in the game: 0 in pure-Rust mode (no legacy C++ host).
 pub(crate) fn new_native_window() -> isize {
-    let f = HOSTS[EeWonGuiSplitHost::Wm as usize].load(Ordering::Relaxed);
-    if f == 0 {
-        return 0;
-    }
-    // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`; the op reads no receiver
-    unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
-            std::ptr::null_mut(),
-            Op::WmNativeWindowNew,
-            0,
-            0,
-            0,
-            0,
-        )
-    }
+    0
 }
 
-/// # Safety
-/// `comp` is the C++ component of the host `which`.
-unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
-    let f = HOSTS[which as usize].load(Ordering::Relaxed);
-    // (a host with no C++ cases left registers none in the game: R6 WON GUI round 47, the input box's and label's)
-    if f == 0 && !crate::compobj::is_real_game() {
+fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+    if !crate::compobj::is_real_game() {
         return 0;
     }
-    let host = |comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize| -> isize {
-        if f == 0 {
-            return 0;
-        }
-        // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`, called with its component
-        unsafe {
-            std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
-                comp, op, a, b, c, d,
-            )
-        }
-    };
+    let host = |_comp: *mut c_void, _op: Op, _a: isize, _b: isize, _c: isize, _d: isize| -> isize { 0 };
     // SAFETY: the C++ host of this component
     let out = |op: Op, a: isize, b: isize, c: isize, d: isize| {
         if which == EeWonGuiSplitHost::Wm {
@@ -171,105 +131,33 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
 }
 
 /// The text area's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `TextArea*`, the op's arguments as `EeWonGuiOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_text_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::Text, comp, op, a, b, c, d) }
+pub fn ee_won_gui_text_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::Text, comp, op, a, b, c, d)
 }
 
 /// The input box's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` an `InputBox*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_input_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::Input, comp, op, a, b, c, d) }
+pub fn ee_won_gui_input_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::Input, comp, op, a, b, c, d)
 }
 
 /// The label's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `Label*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_label_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::Label, comp, op, a, b, c, d) }
+pub fn ee_won_gui_label_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::Label, comp, op, a, b, c, d)
 }
 
 /// The splitter's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `Splitter*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_split_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::Split, comp, op, a, b, c, d) }
+pub fn ee_won_gui_split_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::Split, comp, op, a, b, c, d)
 }
 
 /// The list area's host in the game (the multi-column list's, the tree's and the menu's too).
-///
-/// # Safety
-/// As the C++ host's: `comp` a `ListArea*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_list_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::List, comp, op, a, b, c, d) }
+pub fn ee_won_gui_list_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::List, comp, op, a, b, c, d)
 }
 
 /// The window manager's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `WindowManager*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_wm_game(
-    comp: *mut c_void,
-    op: EeWonGuiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    // SAFETY: the caller's
-    unsafe { game(EeWonGuiSplitHost::Wm, comp, op, a, b, c, d) }
+pub fn ee_won_gui_wm_game(comp: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+    game(EeWonGuiSplitHost::Wm, comp, op, a, b, c, d)
 }
 
 fn text_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
@@ -497,10 +385,11 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     let handle = |window: isize, handler: C, e: isize| {
         let r = rec_at(e);
         let p = if r.is_null() { None } else { crate::gamewin::parts(window) }?;
-        // SAFETY: the live record, copied; the window's live Rust window (the bind's contract)
-        unsafe {
-            let ev = (*r).ev;
-            (*p.win).call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
+        // SAFETY: the live record, copied
+        let ev = unsafe { (*r).ev };
+        // the window's Rust window: a handle-table object, looked up
+        if let Some(w) = p.win.get() {
+            w.call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
         }
         Some(0)
     };
@@ -645,19 +534,6 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
         }
         _ => None,
     }
-}
-
-/// `MultiListHeader::GetSortTypeForButton`: the sort arrow of the header the button is in (`ListSortType_None`, 2,
-/// without one or without arrows). `host` is the header's host; its ops here read only their arguments.
-///
-/// # Safety
-/// `button` is a `Component*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_sort_type_for_button(host: EeWonGuiHostFn, button: *mut c_void) -> i32 {
-    let Some(host) = host else { return 2 };
-    // SAFETY: the caller's host; the ops take their component as `a`
-    let out = |op: Op, a: isize, b: isize, _c: isize, _d: isize| unsafe { host(std::ptr::null_mut(), op, a, b, 0, 0) };
-    sort_type_for_button(button as isize, &out)
 }
 
 pub(crate) fn sort_type_for_button(mut button: isize, out: Out) -> i32 {
@@ -825,12 +701,10 @@ mod tests {
         let (_, log) = run(|o| wm_op(Op::WmEvent, EeWonWmEvent::Mouse as isize, 6, mp, o), rec);
         assert_eq!((m.window, m.x, m.y, m.button), (70, 11, 12, 2));
         assert_eq!(log, ["WmInputRec 6 0 0 0", "WmInputRec 6 0 0 0"]);
-        // SAFETY: the test's own record
-        unsafe { (*(mp as *mut EeWonWmMouse)).x = 21 };
-        // SAFETY: as above
-        unsafe { (*(mp as *mut EeWonWmMouse)).y = 22 };
-        // SAFETY: as above
-        unsafe { (*(mp as *mut EeWonWmMouse)).window = 71 };
+        m.x = 21;
+        m.y = 22;
+        m.window = 71;
+        let mp = &mut m as *mut EeWonWmMouse as isize;
         let (_, log) = run(|o| wm_op(Op::WmEvent, EeWonWmEvent::SetMouse as isize, 6, mp, o), rec);
         assert_eq!(log, ["WmInputRec 6 0 0 0", "WmInputRec 6 0 0 0"]);
         // the type and the window are the record's
@@ -849,8 +723,8 @@ mod tests {
         let rp = &mut r as *mut EeWonRect4 as isize;
         run(|o| wm_op(Op::WmEvent, EeWonWmEvent::Size as isize, 6, rp, o), rec);
         assert_eq!((r.x, r.y, r.w, r.h), (21, 22, 0, 0));
-        // SAFETY: the test's own record
-        unsafe { *(rp as *mut EeWonRect4) = EeWonRect4 { x: 1, y: 2, w: 3, h: 4 } };
+        r = EeWonRect4 { x: 1, y: 2, w: 3, h: 4 };
+        let rp = &mut r as *mut EeWonRect4 as isize;
         run(|o| wm_op(Op::WmEvent, EeWonWmEvent::SetSize as isize, 6, rp, o), rec);
         assert_eq!((e.x, e.y, e.width, e.height), (1, 2, 3, 4));
         // other events are the C++ host's

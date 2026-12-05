@@ -375,8 +375,7 @@ pub unsafe extern "C" fn ee_units_uc_related_slot(
 ///
 /// # Safety
 /// `record` is a live record; `i` below 29.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uc_record_effect(record: *const ee_data::tables::DbUnitClass, i: i32) -> i32 {
+pub unsafe fn ee_units_uc_record_effect(record: *const ee_data::tables::DbUnitClass, i: i32) -> i32 {
     // SAFETY: the caller's contract
     record_effect(unsafe { &*record }, i as usize)
 }
@@ -385,8 +384,7 @@ pub unsafe extern "C" fn ee_units_uc_record_effect(record: *const ee_data::table
 ///
 /// # Safety
 /// `record` is a live record; `k` below 6.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uc_record_related(record: *const ee_data::tables::DbUnitClass, k: i32) -> i32 {
+pub unsafe fn ee_units_uc_record_related(record: *const ee_data::tables::DbUnitClass, k: i32) -> i32 {
     // SAFETY: the caller's contract
     record_related(unsafe { &*record }, k as usize)
 }

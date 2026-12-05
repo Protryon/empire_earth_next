@@ -107,8 +107,14 @@ pub extern "C" fn ee_screens_setnx_terrain_less(first: i32, second: i32) -> bool
     crate::screens::editor_setnx::terrain_less(&mut statement, first, second)
 }
 
-/// The terrain tab (opaque to C++).
-pub struct EeScreensSeTerrain(TerrainTab);
+use std::sync::Arc;
+
+use crate::screens::handle_table::HandleTable;
+
+/// The terrain tab (opaque handle type).
+pub struct EeScreensSeTerrain;
+
+static TABS: HandleTable<Arc<TerrainTab>> = HandleTable::new();
 
 /// `EEUIFSETerrain`'s constructor: every control made on `form` from the control index `*index` (advanced), the
 /// lists' events over the C++ `tab`, the paint area over the form's edge `scroll` and `brushes`. Freed by
@@ -116,7 +122,7 @@ pub struct EeScreensSeTerrain(TerrainTab);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-pub unsafe extern "C" fn ee_screens_setn_new(
+pub unsafe fn ee_screens_setn_new(
     tab: *mut c_void,
     form: *mut c_void,
     scroll: *mut c_void,
@@ -126,37 +132,22 @@ pub unsafe extern "C" fn ee_screens_setn_new(
     let mut next = unsafe { *index };
     let t = TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next);
     unsafe { *index = next };
-    Box::into_raw(Box::new(EeScreensSeTerrain(t)))
+    TABS.insert(Arc::new(t)) as *mut EeScreensSeTerrain
 }
 
 /// The destructor: every control deleted (the original's order), the previews released, the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
-    if tab.is_null() {
-        return;
+pub fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
+    if let Some(b) = TABS.remove(tab as usize) {
+        b.destroy(&mut Host);
     }
-    let b = unsafe { Box::from_raw(tab) };
-    b.0.destroy(&mut Host);
 }
 
 /// A member (`EE_SCREENS_SETN_UPDATE`, `_MOUSE_MOVE` at (`x`, `y`), `_ENTER`, `_LEAVE`) or a list's event
 /// (`_TYPE_CHANGE`, `_COLOR_CHANGE` of the list `list`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL).
-pub unsafe extern "C" fn ee_screens_setn_call(
-    tab: *const EeScreensSeTerrain,
-    what: u32,
-    list: *mut c_void,
-    x: f32,
-    y: f32,
-) {
-    if tab.is_null() {
+pub fn ee_screens_setn_call(tab: *const EeScreensSeTerrain, what: u32, list: *mut c_void, x: f32, y: f32) {
+    let Some(t) = TABS.cloned(tab as usize) else {
         return;
-    }
-    let t = unsafe { &(*tab).0 };
+    };
     match what {
         EE_SCREENS_SETN_UPDATE => t.update(&mut Host),
         EE_SCREENS_SETN_MOUSE_MOVE => t.mouse_move(&mut Host, [x, y]),
@@ -169,34 +160,21 @@ pub unsafe extern "C" fn ee_screens_setn_call(
 }
 
 /// The paint area `paint`'s `CreatePaintAction` -> the new `EESEAPaint` (NULL: none).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL).
-pub unsafe extern "C" fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, paint: *mut c_void) -> *mut c_void {
-    if tab.is_null() {
+pub fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, paint: *mut c_void) -> *mut c_void {
+    let Some(t) = TABS.cloned(tab as usize) else {
         return core::ptr::null_mut();
-    }
-    unsafe { &(*tab).0 }.create_paint_action(&mut Host, paint as usize) as *mut c_void
+    };
+    t.create_paint_action(&mut Host, paint as usize) as *mut c_void
 }
 
 /// A paint type radio's `Check` on `form` (after the base's): its id's controls shown or hidden.
-///
-/// # Safety
-/// `form` is the editor form.
-pub unsafe extern "C" fn ee_screens_setn_check(form: *mut c_void, id: u32) {
+pub fn ee_screens_setn_check(form: *mut c_void, id: u32) {
     paint_type_check(&mut Host, form as usize, id);
 }
 
 /// The gate's reads (`EE_SCREENS_SETN_GET_*`, `k` an index).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_setn_get(tab: *const EeScreensSeTerrain, what: u32, k: u32) -> i32 {
-    if tab.is_null() {
-        return 0;
-    }
-    unsafe { &(*tab).0 }.get(what, k)
+pub fn ee_screens_setn_get(tab: *const EeScreensSeTerrain, what: u32, k: u32) -> i32 {
+    TABS.with_ref(tab as usize, |t| t.get(what, k)).unwrap_or(0)
 }
 
 /// `EEUIFSEBrushGroup`'s constructor's controls on `form` at (`x`, `y`) from the control index `*index` (advanced),

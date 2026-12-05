@@ -31,10 +31,10 @@ mod real {
 
     // SAFETY (every entry below): the handles are the live objects (or NULL) the caller names
     pub fn segr_tab(g: usize) -> usize {
-        unsafe { editor_groups_ffi::ee_screens_segr_tab(g as *const _) as usize }
+        editor_groups_ffi::ee_screens_segr_tab(g as *const _) as usize
     }
     pub fn segr_call(g: usize, slot: i32, x: f32, y: f32, p: usize) {
-        unsafe { editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void) }
+        editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void)
     }
     pub fn seun_call(tab: usize, what: u32, a: i32, p: usize) {
         unsafe { editor_unit_ffi::ee_screens_seun_call(tab as *const _, what, a, 0.0, 0.0, p as *mut c_void) }
@@ -73,7 +73,7 @@ mod real {
         unsafe { editor_effects_ffi::ee_screens_seet_event(types as *const _, controls as *mut c_void, what, a, b) }
     }
     pub fn semp_call(tab: usize, what: u32, a: i32) {
-        unsafe { editor_map_ffi::ee_screens_semp_call(tab as *const _, what, a) }
+        editor_map_ffi::ee_screens_semp_call(tab as *const _, what, a)
     }
     pub fn see_viewport(event: usize, rectangle: &[f32; 4], hidden: bool) {
         unsafe { editor_whole_ffi::ee_screens_see_viewport(event as *mut _, rectangle.as_ptr(), hidden as u8) }

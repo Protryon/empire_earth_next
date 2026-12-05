@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::io::{cpp_file_io, CppIo, EeGeFieldIo};
+use crate::ge::io::{CppFileIo, FieldIo};
 use crate::ge::terrain::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 use crate::ge::terrain_mesh::{self, GeTerrainFog, GeTerrainLoad, GeTmTile, WATER_GRID};
 use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon};
@@ -980,13 +980,12 @@ impl EeGeTerrainMesh {
     /// it), then every normal; returns the first read error.
     ///
     /// # Safety
-    /// `p` is live; `io` is a live field stream.
-    pub unsafe fn load(p: *mut Self, io: &EeGeFieldIo) -> c_long {
+    /// `p` is live.
+    pub unsafe fn load(p: *mut Self, io: &mut impl FieldIo) -> c_long {
         // SAFETY: the caller's contract; each host call is a statement of its own
         unsafe {
             let m = tm(p);
-            let mut io = CppIo(*io);
-            let result = terrain_mesh::load_size(&mut io, &mut m.playable_width, &mut m.playable_height);
+            let result = terrain_mesh::load_size(io, &mut m.playable_width, &mut m.playable_height);
             if result != 0 {
                 return result;
             }
@@ -1005,7 +1004,7 @@ impl EeGeTerrainMesh {
                 compute_fractal: false,
             };
             let view = m.view();
-            let result = terrain_mesh::load_body(&mut io, &view, m.point_rows.len() as c_ulong, &valid, &mut state);
+            let result = terrain_mesh::load_body(io, &view, m.point_rows.len() as c_ulong, &valid, &mut state);
             m.space_tile_count = state.space_tile_count;
             m.minimum_z = state.minimum_z;
             m.maximum_z = state.maximum_z;
@@ -1027,15 +1026,12 @@ impl EeGeTerrainMesh {
     }
 
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.
-    ///
-    /// # Safety
-    /// `io` is a live field stream.
-    pub unsafe fn save(&self, io: &EeGeFieldIo) -> c_long {
+    pub fn save(&self, io: &mut impl FieldIo) -> c_long {
         let view = self.view();
-        // SAFETY: the caller's contract; the view is this mesh's
+        // SAFETY: the view is this mesh's
         unsafe {
             terrain_mesh::save(
-                &mut CppIo(*io),
+                io,
                 &view,
                 self.point_rows.len() as c_ulong,
                 self.playable_width,
@@ -1598,7 +1594,7 @@ pub unsafe extern "C" fn ee_ge_tm_update_visible_terrain(
 #[no_mangle]
 pub unsafe extern "C" fn ee_ge_tm_load(p: *mut EeGeTerrainMesh, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::load(p, &cpp_file_io(file)) }
+    unsafe { EeGeTerrainMesh::load(p, &mut CppFileIo::from_raw(file)) }
 }
 
 /// `Save(file)`.
@@ -1608,7 +1604,7 @@ pub unsafe extern "C" fn ee_ge_tm_load(p: *mut EeGeTerrainMesh, file: *mut c_voi
 #[no_mangle]
 pub unsafe extern "C" fn ee_ge_tm_save(p: *const EeGeTerrainMesh, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
-    unsafe { (*p).save(&cpp_file_io(file)) }
+    unsafe { (*p).save(&mut CppFileIo::from_raw(file)) }
 }
 
 /// The visible tile row `index`: (y, first x, last x) into `out`.

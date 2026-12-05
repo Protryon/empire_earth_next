@@ -8,12 +8,11 @@ use crate::guihost::EeWonWbImage as I;
 use crate::shell::tests::{host, take};
 use crate::shell::*;
 
-fn made(kind: EeWonShellKind, a: isize, b: isize) -> (*mut EeWonShell, crate::compmem::FilledWorld) {
+fn made(kind: EeWonShellKind, a: isize, b: isize) -> (crate::handles::Handle<EeWonShell>, crate::compmem::FilledWorld) {
     let w = crate::compmem::filled_world(|_| crate::compmem::block(0, 0, 40, 20));
     let s = ee_won_shell_new(kind, 0x5e40 as *mut c_void, std::ptr::null_mut(), Some(host));
     take();
-    // SAFETY: the shell just made
-    unsafe { ee_won_shell_init(s, a, b, 0) };
+    ee_won_shell_init(s, a, b, 0);
     (s, w)
 }
 
@@ -33,12 +32,10 @@ fn the_masks_names_and_bases() {
         (EeWonShellKind::WonFrameComponent, "WONFrameComponent", 0b100, EeWonShellBase::Component),
     ] {
         let s = ee_won_shell_new(k, 0x5e41 as *mut c_void, std::ptr::null_mut(), Some(host));
-        // SAFETY: the shell just made
-        unsafe {
-            assert_eq!(std::ffi::CStr::from_ptr(ee_won_shell_name(s)).to_str().unwrap(), name);
-            assert_eq!(ee_won_shell_overrides(s), over, "{name}");
-            ee_won_shell_free(s);
-        }
+        assert_eq!(ee_won_shell_name(s).to_str().unwrap(), name);
+        assert_eq!(ee_won_shell_overrides(s), over, "{name}");
+        ee_won_shell_free(s);
+
         assert_eq!(ee_won_shell_base(k), b, "{name}");
     }
     take();
@@ -48,8 +45,7 @@ fn the_masks_names_and_bases() {
 fn a_frame_set_is_a_duplicate_of_the_image_and_released_with_the_widget() {
     let (s, _w) = made(EeWonShellKind::WonInputBox, 0, 0);
     let f = EeWonFrameIn { left: 1, top: 2, right: 3, bottom: 4, image: 0x50 };
-    // SAFETY: made above
-    unsafe {
+    {
         ee_won_shell_op(s, EeWonShellOp::SetFrame, &f as *const EeWonFrameIn as isize, 0);
         // the host's duplicate is 7
         assert_eq!(take(), [format!("Img {} 80 0 0", I::Duplicate as isize)]);
@@ -71,10 +67,8 @@ fn a_frame_set_is_a_duplicate_of_the_image_and_released_with_the_widget() {
 fn an_opaque_tab_frame_adds_the_stretched_image_and_a_dialog_back_inside_it() {
     let (s, _w) = made(EeWonShellKind::WonTabCtrl, 0, 0);
     let f = EeWonFrameIn { left: 2, top: 3, right: 4, bottom: 5, image: 0x51 };
-    // SAFETY: made above
-    unsafe {
-        ee_won_shell_op(s, EeWonShellOp::SetFrame, &f as *const EeWonFrameIn as isize, 0);
-    }
+    ee_won_shell_op(s, EeWonShellOp::SetFrame, &f as *const EeWonFrameIn as isize, 0);
+
     let t = take();
     let ops: Vec<&str> = t.iter().map(|l| l.split(' ').next().unwrap()).collect();
     assert_eq!(
@@ -84,13 +78,11 @@ fn an_opaque_tab_frame_adds_the_stretched_image_and_a_dialog_back_inside_it() {
     assert_eq!(t[1], "NewStretchImage 7 0 0 0");
     assert_eq!(t[6], format!("New {} 0 0 0", EeWonShellKind::MsDlgBack as isize));
     assert_eq!(t[10], "Ref 7 -1 0 0");
-    // SAFETY: made above
-    unsafe {
-        // transparent: the back goes (the flag is never stored)
-        ee_won_shell_op(s, EeWonShellOp::SetTransparent, 1, 0);
-        assert_eq!(take().len(), 1);
-        ee_won_shell_free(s);
-    }
+    // transparent: the back goes (the flag is never stored)
+    ee_won_shell_op(s, EeWonShellOp::SetTransparent, 1, 0);
+    assert_eq!(take().len(), 1);
+    ee_won_shell_free(s);
+
     take();
 }
 
@@ -99,11 +91,10 @@ fn a_simple_buttons_layout_reads_its_state_images() {
     let (s, _w) = made(EeWonShellKind::WonSimpleButton, 0, 0);
     // the constructor: ButtonFlag_InvalidateOnMouseOver
     assert_eq!(take(), [format!("Btn {} 1 1 0", crate::btnobj::EeWonBtnCall::SetButtonFlags as isize)]);
-    // SAFETY: made above
-    unsafe {
+    {
         ee_won_shell_op(s, EeWonShellOp::SetImage, 2, 0x60);
         assert_eq!(take(), [format!("Img {} 96 0 0", I::Hold as isize)]);
-        let me = &*s;
+        let me = s.get().expect("the live shell");
         let mut wh = [0i32; 2];
         let r = me.imp_skin_op(crate::skinlay::EeWonSkinLay::Image as isize, 2, wh.as_mut_ptr() as isize, 0);
         assert_eq!((r, wh), (Some(1), [7, 7]));

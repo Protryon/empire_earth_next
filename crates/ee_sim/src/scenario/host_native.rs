@@ -46,7 +46,7 @@ mod sys {
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
     pub use crate::units::cu_body::game::ee_units_cu_body;
     pub use crate::units::player_body::game::ee_units_player_body;
-    pub use crate::units::player_kind::{ee_units_player_detach_unit, ee_units_player_unit_taken};
+    pub use crate::units::player_kind::{detach_unit, unit_taken};
     pub use crate::units::player_rest::game::ee_units_player_rest;
     pub use crate::units::u12a_small::game::ee_units_cu_tiny;
     pub use crate::units::uck_dispatch::game::ee_units_uck_dispatch;
@@ -193,7 +193,7 @@ pub unsafe fn world(
             // the effect run's single statements (world_compose.rs; units by id, players by index)
             EE_SCENARIO_WX_DETACH => {
                 let u = unit(a[0]);
-                sys::ee_units_player_detach_unit(p(player_of(u)), p(complex_of(u)));
+                sys::detach_unit(player_of(u), complex_of(u));
                 0
             }
             EE_SCENARIO_WX_ORDER_REPAIR => {
@@ -288,7 +288,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WY_CU_TAKEN => {
                 let u = context().unit as u64;
-                sys::ee_units_player_unit_taken(p(player_of(u)), p(u), false);
+                sys::unit_taken(player_of(u), u, false);
                 0
             }
             // the run host's (effect.rs)
@@ -515,7 +515,7 @@ pub unsafe fn world(
                 if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
                     crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
                 } else {
-                    crate::units::atc::ee_units_atc_add_airport(atc, p(c));
+                    crate::units::atc::host_add_airport(atc, p(c));
                 }
                 0
             }
@@ -805,15 +805,20 @@ pub unsafe fn world(
                 match op {
                     EE_SCENARIO_WX_PATROL_ADD_FIRST => {
                         let (x, y) = view(first).map_or((0, 0), |u| u.tile_xy());
-                        crate::units::patrol_group::ee_units_pg_add_point(
-                            group,
+                        crate::units::patrol_group::game_add_point(
+                            group as usize as u64,
                             x as c_long as f32,
                             y as c_long as f32,
                             a[0] as u32,
                         );
                     }
                     EE_SCENARIO_WX_PATROL_ADD => {
-                        crate::units::patrol_group::ee_units_pg_add_point(group, fb(a[1]), fb(a[2]), a[0] as u32);
+                        crate::units::patrol_group::game_add_point(
+                            group as usize as u64,
+                            fb(a[1]),
+                            fb(a[2]),
+                            a[0] as u32,
+                        );
                     }
                     _ => {
                         let lists = (*crate::world::player_fields::objects_of(player_of(first))).mLists;

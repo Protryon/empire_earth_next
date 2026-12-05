@@ -30,15 +30,15 @@ impl ShellHost for CppHost {
                 unsafe { (*node_data(get(global_tree(), a as core::ffi::c_long))).mID as i64 }
             }
             // SAFETY: the shell's form
-            EE_SCREENS_SH_MAP_KIND => unsafe {
+            EE_SCREENS_SH_MAP_KIND => {
                 crate::screens::editor_map_ffi::ee_screens_semp_kind(form(), a as u32);
                 0
-            },
+            }
             // SAFETY: the shell's form
-            EE_SCREENS_SH_TERRAIN_CHECK => unsafe {
+            EE_SCREENS_SH_TERRAIN_CHECK => {
                 crate::screens::editor_terrain_ffi::ee_screens_setn_check(form(), a as u32);
                 0
-            },
+            }
             // a string list shell's members (the Rust list's: UIListBox's)
             op @ (crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED
             | crate::screens::shells_tech::EE_SCREENS_SH_LIST_VIEW
@@ -289,35 +289,6 @@ pub unsafe extern "C" fn ee_screens_shell_init(s: *const EeScreensShell) {
     if let Some(s) = unsafe { s.as_ref() } {
         s.kind.init(&Ctx { ctl: s.ctl, host: &CppHost });
     }
-}
-
-/// The kind's override of the virtual `v` (`EE_SCREENS_SV_*`); `f` the virtual's floats (NULL: none).
-///
-/// # Safety
-/// `s` is NULL or a live shell; `f` is NULL or four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_virtual(
-    s: *const EeScreensShell,
-    v: u32,
-    a: i64,
-    b: i64,
-    f: *mut f32,
-) -> i64 {
-    // SAFETY: the contract
-    let Some(s) = (unsafe { s.as_ref() }) else {
-        return 0;
-    };
-    let mut buf = [0.0f32; 4];
-    if !f.is_null() {
-        // SAFETY: four floats
-        buf.copy_from_slice(unsafe { core::slice::from_raw_parts(f, 4) });
-    }
-    let r = s.kind.virt(&Ctx { ctl: s.ctl, host: &CppHost }, v, a, b, &mut buf);
-    if !f.is_null() {
-        // SAFETY: four floats
-        unsafe { core::slice::from_raw_parts_mut(f, 4) }.copy_from_slice(&buf);
-    }
-    r
 }
 
 /// The kind's own method `op` (`EE_SCREENS_SKOP_*`).

@@ -292,8 +292,7 @@ impl EeWonReadBuffer {
 ///
 /// # Safety
 /// `data` holds `length` bytes (or `length` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bytes_copy(data: *const u8, length: c_ulong) -> *mut EeWonByteBuffer {
+pub unsafe fn ee_won_bytes_copy(data: *const u8, length: c_ulong) -> *mut EeWonByteBuffer {
     // SAFETY: the caller's contract
     let b = unsafe { crate::ffi::bytes(data, length as usize) };
     Box::into_raw(Box::new(EeWonByteBuffer::copy(b)))
@@ -301,8 +300,7 @@ pub unsafe extern "C" fn ee_won_bytes_copy(data: *const u8, length: c_ulong) -> 
 
 /// # Safety
 /// `b` came from an `ee_won_bytes_*` constructor or `ee_won_writer_to_bytes` and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bytes_free(b: *mut EeWonByteBuffer) {
+pub unsafe fn ee_won_bytes_free(b: *mut EeWonByteBuffer) {
     if !b.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(b) });
@@ -313,8 +311,7 @@ pub unsafe extern "C" fn ee_won_bytes_free(b: *mut EeWonByteBuffer) {
 ///
 /// # Safety
 /// `b` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bytes_data(b: *const EeWonByteBuffer) -> *const u8 {
+pub unsafe fn ee_won_bytes_data(b: *const EeWonByteBuffer) -> *const u8 {
     // SAFETY: the caller's contract
     let b = unsafe { &*b };
     if b.is_null() {
@@ -328,8 +325,7 @@ pub unsafe extern "C" fn ee_won_bytes_data(b: *const EeWonByteBuffer) -> *const 
 ///
 /// # Safety
 /// `b` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_bytes_length(b: *const EeWonByteBuffer) -> c_ulong {
+pub unsafe fn ee_won_bytes_length(b: *const EeWonByteBuffer) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { (*b).length as c_ulong }
 }
@@ -340,7 +336,6 @@ unsafe fn free_made_bytes(data: *mut std::ffi::c_void) {
 }
 
 /// Adopts an `EeWonByteBuffer*` into a Rust-made `RefCount` (0 references; `WonHooks::CoreBytesAdopt`).
-#[no_mangle]
 pub extern "C" fn ee_won_bytes_made_adopt(bytes: *mut EeWonByteBuffer) -> *mut std::ffi::c_void {
     crate::rckind::boxed_new(|_| bytes as *mut std::ffi::c_void, free_made_bytes)
 }
@@ -349,22 +344,19 @@ pub extern "C" fn ee_won_bytes_made_adopt(bytes: *mut EeWonByteBuffer) -> *mut s
 ///
 /// # Safety
 /// `buf` must be a live `RefCount` from [`ee_won_bytes_made_adopt`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_bytes_made_of(buf: *mut std::ffi::c_void) -> *const EeWonByteBuffer {
     // SAFETY: `RcBoxed`'s `data` field holds the `EeWonByteBuffer*`
     unsafe { crate::rckind::boxed_data(buf) as *const EeWonByteBuffer }
 }
 
 /// `WriteBuffer(lengthFieldSize, lengthIncludesField)`.
-#[no_mangle]
-pub extern "C" fn ee_won_writer_new(field_size: u8, includes_field: bool) -> *mut EeWonWriteBuffer {
+pub fn ee_won_writer_new(field_size: u8, includes_field: bool) -> *mut EeWonWriteBuffer {
     Box::into_raw(Box::new(EeWonWriteBuffer::new(field_size, includes_field)))
 }
 
 /// # Safety
 /// `w` came from `ee_won_writer_new` and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_free(w: *mut EeWonWriteBuffer) {
+pub unsafe fn ee_won_writer_free(w: *mut EeWonWriteBuffer) {
     if !w.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(w) });
@@ -376,16 +368,14 @@ pub unsafe extern "C" fn ee_won_writer_free(w: *mut EeWonWriteBuffer) {
 ///
 /// # Safety
 /// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_data(w: *mut EeWonWriteBuffer) -> *mut u8 {
+pub unsafe fn ee_won_writer_data(w: *mut EeWonWriteBuffer) -> *mut u8 {
     // SAFETY: the caller's contract
     unsafe { (*w).data_ptr() }
 }
 
 /// # Safety
 /// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_length(w: *const EeWonWriteBuffer) -> c_ulong {
+pub unsafe fn ee_won_writer_length(w: *const EeWonWriteBuffer) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { (*w).length }
 }
@@ -394,8 +384,7 @@ pub unsafe extern "C" fn ee_won_writer_length(w: *const EeWonWriteBuffer) -> c_u
 ///
 /// # Safety
 /// `w` is valid; `data` holds `length` bytes and is not the writer's own.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_append(w: *mut EeWonWriteBuffer, data: *const u8, length: c_ulong) {
+pub unsafe fn ee_won_writer_append(w: *mut EeWonWriteBuffer, data: *const u8, length: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { (*w).append_bytes(crate::ffi::bytes(data, length as usize)) }
 }
@@ -405,8 +394,7 @@ pub unsafe extern "C" fn ee_won_writer_append(w: *mut EeWonWriteBuffer, data: *c
 ///
 /// # Safety
 /// As `ee_won_writer_append`; `wide` holds `count` characters.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_append_wide(
+pub unsafe fn ee_won_writer_append_wide(
     w: *mut EeWonWriteBuffer,
     wide: *const std::ffi::c_void,
     wchar_size: u32,
@@ -422,8 +410,7 @@ pub unsafe extern "C" fn ee_won_writer_append_wide(
 ///
 /// # Safety
 /// `w` is valid; `data` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_set(w: *mut EeWonWriteBuffer, at: c_ulong, data: *const u8, length: c_ulong) {
+pub unsafe fn ee_won_writer_set(w: *mut EeWonWriteBuffer, at: c_ulong, data: *const u8, length: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { (*w).set_bytes(at, crate::ffi::bytes(data, length as usize)) }
 }
@@ -432,8 +419,7 @@ pub unsafe extern "C" fn ee_won_writer_set(w: *mut EeWonWriteBuffer, at: c_ulong
 ///
 /// # Safety
 /// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_to_bytes(w: *mut EeWonWriteBuffer, release: bool) -> *mut EeWonByteBuffer {
+pub unsafe fn ee_won_writer_to_bytes(w: *mut EeWonWriteBuffer, release: bool) -> *mut EeWonByteBuffer {
     // SAFETY: the caller's contract
     Box::into_raw(Box::new(unsafe { (*w).to_byte_buffer(release) }))
 }
@@ -442,8 +428,7 @@ pub unsafe extern "C" fn ee_won_writer_to_bytes(w: *mut EeWonWriteBuffer, releas
 ///
 /// # Safety
 /// `r` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reader_set(r: *mut EeWonReadBuffer, data: *const u8, length: c_ulong) {
+pub unsafe fn ee_won_reader_set(r: *mut EeWonReadBuffer, data: *const u8, length: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { *r = EeWonReadBuffer::new(data, length) }
 }
@@ -452,8 +437,7 @@ pub unsafe extern "C" fn ee_won_reader_set(r: *mut EeWonReadBuffer, data: *const
 ///
 /// # Safety
 /// As `ee_won_reader_take`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_reader_length(r: *mut EeWonReadBuffer, size: u8, out: *mut u32) -> bool {
+pub unsafe fn ee_won_reader_length(r: *mut EeWonReadBuffer, size: u8, out: *mut u32) -> bool {
     // SAFETY: the caller's contract
     match unsafe { (*r).read_length(size) } {
         Some(v) => {

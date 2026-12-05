@@ -21,10 +21,6 @@ pub const EE_UNITS_GAME_OVER_SET_RESULT: i32 = 9;
 /// player a can train a citizen: no citizen node, or `EEPlayer::CanAfford(node, citizen, 1)`
 pub const EE_UNITS_GAME_OVER_CAN_TRAIN: i32 = 10;
 
-extern "C" {
-    fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64;
-}
-
 struct Game<'t> {
     world: WorldView<'t>,
 }
@@ -35,7 +31,7 @@ impl<'t> Game<'t> {
     }
     fn host(&mut self, op: i32, a: i64, b: i64) -> i64 {
         // SAFETY: the C++ switch over the world's live objects
-        unsafe { ee_units_game_over_host(op, a, b) }
+        unsafe { (crate::host::game().ee_units_game_over_host)(op, a, b) }
     }
 }
 
@@ -115,8 +111,7 @@ impl GameOverHost for Game<'_> {
 }
 
 /// `EEWorld::CheckGameOver` of the world `world` (`&gWorld`)
-#[no_mangle]
-pub extern "C" fn ee_units_check_game_over(world: u64) -> i64 {
+pub fn ee_units_check_game_over(world: u64) -> i64 {
     // SAFETY: the physics thread's end-of-game check holds the world as the C++ body did
     let token = unsafe { WorldRead::begin() };
     // SAFETY: `&gWorld`

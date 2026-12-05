@@ -19,7 +19,7 @@ thread_local! {
     static TRACE: RefCell<Vec<Out>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn rec(_c: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec(_c: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     // a text handed out is a pointer: its length (c) and its first unit stand for it
     let b =
         if op as i32 == EeWonGuiOp::TextStore as i32 && c > 0 { (unsafe { *(b as *const u32) }) as isize } else { b };
@@ -60,26 +60,31 @@ fn input_ops_are_the_forwards() {
             DOp::InputSetNumber,
             -512,
             1,
-            Box::new(move |p| unsafe {
+            Box::new(move |p| {
                 ee_won_input_call(p, EeWonInputCall::SetText, five.as_ptr() as isize, five.len() as isize, 1)
             }),
         ),
-        (DOp::InputTextLength, 0, 0, Box::new(|p| unsafe { (*p).real_text().len() as isize })),
-        (DOp::InputToInt, 0, 0, Box::new(|_| -512)),
         (
-            DOp::InputSelectRange,
-            1,
-            3,
-            Box::new(|p| unsafe { ee_won_input_call(p, EeWonInputCall::SelectRange, 1, 3, 0) }),
+            DOp::InputTextLength,
+            0,
+            0,
+            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().real_text().len() as isize),
         ),
-        (DOp::InputClear, 1, 0, Box::new(|p| unsafe { ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 1) })),
-        (DOp::InputSetEmpty, 0, 0, Box::new(|p| unsafe { ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 0) })),
-        (DOp::InputShownLength, 0, 0, Box::new(|p| unsafe { (*p).shown_len() as isize })),
+        (DOp::InputToInt, 0, 0, Box::new(|_| -512)),
+        (DOp::InputSelectRange, 1, 3, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SelectRange, 1, 3, 0))),
+        (DOp::InputClear, 1, 0, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 1))),
+        (DOp::InputSetEmpty, 0, 0, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 0))),
+        (
+            DOp::InputShownLength,
+            0,
+            0,
+            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().shown_len() as isize),
+        ),
         (
             DOp::InputSetNumber,
             7,
             0,
-            Box::new(move |p| unsafe {
+            Box::new(move |p| {
                 ee_won_input_call(p, EeWonInputCall::SetText, seven.as_ptr() as isize, seven.len() as isize, 0)
             }),
         ),
@@ -93,10 +98,9 @@ fn input_ops_are_the_forwards() {
         assert_eq!(r1, r2, "{op:?}");
         assert_eq!(t1, t2, "{op:?}");
     }
-    unsafe {
-        ee_won_input_free(i1);
-        ee_won_input_free(i2);
-    }
+    ee_won_input_free(i1);
+    ee_won_input_free(i2);
+
     // freed: no answer (the op would go to the C++ host)
     assert!(dlg_op(0, DOp::InputClear, w1 as isize, 0, 0).is_none());
 }
@@ -110,17 +114,15 @@ fn button_and_list_ops_are_the_forwards() {
     for (b, c) in [(1, 0), (0, 1), (1, 1)] {
         let r1 = ctl_op(0, COp::ButtonSetCheck, w1 as isize, b, c).unwrap();
         let t1 = take();
-        unsafe { ee_won_btn_call(b2, EeWonBtnCall::SetCheck, b, c, 0) };
+        ee_won_btn_call(b2, EeWonBtnCall::SetCheck, b, c, 0);
         assert_eq!((r1, t1), (0, take()));
-        let checked =
-            unsafe { ee_won_btn_call(b2, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) } & 4 != 0;
+        let checked = ee_won_btn_call(b2, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 4 != 0;
         assert_eq!(dlg_op(0, DOp::ButtonIsChecked, w1 as isize, 0, 0), Some(checked as isize));
         assert_eq!(ctl_op(0, COp::ButtonIsChecked, w1 as isize, 0, 0), Some(checked as isize));
     }
-    unsafe {
-        ee_won_btn_free(b1);
-        ee_won_btn_free(b2);
-    }
+    ee_won_btn_free(b1);
+    ee_won_btn_free(b2);
+
     let l1 = ee_won_list_new(w1, Some(rec));
     let l2 = ee_won_list_new(w2, Some(rec));
     let calls: Vec<(COp, isize, isize, L, isize, isize)> = vec![
@@ -142,10 +144,8 @@ fn button_and_list_ops_are_the_forwards() {
             assert_eq!(r1, r2 as i32 as isize, "{op:?}");
         }
     }
-    unsafe {
-        ee_won_list_free(l1);
-        ee_won_list_free(l2);
-    }
+    ee_won_list_free(l1);
+    ee_won_list_free(l2);
 }
 
 #[test]
@@ -178,12 +178,12 @@ fn the_dialogs_and_popups_own_calls() {
     let ch2 = child2.as_ptr() as isize;
     let ct1 = ee_won_ct_new(w1, Some(rec), false);
     let ct2 = ee_won_ct_new(w2, Some(rec), false);
-    let d1 = unsafe { ee_won_dlg_new(w1, Some(rec), ct1) };
-    let d2 = unsafe { ee_won_dlg_new(w2, Some(rec), ct2) };
+    let d1 = ee_won_dlg_new(w1, Some(rec), ct1);
+    let d2 = ee_won_dlg_new(w2, Some(rec), ct2);
     for v in [1, 0, 1] {
         assert_eq!(dlg_op(w1 as isize, DOp::SetDragging, 0, v, 0), Some(0));
         let t1 = take();
-        unsafe { ee_won_dlg_call(d2, EeWonDlgCall::SetField, EeWonDlgField::Dragging as isize, v, 0) };
+        ee_won_dlg_call(d2, EeWonDlgCall::SetField, EeWonDlgField::Dragging as isize, v, 0);
         assert_eq!(t1, take());
         assert_eq!(dlg_op(w1 as isize, DOp::IsDragging, 0, 0, 0), Some(v));
     }
@@ -197,10 +197,8 @@ fn the_dialogs_and_popups_own_calls() {
     assert_eq!(popup_op(w1 as isize, POp::Width, ch, 0), Some(m::width(ch) as isize));
     // no dialog object: the C++ host answers
     assert!(dlg_op(ch, DOp::AddChild, w1 as isize, 0, 0).is_none());
-    unsafe {
-        ee_won_dlg_free(d1);
-        ee_won_dlg_free(d2);
-        ee_won_ct_free(ct1);
-        ee_won_ct_free(ct2);
-    }
+    ee_won_dlg_free(d1);
+    ee_won_dlg_free(d2);
+    ee_won_ct_free(ct1);
+    ee_won_ct_free(ct2);
 }

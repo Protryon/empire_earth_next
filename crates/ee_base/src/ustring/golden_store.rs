@@ -172,16 +172,21 @@ impl Replay {
                 } else {
                     None
                 };
-                let mut pairs = vec![0u32; 2 * ((*k).length as usize + 1)];
-                let b = brackets.as_ref().map_or(std::ptr::null(), |b| b as *const EeUString);
-                let count = ee_ustring_tokenize(k, j, b, pairs.as_mut_ptr());
+                let text = crate::ustring::record_text(k);
+                let seps = crate::ustring::record_text(j);
+                let pairs = if let Some(b) = brackets.as_ref() {
+                    let pair = b.string.cast::<u8>();
+                    nested_tokenize(text, seps, *pair, *pair.add(1))
+                } else {
+                    tokenize(text, seps)
+                };
                 if let Some(b) = brackets.as_mut() {
                     ee_ustring_free(b);
                 }
                 let mut out = String::new();
-                for t in 0..count as usize {
-                    let (first, last) = (c_ulong::from(pairs[2 * t]), c_ulong::from(pairs[2 * t + 1]));
-                    let mut s = fresh(|p| ee_ustring_indexed_substring(p, k, first, last));
+                for &(first, last) in &pairs {
+                    let mut s =
+                        fresh(|p| ee_ustring_indexed_substring(p, k, c_ulong::from(first), c_ulong::from(last)));
                     out += &state(&s);
                     ee_ustring_free(&mut s);
                 }

@@ -207,8 +207,7 @@ pub struct EeWonPatchHooks {
 }
 
 /// [`auth_port`].
-#[no_mangle]
-pub extern "C" fn ee_won_regauth_port(query_result: i32, value: u32) -> u16 {
+pub fn ee_won_regauth_port(query_result: i32, value: u32) -> u16 {
     auth_port(query_result, value)
 }
 

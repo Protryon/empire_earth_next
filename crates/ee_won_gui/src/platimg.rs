@@ -10,20 +10,8 @@
 //! `pixels(size, scale)` pixels (WONLobbyPlatform.h "Pixel scale"). The C++ classes keep the objects (the surfaces,
 //! the masks, the new images); each method hands their pixels here.
 
-use crate::imgfilter::EeWonRawPixels;
 use crate::platgfx::pixels;
 use crate::surface::{EeWonSurface, EeWonSurfaceField as F};
-
-/// A 1-bit mask (`PlatNativeMask`: RawImage1's rows, MSB first, rows padded to 4 bytes); a set bit is a transparent
-/// pixel.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeWonPlatMask {
-    pub bits: *const u8,
-    pub width: i32,
-    pub height: i32,
-    pub bytes_per_row: i32,
-}
 
 /// A mask's bits borrowed.
 #[derive(Clone, Copy)]
@@ -44,26 +32,6 @@ impl Mask<'_> {
     pub fn transparent(&self, x: i32, y: i32) -> bool {
         x < self.width && y < self.height && self.is_transparent(x, y)
     }
-}
-
-/// The mask at `m` (None for null).
-///
-/// # Safety
-/// `m` is null or its bits hold `bytes_per_row * height` bytes.
-pub unsafe fn mask_of<'a>(m: *const EeWonPlatMask) -> Option<Mask<'a>> {
-    if m.is_null() {
-        return None;
-    }
-    // SAFETY: the contract
-    let m = unsafe { &*m };
-    let n = (m.bytes_per_row as i64 * m.height.max(0) as i64).max(0) as usize;
-    let bits: &[u8] = if n == 0 || m.bits.is_null() {
-        &[]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(m.bits, n) }
-    };
-    Some(Mask { bits, width: m.width, height: m.height, bpr: m.bytes_per_row })
 }
 
 /// One axis of a scaled draw for one destination pixel: the logical source pixel it lies in (the mask's), the two
@@ -543,21 +511,16 @@ fn dst_of(s: &mut EeWonSurface, scale: f32) -> Option<Dst<'_>> {
     Some(Dst { px, pitch, scale, clip })
 }
 
-/// `PlatNativeImage::Draw(context, x, y, left, top, width, height)` once the context has a surface `dst` (of pixel
-/// scale `dst_scale`): the image `src` (scale `src_scale`, logical `src_w` x `src_h`, mask `mask` or null).
-///
-/// # Safety
-/// `dst` and `src` are live surfaces (they may be the same one); `mask` as `mask_of`.
-#[no_mangle]
+/// Safe draw between two distinct surfaces.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_plat_img_draw(
-    dst: *mut EeWonSurface,
+pub(crate) fn draw_surfaces(
+    dst: &mut EeWonSurface,
     dst_scale: f32,
-    src: *mut EeWonSurface,
+    src: &mut EeWonSurface,
     src_scale: f32,
     src_w: i32,
     src_h: i32,
-    mask: *const EeWonPlatMask,
+    mask: Option<Mask<'_>>,
     x: i32,
     y: i32,
     left: i32,
@@ -565,207 +528,101 @@ pub unsafe extern "C" fn ee_won_plat_img_draw(
     width: i32,
     height: i32,
 ) {
-    if dst.is_null() || src.is_null() {
-        return;
-    }
     let dest_scale = if dst_scale > 0.0 { dst_scale } else { 1.0 };
-    // SAFETY: the contract
-    let m = unsafe { mask_of(mask) };
-    // the original returned for an empty source rectangle or no pixels before choosing the scaled draw: the same
-    // tests (draw clips first, and a surface without pixels has none to read or write)
-    if std::ptr::eq(dst, src) {
-        // an image drawn onto its own surface reads a copy of its pixels
-        // SAFETY: a live surface (the contract)
-        let s = unsafe { &mut *src };
-        let pitch = s.field(F::PixelsPerRow);
-        let Some(own) = s.words_mut().map(|w| w.to_vec()) else {
-            return;
-        };
-        let sv = Src { px: &own, pitch, scale: src_scale, width: src_w, height: src_h, mask: m };
-        if let Some(mut dv) = dst_of(s, dest_scale) {
-            draw(&mut dv, &sv, x, y, left, top, width, height);
-        }
-        return;
-    }
-    // SAFETY: live distinct surfaces (the contract)
-    let (d, s) = unsafe { (&mut *dst, &mut *src) };
-    let pitch = s.field(F::PixelsPerRow);
-    let Some(px) = s.words_mut() else {
+    let pitch = src.field(F::PixelsPerRow);
+    let Some(px) = src.words_mut() else {
         return;
     };
-    let sv = Src { px, pitch, scale: src_scale, width: src_w, height: src_h, mask: m };
-    if let Some(mut dv) = dst_of(d, dest_scale) {
+    let sv = Src { px, pitch, scale: src_scale, width: src_w, height: src_h, mask };
+    if let Some(mut dv) = dst_of(dst, dest_scale) {
         draw(&mut dv, &sv, x, y, left, top, width, height);
     }
 }
 
-/// `PlatNativeImage::GetRaw`'s pixels into `out` (`width * height` of them): `src` at `scale`, logical
-/// `width` x `height`, mask `mask` or null.
-///
-/// # Safety
-/// `src` is a live surface; `out` holds `width * height` pixels; `mask` as `mask_of`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_img_raw(
-    src: *mut EeWonSurface,
+/// Safe draw of a surface onto itself.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_same_surface(
+    s: &mut EeWonSurface,
+    dst_scale: f32,
+    src_scale: f32,
+    src_w: i32,
+    src_h: i32,
+    mask: Option<Mask<'_>>,
+    x: i32,
+    y: i32,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+) {
+    let dest_scale = if dst_scale > 0.0 { dst_scale } else { 1.0 };
+    let pitch = s.field(F::PixelsPerRow);
+    let Some(own) = s.words_mut().map(|w| w.to_vec()) else {
+        return;
+    };
+    let sv = Src { px: &own, pitch, scale: src_scale, width: src_w, height: src_h, mask };
+    if let Some(mut dv) = dst_of(s, dest_scale) {
+        draw(&mut dv, &sv, x, y, left, top, width, height);
+    }
+}
+
+/// Safe `PlatNativeImage::GetRaw` into `out`.
+pub(crate) fn raw_surface(
+    src: &mut EeWonSurface,
     scale: f32,
     width: i32,
     height: i32,
-    mask: *const EeWonPlatMask,
-    out: *mut u32,
+    mask: Option<Mask<'_>>,
+    out: &mut [u32],
 ) {
-    if src.is_null() || out.is_null() || width <= 0 || height <= 0 {
+    if width <= 0 || height <= 0 {
         return;
     }
-    // SAFETY: the contract
-    let s = unsafe { &mut *src };
-    let (pw, ph, pitch) = (s.field(F::Width), s.field(F::Height), s.field(F::PixelsPerRow));
-    let px: &[u32] = match s.words_mut() {
+    let (pw, ph, pitch) = (src.field(F::Width), src.field(F::Height), src.field(F::PixelsPerRow));
+    let px: &[u32] = match src.words_mut() {
         Some(w) => w,
         None => &[],
     };
-    // SAFETY: the contract
-    let m = unsafe { mask_of(mask) };
-    let sv = Src { px, pitch, scale, width, height, mask: m };
-    // SAFETY: the contract
-    let o = unsafe { std::slice::from_raw_parts_mut(out, width as usize * height as usize) };
-    raw(&sv, pw, ph, o);
+    let sv = Src { px, pitch, scale, width, height, mask };
+    raw(&sv, pw, ph, out);
 }
 
-/// A raw image's native image into the new image's surface `dst` (`from_raw`); `palette` holds `colors` colours.
-///
-/// # Safety
-/// `src` describes a live raw image (its `pitch` the row bytes of a 1- or 8-bit one); `palette` null or `colors`
-/// long; `dst` a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_img_from_raw(
-    src: *const EeWonRawPixels,
-    palette: *const u32,
-    colors: i32,
-    transparent: i32,
-    dst: *mut EeWonSurface,
-) {
-    if src.is_null() || dst.is_null() {
-        return;
-    }
-    // SAFETY: the contract
-    let r = unsafe { &*src };
-    let bytes = match r.kind {
-        2 => r.width as i64 * r.height as i64 * 4,
-        _ => r.pitch as i64 * r.height as i64,
-    };
-    let data: &[u8] = if bytes <= 0 || r.data.is_null() {
-        &[]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(r.data, bytes as usize) }
-    };
-    let pal: &[u32] = if colors <= 0 || palette.is_null() {
-        &[]
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(palette, colors as usize) }
-    };
-    // SAFETY: the contract
-    let Some(mut d) = dst_of(unsafe { &mut *dst }, 1.0) else {
-        return;
-    };
-    from_raw(r.kind, data, r.pitch, r.width, r.height, pal, transparent, &mut d);
-}
-
-/// The pack's file name `which` (0, 1) for `path` (NUL-terminated) into `out` (`cap` bytes, NUL-terminated):
-/// its length, or -1 when there is none (another path, or the .png name is the first).
-///
-/// # Safety
-/// `path` is NUL-terminated; `out` holds `cap` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_pack_name(path: *const u8, which: i32, out: *mut u8, cap: usize) -> i32 {
-    if path.is_null() || out.is_null() || cap == 0 {
-        return -1;
-    }
-    // SAFETY: the contract
-    let p = unsafe { std::ffi::CStr::from_ptr(path as *const std::ffi::c_char) }.to_bytes();
-    let names = pack_names(p);
-    let Some(n) = usize::try_from(which).ok().and_then(|i| names.get(i)) else {
-        return -1;
-    };
-    if n.len() + 1 > cap {
-        return -1;
-    }
-    // SAFETY: the contract (cap bytes)
-    unsafe {
-        std::ptr::copy_nonoverlapping(n.as_ptr(), out, n.len());
-        *out.add(n.len()) = 0;
-    }
-    n.len() as i32
-}
-
-/// `pack_factor` and `pack_scale`: the copy's scale (0: not a pack copy) and box into `*out_box`.
-///
-/// # Safety
-/// `out_box` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_pack_fit(
-    raw_w: i32,
-    raw_h: i32,
-    w: i32,
-    h: i32,
-    shift: i32,
-    out_box: *mut i32,
-) -> i32 {
-    let f = pack_factor(raw_w, raw_h, w, h);
-    if f == 0 {
-        return 0;
-    }
-    let (scale, b) = pack_scale(f, shift);
-    // SAFETY: the contract
-    unsafe { *out_box = b };
-    scale
-}
-
-/// `pack_reduce` from the pack copy's surface `from` into the new image's surface `to`.
-///
-/// # Safety
-/// `from`, `to` live distinct surfaces; `mask` as `mask_of`.
-#[no_mangle]
+/// Safe `from_raw` into a surface.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_plat_pack_reduce(
-    from: *mut EeWonSurface,
-    to: *mut EeWonSurface,
+pub(crate) fn from_raw_surface(
+    kind: i32,
+    data: &[u8],
+    pitch: i32,
+    width: i32,
+    height: i32,
+    pal: &[u32],
+    transparent: i32,
+    dst: &mut EeWonSurface,
+) {
+    if let Some(mut d) = dst_of(dst, 1.0) {
+        from_raw(kind, data, pitch, width, height, pal, transparent, &mut d);
+    }
+}
+
+/// Safe `pack_reduce` between two distinct surfaces.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pack_reduce_surfaces(
+    from: &mut EeWonSurface,
+    to: &mut EeWonSurface,
     w: i32,
     h: i32,
     scale: i32,
     b: i32,
-    mask: *const EeWonPlatMask,
+    mask: Option<Mask<'_>>,
 ) {
-    if from.is_null() || to.is_null() || std::ptr::eq(from, to) {
-        return;
-    }
-    // SAFETY: the contract
-    let (f, t) = unsafe { (&mut *from, &mut *to) };
-    let pitch = f.field(F::PixelsPerRow);
-    let Some(px) = f.words_mut() else {
+    let pitch = from.field(F::PixelsPerRow);
+    let Some(px) = from.words_mut() else {
         return;
     };
-    let Some(mut d) = dst_of(t, 1.0) else {
+    let Some(mut d) = dst_of(to, 1.0) else {
         return;
     };
-    // SAFETY: the contract
-    let m = unsafe { mask_of(mask) };
-    pack_reduce(px, pitch, &mut d, w, h, scale, b, m);
-}
-
-/// The WON hand cursor's 1,024 pixels into `out`.
-///
-/// # Safety
-/// `out` holds 1,024 pixels.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_hand_cursor(out: *mut u32) {
-    if out.is_null() {
-        return;
-    }
-    let p = hand_cursor();
-    // SAFETY: the contract
-    unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), out, p.len()) };
+    pack_reduce(px, pitch, &mut d, w, h, scale, b, mask);
 }
 
 #[cfg(test)]

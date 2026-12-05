@@ -11,6 +11,7 @@ use crate::screens::editor_actions::{
 };
 use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::{self, Seax};
+use crate::screens::handle_table::HandleTable;
 
 struct Host;
 
@@ -30,54 +31,33 @@ impl SeaHost for Host {
     }
 }
 
-/// `code` over the record taken out of its box: no Rust reference into the box lives across the host's calls into
-/// the world.
-///
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new`.
-unsafe fn with_record<R>(paint: *mut EeScreensSeaPaint, code: impl FnOnce(&mut SePaint) -> R) -> R {
-    let mut record = unsafe { core::mem::replace(&mut (*paint).0, SePaint::new(SePaintKind::Bulldozer)) };
-    let result = code(&mut record);
-    unsafe { (*paint).0 = record };
-    result
-}
+static PAINTS: HandleTable<SePaint> = HandleTable::new();
 
 /// A paint action's record: the terrain paint (a terrain, b texture), the elevation paint (a the level) or the
 /// bulldozer. Freed by `ee_screens_sea_paint_free` (the action's destructor).
-#[no_mangle]
-pub extern "C" fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut EeScreensSeaPaint {
+pub fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut EeScreensSeaPaint {
     let kind = SePaintKind::from_code(kind, a, b);
-    Box::into_raw(Box::new(EeScreensSeaPaint(SePaint::new(kind))))
+    PAINTS.insert(SePaint::new(kind)) as *mut EeScreensSeaPaint
 }
 
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new` (or is NULL) and is not used after.
-pub unsafe extern "C" fn ee_screens_sea_paint_free(paint: *mut EeScreensSeaPaint) {
-    if !paint.is_null() {
-        drop(unsafe { Box::from_raw(paint) });
-    }
+pub fn ee_screens_sea_paint_free(paint: *mut EeScreensSeaPaint) {
+    PAINTS.remove(paint as usize);
 }
 
 /// The action's `SetArea`: queues the area when the paint changes anything there; 1 when it queued.
-///
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new`.
-pub unsafe extern "C" fn ee_screens_sea_paint_set_area(
+pub fn ee_screens_sea_paint_set_area(
     paint: *mut EeScreensSeaPaint,
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
 ) -> u8 {
-    unsafe { with_record(paint, |record| u8::from(record.set_area(&mut Host, left, top, right, bottom))) }
+    PAINTS.with(paint as usize, |record| u8::from(record.set_area(&mut Host, left, top, right, bottom))).unwrap_or(0)
 }
 
 /// The action's `Virtual4`: every queued area painted (under the UI copy lock and the world's write lock).
-///
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new`.
-pub unsafe extern "C" fn ee_screens_sea_paint_run(paint: *mut EeScreensSeaPaint) {
-    unsafe { with_record(paint, |record| record.run(&mut Host)) }
+pub fn ee_screens_sea_paint_run(paint: *mut EeScreensSeaPaint) {
+    PAINTS.with(paint as usize, |record| record.run(&mut Host));
 }
 
 // ---- group 2: the selection's actions (`EESEAMouseClick`, `EESEALasso`, `EESEARotateUnits`, `EESEADeleteUnit`;

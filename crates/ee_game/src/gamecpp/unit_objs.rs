@@ -153,8 +153,6 @@ mod runtime {
         fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
         fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         fn ee_units_store_remove_object(unit: u64);
-        fn ee_units_waypoints_new() -> *mut c_void;
-        fn ee_units_waypoints_free(wp: *mut c_void);
         fn ee_units_cu_arrays_free(unit: *mut c_void);
         fn ee_units_gq_new(unit: u64) -> *mut c_void;
         fn ee_units_gq_copy(src: *mut c_void) -> *mut c_void;
@@ -211,7 +209,7 @@ mod runtime {
     unsafe fn init_complex(u: *mut EeComplexUnitObj) {
         init_unit(addr_of_mut!((*u).unit));
         core::ptr::write_bytes(addr_of_mut!((*u).complex), 0, 1);
-        (*u).waypoints = ee_units_waypoints_new();
+        (*u).waypoints = Box::into_raw(Box::<ee_sim::units::waypoints::EeUnitsWaypoints>::default()).cast();
         (*u).goal_queues = RawVec::empty();
         (*u).contacts = EeUtilList { head: null_mut(), count: 0 };
         (*u).physical_model = EeGePhysicalModel::new();
@@ -226,7 +224,9 @@ mod runtime {
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
         ee_units_cu_arrays_free(u.cast());
-        ee_units_waypoints_free((*u).waypoints);
+        if !(*u).waypoints.is_null() {
+            drop(Box::from_raw((*u).waypoints.cast::<ee_sim::units::waypoints::EeUnitsWaypoints>()));
+        }
         (*u).waypoints = null_mut();
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model), null_mut());

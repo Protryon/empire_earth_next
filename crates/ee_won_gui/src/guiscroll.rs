@@ -287,119 +287,8 @@ pub fn scroll_button_condition(
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_gui_thumb_layout(t: EeWonThumbIn) -> EeWonThumbOut {
-    thumb_layout(t)
-}
-
-/// `thumb_drag`: the new top into `out_top`, the position returned.
-///
-/// # Safety
-/// `out_top` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_thumb_drag(
-    new_top: i32,
-    track_top: i32,
-    track_len: i32,
-    thumb_len: i32,
-    total: i32,
-    page: i32,
-    out_top: *mut i32,
-) -> i32 {
-    let (y, p) = thumb_drag(new_top, track_top, track_len, thumb_len, total, page);
-    // SAFETY: writable (the contract)
-    unsafe { *out_top = y };
-    p
-}
-
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_won_gui_scroll_step(
-    press: EeWonScrollPress,
-    mouse: i32,
-    thumb_top: i32,
-    thumb_len: i32,
-    position: i32,
-    line_up: i32,
-    line_down: i32,
-    page_step: i32,
-    total: i32,
-    page: i32,
-) -> i32 {
-    scroll_step(press, mouse, thumb_top, thumb_len, position, line_up, line_down, page_step, total, page)
-}
-
-/// `clamp_offsets`: the area's offsets clamped in place.
-///
-/// # Safety
-/// `a` is a valid area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_scroll_clamp(a: *mut EeWonScrollArea) {
-    // SAFETY: valid (the contract)
-    let a = unsafe { &mut *a };
-    let (v, h) = clamp_offsets(a);
-    a.vert_offset = v;
-    a.horz_offset = h;
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scroll_on_bottom(a: EeWonScrollArea) -> bool {
-    on_bottom(&a)
-}
-
-/// `view_layout`: the view and the pinned offset in place.
-///
-/// # Safety
-/// `a` is a valid area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_scroll_view(
-    a: *mut EeWonScrollArea,
-    width: i32,
-    height: i32,
-    left_pad: i32,
-    top_pad: i32,
-    right_pad: i32,
-    bottom_pad: i32,
-) {
-    // SAFETY: valid (the contract)
-    let a = unsafe { &mut *a };
-    *a = view_layout(a, width, height, left_pad, top_pad, right_pad, bottom_pad);
-}
-
-/// `desired_size` (`which` 0) or `size_equal_to_total` (1, with the minimum and the left, top, right, bottom
-/// padding) into the outs.
-///
-/// # Safety
-/// The outs are writable.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_scroll_size(
-    which: i32,
-    a: EeWonScrollArea,
-    min_width: i32,
-    min_height: i32,
-    left_pad: i32,
-    top_pad: i32,
-    right_pad: i32,
-    bottom_pad: i32,
-    out_w: *mut i32,
-    out_h: *mut i32,
-) {
-    let (w, h) = if which == 0 {
-        desired_size(a.total_width, a.total_height)
-    } else {
-        size_equal_to_total(&a, min_width, min_height, [left_pad, top_pad, right_pad, bottom_pad])
-    };
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out_w = w;
-        *out_h = h;
-    }
-}
-
 /// `scrollbar_condition`: -1 leave the bar alone (no change), 0 / 1 the visibility to set, 2 set nothing.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scrollbar_condition(
+pub fn ee_won_gui_scrollbar_condition(
     condition: i32,
     setting_conditions: bool,
     visible: bool,
@@ -413,35 +302,8 @@ pub extern "C" fn ee_won_gui_scrollbar_condition(
     }
 }
 
-/// `scrollbar_sync`: the total and page into the outs, enabled returned.
-///
-/// # Safety
-/// The outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_scrollbar_sync(
-    a: EeWonScrollArea,
-    vertical: bool,
-    out_total: *mut i32,
-    out_page: *mut i32,
-) -> bool {
-    let (t, p, e) = scrollbar_sync(&a, vertical);
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out_total = t;
-        *out_page = p;
-    }
-    e
-}
-
-/// `scroll_buttons_enabled`: bit 0 left, 1 up, 2 right, 3 down.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scroll_buttons(a: EeWonScrollArea) -> u32 {
-    scroll_buttons_enabled(&a).iter().enumerate().fold(0, |m, (i, &b)| if b { m | (1 << i) } else { m })
-}
-
 /// `scroll_button_condition`: -1 leave the pair alone, else bit 0 show the first, bit 1 show the second.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_scroll_button_condition(
+pub fn ee_won_gui_scroll_button_condition(
     condition: i32,
     setting_conditions: bool,
     visible_first: bool,

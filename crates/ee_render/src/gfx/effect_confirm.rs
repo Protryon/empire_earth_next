@@ -103,53 +103,51 @@ fn unit_sizes<H: Effect2DHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
 ///
 /// # Safety
 /// As `confirm`.
-unsafe fn set_up<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     // SAFETY (every access below): the function's contract; no reference lives across a host call
-    let c = unsafe { &mut (*r).confirm };
+    let c = &mut r.confirm;
     c.start_size = g.start_size;
     let height = g.size;
     let state = g.int_param1;
     c.end_size = g.size;
     h.load_media();
-    let c = unsafe { &mut (*r).confirm };
+    let c = &mut r.confirm;
     c.state = state;
-    unsafe { (*r).bounding_radius = height };
+    r.bounding_radius = height;
     match state {
         4 => {
-            unsafe { (*r).confirm.color = YELLOW };
+            r.confirm.color = YELLOW;
             if g.has_unit {
-                unit_sizes(unsafe { &mut (*r).confirm }, h);
+                unit_sizes(&mut r.confirm, h);
                 if h.confirm_enemy() {
-                    unsafe { (*r).confirm.color = RED };
+                    r.confirm.color = RED;
                 }
             }
         }
         1..=3 => {
-            unsafe { (*r).confirm.color = [RED, YELLOW, GREEN][state as usize - 1] };
+            r.confirm.color = [RED, YELLOW, GREEN][state as usize - 1];
             if g.has_unit {
-                unit_sizes(unsafe { &mut (*r).confirm }, h);
+                unit_sizes(&mut r.confirm, h);
             }
         }
         0 => {
-            let (index, position) = unsafe { ((*r).confirm.goal_index, (*r).position) };
+            let (index, position) = (r.confirm.goal_index, r.position);
             let goal = h.confirm_goal(index, um::floor(position.x), um::floor(position.y));
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
-                unit_sizes(unsafe { &mut (*r).confirm }, h);
+                unit_sizes(&mut r.confirm, h);
             }
-            unsafe {
-                (*r).confirm.color = match goal {
-                    EeGfxConfirmGoal::Blocked => RED,
-                    EeGfxConfirmGoal::Forced => GREEN,
-                    EeGfxConfirmGoal::Move => ORANGE,
-                    EeGfxConfirmGoal::Unloading => YELLOW,
-                    EeGfxConfirmGoal::NoUnit | EeGfxConfirmGoal::Other => PINK,
-                }
+            r.confirm.color = match goal {
+                EeGfxConfirmGoal::Blocked => RED,
+                EeGfxConfirmGoal::Forced => GREEN,
+                EeGfxConfirmGoal::Move => ORANGE,
+                EeGfxConfirmGoal::Unloading => YELLOW,
+                EeGfxConfirmGoal::NoUnit | EeGfxConfirmGoal::Other => PINK,
             };
         }
         _ => {}
     }
     let start = h.frames(0).start;
-    let c = unsafe { &mut (*r).confirm };
+    let c = &mut r.confirm;
     c.time = 0.0;
     c.frame = start;
     c.draw_frame = 0;
@@ -160,16 +158,16 @@ unsafe fn set_up<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFac
 ///
 /// # Safety
 /// As `confirm`.
-unsafe fn step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     let frames = h.frames(0);
     // SAFETY (every access below): the function's contract; no reference lives across a host call
-    let (current, state) = unsafe { ((*r).confirm.frame, (*r).confirm.state) };
+    let (current, state) = (r.confirm.frame, r.confirm.state);
     let mut frame = current;
-    let age = unsafe {
-        (*r).confirm.age += g.speed * 1000.0;
-        (*r).confirm.age
+    let age = {
+        r.confirm.age += g.speed * 1000.0;
+        r.confirm.age
     };
-    let mut time = g.tick_time + unsafe { (*r).confirm.time };
+    let mut time = g.tick_time + r.confirm.time;
     if !(age <= g.duration as f32) {
         return 7;
     }
@@ -186,8 +184,8 @@ unsafe fn step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
             let offset = Ge3DPoint { x: u.top.x * u.scale, y: u.top.y * u.scale, z: u.top.z };
             at = h.unit_location().apply_point(offset);
         }
-        unsafe { (*r).position = at };
-        h.move_to_point();
+        r.position = at;
+        h.move_to_point(r.position);
     }
     if time >= frames.time as f32 {
         let n = um::lrintf(time / frames.time as f32);
@@ -202,7 +200,7 @@ unsafe fn step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         }
     }
     if res == 0 {
-        let c = unsafe { &mut (*r).confirm };
+        let c = &mut r.confirm;
         c.frame = frame;
         c.time = time;
     }
@@ -213,15 +211,10 @@ unsafe fn step<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
 ///
 /// # Safety
 /// As `confirm`.
-unsafe fn draw<H: Effect2DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn draw<H: Effect2DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) -> i32 {
     let model = h.model();
     // SAFETY: the function's contract
-    let (c, position) = unsafe { ((*r).confirm, (*r).position) };
+    let (c, position) = (r.confirm, r.position);
     // clamped as the original (a NaN stays NaN, as f32::clamp keeps it)
     let value = um::um_cos(1.5707964 - c.draw_age / g.duration as f32 * 3.1415927).clamp(0.0, 1.0);
     let size = (c.end_size - c.start_size) * value + c.start_size;
@@ -271,9 +264,9 @@ unsafe fn draw<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn confirm<H: Effect2DHost, R: Raster>(
+pub fn confirm<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -281,10 +274,10 @@ pub unsafe fn confirm<H: Effect2DHost, R: Raster>(
     match op {
         EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt => {
             if op == EeGfxEffect3DOp::CreateAt {
-                h.move_to_point();
+                h.move_to_point(r.position);
             }
             // SAFETY (every access below): the function's contract
-            let c = unsafe { &mut (*r).confirm };
+            let c = &mut r.confirm;
             c.age = 0.0;
             c.state = 2;
             c.start_size = 0.0;
@@ -292,11 +285,11 @@ pub unsafe fn confirm<H: Effect2DHost, R: Raster>(
             c.color = WHITE;
             0
         }
-        EeGfxEffect3DOp::SetUp => unsafe { set_up(r, g, h) },
+        EeGfxEffect3DOp::SetUp => set_up(r, g, h),
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                let c = unsafe { &mut (*r).confirm };
+                let c = &mut r.confirm;
                 c.draw_age = c.age;
                 c.draw_frame = c.frame;
                 c.draw_state = c.state;
@@ -304,8 +297,8 @@ pub unsafe fn confirm<H: Effect2DHost, R: Raster>(
             }
             res
         }
-        EeGfxEffect3DOp::DrawPass4 => unsafe { draw(r, g, h, x) },
-        EeGfxEffect3DOp::Step => unsafe { step(r, g, h) },
+        EeGfxEffect3DOp::DrawPass4 => draw(r, g, h, x),
+        EeGfxEffect3DOp::Step => step(r, g, h),
         _ => 0,
     }
 }

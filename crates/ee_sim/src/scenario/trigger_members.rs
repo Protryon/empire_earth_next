@@ -401,8 +401,7 @@ pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
 }
 
 /// `EESMTrigger`'s member `member` (`EE_SCENARIO_TRM_*`) on `trigger`; k the list (0 conditions, 1 effects).
-#[no_mangle]
-pub extern "C" fn ee_scenario_trigger_member(trigger: *mut c_void, member: u32, k: i64, i: i64, a: i64, b: i64) -> i64 {
+pub fn ee_scenario_trigger_member(trigger: *mut c_void, member: u32, k: i64, i: i64, a: i64, b: i64) -> i64 {
     self::member(&mut game, trigger as usize as i64, member, k, i, a, b)
 }
 
@@ -410,12 +409,7 @@ pub extern "C" fn ee_scenario_trigger_member(trigger: *mut c_void, member: u32, 
 ///
 /// # Safety
 /// `host` must be valid for the call, `trigger` a live trigger.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_trigger_evaluate_member(
-    host: *const EeScenarioHost,
-    trigger: *mut c_void,
-    time: f32,
-) {
+pub unsafe fn ee_scenario_trigger_evaluate_member(host: *const EeScenarioHost, trigger: *mut c_void, time: f32) {
     // SAFETY: the caller's contract
     let mut host = unsafe {
         let h = &*host;

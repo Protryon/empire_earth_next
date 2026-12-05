@@ -622,8 +622,7 @@ unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bo
 ///
 /// # Safety
 /// `list` is the list being made and `f` its host.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     EVENTS_HOST.store(f as usize, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: the caller's contract
     unsafe {
@@ -641,8 +640,7 @@ pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList,
 ///
 /// # Safety
 /// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     // SAFETY: the caller's contract
     unsafe {
         let events = std::mem::replace(&mut (*list).mList, std::ptr::null_mut());
@@ -664,8 +662,8 @@ pub const EE_UNITS_EVENTS_TICK: u32 = 4;
 ///
 /// # Safety
 /// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_add(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_units_events_add(
     list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
@@ -683,35 +681,11 @@ pub unsafe extern "C" fn ee_units_events_add(
     };
 }
 
-/// The list's calls `EE_UNITS_EVENTS_CLEAR` .. `EE_UNITS_EVENTS_TICK` (`elapsed` the tick's).
-///
-/// # Safety
-/// As [`ee_units_events_add`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_call(
-    list: *mut EeUnitsPlayerEventList,
-    player: *mut c_void,
-    f: EeUnitsEventsFn,
-    what: u32,
-    elapsed: f32,
-) {
-    let mut h = FnHost { list, player, f };
-    // SAFETY: the caller's contract
-    let events = unsafe { &mut *(*list).mList };
-    match what {
-        EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
-        EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
-        EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
-        EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
-        _ => events.tick(&mut h, elapsed),
-    }
-}
-
 /// The lists' C++ host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
 /// its list ([`player_call`]) need no C++ statement (player/tech round 10).
 static EVENTS_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` (`what` as [`ee_units_events_call`]) of player `p`'s
+/// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` of player `p`'s
 /// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
 ///
 /// # Safety
@@ -723,9 +697,18 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
     }
     // SAFETY: a non-zero value is the host init stored
     let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
-    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
+    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events))
+        as *mut EeUnitsPlayerEventList;
+    let mut h = FnHost { list, player: player as usize as *mut c_void, f };
     // SAFETY: the caller's contract: the player's list
-    unsafe { ee_units_events_call(list as *mut _, player as usize as *mut c_void, f, what, elapsed) };
+    let events = unsafe { &mut *(*list).mList };
+    match what {
+        EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
+        EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
+        EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
+        EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
+        _ => events.tick(&mut h, elapsed),
+    }
     Some(())
 }
 
@@ -815,8 +798,7 @@ pub unsafe extern "C" fn ee_units_events_next(
 ///
 /// # Safety
 /// `list` is live; `f` handles the primitives with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_file(
+pub unsafe fn ee_units_events_file(
     list: *const EeUnitsPlayerEventList,
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
@@ -839,8 +821,7 @@ pub unsafe extern "C" fn ee_units_events_file(
 ///
 /// # Safety
 /// `events` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_digest(events: *const EeUnitsPlayerEvents) -> u64 {
+pub unsafe fn ee_units_events_digest(events: *const EeUnitsPlayerEvents) -> u64 {
     // SAFETY: the caller's contract
     unsafe { (*events).digest() }
 }

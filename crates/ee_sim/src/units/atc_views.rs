@@ -95,14 +95,14 @@ mod tests {
         let p = ee_units_atc_new(host);
         // SAFETY: a state just made; the airport is never read by the mock host
         unsafe {
-            ee_units_atc_add_airport(p, airport);
-            assert_eq!(ee_units_atc_slot_count(p), 1);
-            assert_eq!(ee_units_atc_slot_airport(p, 0), airport);
-            assert_eq!(ee_units_atc_queue_length(p, airport), 0);
-            assert_eq!(ee_units_atc_cargo(p, 1), 0);
+            host_add_airport(p, airport);
+            assert_eq!((*p).slot_count(), 1);
+            assert_eq!((*p).slot_airport(0), airport);
+            assert_eq!(host_queue_length(p, airport), 0);
+            assert_eq!((*p).cargo(1), 0);
             ee_units_atc_remove_airport(p, airport);
-            assert_eq!(ee_units_atc_slot_count(p), 0);
-            ee_units_atc_delete(p);
+            assert_eq!((*p).slot_count(), 0);
+            delete(p);
         }
         // the airport's reference was taken and given back
         assert_eq!(REFS.load(Ordering::SeqCst), 0);

@@ -123,8 +123,7 @@ struct Host {
 impl Host {
     fn op(&self, w: EeWonSkinLay, b: isize, c: isize, d: isize) -> isize {
         match self.host {
-            // SAFETY: the host was given with this component
-            Some(h) => unsafe { h(self.me, Op::SkinLay, w as isize, b, c, d) },
+            Some(h) => h(self.me, Op::SkinLay, w as isize, b, c, d),
             // a C++ skin's layout (WONSkinLayout): the game's own calls (R6 WON GUI round 46: SkinnedContainers.cpp's
             // host went); a shell's layout has the shell's host, whose kind answers first
             None => crate::gamehost::skin_op(self.me as isize, w as isize, b, c, d).unwrap_or(0),
@@ -367,44 +366,6 @@ pub fn layout(
         K::WonListTextHeader => column_header(&h, a, b, c, true),
         K::WonListHeader => column_header(&h, a, b, c, false),
         K::WonComboSize | K::EtchedSize | K::SimpleButtonSize => desired(&h, w, ht),
-    }
-}
-
-/// `layout` for the C++ (`w`, `h` null for a layout that has no size out).
-///
-/// # Safety
-/// `me` is the component `host` serves; `w` and `h` are null or point at ints.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_skin_layout(
-    kind: EeWonSkinLayKind,
-    me: *mut c_void,
-    host: EeWonGuiHostFn,
-    a: i32,
-    b: isize,
-    c: i32,
-    w: *mut i32,
-    h: *mut i32,
-) {
-    let (mut ww, mut hh) = (0i32, 0i32);
-    // SAFETY: the contract
-    unsafe {
-        if !w.is_null() {
-            ww = *w;
-        }
-        if !h.is_null() {
-            hh = *h;
-        }
-    }
-    layout(kind, me, host, a, b, c, &mut ww, &mut hh);
-    // SAFETY: the contract
-    unsafe {
-        if !w.is_null() {
-            *w = ww;
-        }
-        if !h.is_null() {
-            *h = hh;
-        }
     }
 }
 

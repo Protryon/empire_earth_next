@@ -1052,9 +1052,7 @@ pub(crate) mod game {
         }
         fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
             let mut point = [0.0f32; 2];
-            // SAFETY: the point is live for the call; the unit is the body's, live
-            let found = unsafe { crate::units::uu_ffi::ee_units_uu_escape_point(unit, &mut point) } != 0;
-            found.then_some(point)
+            crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
         }
         fn chain(&mut self, class: u64, unit: u64, count: i32) -> Vec<[f32; 16]> {
             if count <= 0 {

@@ -39,49 +39,51 @@ impl IconBarHost for Bar {
     }
 }
 
+use crate::screens::handle_table::HandleTable;
+
+static BARS: HandleTable<IconBar> = HandleTable::new();
+
 /// The state of a bar `width` x `height`; `icon` (four floats: left, top, right, bottom) gets one icon's rectangle.
-pub unsafe extern "C" fn ee_screens_icon_bar_new(width: f32, height: f32, icon: *mut f32) -> *mut c_void {
+pub unsafe fn ee_screens_icon_bar_new(width: f32, height: f32, icon: *mut f32) -> *mut c_void {
     let state = IconBar::new(width, height);
     let r = state.icon;
-    core::slice::from_raw_parts_mut(icon, 4).copy_from_slice(&[r.left, r.top, r.right, r.bottom]);
-    Box::into_raw(Box::new(state)) as *mut c_void
+    unsafe { core::slice::from_raw_parts_mut(icon, 4) }.copy_from_slice(&[r.left, r.top, r.right, r.bottom]);
+    BARS.insert(state) as *mut c_void
 }
 
 /// The destructor: the snapshot's buttons released, the state freed.
-pub unsafe extern "C" fn ee_screens_icon_bar_free(state: *mut c_void, bar: *mut c_void) {
-    if state.is_null() {
-        return;
+pub fn ee_screens_icon_bar_free(state: *mut c_void, bar: *mut c_void) {
+    if let Some(mut state) = BARS.remove(state as usize) {
+        state.release(&mut Bar(bar));
     }
-    let mut state = Box::from_raw(state as *mut IconBar);
-    state.release(&mut Bar(bar));
 }
 
 /// `CopyData`.
-pub unsafe extern "C" fn ee_screens_icon_bar_copy_data(state: *mut c_void, bar: *mut c_void) -> i64 {
-    (*(state as *mut IconBar)).copy_data(&mut Bar(bar))
+pub fn ee_screens_icon_bar_copy_data(state: *mut c_void, bar: *mut c_void) -> i64 {
+    BARS.with(state as usize, |s| s.copy_data(&mut Bar(bar))).unwrap_or(0)
 }
 
 /// `DrawPolygons`.
-pub unsafe extern "C" fn ee_screens_icon_bar_draw(state: *mut c_void, bar: *mut c_void) -> i64 {
-    (*(state as *const IconBar)).draw(&mut Bar(bar))
+pub fn ee_screens_icon_bar_draw(state: *mut c_void, bar: *mut c_void) -> i64 {
+    BARS.with(state as usize, |s| s.draw(&mut Bar(bar))).unwrap_or(0)
 }
 
 /// `MouseLButtonUp`.
-pub unsafe extern "C" fn ee_screens_icon_bar_mouse_l_up(state: *mut c_void, bar: *mut c_void) -> i64 {
-    (*(state as *mut IconBar)).mouse_l_up(&mut Bar(bar))
+pub fn ee_screens_icon_bar_mouse_l_up(state: *mut c_void, bar: *mut c_void) -> i64 {
+    BARS.with(state as usize, |s| s.mouse_l_up(&mut Bar(bar))).unwrap_or(0)
 }
 
 /// `MouseRButtonUp`.
-pub unsafe extern "C" fn ee_screens_icon_bar_mouse_r_up(state: *mut c_void, bar: *mut c_void) -> i64 {
-    (*(state as *mut IconBar)).mouse_r_up(&mut Bar(bar))
+pub fn ee_screens_icon_bar_mouse_r_up(state: *mut c_void, bar: *mut c_void) -> i64 {
+    BARS.with(state as usize, |s| s.mouse_r_up(&mut Bar(bar))).unwrap_or(0)
 }
 
 /// `MouseMove`.
-pub unsafe extern "C" fn ee_screens_icon_bar_mouse_move(state: *mut c_void, bar: *mut c_void) -> i64 {
-    (*(state as *mut IconBar)).mouse_move(&mut Bar(bar))
+pub fn ee_screens_icon_bar_mouse_move(state: *mut c_void, bar: *mut c_void) -> i64 {
+    BARS.with(state as usize, |s| s.mouse_move(&mut Bar(bar))).unwrap_or(0)
 }
 
 /// `Update`.
-pub unsafe extern "C" fn ee_screens_icon_bar_update(state: *mut c_void, bar: *mut c_void) {
-    (*(state as *mut IconBar)).update(&mut Bar(bar))
+pub fn ee_screens_icon_bar_update(state: *mut c_void, bar: *mut c_void) {
+    BARS.with(state as usize, |s| s.update(&mut Bar(bar)));
 }

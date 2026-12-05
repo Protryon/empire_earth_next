@@ -449,79 +449,9 @@ pub fn named_borders(k: EeWonCfgKind, name: &[u8]) -> Option<&'static [i32]> {
 
 // ---- the C ABI
 
-unsafe fn text<'a>(p: *const u8, n: usize) -> &'a [u8] {
-    if p.is_null() || n == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller's `n` bytes
-        unsafe { std::slice::from_raw_parts(p, n) }
-    }
-}
-
-/// `k`'s `Virtual24` steps into `out` (at most `cap`; [`STEP_OWN`] -1): their number.
-///
-/// # Safety
-/// `out` holds `cap` ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_kind_steps(k: EeWonCfgKind, out: *mut i32, cap: i32) -> i32 {
-    let s = v24_steps(k);
-    for (i, &v) in s.iter().take(cap.max(0) as usize).enumerate() {
-        // SAFETY: the contract
-        unsafe { *out.add(i) = v };
-    }
-    s.len() as i32
-}
-
 /// Whether kind `k` is `ancestor` or derives from it (the C++'s `dynamic_cast` of the original classes).
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_kind_is(k: EeWonCfgKind, ancestor: EeWonCfgKind) -> bool {
+pub fn ee_won_cfg_kind_is(k: EeWonCfgKind, ancestor: EeWonCfgKind) -> bool {
     is_a(k, ancestor)
-}
-
-/// The predefined child `name` (`len` bytes) of a `k` config: true with its config's kind and the part.
-///
-/// # Safety
-/// `name` holds `len` bytes; the outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_kind_predefined(
-    k: EeWonCfgKind,
-    name: *const u8,
-    len: usize,
-    out_kind: *mut EeWonCfgKind,
-    out_part: *mut EeWonCfgPart,
-) -> bool {
-    // SAFETY: the contract
-    match predefined(k, unsafe { text(name, len) }) {
-        Some((kind, part)) => {
-            // SAFETY: the contract
-            unsafe {
-                *out_kind = kind;
-                *out_part = part;
-            }
-            true
-        }
-        None => false,
-    }
-}
-
-/// The frame borders (at most 2, into `out`) a `k` config's named value `name` sums: their number, 0 when the kind
-/// has no such name.
-///
-/// # Safety
-/// As `ee_won_cfg_kind_predefined`; `out` holds 2 ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_kind_named(k: EeWonCfgKind, name: *const u8, len: usize, out: *mut i32) -> i32 {
-    // SAFETY: the contract
-    match named_borders(k, unsafe { text(name, len) }) {
-        Some(b) => {
-            for (i, &v) in b.iter().enumerate() {
-                // SAFETY: the contract (two at most)
-                unsafe { *out.add(i) = v };
-            }
-            b.len() as i32
-        }
-        None => 0,
-    }
 }
 
 #[cfg(test)]

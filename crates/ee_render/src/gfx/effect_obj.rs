@@ -1257,22 +1257,14 @@ fn facts(e: EffectPtr) -> EeGfxGraphicFacts {
 }
 
 // the answers this module gives (the tables' entries it replaces)
-extern "C" fn a_move_to(context: *mut c_void) {
-    let e = e_of(context);
-    let t = rec(e).transformation;
-    ee_gfx_effect_set_transformation(e, t);
+extern "C" fn a_move_to(context: *mut c_void, at: Ge3DPoint) {
+    move_to_region(e_of(context), at.x, at.y);
 }
-extern "C" fn a_move_to_point(context: *mut c_void) {
-    let e = e_of(context);
-    let at = rec(e).position;
-    ee_gfx_effect_move_to_point(e, at);
+extern "C" fn a_move_to_point(context: *mut c_void, at: Ge3DPoint) {
+    move_to_region(e_of(context), at.x, at.y);
 }
 extern "C" fn a_base_queue_3d(context: *mut c_void) -> i32 {
     ee_gfx_effect_base_queue(e_of(context), true)
-}
-extern "C" fn a_base_queue_2d(context: *mut c_void) -> i32 {
-    let e = e_of(context);
-    ee_gfx_effect_base_queue(e, rec(e).kind != kind::CONFIRMATION)
 }
 extern "C" fn a_effect_queue(context: *mut c_void) -> i32 {
     ee_gfx_effect_base_queue(e_of(context), false)
@@ -1464,9 +1456,8 @@ extern "C" fn a_create_linked(context: *mut c_void, index: u32) -> i32 {
 }
 /// the tracer beam's impact: the linked effect 1 placed at the target point on the target unit (or at the fixed
 /// point)
-extern "C" fn a_tracer_impact(context: *mut c_void) -> i32 {
+extern "C" fn a_tracer_impact(context: *mut c_void, point: Ge3DPoint) -> i32 {
     let e = e_of(context);
-    let point = rec(e).tracer.target_point;
     let target = head(e).target;
     let at = if target != 0 {
         // SAFETY: the beam's target is live while referenced
@@ -1554,12 +1545,11 @@ extern "C" fn a_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
 }
 
 /// a tracer's end: its linked effect 1 placed at its position, then its unit's hit (`EEE3DTracers::Step`)
-extern "C" fn a_shot_hit(context: *mut c_void) {
+extern "C" fn a_shot_hit(context: *mut c_void, at: Ge3DPoint) {
     let e = e_of(context);
     let g = linked(e, 0);
     if g != 0 {
-        let t = rec(e).transformation;
-        place(g, Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
+        place(g, at);
     }
     if head(e).unit != 0 {
         (world().unit_damaged)(head(e).unit);
@@ -1598,9 +1588,8 @@ extern "C" fn a_particle_tick_3d(context: *mut c_void, position: *const Ge3DPoin
     // SAFETY: the caller's point
     particle_tick(e_of(context), unsafe { *position })
 }
-extern "C" fn a_particle_tick_2d(context: *mut c_void) -> effect_state::EeGfxParticleTick {
-    let e = e_of(context);
-    particle_tick(e, rec(e).position)
+extern "C" fn a_particle_tick_2d(context: *mut c_void, at: Ge3DPoint) -> effect_state::EeGfxParticleTick {
+    particle_tick(e_of(context), at)
 }
 extern "C" fn a_wind(_: *mut c_void) -> Ge3DPoint {
     (world().tick)().wind
@@ -1739,14 +1728,14 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
 }
 
 /// The 2D kinds' answers for one call: this module's and the C++'s.
-fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEffect2DHost {
+fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64, is_confirm: bool) -> EeGfxEffect2DHost {
     let c = &world().answers2d;
     EeGfxEffect2DHost {
         context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
         player,
         refs: refs(e),
-        base_queue: a_base_queue_2d,
+        base_queue: if is_confirm { a_effect_queue } else { a_base_queue_3d },
         queue: a_queue,
         load_media: a_own_media,
         move_to_point: a_move_to_point,
@@ -1805,9 +1794,9 @@ pub extern "C" fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg:
     // SAFETY: the registered raster table
     let mut raster = unsafe { &*w.raster };
     if head(e).is_2d {
-        let h = host2d(e, &ask, unit, player);
-        // SAFETY: the effect's live record; the answers' context lives for the call
-        unsafe { effect_2d::effect2d(op, head(e).record, &g, &mut &h, &mut raster) }
+        let is_confirm = rec(e).kind == kind::CONFIRMATION;
+        let h = host2d(e, &ask, unit, player, is_confirm);
+        effect_2d::effect2d(op, rec(e), &g, &mut &h, &mut raster)
     } else {
         let h = host3d(e, &ask, unit, player);
         // SAFETY: as above
@@ -1826,7 +1815,8 @@ fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, ma
     let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut() };
     let (unit, player) = unit_and_player(e);
     if head(e).is_2d {
-        let h = host2d(e, &ask, unit, player);
+        let is_confirm = rec(e).kind == kind::CONFIRMATION;
+        let h = host2d(e, &ask, unit, player, is_confirm);
         on_copy(e, |r| effect_2d::effect2d_file(op, r, &mut File(f), major, minor, &mut &h))
     } else {
         let h = host3d(e, &ask, unit, player);

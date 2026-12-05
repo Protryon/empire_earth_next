@@ -72,15 +72,15 @@ pub struct EeGfxTracerEnds {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn aim<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
-    let ends = h.tracer_ends();
+fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
+    let ends = h.tracer_ends(r.tracer.weapon_tag_point as u32, r.tracer.target_point);
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
-    let a = beam::aim(ends.start, ends.end, unsafe { (*r).tracer.age }, g.param5, g.param6);
-    unsafe {
-        (*r).tracer.length = a.length;
-        (*r).transformation = a.transform;
+    let a = beam::aim(ends.start, ends.end, r.tracer.age, g.param5, g.param6);
+    {
+        r.tracer.length = a.length;
+        r.transformation = a.transform;
     }
-    h.move_to();
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
     ends.has_target
 }
 
@@ -88,9 +88,9 @@ unsafe fn aim<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
+pub fn tracer<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -100,24 +100,24 @@ pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
         // both constructors (0xfc3c5 on a unit, 0xfc49d at a point): the C++ set the target point and the weapon tag
         // point
         EeGfxEffect3DOp::Create => {
-            unsafe {
-                let b = &mut (*r).tracer;
+            {
+                let b = &mut r.tracer;
                 b.age = 0.0;
                 b.timed = false;
                 b.impact_created = false;
                 b.draw_age = 0.0;
                 b.scroll = 0.0;
             }
-            unsafe { aim(r, g, h) };
+            aim(r, g, h);
             0
         }
         // 0xfca62: the media, timed unless flag 1, the width from param 4, the radius from the size
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
-            unsafe {
-                (*r).tracer.timed = !g.flag1;
-                (*r).tracer.width = g.param4;
-                (*r).bounding_radius = g.size;
+            {
+                r.tracer.timed = !g.flag1;
+                r.tracer.width = g.param4;
+                r.bounding_radius = g.size;
             }
             result
         }
@@ -125,8 +125,8 @@ pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    let b = &mut (*r).tracer;
+                {
+                    let b = &mut r.tracer;
                     b.draw_age = b.age;
                     b.draw_length = b.length;
                     b.draw_scroll = b.scroll;
@@ -151,7 +151,7 @@ pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
             x.lighting(EeGfxLighting::White);
             let texture = h.texture();
             x.model_own_texture(model, texture);
-            let (t, b) = unsafe { ((*r).transformation, (*r).tracer) };
+            let (t, b) = (r.transformation, r.tracer);
             if g.flag2 {
                 x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
             }
@@ -167,7 +167,7 @@ pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
         }
         // 0xfd140: aimed again, then `tracer_step`'s events
         EeGfxEffect3DOp::Step => {
-            let has_target = unsafe { aim(r, g, h) };
+            let has_target = aim(r, g, h);
             let tick = EeGfxTracerTick {
                 tick_time: g.tick_time,
                 param1: g.param1,
@@ -180,12 +180,10 @@ pub unsafe fn tracer<H: Effect3DHost, R: Raster>(
                 has_linked1: g.has_linked1,
                 has_target,
             };
-            let mut local = unsafe { r.read() };
-            let events = tracer_step(&mut local, &tick);
-            unsafe { r.write(local) };
+            let events = tracer_step(r, &tick);
             let mut result = 0;
             if events & EE_GFX_TRACER_IMPACT != 0 {
-                result = h.tracer_impact();
+                result = h.tracer_impact(r.tracer.target_point);
             }
             if events & EE_GFX_TRACER_HIT != 0 {
                 h.tracer_hit();

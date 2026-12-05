@@ -364,19 +364,17 @@ unsafe extern "C" fn collect(context: *mut c_void, r: *const EeWonRouteRecord) {
 fn c_abi() {
     let op = ee_won_routeop_new(T_GROUP_LIST);
     unsafe {
-        assert_eq!(ee_won_routeop_type(op), T_GROUP_LIST);
+        assert_eq!(ee_won_routeop_type(&*op), T_GROUP_LIST);
         ee_won_routeop_set_num(op, EE_WON_RTF_FLAGS16, 0x81);
         assert_eq!(ee_won_routeop_num(op, EE_WON_RTF_FLAGS16), 0x81);
         let body = W::default().s(0x81).s(1).entry(&W::default().s(7).w2("Seven").s(1).s(3).b(1));
-        assert!(ee_won_routeop_parse_group_list(op, body.0.as_ptr(), body.0.len()));
+        assert!(ee_won_routeop_parse_group_list(&mut *op, &body.0));
         let mut got: Vec<(i32, u16, u16, usize)> = Vec::new();
         ee_won_routeop_records(op, EE_WON_RTR_GROUP, collect, &mut got as *mut _ as *mut c_void);
         assert_eq!(got, vec![(EE_WON_RTR_GROUP, 7, 7, 5)]);
         let ids = [4u16, 5];
-        ee_won_routeop_set_ids(op, ids.as_ptr(), 2);
-        let mut out = [0u16; 1];
-        assert_eq!(ee_won_routeop_ids(op, out.as_mut_ptr(), 1), 2);
-        assert_eq!(out, [4]);
+        ee_won_routeop_set_ids(&mut *op, &ids);
+        assert_eq!(ee_won_routeop_ids(&*op), &[4, 5]);
         let mut r = EeWonRouteOpRead::default();
         let w = W::msg(66).s(0);
         ee_won_routeop_reply(op, 66, w.0.as_ptr(), w.0.len(), 3, true, &mut r);

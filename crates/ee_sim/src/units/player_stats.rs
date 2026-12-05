@@ -16,11 +16,10 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use crate::units::player_save::{
-    EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_ULONG,
+    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_ULONG,
     EE_UNITS_PLAYER_SAVE_WRITE_BOOL, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
 };
 
@@ -282,52 +281,22 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
     result
 }
 
-/// The C++ callback of the save's primitives (`EESavePrimitive` on the context's file).
-fn prim(ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> impl FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32 {
-    // SAFETY: the C++ callback's contract
-    move |op, io| unsafe { f(ctx, op, 0, io) }
-}
-
 fn index(series: c_long) -> usize {
     usize::try_from(series).unwrap_or(usize::MAX)
 }
 
 /// A new player's statistics (cleared).
-#[no_mangle]
-pub extern "C" fn ee_units_stats_new() -> *mut EeUnitsPlayerStats {
+pub fn ee_units_stats_new() -> *mut EeUnitsPlayerStats {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `s` came from [`ee_units_stats_new`] (or is null) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
+pub unsafe fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
     if !s.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(s) });
     }
-}
-
-/// `operator=`'s series: `dst` becomes a copy of `src`.
-///
-/// # Safety
-/// Both are live statistics.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_copy(dst: *mut EeUnitsPlayerStats, src: *const EeUnitsPlayerStats) {
-    if !std::ptr::eq(dst, src) {
-        // SAFETY: the caller's contract
-        unsafe { (*dst).clone_from(&*src) };
-    }
-}
-
-/// `Clear`'s series.
-///
-/// # Safety
-/// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_clear(s: *mut EeUnitsPlayerStats) {
-    // SAFETY: the caller's contract
-    unsafe { (*s).clear() };
 }
 
 /// `Set(series, value)` (`op` 0), `Reset(series, value)` (1: raised by it) or `Lower(series, value)` (2) at `time`
@@ -335,8 +304,7 @@ pub unsafe extern "C" fn ee_units_stats_clear(s: *mut EeUnitsPlayerStats) {
 ///
 /// # Safety
 /// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_set(
+pub unsafe fn ee_units_stats_set(
     s: *mut EeUnitsPlayerStats,
     op: u32,
     series: c_long,
@@ -361,20 +329,8 @@ pub unsafe extern "C" fn ee_units_stats_set(
 /// # Safety
 /// `s` is a live statistics object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_record(
-    s: *mut EeUnitsPlayerStatistics,
-    op: u32,
-    series: c_long,
-    value: c_long,
-) {
-    extern "C" {
-        // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
-        #[link_name = "ee_screens_ui_in_scenario_editor"]
-        fn g_in_scenario_editor() -> bool;
-    }
-    // SAFETY: ee_game's read of the UI manager's record (false without one)
-    let in_editor = || unsafe { g_in_scenario_editor() };
+pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
+    let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::layout::get().is_some() {
         // SAFETY: the statistics are recorded on the thread that holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
@@ -412,8 +368,7 @@ pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
 ///
 /// # Safety
 /// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong, what: u32) -> c_ulong {
+pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong, what: u32) -> c_ulong {
     // SAFETY: the caller's contract
     let s = unsafe { &*s };
     let i = series as usize;
@@ -424,68 +379,6 @@ pub unsafe extern "C" fn ee_units_stats_value(s: *const EeUnitsPlayerStats, seri
         3 => s.series.get(i).map_or(0, |x| x.points.len() as c_ulong),
         _ => c_ulong::from(s.series.get(i).is_some_and(|x| x.keep)),
     }
-}
-
-/// A series' points (`GetSeries`): up to `cap` copied to `out`; the count copied.
-///
-/// # Safety
-/// `s` is live, `out` holds `cap` points.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_points(
-    s: *const EeUnitsPlayerStats,
-    series: c_ulong,
-    out: *mut EeUnitsStatPoint,
-    cap: usize,
-) -> usize {
-    // SAFETY: the caller's contract
-    let s = unsafe { &*s };
-    let Some(x) = s.series.get(series as usize) else { return 0 };
-    let n = x.points.len().min(cap);
-    if n > 0 {
-        // SAFETY: the caller's contract (out holds cap >= n points)
-        unsafe { std::ptr::copy_nonoverlapping(x.points.as_ptr(), out, n) };
-    }
-    n
-}
-
-/// `CompactEpochHistory`.
-///
-/// # Safety
-/// `s` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_compact(s: *mut EeUnitsPlayerStats) {
-    // SAFETY: the caller's contract
-    unsafe { (*s).compact_epochs() };
-}
-
-/// `Load` after the name (see [`load`]) through `f` on `ctx`.
-///
-/// # Safety
-/// `s` and `end_time` are live; `f` handles the primitives with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_load(
-    s: *mut EeUnitsPlayerStats,
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    end_time: *mut c_ulong,
-) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { load(&mut *s, &mut *end_time, prim(ctx, f)) }
-}
-
-/// `Save` after the name (see [`save`]) through `f` on `ctx`.
-///
-/// # Safety
-/// `s` is live; `f` handles the primitives with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_save(
-    s: *const EeUnitsPlayerStats,
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    end_time: c_ulong,
-) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { save(&*s, end_time, prim(ctx, f)) }
 }
 
 // ---- the end-of-game record's and the history's plain members (ee/EEStatisticsRecord.h, ee/EEStatisticsHistory.h)

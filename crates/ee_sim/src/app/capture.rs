@@ -104,8 +104,7 @@ pub extern "C" fn ee_app_capture_active() -> bool {
 ///
 /// # Safety
 /// `tags` points to `count` tags (or `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_only(tags: *const u32, count: u32) {
+pub unsafe fn ee_app_capture_only(tags: *const u32, count: u32) {
     let tags = if count == 0 || tags.is_null() {
         Vec::new()
     } else {
@@ -116,27 +115,23 @@ pub unsafe extern "C" fn ee_app_capture_only(tags: *const u32, count: u32) {
 }
 
 /// `Exclusive(on)`: while on, every other thread's records are dropped.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_exclusive(on: bool) {
+pub fn ee_app_capture_exclusive(on: bool) {
     OWNER.with(|o| o.set(on));
     FILTERS.exclusive.store(on, Ordering::SeqCst);
 }
 
 /// `Close()`: no record of any thread after it.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_close() {
+pub fn ee_app_capture_close() {
     FILTERS.closed.store(true, Ordering::SeqCst);
 }
 
 /// `Hold(on)`: while on, no record of any thread is written.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_hold(on: bool) {
+pub fn ee_app_capture_hold(on: bool) {
     FILTERS.held.store(on, Ordering::SeqCst);
 }
 
 /// `Keeps(tag)`: whether a record of `tag` committed now on this thread would be written.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_keeps(tag: u32) -> bool {
+pub fn ee_app_capture_keeps(tag: u32) -> bool {
     keeps(tag)
 }
 
@@ -156,8 +151,7 @@ pub fn commit(tag: u32, payload: &[u8]) {
 ///
 /// # Safety
 /// `data` points to `size` bytes (or `size` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_commit(tag: u32, data: *const u8, size: usize) {
+pub unsafe fn ee_app_capture_commit(tag: u32, data: *const u8, size: usize) {
     let payload = if size == 0 || data.is_null() {
         &[][..]
     } else {
@@ -168,8 +162,7 @@ pub unsafe extern "C" fn ee_app_capture_commit(tag: u32, data: *const u8, size: 
 }
 
 /// `Flush()`: the stream's buffer written out (EE-SIM's Quit, before the process ends).
-#[no_mangle]
-pub extern "C" fn ee_app_capture_flush() {
+pub fn ee_app_capture_flush() {
     let Some(f) = stream() else { return };
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: the open stream, under the lock

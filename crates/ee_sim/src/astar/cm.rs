@@ -100,27 +100,23 @@ pub struct EeAStarCmTables {
     pub sector_tiles: Vec<SectorTiles>,
     pub shore: [Vec<EeHullPoint>; 2],
     pub free: [Vec<u16>; 2],
-    pub tile_values: Option<Box<[c_long]>>,
-    pub continent_ids: Option<Box<[u16]>>,
-    pub sub_sector_ids: Option<Box<[u16]>>,
-    pub tile_flags: Option<Box<[bool]>>,
 }
 
-/// `EEAIContinentManager`'s members (`ee_astar_cm_init` / `ee_astar_cm_free` in its ctor and dtor). The grid
-/// pointers are the tables' grids (NULL: none), kept here for the C++'s inline lookups.
+/// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). The C layout: the game's storage
+/// (`gContinentManager`) exports its scalars by their offsets (`gMapWidth`, `gContinentManagerClearing`, ...).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct EeAStarCmRecord {
-    /// the tables (`ee_astar_cm_*`)
-    pub tables: *mut EeAStarCmTables,
-    /// `mTileValues` (width x height)
-    pub tile_values: *mut c_long,
+    /// the tables
+    tables: Box<EeAStarCmTables>,
+    /// `mTileValues` (width x height; none: freed)
+    pub tile_values: Option<Box<[c_long]>>,
     /// `mContinentIDs` (width x height)
-    pub continent_ids: *mut u16,
+    pub continent_ids: Option<Box<[u16]>>,
     /// `mPathSubSectorIDs` (width x height)
-    pub sub_sector_ids: *mut u16,
-    /// `mTileFlags` (flags_width squared)
-    pub tile_flags: *mut bool,
+    pub sub_sector_ids: Option<Box<[u16]>>,
+    /// `mTileFlags` (flags_width squared: the continents' adjacency)
+    pub tile_flags: Option<Box<[bool]>>,
     /// `mNextIDs`: the continental chains' next numbers by kind
     pub next_ids: [u16; 7],
     /// `mState` (2 while `Rebuild` repairs the path areas)
@@ -219,98 +215,55 @@ pub fn point_cmp(a: &EeHullPoint, b: &EeHullPoint) -> std::cmp::Ordering {
 }
 
 impl EeAStarCmRecord {
-    /// The tables (made by `ee_astar_cm_init`).
+    /// The record of a new manager: no grids, every id and counter 0.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tables.
     pub fn tables(&self) -> &EeAStarCmTables {
-        // SAFETY: made by `init`, freed only by `free`
-        unsafe { &*self.tables }
+        &self.tables
     }
 
     pub fn tables_mut(&mut self) -> &mut EeAStarCmTables {
-        // SAFETY: as `tables`
-        unsafe { &mut *self.tables }
+        &mut self.tables
     }
 
-    /// The record of a new manager: no grids, every id and counter 0.
-    pub fn init(&mut self) {
-        *self = EeAStarCmRecord {
-            tables: Box::into_raw(Box::default()),
-            tile_values: std::ptr::null_mut(),
-            continent_ids: std::ptr::null_mut(),
-            sub_sector_ids: std::ptr::null_mut(),
-            tile_flags: std::ptr::null_mut(),
-            next_ids: [0; 7],
-            state: 0,
-            last_serial: 0,
-            l118: 0,
-            next_path_area_id: 0,
-            last_sub_sector_id: 0,
-            checksum: 0,
-            next_land_mass: 0,
-            next_water_body: 0,
-            next_space_region: 0,
-            next_surface_region: 0,
-            num_water_tiles: 0,
-            num_land_tiles: 0,
-            num_space_tiles: 0,
-            flags_width: 0,
-            width: 0,
-            height: 0,
-            clearing: false,
-            sector_size: 0,
-            sector_area: 0,
-            sectors_x: 0,
-            sectors_y: 0,
-        };
+    /// Table `table`'s entries (the objects' handles by id, 0 none).
+    pub fn table(&self, table: EeAStarCmTable) -> &[u64] {
+        &self.tables.tables[table as usize]
     }
 
-    /// Frees the tables (the record is then unusable until `init`).
-    pub fn free(&mut self) {
-        if !self.tables.is_null() {
-            // SAFETY: made by `init`
-            drop(unsafe { Box::from_raw(self.tables) });
-            self.tables = std::ptr::null_mut();
-        }
-        self.sync_grids();
-    }
-
-    /// The grid pointers again after a grid changed.
-    fn sync_grids(&mut self) {
-        if self.tables.is_null() {
-            self.tile_values = std::ptr::null_mut();
-            self.continent_ids = std::ptr::null_mut();
-            self.sub_sector_ids = std::ptr::null_mut();
-            self.tile_flags = std::ptr::null_mut();
-            return;
-        }
-        // SAFETY: as `tables`; the boxes live in the tables until replaced
-        let t = unsafe { &mut *self.tables };
-        self.tile_values = t.tile_values.as_mut().map_or(std::ptr::null_mut(), |g| g.as_mut_ptr());
-        self.continent_ids = t.continent_ids.as_mut().map_or(std::ptr::null_mut(), |g| g.as_mut_ptr());
-        self.sub_sector_ids = t.sub_sector_ids.as_mut().map_or(std::ptr::null_mut(), |g| g.as_mut_ptr());
-        self.tile_flags = t.tile_flags.as_mut().map_or(std::ptr::null_mut(), |g| g.as_mut_ptr());
+    /// The object of table `table` at `index` (0: none or past the end).
+    pub fn table_at(&self, table: EeAStarCmTable, index: usize) -> u64 {
+        self.table(table).get(index).copied().unwrap_or(0)
     }
 
     /// A grid of `count` zeroed entries in place of the old one (`new T[count]` + `memset`); `count` none frees it.
     pub fn set_grid(&mut self, grid: EeAStarCmGrid, count: Option<usize>) {
-        let t = self.tables_mut();
         match grid {
-            EeAStarCmGrid::TileValues => t.tile_values = count.map(|n| vec![0; n].into_boxed_slice()),
-            EeAStarCmGrid::ContinentIds => t.continent_ids = count.map(|n| vec![0; n].into_boxed_slice()),
-            EeAStarCmGrid::SubSectorIds => t.sub_sector_ids = count.map(|n| vec![0; n].into_boxed_slice()),
-            EeAStarCmGrid::TileFlags => t.tile_flags = count.map(|n| vec![false; n].into_boxed_slice()),
+            EeAStarCmGrid::TileValues => self.tile_values = count.map(|n| vec![0; n].into_boxed_slice()),
+            EeAStarCmGrid::ContinentIds => self.continent_ids = count.map(|n| vec![0; n].into_boxed_slice()),
+            EeAStarCmGrid::SubSectorIds => self.sub_sector_ids = count.map(|n| vec![0; n].into_boxed_slice()),
+            EeAStarCmGrid::TileFlags => self.tile_flags = count.map(|n| vec![false; n].into_boxed_slice()),
         }
-        self.sync_grids();
     }
 
     /// A grid's entry count (0: none).
     pub fn grid_len(&self, grid: EeAStarCmGrid) -> usize {
-        let t = self.tables();
         match grid {
-            EeAStarCmGrid::TileValues => t.tile_values.as_ref().map_or(0, |g| g.len()),
-            EeAStarCmGrid::ContinentIds => t.continent_ids.as_ref().map_or(0, |g| g.len()),
-            EeAStarCmGrid::SubSectorIds => t.sub_sector_ids.as_ref().map_or(0, |g| g.len()),
-            EeAStarCmGrid::TileFlags => t.tile_flags.as_ref().map_or(0, |g| g.len()),
+            EeAStarCmGrid::TileValues => self.tile_values.as_ref().map_or(0, |g| g.len()),
+            EeAStarCmGrid::ContinentIds => self.continent_ids.as_ref().map_or(0, |g| g.len()),
+            EeAStarCmGrid::SubSectorIds => self.sub_sector_ids.as_ref().map_or(0, |g| g.len()),
+            EeAStarCmGrid::TileFlags => self.tile_flags.as_ref().map_or(0, |g| g.len()),
         }
+    }
+
+    /// `mTileFlags[row * mFlagsWidth + column]`: whether continents `row` and `column` touch (false without the
+    /// matrix or past it).
+    pub fn adjacent(&self, row: usize, column: usize) -> bool {
+        let at = row.wrapping_mul(self.flags_width as usize).wrapping_add(column);
+        self.tile_flags.as_ref().and_then(|f| f.get(at)).copied().unwrap_or(false)
     }
 
     /// `Reset`'s counters (the grids and the sector grid stay; the tables' objects are the C++'s to delete).
@@ -380,7 +333,7 @@ impl EeAStarCmRecord {
         if !((x as c_ulong) < self.width && (y as c_ulong) < self.height) {
             return Some(0);
         }
-        let g = self.tables().continent_ids.as_ref()?;
+        let g = self.continent_ids.as_ref()?;
         let at = (x as c_ulong).wrapping_mul(self.width).wrapping_add(y as c_ulong) as usize;
         Some(g.get(at).copied().unwrap_or(0))
     }
@@ -402,211 +355,42 @@ impl EeAStarCmRecord {
         if !((id as c_long) < self.flags_width) {
             return Vec::new();
         }
-        match self.tables().tile_flags.as_ref() {
+        match self.tile_flags.as_ref() {
             Some(f) => crate::astar::queries::adjacent_ids(f, self.flags_width as usize, id, with_self),
             None => Vec::new(),
         }
     }
 }
 
-// ---- the C interface
-
-/// # Safety
-/// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_init(r: *mut EeAStarCmRecord) {
-    // the record may be uninitialised memory: write it whole without reading it
-    std::ptr::write(
-        r,
-        EeAStarCmRecord {
-            tables: std::ptr::null_mut(),
-            tile_values: std::ptr::null_mut(),
-            continent_ids: std::ptr::null_mut(),
-            sub_sector_ids: std::ptr::null_mut(),
-            tile_flags: std::ptr::null_mut(),
-            next_ids: [0; 7],
-            state: 0,
-            last_serial: 0,
-            l118: 0,
-            next_path_area_id: 0,
-            last_sub_sector_id: 0,
-            checksum: 0,
-            next_land_mass: 0,
-            next_water_body: 0,
-            next_space_region: 0,
-            next_surface_region: 0,
-            num_water_tiles: 0,
-            num_land_tiles: 0,
-            num_space_tiles: 0,
-            flags_width: 0,
-            width: 0,
-            height: 0,
-            clearing: false,
-            sector_size: 0,
-            sector_area: 0,
-            sectors_x: 0,
-            sectors_y: 0,
-        },
-    );
-    (*r).init();
-}
-
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_free(r: *mut EeAStarCmRecord) {
-    (*r).free();
-}
-
-/// Table `table`'s entries (the objects' addresses by id, 0 none); `count` gets its size. Valid until it changes.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table(
-    r: *const EeAStarCmRecord,
-    table: EeAStarCmTable,
-    count: *mut usize,
-) -> *const u64 {
-    let t = &(*r).tables().tables[table as usize];
-    *count = t.len();
-    if t.is_empty() {
-        std::ptr::null()
-    } else {
-        t.as_ptr()
+impl EeAStarCmRecord {
+    /// `Reset`'s part on the record and tables: the counters, the serial table, the pending tiles, the shore lists
+    /// and the free path area ids (the caller deletes the objects first and empties the object tables).
+    pub fn reset_tables(&mut self) {
+        self.reset_counters();
+        let t = self.tables_mut();
+        t.areas.clear();
+        t.sector_tiles.clear();
+        for s in t.shore.iter_mut() {
+            s.clear();
+        }
+        t.free[EeAStarCmFree::PathAreas as usize].clear();
     }
-}
 
-/// `table.resize(count, NULL)` (entries below `count` kept).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table_resize(r: *mut EeAStarCmRecord, table: EeAStarCmTable, count: usize) {
-    (*r).tables_mut().tables[table as usize].resize(count, 0);
-}
-
-/// `table[id] = object` (the table grows to hold `id` when `grow`: `push_back` past its end; else an id past the
-/// end is ignored).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table_set(r: *mut EeAStarCmRecord, table: EeAStarCmTable, id: usize, object: u64) {
-    let t = &mut (*r).tables_mut().tables[table as usize];
-    if id < t.len() {
-        t[id] = object;
+    /// `DeletePathSectors`' part after the sectors are deleted: the last sub sector id, its free ids, the sector grid.
+    pub fn sectors_deleted(&mut self) {
+        self.tables_mut().tables[EeAStarCmTable::PathSectors as usize].clear();
+        self.last_sub_sector_id = 0;
+        self.tables_mut().free[EeAStarCmFree::SubSectors as usize].clear();
+        self.reset_sectors();
     }
-}
-
-/// The pending sectors' count (`mSectorTiles.size()`).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_sector_tiles_count(r: *const EeAStarCmRecord) -> usize {
-    (*r).tables().sector_tiles.len()
-}
-
-/// Empties the pending sector tiles.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_clear_sector_tiles(r: *mut EeAStarCmRecord) {
-    (*r).tables_mut().sector_tiles.clear();
-}
-
-/// Replaces a shore list with `count` tiles.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`; `tiles` holds `count` points (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_set_shore(
-    r: *mut EeAStarCmRecord,
-    list: EeAStarCmShore,
-    tiles: *const EeHullPoint,
-    count: usize,
-) {
-    let s = &mut (*r).tables_mut().shore[list as usize];
-    s.clear();
-    if count > 0 {
-        s.extend_from_slice(std::slice::from_raw_parts(tiles, count));
-    }
-}
-
-/// `IsShoreTile`: `std::binary_search` of (x, y) in the shore list.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_is_shore(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> bool {
-    (*r).tables().is_shore(EeHullPoint { x, y })
-}
-
-/// Appends `count` ids to a free id list (`insert(end, ...)` / `push_back`); `clear` empties it first.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`; `ids` holds `count` ids (NULL for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_add_free_ids(
-    r: *mut EeAStarCmRecord,
-    list: EeAStarCmFree,
-    ids: *const u16,
-    count: usize,
-    clear: bool,
-) {
-    let f = &mut (*r).tables_mut().free[list as usize];
-    if clear {
-        f.clear();
-    }
-    if count > 0 {
-        f.extend_from_slice(std::slice::from_raw_parts(ids, count));
-    }
-}
-
-/// `Reset`'s part on the record and tables: the counters, the serial table, the pending tiles, the shore lists
-/// and the free path area ids (the C++ deletes the objects first and empties the object tables).
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_reset(r: *mut EeAStarCmRecord) {
-    let r = &mut *r;
-    r.reset_counters();
-    let t = r.tables_mut();
-    t.areas.clear();
-    t.sector_tiles.clear();
-    for s in t.shore.iter_mut() {
-        s.clear();
-    }
-    t.free[EeAStarCmFree::PathAreas as usize].clear();
-}
-
-/// `DeletePathSectors`' part after the sectors are deleted: the last sub sector id, its free ids, the sector grid.
-///
-/// # Safety
-/// `r` from `ee_astar_cm_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_sectors_deleted(r: *mut EeAStarCmRecord) {
-    let r = &mut *r;
-    r.tables_mut().tables[EeAStarCmTable::PathSectors as usize].clear();
-    r.last_sub_sector_id = 0;
-    r.tables_mut().free[EeAStarCmFree::SubSectors as usize].clear();
-    r.reset_sectors();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn record() -> Box<EeAStarCmRecord> {
-        let mut r: Box<std::mem::MaybeUninit<EeAStarCmRecord>> = Box::new(std::mem::MaybeUninit::uninit());
-        // SAFETY: init writes the whole record
-        unsafe {
-            ee_astar_cm_init(r.as_mut_ptr());
-            Box::from_raw(Box::into_raw(r) as *mut EeAStarCmRecord)
-        }
+    fn record() -> EeAStarCmRecord {
+        EeAStarCmRecord::new()
     }
 
     #[test]
@@ -626,7 +410,6 @@ mod tests {
         assert!(t.remove_area(5));
         assert!(!t.remove_area(5));
         assert_eq!(t.areas.len(), 2);
-        r.free();
     }
 
     #[test]
@@ -641,7 +424,6 @@ mod tests {
         t.remove_sector_tiles(3);
         t.remove_sector_tiles(4);
         assert_eq!(t.sector_tiles.len(), 1);
-        r.free();
     }
 
     #[test]
@@ -649,14 +431,12 @@ mod tests {
         let mut r = record();
         assert_eq!(r.new_sub_sector_id(), 1);
         assert_eq!(r.new_sub_sector_id(), 2);
-        // SAFETY: the record is initialised
-        unsafe { ee_astar_cm_add_free_ids(&mut *r, EeAStarCmFree::SubSectors, [9u16, 4].as_ptr(), 2, false) };
+        r.tables_mut().free[EeAStarCmFree::SubSectors as usize].extend_from_slice(&[9u16, 4]);
         assert_eq!(r.new_sub_sector_id(), 4);
         assert_eq!(r.new_sub_sector_id(), 9);
         assert_eq!(r.new_sub_sector_id(), 3);
         assert_eq!(r.new_path_area_id(), 0);
         assert_eq!(r.new_path_area_id(), 1);
-        r.free();
     }
 
     #[test]
@@ -667,20 +447,17 @@ mod tests {
         assert_eq!(r.grid_continent_id(1, 1), None);
         assert_eq!(r.grid_continent_id(-1, 1), Some(0));
         r.set_grid(EeAStarCmGrid::ContinentIds, Some(16));
-        assert!(!r.continent_ids.is_null());
-        // SAFETY: 16 entries
-        unsafe { *r.continent_ids.add(4 + 2) = 3 };
+        r.continent_ids.as_mut().unwrap()[4 + 2] = 3;
         assert_eq!(r.grid_continent_id(1, 2), Some(3));
         assert_eq!(r.grid_continent_id(4, 0), Some(0));
         r.set_grid(EeAStarCmGrid::ContinentIds, None);
-        assert!(r.continent_ids.is_null());
+        assert!(r.continent_ids.is_none());
         r.init_sectors(4, 3);
         assert_eq!((r.sector_area, r.sectors_x, r.sectors_y), (9, 2, 2));
         assert_eq!(r.sector_index(0, 0), Some(1));
         assert_eq!(r.sector_index(3, 1), Some(3));
         assert_eq!(r.sector_index(3, 3), Some(4));
         assert_eq!(r.sector_index(4, 3), None);
-        r.free();
     }
 
     #[test]
@@ -693,22 +470,20 @@ mod tests {
             EeHullPoint { x: 1, y: 3 },
             EeHullPoint { x: 1, y: 5 },
         ];
-        // SAFETY: three tiles
-        unsafe { ee_astar_cm_set_shore(&mut *r, EeAStarCmShore::Shore, tiles.as_ptr(), 4) };
+        r.tables_mut().shore[EeAStarCmShore::Shore as usize].extend_from_slice(&tiles);
         assert!(r.tables().is_shore(EeHullPoint { x: 2, y: 3 }));
         assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 3 }));
         assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 5 }));
         assert!(!r.tables().is_shore(EeHullPoint { x: 2, y: 4 }));
         r.flags_width = 3;
         r.set_grid(EeAStarCmGrid::TileFlags, Some(9));
-        // SAFETY: nine entries
-        unsafe {
-            *r.tile_flags.add(3 + 2) = true;
-            *r.tile_flags.add(3 + 1) = true;
-        }
+        let flags = r.tile_flags.as_mut().unwrap();
+        flags[3 + 2] = true;
+        flags[3 + 1] = true;
+        assert!(r.adjacent(1, 2));
+        assert!(!r.adjacent(2, 1));
         assert_eq!(r.adjacent_ids(1, true), vec![2, 1]);
         assert_eq!(r.adjacent_ids(1, false), vec![2]);
         assert!(r.adjacent_ids(3, true).is_empty());
-        r.free();
     }
 }

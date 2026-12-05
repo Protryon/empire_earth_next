@@ -2317,8 +2317,7 @@ impl EeUnitsPlayerGroups {
 }
 
 /// A player's new lists (its constructors).
-#[no_mangle]
-pub extern "C" fn ee_units_player_groups_new() -> *mut EeUnitsPlayerGroups {
+pub fn ee_units_player_groups_new() -> *mut EeUnitsPlayerGroups {
     Box::into_raw(Box::default())
 }
 
@@ -2326,8 +2325,7 @@ pub extern "C" fn ee_units_player_groups_new() -> *mut EeUnitsPlayerGroups {
 ///
 /// # Safety
 /// `p` came from [`ee_units_player_groups_new`] (or is null) and is not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_groups_free(p: *mut EeUnitsPlayerGroups) {
+pub unsafe fn ee_units_player_groups_free(p: *mut EeUnitsPlayerGroups) {
     if !p.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(p) });
@@ -2338,8 +2336,7 @@ pub unsafe extern "C" fn ee_units_player_groups_free(p: *mut EeUnitsPlayerGroups
 ///
 /// # Safety
 /// `p` a player's live lists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroups, list: u32) -> c_ulong {
+pub unsafe fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroups, list: u32) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { (*p).get(list).len() as c_ulong }
 }
@@ -2348,12 +2345,7 @@ pub unsafe extern "C" fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroup
 ///
 /// # Safety
 /// As [`ee_units_player_groups_len`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_groups_at(
-    p: *const EeUnitsPlayerGroups,
-    list: u32,
-    i: c_ulong,
-) -> *mut EeUnitsGroup {
+pub unsafe fn ee_units_player_groups_at(p: *const EeUnitsPlayerGroups, list: u32, i: c_ulong) -> *mut EeUnitsGroup {
     // SAFETY: the caller's contract
     unsafe { (*p).get(list).get(i as usize).map_or(std::ptr::null_mut(), |&g| g as usize as *mut EeUnitsGroup) }
 }
@@ -2362,8 +2354,7 @@ pub unsafe extern "C" fn ee_units_player_groups_at(
 ///
 /// # Safety
 /// As [`ee_units_player_groups_len`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_groups_push(p: *mut EeUnitsPlayerGroups, list: u32, group: *mut EeUnitsGroup) {
+pub unsafe fn ee_units_player_groups_push(p: *mut EeUnitsPlayerGroups, list: u32, group: *mut EeUnitsGroup) {
     // SAFETY: the caller's contract
     unsafe { (*p).push(list, group as usize as u64) }
 }
@@ -2373,8 +2364,7 @@ pub unsafe extern "C" fn ee_units_player_groups_push(p: *mut EeUnitsPlayerGroups
 ///
 /// # Safety
 /// As [`ee_units_player_groups_len`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_groups_do(p: *mut EeUnitsPlayerGroups, op: u32) {
+pub unsafe fn ee_units_player_groups_do(p: *mut EeUnitsPlayerGroups, op: u32) {
     // SAFETY: the caller's contract
     let l = unsafe { &mut *p };
     match op {

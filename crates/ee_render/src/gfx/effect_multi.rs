@@ -15,9 +15,9 @@ pub const EE_GFX_EFFECT_KIND_MULTI_EFFECT: i32 = 0x3b;
 ///
 /// # Safety
 /// As `effect_rising::effect3d` (the record is not read).
-pub unsafe fn multi<H: Effect3DHost, R: Raster>(
+pub fn multi<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    _r: *mut EeGfxEffectRecord,
+    _r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     _x: &mut R,

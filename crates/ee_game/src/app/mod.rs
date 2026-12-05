@@ -23,16 +23,12 @@
 //! - [`ffi`]: the C ABI the C++ classes call.
 
 pub mod ambient;
-pub mod ambient_ffi;
 pub mod camera;
 pub mod camera_ffi;
 pub mod cheat_capture;
-pub mod ffi;
 pub mod game_options;
 pub mod map_capture;
-pub mod map_ffi;
 pub mod minimap;
-pub mod minimap_ffi;
 pub mod save_io;
 pub mod settings;
 pub mod settings_ffi;

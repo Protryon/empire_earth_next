@@ -301,61 +301,215 @@ mod sys {
 // the editor's Rust objects (ee_screens; their declarations with plain pointers)
 pub use screens_sys::*;
 
-/// cbindgen:ignore
+/// Direct Rust wrappers into `crate::screens::*` and `crate::rts::world` (replaces the old `extern "C"` block).
+#[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
-    extern "C" {
-        pub fn ee_screens_segr_tab(g: usize) -> usize;
-        pub fn ee_screens_segr_parts(g: usize) -> usize;
-        pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, p: usize);
-        pub fn ee_screens_sets_call(tab: usize, what: u32, a: u32, x: f32, y: f32, p: usize);
-        pub fn ee_screens_sets_control(tab: usize, what: u32, a: u32) -> usize;
-        pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: *mut i32, has: *mut bool) -> usize;
-        pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32;
-        pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32);
-        pub fn ee_screens_seun_call(tab: usize, what: u32, a: i32, x: f32, y: f32, p: usize);
-        pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32;
-        pub fn ee_screens_seun_angle(tab: usize) -> f32;
-        pub fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32);
-        pub fn ee_screens_sepl_control(screen: usize, row: u32, which: u32) -> usize;
-        pub fn ee_screens_secd_handle(screen: usize, which: u32) -> usize;
-        pub fn ee_screens_sefx_handle(screen: usize, which: u32) -> usize;
-        pub fn ee_screens_sear_state(screen: usize, rect: *mut f32, point: *mut f32) -> u32;
-        pub fn ee_screens_sear_center(screen: usize, out: *mut f32) -> bool;
-        pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32;
-        pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32);
-        pub fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: *const f32, animation: i32);
-        pub fn ee_screens_sew_rotate(action: usize, yaw: f32);
-        pub fn ee_screens_sew_pick_up(action: usize, id: u32);
-        pub fn ee_screens_sew_put_down(action: usize);
-        pub fn ee_screens_sew_wall(action: usize, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32);
-        pub fn ee_screens_sew_gate(action: usize, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8;
-        pub fn ee_screens_sew_place_unit(action: usize, player: i32) -> u8;
-        pub fn ee_screens_sew_cancel(action: usize);
-        pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64;
-        pub fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize;
-        pub fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize;
-        // the editor form's record (screens editor_form_ffi.rs)
-        pub fn ee_screens_sefm_get(form: *const core::ffi::c_void, slot: u32) -> usize;
-        pub fn ee_screens_sefm_selected(form: *const core::ffi::c_void, index: isize) -> u32;
-        pub fn ee_screens_sefm_call(
-            form: *const core::ffi::c_void,
-            what: u32,
-            a: i32,
-            p: *mut core::ffi::c_void,
-            r: *const f32,
-        ) -> i32;
-        // the wall and gate placements (screens placement_ffi.rs)
-        pub fn ee_screens_wall_build(wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields);
-        pub fn ee_screens_wall_cancel(wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields);
-        pub fn ee_screens_gate_build(
-            gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields,
-            x: f32,
-            y: f32,
-            direction: i32,
-        );
-        pub fn ee_screens_gate_cancel(gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields);
-        // RTSWorld::FlushQueuedPlacements (rts world.rs)
-        pub fn ee_rts_world_flush_queued_placements(world: *mut core::ffi::c_void);
+    use core::ffi::c_void;
+
+    macro_rules! fwd {
+        ($body:expr) => {{
+            #[cfg(not(test))]
+            {
+                $body
+            }
+            #[cfg(test)]
+            {
+                unreachable!("screens_sys is not called in unit tests")
+            }
+        }};
+    }
+
+    pub fn ee_screens_segr_tab(g: usize) -> usize {
+        let _ = g;
+        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_tab(g as *const _) as usize)
+    }
+    pub fn ee_screens_segr_parts(g: usize) -> usize {
+        let _ = g;
+        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_parts(g as *const _) as usize)
+    }
+    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, p: usize) {
+        let _ = (g, slot, x, y, p);
+        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void))
+    }
+    pub unsafe fn ee_screens_sets_call(tab: usize, what: u32, a: u32, x: f32, y: f32, p: usize) {
+        let _ = (tab, what, a, x, y, p);
+        fwd!(unsafe {
+            crate::screens::editor_tscreen_ffi::ee_screens_sets_call(tab as *const _, what, a, x, y, p as *mut c_void)
+        })
+    }
+    pub unsafe fn ee_screens_sets_control(tab: usize, what: u32, a: u32) -> usize {
+        let _ = (tab, what, a);
+        fwd!(unsafe { crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab as *const _, what, a) as usize })
+    }
+    pub unsafe fn ee_screens_sets_sub(tab: usize, k: u32, selection: *mut i32, has: *mut bool) -> usize {
+        let _ = (tab, k, selection, has);
+        fwd!(unsafe {
+            crate::screens::editor_tscreen_ffi::ee_screens_sets_sub(tab as *const _, k, selection, has) as usize
+        })
+    }
+    pub unsafe fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
+        let _ = (tab, k, what, a, b);
+        fwd!(unsafe { crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_op(tab as *const _, k, what, a, b) })
+    }
+    pub unsafe fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32) {
+        let _ = (tab, k, slot, x, y);
+        fwd!(unsafe { crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(tab as *const _, k, slot, x, y) })
+    }
+    pub unsafe fn ee_screens_seun_call(tab: usize, what: u32, a: i32, x: f32, y: f32, p: usize) {
+        let _ = (tab, what, a, x, y, p);
+        fwd!(unsafe {
+            crate::screens::editor_unit_ffi::ee_screens_seun_call(tab as *const _, what, a, x, y, p as *mut c_void)
+        })
+    }
+    pub unsafe fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
+        let _ = (tab, what);
+        fwd!(unsafe { crate::screens::editor_unit_ffi::ee_screens_seun_get(tab as *const _, what) })
+    }
+    pub unsafe fn ee_screens_seun_angle(tab: usize) -> f32 {
+        let _ = tab;
+        fwd!(unsafe { crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab as *const _) })
+    }
+    pub unsafe fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
+        let _ = (tab, unit);
+        fwd!(unsafe { crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab as *const _, unit) })
+    }
+    pub unsafe fn ee_screens_sepl_control(screen: usize, row: u32, which: u32) -> usize {
+        let _ = (screen, row, which);
+        fwd!(unsafe {
+            crate::screens::editor_players_ffi::ee_screens_sepl_control(screen as *const _, row, which) as usize
+        })
+    }
+    pub unsafe fn ee_screens_secd_handle(screen: usize, which: u32) -> usize {
+        let _ = (screen, which);
+        fwd!(unsafe {
+            crate::screens::editor_subscreens_ffi::ee_screens_secd_handle(screen as *const _, which) as usize
+        })
+    }
+    pub unsafe fn ee_screens_sefx_handle(screen: usize, which: u32) -> usize {
+        let _ = (screen, which);
+        fwd!(unsafe {
+            crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _, which) as usize
+        })
+    }
+    pub unsafe fn ee_screens_sear_state(screen: usize, rect: *mut f32, point: *mut f32) -> u32 {
+        let _ = (screen, rect, point);
+        fwd!(unsafe { crate::screens::editor_area_ffi::ee_screens_sear_state(screen as *const _, rect, point) })
+    }
+    pub unsafe fn ee_screens_sear_center(screen: usize, out: *mut f32) -> bool {
+        let _ = (screen, out);
+        fwd!(unsafe { crate::screens::editor_area_ffi::ee_screens_sear_center(screen as *const _, out) })
+    }
+    pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
+        let _ = (tab, what, k);
+        fwd!(crate::screens::editor_terrain_ffi::ee_screens_setn_get(tab as *const _, what, k))
+    }
+    pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32) {
+        let _ = (action, x, y);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(action as *mut _, x, y))
+    }
+    pub unsafe fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: *const f32, animation: i32) {
+        let _ = (action, player, unit_type, t, animation);
+        fwd!(unsafe {
+            crate::screens::editor_whole_ffi::ee_screens_sew_place_push(
+                action as *mut _,
+                player,
+                unit_type,
+                t,
+                animation,
+            )
+        })
+    }
+    pub fn ee_screens_sew_rotate(action: usize, yaw: f32) {
+        let _ = (action, yaw);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_rotate(action as *mut _, yaw))
+    }
+    pub fn ee_screens_sew_pick_up(action: usize, id: u32) {
+        let _ = (action, id);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(action as *mut _, id))
+    }
+    pub fn ee_screens_sew_put_down(action: usize) {
+        let _ = action;
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_put_down(action as *mut _))
+    }
+    pub fn ee_screens_sew_wall(action: usize, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
+        let _ = (action, x0, y0, x1, y1, player, technology);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_wall(
+            action as *mut _,
+            x0,
+            y0,
+            x1,
+            y1,
+            player,
+            technology
+        ))
+    }
+    pub fn ee_screens_sew_gate(action: usize, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8 {
+        let _ = (action, x, y, player, technology, direction);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_gate(
+            action as *mut _,
+            x,
+            y,
+            player,
+            technology,
+            direction
+        ))
+    }
+    pub fn ee_screens_sew_place_unit(action: usize, player: i32) -> u8 {
+        let _ = (action, player);
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(action as *mut _, player))
+    }
+    pub fn ee_screens_sew_cancel(action: usize) {
+        let _ = action;
+        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_cancel(action as *mut _))
+    }
+    pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+        let _ = (what, index);
+        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_query(what, index))
+    }
+    pub unsafe fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
+        let _ = (out, capacity);
+        fwd!(unsafe { crate::screens::civ_whole_ffi::ee_screens_cb_civilization_name(out, capacity) })
+    }
+    pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
+        let _ = (out, capacity);
+        fwd!(unsafe { crate::screens::civ_whole_ffi::ee_screens_cb_last_file(out, capacity) })
+    }
+    pub unsafe fn ee_screens_sefm_get(form: *const c_void, slot: u32) -> usize {
+        let _ = (form, slot);
+        fwd!(unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_get(form.cast(), slot) })
+    }
+    pub unsafe fn ee_screens_sefm_selected(form: *const c_void, index: isize) -> u32 {
+        let _ = (form, index);
+        fwd!(unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(form.cast(), index) })
+    }
+    pub unsafe fn ee_screens_sefm_call(form: *const c_void, what: u32, a: i32, p: *mut c_void, r: *const f32) -> i32 {
+        let _ = (form, what, a, p, r);
+        fwd!(unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_call(form.cast(), what, a, p, r) })
+    }
+    pub unsafe fn ee_screens_wall_build(wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields) {
+        let _ = wall;
+        fwd!(unsafe { crate::screens::placement_ffi::ee_screens_wall_build(wall) })
+    }
+    pub unsafe fn ee_screens_wall_cancel(wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields) {
+        let _ = wall;
+        fwd!(unsafe { crate::screens::placement_ffi::ee_screens_wall_cancel(wall) })
+    }
+    pub unsafe fn ee_screens_gate_build(
+        gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields,
+        x: f32,
+        y: f32,
+        direction: i32,
+    ) {
+        let _ = (gate, x, y, direction);
+        fwd!(unsafe { crate::screens::placement_ffi::ee_screens_gate_build(gate, x, y, direction) })
+    }
+    pub unsafe fn ee_screens_gate_cancel(gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields) {
+        let _ = gate;
+        fwd!(unsafe { crate::screens::placement_ffi::ee_screens_gate_cancel(gate) })
+    }
+    pub unsafe fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
+        let _ = world;
+        fwd!(unsafe { crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world) })
     }
 }
 
@@ -841,7 +995,7 @@ pub fn tab_group(g: u32) -> usize {
 /// A tab's Rust object (`GetTab`).
 pub fn tab(g: u32) -> usize {
     // SAFETY: the group's Rust object
-    unsafe { ee_screens_segr_tab(tab_group(g)) }
+    ee_screens_segr_tab(tab_group(g))
 }
 
 /// kEditorTabTriggers, kEditorTabUnits, kEditorTabPlayers.

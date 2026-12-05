@@ -4,7 +4,7 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 #[cfg(windows)]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use crate::plat_ui::event::*;
@@ -12,6 +12,8 @@ use crate::plat_ui::font::{c_bytes, c_terminated};
 use crate::plat_ui::keys;
 use crate::plat_ui::window::*;
 
+use crate::plat_core::message::PlatMessageSetHandler;
+use crate::plat_core::time::PlatTimeMilliseconds;
 use crate::plat_sdl::ffi::*;
 
 const INIT_VIDEO: u32 = 0x20;
@@ -40,12 +42,9 @@ static LAST_ERROR: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static WAKE_EVENT: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
 static ACTIVATE_EVENT: AtomicU32 = AtomicU32::new(0);
-// the game icon's pixels (PlatWindowSetIcon, off Windows)
+// the game icon's pixels (off Windows; Windows: the exe's resource)
 #[cfg(not(windows))]
 include!(concat!(env!("OUT_DIR"), "/game_icon.rs"));
-
-static ICON_PIXELS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-static ICON_SIZE: AtomicI32 = AtomicI32::new(0);
 
 fn set_last_error(text: &[u8]) {
     let mut e = LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner());
@@ -81,7 +80,7 @@ impl Host for SdlHost {
         unsafe { SDL_GetModState() }
     }
     fn time_ms(&self) -> u32 {
-        unsafe { PlatTimeMilliseconds() }
+        PlatTimeMilliseconds()
     }
     fn wake_event(&self) -> u32 {
         WAKE_EVENT.load(Ordering::SeqCst)
@@ -320,13 +319,9 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
     #[cfg(not(windows))]
     {
         // the game's icon (Windows: the exe's resource): macOS shows it in the Dock, X11/Wayland on the window
-        let mut icon = ICON_PIXELS.load(Ordering::SeqCst);
-        let mut size = ICON_SIZE.load(Ordering::SeqCst);
-        if icon.is_null() && GAME_ICON_SIZE > 0 {
-            icon = GAME_ICON_BGRA.as_ptr().cast_mut().cast();
-            size = GAME_ICON_SIZE;
-        }
-        if !icon.is_null() && size > 0 {
+        let icon: *mut c_void = GAME_ICON_BGRA.as_ptr().cast_mut().cast();
+        let size = GAME_ICON_SIZE;
+        if size > 0 {
             let surface = SDL_CreateSurfaceFrom(size, size, PIXELFORMAT_ARGB8888, icon, size * 4);
             if !surface.is_null() {
                 SDL_SetWindowIcon(window, surface);
@@ -337,17 +332,6 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
     #[cfg(windows)]
     win32::subclass(window);
     result
-}
-
-/// The game icon (`inSize` x `inSize` BGRA pixels, kept in place): the build's generated `PlatWindowIcon.c` registers
-/// it at start-up, off Windows, before any window exists.
-///
-/// # Safety
-/// `pixels` stays valid for the life of the process.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetIcon(pixels: *const c_void, size: c_int) {
-    ICON_PIXELS.store(pixels as *mut c_void, Ordering::SeqCst);
-    ICON_SIZE.store(size, Ordering::SeqCst);
 }
 
 /// # Safety
@@ -363,12 +347,6 @@ pub unsafe extern "C" fn PlatWindowDestroy(window: *mut PlatWindow) {
     }
     SDL_DestroyWindow((*window).window);
     drop(Box::from_raw(window));
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetTitle(window: *mut PlatWindow, title: *const c_char) {
-    let t = utf8_c(title);
-    SDL_SetWindowTitle((*window).window, t.as_ptr().cast());
 }
 
 #[no_mangle]
@@ -408,11 +386,6 @@ pub unsafe extern "C" fn PlatWindowGetPosition(window: *mut PlatWindow, out_x: *
     SDL_GetWindowPosition((*window).window, &mut x, &mut y); // the client area's origin (SDL3 excludes the frame)
     *out_x = x;
     *out_y = y;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetPosition(window: *mut PlatWindow, x: i32, y: i32) {
-    SDL_SetWindowPosition((*window).window, x, y);
 }
 
 #[no_mangle]
@@ -545,8 +518,7 @@ pub unsafe extern "C" fn PlatWindowPollEvent(out: *mut PlatInputEvent) -> c_int 
     0
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> c_int {
+pub unsafe fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> c_int {
     let start = PlatTimeMilliseconds();
     loop {
         let mut e = SdlEvent::zeroed();
@@ -563,30 +535,12 @@ pub unsafe extern "C" fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_m
     }
 }
 
-unsafe fn keyboard_state() -> *const bool {
-    SDL_GetKeyboardState(null_mut())
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatScanCodeIsDown(scan_code: u32) -> c_int {
-    let state = keyboard_state();
-    keys::scan_code_is_down(scan_code, &|s| *state.add(s as usize))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatKeyIsDown(virtual_key: u32) -> c_int {
-    let state = keyboard_state();
-    let buttons = SDL_GetMouseState(null_mut(), null_mut());
-    keys::key_is_down(virtual_key, &|s| *state.add(s as usize), buttons, &|k| SDL_GetScancodeFromKey(k, null_mut()))
-}
-
 #[no_mangle]
 pub unsafe extern "C" fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
     keys::key_is_toggled(virtual_key, SDL_GetModState())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatModifiers() -> u32 {
+pub unsafe fn PlatModifiers() -> u32 {
     keys::modifiers_of(SDL_GetModState())
 }
 
@@ -611,8 +565,7 @@ pub unsafe extern "C" fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut 
     mouse_buttons(buttons)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
+pub unsafe fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
     c_int::from(SDL_SetWindowRelativeMouseMode((*window).window, relative != 0))
 }
 
@@ -629,11 +582,6 @@ pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
     } else {
         SDL_HideCursor();
     }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatMouseConfine(window: *mut PlatWindow, confine: c_int) {
-    SDL_SetWindowMouseGrab((*window).window, confine != 0);
 }
 
 #[no_mangle]
@@ -669,19 +617,13 @@ pub unsafe extern "C" fn PlatTextInputStart(window: *mut PlatWindow, x: i32, y: 
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn PlatTextInputStop(window: *mut PlatWindow) {
-    SDL_StopTextInput((*window).window);
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn PlatTextInputCancel(window: *mut PlatWindow) {
     if !window.is_null() {
         SDL_ClearComposition((*window).window);
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowWake() {
+pub unsafe fn PlatWindowWake() {
     let event_type = WAKE_EVENT.load(Ordering::SeqCst);
     if event_type == 0 {
         return;
@@ -694,8 +636,7 @@ pub unsafe extern "C" fn PlatWindowWake() {
 // the window system's thread only, as the C++'s plain table
 static CURSORS: [AtomicPtr<SdlCursor>; 6] = [const { AtomicPtr::new(null_mut()) }; 6];
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorSetSystem(cursor: u32) {
+pub unsafe fn PlatCursorSetSystem(cursor: u32) {
     let i = system_cursor_index(cursor);
     let mut c = CURSORS[i].load(Ordering::Relaxed);
     if c.is_null() {
@@ -707,8 +648,7 @@ pub unsafe extern "C" fn PlatCursorSetSystem(cursor: u32) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorCreate(
+pub unsafe fn PlatCursorCreate(
     bgra: *const u32,
     width: c_int,
     height: c_int,
@@ -737,8 +677,7 @@ pub unsafe extern "C" fn PlatCursorSet(cursor: *mut c_void) {
     SDL_SetCursor(if cursor.is_null() { SDL_GetDefaultCursor() } else { cursor as *mut SdlCursor });
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorDestroy(cursor: *mut c_void) {
+pub unsafe fn PlatCursorDestroy(cursor: *mut c_void) {
     if !cursor.is_null() {
         SDL_DestroyCursor(cursor as *mut SdlCursor);
     }

@@ -307,11 +307,8 @@ pub(crate) mod calls {
     use crate::units::uu_body::game::ee_units_ub_body;
     use crate::units::uu_fill::game::{ee_units_lf_attach_point, ee_units_lf_ballistic_pitch};
 
-    extern "C" {
-        // (uu_line.rs' and uu_search.rs' exports: their game modules are private)
-        fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: *mut u64, x: *mut c_long, y: *mut c_long) -> u8;
-        fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
-    }
+    use crate::units::uu_line::game::ee_units_lf_line_blocked;
+    use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
         handle as usize as *mut c_void
@@ -337,7 +334,7 @@ pub(crate) mod calls {
                 }
                 EE_UNITS_SR_REACHABLE => {
                     let tile = c as usize as *mut c_long;
-                    i64::from(crate::combat::cg_query::ee_units_cgq_is_attack_reachable(unit, a, tile, tile.add(1)))
+                    i64::from(crate::combat::cg_query::cgq_is_attack_reachable(unit, a, &mut *tile, &mut *tile.add(1)))
                 }
                 EE_UNITS_SR_IGNORE => {
                     ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, p(unit), p(a), 0);
@@ -369,7 +366,7 @@ pub(crate) mod calls {
         unsafe {
             Some(match op {
                 EE_UNITS_UB_CLEAR_GARRISON => {
-                    crate::units::u12a_small::game::ee_units_cu_clear_garrison(cf(a as usize));
+                    crate::units::u12a_small::clear_garrison(&mut *cf(a as usize));
                     0
                 }
                 EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
@@ -476,14 +473,7 @@ pub(crate) mod calls {
 
     /// `ee_units_uu_host_world_f`'s.
     pub(crate) fn world_f(which: i32, a: u64, b: u64, f: f32) -> Option<f32> {
-        // SAFETY: the objects are live ones the C++ gave
-        (which == 1).then(|| {
-            if unsafe { crate::combat::cg_query::ee_units_cgq_in_gather_reach(f, a, b) } {
-                1.0
-            } else {
-                0.0
-            }
-        })
+        (which == 1).then(|| if crate::combat::cg_query::cgq_in_gather_reach(f, a, b) { 1.0 } else { 0.0 })
     }
 }
 
@@ -569,8 +559,7 @@ pub(crate) mod views {
             EE_UNITS_UB_FIRST_UNIT => unsafe { (*crate::world::player_fields::objects_of(a as u64)).mFirstUnit as i64 },
             EE_UNITS_UB_NEXT_UNIT => ptr(a, l.unit_next()),
             EE_UNITS_UB_TILE_NODE => ptr(a, l.unit_tile_node()),
-            // SAFETY: a live goal (the C++ statement read its kind)
-            EE_UNITS_UB_GOAL_KIND => i64::from(unsafe { crate::units::goal_obj::goal_kind_at(a as usize) }),
+            EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             EE_UNITS_UB_COMMAND => {
                 let command = cf(a).mCommand as usize;
                 if command == 0 {

@@ -4,9 +4,7 @@ use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use super::statistics::{record_statistics, StatsHost, StatsPlayer, StatsWorld};
-use crate::units::player_stats::{
-    ee_units_stats_compact, ee_units_stats_points, ee_units_stats_value, EeUnitsPlayerStats, EeUnitsStatPoint,
-};
+use crate::units::player_stats::{ee_units_stats_value, EeUnitsPlayerStats};
 
 /// A player of the world (`mPlayers[slot]`).
 #[repr(C)]
@@ -78,16 +76,11 @@ impl StatsHost for Host<'_> {
         unsafe { ee_units_stats_value(self.players[slot].stats, series, what) }
     }
     fn points(&self, slot: usize, series: c_ulong) -> Vec<(c_ulong, c_ulong)> {
-        let s = self.players[slot].stats;
-        let n = unsafe { ee_units_stats_value(s, series, 3) } as usize;
-        let mut out = vec![EeUnitsStatPoint { value: 0, time: 0 }; n];
-        if n > 0 {
-            unsafe { ee_units_stats_points(s, series, out.as_mut_ptr(), n) };
-        }
-        out.iter().map(|p| (p.time, p.value)).collect()
+        let s = unsafe { &*self.players[slot].stats };
+        s.series.get(series as usize).map_or_else(Vec::new, |x| x.points.iter().map(|p| (p.time, p.value)).collect())
     }
     fn compact(&mut self, slot: usize) {
-        unsafe { ee_units_stats_compact(self.players[slot].stats) }
+        unsafe { (*self.players[slot].stats).compact_epochs() }
     }
     fn set(&mut self, slot: usize, series: c_long, value: c_long) {
         unsafe { (self.host.set)(self.host.ctx, slot as u32, series, value) }
@@ -105,8 +98,8 @@ impl StatsHost for Host<'_> {
 ///
 /// # Safety
 /// `world`, `players` (`count` of them, each with a live statistics object), `host` and the out values are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_record_statistics(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_app_record_statistics(
     world: *const EeAppStatsWorld,
     players: *const EeAppStatsPlayer,
     count: usize,

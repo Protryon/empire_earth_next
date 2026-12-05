@@ -231,8 +231,7 @@ extern "C" fn read(p: *mut c_void, kind: Rd) -> bool {
             } else {
                 crate::cfgcomp::EeWonCfgComp::ReadFrame
             };
-            // SAFETY: this host's op over its frame
-            return unsafe { crate::cfgcomp::ee_won_cfg_comp(Some(op), p, w) };
+            return crate::cfgcomp::ee_won_cfg_comp(Some(op), p, w);
         }
         Rd::RawStr => {
             // `rs[nrs++] = ReadRawString(false)`: the GUIString's units as wchar_t, narrowed
@@ -364,8 +363,7 @@ extern "C" fn arg(p: *mut c_void, w: A, slot: i32) -> isize {
 extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
     use crate::cfgbody::EeWonCfgBody as B;
     use crate::cfgtab::*;
-    // SAFETY: this host's op over its frame
-    let r = unsafe { crate::cfgcomp::ee_won_cfg_comp_setter(Some(op), p, setter) };
+    let r = crate::cfgcomp::ee_won_cfg_comp_setter(Some(op), p, setter);
     if r >= 0 {
         return r != 0;
     }
@@ -403,8 +401,7 @@ extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
         s if s == key(EE_WON_CFG_T_SKIN, 20) => {
             // SAFETY: the config's live Rust object
             unsafe { &*cc }.read_sound(&cx).map(|snd| {
-                // SAFETY: the game's skin; the sound held while it is set
-                unsafe { crate::skinobj::ee_won_skin_click_sound(crate::skinobj::ee_won_skin_global(), snd) };
+                crate::skinobj::ee_won_skin_click_sound(crate::skinobj::ee_won_skin_global(), snd);
                 release(snd as isize);
             })
         }
@@ -432,7 +429,7 @@ extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
 }
 
 /// The compositions' one-statement ops (`CfgTabOp`'s cases; the rest are cfggame.rs `tab_op`'s).
-unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: *mut bool) -> isize {
+fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: &mut bool) -> isize {
     use crate::cfgkind::EeWonCfgKind as K;
     // SAFETY: the run's frame (each case calls out before it touches the frame again)
     let (cx, config, cc) = unsafe { (fr(p).cx, fr(p).config, fr(p).cc) };
@@ -488,12 +485,11 @@ unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: 
         }
         T::SafePart => {
             let c = a().c[0];
-            let s =
-                if c == 0 { std::ptr::null() } else { crate::registry::find(c, crate::registry::EeWonGuiKind::Shell) };
-            // SAFETY: the component's shell (or none), the NUL-terminated name
-            let ok = unsafe { crate::shell::ee_won_shell_skin_part(s as *const _, x as *const std::ffi::c_char) };
+            let s = if c == 0 { 0 } else { crate::registry::handle_of::<crate::shell::EeWonShell>(c) };
             // SAFETY: the NUL-terminated name
-            checked(c, ok, unsafe { std::ffi::CStr::from_ptr(x as *const std::ffi::c_char) }.to_bytes())
+            let name = unsafe { std::ffi::CStr::from_ptr(x as *const std::ffi::c_char) };
+            let ok = crate::shell::ee_won_shell_skin_part(crate::handles::Handle::from_raw(s), name);
+            checked(c, ok, name.to_bytes())
         }
         T::PointConfigNew => Ok(boxed(new_of(K::Component))),
         T::PointNew => Ok(boxed(crate::compmade::new_layout_point())),
@@ -575,8 +571,7 @@ unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: 
         Ok(v) => v,
         Err(e) => {
             a().err = Some(e);
-            // SAFETY: the caller's flag
-            unsafe { *ok = false };
+            *ok = false;
             0
         }
     }

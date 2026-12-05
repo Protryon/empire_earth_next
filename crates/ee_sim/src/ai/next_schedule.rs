@@ -25,8 +25,7 @@ fn schedule() -> std::sync::MutexGuard<'static, Schedule> {
 }
 
 /// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
-#[no_mangle]
-pub extern "C" fn ee_ai_collect_computer_players() {
+pub fn ee_ai_collect_computer_players() {
     let players: Vec<u64> = {
         let t = unsafe { WorldRead::begin() };
         WorldView::global(&t).map_or(Vec::new(), |w| {
@@ -55,8 +54,7 @@ fn computer(p: &PlayerView<'_>) -> u64 {
 ///
 /// # Safety
 /// The simulation thread, the game set up.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_update() {
+pub unsafe fn ee_ai_update() {
     let time = now();
     host(EE_AI_NEXT_HOST_GAME_LOG_TICK, std::ptr::null_mut(), time as i64, 0, 0);
     let count = schedule().players.len();
@@ -80,13 +78,11 @@ pub unsafe extern "C" fn ee_ai_update() {
         if trace_on() {
             // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
             let start = std::time::Instant::now();
-            // SAFETY: as `active`
-            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
+            crate::cp::player_game::ee_cp_pl_update(player, time);
             let microseconds = start.elapsed().as_micros() as i64;
             trace::ee_ai_trace_profile(player_id(me), time, microseconds);
         } else {
-            // SAFETY: as `active`
-            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
+            crate::cp::player_game::ee_cp_pl_update(player, time);
         }
     }
     let mut s = schedule();
@@ -101,8 +97,7 @@ pub unsafe extern "C" fn ee_ai_update() {
 ///
 /// # Safety
 /// `next_player` and `next_time` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_schedule_get(next_player: *mut i64, next_time: *mut i64) -> i64 {
+pub unsafe fn ee_ai_schedule_get(next_player: *mut i64, next_time: *mut i64) -> i64 {
     let s = schedule();
     // SAFETY: the caller's contract
     unsafe {
@@ -113,8 +108,7 @@ pub unsafe extern "C" fn ee_ai_schedule_get(next_player: *mut i64, next_time: *m
 }
 
 /// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
-#[no_mangle]
-pub extern "C" fn ee_ai_schedule_set(next_player: i64, next_time: i64) -> i64 {
+pub fn ee_ai_schedule_set(next_player: i64, next_time: i64) -> i64 {
     let mut s = schedule();
     s.next_player = next_player as c_ulong;
     s.next_time = next_time as c_ulong;

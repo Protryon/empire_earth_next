@@ -1118,8 +1118,7 @@ pub(crate) mod game {
     /// # Safety
     /// `unit` is a live `EEComplexUnit`; `class`, `placement` (a `GETransformation*`) and `player` live, on the
     /// simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_init(
+    pub unsafe fn ee_units_cu_init(
         unit: *mut c_void,
         class: *mut c_void,
         placement: *const c_void,
@@ -1140,8 +1139,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, `class` a live class, `player` a live player or null.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_step_aside(
+    pub unsafe fn ee_units_cu_step_aside(
         unit: *mut c_void,
         player: *mut c_void,
         class: *mut c_void,

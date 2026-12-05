@@ -90,15 +90,9 @@ pub fn first_region(regions: impl IntoIterator<Item = u16>) -> u16 {
 mod game {
     use super::*;
     use crate::astar::cm_capture::Query;
-    use crate::astar::cm_queries::{ee_astar_cmq_are_connected, ee_astar_cmq_region_id};
+    use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::cm;
     use crate::world::{UnitView, WorldRead};
-
-    extern "C" {
-        /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
-        /// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
-        fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32;
-    }
 
     fn token() -> WorldRead {
         // SAFETY: the simulation thread's reads of the live world
@@ -107,8 +101,7 @@ mod game {
 
     fn region(x: c_long, y: c_long, kind: c_long) -> u16 {
         match cm() {
-            // SAFETY: the registered live record (its own CNTQ scope)
-            Some(r) => unsafe { ee_astar_cmq_region_id(r, x, y, kind) },
+            Some(r) => r.region_id(x, y, kind),
             None => 0,
         }
     }
@@ -118,7 +111,7 @@ mod game {
         if (x as std::ffi::c_ulong) >= r.width || (y as std::ffi::c_ulong) >= r.height {
             return 0;
         }
-        match crate::astar::cm_io::continent_id_at(r, x, y) {
+        match r.continent_id_at(x, y) {
             0 => 0,
             id => r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
                 .get(id as usize)
@@ -156,11 +149,11 @@ mod game {
         }
         fn space_map(&mut self) -> bool {
             // SAFETY: the C++ host's read of the live map
-            unsafe { ee_astar_cm_unit_host(0, 0) != 0 }
+            unsafe { (crate::host::game().ee_astar_cm_unit_host)(0, 0) != 0 }
         }
         fn planet(&mut self) -> u16 {
             // SAFETY: a live complex unit
-            unsafe { ee_astar_cm_unit_host(1, self.complex) as u16 }
+            unsafe { (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16 }
         }
         fn region_of_complex(&mut self, kind: c_long) -> u16 {
             let t = token();
@@ -237,7 +230,7 @@ mod game {
         unsafe { update_wall(unit, now) };
         if q.on() {
             // SAFETY: the registered live record
-            unsafe { crate::astar::cm_queries::ee_astar_cntq_state(crate::astar::world_view::cm_ptr()) };
+            crate::astar::cm_queries::cntq_state(unsafe { &*crate::astar::world_view::cm_ptr() });
         }
     }
 
@@ -262,20 +255,10 @@ mod game {
         crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
-        // SAFETY: the registered live record; the points live for the call
-        unsafe {
-            crate::astar::cm_passes::ee_astar_cm_add_sector_tiles(
-                crate::astar::world_view::cm_ptr(),
-                points.as_ptr(),
-                points.len(),
-            )
-        };
+        // SAFETY: the registered live record, not borrowed elsewhere during the call
+        unsafe { (*crate::astar::world_view::cm_ptr()).add_sector_tiles(&points) };
         // gPathManager.SetRegionUpdates(true, now)
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.i[0] = 1;
-        io.i[1] = i64::from(now);
-        // SAFETY: the game's live manager
-        unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 6, &mut io) };
+        crate::astar::pm::call(crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
     }
 
     /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).
@@ -297,8 +280,7 @@ mod game {
             },
             None => 0,
         };
-        // SAFETY: as above
-        let result = unsafe { ee_astar_cmq_are_connected(first, second, flags as c_long) };
+        let result = are_connected(first, second, flags as c_long);
         q.i(result as i64);
         result
     }
@@ -312,8 +294,7 @@ pub use game::*;
 /// # Safety
 /// `unit` a live unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_can_get_to(unit: u64, x: c_long, y: c_long) -> bool {
+pub unsafe fn ee_astar_cm_can_get_to(unit: u64, x: c_long, y: c_long) -> bool {
     // SAFETY: the caller's contract
     unsafe { can_get_to_unit(unit, x, y) }
 }

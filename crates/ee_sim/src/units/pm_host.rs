@@ -33,17 +33,6 @@ use crate::world::view::PlayerView;
 use crate::world::view::{UnitView, WorldRead};
 use crate::world_field;
 
-extern "C" {
-    fn ee_units_pm_host_collision(flags: u8) -> u32;
-    fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8;
-    pub(crate) fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
-    fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
-    fn ee_units_pm_host_carrier(which: i32, carrier: u64, index: i32, m: *mut f32, out: *mut f32) -> u64;
-    fn ee_units_pm_host_edge_plane(which: i32) -> *const f32;
-    pub(crate) fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
-    fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32);
-}
-
 /// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
 /// resource, the build goal's target, the cast-calamity goal's cast and target location, the goal's location, whether
 /// it has a location (a location or heal goal) and its yaw
@@ -104,7 +93,7 @@ fn update_tile(obj: u64, m: &[f32; 16]) {
 /// An effect at the point (`EFFECT_*`).
 fn effect(which: i32, obj: u64, p: Ge3DPoint) {
     let mut p = [p.x, p.y, p.z];
-    unsafe { ee_units_pm_host_effect(which, obj, p.as_mut_ptr()) }
+    (crate::host::game().ee_units_pm_host_effect)(which, obj, p.as_mut_ptr())
 }
 
 /// `ee_units_pm_host_carrier`'s: the carrier's tag point list (0: none), the list's count, its location scaled by its
@@ -117,7 +106,7 @@ const CARRIER_POINT: i32 = 3;
 fn carrier_op(which: i32, of: u64, index: i32, m: Option<&mut [f32; 16]>, out: Option<&mut [f32; 3]>) -> u64 {
     let m = m.map_or(std::ptr::null_mut(), |m| m.as_mut_ptr());
     let out = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr());
-    unsafe { ee_units_pm_host_carrier(which, of, index, m, out) }
+    (crate::host::game().ee_units_pm_host_carrier)(which, of, index, m, out)
 }
 
 /// A goal's kind (`mKind`; the goal is live).
@@ -162,7 +151,7 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
         }
         _ => {
-            out[0] = unsafe { crate::units::goal_calls::ee_units_goal_location_yaw_any(g) };
+            out[0] = crate::units::goal_calls::ee_units_goal_location_yaw_any(g);
             0
         }
     }
@@ -227,26 +216,7 @@ pub fn is_swimming(obj: u64) -> bool {
         let cruise: f32 = u.class().map_or(0.0, |c| world_field!(c.fields(), mCruiseAltitude));
         (deep, cruise, u.location())
     });
-    // SAFETY: ee_game's mesh read
-    deep && cruise > unsafe { ee_units_pm_host_mesh(MESH_Z, at[0], at[1]) }
-}
-
-/// `IsSwimming()` for the hosts that still ask the C++ (EE_UNITS_CU_IS_SWIMMING, the action's swimming read).
-///
-/// # Safety
-/// `unit` is a live complex unit, on the simulation thread.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_is_swimming(unit: *mut std::ffi::c_void) -> bool {
-    is_swimming(unit as usize as u64)
-}
-
-/// `HasSwimAnimation()` for the hosts that still ask the C++.
-///
-/// # Safety
-/// As [`ee_units_pm_is_swimming`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_has_swim_animation(unit: *mut std::ffi::c_void) -> bool {
-    has_swim_animation(unit as usize as u64)
+    deep && cruise > (crate::host::game().ee_units_pm_host_mesh)(MESH_Z, at[0], at[1])
 }
 
 /// The unit's `mGoalState` (0: none).
@@ -376,8 +346,8 @@ impl PmHost for Game {
             out.tick_time = world_field!(p, mTickTime);
             out.game_time = world_field!(p, mGameTime) as i32;
         }
-        out.collision_period = unsafe { ee_units_pm_host_collision(0) };
-        out.detection_flags = unsafe { ee_units_pm_host_collision(1) };
+        out.collision_period = (crate::host::game().ee_units_pm_host_collision)(0);
+        out.detection_flags = (crate::host::game().ee_units_pm_host_collision)(1);
         out.trample_min = pm_flight::trample_min();
         out.height_epsilon = HEIGHT_EPSILON;
         out
@@ -497,22 +467,22 @@ impl PmHost for Game {
         write_orientation(obj, cx_at!(mOrientation), o)
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
     }
     fn acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ACCELERATION)
     }
     fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ACCELERATION)
     }
     fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ANGULAR_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ANGULAR_ACCELERATION)
     }
     fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
     }
     fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION)
     }
     // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
     fn waypoint_count(&mut self, obj: u64) -> i32 {
@@ -692,20 +662,17 @@ impl PmHost for Game {
             (u.class().map_or(0, |c| c.handle()), attack, ammo, weapon)
         });
         let form = crate::combat::DAMAGE_TRAMPLE;
-        // SAFETY: the live units and class; this side's amount
-        let hit = unsafe {
-            crate::combat::cg_query::ee_units_cgq_compute_damage(
-                form,
-                obj,
-                other,
-                class,
-                attack,
-                ammo,
-                weapon,
-                0.0,
-                &mut amount,
-            )
-        };
+        let hit = crate::combat::cg_query::cgq_compute_damage(
+            form,
+            obj,
+            other,
+            class,
+            attack,
+            ammo,
+            weapon,
+            0.0,
+            &mut amount,
+        );
         if hit {
             let player = with_unit(obj, |u| u.player().map_or(0, |p| p.id()));
             // SAFETY: the live units
@@ -773,7 +740,7 @@ impl PmHost for Game {
         pointer_at(node, layout().unit_node_unit)
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        unsafe { ee_units_pm_host_is_edge_tile(x, y) != 0 }
+        (crate::host::game().ee_units_pm_host_is_edge_tile)(x, y) != 0
     }
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
         with_unit(obj, |u| {
@@ -800,22 +767,24 @@ impl PmHost for Game {
     }
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
         let mut out = [0.0f32; 3];
-        unsafe { ee_units_pm_host_ground_point(p.x, p.y, p.z, out.as_mut_ptr()) };
+        (crate::host::game().ee_units_pm_host_ground_point)(p.x, p.y, p.z, out.as_mut_ptr());
         point(out)
     }
     fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
         let m = flat(t);
-        unsafe { ee_units_pm_host_terrain_tilt(m.as_ptr(), 0) }
+        (crate::host::game().ee_units_pm_host_terrain_tilt)(m.as_ptr(), 0)
     }
     fn terrain_roll(&mut self, t: &GeTransformation) -> f32 {
         let m = flat(t);
-        unsafe { ee_units_pm_host_terrain_tilt(m.as_ptr(), 1) }
+        (crate::host::game().ee_units_pm_host_terrain_tilt)(m.as_ptr(), 1)
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
         let plane = |i: i32| {
             // SAFETY: the mesh's live plane member: six floats
-            let f = unsafe { std::ptr::read_unaligned(ee_units_pm_host_edge_plane(i) as *const [f32; 6]) };
+            let f = unsafe {
+                std::ptr::read_unaligned((crate::host::game().ee_units_pm_host_edge_plane)(i) as *const [f32; 6])
+            };
             Ge3DPlane {
                 point: point([f[0], f[1], f[2]]),
                 normal: ee_base::math::types::GeVector { x: f[3], y: f[4], z: f[5] },
@@ -825,15 +794,14 @@ impl PmHost for Game {
     }
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
         // the descending plane's floor: the mesh's height at the point, 0 off its tiles
-        if unsafe { ee_units_pm_host_mesh(MESH_VALID, x, y) } == 0.0 {
+        if (crate::host::game().ee_units_pm_host_mesh)(MESH_VALID, x, y) == 0.0 {
             return 0.0;
         }
-        unsafe { ee_units_pm_host_mesh(MESH_Z, x, y) }
+        (crate::host::game().ee_units_pm_host_mesh)(MESH_Z, x, y)
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        // SAFETY: the live unit (uu_world.rs's adjust_dive_depth)
-        io.z = unsafe { crate::units::uu_ffi::ee_units_uu_seabed(1, obj, &p) };
+        io.z = crate::units::uu_ffi::seabed(1, obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
         effect(EFFECT_SPLASH, obj, p)
@@ -939,7 +907,7 @@ impl FlightHost for Game {
         with_unit(obj, |u| u.class().is_some_and(|c| c.unit_type() == UNIT_TYPE_METEOR))
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
+        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
         // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`

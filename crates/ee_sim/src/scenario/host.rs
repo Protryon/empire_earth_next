@@ -155,8 +155,7 @@ pub struct EeScenarioTiles(pub Vec<(i32, i32)>);
 ///
 /// # Safety
 /// `list` must be the list a [`EeScenarioHost::tiles`] call handed over, during that call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_tiles_push(list: *mut EeScenarioTiles, x: i32, y: i32) {
+pub unsafe fn ee_scenario_tiles_push(list: *mut EeScenarioTiles, x: i32, y: i32) {
     // SAFETY: the caller's contract
     unsafe { (*list).0.push((x, y)) }
 }

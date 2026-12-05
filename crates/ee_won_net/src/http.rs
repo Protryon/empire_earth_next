@@ -653,8 +653,7 @@ pub struct EeWonHttpRequest {
 }
 
 /// `RecvContent`'s up-to-date test.
-#[no_mangle]
-pub extern "C" fn ee_won_http_up_to_date(
+pub fn ee_won_http_up_to_date(
     append: bool,
     local_size: u64,
     content_length: u32,
@@ -671,14 +670,12 @@ const KINDS: [i32; 4] = [EE_WON_URL_NONE, EE_WON_URL_HTTP, EE_WON_URL_FTP, EE_WO
 ///
 /// # Safety
 /// `text` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_url_kind(text: *const u8, len: usize) -> i32 {
+pub unsafe fn ee_won_url_kind(text: *const u8, len: usize) -> i32 {
     Url::parse(unsafe { slice(text, len) }, KINDS).kind
 }
 
 /// `HTTPCache::WriteCacheMap`'s keep rule.
-#[no_mangle]
-pub extern "C" fn ee_won_http_cache_keeps(valid: bool, now: i64, last_access: i64) -> bool {
+pub fn ee_won_http_cache_keeps(valid: bool, now: i64, last_access: i64) -> bool {
     cache_keeps(valid, now, last_access)
 }
 

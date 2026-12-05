@@ -11,7 +11,7 @@
 //! size, its duplicate) are the host's `Img` op, the frame's paint guidraw.rs's plan run with the image as its slot
 //! (`DrawImages`). A frame crosses between kinds and from the configs as an [`EeWonFrameIn`] (the image borrowed).
 
-use std::cell::Cell;
+use crate::handles::SyncCell as Cell;
 use std::ffi::CStr;
 
 use crate::btnobj::{EeWonBtnCall as Bc, EeWonBtnField as Bf};
@@ -197,13 +197,10 @@ fn new_kind(sh: &Sh, k: K, a: isize, b: isize) -> isize {
     sh.host(H::New, k as isize, a, b, 0)
 }
 
-/// The skin a kind holds (`SmartPtr<WONSkin>`: the skin is the game's one, never freed, so no reference is taken).
-///
-/// # Safety
-/// `p` is a live skin (or 0).
-unsafe fn skin<'a>(p: isize) -> Option<&'a EeWonSkin> {
-    // SAFETY: the contract
-    unsafe { (p as *const EeWonSkin).as_ref() }
+/// The skin a kind holds (`SmartPtr<WONSkin>`: the skin is the game's one, never freed, so no reference is taken):
+/// a handle-table value (`ee_won_skin_new`), looked up, never dereferenced.
+fn skin(p: isize) -> Option<std::sync::Arc<EeWonSkin>> {
+    crate::handles::lookup::<EeWonSkin>(p as usize)
 }
 
 /// The WON skin's kinds: their C++ shell classes.
@@ -748,8 +745,7 @@ impl ShellKind for WonHeaderControl {
             // SetColumn(column, title, desiredHeight): a new skin header button with the title on the column
             O::WonSetColumn => {
                 let [title, desired] = pair(b);
-                // SAFETY: the skin is the game's (or the driver's), live
-                let Some(s) = (unsafe { skin(self.skin.get()) }) else { return 0 };
+                let Some(s) = skin(self.skin.get()) else { return 0 };
                 let button = s.get_header_button(sh);
                 sh.comp_ref(button, 1);
                 sh.btn_on(button, Bc::SetText, title, 1);
@@ -829,8 +825,7 @@ impl ShellKind for WonTabCtrl {
             }
             // AddStandardTab(text, container): a page with the skin's tab button showing the text
             O::AddStandardTab => {
-                // SAFETY: the skin is the game's (or the driver's), live
-                let Some(s) = (unsafe { skin(self.skin.get()) }) else { return 0 };
+                let Some(s) = skin(self.skin.get()) else { return 0 };
                 let button = s.get_tab_button(sh);
                 sh.comp_ref(button, 1);
                 sh.btn_on(button, Bc::SetText, a, 1);

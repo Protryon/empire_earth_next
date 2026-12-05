@@ -1224,14 +1224,12 @@ pub struct EeWonRouteResult {
 pub type EeWonRouteSink = unsafe extern "C" fn(context: *mut c_void, events: *const EeWonRouteEvent, count: usize);
 
 /// `MsgCallback`'s rule for a `HandleReply` status (see [`dispatch`]).
-#[no_mangle]
-pub extern "C" fn ee_won_route_dispatch(status: i32) -> i32 {
+pub fn ee_won_route_dispatch(status: i32) -> i32 {
     dispatch(status)
 }
 
 /// `GetUnsolicitedOp`'s notification for a routing message type, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_route_unsolicited(message: u8) -> i32 {
+pub fn ee_won_route_unsolicited(message: u8) -> i32 {
     unsolicited(message).unwrap_or(-1)
 }
 

@@ -7,7 +7,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use std::sync::Mutex;
 
 use super::*;
-use crate::ge::io::{BufferIo, FieldIo};
+use crate::ge::io::BufferIo;
 use ee_base::math::types::{GeRectangle, GeTransformation};
 
 /// Held by the tests that move the shared water clock (`WATER_LAST_TIME`).
@@ -358,70 +358,6 @@ fn the_water_animation_steps_by_whole_periods() {
     }
 }
 
-// a field stream table over a BufferIo
-unsafe extern "C" fn r8(f: *mut c_void, o: *mut u8) -> c_long {
-    // SAFETY: the table's contract
-    unsafe { (*(f as *mut BufferIo)).read_u8(&mut *o) }
-}
-unsafe extern "C" fn r16(f: *mut c_void, o: *mut u16) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).read_u16(&mut *o) }
-}
-unsafe extern "C" fn r32(f: *mut c_void, o: *mut u32) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).read_u32(&mut *o) }
-}
-unsafe extern "C" fn rf(f: *mut c_void, o: *mut f32) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).read_f32(&mut *o) }
-}
-unsafe extern "C" fn w8(f: *mut c_void, v: u8) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).write_u8(v) }
-}
-unsafe extern "C" fn w16(f: *mut c_void, v: u16) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).write_u16(v) }
-}
-unsafe extern "C" fn w32(f: *mut c_void, v: u32) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).write_u32(v) }
-}
-unsafe extern "C" fn wf(f: *mut c_void, v: f32) -> c_long {
-    // SAFETY: as above
-    unsafe { (*(f as *mut BufferIo)).write_f32(v) }
-}
-unsafe extern "C" fn rb(_: *mut c_void, _: *mut u8, _: std::ffi::c_ulong, _: *mut std::ffi::c_ulong) -> c_long {
-    9
-}
-unsafe extern "C" fn wb(_: *mut c_void, _: *const u8, _: std::ffi::c_ulong, _: *mut std::ffi::c_ulong) -> c_long {
-    9
-}
-unsafe extern "C" fn gp(_: *mut c_void, _: *mut c_long) -> c_long {
-    9
-}
-unsafe extern "C" fn sp(_: *mut c_void, _: c_long) -> c_long {
-    9
-}
-
-fn table(io: &mut BufferIo) -> EeGeFieldIo {
-    EeGeFieldIo {
-        file: io as *mut BufferIo as *mut c_void,
-        read_u8: r8,
-        read_u16: r16,
-        read_u32: r32,
-        read_f32: rf,
-        write_u8: w8,
-        write_u16: w16,
-        write_u32: w32,
-        write_f32: wf,
-        read_bytes: rb,
-        write_bytes: wb,
-        get_position: gp,
-        set_position: sp,
-    }
-}
-
 #[test]
 fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
     let p = mesh(4, 3);
@@ -436,11 +372,11 @@ fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
         let (tx, ty) = *points.iter().find(|&&(x, y)| ee_ge_tm_is_valid(p, x, y, true)).unwrap();
         ee_ge_tm_tile_edit(p, tx, ty, 4, 0x1e);
         let mut out = BufferIo::writer();
-        assert_eq!((*p).save(&table(&mut out)), 0);
+        assert_eq!((*p).save(&mut out), 0);
         let q = mesh(1, 1);
         ee_ge_tm_register_texture_set(q, 0x1111 as *mut c_void);
         let mut input = BufferIo::reader(out.bytes.clone());
-        assert_eq!(EeGeTerrainMesh::load(q, &table(&mut input)), 0);
+        assert_eq!(EeGeTerrainMesh::load(q, &mut input), 0);
         assert_eq!(take_log(), vec![format!("fractal compute {}", obj(p).fractal_seed)]);
         assert_eq!(valid_points(q, 10), points);
         for &(x, y) in &points {
@@ -453,7 +389,7 @@ fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
         assert_eq!(ee_ge_tm_get_f(q, EeGeTmVal::MinimumZ), -1.0);
         // a truncated file fails and keeps what it read
         let mut short = BufferIo::reader(out.bytes[..20].to_vec());
-        assert_eq!(EeGeTerrainMesh::load(q, &table(&mut short)), crate::ge::io::END_OF_FILE);
+        assert_eq!(EeGeTerrainMesh::load(q, &mut short), crate::ge::io::END_OF_FILE);
         ee_ge_tm_destroy(p);
         ee_ge_tm_destroy(q);
         take_log();
@@ -473,13 +409,13 @@ fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
         ee_ge_tm_tile_edit(p, tiles[0].0, tiles[0].1, 3, 1);
         ee_ge_tm_tile_edit(p, tiles[1].0, tiles[1].1, 3, 2);
         let mut out = BufferIo::writer();
-        assert_eq!((*p).save(&table(&mut out)), 0);
+        assert_eq!((*p).save(&mut out), 0);
         let q = mesh(1, 1);
         ee_ge_tm_register_texture_set(q, 0x1111 as *mut c_void);
         ee_ge_tm_register_texture_set(q, std::ptr::null_mut());
         ee_ge_tm_register_texture_set(q, 0x1221 as *mut c_void);
         let mut input = BufferIo::reader(out.bytes);
-        assert_eq!(EeGeTerrainMesh::load(q, &table(&mut input)), 0);
+        assert_eq!(EeGeTerrainMesh::load(q, &mut input), 0);
         assert_eq!((*ee_ge_tm_tile(q, tiles[0].0, tiles[0].1)).texture_set_id, 0, "the NULL slot is not registered");
         assert_eq!((*ee_ge_tm_tile(q, tiles[1].0, tiles[1].1)).texture_set_id, 2);
         ee_ge_tm_destroy(p);

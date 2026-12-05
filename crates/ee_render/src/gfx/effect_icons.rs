@@ -89,13 +89,13 @@ pub struct EeGfxIconUnit {
 ///
 /// # Safety
 /// `r` is a live record; the reference does not live across a host call.
-unsafe fn lists<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxMarchingLists {
+fn lists<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxMarchingLists {
     // SAFETY: the function's contract; the lists are the record's own Box, freed with it
     unsafe {
-        if (*r).marching.lists.is_null() {
-            (*r).marching.lists = Box::into_raw(Box::default());
+        if r.marching.lists.is_null() {
+            r.marching.lists = Box::into_raw(Box::default());
         }
-        &mut *(*r).marching.lists
+        &mut *r.marching.lists
     }
 }
 
@@ -122,23 +122,23 @@ fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> 
 ///
 /// # Safety
 /// As `marching`.
-unsafe fn lay_out<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn lay_out<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    let (kind, m) = unsafe { ((*r).kind, (*r).marching) };
-    unsafe { lists(r).offsets.clear() };
+    let (kind, m) = (r.kind, r.marching);
+    lists(r).offsets.clear();
     let count = m.count as i32;
     if count > 0 {
         let mut candidates = [Ge3DPoint::default(); MAX_ICONS];
-        let radius = unsafe { (*r).bounding_radius };
+        let radius = r.bounding_radius;
         let made = marching_offsets_into(kind, count, m.angle, radius, g.param1, &mut candidates);
         for p in &candidates[..made] {
             if icon_shown(m.area_type, *p, h) {
-                unsafe { lists(r).offsets.push(*p) };
+                lists(r).offsets.push(*p);
             }
         }
     }
-    unsafe {
-        let m = &mut (*r).marching;
+    {
+        let m = &mut r.marching;
         m.angle += m.speed * (g.tick_time * 0.001);
         if m.angle > 6.283_185_5 {
             m.angle -= 6.283_185_5;
@@ -147,17 +147,17 @@ unsafe fn lay_out<H: Effect2DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFa
         }
     }
     let p = translation(&h.unit_location());
-    unsafe { (*r).position = p };
-    h.move_to_point();
+    r.position = p;
+    h.move_to_point(r.position);
 }
 
 /// The marching icons' virtuals.
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn marching<H: Effect2DHost, R: Raster>(
+pub fn marching<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -167,15 +167,15 @@ pub unsafe fn marching<H: Effect2DHost, R: Raster>(
         // 0xe3b1d on the unit: the icon count, the spin (degrees per second) and the area effect type from the
         // graphic effect, hidden; the radius: the circle's param 1, the square's half diagonal
         EeGfxEffect3DOp::Create => {
-            unsafe {
-                let kind = (*r).kind;
-                let m = &mut (*r).marching;
+            {
+                let kind = r.kind;
+                let m = &mut r.marching;
                 m.count = g.int_param1 as u32;
                 m.angle = 0.0;
                 m.speed = g.int_param2 as f32 * DEGREES_TO_PI * std::f32::consts::PI;
                 m.area_type = g.int_param3;
                 m.visible = false;
-                (*r).bounding_radius =
+                r.bounding_radius =
                     if kind == EE_GFX_EFFECT_KIND_SQUARE_ICONS { square_radius(g.param1) } else { g.param1 };
             }
             0
@@ -185,12 +185,12 @@ pub unsafe fn marching<H: Effect2DHost, R: Raster>(
         // 0xe3c32: the unit's position and the offsets for the draw, render queue 4, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue();
-            unsafe { lists(r).shown.clear() };
+            lists(r).shown.clear();
             if res == 0 {
-                if unsafe { (*r).marching.visible } {
+                if r.marching.visible {
                     let p = translation(&h.unit_location());
-                    unsafe {
-                        (*r).marching.location = p;
+                    {
+                        r.marching.location = p;
                         let l = lists(r);
                         l.shown.clone_from(&l.offsets);
                     }
@@ -202,7 +202,7 @@ pub unsafe fn marching<H: Effect2DHost, R: Raster>(
             res
         }
         // 0xe3e92: an opaque fog-lit icon on the ground at each shown offset on a map tile
-        EeGfxEffect3DOp::DrawPass6 => unsafe { draw(r, g, h, x) },
+        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         // 0xe41ef: 7 when the unit is dead or an area effect is pending (counted down); else shown and turned while
         // its built unit is the current player's and its type is selected (or ghost units are placed)
         EeGfxEffect3DOp::Step => {
@@ -219,16 +219,16 @@ pub unsafe fn marching<H: Effect2DHost, R: Raster>(
                 }
             };
             if end {
-                unsafe { (*r).marching.visible = false };
+                r.marching.visible = false;
                 return 7;
             }
             if h.icons_owner() && (selected || h.ghost_units() > 0) {
-                unsafe {
+                {
                     lay_out(r, g, h);
-                    (*r).marching.visible = true;
+                    r.marching.visible = true;
                 }
             } else {
-                unsafe { (*r).marching.visible = false };
+                r.marching.visible = false;
             }
             0
         }
@@ -240,12 +240,7 @@ pub unsafe fn marching<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `marching`.
-unsafe fn draw<H: Effect2DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn draw<H: Effect2DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) -> i32 {
     let model = h.model();
     let mut scale = g.size;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -259,7 +254,7 @@ unsafe fn draw<H: Effect2DHost, R: Raster>(
     let texture = h.object_texture(0);
     x.model_texture(model, texture);
     // SAFETY: the function's contract (the copies are taken before any host call)
-    let (location, shown) = unsafe { ((*r).marching.location, lists(r).shown.clone()) };
+    let (location, shown) = (r.marching.location, lists(r).shown.clone());
     let mut t = GeTransformation::IDENTITY;
     let mut res = 0;
     for offset in shown {

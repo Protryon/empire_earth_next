@@ -926,22 +926,6 @@ pub extern "C" fn ee_gfx_ro_units_line_texture() -> EeGfxModel {
     line_texture()
 }
 
-/// `EEROUnits::RenderScene`.
-///
-/// # Safety
-/// `raster` and `scene` are readable, their functions valid and the scene's arrays hold their counts.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ro_units_render(
-    raster: *const crate::gfx::raster::EeGfxRaster,
-    scene: *const EeGfxUnitsScene,
-) {
-    // SAFETY: the function's contract
-    unsafe {
-        let mut x = &*raster;
-        render_scene(&mut x, &*scene);
-    }
-}
-
 #[cfg(test)]
 #[path = "ro_units_tests.rs"]
 mod tests;

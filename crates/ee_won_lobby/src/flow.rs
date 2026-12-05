@@ -346,43 +346,31 @@ impl<'a> Strtok<'a> {
 
 // ---- the C ABI
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_send_to_captain(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
+pub fn ee_won_stage_send_to_captain(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
     send_to_captain(have_game, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_broadcast(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
+pub fn ee_won_stage_broadcast(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
     broadcast(have_game, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_send_to_client(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
+pub fn ee_won_stage_send_to_client(have_game: bool, i_am_captain: bool) -> EeWonStageRoute {
     send_to_client(have_game, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_player_joined(has_player: bool, i_am_captain: bool) -> i32 {
+pub fn ee_won_stage_player_joined(has_player: bool, i_am_captain: bool) -> i32 {
     player_joined(has_player, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_joined_keeps_all_ready(last_all_ready: bool, ready: bool) -> bool {
+pub fn ee_won_stage_joined_keeps_all_ready(last_all_ready: bool, ready: bool) -> bool {
     joined_keeps_all_ready(last_all_ready, ready)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_sets_in_progress(
-    have_game: bool,
-    in_progress: bool,
-    want: bool,
-    i_am_captain: bool,
-) -> bool {
+pub fn ee_won_stage_sets_in_progress(have_game: bool, in_progress: bool, want: bool, i_am_captain: bool) -> bool {
     sets_in_progress(have_game, in_progress, want, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_toggle_ready(
+pub fn ee_won_stage_toggle_ready(
     have_client: bool,
     have_game: bool,
     i_am_captain: bool,
@@ -391,8 +379,7 @@ pub extern "C" fn ee_won_stage_toggle_ready(
     toggle_ready(have_client, have_game, i_am_captain, i_am_ready)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_host_warning(
+pub fn ee_won_stage_host_warning(
     game_type: i32,
     show_confirmations: bool,
     firewall_test_done: bool,
@@ -401,8 +388,7 @@ pub extern "C" fn ee_won_stage_host_warning(
     host_warning(game_type, show_confirmations, firewall_test_done, behind_firewall)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_verify_ping(
+pub fn ee_won_stage_verify_ping(
     game_type: i32,
     ping_replied: bool,
     have_config: bool,
@@ -412,83 +398,67 @@ pub extern "C" fn ee_won_stage_verify_ping(
     verify_ping(game_type, ping_replied, have_config, allow_join_without_ping, show_confirmations)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_join_status_shown(status: i16) -> bool {
+pub fn ee_won_stage_join_status_shown(status: i16) -> bool {
     join_status_shown(status)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_leave_confirm(confirm: bool, show_confirmations: bool, i_am_captain: bool) -> i32 {
+pub fn ee_won_stage_leave_confirm(confirm: bool, show_confirmations: bool, i_am_captain: bool) -> i32 {
     leave_confirm(confirm, show_confirmations, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_kicked(ban: bool, game_type: i32, is_me: bool) -> EeWonKicked {
+pub fn ee_won_stage_kicked(ban: bool, game_type: i32, is_me: bool) -> EeWonKicked {
     kicked(ban, game_type, is_me)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_game_action(action: i32, game_type: i32) -> i32 {
+pub fn ee_won_stage_game_action(action: i32, game_type: i32) -> i32 {
     game_action(action, game_type)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_reports_ping(have_game: bool, i_am_captain: bool, same_game: bool) -> bool {
+pub fn ee_won_stage_reports_ping(have_game: bool, i_am_captain: bool, same_game: bool) -> bool {
     reports_ping(have_game, i_am_captain, same_game)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_kicks(have_client: bool, have_game: bool, i_am_captain: bool) -> bool {
+pub fn ee_won_stage_kicks(have_client: bool, have_game: bool, i_am_captain: bool) -> bool {
     kicks(have_client, have_game, i_am_captain)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_stage_client_left(has_player: bool, have_game: bool) -> bool {
+pub fn ee_won_stage_client_left(has_player: bool, have_game: bool) -> bool {
     client_left(has_player, have_game)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_errors(error: i32, ignored: i32) -> EeWonInitErrors {
+pub fn ee_won_init_errors(error: i32, ignored: i32) -> EeWonInitErrors {
     init_errors(error, ignored)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_no_internet(check_for_internet: bool, has_connection: bool) -> bool {
+pub fn ee_won_init_no_internet(check_for_internet: bool, has_connection: bool) -> bool {
     no_internet(check_for_internet, has_connection)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_dir_request_target(index: i32, config_has_auth_servers: bool) -> i32 {
+pub fn ee_won_init_dir_request_target(index: i32, config_has_auth_servers: bool) -> i32 {
     dir_request_target(index, config_has_auth_servers)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_dir_answered(status: i32) -> bool {
+pub fn ee_won_init_dir_answered(status: i32) -> bool {
     dir_answered(status)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_missing_servers(auth: usize, account: usize, versions: usize) -> i32 {
+pub fn ee_won_init_missing_servers(auth: usize, account: usize, versions: usize) -> i32 {
     missing_servers(auth, account, versions)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_version_outcome(status: i32) -> i32 {
+pub fn ee_won_init_version_outcome(status: i32) -> i32 {
     version_outcome(status)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_accept_outcome(accepted: bool, from_firewall_server: bool) -> i32 {
+pub fn ee_won_init_accept_outcome(accepted: bool, from_firewall_server: bool) -> i32 {
     accept_outcome(accepted, from_firewall_server)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_tou_saved(doc_status: i32, modified: i32, saved: i32) -> bool {
+pub fn ee_won_init_tou_saved(doc_status: i32, modified: i32, saved: i32) -> bool {
     tou_saved(doc_status, modified, saved)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_document_bytes(length: usize) -> usize {
+pub fn ee_won_init_document_bytes(length: usize) -> usize {
     document_bytes(length)
 }
 
@@ -511,8 +481,7 @@ pub fn save_tou(path: &std::ffi::CStr, document: &[u8]) -> bool {
     written
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_init_event(kind: i32) -> i32 {
+pub fn ee_won_init_event(kind: i32) -> i32 {
     init_event(kind)
 }
 

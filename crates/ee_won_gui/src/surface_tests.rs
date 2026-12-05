@@ -118,15 +118,13 @@ fn golden_replay() {
                     (f.width, f.height)
                 };
                 let m = mask(sw, sh, n(4) as u32);
-                let mp = if n(3) != 0 { m.as_ptr() } else { std::ptr::null() };
+                let mp = if n(3) != 0 { Some(m.as_slice()) } else { None };
                 let r = (n(5), n(6), n(7), n(8), n(9), n(10));
                 if from == k {
-                    // SAFETY: the mask covers the source's rows
-                    unsafe { slots[k].as_mut().unwrap().copy(None, mp, r.0, r.1, r.2, r.3, r.4, r.5) };
+                    slots[k].as_mut().unwrap().copy(None, mp, r.0, r.1, r.2, r.3, r.4, r.5);
                 } else {
                     let src = slots[from].take().unwrap();
-                    // SAFETY: as above
-                    unsafe { slots[k].as_mut().unwrap().copy(Some(&src), mp, r.0, r.1, r.2, r.3, r.4, r.5) };
+                    slots[k].as_mut().unwrap().copy(Some(&src), mp, r.0, r.1, r.2, r.3, r.4, r.5);
                     slots[from] = Some(src);
                 }
             }
@@ -213,8 +211,7 @@ fn masked_copy_keeps_transparent_pixels() {
     let mut dst = new(EE_WON_SURFACE_32, 9, 1);
     // the first and the ninth pixel transparent (bit 7 of byte 0, bit 7 of byte 1)
     let m = [0x80u8, 0x80];
-    // SAFETY: the mask covers the source's row
-    unsafe { dst.copy(Some(&src), m.as_ptr(), 0, 0, 0, 0, 9, 1) };
+    dst.copy(Some(&src), Some(&m), 0, 0, 0, 0, 9, 1);
     let row: Vec<u32> = (0..9).map(|x| dst.pixel(x, 0)).collect();
     assert_eq!(row, vec![0, 5, 5, 5, 5, 5, 5, 5, 0]);
 }

@@ -12,7 +12,7 @@
 //! sorted by x then y (a total order: the sort's result is unique), `RemoveDataPoint`/`RemoveSeries` leaving the
 //! range as it was, and `CombineGraph`'s value lookup with the round 1 fix (the found point's value is kept).
 
-use std::ffi::{c_long, c_ulong};
+use std::ffi::c_long;
 
 /// `0x7fffffff`: the minimum of an empty range.
 const EMPTY_MIN: c_long = 0x7fff_ffff;
@@ -147,6 +147,16 @@ impl EeUtilSeries {
         self.enabled
     }
 
+    /// `SetIsEnabled`.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    /// `RemoveDataPoint` (the range stays).
+    pub fn remove_point(&mut self, index: usize) {
+        self.points.remove(index);
+    }
+
     /// `UGGetValueAt`: the y of the last point at or before x; false when the series is empty or x is below its
     /// (stored) minimum. Past the last point, the last point's y.
     fn value_at(&self, x: c_long) -> Option<c_long> {
@@ -164,11 +174,10 @@ impl EeUtilSeries {
     }
 }
 
-/// A `UGraph`'s series and range. The series are boxed: the C++ views hold
-/// their addresses.
-#[derive(Debug)]
+/// A `UGraph`'s series and range.
+#[derive(Clone, Debug)]
 pub struct EeUtilGraph {
-    series: Vec<*mut EeUtilSeries>,
+    series: Vec<EeUtilSeries>,
     range: EeUtilRange,
 }
 
@@ -178,28 +187,7 @@ impl Default for EeUtilGraph {
     }
 }
 
-impl Clone for EeUtilGraph {
-    fn clone(&self) -> Self {
-        EeUtilGraph { series: self.series.iter().map(|&s| boxed(self.at_ptr(s).clone())).collect(), range: self.range }
-    }
-}
-
-impl Drop for EeUtilGraph {
-    fn drop(&mut self) {
-        self.clear();
-    }
-}
-
-fn boxed(series: EeUtilSeries) -> *mut EeUtilSeries {
-    Box::into_raw(Box::new(series))
-}
-
 impl EeUtilGraph {
-    fn at_ptr(&self, series: *mut EeUtilSeries) -> &EeUtilSeries {
-        // SAFETY: every pointer in `series` is a live box this graph owns
-        unsafe { &*series }
-    }
-
     pub fn len(&self) -> usize {
         self.series.len()
     }
@@ -209,12 +197,7 @@ impl EeUtilGraph {
     }
 
     pub fn series(&self, index: usize) -> &EeUtilSeries {
-        self.at_ptr(self.series[index])
-    }
-
-    fn series_mut(&mut self, index: usize) -> &mut EeUtilSeries {
-        // SAFETY: as `at_ptr`, and `&mut self` makes it unique
-        unsafe { &mut *self.series[index] }
+        &self.series[index]
     }
 
     pub fn range(&self) -> EeUtilRange {
@@ -224,35 +207,30 @@ impl EeUtilGraph {
     /// `AddSeries`: a copy of the series; the range widens to include it.
     pub fn add_series(&mut self, series: &EeUtilSeries) {
         let range = series.range;
-        self.series.push(boxed(series.clone()));
+        self.series.push(series.clone());
         self.range.widen(&range);
     }
 
     /// `ClearAllSeries`.
     pub fn clear(&mut self) {
-        for s in self.series.drain(..) {
-            // SAFETY: the graph owned the box
-            drop(unsafe { Box::from_raw(s) });
-        }
+        self.series.clear();
         self.range = EeUtilRange::EMPTY;
     }
 
     /// `RemoveSeries` (the range stays).
     pub fn remove_series(&mut self, index: usize) {
-        let s = self.series.remove(index);
-        // SAFETY: the graph owned the box
-        drop(unsafe { Box::from_raw(s) });
+        self.series.remove(index);
     }
 
     pub fn set_enabled(&mut self, index: usize, enabled: bool) {
-        self.series_mut(index).enabled = enabled;
+        self.series[index].enabled = enabled;
     }
 
     /// `RecomputeMinMaxValues`.
     fn recompute(&mut self) {
         let mut range = EeUtilRange::EMPTY;
-        for &s in &self.series {
-            range.widen(&self.at_ptr(s).range);
+        for s in &self.series {
+            range.widen(&s.range);
         }
         self.range = range;
     }
@@ -262,10 +240,15 @@ impl EeUtilGraph {
         *self = other.clone();
     }
 
-    /// `CombineGraph(other, out)` into a graph of its own.
+    /// `CombineGraph(other, out)`: per series index of both, `out` gets the combined series; `out`'s range is then
+    /// recomputed.
     pub fn combine(&self, other: &EeUtilGraph, out: &mut EeUtilGraph) {
-        // SAFETY: three live graphs; `out` is distinct from the other two (a `&mut`)
-        unsafe { combine(self, other, out) }
+        let count = self.len().min(other.len());
+        for i in 0..count {
+            let series = EeUtilGraph::combined(self.series(i), other.series(i));
+            out.add_series(&series);
+        }
+        out.recompute();
     }
 
     /// One series of `CombineGraph`: the sum of both series' values at every x either has (a missing value is 0).
@@ -288,8 +271,7 @@ impl EeUtilGraph {
     /// `PruneGraph`: every series reduced to one point per x, the highest y (the first such point in order).
     pub fn prune(&mut self) {
         let mut pruned = Vec::with_capacity(self.series.len());
-        for &s in &self.series {
-            let source = self.at_ptr(s);
+        for source in &self.series {
             let mut series = source.clone();
             series.clear();
             let mut xs: Vec<c_long> = Vec::new();
@@ -314,273 +296,6 @@ impl EeUtilGraph {
         }
         self.recompute();
     }
-}
-
-/// `CombineGraph(in, out)`: per series index of both, `out` gets the combined series; `out`'s range is then
-/// recomputed. `out` may be either input (it only grows past the series read).
-///
-/// # Safety
-/// The three pointers are live graphs; `this` and `other` are not changed.
-unsafe fn combine(this: *const EeUtilGraph, other: *const EeUtilGraph, out: *mut EeUtilGraph) {
-    let count = (*this).len().min((*other).len());
-    for i in 0..count {
-        let series = EeUtilGraph::combined((*this).series(i), (*other).series(i));
-        (*out).add_series(&series);
-    }
-    (*out).recompute();
-}
-
-// ---- the C interface (tests/util/UGraph.h, the golden driver's classes)
-
-/// `UGraphSeries()`.
-#[no_mangle]
-pub extern "C" fn ee_util_series_new() -> *mut EeUtilSeries {
-    boxed(EeUtilSeries::default())
-}
-
-/// The implicit copy constructor.
-///
-/// # Safety
-/// `source` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_clone(source: *const EeUtilSeries) -> *mut EeUtilSeries {
-    boxed((*source).clone())
-}
-
-/// The destructor.
-///
-/// # Safety
-/// `series` came from `ee_util_series_new`/`_clone` and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_free(series: *mut EeUtilSeries) {
-    if !series.is_null() {
-        drop(Box::from_raw(series));
-    }
-}
-
-/// `operator=`.
-///
-/// # Safety
-/// Both are live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_assign(series: *mut EeUtilSeries, source: *const EeUtilSeries) {
-    if !std::ptr::eq(series, source) {
-        *series = (*source).clone();
-    }
-}
-
-/// `AddDataPoint`.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_add_point(series: *mut EeUtilSeries, x: c_long, y: c_long) {
-    (*series).add_point(EeUtilPoint { x, y });
-}
-
-/// `ClearAllDataPoints`.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_clear(series: *mut EeUtilSeries) {
-    (*series).clear();
-}
-
-/// `GetDataPoint`: the point's address (valid until the series changes).
-///
-/// # Safety
-/// `series` is a live series; `index` is below its point count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_point(series: *const EeUtilSeries, index: c_ulong) -> *const EeUtilPoint {
-    &(&(*series).points)[index as usize]
-}
-
-/// `GetDataPointCount`.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_count(series: *const EeUtilSeries) -> c_ulong {
-    (*series).points.len() as c_ulong
-}
-
-/// `RemoveDataPoint` (the range stays).
-///
-/// # Safety
-/// `series` is a live series; `index` is below its point count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_remove_point(series: *mut EeUtilSeries, index: c_ulong) {
-    (*series).points.remove(index as usize);
-}
-
-/// `GetColor`: the colour's address (a `GEColor`).
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_color(series: *const EeUtilSeries) -> *const EeUtilColor {
-    &(*series).color
-}
-
-/// `SetColor`.
-///
-/// # Safety
-/// `series` is a live series; `color` points at three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_set_color(series: *mut EeUtilSeries, color: *const EeUtilColor) {
-    (*series).color = *color;
-}
-
-/// `GetIsEnabled`.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_enabled(series: *const EeUtilSeries) -> bool {
-    (*series).enabled
-}
-
-/// `SetIsEnabled`.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_set_enabled(series: *mut EeUtilSeries, enabled: bool) {
-    (*series).enabled = enabled;
-}
-
-/// `GetMinX`/`GetMaxX`/`GetMinY`/`GetMaxY`: the range's address.
-///
-/// # Safety
-/// `series` is a live series.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_series_range(series: *const EeUtilSeries) -> *const EeUtilRange {
-    &(*series).range
-}
-
-/// `UGraph()`.
-#[no_mangle]
-pub extern "C" fn ee_util_graph_new() -> *mut EeUtilGraph {
-    Box::into_raw(Box::default())
-}
-
-/// The implicit copy constructor.
-///
-/// # Safety
-/// `source` is a live graph.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_clone(source: *const EeUtilGraph) -> *mut EeUtilGraph {
-    Box::into_raw(Box::new((*source).clone()))
-}
-
-/// The destructor: the graph and its series.
-///
-/// # Safety
-/// `graph` came from `ee_util_graph_new`/`_clone` and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_free(graph: *mut EeUtilGraph) {
-    if !graph.is_null() {
-        drop(Box::from_raw(graph));
-    }
-}
-
-/// `operator=` (series and range).
-///
-/// # Safety
-/// Both are live graphs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_assign(graph: *mut EeUtilGraph, source: *const EeUtilGraph) {
-    if !std::ptr::eq(graph, source) {
-        (*graph).assign(&*source);
-    }
-}
-
-/// `AddSeries`.
-///
-/// # Safety
-/// `graph` and `series` are live (the series is not one of the graph's own: the C++ view copies it first).
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_add_series(graph: *mut EeUtilGraph, series: *const EeUtilSeries) {
-    let copy = (*series).clone();
-    (*graph).add_series(&copy);
-}
-
-/// `ClearAllSeries`.
-///
-/// # Safety
-/// `graph` is a live graph.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_clear(graph: *mut EeUtilGraph) {
-    (*graph).clear();
-}
-
-/// `CombineGraph`.
-///
-/// # Safety
-/// The three are live graphs (`out` may be either of the others).
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_combine(
-    graph: *const EeUtilGraph,
-    other: *const EeUtilGraph,
-    out: *mut EeUtilGraph,
-) {
-    combine(graph, other, out);
-}
-
-/// `GetSeries`: the address of the series' slot, which the C++ reads as a `UGraphSeries` (valid until the graph
-/// changes).
-///
-/// # Safety
-/// `graph` is a live graph; `index` is below its series count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_series(graph: *const EeUtilGraph, index: c_ulong) -> *const *mut EeUtilSeries {
-    &(&(*graph).series)[index as usize]
-}
-
-/// `GetSeriesCount`.
-///
-/// # Safety
-/// `graph` is a live graph.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_count(graph: *const EeUtilGraph) -> c_ulong {
-    (*graph).len() as c_ulong
-}
-
-/// The range's address.
-///
-/// # Safety
-/// `graph` is a live graph.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_range(graph: *const EeUtilGraph) -> *const EeUtilRange {
-    &(*graph).range
-}
-
-/// `PruneGraph`.
-///
-/// # Safety
-/// `graph` is a live graph.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_prune(graph: *mut EeUtilGraph) {
-    (*graph).prune();
-}
-
-/// `RemoveSeries`.
-///
-/// # Safety
-/// `graph` is a live graph; `index` is below its series count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_remove_series(graph: *mut EeUtilGraph, index: c_ulong) {
-    (*graph).remove_series(index as usize);
-}
-
-/// `SetIsSeriesEnabled`.
-///
-/// # Safety
-/// `graph` is a live graph; `index` is below its series count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_graph_set_enabled(graph: *mut EeUtilGraph, index: c_ulong, enabled: bool) {
-    (*graph).set_enabled(index as usize, enabled);
 }
 
 #[cfg(test)]
@@ -633,13 +348,13 @@ mod tests {
         b.add_series(&s);
         b.add_series(&s); // a has one series: one combined
         let mut out = EeUtilGraph::default();
-        unsafe { combine(&a, &b, &mut out) };
+        a.combine(&b, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out.series(0).points, vec![p(0, 1), p(5, 101), p(10, 102)]);
         assert_eq!(out.range, EeUtilRange { min_x: 0, max_x: 10, min_y: 1, max_y: 102 });
         // combining into an input
-        let a_ptr: *mut EeUtilGraph = &mut a;
-        unsafe { combine(a_ptr, &b, a_ptr) };
+        let a_copy = a.clone();
+        a_copy.combine(&b, &mut a);
         assert_eq!(a.len(), 2);
 
         let mut g = EeUtilGraph::default();

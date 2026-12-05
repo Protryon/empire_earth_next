@@ -11,7 +11,7 @@ use std::os::raw::c_long;
 
 use super::*;
 use crate::astar::cm::EeAStarCmTable;
-use crate::cp::lists::{self, EeCpDangerZone};
+use crate::cp::lists::EeCpDangerZone;
 use crate::cp::place_game::{self as pg, EeCpPlaceIo};
 use crate::cp::place_host::EeCpUnitInfo;
 use crate::cp::player_game::{self as pl, ctx_of};
@@ -32,7 +32,10 @@ pub const EE_AI_NEXT_HOST_NEAREST_AREA: i32 = 75;
 
 fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game
-    unsafe { crate::ai::units_bind::tech_ops::next(op, a, b).unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, out)) }
+    unsafe {
+        crate::ai::units_bind::tech_ops::next(op, a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, out))
+    }
 }
 
 /// One of the computer player's host operations (ee_sim::cp's EE_CP_PLAYER_*, EE_CP_CENTER_*).
@@ -87,7 +90,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
                 return Some(0);
             }
             let p = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
-            let q = crate::astar::area_ops::ee_astar_area_closest_hull_point(crate::astar::cm_io::area(area as u64), p);
+            let q = crate::astar::area_ops::closest_hull_point(crate::astar::cm_io::area(area as u64), p);
             *out64 = q.x as i64;
             *out64.add(1) = q.y as i64;
             1
@@ -138,7 +141,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             // SAFETY: the caller's three i64; the table's live forest
             let p = unsafe {
                 if *out64.add(2) != 0 {
-                    let q = crate::astar::area_ops::ee_astar_area_closest_hull_point(
+                    let q = crate::astar::area_ops::closest_hull_point(
                         crate::astar::cm_io::area(h),
                         crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long },
                     );
@@ -203,8 +206,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             let ctx = unsafe { ctx_of(me as u64) };
             match a {
                 0 => player_op(me, pl::EE_CP_PLAYER_TOTAL_POPULATION, 0, &[1, 0]),
-                // SAFETY: the live computer player (its own GetPopulationLimit)
-                1 => (unsafe { pl::ee_cp_pl_population_limit(me as u64, 0) }) as i64,
+                1 => pl::ee_cp_pl_population_limit(me as u64, 0) as i64,
                 2 => player_op(me, pl::EE_CP_PLAYER_TOTAL_POPULATION, 0, &[1, 1]),
                 3 => player_op(me, pg::EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]),
                 // SAFETY: the player's record
@@ -216,20 +218,22 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_RC => {
             // SAFETY: as above; the caller's record
             let ctx = unsafe { ctx_of(me as u64) };
-            unsafe { pg::ee_cp_center_info(&ctx, a as usize, out64) };
+            let info = pg::center_info(&ctx, a as usize);
+            // SAFETY: the caller's 3-word out buffer
+            unsafe { std::slice::from_raw_parts_mut(out64, 3).copy_from_slice(&info) };
             0
         }
         EE_AI_NEXT_HOST_RC_UNIT => {
             // SAFETY: as above
             let ctx = unsafe { ctx_of(me as u64) };
-            unsafe { pg::ee_cp_center_unit(&ctx, a as usize, b as usize) as i64 }
+            pg::center_unit(&ctx, a as usize, b as usize) as i64
         }
         EE_AI_NEXT_HOST_RC_CENTER => {
             // SAFETY: as above
             let ctx = unsafe { ctx_of(me as u64) };
             let mut tile = [0i32; 2];
+            pg::center_get_center_at(&ctx, a as usize, &mut tile);
             unsafe {
-                pg::ee_cp_center_get_center_at(&ctx, a as usize, tile.as_mut_ptr());
                 *out64 = tile[0] as i64;
                 *out64.add(1) = tile[1] as i64;
             }
@@ -238,17 +242,14 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_GOAL_UNIT => {
             let g = a as u64;
             if b == 1 {
-                let mut r: crate::combat::goal_attack::EeCombatAttackGoal = unsafe { std::mem::zeroed() };
-                // SAFETY: the live attack goal (`Attack().target`)
-                unsafe { crate::combat::goal_attack::ee_combat_attack_get(g, &mut r) };
-                r.target as i64
+                crate::combat::goal_attack::attack_of(g).target as i64
             } else {
                 let what = if b == 0 {
                     crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS
                 } else {
                     crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS
                 };
-                let mut io: crate::units::rust_goal::EeUnitsGoalIo = unsafe { std::mem::zeroed() };
+                let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
                 // SAFETY: the live goal (GetGatherResource, GetBuildTarget)
                 unsafe {
                     crate::units::goal_obj::ee_units_goal_call(
@@ -263,12 +264,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_NEXT_HOST_DANGER_COUNT => {
             // SAFETY: the player's record
-            unsafe { lists::ee_cp_zone_count(ctx_of(me as u64).fields) as i64 }
+            unsafe { ctx_of(me as u64) }.record().lists().zones.len() as i64
         }
         EE_AI_NEXT_HOST_DANGER => {
             // SAFETY: as above; the caller's record
             unsafe {
-                let z = lists::ee_cp_zone_at(ctx_of(me as u64).fields, a as usize);
+                let z = ctx_of(me as u64).record().lists().zones[a as usize];
                 *out64 = z.x as i64;
                 *out64.add(1) = z.y as i64;
                 *out64.add(2) = z.time as i64;
@@ -278,12 +279,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_DANGER_ADD => {
             let z = EeCpDangerZone { x: a as c_long, y: b as c_long, time: c as _ };
             // SAFETY: the player's record
-            unsafe { lists::ee_cp_zone_push(ctx_of(me as u64).fields, z) };
+            unsafe { ctx_of(me as u64) }.record().lists_mut().zones.push(z);
             0
         }
         EE_AI_NEXT_HOST_DANGER_ERASE => {
             // SAFETY: as above
-            unsafe { lists::ee_cp_zone_erase(ctx_of(me as u64).fields, a as usize) };
+            unsafe { ctx_of(me as u64) }.record().lists_mut().zones.remove(a as usize);
             0
         }
         EE_AI_NEXT_HOST_ORDER => {

@@ -173,47 +173,36 @@ pub fn compose<H: Round>(h: &mut H, op: u32, a: i64) -> Option<i64> {
 // ---- the C ABI (the C++ members forward here with their round host, `EESMRoundHost(this)`)
 
 /// `EEScenarioManager::~EEScenarioManager`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_manager_destroy(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_manager_destroy(mut host: EeScenarioRoundHost) {
     destroy(&mut host);
 }
 
 /// `EEScenarioManager::AddV134Effect` (`effect` the `const EESMEffect*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_add_pending(mut host: EeScenarioRoundHost, effect: *const c_void) {
+pub fn ee_scenario_add_pending(mut host: EeScenarioRoundHost, effect: *const c_void) {
     add_pending(&mut host, effect as usize as i64);
 }
 
 /// `EEScenarioManager::SetTimedEffectHasRun` (`effect` the `EESMEffect*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_set_timed_has_run(mut host: EeScenarioRoundHost, effect: *const c_void, flag: bool) {
+pub fn ee_scenario_set_timed_has_run(mut host: EeScenarioRoundHost, effect: *const c_void, flag: bool) {
     set_timed_has_run(&mut host, effect as usize as i64, flag);
 }
 
 /// `EEScenarioManager::MoveCameraToStart`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost) {
     move_camera_to_start(&mut host);
 }
 
 /// `EEScenarioManager::ObjectChanged`: the object's parent set (`parent`) or its conditions renamed.
-///
-/// # Safety
-/// As `ee_scenario_list_set_parent` and `ee_scenario_list_rename_object_conditions`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_object_changed(
-    host: *const crate::scenario::lists::EeScenarioListHost,
+pub fn object_changed(
+    host: &crate::scenario::lists::EeScenarioListHost,
     object: *mut c_void,
     parent: bool,
     value: c_long,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if parent {
-            crate::scenario::lists::ee_scenario_list_set_parent(host, object, value);
-        } else {
-            crate::scenario::lists::ee_scenario_list_rename_object_conditions(host, object);
-        }
+    if parent {
+        crate::scenario::lists::host_set_parent(host, object, value);
+    } else {
+        crate::scenario::lists::host_rename_object_conditions(host, object);
     }
 }
 

@@ -29,9 +29,9 @@ const LEAST: f32 = 0.1;
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn hurricane<H: Effect3DHost, R: Raster>(
+pub(crate) fn hurricane<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -41,8 +41,8 @@ pub(crate) unsafe fn hurricane<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
             let animation = h.animation();
-            unsafe {
-                let o = &mut (*r).orbit;
+            {
+                let o = &mut r.orbit;
                 o.frame = animation.start;
                 o.time = 0.0;
                 o.spawn_time = 0.0;
@@ -51,28 +51,32 @@ pub(crate) unsafe fn hurricane<H: Effect3DHost, R: Raster>(
                 copy_orbitals(r, h, false);
             }
             let location = h.unit_location();
-            unsafe { (*r).transformation = location };
-            h.move_to();
-            unsafe { (*r).bounding_radius = g.size };
+            r.transformation = location;
+            h.move_to(ee_base::math::types::Ge3DPoint {
+                x: r.transformation.x(),
+                y: r.transformation.y(),
+                z: r.transformation.z(),
+            });
+            r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    let o = &mut (*r).orbit;
+                {
+                    let o = &mut r.orbit;
                     o.draw_frame = o.frame;
                     o.draw_scale = o.scale;
-                    let t = (*r).transformation;
-                    (*r).aged.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                    let t = r.transformation;
+                    r.aged.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                     keep_angles(r);
                 }
                 h.queue(4);
             }
             result
         }
-        EeGfxEffect3DOp::DrawPass6 => unsafe { draw(r, g, h, x) },
-        EeGfxEffect3DOp::Step => unsafe { step(r, g, h) },
+        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
+        EeGfxEffect3DOp::Step => step(r, g, h),
         _ => 0,
     }
 }
@@ -81,17 +85,17 @@ pub(crate) unsafe fn hurricane<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `hurricane`.
-unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     let mut result = 0;
     // SAFETY (every access below): the function's contract
-    let (old, mut time) = unsafe { ((*r).orbit.frame, (*r).orbit.time) };
+    let (old, mut time) = (r.orbit.frame, r.orbit.time);
     let mut frame = old;
     let elapsed = g.tick_time;
     let animation = h.animation();
     let start = frame == animation.start && time == 0.0;
     if g.unit_hit_points == 0 {
-        unsafe {
-            let o = &mut (*r).orbit;
+        {
+            let o = &mut r.orbit;
             if o.scale <= LEAST {
                 result = 7;
             } else {
@@ -101,10 +105,10 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         }
         return result;
     }
-    unsafe {
-        (*r).aged.age += elapsed / g.duration as f32;
-        let o = &mut (*r).orbit;
-        if (*r).aged.age < 0.3 {
+    {
+        r.aged.age += elapsed / g.duration as f32;
+        let o = &mut r.orbit;
+        if r.aged.age < 0.3 {
             let grown = elapsed / 2000.0 + o.scale;
             o.scale = if 1.0 < grown { 1.0 } else { grown };
         } else {
@@ -112,18 +116,22 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         }
     }
     let location = h.unit_location();
-    unsafe { (*r).transformation = location };
-    h.move_to();
+    r.transformation = location;
+    h.move_to(ee_base::math::types::Ge3DPoint {
+        x: r.transformation.x(),
+        y: r.transformation.y(),
+        z: r.transformation.z(),
+    });
     time = elapsed + time;
-    let spawn = unsafe {
-        (*r).orbit.spawn_time -= elapsed;
-        (*r).orbit.spawn_time
+    let spawn = {
+        r.orbit.spawn_time -= elapsed;
+        r.orbit.spawn_time
     };
     if spawn <= 0.0 && g.has_linked1 {
         let point = spawn_point(h, old);
         result = h.spawn(&point);
         let spread = (0.5 - random()) * g.int_param2 as f32 + g.int_param1 as f32;
-        unsafe { (*r).orbit.spawn_time = spread };
+        r.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;
     if time >= frame_time {
@@ -132,9 +140,9 @@ unsafe fn step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
         // a graphic without frames in animation 13: frame 0 (the C++ divided by zero)
         frame = frame.wrapping_add(old).checked_rem(animation.frame_count).unwrap_or(0);
     }
-    unsafe {
-        (*r).orbit.time = time;
-        (*r).orbit.frame = frame;
+    {
+        r.orbit.time = time;
+        r.orbit.frame = frame;
         update_orbitals(r, g.tick_seconds);
     }
     h.animation_sound(frame, start || frame != old);
@@ -159,12 +167,7 @@ fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32) -> ee_base::math::types::
 ///
 /// # Safety
 /// As `hurricane`.
-unsafe fn draw<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) -> i32 {
     let model = h.model();
     let culling = x.get_culling();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -174,8 +177,7 @@ unsafe fn draw<H: Effect3DHost, R: Raster>(
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     // SAFETY (every access below): the function's contract
-    let (location, draw_frame, draw_scale) =
-        unsafe { ((*r).aged.location, (*r).orbit.draw_frame, (*r).orbit.draw_scale) };
+    let (location, draw_frame, draw_scale) = (r.aged.location, r.orbit.draw_frame, r.orbit.draw_scale);
     let mut t = identity();
     t.m[0][3] = location.x;
     t.m[1][3] = location.y;
@@ -183,7 +185,7 @@ unsafe fn draw<H: Effect3DHost, R: Raster>(
     x.model_transform(model, &t);
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size * draw_scale);
-    unsafe { turn_orbitals(r, x) };
+    turn_orbitals(r, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
     x.model_prepare(model);
@@ -197,16 +199,12 @@ unsafe fn draw<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// `r` is a live record.
-pub(crate) unsafe fn load_hurricane<H: Effect3DHost, F: EffectFile>(
-    r: *mut EeGfxEffectRecord,
-    f: &mut F,
-    h: &mut H,
-) -> i32 {
+pub(crate) fn load_hurricane<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
     h.load_media();
     // SAFETY (every access below): the function's contract
-    unsafe {
+    {
         copy_orbitals(r, h, false);
-        let o = &mut (*r).orbit;
+        let o = &mut r.orbit;
         let mut res = f.read_f32(&mut o.time);
         if res == OK {
             res = f.read_u32(&mut o.frame);
@@ -215,10 +213,10 @@ pub(crate) unsafe fn load_hurricane<H: Effect3DHost, F: EffectFile>(
             res = f.read_f32(&mut o.spawn_time);
         }
         if res == OK {
-            res = f.read_f32(&mut (*r).aged.age);
+            res = f.read_f32(&mut r.aged.age);
         }
         if res == OK {
-            res = f.read_f32(&mut (*r).orbit.scale);
+            res = f.read_f32(&mut r.orbit.scale);
         }
         res
     }

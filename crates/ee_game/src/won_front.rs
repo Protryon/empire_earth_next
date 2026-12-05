@@ -1080,13 +1080,3 @@ mod imp {
 /// The game's WON front-end screens host function (`EeWonFrontHostFn`).
 #[cfg(not(test))]
 pub(crate) use imp::front_host;
-
-#[cfg(test)]
-pub(crate) unsafe extern "C" fn front_host(
-    _op: ee_won_lobby::wonfront::EeWonFrontOp,
-    _a: isize,
-    _b: isize,
-    _c: isize,
-) -> isize {
-    0
-}

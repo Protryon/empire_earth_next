@@ -333,8 +333,7 @@ fn hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
 ///
 /// # Safety
 /// `call` must point to a writable record, `host` to a valid table whose callbacks may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_compute_damage(
+pub unsafe fn ee_combat_compute_damage(
     call: *mut EeCombatDamageCall,
     unit: u64,
     target: u64,

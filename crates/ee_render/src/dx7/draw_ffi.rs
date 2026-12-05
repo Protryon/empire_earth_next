@@ -962,12 +962,7 @@ pub unsafe extern "C" fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, 
 ///
 /// # Safety
 /// As [`ee_dx7r_draw_text`]; `ge_rect` points at four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_draw_text_clipped(
-    text: Handle,
-    ge_rect: *const [f32; 4],
-    surface: *mut c_void,
-) -> c_long {
+pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f32; 4], surface: *mut c_void) -> c_long {
     use ee_base::math::um::floor;
     // SAFETY: the caller's contract
     let [bottom, left, right, top] = unsafe { *ge_rect };

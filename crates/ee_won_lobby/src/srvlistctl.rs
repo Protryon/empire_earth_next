@@ -171,14 +171,12 @@ pub(crate) fn cfg_call_of(v: isize) -> Option<EeWonLobbyCtlCfg> {
 }
 
 /// `ServerListCtrl::InitColumnMap` (WONLobbyPrv.cpp's start-up).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_init_columns() {
+pub fn ee_won_lobbyctl_init_columns() {
     init_column_map();
 }
 
 /// The EE game's column `which` (0 Epoch, 1 MapType) defined (EELobbyGlueHost.cpp's `SetColumnHandlers`).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyctl_ee_column(which: i32) {
+pub fn ee_won_lobbyctl_ee_column(which: i32) {
     define_ee_column(which != 0);
 }
 

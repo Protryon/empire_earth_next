@@ -273,13 +273,11 @@ fn prepare(socket: c_int) {
     let _ = s.set_nosigpipe(true);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketStartup() -> i32 {
+pub unsafe fn PlatSocketStartup() -> i32 {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketCleanup() -> i32 {
+pub unsafe fn PlatSocketCleanup() -> i32 {
     1
 }
 
@@ -288,8 +286,7 @@ pub unsafe extern "C" fn PlatSocketLastError() -> u32 {
     SOCKET_ERROR.with(Cell::get)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketOpen(kind: i32) -> PlatSocket {
+pub unsafe fn PlatSocketOpen(kind: i32) -> PlatSocket {
     let socket =
         libc::socket(libc::AF_INET, if kind == PLAT_SOCKET_STREAM { libc::SOCK_STREAM } else { libc::SOCK_DGRAM }, 0);
     if socket < 0 {
@@ -303,8 +300,7 @@ pub unsafe extern "C" fn PlatSocketOpen(kind: i32) -> PlatSocket {
     socket as PlatSocket
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketClose(socket: PlatSocket) -> i32 {
+pub unsafe fn PlatSocketClose(socket: PlatSocket) -> i32 {
     {
         let mut state = POLL.lock().unwrap();
         if state.registrations.remove(&fd(socket)).is_some() {
@@ -318,8 +314,7 @@ pub unsafe extern "C" fn PlatSocketClose(socket: PlatSocket) -> i32 {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketBind(socket: PlatSocket, address: *const PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketBind(socket: PlatSocket, address: *const PlatSockAddrIn) -> i32 {
     let native = to_native(address);
     if libc::bind(fd(socket), (&raw const native).cast(), SOCKADDR_SIZE) == 0 {
         1
@@ -328,8 +323,7 @@ pub unsafe extern "C" fn PlatSocketBind(socket: PlatSocket, address: *const Plat
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketListen(socket: PlatSocket, backlog: i32) -> i32 {
+pub unsafe fn PlatSocketListen(socket: PlatSocket, backlog: i32) -> i32 {
     let backlog = if backlog == PLAT_SOCKET_MAX_BACKLOG { libc::SOMAXCONN } else { backlog };
     if libc::listen(fd(socket), backlog) == 0 {
         1
@@ -338,8 +332,7 @@ pub unsafe extern "C" fn PlatSocketListen(socket: PlatSocket, backlog: i32) -> i
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketAccept(socket: PlatSocket, peer: *mut PlatSockAddrIn) -> PlatSocket {
+pub unsafe fn PlatSocketAccept(socket: PlatSocket, peer: *mut PlatSockAddrIn) -> PlatSocket {
     let mut native = sockaddr_in_zeroed();
     let mut length = SOCKADDR_SIZE;
     let accepted = libc::accept(fd(socket), (&raw mut native).cast(), &mut length);
@@ -359,8 +352,7 @@ pub unsafe extern "C" fn PlatSocketAccept(socket: PlatSocket, peer: *mut PlatSoc
     accepted as PlatSocket
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketConnect(socket: PlatSocket, address: *const PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketConnect(socket: PlatSocket, address: *const PlatSockAddrIn) -> i32 {
     let native = to_native(address);
     loop {
         if libc::connect(fd(socket), (&raw const native).cast(), SOCKADDR_SIZE) == 0 {
@@ -372,8 +364,7 @@ pub unsafe extern "C" fn PlatSocketConnect(socket: PlatSocket, address: *const P
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetName(socket: PlatSocket, out: *mut PlatSockAddrIn) -> i32 {
+pub unsafe fn PlatSocketGetName(socket: PlatSocket, out: *mut PlatSockAddrIn) -> i32 {
     let mut native = sockaddr_in_zeroed();
     let mut length = SOCKADDR_SIZE;
     if libc::getsockname(fd(socket), (&raw mut native).cast(), &mut length) != 0 {
@@ -383,8 +374,7 @@ pub unsafe extern "C" fn PlatSocketGetName(socket: PlatSocket, out: *mut PlatSoc
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketShutdown(socket: PlatSocket, how: i32) -> i32 {
+pub unsafe fn PlatSocketShutdown(socket: PlatSocket, how: i32) -> i32 {
     let how = match how {
         PLAT_SOCKET_SHUT_RECEIVE => libc::SHUT_RD,
         PLAT_SOCKET_SHUT_SEND => libc::SHUT_WR,
@@ -419,8 +409,7 @@ pub fn ready_of(revents: i16, mask: u32) -> u32 {
     ready & mask
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketWait(socket: PlatSocket, mask: u32, timeout_ms: u32) -> i32 {
+pub unsafe fn PlatSocketWait(socket: PlatSocket, mask: u32, timeout_ms: u32) -> i32 {
     let mut pollfd = libc::pollfd { fd: fd(socket), events: 0, revents: 0 };
     if mask & PLAT_SOCKET_WAIT_READ != 0 {
         pollfd.events |= libc::POLLIN;
@@ -467,8 +456,7 @@ pub unsafe extern "C" fn PlatSocketWait(socket: PlatSocket, mask: u32, timeout_m
     ready_of(pollfd.revents, mask) as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSend(socket: PlatSocket, data: *const c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketSend(socket: PlatSocket, data: *const c_void, length: u32) -> i32 {
     loop {
         let sent = libc::send(fd(socket), data, length as usize, SEND_FLAGS);
         if sent >= 0 {
@@ -499,23 +487,15 @@ unsafe fn receive(socket: PlatSocket, call: impl Fn() -> isize) -> i32 {
     read as i32
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketRecv(socket: PlatSocket, data: *mut c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketRecv(socket: PlatSocket, data: *mut c_void, length: u32) -> i32 {
     receive(socket, || libc::recv(fd(socket), data, length as usize, 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketPeek(socket: PlatSocket, data: *mut c_void, length: u32) -> i32 {
+pub unsafe fn PlatSocketPeek(socket: PlatSocket, data: *mut c_void, length: u32) -> i32 {
     receive(socket, || libc::recv(fd(socket), data, length as usize, libc::MSG_PEEK))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSendTo(
-    socket: PlatSocket,
-    data: *const c_void,
-    length: u32,
-    to: *const PlatSockAddrIn,
-) -> i32 {
+pub unsafe fn PlatSocketSendTo(socket: PlatSocket, data: *const c_void, length: u32, to: *const PlatSockAddrIn) -> i32 {
     let native = to_native(to);
     loop {
         let sent =
@@ -530,13 +510,7 @@ pub unsafe extern "C" fn PlatSocketSendTo(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketRecvFrom(
-    socket: PlatSocket,
-    data: *mut c_void,
-    length: u32,
-    from: *mut PlatSockAddrIn,
-) -> i32 {
+pub unsafe fn PlatSocketRecvFrom(socket: PlatSocket, data: *mut c_void, length: u32, from: *mut PlatSockAddrIn) -> i32 {
     let mut native = sockaddr_in_zeroed();
     let native_ptr: *mut libc::sockaddr_in = &mut native;
     let mut size = SOCKADDR_SIZE;
@@ -548,8 +522,7 @@ pub unsafe extern "C" fn PlatSocketRecvFrom(
     read
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSelectEvent(socket: PlatSocket, event: *mut PlatEvent, mask: u32) -> i32 {
+pub unsafe fn PlatSocketSelectEvent(socket: PlatSocket, event: *mut PlatEvent, mask: u32) -> i32 {
     let mut state = POLL.lock().unwrap();
     if mask == 0 || event.is_null() {
         state.registrations.remove(&fd(socket));

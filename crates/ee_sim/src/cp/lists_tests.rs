@@ -1,26 +1,22 @@
 //! The computer player's lists: the centres' records and their addresses, the digests (the forwarders run over the
 //! game's host: the PLCE captures of the placement and oracle profiles check them).
 
-use super::fields::EeCpFields;
 use super::lists::*;
-
-fn record() -> EeCpFields {
-    EeCpFields { mLists: Box::into_raw(Box::<EeCpLists>::default()) as usize as u64, ..Default::default() }
-}
 
 #[test]
 fn centres_are_listed_at_either_end_and_keep_their_address() {
-    let f = record();
+    let mut l = EeCpLists::default();
     let a = new_center();
     let b = new_center();
-    // SAFETY: the test's record and new centres
+    // SAFETY: the test's new centres
     unsafe {
-        list_center(&f, a, false);
-        list_center(&f, b, true);
-        assert_eq!(handles(&f), vec![b, a]);
+        l.list_center(a, false);
+        l.list_center(b, true);
         center(a).units.push(7);
-        assert_eq!(lists(&f).centers[1].units, vec![7]);
     }
+    assert_eq!(l.handles().collect::<Vec<_>>(), vec![b, a]);
+    assert_eq!(l.handle_at(1), a);
+    assert_eq!(l.centers[1].units, vec![7]);
 }
 
 #[test]

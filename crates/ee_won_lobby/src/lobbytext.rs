@@ -525,8 +525,7 @@ pub(crate) fn status_string(status: i32) -> isize {
 }
 
 /// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
-#[no_mangle]
-pub extern "C" fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
+pub fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
     status_string(status) as *mut EeWonGstr
 }
 
@@ -734,8 +733,7 @@ static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::Ato
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Registers `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbytext_dialog_at(logic_dialogs: usize, combo_edit: usize) {
+pub fn ee_won_lobbytext_dialog_at(logic_dialogs: usize, combo_edit: usize) {
     use std::sync::atomic::Ordering::Release;
     COMBO_EDIT_AT.store(combo_edit, Release);
     LOGIC_DIALOGS_AT.store(logic_dialogs, Release);

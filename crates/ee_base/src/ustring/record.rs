@@ -21,7 +21,7 @@ use std::ffi::{c_char, c_int, c_ulong, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::plat_core::string::{PlatMbsLwr, PlatMbsUpr, PlatStrICmp, PlatStrNICmp};
+use crate::plat_core::string::{PlatMbsLwr, PlatMbsUpr};
 use crate::plat_core::utf8;
 
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
@@ -110,8 +110,7 @@ pub fn compare_count(a: &[u8], b: &[u8], n: usize) -> c_int {
 ///
 /// # Safety
 /// `s` points at a record to initialise (its old contents are ignored).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_init(s: *mut EeUString) {
+pub unsafe fn ee_ustring_init(s: *mut EeUString) {
     ee_ustring_init_capacity(s, DEFAULT_ALLOCATION.load(Ordering::Relaxed) as c_ulong);
 }
 
@@ -119,8 +118,7 @@ pub unsafe extern "C" fn ee_ustring_init(s: *mut EeUString) {
 ///
 /// # Safety
 /// As [`ee_ustring_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_init_capacity(s: *mut EeUString, capacity: c_ulong) {
+pub unsafe fn ee_ustring_init_capacity(s: *mut EeUString, capacity: c_ulong) {
     (*s).capacity = capacity;
     (*s).string = allocate(capacity);
     (*s).length = 0;
@@ -131,8 +129,7 @@ pub unsafe extern "C" fn ee_ustring_init_capacity(s: *mut EeUString, capacity: c
 ///
 /// # Safety
 /// As [`ee_ustring_init`]; `source` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_init_copy(s: *mut EeUString, source: *const EeUString) {
+pub unsafe fn ee_ustring_init_copy(s: *mut EeUString, source: *const EeUString) {
     (*s).length = (*source).length;
     (*s).capacity = (*source).capacity;
     (*s).string = allocate((*s).capacity);
@@ -145,8 +142,7 @@ pub unsafe extern "C" fn ee_ustring_init_copy(s: *mut EeUString, source: *const 
 ///
 /// # Safety
 /// As [`ee_ustring_init`]; `source` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_init_text(s: *mut EeUString, source: *const c_char) {
+pub unsafe fn ee_ustring_init_text(s: *mut EeUString, source: *const c_char) {
     (*s).length = strlen(source);
     (*s).capacity = (*s).length + 1;
     (*s).string = allocate((*s).capacity);
@@ -157,15 +153,13 @@ pub unsafe extern "C" fn ee_ustring_init_text(s: *mut EeUString, source: *const 
 ///
 /// # Safety
 /// `s` is a live record; it is dead afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_free(s: *mut EeUString) {
+pub unsafe fn ee_ustring_free(s: *mut EeUString) {
     release((*s).string, (*s).capacity);
     (*s).string = ptr::null_mut();
 }
 
 /// `UString::SetDefaultAllocationLength`.
-#[no_mangle]
-pub extern "C" fn ee_ustring_set_default_allocation(length: c_ulong) {
+pub fn ee_ustring_set_default_allocation(length: c_ulong) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
 
@@ -176,8 +170,7 @@ pub extern "C" fn ee_ustring_set_default_allocation(length: c_ulong) {
 ///
 /// # Safety
 /// Both are live records (the same one allowed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_assign(s: *mut EeUString, source: *const EeUString) {
+pub unsafe fn ee_ustring_assign(s: *mut EeUString, source: *const EeUString) {
     let mut size = (*source).capacity;
     if size > (*s).capacity {
         release((*s).string, (*s).capacity);
@@ -199,8 +192,7 @@ pub unsafe extern "C" fn ee_ustring_assign(s: *mut EeUString, source: *const EeU
 ///
 /// # Safety
 /// `s` is a live record, `source` a C string (inside the string's own buffer only if it fits).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_assign_text(s: *mut EeUString, source: *const c_char) {
+pub unsafe fn ee_ustring_assign_text(s: *mut EeUString, source: *const c_char) {
     let n = strlen(source);
     let mut old = None;
     // (a capacity of 0 has a 1-byte buffer: the original's `capacity - 1` wrapped and it wrote past it)
@@ -224,8 +216,7 @@ pub unsafe extern "C" fn ee_ustring_assign_text(s: *mut EeUString, source: *cons
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_at(s: *const EeUString, index: c_int) -> c_char {
+pub unsafe fn ee_ustring_at(s: *const EeUString, index: c_int) -> c_char {
     if index >= 0 && index < (*s).length as c_int {
         return *(*s).string.add(index as usize);
     }
@@ -236,8 +227,7 @@ pub unsafe extern "C" fn ee_ustring_at(s: *const EeUString, index: c_int) -> c_c
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_size_of(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_size_of(s: *const EeUString) -> c_ulong {
     (*s).capacity.wrapping_add(3 * std::mem::size_of::<c_ulong>() as c_ulong)
 }
 
@@ -245,8 +235,7 @@ pub unsafe extern "C" fn ee_ustring_size_of(s: *const EeUString) -> c_ulong {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_bytes_to_save(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_bytes_to_save(s: *const EeUString) -> c_ulong {
     (*s).length.wrapping_add(5)
 }
 
@@ -254,8 +243,7 @@ pub unsafe extern "C" fn ee_ustring_bytes_to_save(s: *const EeUString) -> c_ulon
 ///
 /// # Safety
 /// Both are C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_compare(a: *const c_char, b: *const c_char) -> c_int {
+pub unsafe fn ee_ustring_compare(a: *const c_char, b: *const c_char) -> c_int {
     compare(text(a), text(b))
 }
 
@@ -263,35 +251,15 @@ pub unsafe extern "C" fn ee_ustring_compare(a: *const c_char, b: *const c_char) 
 ///
 /// # Safety
 /// Both are C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_compare_count(a: *const c_char, b: *const c_char, count: c_ulong) -> c_int {
+pub unsafe fn ee_ustring_compare_count(a: *const c_char, b: *const c_char, count: c_ulong) -> c_int {
     compare_count(text(a), text(b), count as usize)
-}
-
-/// `EqualsIgnoreCase`: `PlatStrNICmp` over `count` bytes when `counted`, else `PlatStrICmp`.
-///
-/// # Safety
-/// Both are C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_equals_ignore_case(
-    a: *const c_char,
-    b: *const c_char,
-    counted: bool,
-    count: c_ulong,
-) -> bool {
-    if counted {
-        PlatStrNICmp(a, b, count as usize) == 0
-    } else {
-        PlatStrICmp(a, b) == 0
-    }
 }
 
 /// `ToLower` / `ToUpper` (the platform's in-place case change of UTF-8; the length is not re-measured).
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_change_case(s: *mut EeUString, upper: bool) {
+pub unsafe fn ee_ustring_change_case(s: *mut EeUString, upper: bool) {
     if upper {
         PlatMbsUpr((*s).string.cast());
     } else {
@@ -316,8 +284,7 @@ unsafe fn append(s: *mut EeUString, source: *const c_char, count: impl FnOnce() 
 ///
 /// # Safety
 /// Both are live records (the same one allowed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_append(s: *mut EeUString, source: *const EeUString) {
+pub unsafe fn ee_ustring_append(s: *mut EeUString, source: *const EeUString) {
     append(s, (*source).string, || (*source).length);
 }
 
@@ -325,8 +292,7 @@ pub unsafe extern "C" fn ee_ustring_append(s: *mut EeUString, source: *const EeU
 ///
 /// # Safety
 /// `s` is a live record, `source` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_append_text(s: *mut EeUString, source: *const c_char) {
+pub unsafe fn ee_ustring_append_text(s: *mut EeUString, source: *const c_char) {
     append(s, source, || strlen(source));
 }
 
@@ -334,8 +300,7 @@ pub unsafe extern "C" fn ee_ustring_append_text(s: *mut EeUString, source: *cons
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_compact(s: *mut EeUString) {
+pub unsafe fn ee_ustring_compact(s: *mut EeUString) {
     let fresh = allocate((*s).length + 1);
     let old = ((*s).string, (*s).capacity);
     (*s).capacity = (*s).length + 1;
@@ -364,8 +329,7 @@ unsafe fn resize_for_copy(s: *mut EeUString, count: c_ulong, resize: bool) -> Op
 /// # Safety
 /// Both are live records (the same one allowed: it is read through its pointer, after a resize too, as the
 /// original read it).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_copy(
+pub unsafe fn ee_ustring_copy(
     s: *mut EeUString,
     source: *const EeUString,
     start: c_ulong,
@@ -395,8 +359,7 @@ pub unsafe extern "C" fn ee_ustring_copy(
 ///
 /// # Safety
 /// `s` is a live record, `source` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_copy_text(
+pub unsafe fn ee_ustring_copy_text(
     s: *mut EeUString,
     source: *const c_char,
     start: c_ulong,
@@ -437,13 +400,7 @@ pub unsafe extern "C" fn ee_ustring_copy_text(
 ///
 /// # Safety
 /// `out` is a record to initialise, `s` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_substring(
-    out: *mut EeUString,
-    s: *const EeUString,
-    start: c_ulong,
-    length: c_ulong,
-) {
+pub unsafe fn ee_ustring_substring(out: *mut EeUString, s: *const EeUString, start: c_ulong, length: c_ulong) {
     ee_ustring_init_capacity(out, length.wrapping_add(1));
     ee_ustring_copy(out, s, start, length, 0, false);
 }
@@ -452,13 +409,7 @@ pub unsafe extern "C" fn ee_ustring_substring(
 ///
 /// # Safety
 /// As [`ee_ustring_substring`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_indexed_substring(
-    out: *mut EeUString,
-    s: *const EeUString,
-    first: c_ulong,
-    last: c_ulong,
-) {
+pub unsafe fn ee_ustring_indexed_substring(out: *mut EeUString, s: *const EeUString, first: c_ulong, last: c_ulong) {
     let length = last.wrapping_sub(first);
     ee_ustring_init_capacity(out, length.wrapping_add(2));
     ee_ustring_copy(out, s, first, length.wrapping_add(1), 0, false);
@@ -468,8 +419,7 @@ pub unsafe extern "C" fn ee_ustring_indexed_substring(
 ///
 /// # Safety
 /// `out` is a record to initialise, `left` and `right` live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_concat(out: *mut EeUString, left: *const EeUString, right: *const EeUString) {
+pub unsafe fn ee_ustring_concat(out: *mut EeUString, left: *const EeUString, right: *const EeUString) {
     ee_ustring_init_capacity(out, (*left).length + (*right).length + 1);
     ee_ustring_assign(out, left);
     ee_ustring_append(out, right);
@@ -479,8 +429,7 @@ pub unsafe extern "C" fn ee_ustring_concat(out: *mut EeUString, left: *const EeU
 ///
 /// # Safety
 /// As [`ee_ustring_concat`]; `right` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_concat_text(out: *mut EeUString, left: *const EeUString, right: *const c_char) {
+pub unsafe fn ee_ustring_concat_text(out: *mut EeUString, left: *const EeUString, right: *const c_char) {
     ee_ustring_init_capacity(out, (*left).length + strlen(right) + 1);
     ee_ustring_assign(out, left);
     ee_ustring_append_text(out, right);
@@ -489,14 +438,12 @@ pub unsafe extern "C" fn ee_ustring_concat_text(out: *mut EeUString, left: *cons
 // ------------------------------------------------------------------------------------------- Load and sprintf
 
 /// `USetLegacyTextLoad` (decision D6).
-#[no_mangle]
-pub extern "C" fn ee_ustring_set_legacy_text_load(legacy: bool) {
+pub fn ee_ustring_set_legacy_text_load(legacy: bool) {
     LEGACY_TEXT_LOAD.store(legacy, Ordering::Relaxed);
 }
 
 /// `UIsLegacyTextLoad`.
-#[no_mangle]
-pub extern "C" fn ee_ustring_is_legacy_text_load() -> bool {
+pub fn ee_ustring_is_legacy_text_load() -> bool {
     LEGACY_TEXT_LOAD.load(Ordering::Relaxed)
 }
 
@@ -504,8 +451,7 @@ pub extern "C" fn ee_ustring_is_legacy_text_load() -> bool {
 ///
 /// # Safety
 /// `s` is a live record; the result holds `length + 1` bytes until the next call on `s`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_load_buffer(s: *mut EeUString, length: c_ulong) -> *mut c_char {
+pub unsafe fn ee_ustring_load_buffer(s: *mut EeUString, length: c_ulong) -> *mut c_char {
     release((*s).string, (*s).capacity);
     (*s).capacity = length.wrapping_add(1);
     (*s).string = allocate((*s).capacity);
@@ -518,8 +464,7 @@ pub unsafe extern "C" fn ee_ustring_load_buffer(s: *mut EeUString, length: c_ulo
 ///
 /// # Safety
 /// `s` is a live record (after [`ee_ustring_load_buffer`] with `length` when `read`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_load_end(s: *mut EeUString, read: bool, length: c_ulong) {
+pub unsafe fn ee_ustring_load_end(s: *mut EeUString, read: bool, length: c_ulong) {
     if !read {
         if !(*s).string.is_null() {
             *(*s).string = 0;
@@ -552,8 +497,7 @@ pub(crate) unsafe fn convert_loaded(string: &mut *mut c_char, capacity: &mut c_u
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_format_buffer(s: *mut EeUString, size: c_ulong) -> *mut c_char {
+pub unsafe fn ee_ustring_format_buffer(s: *mut EeUString, size: c_ulong) -> *mut c_char {
     if size <= (*s).capacity {
         return (*s).string;
     }
@@ -566,8 +510,7 @@ pub unsafe extern "C" fn ee_ustring_format_buffer(s: *mut EeUString, size: c_ulo
 ///
 /// # Safety
 /// `s` is a live record, `buffer` what [`ee_ustring_format_buffer`] gave for `size`, now terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_format_end(s: *mut EeUString, buffer: *mut c_char, size: c_ulong) {
+pub unsafe fn ee_ustring_format_end(s: *mut EeUString, buffer: *mut c_char, size: c_ulong) {
     if buffer != (*s).string {
         release((*s).string, (*s).capacity);
         (*s).string = buffer;
@@ -655,8 +598,6 @@ mod tests {
             let mut s = new_text("Ab\u{e9}".as_bytes());
             ee_ustring_change_case(&mut s, true);
             assert_eq!(text(s.string), "AB\u{c9}".as_bytes());
-            assert!(ee_ustring_equals_ignore_case(s.string, c"ab\xc3\xa9".as_ptr(), false, 0));
-            assert!(ee_ustring_equals_ignore_case(s.string, c"aBx".as_ptr(), true, 2));
             assert_eq!(ee_ustring_compare(c"a".as_ptr(), c"b".as_ptr()), -1);
             assert_eq!(ee_ustring_compare(c"\xe9".as_ptr(), c"a".as_ptr()), 1);
             assert_eq!(ee_ustring_compare_count(c"abc".as_ptr(), c"abd".as_ptr(), 2), 0);

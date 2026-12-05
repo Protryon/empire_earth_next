@@ -55,8 +55,8 @@ pub struct EeGfxEffect2DHost {
     pub queue: extern "C" fn(context: *mut c_void, index: u32),
     /// the graphic effect's object (kept as the effect's) loaded; its result
     pub load_media: extern "C" fn(context: *mut c_void) -> i32,
-    /// `MoveToPoint(mPosition)` (the second half of `SetPosition`)
-    pub move_to_point: extern "C" fn(context: *mut c_void),
+    /// `MoveToPoint(at)` (the second half of `SetPosition`)
+    pub move_to_point: extern "C" fn(context: *mut c_void, at: Ge3DPoint),
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
     pub confirm_goal:
         extern "C" fn(context: *mut c_void, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
@@ -102,8 +102,8 @@ pub struct EeGfxEffect2DHost {
     /// the visible terrain and the unit's tile; its visible rows
     pub glow_area: extern "C" fn(context: *mut c_void) -> EeGfxGlowArea,
     pub glow_rows: extern "C" fn(context: *mut c_void) -> u32,
-    /// the particle's move facts (`EEParticleTick` at the effect's position) and the terrain it bounces on
-    pub particle_tick: extern "C" fn(context: *mut c_void) -> EeGfxParticleTick,
+    /// the particle's move facts (`EEParticleTick` at `at`) and the terrain it bounces on
+    pub particle_tick: extern "C" fn(context: *mut c_void, at: Ge3DPoint) -> EeGfxParticleTick,
     pub particle_ground: extern "C" fn(context: *mut c_void) -> EeGfxParticleGround,
 }
 
@@ -121,7 +121,7 @@ pub trait Effect2DHost {
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn frames(&mut self, index: u32) -> EeGfxFrames;
-    fn move_to_point(&mut self);
+    fn move_to_point(&mut self, at: Ge3DPoint);
     fn model(&mut self) -> EeGfxModel;
     fn selection_size(&mut self) -> f32;
     fn confirm_enemy(&mut self) -> bool;
@@ -247,7 +247,7 @@ pub trait Effect2DHost {
         0
     }
     /// the particle's
-    fn particle_tick(&mut self) -> EeGfxParticleTick {
+    fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         EeGfxParticleTick::default()
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
@@ -281,8 +281,8 @@ impl Effect2DHost for &EeGfxEffect2DHost {
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
     }
-    fn move_to_point(&mut self) {
-        (self.move_to_point)(self.context)
+    fn move_to_point(&mut self, at: Ge3DPoint) {
+        (self.move_to_point)(self.context, at)
     }
     fn model(&mut self) -> EeGfxModel {
         self.ask().plane_model()
@@ -439,8 +439,8 @@ impl Effect2DHost for &EeGfxEffect2DHost {
     fn glow_rows(&mut self) -> u32 {
         (self.glow_rows)(self.context)
     }
-    fn particle_tick(&mut self) -> EeGfxParticleTick {
-        (self.particle_tick)(self.context)
+    fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
+        (self.particle_tick)(self.context, at)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
         (self.particle_ground)(self.context)
@@ -448,20 +448,15 @@ impl Effect2DHost for &EeGfxEffect2DHost {
 }
 
 /// One virtual of an `EEE2DRust` of the record's kind (0 for a kind without one).
-///
-/// # Safety
-/// `r` is a live record, read and written only through this pointer during the call (the C++ reads it in the host
-/// calls).
-pub unsafe fn effect2d<H: Effect2DHost, R: Raster>(
+pub fn effect2d<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
-    // SAFETY: the function's contract
-    match unsafe { (*r).kind } {
-        EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => unsafe { confirm(op, r, g, h, x) },
+    match r.kind {
+        EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => confirm(op, r, g, h, x),
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
         crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED => {
             if op == EeGfxEffect3DOp::Queue {
@@ -470,14 +465,14 @@ pub unsafe fn effect2d<H: Effect2DHost, R: Raster>(
                 0
             }
         }
-        EE_GFX_EFFECT_KIND_SHOCKWAVE => unsafe { shockwave(op, r, g, h, x) },
-        3 | 4 | 5 | 0xb | 0xc | 0x14 => unsafe { parts(op, r, g, h, x) },
-        0x16 | 0x30 => unsafe { trail(op, r, g, h, x) },
-        0x31 => unsafe { vortex(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => unsafe { marching(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_LIGHT_GLOW => unsafe { glow(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => unsafe { decal(op, r, g, h, x) },
-        _ => unsafe { sprite(op, r, g, h, x) },
+        EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave(op, r, g, h, x),
+        3 | 4 | 5 | 0xb | 0xc | 0x14 => parts(op, r, g, h, x),
+        0x16 | 0x30 => trail(op, r, g, h, x),
+        0x31 => vortex(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => marching(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal(op, r, g, h, x),
+        _ => sprite(op, r, g, h, x),
     }
 }
 

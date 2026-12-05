@@ -231,12 +231,12 @@ impl<H: Effect3DHost> WallHost for Pieces<'_, H> {
 
 /// `Place`: the posts (a gate's two end parts, else the unit) raised by param 6, the segment ends, the effect at the
 /// unit's place with its location's orientation, its bounding radius.
-fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     let position = h.complex_position();
     let posts = h.wall_gate_posts();
     // SAFETY (every access below): the virtuals' contract; no reference to the record lives across a host call
-    unsafe {
-        let w = &mut (*r).wall;
+    {
+        let w = &mut r.wall;
         w.gate = false;
         if let Some((first, second)) = posts {
             w.points[0] = first;
@@ -249,22 +249,22 @@ fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
             w.points[0].y = position.y;
             w.points[0].z = g.param6 + position.z;
         }
-        wall_place(&mut *r);
+        wall_place(r);
     }
     let mut t = h.unit_location();
     let at = h.complex_position();
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
-    unsafe { (*r).transformation = t };
-    h.move_to();
-    unsafe { (*r).bounding_radius = 2.828 };
+    r.transformation = t;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    r.bounding_radius = 2.828;
 }
 
 /// `FindSegments` (the posts' friendly wall pieces through the host).
-fn find_segments<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
+fn find_segments<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY: the virtuals' contract; the host's wall pieces do not read the record
-    unsafe { wall_find_segments(&mut *r, g.param6, &mut Pieces(h)) }
+    wall_find_segments(r, g.param6, &mut Pieces(h))
 }
 
 /// The energy wall's virtuals (kind 0x34, `EEE3DEnergyWall`, deleted):
@@ -277,9 +277,9 @@ fn find_segments<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFac
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn wall<H: Effect3DHost, R: Raster>(
+pub fn wall<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -293,7 +293,7 @@ pub unsafe fn wall<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => h.load_media(),
         EeGfxEffect3DOp::Queue => {
             // SAFETY (every access below): the function's contract; no reference lives across a host call
-            if !unsafe { (*r).wall.placed } {
+            if !r.wall.placed {
                 return 0;
             }
             let res = h.base_queue();
@@ -304,17 +304,17 @@ pub unsafe fn wall<H: Effect3DHost, R: Raster>(
                 find_segments(r, g, h);
             }
             if let Some(open) = h.gate_open() {
-                unsafe { (*r).wall.gate_alpha = (1.0 - open) * (g.param3 - g.param2) + g.param2 };
+                r.wall.gate_alpha = (1.0 - open) * (g.param3 - g.param2) + g.param2;
             }
-            unsafe { (*r).wall.alpha = g.param3 };
+            r.wall.alpha = g.param3;
             if h.unit_hidden() {
-                unsafe {
-                    (*r).wall.alpha = 0.0;
-                    (*r).wall.gate_alpha = 0.0;
+                {
+                    r.wall.alpha = 0.0;
+                    r.wall.gate_alpha = 0.0;
                 }
             }
             let color = h.player_color();
-            let w = unsafe { &mut (*r).wall };
+            let w = &mut r.wall;
             w.color = color;
             let frame = if g.free_camera {
                 random_long(0, 0x20)
@@ -330,7 +330,7 @@ pub unsafe fn wall<H: Effect3DHost, R: Raster>(
             0
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let w = unsafe { (*r).wall };
+            let w = r.wall;
             let size = (g.param4, g.param5);
             let offset = (w.offset_u, w.offset_v);
             for i in 1..5 {
@@ -370,10 +370,10 @@ pub unsafe fn wall<H: Effect3DHost, R: Raster>(
             0
         }
         EeGfxEffect3DOp::Step => {
-            if !unsafe { (*r).wall.placed } {
+            if !r.wall.placed {
                 place(r, g, h);
             }
-            if wall_step(unsafe { &mut *r }, g.tick_time) {
+            if wall_step(r, g.tick_time) {
                 find_segments(r, g, h);
             }
             0

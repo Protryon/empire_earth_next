@@ -239,8 +239,7 @@ impl HostRequest for FwReq {
 }
 
 /// A new `DetectFirewallOp`: its server context (`EE_WON_REQHOST_CONTEXT`) is set after the bind.
-#[no_mangle]
-pub extern "C" fn ee_won_hostop_firewall() -> *mut EeWonHostOp {
+pub fn ee_won_hostop_firewall() -> *mut EeWonHostOp {
     EeWonHostOp::boxed(ReqPlan::new(Box::new(FwReq(FirewallOp::new()))))
 }
 

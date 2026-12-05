@@ -642,9 +642,7 @@ pub fn run<H: UcHost + UcRegions + ?Sized>(
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::combat::regions::{
-        ee_combat_regions_add, ee_combat_regions_remove, ee_combat_regions_size, EeCombatUnitRegions,
-    };
+    use crate::combat::regions::EeCombatUnitRegions;
     use crate::units::uc_body::game::Game;
 
     fn table_of(table: u64) -> *mut EeCombatUnitRegions {
@@ -654,15 +652,15 @@ mod game {
     impl UcRegions for Game {
         fn regions_size(&mut self, table: u64) -> i64 {
             // SAFETY: the map's live region table
-            i64::from(unsafe { ee_combat_regions_size(table_of(table)) })
+            i64::from(unsafe { &*table_of(table) }.size())
         }
         fn regions_add(&mut self, table: u64, x: u32, y: u32, unit: u64) {
             // SAFETY: as regions_size
-            unsafe { ee_combat_regions_add(table_of(table), x, y, unit) }
+            unsafe { &mut *table_of(table) }.add(x, y, unit)
         }
         fn regions_remove(&mut self, table: u64, x: u32, y: u32, unit: u64) {
             // SAFETY: as regions_size
-            unsafe { ee_combat_regions_remove(table_of(table), x, y, unit) }
+            unsafe { &mut *table_of(table) }.remove(x, y, unit)
         }
     }
 }

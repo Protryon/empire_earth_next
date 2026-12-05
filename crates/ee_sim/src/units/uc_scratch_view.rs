@@ -72,7 +72,6 @@ thread_local! {
 type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-use crate::units::pm_host::{ee_units_pm_host_ground_point, ee_units_pm_host_mesh};
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
 /// A gate body's unit list by its handle ([`gate_units`]).
@@ -317,14 +316,12 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // map, which may be one being made, stays the C++ host's)
         EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
             let mut out = [0.0f32; 3];
-            // SAFETY: the C++ map read into a local
-            unsafe { ee_units_pm_host_ground_point(f[0], f[1], f[2], out.as_mut_ptr()) };
+            (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2], out.as_mut_ptr());
             f[..3].copy_from_slice(&out);
             0
         }
         EE_UNITS_UCG_MESH_Z | EE_UNITS_UCB_MESH_Z => {
-            // SAFETY: the C++ map read
-            f[0] = unsafe { ee_units_pm_host_mesh(1, f[0], f[1]) };
+            f[0] = (crate::host::game().ee_units_pm_host_mesh)(1, f[0], f[1]);
             0
         }
         EE_UNITS_UCG_TERRAIN_Z => {
@@ -476,13 +473,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
-            extern "C" {
-                // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
-                #[link_name = "ee_screens_ui_in_scenario_editor"]
-                fn g_in_scenario_editor() -> bool;
-            }
-            // SAFETY: ee_game's read of the UI manager's record (false without one)
-            i64::from(unsafe { g_in_scenario_editor() } && !x.world()?.game_screen_active())
+            i64::from((crate::host::game().ee_screens_ui_in_scenario_editor)() && !x.world()?.game_screen_active())
         }
         // `gUnitClassTable[b] = class a`
         crate::units::uc_rest::EE_UNITS_UC_R_TABLE_SET => {

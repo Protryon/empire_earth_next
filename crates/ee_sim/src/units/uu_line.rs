@@ -335,11 +335,7 @@ pub(crate) mod game {
             }
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-            let mut wall = 0u64;
-            // SAFETY: a local out value
-            let above =
-                unsafe { crate::units::uu_ffi::ee_units_uu_tile_top_above(x, y, height, u8::from(bare), &mut wall) };
-            (above != 0, wall)
+            crate::units::uu_ffi::tile_top_above(x, y, height, bare)
         }
         fn capture(&mut self) -> bool {
             crate::app::capture_record::active()
@@ -371,27 +367,6 @@ pub(crate) mod game {
             *y = last_y as c_long;
         }
         u8::from(blocked)
-    }
-
-    /// `EEGetTileLine` into a C++ tile vector (replaced).
-    ///
-    /// # Safety
-    /// `out` a live `std::vector<U2DPoint<long> >`.
-    #[no_mangle]
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_units_lf_tile_line(
-        x1: i32,
-        y1: i32,
-        x2: i32,
-        y2: i32,
-        ends: u8,
-        thin: u8,
-        out: *mut std::ffi::c_void,
-    ) {
-        let tiles = tile_line_recorded(&mut Game, x1, y1, x2, y2, ends != 0, thin != 0);
-        let tiles: Vec<[i32; 2]> = tiles.iter().map(|&(x, y)| [x, y]).collect();
-        // SAFETY: the caller's contract
-        unsafe { crate::units::uu_host::set_tiles(out, &tiles) };
     }
 }
 

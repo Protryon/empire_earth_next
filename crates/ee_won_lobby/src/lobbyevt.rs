@@ -459,7 +459,7 @@ fn game_refs(op: EeWonLobbyEvtRef, obj: isize) {
 }
 
 /// A Rust-made event's end: its Rust event freed (and unbound).
-unsafe fn free_made(evt: isize) {
+fn free_made(evt: isize) {
     ee_won_lobbyevt_free(evt as usize);
 }
 
@@ -640,20 +640,17 @@ pub(crate) fn route_event_num(e: isize, n: isize) -> Option<isize> {
 }
 
 /// `ctl_op` for a driver (`isize::MIN`: not answered here).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyevt_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> isize {
+pub fn ee_won_lobbyevt_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> isize {
     ctl_op(op, a, b).unwrap_or(isize::MIN)
 }
 
 /// `lobby_op` for a driver (`isize::MIN`: not answered here).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyevt_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> isize {
+pub fn ee_won_lobbyevt_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> isize {
     lobby_op(op, a).unwrap_or(isize::MIN)
 }
 
 /// `route_event_num` for a driver (`isize::MIN`: not answered here).
-#[no_mangle]
-pub extern "C" fn ee_won_lobbyevt_route_num(e: isize, n: isize) -> isize {
+pub fn ee_won_lobbyevt_route_num(e: isize, n: isize) -> isize {
     route_event_num(e, n).unwrap_or(isize::MIN)
 }
 

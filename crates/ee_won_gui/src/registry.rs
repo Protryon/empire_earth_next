@@ -108,14 +108,54 @@ pub fn find(widget: isize, kind: EeWonGuiKind) -> *const c_void {
     maps().by_widget.get(&(widget as usize, kind)).map_or(std::ptr::null(), |&o| o as *const c_void)
 }
 
-/// `widget`'s object of `kind` as its type.
-///
-/// # Safety
-/// `T` is the type `kind` names; the reference is used only while the object lives (the widget is held).
-pub unsafe fn get<'a, T>(widget: isize, kind: EeWonGuiKind) -> Option<&'a T> {
-    let p = find(widget, kind) as *const T;
-    // SAFETY: the contract
-    unsafe { p.as_ref() }
+/// A type the registry records: its kind. Every registered type is [`crate::handles::Handled`]: its object is a
+/// handle-table value, looked up with [`lookup`] by the type alone, so a kind/type mismatch does not compile.
+pub trait Registered: 'static {
+    /// The kind the type is registered under.
+    const KIND: EeWonGuiKind;
+}
+
+macro_rules! registered {
+    ($($ty:path => $kind:ident),* $(,)?) => {
+        $(impl Registered for $ty {
+            const KIND: EeWonGuiKind = EeWonGuiKind::$kind;
+        })*
+    };
+}
+
+registered! {
+    crate::inputobj::EeWonInput => Input,
+    crate::labelobj::EeWonLabel => Label,
+    crate::btnobj::EeWonButton => Button,
+    crate::msbtnobj::EeWonMsButton => MsButton,
+    crate::comboobj::EeWonComboBox => Combo,
+    crate::listobj::EeWonList => List,
+    crate::multiobj::EeWonMulti => Multi,
+    crate::treeobj::EeWonTree => Tree,
+    crate::ctobj::EeWonContainer => Container,
+    crate::dialogobj::EeWonDialog => Dialog,
+    crate::textobj::EeWonText => Text,
+    crate::menuobj::EeWonMenu => Menu,
+    crate::wonbtnobj::EeWonWonButton => WonButton,
+    crate::paneobj::EeWonScrollPane => Pane,
+    crate::treeobj::EeWonTNode => TreeNode,
+    crate::scrollerobj::EeWonScroller => Scroller,
+    crate::barobj::EeWonScrollbar => Bar,
+    crate::multiobj::EeWonMHead => MHead,
+    crate::tabobj::EeWonTabCtrl => Tab,
+    crate::shell::EeWonShell => Shell,
+    crate::splitobj::EeWonSplitter => Splitter,
+    crate::multiobj::EeWonMRow => MRow,
+}
+
+/// `widget`'s object of `T`'s kind as a safe handle-table `Arc`.
+pub fn lookup<T: crate::handles::Handled + Registered>(widget: isize) -> Option<std::sync::Arc<T>> {
+    crate::handles::lookup::<T>(find(widget, T::KIND) as usize)
+}
+
+/// `widget`'s handle-table object of `T`'s kind as its raw handle value (0: none).
+pub fn handle_of<T: crate::handles::Handled + Registered>(widget: isize) -> usize {
+    find(widget, T::KIND) as usize
 }
 
 /// The C++ base class whose inline virtual a C++ host's `Base*` op called (`t->Container::MouseDown(...)`).
@@ -174,8 +214,7 @@ pub fn base_op(
     let z = |_: isize| 0isize;
     if base == EeWonGuiBase::ScrollArea {
         let pane = |call: P, x: isize| -> Option<isize> {
-            // SAFETY: the kind's type; the widget is live for its own op
-            let p: &EeWonScrollPane = unsafe { get(comp, EeWonGuiKind::Pane) }?;
+            let p = lookup::<EeWonScrollPane>(comp)?;
             Some(p.call(call, x, 0, 0))
         };
         match op {
@@ -200,8 +239,7 @@ pub fn base_op(
     if op == O::BaseHandleEvent {
         return Some(z(k(K::HandleEvent, a)));
     }
-    // SAFETY: as above
-    let ct: &EeWonContainer = unsafe { get(comp, EeWonGuiKind::Container) }?;
+    let ct = lookup::<EeWonContainer>(comp)?;
     let r = match op {
         O::BaseSizeChanged => z(ct.call(C::SizeChanged, 0, 0, 0)),
         O::BaseMouseDown => z(ct.call(C::MouseDown, ai, bi, ci)),
@@ -258,34 +296,20 @@ mod tests {
     #[test]
     fn base_ops_are_the_base_classes_calls() {
         use crate::compobj::{ee_won_comp_host_world, EeWonCompCall as K, FORCE_GAME};
-        use crate::ctobj::{ee_won_ct_free, ee_won_ct_new};
+        use crate::ctobj::ee_won_ct_new;
         use crate::guihost::EeWonGuiOp as O;
         use crate::paneobj::{ee_won_pane_free, ee_won_pane_new};
         use std::cell::RefCell;
         thread_local! {
             static LOG: RefCell<Vec<(i32, isize, isize, isize)>> = const { RefCell::new(Vec::new()) };
         }
-        unsafe extern "C" fn rec(
-            _: *mut c_void,
-            op: crate::guihost::EeWonGuiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            _: isize,
-        ) -> isize {
+        fn rec(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, c: isize, _: isize) -> isize {
             LOG.with(|l| l.borrow_mut().push((op as i32, a, b, c)));
             0
         }
         let take = || LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
         // the component host: Component's KCall arrives as its op with the call kind first
-        unsafe extern "C" fn comp_host(
-            _: *mut c_void,
-            op: crate::guihost::EeWonGuiOp,
-            a: isize,
-            b: isize,
-            _c: isize,
-            _: isize,
-        ) -> isize {
+        fn comp_host(_: *mut c_void, op: crate::guihost::EeWonGuiOp, a: isize, b: isize, _c: isize, _: isize) -> isize {
             // the component's own address is the same argument for both twins
             let (p1, p2) = PAIR.with(|p| p.get());
             let b = if b == p1 || b == p2 { 1 } else { b };
@@ -361,7 +385,7 @@ mod tests {
                 }
                 let r = base_op(w, base, op, x, y, z).expect("answered");
                 let got = take();
-                let r2 = unsafe { (*ct2).call(call, x, y, z) };
+                let r2 = crate::ctobj::ct_call(ct2, call, x, y, z);
                 let want: Vec<_> = take();
                 assert_eq!(got, want, "{op:?}");
                 let bool_op = matches!(op, O::BaseMouseWheel | O::BaseKeyDown | O::BaseKeyChar);
@@ -377,14 +401,12 @@ mod tests {
         // (AdjustPosition needs a scroller the stand-in world has not: the LAN game and the tour run it)
         assert_eq!(base_op(w, EeWonGuiBase::ScrollArea, O::BaseSizeChanged, 0, 0, 0), Some(0));
         let got = take();
-        unsafe { (*pane2).call(P::SizeChanged, 0, 0, 0) };
+        crate::paneobj::ee_won_pane_call(pane2, P::SizeChanged, 0, 0, 0);
         assert_eq!(got, take());
-        unsafe {
-            ee_won_pane_free(pane);
-            ee_won_pane_free(pane2);
-            ee_won_ct_free(ct);
-            ee_won_ct_free(ct2);
-        }
+        ee_won_pane_free(pane);
+        ee_won_pane_free(pane2);
+        crate::ctobj::ct_free(ct);
+        crate::ctobj::ct_free(ct2);
         ee_won_comp_host_world(None);
         FORCE_GAME.with(|f| f.set(false));
     }

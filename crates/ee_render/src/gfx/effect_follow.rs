@@ -37,55 +37,55 @@ fn win_max(a: f32, b: f32) -> f32 {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
+pub(crate) fn follow<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let blast = unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_BLAST_WAVE;
+    let blast = r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
     match op {
         EeGfxEffect3DOp::Create => {
             if blast {
-                unsafe {
-                    (*r).aged.aging = true;
-                    (*r).aged.age = 0.0;
-                    (*r).aged.draw_age = 0.0;
-                    (*r).bounding_radius = g.size;
+                {
+                    r.aged.aging = true;
+                    r.aged.age = 0.0;
+                    r.aged.draw_age = 0.0;
+                    r.bounding_radius = g.size;
                 }
             }
             0
         }
         EeGfxEffect3DOp::CreateAt => {
             // the blast wave at a point: the C++ put the point in the record's location
-            unsafe {
-                let p = (*r).aged.location;
+            {
+                let p = r.aged.location;
                 let mut t = identity();
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                (*r).aged.aging = true;
-                (*r).aged.age = 0.0;
-                (*r).aged.draw_age = 0.0;
-                (*r).aged.location = Ge3DPoint::default();
-                (*r).bounding_radius = g.size;
-                (*r).transformation = t;
+                r.aged.aging = true;
+                r.aged.age = 0.0;
+                r.aged.draw_age = 0.0;
+                r.aged.location = Ge3DPoint::default();
+                r.bounding_radius = g.size;
+                r.transformation = t;
             }
-            h.move_to();
+            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
             0
         }
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
             if blast {
                 if g.has_unit {
-                    h.follow_unit();
+                    h.follow_unit(r);
                 }
             } else {
-                unsafe {
-                    (*r).aged.age = 0.0;
-                    let s = &mut (*r).shield;
+                {
+                    r.aged.age = 0.0;
+                    let s = &mut r.shield;
                     s.hit_points = g.unit_hit_points;
                     s.draw_opacity = g.param5;
                     s.opacity = g.param5;
@@ -93,21 +93,21 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
                     s.scroll = 0.0;
                     s.draw_scroll = 0.0;
                 }
-                h.follow_unit();
-                unsafe { (*r).bounding_radius = g.size };
+                h.follow_unit(r);
+                r.bounding_radius = g.size;
             }
             result
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    (*r).aged.draw_age = (*r).aged.age;
+                {
+                    r.aged.draw_age = r.aged.age;
                     if !blast {
-                        (*r).shield.draw_opacity = (*r).shield.opacity;
-                        (*r).shield.draw_scroll = (*r).shield.scroll;
-                        let t = (*r).transformation;
-                        (*r).aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                        r.shield.draw_opacity = r.shield.opacity;
+                        r.shield.draw_scroll = r.shield.scroll;
+                        let t = r.transformation;
+                        r.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                     }
                 }
                 h.queue(if blast { 4 } else { 3 });
@@ -115,8 +115,8 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::DrawPass6 if blast => {
-            let t = unsafe { (*r).transformation };
-            let draw_age = unsafe { (*r).aged.draw_age };
+            let t = r.transformation;
+            let draw_age = r.aged.draw_age;
             let model = h.model();
             let mut scale = g.size;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -148,7 +148,7 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
             result
         }
         EeGfxEffect3DOp::DrawPass5 if !blast => {
-            let (location, draw_age, s) = unsafe { ((*r).aged.location, (*r).aged.draw_age, (*r).shield) };
+            let (location, draw_age, s) = (r.aged.location, r.aged.draw_age, r.shield);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
@@ -172,7 +172,7 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
         }
         EeGfxEffect3DOp::Step if blast => {
             if g.has_unit {
-                h.follow_unit();
+                h.follow_unit(r);
             }
             let tick = EeGfxTimedTick {
                 tick_seconds: g.tick_seconds,
@@ -181,19 +181,16 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
                 speed: 0.0,
                 sinking: false,
             };
-            let mut local = unsafe { r.read() };
-            let result = timed_step(&mut local, &tick);
-            unsafe { r.write(local) };
-            result
+            timed_step(r, &tick)
         }
         EeGfxEffect3DOp::Step => {
             if g.unit_hit_points <= 0 {
                 return 7;
             }
             let elapsed = g.tick_time;
-            let age = unsafe {
-                (*r).aged.age += elapsed / g.duration as f32;
-                let s = &mut (*r).shield;
+            let age = {
+                r.aged.age += elapsed / g.duration as f32;
+                let s = &mut r.shield;
                 if s.scrolling_down {
                     if g.param2 > s.scroll {
                         s.scrolling_down = false;
@@ -206,12 +203,12 @@ pub(crate) unsafe fn follow<H: Effect3DHost, R: Raster>(
                 } else {
                     s.scroll += g.param1 * elapsed;
                 }
-                (*r).aged.age
+                r.aged.age
             };
             if age <= 1.0 {
-                h.follow_unit();
-                unsafe {
-                    let s = &mut (*r).shield;
+                h.follow_unit(r);
+                {
+                    let s = &mut r.shield;
                     s.opacity = if s.hit_points > g.unit_hit_points {
                         g.param6
                     } else {
