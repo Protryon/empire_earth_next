@@ -34,6 +34,22 @@ rest is the object model: ee_render's objects are `*mut Self` on purpose (host c
 C-layout records by address and accessors that may return null. Making those fns safe in their current shape would
 be unsound; they go with phase 3 or with subsystem rewrites like the unit hack's.
 
+### Second part (after the owner's 2026-12-05 evening goal: phases 1 and 2 done everywhere)
+
+- Merged us-sim1 and then rust b4d38c314 (fix-won-lan, gemini-review, fix-gr-won-handles).
+- **Phase 2 done for ee_game, ee_render and ee_ui**: no extern block imports a symbol of our crates any more (the
+  ones left are libc and the C runtime); ee_sim's 29 `game` modules, ee_base's `plat_sdl::exports`,
+  `plat_sys::file` and `ustring::fileio` were made public for it. The direct calls exposed declarations that had
+  drifted from their definitions (i32 passed where i64 is read, u8 kinds declared i32, another layout's
+  PlatFontMetrics), and four declared symbols no longer existed (resolved only by /FORCE:UNRESOLVED).
+- **`/FORCE:UNRESOLVED` is gone** from `crates/ee_game/build.rs`: `cargo test --workspace --no-run` links.
+- **Phase 1 leftovers**: the last exports nothing imports by symbol lost `#[no_mangle]`/`export_name` (ee_sim's
+  included, attribute and ABI only). Left in the lane's crates: the harness's `EETestUI*`, `EETestCommsRefresh`,
+  `gEETestComms`, `WinMain`, `ee_sim_exe_main`, and the MSVC-mangled names the debugger harness reads.
+- Census vs a4169bd61: ee_game no_mangle 1,102 -> 7, extern blocks 85 -> 29 (libc only), unsafe_total 6,550 ->
+  6,422; ee_render no_mangle 562 -> 0, extern blocks 9 -> 3, unsafe 3,011 -> 2,926; ee_ui no_mangle 80 -> 7,
+  extern blocks 7 -> 2, unsafe 758 -> 731. The unsafe_total target was waived (phase 3).
+
 ## Sim lane (us-sim1: crates/ee_sim, crates/ee_data)
 
 ### Phase 1: the leftover C interface
