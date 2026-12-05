@@ -25,7 +25,9 @@ use crate::hostop::{
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_int, c_uint, c_void};
+    #[cfg(windows)]
+    use std::ffi::{c_char, c_void};
+    use std::ffi::{c_int, c_uint};
     // the platform layer (ee_base plat_sys)
     pub use ee_base::plat_sys::file::imp::{
         PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen, PlatPathGetAttributes,

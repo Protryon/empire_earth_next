@@ -482,7 +482,7 @@ mod text_stream {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::FILE {
+pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::c_void {
     if mode.is_null() {
         return null_mut();
     }
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> 
         return null_mut();
     }
     if !text_read {
-        return stream;
+        return stream.cast();
     }
     let data = load_text(stream);
     let reader = Box::into_raw(Box::new(TextReader { base: stream, data, position: 0 }));
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> 
         libc::fclose(stream);
         drop(Box::from_raw(reader));
     }
-    wrapped
+    wrapped.cast()
 }
 
 pub unsafe fn PlatFileCreateNew(path: *const c_char) -> PlatFileResult {
