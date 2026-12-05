@@ -42,7 +42,6 @@ impl Drop for World {
     fn drop(&mut self) {
         // SAFETY: the boxes this world made
         unsafe {
-            ee_tech_tree_fields_free(self.tree);
             drop(Box::from_raw(self.tree));
             for p in self.epochs.drain(..).chain(self.nodes.drain(..).flat_map(|m| m.into_values())) {
                 drop(Box::from_raw(p));

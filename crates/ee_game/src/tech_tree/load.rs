@@ -215,11 +215,11 @@ pub extern "C" fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
         (*t).mMediaID = 0;
         (*t).mEpochNameID = TB_PREHISTORIC_AGE;
         (*t).mIsLoaded = false;
-        (*t).mSaved = std::ptr::null_mut();
+        (*t).mSaved = None;
         (*t).mEpochsBeforeWonders = 1;
         (*t).mPlayerIndex = 0;
         (*t).mPlayer = std::ptr::null_mut();
-        (*t).mEpochs = 0;
+        (*t).mEpochs = None;
     }
     ob::epochs_resize(tree, ee_tech_epoch_count() as i64);
 }

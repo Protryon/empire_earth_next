@@ -94,60 +94,31 @@ pub unsafe fn data_drop(d: *mut EeTechNodeDataFields) {
     }
 }
 
-/// The tree's epoch list (made on first use).
-///
-/// # Safety
-/// `t` is a live tree record; no other borrow of its list lives.
-pub unsafe fn epochs<'a>(t: *mut EeTechTreeFields) -> &'a mut Vec<usize> {
-    // SAFETY: the contract
-    let t = unsafe { &mut *t };
-    if t.mEpochs == 0 {
-        t.mEpochs = Box::into_raw(Box::<Vec<usize>>::default()) as usize;
+impl EeTechTreeFields {
+    /// `mEpochs`: the epochs' addresses, in order.
+    pub fn epochs(&self) -> &[usize] {
+        self.mEpochs.as_deref().map_or(&[], |v| v.as_slice())
     }
-    // SAFETY: the list this module made
-    unsafe { &mut *(t.mEpochs as *mut Vec<usize>) }
-}
-
-/// `mEpochs.size()`.
-///
-/// # Safety
-/// `t` is a live tree record.
-pub unsafe fn epoch_count(t: *const EeTechTreeFields) -> usize {
-    // SAFETY: the contract
-    let at = unsafe { (*t).mEpochs };
-    if at == 0 {
-        0
-    } else {
-        // SAFETY: the list this module made
-        unsafe { (*(at as *const Vec<usize>)).len() }
+    /// The epoch list to change (made on first use).
+    pub fn epochs_mut(&mut self) -> &mut Vec<usize> {
+        self.mEpochs.get_or_insert_with(Box::default)
     }
-}
-
-/// `&mEpochs[i]` (0 past the list).
-///
-/// # Safety
-/// `t` is a live tree record.
-pub unsafe fn epoch_at(t: *const EeTechTreeFields, i: i64) -> usize {
-    // SAFETY: the contract
-    if i < 0 || i as usize >= unsafe { epoch_count(t) } {
-        return 0;
+    /// `&mEpochs[i]` (None past the list).
+    pub fn epoch(&self, i: i64) -> Option<usize> {
+        usize::try_from(i).ok().and_then(|i| self.epochs().get(i).copied())
     }
-    // SAFETY: the list this module made, `i` in it
-    unsafe { (&*((*t).mEpochs as *const Vec<usize>))[i as usize] }
-}
-
-/// The epoch list taken out of the tree (its destructor frees the epochs, in order).
-///
-/// # Safety
-/// `t` is a live tree record.
-pub unsafe fn epochs_take(t: *mut EeTechTreeFields) -> Vec<usize> {
-    // SAFETY: the contract
-    let at = std::mem::replace(unsafe { &mut (*t).mEpochs }, 0);
-    if at == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the list this module made
-        *unsafe { Box::from_raw(at as *mut Vec<usize>) }
+    /// The epoch list taken out of the tree (its destructor frees the epochs, in order).
+    pub fn take_epochs(&mut self) -> Vec<usize> {
+        self.mEpochs.take().map_or_else(Vec::new, |v| *v)
+    }
+    /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or NULL.
+    pub fn get(&self, id: c_long) -> *mut EeTechNodeFields {
+        let Some(e) = self.epoch(tech_ids::epoch_of(id as i32) as i64) else {
+            return std::ptr::null_mut();
+        };
+        // SAFETY: the tree's epochs are live epochs node_new made, with their data (the tree owns them until its
+        // destructor takes them)
+        node(unsafe { epoch_get(e, id) })
     }
 }
 
@@ -164,19 +135,13 @@ pub unsafe fn epoch_get(e: usize, id: c_long) -> usize {
     unsafe { lists(e) }.nodes.get(&id).copied().unwrap_or(0)
 }
 
-/// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or NULL.
+/// [`EeTechTreeFields::get`] of a tree by its address (an `EETechTree*`).
 ///
 /// # Safety
-/// `t` is a live tree record (an `EETechTree*`).
+/// `t` is a live tree record.
 pub unsafe fn tree_get(t: *mut EeTechTreeFields, id: c_long) -> *mut EeTechNodeFields {
-    let epoch = tech_ids::epoch_of(id as i32) as i64;
     // SAFETY: the contract
-    let e = unsafe { epoch_at(t, epoch) };
-    if e == 0 {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: a live epoch of the tree
-    node(unsafe { epoch_get(e, id) })
+    unsafe { (*t).get(id) }
 }
 
 /// The player's tree (`mTechnologies`; 0 for no player or no tree).
@@ -329,14 +294,11 @@ mod tests {
     #[test]
     fn a_tree_s_epochs() {
         let mut t = EeTechTreeFields::default();
-        // SAFETY: the local record
-        unsafe {
-            assert_eq!(epoch_count(&t), 0);
-            assert_eq!(epoch_at(&t, 0), 0);
-            epochs(&mut t).push(7);
-            assert_eq!((epoch_count(&t), epoch_at(&t, 0), epoch_at(&t, 1)), (1, 7, 0));
-            assert_eq!(epochs_take(&mut t), vec![7]);
-            assert_eq!(t.mEpochs, 0);
-        }
+        assert_eq!(t.epochs().len(), 0);
+        assert_eq!(t.epoch(0), None);
+        t.epochs_mut().push(7);
+        assert_eq!((t.epochs().len(), t.epoch(0), t.epoch(1), t.epoch(-1)), (1, Some(7), None, None));
+        assert_eq!(t.take_epochs(), vec![7]);
+        assert!(t.mEpochs.is_none());
     }
 }

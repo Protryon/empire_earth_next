@@ -205,14 +205,15 @@ pub struct EeTechTreeFields {
     /// the epoch name the interface shows (a string id)
     pub mEpochNameID: c_long,
     pub mIsLoaded: bool,
-    /// the saved game's lists (null until a load; freed by [`ee_tech_tree_fields_free`])
-    pub mSaved: *mut EeTechTreeSaved,
+    /// the saved game's lists (None until a load; pointer-sized, None when zeroed)
+    pub mSaved: Option<Box<EeTechTreeSaved>>,
     /// the player's index (`SetPlayerIndex`; the original RTSTechTree's +0x04)
     pub mPlayerIndex: c_long,
     /// the player (`SetPlayer`; null: `GetPlayer` finds it by index)
     pub mPlayer: *mut crate::units::obj_fields::EeCxxPlayer,
-    /// the epochs, one per epoch of the tech tree file (a `Vec` of nodes: tree_objects.rs; 0 before the first)
-    pub mEpochs: usize,
+    /// the epochs, one per epoch of the tech tree file (the nodes' addresses, tree_objects.rs; None before the
+    /// first; pointer-sized, None when zeroed: `gTechTree`'s storage)
+    pub mEpochs: Option<Box<Vec<usize>>>,
 }
 
 impl Default for EeTechTreeFields {
@@ -225,10 +226,10 @@ impl Default for EeTechTreeFields {
             mMediaID: 0,
             mEpochNameID: 0,
             mIsLoaded: false,
-            mSaved: ptr::null_mut(),
+            mSaved: None,
             mPlayerIndex: 0,
             mPlayer: ptr::null_mut(),
-            mEpochs: 0,
+            mEpochs: None,
         }
     }
 }
@@ -489,24 +490,11 @@ impl Tree {
     }
     /// The saved lists, made on first use.
     fn saved(self, f: impl FnOnce(&mut EeTechTreeSaved)) {
-        self.set(|t| {
-            if t.mSaved.is_null() {
-                t.mSaved = Box::into_raw(Box::default());
-            }
-            // SAFETY: a box this module made
-            f(unsafe { &mut *t.mSaved })
-        })
+        self.set(|t| f(t.mSaved.get_or_insert_with(Box::default)))
     }
     fn saved_copy(self) -> EeTechTreeSaved {
         // SAFETY: as get
-        unsafe {
-            let p = (*self.0).mSaved;
-            if p.is_null() {
-                EeTechTreeSaved::default()
-            } else {
-                (*p).clone()
-            }
-        }
+        unsafe { (*self.0).mSaved.as_deref().cloned().unwrap_or_default() }
     }
 }
 
@@ -1576,17 +1564,6 @@ impl TechHost for FfiHost {
             _ => return unsafe { (self.f)(self.ctx, op, io) },
         }
         0
-    }
-}
-
-/// Frees a tree record's saved lists (the C++ destructor).
-///
-/// # Safety
-/// `t` is a live record.
-pub unsafe fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
-    let p = std::mem::replace(&mut (*t).mSaved, ptr::null_mut());
-    if !p.is_null() {
-        drop(Box::from_raw(p));
     }
 }
 
