@@ -10,9 +10,10 @@
 //!
 //! The arithmetic is round 1's (`slider.rs`, pinned by its golden); this object is its [`SliderHost`].
 
-use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
+use std::sync::Mutex;
 
+use crate::handles::HandleTable;
 use crate::obj::{read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::slider::{self, SliderFields, SliderHost};
@@ -76,18 +77,20 @@ pub enum EeUiSliderCall {
 /// The Rust UISlider.
 pub struct EeUiSlider {
     host: Host,
-    f: RefCell<SliderFields>,
+    f: Mutex<SliderFields>,
 }
+
+static SLIDERS: HandleTable<EeUiSlider> = HandleTable::new();
 
 /// The slider as round 1's arithmetic sees it: the record copied in and out around every op.
 struct H<'a>(&'a EeUiSlider);
 
 impl SliderHost for H<'_> {
     fn load(&self) -> SliderFields {
-        *self.0.f.borrow()
+        *self.0.f.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn store(&mut self, fields: &SliderFields) {
-        *self.0.f.borrow_mut() = *fields;
+        *self.0.f.lock().unwrap_or_else(|e| e.into_inner()) = *fields;
     }
     fn rectangle(&self) -> UiRect {
         self.0.host.rect()
@@ -115,7 +118,7 @@ impl EeUiSlider {
         let mut f = SliderFields {
             thumb: zero,
             copied_thumb: zero,
-            thumb_bitmap: core::ptr::null_mut(),
+            thumb_bitmap: 0,
             style,
             pixels_per_unit: 0.0,
             units_per_pixel: 0.0,
@@ -133,12 +136,15 @@ impl EeUiSlider {
         let rect = host.rect();
         slider::init(&mut f, &rect, style);
         let bitmap = host.op_rect(Op::ThumbCreate, 0, 0, f.thumb);
-        f.thumb_bitmap = bitmap as *mut c_void;
-        EeUiSlider { host, f: RefCell::new(f) }
+        f.thumb_bitmap = bitmap as usize;
+        EeUiSlider { host, f: Mutex::new(f) }
     }
 
     fn fields(&self) -> SliderFields {
-        *self.f.borrow()
+        *self.f.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn with_fields<R>(&self, g: impl FnOnce(&mut SliderFields) -> R) -> R {
+        g(&mut self.f.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The destructor: the thumb bitmap's reference.
@@ -149,8 +155,7 @@ impl EeUiSlider {
 
     pub fn copy_data(&self) -> isize {
         let r = self.host.op(Op::BaseCopyData, 0, 0, 0, 0);
-        let mut f = self.f.borrow_mut();
-        f.copied_thumb = f.thumb;
+        self.with_fields(|f| f.copied_thumb = f.thumb);
         r
     }
 
@@ -176,14 +181,14 @@ impl EeUiSlider {
     }
 
     pub fn change_range(&self, value: c_ulong) {
-        self.f.borrow_mut().current = value as c_long;
+        self.with_fields(|f| f.current = value as c_long);
         self.host.op(Op::FireTrigger, crate::obj::TRIGGER_RANGE_CHANGED, 0, 0, 0);
     }
 
     pub fn mouse_l_button_down(&self) -> isize {
         self.host.op(Op::CaptureMouse, 0, 0, 0, 0);
         let mouse = self.host.mouse();
-        slider::press(&mut self.f.borrow_mut(), mouse);
+        self.with_fields(|f| slider::press(f, mouse));
         self.host.op(Op::ButtonDown, 0, 0, 0, 0);
         0
     }
@@ -194,14 +199,9 @@ impl EeUiSlider {
         0
     }
 
-    /// One inward call; `f` points at four floats (or is NULL for the calls without).
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats.
-    pub unsafe fn call(&self, call: EeUiSliderCall, a: isize, b: isize, f: *mut f32) -> isize {
+    /// One inward call; `buf` holds four floats (read/written in place).
+    pub fn call_f(&self, call: EeUiSliderCall, a: isize, b: isize, buf: &mut [f32; 4]) -> isize {
         type C = EeUiSliderCall;
-        // SAFETY: the contract
-        let buf = unsafe { read_buf(f) };
         let at = UiPoint { x: buf[0], y: buf[1] };
         match call {
             C::CopyData => return self.copy_data(),
@@ -210,8 +210,8 @@ impl EeUiSlider {
                 let rect = self.host.rect();
                 let mut p = at;
                 self.fields().loc_from_range(&rect, a as c_long, &mut p);
-                // SAFETY: the contract
-                unsafe { write_buf(f, [p.x, p.y, buf[2], buf[3]]) };
+                buf[0] = p.x;
+                buf[1] = p.y;
             }
             C::RangeFromLoc => return self.fields().range_from_loc(at) as isize,
             C::CurrentRangeValue => return self.fields().current as isize,
@@ -221,13 +221,10 @@ impl EeUiSlider {
             C::PageSize => return self.fields().page_size as isize,
             C::Range => return self.fields().range as isize,
             C::Style => return self.fields().style as isize,
-            C::ThumbRectangle => {
-                // SAFETY: the contract
-                unsafe { write_buf(f, rect_buf(self.fields().thumb)) };
-            }
+            C::ThumbRectangle => *buf = rect_buf(self.fields().thumb),
             C::SetCurrentRangeValue => slider::set_current_range_value(&mut H(self), a as c_long),
             C::SetLocation => self.set_location(at),
-            C::SetPageSize => self.f.borrow_mut().page_size = a as c_ulong,
+            C::SetPageSize => self.with_fields(|f| f.page_size = a as c_ulong),
             C::SetRange => slider::set_range(&mut H(self), a as c_ulong, b as c_ulong),
             C::ButtonUp => {
                 let mouse = self.host.mouse();
@@ -239,54 +236,69 @@ impl EeUiSlider {
             C::MouseLButtonDown => return self.mouse_l_button_down(),
             C::MouseLButtonUp => return self.mouse_l_button_up(),
             C::MouseMove => slider::mouse_move(&mut H(self), at),
-            C::SetIsDragging => self.f.borrow_mut().is_dragging = a != 0,
+            C::SetIsDragging => self.with_fields(|f| f.is_dragging = a != 0),
             C::CurrentPoint => return self.fields().current_point(at) as isize,
         }
         0
+    }
+
+    /// One inward call; `f` points at four floats (or is NULL for the calls without).
+    ///
+    /// # Safety
+    /// `f` is NULL or four live floats.
+    pub unsafe fn call(&self, call: EeUiSliderCall, a: isize, b: isize, f: *mut f32) -> isize {
+        // SAFETY: the contract
+        let mut buf = unsafe { read_buf(f) };
+        let r = self.call_f(call, a, b, &mut buf);
+        // SAFETY: the contract
+        unsafe { write_buf(f, buf) };
+        r
     }
 }
 
 // ---- the C ABI
 
 /// A new Rust slider for the C++ `slider` (its `UIControl` part constructed), its calls out through `host`.
-#[no_mangle]
 pub extern "C" fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: c_ulong) -> *mut EeUiSlider {
     crate::direct::made(
         crate::direct::Kind::Slider,
         slider,
-        Box::into_raw(Box::new(EeUiSlider::new(Host { obj: slider, f: host }, style))),
+        SLIDERS.insert(EeUiSlider::new(Host::new(slider, host), style)),
     )
 }
 
 /// The destructor: releases the thumb bitmap and frees the object.
-///
-/// # Safety
-/// `slider` came from `ee_ui_slider_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_slider_free(slider: *mut EeUiSlider) {
+pub fn ee_ui_slider_free(slider: *mut EeUiSlider) {
     crate::direct::forget(crate::direct::Kind::Slider, slider as *const core::ffi::c_void);
-    if slider.is_null() {
-        return;
+    if let Some(s) = SLIDERS.remove(slider) {
+        s.release();
     }
-    // SAFETY: the contract
-    unsafe { (*slider).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(slider) });
+}
+
+/// One of UISlider's methods ([`EeUiSliderCall`]).
+pub fn ee_ui_slider_call_f(
+    slider: *const EeUiSlider,
+    call: EeUiSliderCall,
+    a: isize,
+    b: isize,
+    f: &mut [f32; 4],
+) -> isize {
+    SLIDERS.get(slider).map_or(0, |s| s.call_f(call, a, b, f))
 }
 
 /// One of UISlider's methods ([`EeUiSliderCall`]).
 ///
 /// # Safety
-/// `slider` is live; `f` is NULL or four live floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_slider_call(
+/// `f` is NULL or four live floats.
+pub unsafe fn ee_ui_slider_call(
     slider: *const EeUiSlider,
     call: EeUiSliderCall,
     a: isize,
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*slider).call(call, a, b, f) }
+    // SAFETY: the contract
+    SLIDERS.get(slider).map_or(0, |s| unsafe { s.call(call, a, b, f) })
 }
 
 #[cfg(test)]

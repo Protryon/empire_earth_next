@@ -10,7 +10,7 @@
 //! Integer arithmetic follows the C++'s mixed `long`/`unsigned long` conversions (`-fwrapv`), floats the same `f32`
 //! operations in the same order.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::{c_long, c_ulong};
 
 use crate::rect::{um_floor, UiPoint, UiRect};
 
@@ -21,7 +21,7 @@ pub struct SliderFields {
     pub thumb: UiRect,
     pub copied_thumb: UiRect,
     /// `GEBitmap*`, C++'s (never touched here).
-    pub thumb_bitmap: *mut c_void,
+    pub thumb_bitmap: usize,
     pub style: c_ulong,
     pub pixels_per_unit: f32,
     pub units_per_pixel: f32,
@@ -351,7 +351,7 @@ mod tests {
         SliderFields {
             thumb: UiRect::default(),
             copied_thumb: UiRect::default(),
-            thumb_bitmap: core::ptr::null_mut(),
+            thumb_bitmap: 0,
             style: 0,
             pixels_per_unit: 0.0,
             units_per_pixel: 0.0,

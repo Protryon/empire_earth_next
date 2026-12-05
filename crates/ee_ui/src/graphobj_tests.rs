@@ -35,9 +35,8 @@ fn hex_bytes(s: &str) -> Vec<u8> {
     (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
-fn graph<'a>(obj: *mut EeUiGraph) -> &'a EeUiGraph {
-    // SAFETY: made by "new" and not yet freed
-    unsafe { &*obj }
+fn graph(obj: *mut EeUiGraph) -> std::sync::Arc<EeUiGraph> {
+    GRAPHS.get(obj).expect("live graph handle")
 }
 
 fn replay(golden: &str) -> (usize, usize) {
@@ -54,8 +53,7 @@ fn replay(golden: &str) -> (usize, usize) {
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_graph_free(obj) };
+            ee_ui_graph_free(obj);
             obj = core::ptr::null_mut();
             true
         }
@@ -153,7 +151,7 @@ fn format_2f_is_the_crt_s() {
 
 #[test]
 fn a_line_graph_has_only_the_shown_graph() {
-    let g = EeUiGraph::new(Host { obj: core::ptr::null_mut(), f: None }, EeUiGraphKind::Line, None);
+    let g = EeUiGraph::new(Host::new(core::ptr::null_mut(), None), EeUiGraphKind::Line, None);
     assert!(g.graph_at(EE_UI_GRAPH_SHOWN, |_| ()).is_some());
     assert!(g.graph_at(0, |_| ()).is_none());
     assert!(g.graph_at(32, |_| ()).is_none());
@@ -161,7 +159,7 @@ fn a_line_graph_has_only_the_shown_graph() {
 
 #[test]
 fn the_summary_s_graphs_are_numbered_as_the_host_did() {
-    let g = EeUiGraph::new(Host { obj: core::ptr::null_mut(), f: None }, EeUiGraphKind::PostGame, None);
+    let g = EeUiGraph::new(Host::new(core::ptr::null_mut(), None), EeUiGraphKind::PostGame, None);
     for i in 0..40u32 {
         let name = format!("graph {i}").into_bytes();
         g.graph_at(i, |x| x.title = name).expect("a graph");
@@ -179,7 +177,7 @@ fn the_summary_s_graphs_are_numbered_as_the_host_did() {
 
 #[test]
 fn add_graph_series_keeps_the_points_sorted_in_the_colour() {
-    let g = EeUiGraph::new(Host { obj: core::ptr::null_mut(), f: None }, EeUiGraphKind::PostGame, None);
+    let g = EeUiGraph::new(Host::new(core::ptr::null_mut(), None), EeUiGraphKind::PostGame, None);
     g.add_graph_series(3, &[(20, 5), (10, 7), (10, 9)], [0.5, 0.25, 1.0]);
     g.graph_at(3, |x| {
         assert_eq!(x.data.len(), 1);

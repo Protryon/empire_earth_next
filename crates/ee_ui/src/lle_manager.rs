@@ -339,7 +339,7 @@ pub unsafe extern "C" fn ee_ui_manager_start(manager: *const crate::managerobj::
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_manager_destroy(manager: *mut crate::managerobj::EeUiManager) {
     // SAFETY: the contract
-    unsafe { crate::managerobj::ee_ui_manager_free(manager) };
+    crate::managerobj::ee_ui_manager_free(manager);
     remove_database(&mut crate::lle_cpp::Ffi);
 }
 

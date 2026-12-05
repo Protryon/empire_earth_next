@@ -9,9 +9,10 @@
 //!
 //! The routing and layout are round 3's (`scrollbar.rs`, pinned by its golden); this object is its [`ScrollBarHost`].
 
-use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
+use std::sync::Mutex;
 
+use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbar::{self, ScrollBarFields, ScrollBarHost, ScrollPart};
@@ -61,15 +62,17 @@ pub enum EeUiScrollBarCall {
 /// The Rust UIScrollBar.
 pub struct EeUiScrollBar {
     host: Host,
-    f: RefCell<ScrollBarFields>,
+    f: Mutex<ScrollBarFields>,
 }
+
+static SCROLL_BARS: HandleTable<EeUiScrollBar> = HandleTable::new();
 
 /// The bar as round 3's routing sees it.
 struct H<'a>(&'a EeUiScrollBar);
 
 impl H<'_> {
     fn part(&self, part: ScrollPart) -> isize {
-        let f = self.0.f.borrow();
+        let f = self.0.f.lock().unwrap_or_else(|e| e.into_inner());
         (match part {
             ScrollPart::Increment => f.increment_button,
             ScrollPart::Decrement => f.decrement_button,
@@ -83,10 +86,10 @@ impl H<'_> {
 
 impl ScrollBarHost for H<'_> {
     fn load(&self) -> ScrollBarFields {
-        *self.0.f.borrow()
+        *self.0.f.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn store(&mut self, f: &ScrollBarFields) {
-        *self.0.f.borrow_mut() = *f;
+        *self.0.f.lock().unwrap_or_else(|e| e.into_inner()) = *f;
     }
     fn rectangle(&self) -> UiRect {
         self.0.host.rect()
@@ -167,10 +170,10 @@ impl EeUiScrollBar {
         scroll_init(increment, slider, 0);
         EeUiScrollBar {
             host,
-            f: RefCell::new(ScrollBarFields {
-                increment_button: increment as *mut c_void,
-                decrement_button: decrement as *mut c_void,
-                slider: slider as *mut c_void,
+            f: Mutex::new(ScrollBarFields {
+                increment_button: increment as usize,
+                decrement_button: decrement as usize,
+                slider: slider as usize,
                 increment_pressed: false,
                 decrement_pressed: false,
                 slider_pressed: false,
@@ -179,7 +182,7 @@ impl EeUiScrollBar {
     }
 
     fn parts(&self) -> (isize, isize, isize) {
-        let f = self.f.borrow();
+        let f = self.f.lock().unwrap_or_else(|e| e.into_inner());
         (f.increment_button as isize, f.decrement_button as isize, f.slider as isize)
     }
 
@@ -191,14 +194,9 @@ impl EeUiScrollBar {
         }
     }
 
-    /// One inward call; `f` points at four floats (or is NULL for the calls without).
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats.
-    pub unsafe fn call(&self, call: EeUiScrollBarCall, a: isize, b: isize, f: *mut f32) -> isize {
+    /// One inward call; `buf` holds four floats.
+    pub fn call_f(&self, call: EeUiScrollBarCall, a: isize, b: isize, buf: &[f32; 4]) -> isize {
         type C = EeUiScrollBarCall;
-        // SAFETY: the contract
-        let buf = unsafe { read_buf(f) };
         let at = UiPoint { x: buf[0], y: buf[1] };
         let (inc, dec, slider) = self.parts();
         let h = &self.host;
@@ -256,13 +254,22 @@ impl EeUiScrollBar {
         }
         0
     }
+
+    /// One inward call; `f` points at four floats (or is NULL for the calls without).
+    ///
+    /// # Safety
+    /// `f` is NULL or four live floats.
+    pub unsafe fn call(&self, call: EeUiScrollBarCall, a: isize, b: isize, f: *mut f32) -> isize {
+        // SAFETY: the contract
+        let buf = unsafe { read_buf(f) };
+        self.call_f(call, a, b, &buf)
+    }
 }
 
 // ---- the C ABI
 
 /// The constructor's geometry ([`scrollbar::layout`]): the C++ needs the rectangle for `UIControl`'s constructor,
 /// before this object is made.
-#[no_mangle]
 pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: c_ulong) -> scrollbar::ScrollBarLayout {
     scrollbar::layout(at, length, style)
 }
@@ -271,7 +278,6 @@ pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: c_ulo
 ///
 /// # Safety
 /// `f` points at four live floats.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_scroll_bar_new(
     bar: *mut c_void,
     host: EeUiHostFn,
@@ -282,30 +288,36 @@ pub unsafe extern "C" fn ee_ui_scroll_bar_new(
     // SAFETY: the contract
     let b = unsafe { read_buf(f) };
     let at = UiPoint { x: b[0], y: b[1] };
-    let o = Box::into_raw(Box::new(EeUiScrollBar::new(Host { obj: bar, f: host }, at, b[2], style, border)));
+    let o = SCROLL_BARS.insert(EeUiScrollBar::new(Host::new(bar, host), at, b[2], style, border));
     crate::direct::made(crate::direct::Kind::ScrollBar, bar, o)
 }
 
 /// The destructor: deletes the parts and frees the object.
-///
-/// # Safety
-/// `bar` came from `ee_ui_scroll_bar_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_scroll_bar_free(bar: *mut EeUiScrollBar) {
+pub fn ee_ui_scroll_bar_free(bar: *mut EeUiScrollBar) {
     if bar.is_null() {
         return;
     }
     crate::direct::forget(crate::direct::Kind::ScrollBar, bar as *const c_void);
-    // SAFETY: the contract
-    unsafe { (*bar).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(bar) });
+    if let Some(b) = SCROLL_BARS.remove(bar) {
+        b.release();
+    }
+}
+
+/// One of UIScrollBar's methods ([`EeUiScrollBarCall`]).
+pub fn ee_ui_scroll_bar_call_f(
+    bar: *const EeUiScrollBar,
+    call: EeUiScrollBarCall,
+    a: isize,
+    b: isize,
+    f: &[f32; 4],
+) -> isize {
+    SCROLL_BARS.get(bar).map_or(0, |o| o.call_f(call, a, b, f))
 }
 
 /// One of UIScrollBar's methods ([`EeUiScrollBarCall`]).
 ///
 /// # Safety
-/// `bar` is live; `f` is NULL or four live floats.
-#[no_mangle]
+/// `f` is NULL or four live floats.
 pub unsafe extern "C" fn ee_ui_scroll_bar_call(
     bar: *const EeUiScrollBar,
     call: EeUiScrollBarCall,
@@ -313,8 +325,8 @@ pub unsafe extern "C" fn ee_ui_scroll_bar_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*bar).call(call, a, b, f) }
+    // SAFETY: the contract
+    SCROLL_BARS.get(bar).map_or(0, |o| unsafe { o.call(call, a, b, f) })
 }
 
 #[cfg(test)]

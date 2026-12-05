@@ -495,7 +495,7 @@ impl Ctl {
     }
 
     fn host(&self) -> Host {
-        self.get(|r| Host { obj: r.mCpp, f: r.mHost })
+        self.get(|r| Host::new(r.mCpp, r.mHost))
     }
 
     fn this(&self) -> isize {

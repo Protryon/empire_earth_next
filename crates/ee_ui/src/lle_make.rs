@@ -818,7 +818,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
 ///
 /// # Safety
 /// `a` is NULL or a live `UIControl*` not used again.
-pub(crate) unsafe fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     // SAFETY: every `UIControl` in the game is Rust-allocated (`mRustFree` is set)
     let _ = unsafe { delete_control_rust(a as *mut c_void) };
     0
@@ -877,26 +877,12 @@ pub unsafe fn hot_key_delete(key: *mut c_void) {
     }
 }
 
-pub(crate) unsafe fn form_hot_key_copy(
-    o: *mut c_void,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
+pub(crate) fn form_hot_key_copy(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     // SAFETY: `o` is a live `UIForm*`, `a` is a live `UIHotKey*`
     unsafe { hot_key_copy(o, a as *const c_void) as isize }
 }
 
-pub(crate) unsafe fn form_hot_key_delete(
-    _o: *mut c_void,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
+pub(crate) fn form_hot_key_delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     // SAFETY: `a` is NULL or a live `UIHotKey*`
     unsafe { hot_key_delete(a as *mut c_void) };
     0
@@ -1027,14 +1013,7 @@ pub fn file_list_add_extension(control: usize, strings: usize, index: u32) {
 }
 
 /// Deletes a `RustWideVec` allocated by [`strings_new`].
-pub(crate) unsafe fn tbl_strings_delete(
-    _o: *mut c_void,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
+pub(crate) fn tbl_strings_delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     if a != 0 {
         // SAFETY: `a` was allocated by `strings_new`
         unsafe {

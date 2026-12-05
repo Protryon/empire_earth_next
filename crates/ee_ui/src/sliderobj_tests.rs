@@ -25,8 +25,7 @@ fn replay(golden: &str) -> usize {
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_slider_free(obj) };
+            ee_ui_slider_free(obj);
             obj = core::ptr::null_mut();
             true
         }
@@ -54,35 +53,34 @@ fn a_changed_answer_fails() {
 /// An ad-hoc ChangeRange override in the host (the elevation tab's): the value read back before the base runs.
 #[test]
 fn the_virtual_change_range_reenters() {
-    use core::cell::RefCell;
-    thread_local!(static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
-    static mut OBJ: *const EeUiSlider = core::ptr::null();
+    use core::cell::{Cell, RefCell};
+    thread_local! {
+        static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        static OBJ: Cell<*const EeUiSlider> = const { Cell::new(core::ptr::null()) };
+    }
     unsafe extern "C" fn h(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
         LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a}")));
         match op {
             // SAFETY: four floats
             Op::Rect => unsafe { write_buf(f, [20.0, 10.0, 110.0, 0.0]) },
             Op::SliderChangeRange => {
-                // SAFETY: the slider is live while it calls out
-                let v = unsafe { ee_ui_slider_call(OBJ, EeUiSliderCall::CurrentRangeValue, 0, 0, f) };
+                let obj = OBJ.with(Cell::get);
+                let mut buf = [0.0f32; 4];
+                let v = ee_ui_slider_call_f(obj, EeUiSliderCall::CurrentRangeValue, 0, 0, &mut buf);
                 LOG.with(|l| l.borrow_mut().push(format!("override read {v}")));
-                // SAFETY: as above
-                unsafe { ee_ui_slider_call(OBJ, EeUiSliderCall::ChangeRange, a, 0, f) };
+                ee_ui_slider_call_f(obj, EeUiSliderCall::ChangeRange, a, 0, &mut buf);
             }
             _ => {}
         }
         0
     }
     let s = ee_ui_slider_new(core::ptr::null_mut(), Some(h), 0);
-    // SAFETY: the test's own slider
-    unsafe {
-        OBJ = s;
-        let mut f = [0.0f32; 4];
-        ee_ui_slider_call(s, EeUiSliderCall::SetRange, 0, 50, f.as_mut_ptr());
-        ee_ui_slider_call(s, EeUiSliderCall::SetCurrentRangeValue, 30, 0, f.as_mut_ptr());
-        assert_eq!(ee_ui_slider_call(s, EeUiSliderCall::CurrentRangeValue, 0, 0, f.as_mut_ptr()), 30);
-        ee_ui_slider_free(s);
-    }
+    OBJ.with(|c| c.set(s));
+    let mut f = [0.0f32; 4];
+    ee_ui_slider_call_f(s, EeUiSliderCall::SetRange, 0, 50, &mut f);
+    ee_ui_slider_call_f(s, EeUiSliderCall::SetCurrentRangeValue, 30, 0, &mut f);
+    assert_eq!(ee_ui_slider_call_f(s, EeUiSliderCall::CurrentRangeValue, 0, 0, &mut f), 30);
+    ee_ui_slider_free(s);
     let log = LOG.with(|l| l.borrow().clone());
     assert!(log.contains(&"override read 0".to_string()), "{log:?}");
     assert!(log.contains(&"FireTrigger 1000".to_string()), "{log:?}");

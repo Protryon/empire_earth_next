@@ -62,15 +62,14 @@ pub(crate) fn replay(golden: &str) -> usize {
             let font: isize = w[2].parse().unwrap();
             let border: c_ulong = w[3].parse().unwrap();
             // the constructor's rectangle is the world's (`set 6 0 ...` before the line)
-            let host = Host { obj: o, f: h };
+            let host = Host::new(o, h);
             let ctor = host.rect();
-            obj = Box::into_raw(Box::new(EeUiLabel::new(host, ctor, font, t, border)));
+            obj = LABELS.insert(EeUiLabel::new(host, ctor, font, t, border));
             r.target.set(obj as *const c_void);
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_label_free(obj) };
+            ee_ui_label_free(obj);
             obj = core::ptr::null_mut();
             true
         }

@@ -6,7 +6,7 @@
 //! the parts' handlers, the capture and `UIControl::SetLocation` are host calls ([`ScrollBarHost`]). The record is
 //! written before and read after every host call with side effects.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::{c_long, c_ulong};
 
 use crate::rect::{UiPoint, UiRect};
 
@@ -17,9 +17,9 @@ const BUTTON: f32 = 20.0;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ScrollBarFields {
-    pub increment_button: *mut c_void,
-    pub decrement_button: *mut c_void,
-    pub slider: *mut c_void,
+    pub increment_button: usize,
+    pub decrement_button: usize,
+    pub slider: usize,
     pub increment_pressed: bool,
     pub decrement_pressed: bool,
     pub slider_pressed: bool,
@@ -213,7 +213,7 @@ pub fn set_location(h: &mut impl ScrollBarHost, at: UiPoint) {
 
 /// `UIScrollBar::IncrementBy`: moves the slider's value (a bar without a slider does nothing).
 pub fn increment_by(h: &mut impl ScrollBarHost, amount: c_long) {
-    if h.load().slider.is_null() {
+    if h.load().slider == 0 {
         return;
     }
     let v = h.slider_value().wrapping_add(amount);

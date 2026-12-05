@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::obj::replay::Replay;
+use core::cell::Cell;
 
 const GOLDEN: &str = include_str!("golden_editobj.txt");
 
@@ -128,13 +129,12 @@ fn replay(golden: &str) -> usize {
             let max: c_ulong = w[2].parse().unwrap();
             let flags: u32 = w[3].parse().unwrap();
             let border: c_ulong = w[4].parse().unwrap();
-            obj = Box::into_raw(Box::new(EeUiEdit::new(Host { obj: o, f: h }, font, max, flags, border)));
+            obj = EDITS.insert(EeUiEdit::new(Host::new(o, h), font, max, flags, border));
             r.target.set(obj as *const c_void);
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_edit_free(obj) };
+            ee_ui_edit_free(obj);
             obj = core::ptr::null_mut();
             true
         }

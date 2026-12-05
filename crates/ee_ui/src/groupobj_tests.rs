@@ -62,13 +62,10 @@ fn every_entity_a_button_fails() {
 #[test]
 fn a_new_group_is_disabled_and_empty() {
     let g = ee_ui_entity_group_new(core::ptr::null_mut(), None);
-    // SAFETY: made above, freed once
-    unsafe {
-        assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::IsEnabled, 0), 0);
-        assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::Count, 0), 0);
-        assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::Remove, 7), 3);
-        ee_ui_entity_group_call(g, EeUiEntityGroupCall::Enable, 0);
-        assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::IsEnabled, 0), 1);
-        ee_ui_entity_group_free(g);
-    }
+    assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::IsEnabled, 0), 0);
+    assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::Count, 0), 0);
+    assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::Remove, 7), 3);
+    ee_ui_entity_group_call(g, EeUiEntityGroupCall::Enable, 0);
+    assert_eq!(ee_ui_entity_group_call(g, EeUiEntityGroupCall::IsEnabled, 0), 1);
+    ee_ui_entity_group_free(g);
 }

@@ -14,12 +14,12 @@
 //! subclass's record is the object's [`Sub`] (R6 ui round 12: the check box, radio button and tri-state box in
 //! `checkobj.rs`, the scroll arrow, blinking and scalable buttons in `variantobj.rs`).
 
-use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
 
 use crate::button::{
     self, ButtonFields, ButtonHost, ButtonState, Key, UiColor, STATE_FOCUSED, STATE_NORMAL, STATE_PRESSED,
 };
+use crate::handles::{HandleTable, SyncCell};
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
@@ -272,8 +272,23 @@ pub(crate) enum Sub {
 /// The Rust UIButton.
 pub struct EeUiButton {
     pub(crate) host: Host,
-    pub(crate) f: RefCell<ButtonFields>,
-    pub(crate) sub: RefCell<Sub>,
+    pub(crate) f: SyncCell<ButtonFields>,
+    pub(crate) sub: SyncCell<Sub>,
+}
+
+// SAFETY: `ButtonFields` and `Sub` only hold opaque C++ object addresses synchronized behind `SyncCell`.
+unsafe impl Send for EeUiButton {}
+// SAFETY: all mutable state inside `EeUiButton` is behind `SyncCell` (`Mutex`).
+unsafe impl Sync for EeUiButton {}
+
+static BUTTONS: HandleTable<EeUiButton> = HandleTable::new();
+
+pub(crate) fn get_button(button: *const EeUiButton) -> Option<std::sync::Arc<EeUiButton>> {
+    BUTTONS.get(button)
+}
+
+pub(crate) fn is_radio(button: *const EeUiButton) -> bool {
+    BUTTONS.get(button).is_some_and(|b| matches!(*b.sub.borrow(), Sub::Radio(_)))
 }
 
 /// The button as round 3's state machine sees it: the record copied in and out around every op, and a `SetText`'s
@@ -442,7 +457,7 @@ impl EeUiButton {
         reference(f.pressed_bitmap);
         f.focused_bitmap = focused;
         reference(focused);
-        EeUiButton { host, f: RefCell::new(f), sub: RefCell::new(Sub::Plain) }
+        EeUiButton { host, f: SyncCell::new(f), sub: SyncCell::new(Sub::Plain) }
     }
 
     pub(crate) fn fields(&self) -> ButtonFields {
@@ -675,7 +690,6 @@ impl EeUiButton {
 // ---- the C ABI
 
 /// A new Rust button for the C++ `button` (its `UIControl` part constructed), its calls out through `host`.
-#[no_mangle]
 pub extern "C" fn ee_ui_button_new(
     button: *mut c_void,
     host: EeUiHostFn,
@@ -686,30 +700,26 @@ pub extern "C" fn ee_ui_button_new(
     crate::direct::made(
         crate::direct::Kind::Button,
         button,
-        Box::into_raw(Box::new(EeUiButton::new(Host { obj: button, f: host }, normal, focused, pressed))),
+        BUTTONS.insert(EeUiButton::new(Host::new(button, host), normal, focused, pressed)),
     )
 }
 
 /// The destructor: releases the texts, bitmaps and sounds and frees the object.
-///
-/// # Safety
-/// `button` came from `ee_ui_button_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_button_free(button: *mut EeUiButton) {
-    crate::direct::forget(crate::direct::Kind::Button, button as *const core::ffi::c_void);
+pub fn ee_ui_button_free(button: *mut EeUiButton) {
     if button.is_null() {
         return;
     }
-    // SAFETY: the contract
-    unsafe { (*button).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(button) });
+    if let Some(b) = BUTTONS.get(button) {
+        b.release();
+    }
+    crate::direct::forget(crate::direct::Kind::Button, button as *const core::ffi::c_void);
+    BUTTONS.remove(button);
 }
 
 /// One of UIButton's methods ([`EeUiButtonCall`]).
 ///
 /// # Safety
-/// `button` is live; `f` is NULL or four live floats.
-#[no_mangle]
+/// `f` is NULL or four live floats.
 pub unsafe extern "C" fn ee_ui_button_call(
     button: *const EeUiButton,
     call: EeUiButtonCall,
@@ -717,8 +727,8 @@ pub unsafe extern "C" fn ee_ui_button_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*button).call(call, a, b, f) }
+    // SAFETY: the contract
+    BUTTONS.get(button).map_or(0, |o| unsafe { o.call(call, a, b, f) })
 }
 
 #[cfg(test)]

@@ -251,7 +251,7 @@ pub(crate) unsafe fn host(
     match call(&mut Ffi, &args) {
         Some(r) => r,
         // SAFETY: the host contract, the arguments as given
-        None => unsafe { crate::lle_hosts::chain(tables, obj, op, a, b, c, d, f) },
+        None => unsafe { crate::lle_hosts::chain_raw(tables, obj, op, a, b, c, d, f) },
     }
 }
 

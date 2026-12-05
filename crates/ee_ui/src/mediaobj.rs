@@ -47,7 +47,7 @@ pub enum EeUiBitmapCall {
 fn bitmap(p: *mut EeUiBitmapFields) -> (Host, *mut c_void, *mut c_void) {
     // SAFETY: a live record (the callers' contract); the copy ends before any call out
     let r = unsafe { &*p };
-    (Host { obj: p.cast(), f: r.mBitmapHost }, r.mBitmap, r.mCopiedBitmap)
+    (Host::new(p.cast(), r.mBitmapHost), r.mBitmap, r.mCopiedBitmap)
 }
 
 /// One of UIBitmap's methods on its record.
@@ -65,7 +65,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
             (*p).mCopiedBitmap = core::ptr::null_mut();
         }
         if a != 0 {
-            Host { obj: p.cast(), f: host }.op(Op::BitmapReference, a, 0, 0, 0);
+            Host::new(p.cast(), host).op(Op::BitmapReference, a, 0, 0, 0);
         }
         return 0;
     }

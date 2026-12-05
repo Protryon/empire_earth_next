@@ -18,12 +18,9 @@ use crate::rect::{um_floor, UiRect};
 macro_rules! ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $f:ident| $e:expr; )*) => {$(
         $(#[$m])*
-        ///
-        /// # Safety
-        /// The host contract: `o` (and the objects `a` and `b` name) live, `f` the op's floats.
         #[allow(unused_variables, unused_unsafe, clippy::unnecessary_cast)]
-        pub(crate) unsafe fn $name($o: *mut c_void, $a: isize, $b: isize, _c: isize, _d: isize, $f: *mut f32) -> isize {
-            // SAFETY: the contract
+        pub(crate) fn $name($o: *mut c_void, $a: isize, $b: isize, _c: isize, _d: isize, $f: &mut [f32]) -> isize {
+            // SAFETY: the host contract
             unsafe { $e }
         }
     )*};
@@ -42,18 +39,15 @@ fn bl(x: isize) -> isize {
 }
 /// The floats `f[0..4]` (a rectangle in GERectangle's order, a point, a colour), copied for the call as the C++
 /// forwarder's `UIF4` was.
-unsafe fn f4(f: *const f32) -> [f32; 4] {
-    // SAFETY: the host's buffer holds four floats
-    unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] }
+fn f4(f: &[f32]) -> [f32; 4] {
+    [f[0], f[1], f[2], f[3]]
 }
 /// `f[0..n] = v[0..n]`.
-unsafe fn put(f: *mut f32, v: *const f32, n: usize) {
-    // SAFETY: the host's buffer holds four floats; `v` the n floats of a live record
-    unsafe { core::ptr::copy(v, f, n) }
+fn put(f: &mut [f32], v: &[f32]) {
+    f[..v.len()].copy_from_slice(v);
 }
-unsafe fn put_rect(f: *mut f32, r: &UiRect) {
-    // SAFETY: as put (UiRect is GERectangle's four floats)
-    unsafe { put(f, &r.bottom, 4) }
+fn put_rect(f: &mut [f32], r: &UiRect) {
+    put(f, &[r.bottom, r.left, r.right, r.top]);
 }
 
 /// The record of the control `c`, read by `g` (0 for an unknown control).
@@ -72,48 +66,43 @@ fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
     direct::form_call(form, call, a, b)
 }
 /// A form call with the op's floats (a copy: the forwarder's rectangle).
-unsafe fn form_f(form: Cpp, call: F, a: isize, b: isize, f: *const f32) -> isize {
-    // SAFETY: the contract
-    let mut v = unsafe { f4(f) };
+fn form_f(form: Cpp, call: F, a: isize, b: isize, f: &[f32]) -> isize {
+    let mut v = f4(f);
     direct::form_call_f(form, call, a, b, &mut v)
 }
 fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
     direct::manager_call(m, call, a, b, c)
 }
-unsafe fn mgr_f(m: Cpp, call: M, a: isize, f: *const f32) -> isize {
-    // SAFETY: the contract
-    let mut v = unsafe { f4(f) };
+fn mgr_f(m: Cpp, call: M, a: isize, f: &[f32]) -> isize {
+    let mut v = f4(f);
     direct::manager_call_f(m, call, a, 0, 0, &mut v)
 }
 fn ctl_call(c: Cpp, call: C, a: isize) -> isize {
     direct::control_call(c, call, a, 0)
 }
-unsafe fn ctl_f(c: Cpp, call: C, f: *const f32) -> isize {
-    // SAFETY: the contract
-    let mut v = unsafe { f4(f) };
+fn ctl_f(c: Cpp, call: C, f: &[f32]) -> isize {
+    let mut v = f4(f);
     direct::control_call_f(c, call, 0, 0, &mut v)
 }
 /// `f[0..4] = form->GetRectangle()`.
-unsafe fn form_rect(form: Cpp, f: *mut f32) {
-    let r = form_call(form, F::Rectangle, 0, 0) as *const f32;
-    if !r.is_null() {
-        // SAFETY: the form's rectangle (GERectangle's layout)
-        unsafe { put(f, r, 4) }
+fn form_rect(form: Cpp, f: &mut [f32]) {
+    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
+    if !o.is_null() {
+        put_rect(f, &crate::formobj::form_rect_of(o));
     }
 }
 /// `*(GE2DPoint*)f = form->GetMouseLocation()`.
-unsafe fn form_mouse(form: Cpp, f: *mut f32) {
-    let r = form_call(form, F::MouseLocation, 0, 0) as *const f32;
-    if !r.is_null() {
-        // SAFETY: the form's mouse location (GE2DPoint's two floats)
-        unsafe { put(f, r, 2) }
+fn form_mouse(form: Cpp, f: &mut [f32]) {
+    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
+    if !o.is_null() {
+        let p = crate::formobj::form_mouse_of(o);
+        put(f, &[p.x, p.y]);
     }
 }
 /// The form's mouse location's x (`i` 0) or y (1).
 pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
     let mut v = [0.0f32; 4];
-    // SAFETY: a local buffer
-    unsafe { form_mouse(form, v.as_mut_ptr()) };
+    form_mouse(form, &mut v);
     v[i]
 }
 /// `UMFloor(GetRectangle().GetWidth() + 1.0f)` of the control `c` (`GetWidth()`).
@@ -127,31 +116,20 @@ fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
     unsafe { r.as_ref() }.map_or_else(R::default, g)
 }
 /// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
-fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: *mut f32) -> isize {
+fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: &[f32]) -> isize {
     let r = direct::find(Kind::Background, bg) as *mut EeUiBackgroundFields;
     if r.is_null() {
         return 0;
     }
+    let ptr = if f.is_empty() { core::ptr::null() } else { f.as_ptr() };
     // SAFETY: a live background record; f the host's four floats
-    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, f) }
+    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, ptr) }
 }
 /// `this->DrawTiledBackground(rect f, a, b, c, d, f[4], f[5])` (o the background record; the one body, Rust's).
-///
-/// # Safety
-/// The host contract: `o` a live background record, `f` six floats.
-pub(crate) unsafe fn bg_tiled(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
+pub(crate) fn bg_tiled(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
+    let mut w = [f[0], f[1], f[2], f[3], f32::from_bits(c as u32), f32::from_bits(d as u32), f[4], f[5]];
+    // SAFETY: the host contract
     unsafe {
-        let mut w = [
-            *f,
-            *f.add(1),
-            *f.add(2),
-            *f.add(3),
-            f32::from_bits(c as u32),
-            f32::from_bits(d as u32),
-            *f.add(4),
-            *f.add(5),
-        ];
         crate::bgobj::ee_ui_bg_call(
             o as *mut EeUiBackgroundFields,
             crate::bgobj::EeUiBgCall::DrawTiled,
@@ -184,7 +162,7 @@ ops! {
     /// `f = theForm->GetRectangle()`.
     bg_form_rect => |o, a, b, f| { form_rect(bg_form(o), f); 0 };
     /// `f[0] = theForm->GetFadeOpacity()`.
-    bg_form_fade => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::form_call_f(bg_form(o), F::FadeOpacity, 0, 0, &mut v); *f = v[0]; 0 };
+    bg_form_fade => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::form_call_f(bg_form(o), F::FadeOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
     // ---- the background table's (o the manager, a the entry's record)
     /// `m->GetFormByID(a)`.
     bgt_form => |o, a, b, f| mgr_call(o, M::FormById, ul(a), 0, 0);
@@ -239,7 +217,7 @@ ops! {
     ctl_draw_border => |o, a, b, f| {
         let m = mgr(form_of(o));
         let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
-        let rect = *(f as *const UiRect);
+        let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
         let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as *mut c_void;
         let screen = mgr_call(m, M::Screen, 0, 0, 0) as c_ulong;
         crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as c_ulong, opacity, kind) as isize
@@ -256,7 +234,7 @@ ops! {
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| bl(hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::FireEvents, 0, 0));
     /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
-    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f) as core::ffi::c_long as isize;
+    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as core::ffi::c_long as isize;
     /// `l->CheckScrollBar()` (o the label).
     label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
     /// `l->RecomputeDisplayRange()` (o the label).
@@ -279,7 +257,7 @@ ops! {
     /// `ctl->UIControl::DrawTextA()`: the draw count one less -> kErrorOK.
     obj_base_draw_text => |o, a, b, f| { ctl(o, |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1)); 0 };
     /// `ctl->UIControl::SetLocation(point f)`.
-    obj_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [*f, *f.add(1), 0.0, 0.0]) * 0;
+    obj_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [f[0], f[1], 0.0, 0.0]) * 0;
     /// `ctl->UIControl::SetRectangle(rect f)`.
     obj_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
     /// `f = ctl->GetRectangle()`.
@@ -311,7 +289,7 @@ ops! {
     /// `ctl->GetForm()->GetControlCount()`.
     obj_control_count => |o, a, b, f| ul(form_call(form_of(o), F::ControlCount, 0, 0));
     /// `f[0] = ctl->GetBgOpacity()`.
-    obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); *f = v[0]; 0 };
+    obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
     /// `ctl->GetForm()->DrawClippedText(rect f, a, ctl)`.
     obj_draw_clipped_text => |o, a, b, f| form_f(form_of(o), F::DrawClippedText, a, o as isize, f) as core::ffi::c_long as isize;
     /// `f = a->GetRectangle()` (a part).
@@ -389,7 +367,7 @@ ops! {
     /// `ctl->GetForm()->GetManager()->AddDirtyRectangle(ctl->GetRectangle(), ctl->GetForm())`.
     group_add_dirty => |o, a, b, f| {
         let mut v = [0.0f32; 4];
-        ctl(p(a), |r| put_rect(v.as_mut_ptr(), &r.mRectangle));
+        ctl(p(a), |r| put_rect(&mut v, &r.mRectangle));
         direct::manager_call_f(mgr(form_of(p(a))), M::AddDirtyRectangle, form_of(p(a)) as isize, 0, 0, &mut v) * 0
     };
     /// `ctl->GetForm()->GetTabbingOn()`.
@@ -455,12 +433,8 @@ ops! {
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
 /// RedrawIntersectControls, AddClipRectangle, UpdateMouseLocation on a form).
-///
-/// # Safety
-/// `f` holds four floats.
-pub(crate) unsafe fn form_floats(form: isize, call: F, f: *const f32) {
-    // SAFETY: the contract
-    let mut v = unsafe { f4(f) };
+pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
+    let mut v = f4(f);
     if call == F::UpdateMouseLocation {
         v[2] = 0.0;
         v[3] = 0.0;
@@ -512,7 +486,8 @@ pub(crate) fn form_add_database_control(form: usize, index: u32) {
 /// `rect` holds four floats.
 pub(crate) unsafe fn control_rect(control: usize, rect: crate::lle_cpp::EeUiShimF32Out) {
     // SAFETY: the contract
-    ctl(control as Cpp, |r| unsafe { put_rect(rect.0, &r.mRectangle) });
+    let out = unsafe { core::slice::from_raw_parts_mut(rect.0, 4) };
+    ctl(control as Cpp, |r| put_rect(out, &r.mRectangle));
 }
 /// `control->GetMouseLocation().GetX()` (the form's).
 pub(crate) fn control_mouse_x(control: usize) -> f32 {
@@ -745,11 +720,11 @@ ops! {
     /// `ctl->SetBgOpacity(f[0])`.
     ctl_set_bg_opacity => |o, a, b, f| { virt_bg(o, false, f4(f)); 0 };
     /// `ctl->SetBgColor(f[0..3])`.
-    ctl_set_bg_color => |o, a, b, f| { virt_bg(o, true, [*f, *f.add(1), *f.add(2), 0.0]); 0 };
+    ctl_set_bg_color => |o, a, b, f| { virt_bg(o, true, [f[0], f[1], f[2], 0.0]); 0 };
     /// `a->SetBgOpacity(f[0])` (a part, a table's control).
-    part_set_bg_opacity => |o, a, b, f| { virt_bg(p(a), false, [*f, 0.0, 0.0, 0.0]); 0 };
+    part_set_bg_opacity => |o, a, b, f| { virt_bg(p(a), false, [f[0], 0.0, 0.0, 0.0]); 0 };
     /// `a->SetBgColor(f[0..3])` (a part, a table's control).
-    part_set_bg_color => |o, a, b, f| { virt_bg(p(a), true, [*f, *f.add(1), *f.add(2), 0.0]); 0 };
+    part_set_bg_color => |o, a, b, f| { virt_bg(p(a), true, [f[0], f[1], f[2], 0.0]); 0 };
     /// `ctl->ReleaseCapturedKeyboard()`.
     ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(o); 0 };
     /// `a->ReleaseCapturedKeyboard()` (the form's control).
@@ -766,17 +741,7 @@ ops! {
     combo_a_list_wheel => |o, a, b, f| virt_wheel(direct::combo_list(o), b);
 }
 /// `a->ChangeFont(c)` (a table's control).
-///
-/// # Safety
-/// The host contract.
-pub(crate) unsafe fn table_change_font(
-    _o: *mut c_void,
-    a: isize,
-    _b: isize,
-    c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
+pub(crate) fn table_change_font(_o: *mut c_void, a: isize, _b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     virt_change_font(p(a), c);
     0
 }
@@ -880,39 +845,26 @@ ops! {
 ///
 /// # Safety
 /// The host contract.
-pub(crate) unsafe fn bar_slider_set_range(
-    _o: *mut c_void,
-    a: isize,
-    b: isize,
-    c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
+pub(crate) fn bar_slider_set_range(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     slider(p(a), S::SetRange, ul(b), ul(c));
     0
 }
 /// `a->SetModifier(b, (unsigned char)c)` (a hot key).
-///
-/// # Safety
-/// The host contract.
-pub(crate) unsafe fn form_hot_key_set_modifier(
+pub(crate) fn form_hot_key_set_modifier(
     _o: *mut c_void,
     a: isize,
     b: isize,
     c: isize,
     _d: isize,
-    _f: *mut f32,
+    _f: &mut [f32],
 ) -> isize {
     hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetModifier, ul(b), c as u8 as isize);
     0
 }
 /// `t->SetFgColor(table->GetTextForeground())` (o the table, a the text): SetupGEText's colour.
-///
-/// # Safety
-/// The host contract: `a` a live `GEText`.
-pub(crate) unsafe fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     let c = table(o, |t| [t.text_foreground.red, t.text_foreground.green, t.text_foreground.blue]);
-    // SAFETY: the contract (the text's one member is ee_render's text)
+    // SAFETY: the host contract (the text's one member is ee_render's text)
     unsafe {
         let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
         core::ptr::copy(c.as_ptr(), ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
@@ -1058,18 +1010,8 @@ ops! {
 }
 
 /// `UIFontTable::CreateClosestFont(a, b)`.
-///
-/// # Safety
-/// The host contract.
-pub(crate) unsafe fn tbl_font_closest(
-    _o: *mut c_void,
-    a: isize,
-    b: isize,
-    _c: isize,
-    _d: isize,
-    _f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
+pub(crate) fn tbl_font_closest(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+    // SAFETY: the host contract
     unsafe {
         ee_ui_font_tables(
             EeUiFontsCall::CreateClosestFont,
@@ -1102,7 +1044,7 @@ ops! {
     /// `CB->UIControl::SetRectangle(rect f)`.
     combo_a_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
     /// `CB->UIControl::SetLocation(point f)`.
-    combo_a_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [*f, *f.add(1), 0.0, 0.0]) * 0;
+    combo_a_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [f[0], f[1], 0.0, 0.0]) * 0;
 }
 
 /// `combo->PartOf(part)` (lle_combo.rs).
@@ -1125,14 +1067,12 @@ fn obj<T>(kind: Kind, c: Cpp) -> *const T {
     direct::find(kind, c) as *const T
 }
 /// The forwarder's three-float colour (`CallF(r, g, b)` / `UIF4(GEColor)`: the fourth float 0).
-unsafe fn rgb(f: *const f32) -> [f32; 4] {
-    // SAFETY: the host's buffer holds four floats
-    unsafe { [*f, *f.add(1), *f.add(2), 0.0] }
+fn rgb(f: &[f32]) -> [f32; 4] {
+    [f[0], f[1], f[2], 0.0]
 }
 /// The forwarder's one float (`CallF(v)`).
-unsafe fn one(f: *const f32) -> [f32; 4] {
-    // SAFETY: as rgb
-    unsafe { [*f, 0.0, 0.0, 0.0] }
+fn one(f: &[f32]) -> [f32; 4] {
+    [f[0], 0.0, 0.0, 0.0]
 }
 
 macro_rules! sub {
@@ -1188,12 +1128,9 @@ use crate::statusobj::EeUiStatusBarCall as St;
 macro_rules! setters {
     ($( $(#[$m:meta])* $name:ident => |$a:ident, $c:ident, $d:ident, $f:ident| $e:expr; )*) => {$(
         $(#[$m])*
-        ///
-        /// # Safety
-        /// The host contract: `a` a live control of the setter's class, `f` its floats.
         #[allow(unused_variables, unused_unsafe)]
-        pub(crate) unsafe fn $name(_o: *mut c_void, $a: isize, _b: isize, $c: isize, $d: isize, $f: *mut f32) -> isize {
-            // SAFETY: the contract
+        pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, $c: isize, $d: isize, $f: &mut [f32]) -> isize {
+            // SAFETY: the host contract
             unsafe { $e };
             0
         }
@@ -1296,12 +1233,26 @@ ops! {
     /// `FILE_LIST->GetCurrentSelection(*(unsigned long*)f)`.
     fl_list_selection => |o, a, b, f| {
         let l = obj::<crate::listobj::EeUiList>(Kind::List, o);
-        if l.is_null() { 0 } else { crate::listobj::ee_ui_list_current_selection(l, f as *mut c_ulong) as isize }
+        if l.is_null() {
+            0
+        } else {
+            let mut sel: c_ulong = 0;
+            let r = crate::listobj::ee_ui_list_current_selection(l, &mut sel) as isize;
+            f[0] = f32::from_bits(sel as u32);
+            r
+        }
     };
     /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
     fl_combo_selection => |o, a, b, f| {
         let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
-        if c.is_null() { 0 } else { crate::comboobj::ee_ui_combo_current_selection(c, f as *mut c_ulong) as isize }
+        if c.is_null() {
+            0
+        } else {
+            let mut sel: c_ulong = 0;
+            let r = crate::comboobj::ee_ui_combo_current_selection(c, &mut sel) as isize;
+            f[0] = f32::from_bits(sel as u32);
+            r
+        }
     };
 }
 
@@ -1311,12 +1262,7 @@ ops! {
 /// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
 fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
     let o = obj::<crate::listobj::EeUiList>(Kind::List, l);
-    // SAFETY: a live list box (registered between its construction and destruction); shared: the calls re-enter
-    if o.is_null() {
-        R::default()
-    } else {
-        g(unsafe { &*o })
-    }
+    crate::listobj::get_list(o).map_or_else(R::default, |list| g(&list))
 }
 /// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
 unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
@@ -1341,12 +1287,9 @@ unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, si
 macro_rules! list_ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
         $(#[$m])*
-        ///
-        /// # Safety
-        /// The host contract: `o` a live control of the op's class; texts NUL-terminated, buffers `c` bytes.
         #[allow(unused_variables, unused_unsafe)]
-        pub(crate) unsafe fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, _d: isize, _f: *mut f32) -> isize {
-            // SAFETY: the contract
+        pub(crate) fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, _d: isize, _f: &mut [f32]) -> isize {
+            // SAFETY: the host contract
             unsafe { $e }
         }
     )*};
@@ -1426,7 +1369,7 @@ setters! {
     /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
     tbl_set_combo_selected_bg => |a, c, d, f| {
         let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [*f, *f.add(1), *f.add(2)], || 0);
+        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
         combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
     };
     /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.
@@ -1438,7 +1381,7 @@ setters! {
     /// `GetSelectedBackground()->SetColor(GEColor(f))` (a list box).
     tbl_set_list_selected_bg => |a, c, d, f| {
         let rh = list(p(a), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [*f, *f.add(1), *f.add(2)], || 0);
+        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
     };
     /// `ChangeSelectionIndex(c, false, false)`.
     tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as c_ulong, 0));
@@ -1457,10 +1400,7 @@ unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
 }
 
 /// The string list's text (`UILBString::GetGEText()`: the list's first `GEText`).
-///
-/// # Safety
-/// The host contract: `a` a live string list.
-pub(crate) unsafe fn tbl_text_list(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+pub(crate) fn tbl_text_list(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     on_list(p(a), |l| l.text(0) as isize)
 }
 
@@ -1532,7 +1472,8 @@ ops! {
     /// `*(GEColor*)f = a->GetFgColor()` (a graph's text).
     graph_text_fg_color => |o, a, b, f| {
         let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
-        put(f, ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
+        let c = core::slice::from_raw_parts(ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
+        put(f, c);
         0
     };
 }
@@ -1564,14 +1505,12 @@ pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
     }
 }
 /// `c->SetRectangle(rect f)`: a text label's own, else UIControl's.
-///
-/// # Safety
-/// `f` four floats (the rectangle in `UIF4`'s order).
-pub(crate) unsafe fn virt_set_rect(c: Cpp, f: *mut f32) {
+pub(crate) fn virt_set_rect(c: Cpp, f: &mut [f32]) {
     let r = direct::fields(c);
     if !r.is_null() {
-        // SAFETY: a live control's record; the contract
-        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, f) };
+        let mut v = f4(f);
+        // SAFETY: a live control's record; four floats
+        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
     }
 }
 
@@ -1650,9 +1589,8 @@ fn vl(c: Cpp, s: Vs) -> isize {
 ///
 /// # Safety
 /// `f` four floats.
-unsafe fn vp(c: Cpp, s: Vs, f: *const f32) -> isize {
-    // SAFETY: the contract
-    slot_of(c, s, 0, 0, unsafe { &f4(f) }) as core::ffi::c_long as isize
+fn vp(c: Cpp, s: Vs, f: &[f32]) -> isize {
+    slot_of(c, s, 0, 0, &f4(f)) as core::ffi::c_long as isize
 }
 
 ops! {
@@ -1714,13 +1652,13 @@ ops! {
 ///
 /// # Safety
 /// The host contract.
-pub(crate) unsafe fn combo_a_part_translated_key(
+pub(crate) fn combo_a_part_translated_key(
     o: *mut c_void,
     _a: isize,
     b: isize,
     c: isize,
     d: isize,
-    _f: *mut f32,
+    _f: &mut [f32],
 ) -> isize {
     slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as core::ffi::c_long as isize
 }

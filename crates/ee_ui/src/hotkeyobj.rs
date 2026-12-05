@@ -86,7 +86,7 @@ impl Hk {
     }
 
     fn host(&self) -> Host {
-        Host { obj: self.0.cast(), f: self.get(|r| r.mHost) }
+        Host::new(self.0.cast(), self.get(|r| r.mHost))
     }
 
     fn op(&self, op: Op, a: isize, b: isize) -> isize {
@@ -406,14 +406,14 @@ pub unsafe extern "C" fn ee_ui_hotkey_call(
 /// `file` is a live `FSFileSpec`.
 #[cfg(not(any(test, feature = "no_cpp")))]
 pub unsafe extern "C" fn ee_ui_hotkey_create_all(file: *mut c_void, host: EeUiHostFn) -> c_long {
-    let keys = Keys(Host { obj: core::ptr::null_mut(), f: host });
+    let keys = Keys(Host::new(core::ptr::null_mut(), host));
     hotkey::create(&mut Create { keys, file })
 }
 
 /// `UIHotKey::DeleteHotKeys()`: each hot key of the table deleted (`HkDelete`), in order; the table emptied.
 pub extern "C" fn ee_ui_hotkey_delete_all(host: EeUiHostFn) {
     let all = core::mem::take(&mut *table());
-    let h = Host { obj: core::ptr::null_mut(), f: host };
+    let h = Host::new(core::ptr::null_mut(), host);
     for k in all {
         if k != 0 {
             h.op(Op::HkDelete, k as isize, 0, 0, 0);

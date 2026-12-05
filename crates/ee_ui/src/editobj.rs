@@ -16,12 +16,12 @@
 //! earlier rounds' algorithms with their goldens; this object is their host ([`EditHost`], [`EditKeysHost`],
 //! [`ImeHost`]).
 
-use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_long, c_short, c_ulong, c_void, CStr};
 
 use crate::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
 use crate::edit_draw::{self, EditIme, EditSelection, ImeHost};
 use crate::edit_keys::{EditKey, EditKeysHost, EditPoll, PollOp};
+use crate::handles::{HandleTable, SyncCell};
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{char_len, empty, from_bytes, has_line_end, prefix, tail, Platform};
@@ -136,19 +136,19 @@ pub struct EeUiEdit {
     host: Host,
     /// The model's members: the record (the original's from `mCaretX` on), `mTextRectangle`; `rect` and `border`
     /// are read from `UIControl` at each load.
-    st: Cell<EditState>,
+    st: SyncCell<EditState>,
     /// `mLines`: NUL-terminated bytes each.
-    lines: RefCell<Vec<Vec<u8>>>,
+    lines: SyncCell<Vec<Vec<u8>>>,
     /// `mDisplayLines`: the visible lines as of the last `CopyData`, NUL-terminated.
-    display: RefCell<Vec<Vec<u8>>>,
+    display: SyncCell<Vec<Vec<u8>>>,
     /// `mIMEAttributes`, `mCopiedIMEAttributes` (the bytes before the terminator).
-    ime_attrs: RefCell<Vec<u8>>,
-    copied_ime_attrs: RefCell<Vec<u8>>,
-    copied_text_rect: Cell<UiRect>,
-    selected_bg: Cell<[f32; 3]>,
-    cursor_color: Cell<[f32; 3]>,
-    ime_color: Cell<[f32; 3]>,
-    copied_ime_color: Cell<[f32; 3]>,
+    ime_attrs: SyncCell<Vec<u8>>,
+    copied_ime_attrs: SyncCell<Vec<u8>>,
+    copied_text_rect: SyncCell<UiRect>,
+    selected_bg: SyncCell<[f32; 3]>,
+    cursor_color: SyncCell<[f32; 3]>,
+    ime_color: SyncCell<[f32; 3]>,
+    copied_ime_color: SyncCell<[f32; 3]>,
     /// `mScrollBar` (multi-line boxes; 0 otherwise).
     scroll_bar: isize,
     /// `mCursor`; the underlines' line (a `GELine` local of the original's `DrawPolygons`).
@@ -162,8 +162,10 @@ pub struct EeUiEdit {
     /// `mRepeatPoll`, `mRepeatDelayPoll`, `mCursorPoll`, `mScrollPoll` ([`EditPoll`]'s order).
     polls: [isize; 4],
     /// A text answer's bytes (`GetAllText`, `GetSelectedText`), kept until the next.
-    out: RefCell<Vec<u8>>,
+    out: SyncCell<Vec<u8>>,
 }
+
+static EDITS: HandleTable<EeUiEdit> = HandleTable::new();
 
 /// An index or count as the C runtime's `size_t` takes it (a negative one is huge: the stepping stops at the end).
 fn idx(v: c_long) -> usize {
@@ -405,16 +407,16 @@ impl EeUiEdit {
         };
         EeUiEdit {
             host,
-            st: Cell::new(EditState { f, text: tr, rect: UiRect::default(), border: 0 }),
-            lines: RefCell::new(vec![empty()]),
-            display: RefCell::new(vec![empty(); display]),
-            ime_attrs: RefCell::new(Vec::new()),
-            copied_ime_attrs: RefCell::new(Vec::new()),
-            copied_text_rect: Cell::new(UiRect::default()),
-            selected_bg: Cell::new([0.0; 3]),
-            cursor_color: Cell::new([0.0; 3]),
-            ime_color: Cell::new(ime_color),
-            copied_ime_color: Cell::new(ime_color),
+            st: SyncCell::new(EditState { f, text: tr, rect: UiRect::default(), border: 0 }),
+            lines: SyncCell::new(vec![empty()]),
+            display: SyncCell::new(vec![empty(); display]),
+            ime_attrs: SyncCell::new(Vec::new()),
+            copied_ime_attrs: SyncCell::new(Vec::new()),
+            copied_text_rect: SyncCell::new(UiRect::default()),
+            selected_bg: SyncCell::new([0.0; 3]),
+            cursor_color: SyncCell::new([0.0; 3]),
+            ime_color: SyncCell::new(ime_color),
+            copied_ime_color: SyncCell::new(ime_color),
             scroll_bar,
             cursor,
             underline,
@@ -422,7 +424,7 @@ impl EeUiEdit {
             text,
             copied_text,
             polls,
-            out: RefCell::new(empty()),
+            out: SyncCell::new(empty()),
         }
     }
 
@@ -999,8 +1001,7 @@ impl EeUiEdit {
 ///
 /// # Safety
 /// `host` answers the ops for `edit`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_edit_new(
+pub extern "C" fn ee_ui_edit_new(
     edit: *mut c_void,
     host: EeUiHostFn,
     font: *mut c_void,
@@ -1011,30 +1012,26 @@ pub unsafe extern "C" fn ee_ui_edit_new(
     crate::direct::made(
         crate::direct::Kind::Edit,
         edit,
-        Box::into_raw(Box::new(EeUiEdit::new(Host { obj: edit, f: host }, font as isize, max_chars, flags, border))),
+        EDITS.insert(EeUiEdit::new(Host::new(edit, host), font as isize, max_chars, flags, border)),
     )
 }
 
 /// The destructor: deletes the polls, lines, texts and scroll bar and frees the object.
-///
-/// # Safety
-/// `edit` came from `ee_ui_edit_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_edit_free(edit: *mut EeUiEdit) {
-    crate::direct::forget(crate::direct::Kind::Edit, edit as *const core::ffi::c_void);
+pub fn ee_ui_edit_free(edit: *mut EeUiEdit) {
     if edit.is_null() {
         return;
     }
-    // SAFETY: the contract
-    unsafe { (*edit).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(edit) });
+    if let Some(e) = EDITS.get(edit) {
+        e.release();
+    }
+    crate::direct::forget(crate::direct::Kind::Edit, edit as *const core::ffi::c_void);
+    EDITS.remove(edit);
 }
 
 /// One of UIEditBox's methods ([`EeUiEditCall`]).
 ///
 /// # Safety
-/// `edit` is live; see [`EeUiEdit::call`].
-#[no_mangle]
+/// See [`EeUiEdit::call`].
 pub unsafe extern "C" fn ee_ui_edit_call(
     edit: *const EeUiEdit,
     call: EeUiEditCall,
@@ -1044,12 +1041,11 @@ pub unsafe extern "C" fn ee_ui_edit_call(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*edit).call(call, a, b, c, d, f) }
+    // SAFETY: the contract
+    EDITS.get(edit).map_or(0, |e| unsafe { e.call(call, a, b, c, d, f) })
 }
 
 /// The constructor's flags: numbers only (1), multi-line (2), password box (4).
-#[no_mangle]
 pub extern "C" fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, password: bool) -> u32 {
     numbers_only as u32 | (multi_line as u32) << 1 | (password as u32) << 2
 }
@@ -1057,13 +1053,14 @@ pub extern "C" fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, passwor
 /// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`).
 ///
 /// # Safety
-/// `edit` is live.
-#[no_mangle]
+/// `edit` is a handle from `ee_ui_edit_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_edit_set_number(edit: *const EeUiEdit, value: core::ffi::c_ulong) {
     let mut t = format!("{}", value as i32).into_bytes();
     t.push(0);
-    // SAFETY: live (the contract); NUL-terminated bytes
-    unsafe { (*edit).call(EeUiEditCall::SetText, t.as_ptr() as isize, 0, 0, 0, core::ptr::null_mut()) };
+    if let Some(e) = EDITS.get(edit) {
+        // SAFETY: NUL-terminated bytes
+        unsafe { e.call(EeUiEditCall::SetText, t.as_ptr() as isize, 0, 0, 0, core::ptr::null_mut()) };
+    }
 }
 
 #[cfg(test)]

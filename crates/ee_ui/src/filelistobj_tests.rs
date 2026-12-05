@@ -57,10 +57,10 @@ fn a_file_never_found_fails() {
 
 #[test]
 fn an_extension_matches_only_whole() {
-    let l = EeUiFileList::new(Host { obj: core::ptr::null_mut(), f: None }, false);
+    let l = EeUiFileList::new(Host::new(core::ptr::null_mut(), None), false);
     // SAFETY: NUL-terminated bytes
     unsafe { l.call(EeUiFileListCall::AddExtension, c".sav".as_ptr() as isize) };
-    assert_eq!(l.extensions.borrow().as_slice(), &[b".sav".to_vec()]);
+    assert_eq!(l.state.lock().unwrap_or_else(|e| e.into_inner()).extensions.as_slice(), &[b".sav".to_vec()]);
     // SAFETY: as above (no host: no call out)
     assert_eq!(unsafe { l.call(EeUiFileListCall::FilePath, 0) }, 0);
 }

@@ -10,10 +10,11 @@
 //!
 //! The arithmetic is round 7's (`status.rs`, pinned by its golden).
 
-use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
+use std::sync::Mutex;
 
 use crate::draw2d;
+use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 use crate::status;
@@ -101,9 +102,11 @@ impl Rhombi {
 /// The Rust UIStatusBar.
 pub struct EeUiStatusBar {
     host: Host,
-    s: RefCell<State>,
+    s: Mutex<State>,
     rh: Rhombi,
 }
+
+static STATUS_BARS: HandleTable<EeUiStatusBar> = HandleTable::new();
 
 const BAR: isize = 0;
 const COPY: isize = 1;
@@ -118,7 +121,7 @@ impl EeUiStatusBar {
         let o = EeUiStatusBar {
             host,
             rh,
-            s: RefCell::new(State {
+            s: Mutex::new(State {
                 text_rect: status::inset(rect, border),
                 copied_text_rect: UiRect::default(),
                 text_color: [1.0, 1.0, 1.0],
@@ -166,7 +169,10 @@ impl EeUiStatusBar {
     }
 
     fn st(&self) -> State {
-        *self.s.borrow()
+        *self.s.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn with_st<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
+        f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The destructor: the two texts, when made, and the rhombi.
@@ -191,11 +197,11 @@ impl EeUiStatusBar {
         if s.text != 0 && h.op(Op::TextLength, s.text, 0, 0, 0) > 0 {
             let e = h.get_point(Op::TextExtent, s.text);
             let t = status::copy_text(s.text_rect, (e.x, e.y));
-            self.s.borrow_mut().copied_text_rect = t;
+            self.with_st(|s| s.copied_text_rect = t);
             h.op(Op::TextCopy, s.copied_text, s.text, 0, 0);
-            self.s.borrow_mut().has_copied_text = true;
+            self.with_st(|s| s.has_copied_text = true);
         } else {
-            self.s.borrow_mut().has_copied_text = false;
+            self.with_st(|s| s.has_copied_text = false);
         }
         r
     }
@@ -225,7 +231,7 @@ impl EeUiStatusBar {
         let (value, fill) = status::fill(value, s.min, s.max, width, self.rect(BAR));
         self.set_rect(BAR, fill);
         if self.st().current != value {
-            self.s.borrow_mut().current = value;
+            self.with_st(|s| s.current = value);
             self.host.op(Op::SetDirty, 1, 0, 0, 0);
         }
     }
@@ -237,17 +243,12 @@ impl EeUiStatusBar {
         let (fill, text) = status::location(h.rect(), border);
         self.set_rect(BAR, fill);
         self.set_current_range_value(self.st().current);
-        self.s.borrow_mut().text_rect = text;
+        self.with_st(|s| s.text_rect = text);
     }
 
-    /// One inward call; `f` points at four floats (or is NULL for the calls without).
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats; for `SetText`, `a` is a live `UWideString*` the host reads.
-    pub unsafe fn call(&self, call: EeUiStatusBarCall, a: isize, b: isize, f: *mut f32) -> isize {
+    /// One inward call; `buf` holds the four float arguments.
+    pub fn call_f(&self, call: EeUiStatusBarCall, a: isize, b: isize, buf: &[f32; 4]) -> isize {
         type C = EeUiStatusBarCall;
-        // SAFETY: the contract
-        let buf = unsafe { read_buf(f) };
         let h = &self.host;
         match call {
             C::ChangeFont => {
@@ -269,14 +270,13 @@ impl EeUiStatusBar {
                 return (s.max.wrapping_sub(s.min) as c_ulong).wrapping_add(1) as isize;
             }
             C::SetCurrentRangeValue => self.set_current_range_value(a as c_long),
-            C::SetFocusedTextColor => self.s.borrow_mut().text_color = [buf[0], buf[1], buf[2]],
+            C::SetFocusedTextColor => self.with_st(|s| s.text_color = [buf[0], buf[1], buf[2]]),
             C::SetLocation => self.set_location(buf[0], buf[1]),
             C::SetRange => {
-                {
-                    let mut s = self.s.borrow_mut();
+                self.with_st(|s| {
                     s.min = a as c_ulong as c_long;
                     s.max = b as c_ulong as c_long;
-                }
+                });
                 self.set_current_range_value(a as c_ulong as c_long);
             }
             C::SetStatusBarOpacity => self.set_opacity(buf[0]),
@@ -284,9 +284,9 @@ impl EeUiStatusBar {
             C::SetText => {
                 if self.st().text == 0 {
                     let t = h.op(Op::TextCreate, b, 0, 0, 0);
-                    self.s.borrow_mut().text = t;
+                    self.with_st(|s| s.text = t);
                     let c = h.op(Op::TextCreate, b, 0, 0, 0);
-                    self.s.borrow_mut().copied_text = c;
+                    self.with_st(|s| s.copied_text = c);
                 }
                 h.op(Op::TextSetText, self.st().text, a, 0, 0);
                 h.op(Op::SetDirty, 1, 0, 0, 0);
@@ -294,46 +294,61 @@ impl EeUiStatusBar {
         }
         0
     }
+
+    /// One inward call; `f` points at four floats (or is NULL for the calls without).
+    ///
+    /// # Safety
+    /// `f` is NULL or four live floats.
+    pub unsafe fn call(&self, call: EeUiStatusBarCall, a: isize, b: isize, f: *mut f32) -> isize {
+        // SAFETY: the contract
+        let buf = unsafe { read_buf(f) };
+        self.call_f(call, a, b, &buf)
+    }
 }
 
 // ---- the C ABI
 
 /// A new Rust status bar for the C++ `bar` (its `UIControl` part constructed with `border`).
-#[no_mangle]
 pub extern "C" fn ee_ui_status_bar_new(bar: *mut c_void, host: EeUiHostFn, border: c_ulong) -> *mut EeUiStatusBar {
-    let obj = Box::into_raw(Box::new(EeUiStatusBar::new(Host { obj: bar, f: host }, border)));
+    let obj = STATUS_BARS.insert(EeUiStatusBar::new(Host::new(bar, host), border));
     crate::direct::made(crate::direct::Kind::StatusBar, bar, obj)
 }
 
 /// The destructor: deletes the texts and frees the object.
-///
-/// # Safety
-/// `bar` came from `ee_ui_status_bar_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_status_bar_free(bar: *mut EeUiStatusBar) {
+pub fn ee_ui_status_bar_free(bar: *mut EeUiStatusBar) {
     if bar.is_null() {
         return;
     }
     crate::direct::forget(crate::direct::Kind::StatusBar, bar as *const c_void);
-    // SAFETY: the contract
-    unsafe { (*bar).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(bar) });
+    if let Some(b) = STATUS_BARS.remove(bar) {
+        b.release();
+    }
+}
+
+/// One of UIStatusBar's methods ([`EeUiStatusBarCall`]).
+pub fn ee_ui_status_bar_call_f(
+    bar: *const EeUiStatusBar,
+    call: EeUiStatusBarCall,
+    a: isize,
+    b: isize,
+    f: &[f32; 4],
+) -> isize {
+    STATUS_BARS.get(bar).map_or(0, |o| o.call_f(call, a, b, f))
 }
 
 /// One of UIStatusBar's methods ([`EeUiStatusBarCall`]).
 ///
 /// # Safety
-/// `bar` is live; `f` is NULL or four live floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_status_bar_call(
+/// `f` is NULL or four live floats.
+pub unsafe fn ee_ui_status_bar_call(
     bar: *const EeUiStatusBar,
     call: EeUiStatusBarCall,
     a: isize,
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*bar).call(call, a, b, f) }
+    // SAFETY: the contract
+    STATUS_BARS.get(bar).map_or(0, |o| unsafe { o.call(call, a, b, f) })
 }
 
 #[cfg(test)]

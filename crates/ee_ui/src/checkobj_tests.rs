@@ -33,8 +33,7 @@ pub(crate) fn replay_on(r: Replay) -> usize {
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_button_free(obj) };
+            ee_ui_button_free(obj);
             obj = core::ptr::null_mut();
             true
         }
@@ -68,7 +67,7 @@ fn a_changed_label_fails() {
 
 const GOLDEN_RADIO: &str = include_str!("golden_radioobj.txt");
 
-thread_local!(static SIBLINGS: core::cell::RefCell<Vec<Box<EeUiButton>>> = const { core::cell::RefCell::new(Vec::new()) });
+thread_local!(static SIBLINGS: core::cell::RefCell<Vec<*mut EeUiButton>> = const { core::cell::RefCell::new(Vec::new()) });
 
 /// `RadioOf`'s answer in the replay: a sibling radio button checked as the world's flag says, or none.
 fn sibling(r: &Replay, op: crate::obj::EeUiOp, a: isize, flag: isize) -> isize {
@@ -76,11 +75,12 @@ fn sibling(r: &Replay, op: crate::obj::EeUiOp, a: isize, flag: isize) -> isize {
         return flag;
     }
     let checked = r.model_value(120, a).unwrap_or(0) != 0;
-    let b = Box::new(EeUiButton::new(crate::obj::Host { obj: core::ptr::null_mut(), f: None }, null(), null(), null()));
-    *b.sub.borrow_mut() = Sub::Radio(RadioFields { is_checked: checked, ..NO_RADIO });
-    let p = &*b as *const EeUiButton as isize;
-    SIBLINGS.with(|s| s.borrow_mut().push(b));
-    p
+    let p = ee_ui_button_new(null(), None, null(), null(), null());
+    if let Some(b) = crate::buttonobj::get_button(p) {
+        *b.sub.borrow_mut() = Sub::Radio(RadioFields { is_checked: checked, ..NO_RADIO });
+    }
+    SIBLINGS.with(|s| s.borrow_mut().push(p));
+    p as isize
 }
 
 fn null() -> *mut c_void {
@@ -91,7 +91,11 @@ fn null() -> *mut c_void {
 fn radio_golden_replays() {
     let r = Replay::new(GOLDEN_RADIO, dispatch).with_pure_hook(sibling);
     assert!(replay_on(r) > 1_000);
-    SIBLINGS.with(|s| s.borrow_mut().clear());
+    SIBLINGS.with(|s| {
+        for p in s.borrow_mut().drain(..) {
+            ee_ui_button_free(p);
+        }
+    });
 }
 
 #[test]

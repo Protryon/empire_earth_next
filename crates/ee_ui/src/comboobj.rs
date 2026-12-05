@@ -9,10 +9,10 @@
 //! the actions ([`EeUiOp::ComboAct`]: `a` the action, `b`, `c`, `d` its arguments), both numbered as the record
 //! FFI's `ee_uicpp_combo_*` host calls were, so the C++ host's switch is their bodies.
 
-use core::cell::Cell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 
 use crate::combo::{self, ComboFields, ComboHost, ComboKey, ComboPart, ComboState};
+use crate::handles::{HandleTable, SyncCell};
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::text::Platform;
@@ -201,7 +201,7 @@ pub enum EeUiComboCall {
 pub struct EeUiCombo {
     host: Host,
     /// The record (`text_box` is the label or the edit box).
-    f: Cell<ComboFields>,
+    f: SyncCell<ComboFields>,
     label: isize,
     drop: isize,
     list: isize,
@@ -209,7 +209,13 @@ pub struct EeUiCombo {
     /// `mSelectedBackground` (a `GERhombus` member of the original).
     rhombus: isize,
     /// `UpdateTranslatedKey`'s key and repeat while it runs.
-    key: Cell<(isize, isize)>,
+    key: SyncCell<(isize, isize)>,
+}
+
+static COMBOS: HandleTable<EeUiCombo> = HandleTable::new();
+
+pub(crate) fn list_cpp_of(combo: *const EeUiCombo) -> isize {
+    COMBOS.get(combo).map_or(0, |c| c.list_cpp())
 }
 
 impl EeUiCombo {
@@ -464,7 +470,7 @@ impl EeUiCombo {
         let mut c = [color[0], color[1], color[2], 0.0];
         crate::draw2d::rhombus_set_color(rhombus, color, || host.op_f(Op::RhombusSetColor, rhombus, 0, 0, 0, &mut c));
         let f = ComboFields {
-            text_box: (if label != 0 { label } else { edit }) as *mut c_void,
+            text_box: (if label != 0 { label } else { edit }) as usize,
             text_box_type,
             current_selection: selection,
             max_list_box_height,
@@ -474,7 +480,7 @@ impl EeUiCombo {
             list_box_always_dirty: false,
             copied_has_focus: false,
         };
-        EeUiCombo { host, f: Cell::new(f), label, drop, list, edit, rhombus, key: Cell::new((0, 0)) }
+        EeUiCombo { host, f: SyncCell::new(f), label, drop, list, edit, rhombus, key: SyncCell::new((0, 0)) }
     }
 
     fn text_box(&self) -> isize {
@@ -652,8 +658,8 @@ pub unsafe extern "C" fn ee_ui_combo_new(
     crate::direct::made(
         crate::direct::Kind::Combo,
         combo,
-        Box::into_raw(Box::new(EeUiCombo::new(
-            Host { obj: combo, f: host },
+        COMBOS.insert(EeUiCombo::new(
+            Host::new(combo, host),
             label as isize,
             drop as isize,
             list as isize,
@@ -662,30 +668,26 @@ pub unsafe extern "C" fn ee_ui_combo_new(
             max_list_box_height,
             selection,
             c,
-        ))),
+        )),
     )
 }
 
 /// The destructor: deletes the parts and the focus highlight and frees the object.
-///
-/// # Safety
-/// `combo` came from `ee_ui_combo_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_combo_free(combo: *mut EeUiCombo) {
-    crate::direct::forget(crate::direct::Kind::Combo, combo as *const core::ffi::c_void);
+pub fn ee_ui_combo_free(combo: *mut EeUiCombo) {
     if combo.is_null() {
         return;
     }
-    // SAFETY: the contract
-    unsafe { (*combo).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(combo) });
+    if let Some(c) = COMBOS.get(combo) {
+        c.release();
+    }
+    crate::direct::forget(crate::direct::Kind::Combo, combo as *const core::ffi::c_void);
+    COMBOS.remove(combo);
 }
 
 /// One of UIComboBox's methods ([`EeUiComboCall`]).
 ///
 /// # Safety
-/// `combo` is live; see [`EeUiCombo::call`].
-#[no_mangle]
+/// See [`EeUiCombo::call`].
 pub unsafe extern "C" fn ee_ui_combo_call(
     combo: *const EeUiCombo,
     call: EeUiComboCall,
@@ -693,26 +695,26 @@ pub unsafe extern "C" fn ee_ui_combo_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*combo).call(call, a, b, f) }
+    // SAFETY: the contract
+    COMBOS.get(combo).map_or(0, |c| unsafe { c.call(call, a, b, f) })
 }
 
 /// `AppendLine(line)`: the combo box dirty, the line appended to its list (`list`, the list's Rust object), an open
 /// list reopened so it resizes.
 ///
 /// # Safety
-/// `combo` and `list` are live; `line` is a live `UWideString`.
-#[no_mangle]
+/// `line` is a live `UWideString`.
 pub unsafe extern "C" fn ee_ui_combo_append_line(
     combo: *const EeUiCombo,
     list: *const crate::listobj::EeUiList,
     line: *const c_void,
 ) {
+    let Some(c) = COMBOS.get(combo) else {
+        return;
+    };
+    Bridge(&c).act(EeUiComboAct::SetDirty, 0, 0);
     // SAFETY: the contract
-    let c = unsafe { &*combo };
-    Bridge(c).act(EeUiComboAct::SetDirty, 0, 0);
-    // SAFETY: the contract
-    unsafe { (*list).append(line) };
+    unsafe { crate::listobj::ee_ui_list_append(list, line) };
     // SAFETY: live
     unsafe { c.call(EeUiComboCall::Reopen, 0, 0, core::ptr::null_mut()) };
 }
@@ -720,8 +722,7 @@ pub unsafe extern "C" fn ee_ui_combo_append_line(
 /// `AppendStringArray(lines)`: as [`ee_ui_combo_append_line`] with the `count` lines at `data`, `stride` bytes apart.
 ///
 /// # Safety
-/// `combo` and `list` are live; `data` holds `count` live `UWideString`s.
-#[no_mangle]
+/// `data` holds `count` live `UWideString`s.
 pub unsafe extern "C" fn ee_ui_combo_append_lines(
     combo: *const EeUiCombo,
     list: *const crate::listobj::EeUiList,
@@ -729,11 +730,12 @@ pub unsafe extern "C" fn ee_ui_combo_append_lines(
     count: usize,
     stride: usize,
 ) {
+    let Some(c) = COMBOS.get(combo) else {
+        return;
+    };
+    Bridge(&c).act(EeUiComboAct::SetDirty, 0, 0);
     // SAFETY: the contract
-    let c = unsafe { &*combo };
-    Bridge(c).act(EeUiComboAct::SetDirty, 0, 0);
-    // SAFETY: the contract
-    unsafe { (*list).append_n(data, count, stride) };
+    unsafe { crate::listobj::ee_ui_list_append_n(list, data, count, stride) };
     // SAFETY: live
     unsafe { c.call(EeUiComboCall::Reopen, 0, 0, core::ptr::null_mut()) };
 }
@@ -741,11 +743,11 @@ pub unsafe extern "C" fn ee_ui_combo_append_lines(
 /// `GetCurrentSelection(out)`: the selection in `out`; OK unless it is -1 (kErrorFailed).
 ///
 /// # Safety
-/// `combo` is live; `out` writable.
-#[no_mangle]
+/// `out` writable.
 pub unsafe extern "C" fn ee_ui_combo_current_selection(combo: *const EeUiCombo, out: *mut c_ulong) -> c_long {
-    // SAFETY: the contract
-    let s = unsafe { (*combo).call(EeUiComboCall::Selection, 0, 0, core::ptr::null_mut()) } as c_ulong;
+    let s = COMBOS
+        .get(combo)
+        .map_or(c_ulong::MAX, |c| unsafe { c.call(EeUiComboCall::Selection, 0, 0, core::ptr::null_mut()) } as c_ulong);
     // SAFETY: the contract
     unsafe { *out = s };
     if s != c_ulong::MAX {
@@ -758,12 +760,12 @@ pub unsafe extern "C" fn ee_ui_combo_current_selection(combo: *const EeUiCombo, 
 /// `GetGEText()`: the label's text (a label combo box) or the edit box's.
 ///
 /// # Safety
-/// `combo` is live.
-#[no_mangle]
+/// `combo` is a handle from `ee_ui_combo_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_combo_ge_text(combo: *const EeUiCombo) -> *mut c_void {
-    // SAFETY: the contract
-    let part =
-        |p: isize| unsafe { (*combo).call(EeUiComboCall::Part, p, 0, core::ptr::null_mut()) } as crate::direct::Cpp;
+    let Some(c) = COMBOS.get(combo) else {
+        return core::ptr::null_mut();
+    };
+    let part = |p: isize| unsafe { c.call(EeUiComboCall::Part, p, 0, core::ptr::null_mut()) } as crate::direct::Cpp;
     let label = part(4);
     if !label.is_null() {
         return crate::direct::label_call(label, crate::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0)

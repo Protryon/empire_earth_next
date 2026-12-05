@@ -39,7 +39,7 @@ fn replay(golden: &str) -> usize {
             let line_height: c_ulong = w[1].parse().unwrap();
             let auto = w[2] == "1";
             let border: c_ulong = w[3].parse().unwrap();
-            obj = Box::into_raw(Box::new(EeUiList::new(Host { obj: o, f: h }, line_height, auto, border)));
+            obj = LISTS.insert(EeUiList::new(Host::new(o, h), line_height, auto, border));
             r.target.set(obj as *const c_void);
             let mut f = [0.0f32; 4];
             // SAFETY: made above
@@ -141,7 +141,7 @@ fn numbers(o: &EeUiList) -> Vec<u32> {
 fn the_lines_are_owned_inserted_found_and_freed() {
     let ops = EeUiLineOps { make, clone, free, assign, text, from_text, wide: false };
     let data = [5u32, 1, 9];
-    let mut o = EeUiList::new(Host { obj: core::ptr::null_mut(), f: Some(host) }, 16, true, 2);
+    let mut o = EeUiList::new(Host::new(core::ptr::null_mut(), Some(host)), 16, true, 2);
     // SAFETY: three numbers
     unsafe { o.set_lines(ops, data.as_ptr() as *const c_void, 3, 4) };
     let o = Box::new(o);
@@ -166,7 +166,7 @@ fn the_lines_are_owned_inserted_found_and_freed() {
     assert!(o.line(0, 99).is_null());
     o.delete_all();
     assert_eq!(o.line_count(0), 0);
-    let p = Box::into_raw(o);
+    let p = LISTS.insert(*o);
     // SAFETY: made above
     unsafe { ee_ui_list_free(p) };
 }

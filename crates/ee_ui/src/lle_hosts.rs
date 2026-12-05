@@ -37,13 +37,13 @@ fn hooks() -> &'static ManagerHooks {
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn hook_create_background(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+fn hook_create_background(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
     // SAFETY: registered hook and live manager/table pointers
     unsafe { (hooks().create_background)(o as usize, a as usize) as isize }
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: *mut f32) -> isize {
+pub(crate) fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: &mut [f32]) -> isize {
     // SAFETY: registered hook and live manager/table pointers
     unsafe { (hooks().create_control)(d as usize, o as usize) as isize }
 }
@@ -55,33 +55,46 @@ pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) ->
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn hook_update_keyboard(
-    o: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: *mut f32,
-) -> isize {
+pub(crate) fn hook_update_keyboard(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
     // SAFETY: registered hook and live manager pointer
     unsafe { (hooks().update_keyboard)(o as usize) }
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn hook_update_mouse(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
-    // SAFETY: registered hook, live manager pointer, and 2-float mouse point
-    unsafe { (hooks().update_mouse)(o as usize, *f, *f.add(1)) }
+pub(crate) fn hook_update_mouse(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
+    // SAFETY: registered hook and live manager pointer
+    unsafe { (hooks().update_mouse)(o as usize, f[0], f[1]) }
 }
 
 /// A table: the op's answer, `None` when the op is not the table's.
-pub(crate) type Table = unsafe fn(*mut c_void, EeUiOp, isize, isize, isize, isize, *mut f32) -> Option<isize>;
+pub(crate) type Table = fn(*mut c_void, EeUiOp, isize, isize, isize, isize, &mut [f32]) -> Option<isize>;
 
 /// The answer of the first table of `tables` that has `op` (0 when none has it).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn chain(
+    tables: &[Table],
+    o: *mut c_void,
+    op: EeUiOp,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    f: &mut [f32],
+) -> isize {
+    for t in tables {
+        if let Some(r) = t(o, op, a, b, c, d, f) {
+            return r;
+        }
+    }
+    0
+}
+
+/// FFI entry into [`chain`]: turns a raw float pointer into a slice once at the boundary.
 ///
 /// # Safety
-/// The host contract: `o` the live object of the tables' class, `f` the op's live floats.
+/// The host contract: `o` the live object of the tables' class, `f` NULL or the op's live floats.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn chain(
+pub(crate) unsafe fn chain_raw(
     tables: &[Table],
     o: *mut c_void,
     op: EeUiOp,
@@ -91,13 +104,10 @@ pub(crate) unsafe fn chain(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    for t in tables {
-        // SAFETY: the contract
-        if let Some(r) = unsafe { t(o, op, a, b, c, d, f) } {
-            return r;
-        }
-    }
-    0
+    let len = if op.is_wide() { 12 } else { 4 };
+    // SAFETY: the host contract
+    let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, len) } };
+    chain(tables, o, op, a, b, c, d, buf)
 }
 
 /// Tables of shims: `name { Op => r shim, Op => v shim, Op => x rust_fn, }`; `r` answers the shim's number, `v`
@@ -107,25 +117,24 @@ macro_rules! tables {
         $(#[$m])*
         #[cfg(not(any(test, feature = "no_cpp")))]
         #[allow(clippy::too_many_arguments, unused_variables)]
-        pub(crate) unsafe fn $name(
+        pub(crate) fn $name(
             o: *mut c_void,
             op: EeUiOp,
             a: isize,
             b: isize,
             c: isize,
             d: isize,
-            f: *mut f32,
+            f: &mut [f32],
         ) -> Option<isize> {
             Some(match op {
-                // SAFETY: the host contract: the C++ case's own arguments
                 $( EeUiOp::$op => tables!(@call $kind $sym, o, a, b, c, d, f), )*
                 _ => return None,
             })
         }
     )*};
-    (@call r $sym:path, $($x:ident),*) => { unsafe { $sym($($x),*) } };
-    (@call v $sym:path, $($x:ident),*) => {{ unsafe { $sym($($x),*) }; 0 }};
-    (@call x $sym:path, $($x:ident),*) => { unsafe { $sym($($x),*) } };
+    (@call r $sym:path, $($x:ident),*) => { $sym($($x),*) };
+    (@call v $sym:path, $($x:ident),*) => {{ $sym($($x),*); 0 }};
+    (@call x $sym:path, $($x:ident),*) => { $sym($($x),*) };
 }
 
 /// The ops that were C++ chains of non-virtual forwarders, made through [`crate::direct`] (LLE/UI round 2, pass 2).
@@ -135,11 +144,8 @@ pub(crate) mod chains;
 include!("lle_hosts_tables.rs");
 
 /// `UIObjHost::Base`'s Enter and Space key ops (a: bit 0 Enter, else Space; a < 2 just pressed, else just released).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_control::{key, EeUiKey};
     use crate::lle_cpp::Cpp;
     let k = key(if a & 1 != 0 { EeUiKey::Enter } else { EeUiKey::Space });
@@ -150,20 +156,17 @@ unsafe fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _
 /// `CreateBackgrounds`' background for the entry `a` on the form `b` (texture description `c`): the entry's type's
 /// class (`UIBackgroundType`), a tiled one with its tiling and, stretched, its across and down percents; another
 /// type the manager's user-defined background.
-///
-/// # Safety
-/// The host contract: `a` a live `EeUiBgTableFields` (the `UIBackgroundTable`'s base).
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: *mut f32) -> isize {
+fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::ids::UITiling as T;
-    // SAFETY: the contract
+    // SAFETY: the host contract
     let e = unsafe { *(a as *const crate::bgtableobj::EeUiBgTableFields) };
     let mut f = [0.0f32; 4];
     let tiled = |tiling: T, across: f32, down: f32| {
-        // SAFETY: the contract
+        // SAFETY: the host contract
         unsafe { crate::lle_cpp::gecalls::bgt_make_rust(1, a, b, c, tiling as isize, across, down) }
     };
-    // SAFETY: the contract
+    // SAFETY: the host contract
     unsafe {
         match e.mBackgroundType {
             0 => crate::lle_cpp::gecalls::bgt_make_rust(0, a, b, c, 0, 0.0, 0.0),
@@ -172,28 +175,21 @@ unsafe fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: 
             3 => tiled(T::kTilingLeftRight, 0.0, 0.0),
             4 => tiled(T::kTilingTopBottom, 0.0, 0.0),
             5 => tiled(T::kTilingStretched, e.mTileWidthPercent, e.mTileHeightPercent),
-            _ => hook_create_background(o, a, b, c, 0, f.as_mut_ptr()),
+            _ => hook_create_background(o, a, b, c, 0, &mut f),
         }
     }
 }
 
 /// The combo box's `ComboQuery` (`a`: the query in the top 8 bits, its argument below) and `ComboAct` (`a` the
 /// action, `b`, `c`, `d`, `f` its arguments): one shim each; 0 for one that has none.
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn combo_query(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract (a query's argument goes in a)
-    unsafe { combo_shim(combo_query_shim(a >> 24), o, a & 0xff_ffff, b, c, d, f) }
+fn combo_query(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
+    combo_shim(combo_query_shim(a >> 24), o, a & 0xff_ffff, b, c, d, f)
 }
 
 /// See [`combo_query`].
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
     use crate::comboobj::EeUiComboAct as A;
     let shim = match a {
         x if x == A::ListChangeSelection as isize => X(chains::combo_a_list_change_selection),
@@ -228,8 +224,7 @@ unsafe fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *
         x if x == A::ChangeSelection as isize => X(chains::combo_a_change_selection),
         _ => None,
     };
-    // SAFETY: the contract
-    unsafe { combo_shim(shim, o, a, b, c, d, f) }
+    combo_shim(shim, o, a, b, c, d, f)
 }
 
 /// The shim of a combo box query.
@@ -258,44 +253,27 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
 #[derive(Clone, Copy)]
 enum ComboShim {
     /// A Rust op of [`chains`].
-    X(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
+    X(fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize),
 }
 
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[allow(non_snake_case)]
-fn X(f: unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize) -> Option<ComboShim> {
+fn X(f: fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize) -> Option<ComboShim> {
     Some(ComboShim::X(f))
 }
 
 /// Calls the shim (0 for none or a void one).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn combo_shim(
-    s: Option<ComboShim>,
-    o: *mut c_void,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe {
-        match s {
-            Some(ComboShim::X(x)) => x(o, a, b, c, d, f),
-            None => 0,
-        }
+fn combo_shim(s: Option<ComboShim>, o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
+    match s {
+        Some(ComboShim::X(x)) => x(o, a, b, c, d, f),
+        None => 0,
     }
 }
 
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormSlot as S;
     // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
     let slot = match b {
@@ -303,22 +281,20 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
         1 => S::Close,
         2 => S::Activate,
         3 => S::Deactivate,
-        // SAFETY: the contract
-        4 => return unsafe { chains::mgr_form_clear_clips(o, a, b, c, d, f) },
-        // SAFETY: the contract
-        5 => return unsafe { chains::mgr_form_all_dirty(o, a, b, c, d, f) },
+        4 => return chains::mgr_form_clear_clips(o, a, b, c, d, f),
+        5 => return chains::mgr_form_all_dirty(o, a, b, c, d, f),
         6 => S::CopyData,
         7 => S::DrawPolygons,
         8 => S::DrawText,
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
         _ => {
-            // SAFETY: the contract: `a` is a live Rust-allocated `UIForm*`
+            // SAFETY: the host contract: `a` is a live Rust-allocated `UIForm*`
             unsafe { crate::formobj::drop_form(a as *mut c_void) };
             return 0;
         }
     };
-    // SAFETY: the contract: `a` a live form
+    // SAFETY: the host contract: `a` a live form
     let r = unsafe { crate::formobj::ee_ui_form_virtual(a as *mut c_void, slot, 0, 0, core::ptr::null_mut()) };
     if b >= 6 {
         r
@@ -328,11 +304,8 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
 }
 
 /// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_ADD_DIRTY .. R_MOUSE_LOCATION).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
+fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
@@ -340,36 +313,33 @@ unsafe fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d:
         1 => F::RedrawIntersectControls,
         2 => F::AddClipRectangle,
         3 => {
-            // SAFETY: the contract: `a` a live form, `f` its rectangle
+            let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
+            // SAFETY: the host contract: `a` a live form, `f` its rectangle
             unsafe {
                 crate::formobj::ee_ui_form_virtual(
                     a as *mut c_void,
                     crate::formobj::EeUiFormSlot::RelayoutForm,
                     0,
                     0,
-                    f,
+                    ptr,
                 )
             };
             return 0;
         }
         _ => F::UpdateMouseLocation,
     };
-    // SAFETY: the contract
-    unsafe { chains::form_floats(a, call, f) };
+    chains::form_floats(a, call, f);
     0
 }
 
 /// The manager's IME calls on form `a` (`b` a manager_media.rs `ImeCall`, `c` its argument) -> the form's result
 /// (`UIForm::AddIMEResultString`, `ChangeIMECompositionString`, `CloseIMECompositionString`, `OpenIMECompositionString`).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: *mut f32) -> isize {
+fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     // the form's IME members (no class overrides them): its pass to the control holding the keyboard
     let form = a as *mut c_void;
     let none = core::ptr::null();
-    // SAFETY: the contract: `a` is a live form; `c` the result string or the composition
+    // SAFETY: the host contract: `a` is a live form; `c` the result string or the composition
     unsafe {
         match b {
             0 => {
@@ -387,26 +357,18 @@ unsafe fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize,
 }
 
 /// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
-    unsafe {
-        let k = crate::lle_make::hot_key_new() as isize;
-        chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
-        chains::form_hot_key_set_key(o, k, a, 0, 0, f);
-        k
-    }
+fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
+    // SAFETY: allocates a Rust UIHotKey
+    let k = unsafe { crate::lle_make::hot_key_new() } as isize;
+    chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
+    chains::form_hot_key_set_key(o, k, a, 0, 0, f);
+    k
 }
 
 /// The keyboard's input entity for key `a` (NULL when it has none).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     let mut e: *mut c_void = core::ptr::null_mut();
     // SAFETY: the slot is live for the call
     unsafe { input::keyboard_entity(a as core::ffi::c_ulong, &mut e) };
@@ -414,11 +376,8 @@ unsafe fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
 }
 
 /// The mouse's input entity for button `a` (NULL when it has none).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     let mut e: *mut c_void = core::ptr::null_mut();
     // SAFETY: the slot is live for the call
     unsafe { input::mouse_entity(a as core::ffi::c_ulong, &mut e) };
@@ -427,11 +386,8 @@ unsafe fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d:
 
 /// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's
 /// and Backspace's values, Enter's and the keypad Enter's presses; false for another number.
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_control::{ee_ui_key_pressed, key, EeUiKey as K, EeUiKeyPress as P};
     use crate::lle_cpp::Cpp;
     let mut c = crate::lle_cpp::Ffi;
@@ -463,11 +419,8 @@ static CLIPBOARD: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
 /// The clipboard's text (NULL without one), the previous ask's freed.
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     extern "C" {
         fn PlatClipboardGetText() -> *mut core::ffi::c_char;
         fn free(p: *mut c_void);
@@ -482,143 +435,63 @@ unsafe fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: is
 
 /// `UIObjHost::Media`'s text extent: the text `a`'s width and height in `f[0]`, `f[1]` (LLE/UI round 13: the
 /// Rust text's extent, no C++ shim).
-///
-/// # Safety
-/// The host contract: `a` a live `GEText`, `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract (a GEText is its Rust text's pointer)
-    unsafe {
-        let r = *ee_render::ge::smallobj::ee_ge_text_extent_of(*(a as *const *const ee_render::ge::smallobj::EeGeText));
-        *f = r.right - r.left;
-        *f.add(1) = r.bottom - r.top;
-    }
+fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
+    // SAFETY: the host contract (a GEText is its Rust text's pointer)
+    let r = unsafe {
+        *ee_render::ge::smallobj::ee_ge_text_extent_of(*(a as *const *const ee_render::ge::smallobj::EeGeText))
+    };
+    f[0] = r.right - r.left;
+    f[1] = r.bottom - r.top;
     0
 }
 
 /// `RadioOf`: the Rust button of the form's control `a` when it is a radio button, else 0 (the C++'s
 /// `GetType() == kControlTypeRadioButton` test: only `UIRadioButton` answers it, and only its record is a radio's).
-///
-/// # Safety
-/// The host contract: `o` a live button.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
     let form = crate::direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
     crate::direct::radio(crate::direct::control(form, a as core::ffi::c_ulong)) as isize
 }
 
-/// UIButton's host (and its subclasses'): the base, media and part ops, then the button's.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_button_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media, part, button], o, op, a, b, c, d, f) }
+macro_rules! hosts {
+    ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
+        $(#[$m])*
+        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[allow(clippy::missing_safety_doc)]
+        pub unsafe extern "C" fn $name(
+            o: *mut c_void,
+            op: EeUiOp,
+            a: isize,
+            b: isize,
+            c: isize,
+            d: isize,
+            f: *mut f32,
+        ) -> isize {
+            // SAFETY: the host contract
+            unsafe { chain_raw(&[$($t),*], o, op, a, b, c, d, f) }
+        }
+    )*};
 }
 
-/// UIGraph's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_graph_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media, graph], o, op, a, b, c, d, f) }
-}
-
-/// UISlider's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_slider_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media, slider], o, op, a, b, c, d, f) }
-}
-
-/// UIStatusBar's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_status_bar_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media], o, op, a, b, c, d, f) }
-}
-
-/// UITextLabel's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_label_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media, part, label], o, op, a, b, c, d, f) }
-}
-
-/// UIScrollBar's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_scroll_bar_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, part, scroll_bar], o, op, a, b, c, d, f) }
+hosts! {
+    #[no_mangle]
+    ee_ui_button_host => [base, media, part, button];
+    ee_ui_graph_host => [base, media, graph];
+    #[no_mangle]
+    ee_ui_slider_host => [base, media, slider];
+    ee_ui_status_bar_host => [base, media];
+    ee_ui_label_host => [base, media, part, label];
+    ee_ui_scroll_bar_host => [base, part, scroll_bar];
+    ee_ui_list_host => [base, part, list];
+    ee_ui_bitmap_host => [base, media];
+    ee_ui_group_host => [group];
+    ee_ui_file_list_host => [file_shared, file_list];
+    ee_ui_file_combo_host => [file_shared, file_combo];
+    ee_ui_hotkey_host => [hotkey];
+    #[no_mangle]
+    ee_ui_font_table_host => [fonts];
+    ee_ui_bg_table_host => [bg_table];
 }
 
 /// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
@@ -639,71 +512,12 @@ pub unsafe extern "C" fn ee_ui_control_virt(control: *mut c_void, which: u32, f:
     }
 }
 
-/// The list boxes' ops that do not depend on T (`UIListBoxRust<T>::Op`'s default).
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_list_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, part, list], o, op, a, b, c, d, f) }
-}
-
-/// UIBitmap's host (its object the control: UIBitmap::Op converts the record's address).
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bitmap_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[base, media], o, op, a, b, c, d, f) }
-}
-
-/// UIEntityGroup's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_group_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[group], o, op, a, b, c, d, f) }
-}
-
 /// UIFullBackground's host: the backgrounds' host, its Rust cases (lle_bg_edit.rs: the texture's size and load)
-/// before the C++ ones. (Issue #8: with the C++ cases alone, which lost those two in UI lane round 12, every tile's
-/// load answered NULL and the scenario editor's full-view background, Scenfull, was never drawn.)
+/// before the C++ ones.
 ///
 /// # Safety
 /// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_background_full_host(
     o: *mut c_void,
     op: EeUiOp,
@@ -719,13 +533,10 @@ pub unsafe extern "C" fn ee_ui_background_full_host(
 
 /// The file lists' `FlDeleteFile`: the file named by the bytes at `a` found on the path `b` and deleted; `f[0]`'s
 /// bits whether it was found; the find's (or the delete's) result.
-///
-/// # Safety
-/// The host contract: `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
+fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     let mut file = core::ptr::null_mut();
-    // SAFETY: the contract; file is the find's out
+    // SAFETY: the host contract; file is the find's out
     let mut result = unsafe { crate::lle_cpp::gecalls::fl_find_file(a, b, &mut file) };
     let found = result == 0;
     if found {
@@ -735,65 +546,20 @@ unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
             crate::lle_cpp::gecalls::file_delete(file as usize);
         }
     }
-    // SAFETY: the contract
-    unsafe { *f = f32::from_bits(found as u32) };
+    f[0] = f32::from_bits(found as u32);
     result
 }
 
-/// UIFileListBox's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_file_list_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[file_shared, file_list], o, op, a, b, c, d, f) }
-}
-
-/// UIFileComboBox's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_file_combo_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[file_shared, file_combo], o, op, a, b, c, d, f) }
-}
-
 /// The events' `InitializeEvent` and `UninitializeEvent`, which no event overrides: kErrorOK.
-///
-/// # Safety
-/// None (the host contract's signature).
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     0
 }
 
 /// The hot keys' `HkEntity`: the keyboard's entity of key `a` (`a` itself when there is none, the original's
 /// unset local).
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn hotkey_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn hotkey_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     let mut e = a as *mut c_void;
     // SAFETY: e is the shim's in-out entity
     unsafe { hotkey_get_entity(a, &mut e) };
@@ -801,22 +567,16 @@ unsafe fn hotkey_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isi
 }
 
 /// The hot keys' `HkEntityResult`: the keyboard's lookup of key `a`'s entity, its result.
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn hotkey_entity_result(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn hotkey_entity_result(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     let mut e = a as *mut c_void;
     // SAFETY: e is the shim's in-out entity
     unsafe { hotkey_get_entity(a, &mut e) }
 }
 
 /// The hot keys' `HkEventCall`: event `a`'s 0 `Uninitialize`, 1 `Dereference`, 2 `Reference`, else `Initialize`.
-///
-/// # Safety
-/// The host contract: `a` a live event.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn hotkey_event_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn hotkey_event_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_cpp::Cpp;
     let mut cpp = crate::lle_cpp::Ffi;
     let e = a as usize;
@@ -922,12 +682,9 @@ pub mod ge {
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
             $(#[$m])*
-            ///
-            /// # Safety
-            /// The host contract (`a` the object to free, made by this module).
             #[allow(unused_unsafe, unused_variables)]
-            pub(crate) unsafe fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
-                // SAFETY: the contract
+            pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+                // SAFETY: the host contract
                 unsafe { $x }
             }
         )*};
@@ -998,12 +755,9 @@ pub(crate) mod input {
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
             $(#[$m])*
-            ///
-            /// # Safety
-            /// The host contract (`a` a live entity where the op names one).
             #[allow(unused_unsafe, unused_variables)]
-            pub(crate) unsafe fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
-                // SAFETY: the contract
+            pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+                // SAFETY: the host contract
                 unsafe { $x }
             }
         )*};
@@ -1030,31 +784,9 @@ pub(crate) mod input {
     }
 }
 
-/// UIHotKey's host (its object the record).
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[hotkey], o, op, a, b, c, d, f) }
-}
-
 /// The font table's `TblFileReadCount`: the file `a`'s next count, packed with the read's result (count << 32).
-///
-/// # Safety
-/// The host contract: `a` a live open file.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn font_file_read_count(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+fn font_file_read_count(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_cpp::{Cpp, EeUiShimULongOut};
     let mut count: core::ffi::c_ulong = 0;
     let result = crate::lle_cpp::Ffi.file_read_count(a as usize, EeUiShimULongOut::of(&mut count));
@@ -1062,65 +794,20 @@ unsafe fn font_file_read_count(_o: *mut c_void, a: isize, _b: isize, _c: isize, 
 }
 
 /// The font table's `TblFileRead`: `c` bytes of the file `a` into `b`.
-///
-/// # Safety
-/// The host contract: `b` `c` writable bytes.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: *mut f32) -> isize {
+fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_cpp::{Cpp, EeUiShimU8Out};
     crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as core::ffi::c_ulong) as isize
 }
 
-/// UIFontTable's host.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_font_table_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[fonts], o, op, a, b, c, d, f) }
-}
-
 /// The background table's `BgtFileCount`: the file's (the object's) next count in `f[0]`'s bits, the read's result.
-///
-/// # Safety
-/// The host contract: `o` a live open file, `f` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn bg_table_file_count(o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
+fn bg_table_file_count(o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     use crate::lle_cpp::{Cpp, EeUiShimULongOut};
     let mut count: core::ffi::c_ulong = 0;
     let result = crate::lle_cpp::Ffi.file_read_count(o as usize, EeUiShimULongOut::of(&mut count));
-    // SAFETY: the contract
-    unsafe { *f = f32::from_bits(count as u32) };
+    f[0] = f32::from_bits(count as u32);
     result as isize
-}
-
-/// UIBackgroundTable's host (its object the file or the manager).
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_bg_table_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { chain(&[bg_table], o, op, a, b, c, d, f) }
 }
 
 // ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)
@@ -1129,7 +816,7 @@ pub unsafe extern "C" fn ee_ui_bg_table_host(
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum SetFn {
-    R(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
+    R(fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize),
 }
 
 /// `TblSet`'s setters by [`Set`] (`None`: Rust's, [`table_set`] and [`table_call`]).
@@ -1184,7 +871,7 @@ const SET: [Option<SetFn>; 45] = [
 
 /// `SetupText`'s texts by class (tableobj.rs `TEXT_*`).
 #[cfg(not(any(test, feature = "no_cpp")))]
-const TEXT: [unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize; 8] = [
+const TEXT: [fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize; 8] = [
     chains::tbl_text_button,
     chains::tbl_text_check,
     chains::tbl_text_combo,
@@ -1196,16 +883,13 @@ const TEXT: [unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isi
 ];
 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.
-///
-/// # Safety
-/// The host contract: `a` a live [`crate::tableobj::EeUiTableMake`].
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) unsafe fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::buttonobj::EeUiButtonCall as B;
     use crate::tableobj::EeUiTableKind as K;
-    // SAFETY: the contract
+    // SAFETY: the host contract
     let m = unsafe { &*(a as *const crate::tableobj::EeUiTableMake) };
-    // SAFETY: the contract; Rust-allocated toolkit control
+    // SAFETY: the host contract; Rust-allocated toolkit control
     let control = unsafe { crate::lle_make::make_control(m) } as isize;
     let button = |call: B, i: isize, r: &crate::rect::UiRect| {
         let mut buf = [r.bottom, r.left, r.right, r.top];
@@ -1228,26 +912,15 @@ pub(crate) unsafe fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize,
 
 /// `TblSet`: control `a`'s setter `b` with `c`, `d` and `f`; `SetupText` sets up the text of class `c` (tableobj.rs
 /// `TEXT_*`) through [`ee_ui_table_setup_text`].
-///
-/// # Safety
-/// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
     use crate::tableobj::EeUiTableSet as Set;
     if b == Set::SetupText as isize {
-        // SAFETY: the contract; the class's text
-        let text = unsafe { TEXT[c as usize](o, a, b, c, d, f) };
+        let text = TEXT[c as usize](o, a, b, c, d, f);
         // SAFETY: the table and the control's text
         unsafe { ee_ui_table_setup_text(o, text as *mut c_void) };
-    } else if let Some(Some(set)) = SET.get(b as usize) {
-        // SAFETY: the contract; the selector's setter
-        unsafe {
-            match *set {
-                SetFn::R(s) => {
-                    s(o, a, b, c, d, f);
-                }
-            }
-        };
+    } else if let Some(Some(SetFn::R(s))) = SET.get(b as usize) {
+        s(o, a, b, c, d, f);
     }
     0
 }
@@ -1260,11 +933,8 @@ unsafe fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void) {
     let mut f = [0.0f32; 4];
-    // SAFETY: the contract
-    unsafe {
-        own::text_set_transparent(table, text as isize, 1, 0, 0, f.as_mut_ptr());
-        chains::tbl_text_fg(table, text as isize, 0, 0, 0, f.as_mut_ptr());
-    }
+    own::text_set_transparent(table, text as isize, 1, 0, 0, &mut f);
+    chains::tbl_text_fg(table, text as isize, 0, 0, 0, &mut f);
 }
 
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
@@ -1276,35 +946,51 @@ pub unsafe extern "C" fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c
 mod polls {
     use core::ffi::c_void;
     use ee_base::time::{self as t, EeTimePoll};
+    use std::sync::Mutex;
 
-    fn p(a: isize) -> *mut EeTimePoll {
-        a as *mut EeTimePoll
+    static POLLS: Mutex<Vec<Option<EeTimePoll>>> = Mutex::new(Vec::new());
+
+    fn with_poll<R: Default>(a: isize, f: impl FnOnce(&mut EeTimePoll) -> R) -> R {
+        let id = a as usize;
+        if id == 0 {
+            return R::default();
+        }
+        let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_mut(id - 1).and_then(Option::as_mut).map_or_else(R::default, f)
     }
 
     /// `new TMPoll(a, 0, false)`: a stopped millisecond poll of delay `a`.
-    pub(super) unsafe fn create(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
-        let poll = Box::into_raw(Box::new(EeTimePoll::default()));
+    pub(super) fn create(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+        let mut poll = EeTimePoll::default();
         // SAFETY: a fresh record
-        unsafe { t::ee_time_poll_init(poll, a as u32, 0, false) };
-        poll as isize
+        unsafe { t::ee_time_poll_init(&mut poll, a as u32, 0, false) };
+        let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((idx, slot)) = g.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
+            *slot = Some(poll);
+            (idx + 1) as isize
+        } else {
+            g.push(Some(poll));
+            g.len() as isize
+        }
     }
-    /// # Safety
-    /// `a` a poll [`create`] made (or NULL).
-    pub(super) unsafe fn delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
-        if a != 0 {
-            // SAFETY: the contract
-            drop(unsafe { Box::from_raw(p(a)) });
+
+    pub(super) fn delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+        let id = a as usize;
+        if id != 0 {
+            let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(slot) = g.get_mut(id - 1) {
+                *slot = None;
+            }
         }
         0
     }
     macro_rules! poll_ops {
         ($( $name:ident => |$q:ident, $b:ident| $e:expr; )*) => {$(
-            /// # Safety
-            /// `a` a live poll [`create`] made.
-            pub(super) unsafe fn $name(_o: *mut c_void, a: isize, $b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
-                let $q = p(a);
-                // SAFETY: the contract
-                unsafe { $e }
+            pub(super) fn $name(_o: *mut c_void, a: isize, $b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+                with_poll(a, |$q| {
+                    // SAFETY: a live record in POLLS
+                    unsafe { $e }
+                })
             }
         )*};
     }
@@ -1321,7 +1007,7 @@ mod polls {
 
     /// The hot keys' pressed poll (the original's `UIHotKey::sPressedPoll`: 50 ms, running from the first update),
     /// polled once per manager update (`MgrHotKeyPoll`).
-    pub(super) unsafe fn hot_key(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+    pub(super) fn hot_key(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
         static POLL: std::sync::Mutex<Option<EeTimePoll>> = std::sync::Mutex::new(None);
         let mut g = POLL.lock().unwrap_or_else(|e| e.into_inner());
         let q = g.get_or_insert_with(|| {
@@ -1353,12 +1039,9 @@ mod own {
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident, $b:ident, $f:ident| $e:expr; )*) => {$(
             $(#[$m])*
-            ///
-            /// # Safety
-            /// The host contract: `a` (and `b`) the op's live objects, `f` its floats.
             #[allow(unused_variables, unused_unsafe)]
-            pub(super) unsafe fn $name(_o: *mut c_void, $a: isize, $b: isize, _c: isize, _d: isize, $f: *mut f32) -> isize {
-                // SAFETY: the contract
+            pub(super) fn $name(_o: *mut c_void, $a: isize, $b: isize, _c: isize, _d: isize, $f: &mut [f32]) -> isize {
+                // SAFETY: the host contract
                 unsafe { $e }
             }
         )*};
@@ -1385,9 +1068,9 @@ mod own {
     }
     /// # Safety
     /// `f` holds three floats; `t` a live text.
-    unsafe fn set_color(t: isize, foreground: bool, f: *const f32) -> isize {
+    unsafe fn set_color(t: isize, foreground: bool, f: &[f32]) -> isize {
         // SAFETY: the contract
-        unsafe { core::ptr::copy(f, ge::ee_ge_text_color(text(t), foreground), 3) };
+        unsafe { core::ptr::copy(f.as_ptr(), ge::ee_ge_text_color(text(t), foreground), 3) };
         0
     }
 
@@ -1424,7 +1107,7 @@ mod own {
         /// `*a = *b`.
         text_copy => |a, b, f| { ge::ee_ge_text_assign(text(a), text(b)); 0 };
         /// `a->SetLocation(GE2DPoint(f[0], f[1]))`.
-        text_set_location => |a, b, f| { *ge::ee_ge_text_location(text(a)) = Ge2DPoint { x: *f, y: *f.add(1) }; 0 };
+        text_set_location => |a, b, f| { *ge::ee_ge_text_location(text(a)) = Ge2DPoint { x: f[0], y: f[1] }; 0 };
         /// `a->SetFgColor(GEColor(f[0], f[1], f[2]))`.
         text_set_fg_color => |a, b, f| set_color(a, true, f);
         /// `a->SetBgColor(GEColor(f[0], f[1], f[2]))`.
@@ -1489,12 +1172,9 @@ mod fields {
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $f:ident| $e:expr; )*) => {$(
             $(#[$m])*
-            ///
-            /// # Safety
-            /// The host contract: `o` a live control, `f` its op's floats.
             #[allow(unused_variables, unused_unsafe)]
-            pub(super) unsafe fn $name($o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, $f: *mut f32) -> isize {
-                // SAFETY: the contract
+            pub(super) fn $name($o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, $f: &mut [f32]) -> isize {
+                // SAFETY: the host contract
                 unsafe { $e }
             }
         )*};
@@ -1508,14 +1188,15 @@ mod fields {
         always_dirty => |o, a, f| get(o, |r| r.mAlwaysDirty as isize);
         set_always_dirty => |o, a, f| { set(o, |r| r.mAlwaysDirty = a != 0); 0 };
         /// `f[0] = GetBorderOpacity()`.
-        border_opacity => |o, a, f| { *f = f32::from_bits(get(o, |r| r.mBorderOpacity.to_bits() as isize) as u32); 0 };
+        border_opacity => |o, a, f| { f[0] = f32::from_bits(get(o, |r| r.mBorderOpacity.to_bits() as isize) as u32); 0 };
         /// `SetBorderOpacity(f[0])`.
-        set_border_opacity => |o, a, f| { let v = *f; set(o, |r| r.mBorderOpacity = v); 0 };
+        set_border_opacity => |o, a, f| { let v = f[0]; set(o, |r| r.mBorderOpacity = v); 0 };
         /// `f[0]` = the background rhombus's first opacity (LLE/UI round 13: was a C++ shim).
         bg_rhombus_opacity => |o, a, f| {
             let rhombus = get(o, |r| r.mBgRhombus as isize) as usize;
             let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus);
-            ee_render::ge::prim::ee_ge_prim_opacities(prim, f, f, f, f);
+            let p = f.as_mut_ptr();
+            ee_render::ge::prim::ee_ge_prim_opacities(prim, p, p, p, p);
             0
         };
         /// The form's control in slot `a`: its left button down (`GetForm()->GetControl(a)->mLeftButtonDown`).
@@ -1577,8 +1258,7 @@ pub(crate) mod makers {
     /// `delete control` (a `UIControl*`).
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
-        // SAFETY: the case reads only its control, live and not used again (the caller's)
-        unsafe { crate::lle_make::delete_part(null, control as isize, 0, 0, 0, null as *mut f32) };
+        crate::lle_make::delete_part(null, control as isize, 0, 0, 0, &mut []);
     }
 
     /// `delete key` (a `UIHotKey*`).
@@ -1602,12 +1282,8 @@ pub(crate) mod makers {
     }
 
     /// `UIObjHost::Rect(f)`: the floats bottom, left, right, top.
-    ///
-    /// # Safety
-    /// `f` four live floats.
-    unsafe fn host_rect(f: *const f32) -> UiRect {
-        // SAFETY: the contract
-        unsafe { UiRect::new(*f.add(1), *f.add(3), *f.add(2), *f) }
+    fn host_rect(f: &[f32]) -> UiRect {
+        UiRect::new(f[1], f[3], f[2], f[0])
     }
 
     /// `new UIButton(combo's id, normal, NULL, pressed, rect, form, index, 0)`: the combo box's drop button.
@@ -1666,72 +1342,27 @@ pub(crate) mod makers {
     }
 
     /// `CreateScrollBar` of a list box or a label (`o`): at (f[0], f[1]), f[2] long.
-    ///
-    /// # Safety
-    /// The host contract: `f` three live floats.
-    pub(crate) unsafe fn create_scroll_bar(
-        o: *mut c_void,
-        _: isize,
-        _: isize,
-        _: isize,
-        _: isize,
-        f: *mut f32,
-    ) -> isize {
-        // SAFETY: the contract
-        let (x, y, length) = unsafe { (*f, *f.add(1), *f.add(2)) };
-        scroll_bar(o, x, y, length) as isize
+    pub(crate) fn create_scroll_bar(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
+        scroll_bar(o, f[0], f[1], f[2]) as isize
     }
 
     /// The button `o`'s label: `new UITextLabel(*text a, font b, id, UIObjHost::Rect(f), form, 0, index, 0)`.
-    ///
-    /// # Safety
-    /// The host contract: `a` a live `UWideString`, `f` four live floats.
-    pub(crate) unsafe fn button_label_create(
-        o: *mut c_void,
-        a: isize,
-        b: isize,
-        _: isize,
-        _: isize,
-        f: *mut f32,
-    ) -> isize {
-        // SAFETY: the contract
-        let mut m = part(o, K::TextLabel, unsafe { host_rect(f) }, 0);
+    pub(crate) fn button_label_create(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
+        let mut m = part(o, K::TextLabel, host_rect(f), 0);
         (m.text, m.font) = (a, b);
         direct::make(&m) as isize
     }
 
     /// The scroll bar `o`'s slider: `new UISlider(id, UIObjHost::Rect(f), style a, form, index, border b)`.
-    ///
-    /// # Safety
-    /// The host contract: `f` four live floats.
-    pub(crate) unsafe fn bar_create_slider(
-        o: *mut c_void,
-        a: isize,
-        b: isize,
-        _: isize,
-        _: isize,
-        f: *mut f32,
-    ) -> isize {
-        // SAFETY: the contract
-        let mut m = part(o, K::Slider, unsafe { host_rect(f) }, b as c_ulong);
+    pub(crate) fn bar_create_slider(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
+        let mut m = part(o, K::Slider, host_rect(f), b as c_ulong);
         m.style = a as core::ffi::c_long;
         direct::make(&m) as isize
     }
 
     /// The scroll bar `o`'s 19 x 19 arrow at (f[0], f[1]): `new UIButton(id, a, NULL, b, rect, form, index, 0)`.
-    ///
-    /// # Safety
-    /// The host contract: `f` two live floats.
-    pub(crate) unsafe fn bar_create_button(
-        o: *mut c_void,
-        a: isize,
-        b: isize,
-        _: isize,
-        _: isize,
-        f: *mut f32,
-    ) -> isize {
-        // SAFETY: the contract
-        let (x, y) = unsafe { (*f, *f.add(1)) };
+    pub(crate) fn bar_create_button(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
+        let (x, y) = (f[0], f[1]);
         let mut m = part(o, K::Button, UiRect::new(x, y, x + 19.0, y + 19.0), 0);
         (m.normal, m.pressed) = (a, b);
         direct::make(&m) as isize

@@ -159,7 +159,7 @@ pub unsafe extern "C" fn ee_ui_font_tables(
     d: isize,
     host: EeUiHostFn,
 ) -> isize {
-    let h = Host { obj: core::ptr::null_mut(), f: host };
+    let h = Host::new(core::ptr::null_mut(), host);
     match call {
         EeUiFontsCall::Create => create(h, a, b) as isize,
         EeUiFontsCall::CreateClosestFont => match entry(a) {

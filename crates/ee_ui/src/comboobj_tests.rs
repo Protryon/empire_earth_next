@@ -57,25 +57,14 @@ fn replay(golden: &str) -> usize {
             let edit: isize = w[2].parse().unwrap();
             let max: c_ulong = w[3].parse().unwrap();
             let sel: c_ulong = w[4].parse().unwrap();
-            let host = Host { obj: o, f: h };
+            let host = Host::new(o, h);
             let kind = if label != 0 { 1 } else { 0 };
-            obj = Box::into_raw(Box::new(EeUiCombo::new(
-                host,
-                label,
-                0x70001,
-                0x70002,
-                edit,
-                kind,
-                max,
-                sel,
-                [0.0, 0.5, 1.0],
-            )));
+            obj = COMBOS.insert(EeUiCombo::new(host, label, 0x70001, 0x70002, edit, kind, max, sel, [0.0, 0.5, 1.0]));
             r.target.set(obj as *const c_void);
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_combo_free(obj) };
+            ee_ui_combo_free(obj);
             obj = core::ptr::null_mut();
             true
         }

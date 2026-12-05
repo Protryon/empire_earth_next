@@ -6,10 +6,11 @@
 //! Every call out is an [`EeUiOp`] (640..649) on an entity `a`, through the group's host (`UIEntityGroup::HostOp`,
 //! `UIForm.cpp`): the questions (pure) and calls `Disable`/`Enable` make on a button or a hot key.
 
-use core::cell::{Cell, RefCell};
 use core::ffi::{c_long, c_ulong, c_void};
+use std::sync::Mutex;
 
 use crate::entity_group::{self, GroupHost};
+use crate::handles::HandleTable;
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
 const ERROR_OK: c_long = 0;
@@ -35,18 +36,24 @@ pub enum EeUiEntityGroupCall {
     IsEnabled = 7,
 }
 
+struct GroupState {
+    entities: Vec<usize>,
+    disable_count: c_ulong,
+}
+
 /// The Rust UIEntityGroup.
 pub struct EeUiEntityGroup {
     host: Host,
-    entities: RefCell<Vec<*mut c_void>>,
-    disable_count: Cell<c_ulong>,
+    state: Mutex<GroupState>,
 }
+
+static GROUPS: HandleTable<EeUiEntityGroup> = HandleTable::new();
 
 struct Loop<'a>(&'a EeUiEntityGroup);
 
 impl Loop<'_> {
     fn at(&self, i: usize) -> isize {
-        self.0.entities.borrow().get(i).copied().unwrap_or(core::ptr::null_mut()) as isize
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).entities.get(i).copied().unwrap_or(0) as isize
     }
     fn ask(&self, op: Op, i: usize) -> bool {
         self.0.host.op(op, self.at(i), 0, 0, 0) != 0
@@ -58,7 +65,7 @@ impl Loop<'_> {
 
 impl GroupHost for Loop<'_> {
     fn count(&self) -> usize {
-        self.0.entities.borrow().len()
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).entities.len()
     }
     fn is_button(&mut self, i: usize) -> bool {
         self.ask(Op::GrpIsButton, i)
@@ -95,7 +102,7 @@ impl GroupHost for Loop<'_> {
 impl EeUiEntityGroup {
     /// `UIEntityGroup()`: no entities, disabled (the count 1).
     pub fn new(host: Host) -> Self {
-        EeUiEntityGroup { host, entities: RefCell::new(Vec::new()), disable_count: Cell::new(1) }
+        EeUiEntityGroup { host, state: Mutex::new(GroupState { entities: Vec::new(), disable_count: 1 }) }
     }
 
     /// One inward call.
@@ -103,30 +110,30 @@ impl EeUiEntityGroup {
         type C = EeUiEntityGroupCall;
         match call {
             C::Disable => {
-                self.disable_count.set(1);
+                self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count = 1;
                 entity_group::disable(&mut Loop(self));
             }
             C::Enable => {
-                self.disable_count.set(0);
+                self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count = 0;
                 entity_group::enable(&mut Loop(self));
             }
             C::Add => {
-                self.entities.borrow_mut().push(a as *mut c_void);
+                self.state.lock().unwrap_or_else(|e| e.into_inner()).entities.push(a as usize);
                 return ERROR_OK as isize;
             }
             C::Remove => {
-                let mut e = self.entities.borrow_mut();
-                return match e.iter().position(|&x| x as isize == a) {
+                let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                return match s.entities.iter().position(|&x| x as isize == a) {
                     Some(i) => {
-                        e.remove(i);
+                        s.entities.remove(i);
                         ERROR_OK as isize
                     }
                     None => ERROR_NOT_FOUND as isize,
                 };
             }
             C::Entity => return Loop(self).at(a as usize),
-            C::Count => return self.entities.borrow().len() as isize,
-            C::IsEnabled => return (self.disable_count.get() == 0) as isize,
+            C::Count => return self.state.lock().unwrap_or_else(|e| e.into_inner()).entities.len() as isize,
+            C::IsEnabled => return (self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count == 0) as isize,
         }
         0
     }
@@ -135,40 +142,19 @@ impl EeUiEntityGroup {
 // ---- the C ABI
 
 /// A new Rust group for the C++ `group`.
-#[no_mangle]
 pub extern "C" fn ee_ui_entity_group_new(group: *mut c_void, host: EeUiHostFn) -> *mut EeUiEntityGroup {
-    crate::direct::made(
-        crate::direct::Kind::Group,
-        group,
-        Box::into_raw(Box::new(EeUiEntityGroup::new(Host { obj: group, f: host }))),
-    )
+    crate::direct::made(crate::direct::Kind::Group, group, GROUPS.insert(EeUiEntityGroup::new(Host::new(group, host))))
 }
 
 /// The destructor.
-///
-/// # Safety
-/// `group` came from `ee_ui_entity_group_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_entity_group_free(group: *mut EeUiEntityGroup) {
+pub fn ee_ui_entity_group_free(group: *mut EeUiEntityGroup) {
     crate::direct::forget(crate::direct::Kind::Group, group as *const core::ffi::c_void);
-    if !group.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(group) });
-    }
+    GROUPS.remove(group);
 }
 
 /// One of UIEntityGroup's methods ([`EeUiEntityGroupCall`]).
-///
-/// # Safety
-/// `group` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_entity_group_call(
-    group: *const EeUiEntityGroup,
-    call: EeUiEntityGroupCall,
-    a: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out may re-enter (a form's Tab)
-    unsafe { (*group).call(call, a) }
+pub fn ee_ui_entity_group_call(group: *const EeUiEntityGroup, call: EeUiEntityGroupCall, a: isize) -> isize {
+    GROUPS.get(group).map_or(0, |g| g.call(call, a))
 }
 
 #[cfg(test)]

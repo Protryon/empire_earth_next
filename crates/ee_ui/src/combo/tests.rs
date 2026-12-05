@@ -386,7 +386,7 @@ fn construct(
     };
     let mut c = Fake {
         f: ComboFields {
-            text_box: 1 as *mut c_void,
+            text_box: 1,
             text_box_type: ty,
             current_selection: c_ulong::MAX,
             max_list_box_height: max,

@@ -31,7 +31,7 @@ use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManager, EeUiManagerCall};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall};
-use crate::statusobj::{ee_ui_status_bar_call, EeUiStatusBar, EeUiStatusBarCall};
+use crate::statusobj::{EeUiStatusBar, EeUiStatusBarCall};
 
 /// What a registered Rust object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,21 +115,13 @@ pub fn made<T>(kind: Kind, cpp: *mut c_void, obj: *mut T) -> *mut T {
 /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
 pub fn list_text(control: Cpp, index: usize) -> usize {
     let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
-    if o.is_null() {
-        return 0;
-    }
-    // SAFETY: a live list in the registry
-    unsafe { (*o).text_at(index) }
+    crate::listobj::list_text_at(o, index)
 }
 
 /// A string list's `mCopyLineArray[index]` (`UWideString*`).
 pub fn list_copy_line(control: Cpp, index: usize) -> usize {
     let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
-    if o.is_null() {
-        return 0;
-    }
-    // SAFETY: a live list in the registry
-    unsafe { (*o).copy_line_at(index) }
+    crate::listobj::list_copy_line_at(o, index)
 }
 
 /// Drops the Rust object `obj` of `kind` from the registry (its destructor's step; nothing when unknown).
@@ -361,15 +353,14 @@ pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: 
 /// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
 /// (lle_chains.rs `virt_bg`'s dispatch: a combo box ignores both, a scroll bar has its own.)
 pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
-    use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as B};
+    use crate::scrollbarobj::{ee_ui_scroll_bar_call_f, EeUiScrollBar, EeUiScrollBarCall as B};
     if is(Kind::Combo, control) {
         return;
     }
     if is(Kind::ScrollBar, control) {
         let bar = find(Kind::ScrollBar, control) as *const EeUiScrollBar;
         let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-        // SAFETY: a live scroll bar
-        unsafe { ee_ui_scroll_bar_call(bar, call, 0, 0, v.as_mut_ptr()) };
+        ee_ui_scroll_bar_call_f(bar, call, 0, 0, &v);
         return;
     }
     let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
@@ -392,8 +383,7 @@ pub fn status_call(control: Cpp, call: EeUiStatusBarCall, a: isize, b: isize, f:
     if o.is_null() {
         return None;
     }
-    // SAFETY: a live status bar
-    Some(unsafe { ee_ui_status_bar_call(o, call, a, b, f.as_mut_ptr()) })
+    Some(crate::statusobj::ee_ui_status_bar_call_f(o, call, a, b, f))
 }
 
 /// One of `UIEditBox`'s methods; `None` when `control` is not an edit box.
@@ -413,8 +403,7 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     if o.is_null() {
         return 0;
     }
-    // SAFETY: a live group
-    unsafe { ee_ui_entity_group_call(o, call, a) }
+    ee_ui_entity_group_call(o, call, a)
 }
 
 /// One of `UIBackground`'s methods on the background `background`.
@@ -444,20 +433,15 @@ pub fn list_call(control: Cpp, call: EeUiListCall, a: isize, b: isize) -> Option
 /// not a list box.
 pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option<(isize, [f32; 4])> {
     let o = find(Kind::List, control) as *const EeUiList;
-    if o.is_null() {
-        return None;
-    }
     let mut f = buf();
-    // SAFETY: a live list box; a shared reference (the call may re-enter)
-    let r = unsafe { (*o).direct_op(op, a, b, c, &mut f) };
+    let r = crate::listobj::list_direct_op(o, op, a, b, c, &mut f)?;
     Some((r, f))
 }
 
 /// The class of the list box `control` (`None` for another control).
 pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
     let o = find(Kind::List, control) as *const EeUiList;
-    // SAFETY: a live list box
-    (!o.is_null()).then(|| unsafe { (*o).kind() })
+    crate::listobj::list_kind_of(o)
 }
 
 /// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
@@ -471,22 +455,14 @@ pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
 /// The combo box `control`'s drop-down list (its `UILBString*`), NULL when `control` is not a combo box.
 pub fn combo_list(control: Cpp) -> Cpp {
     let o = find(Kind::Combo, control) as *const EeUiCombo;
-    if o.is_null() {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: a live combo box
-    unsafe { (*o).list_cpp() as Cpp }
+    crate::comboobj::list_cpp_of(o) as Cpp
 }
 
 /// The graph `control` (a `UIGraph`) handed to `f`; `None` when `control` is not a graph.
 pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R> {
     let o = find(Kind::Graph, control) as *const EeUiGraph;
-    if o.is_null() {
-        return None;
-    }
-    // SAFETY: a live graph (registered between its construction and destruction); a shared reference, as the
-    // inward calls take it
-    Some(f(unsafe { &*o }))
+    let g = crate::graphobj::get_graph(o)?;
+    Some(f(&g))
 }
 
 /// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
@@ -495,8 +471,7 @@ pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
     #[cfg(not(any(test, feature = "no_cpp")))]
     {
         let (a, null) = (args as *const crate::tableobj::EeUiTableMake as isize, core::ptr::null_mut());
-        // SAFETY: a live record of the kind's arguments (the makers read only it)
-        unsafe { crate::lle_hosts::table_make(null, a, 0, 0, 0, null as *mut f32) as Cpp }
+        crate::lle_hosts::table_make(null, a, 0, 0, 0, &mut []) as Cpp
     }
     #[cfg(any(test, feature = "no_cpp"))]
     {
@@ -543,8 +518,7 @@ fn peek(kind: Kind, cpp: *const c_void) -> *mut c_void {
 /// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else NULL.
 pub fn radio(control: Cpp) -> *const EeUiButton {
     let o = peek(Kind::Button, control) as *const EeUiButton;
-    // SAFETY: a live button
-    if !o.is_null() && matches!(*unsafe { &*o }.sub.borrow(), crate::buttonobj::Sub::Radio(_)) {
+    if crate::buttonobj::is_radio(o) {
         o
     } else {
         core::ptr::null()
@@ -566,15 +540,13 @@ pub fn is_bitmap(control: Cpp) -> bool {
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
 pub fn is_string_list(control: Cpp) -> bool {
     let o = peek(Kind::List, control) as *const EeUiList;
-    // SAFETY: a live list box
-    !o.is_null() && unsafe { (*o).is_wide() }
+    crate::listobj::list_is_wide(o)
 }
 
 /// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.
 pub fn is_file_combo(control: Cpp) -> bool {
     let o = peek(Kind::FileList, control) as *const crate::filelistobj::EeUiFileList;
-    // SAFETY: a live file list
-    !o.is_null() && unsafe { (*o).is_combo() }
+    crate::filelistobj::is_combo(o)
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

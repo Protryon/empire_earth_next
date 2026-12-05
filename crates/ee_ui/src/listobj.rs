@@ -15,10 +15,10 @@
 //! The selection and scrolling algorithms are round 4's `list.rs` with their goldens; this object is their host
 //! ([`ListHost`]).
 
-use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 
 use crate::draw;
+use crate::handles::{HandleTable, SyncCell};
 use crate::list::{List, ListFields, ListHost, ListState};
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
@@ -254,18 +254,18 @@ const LINES_DATA: u32 = 0;
 pub struct EeUiList {
     pub(crate) host: Host,
     /// The selection record and `mTextRectangle` (`rect` and `border` are read from `UIControl` at each load).
-    st: Cell<ListState>,
+    st: SyncCell<ListState>,
     /// `mCopyTextRectangle`.
-    copy_text: Cell<UiRect>,
+    copy_text: SyncCell<UiRect>,
     /// `mScrollBarBgColor`, `mFocusedRectColor`, `mCopiedFocusedRectColor`.
-    bar_color: Cell<[f32; 3]>,
-    focused_color: Cell<[f32; 3]>,
-    copied_focused_color: Cell<[f32; 3]>,
+    bar_color: SyncCell<[f32; 3]>,
+    focused_color: SyncCell<[f32; 3]>,
+    copied_focused_color: SyncCell<[f32; 3]>,
     /// `mSelectedBackground`, `mCopiedSelectedBackground` (rhombi by address).
     selected: isize,
     copied_selected: isize,
     /// `mScrollBar` (0 without one).
-    bar: Cell<isize>,
+    bar: SyncCell<isize>,
     /// `mRepeatPoll` (100 ms), `mRepeatDelayPoll` (500 ms).
     repeat: isize,
     delay: isize,
@@ -274,13 +274,47 @@ pub struct EeUiList {
     /// A line's size (`sizeof(T)`: `AppendStringArray`'s stride).
     stride: usize,
     /// The class ([`EeUiListKind`]).
-    kind: Cell<EeUiListKind>,
-    /// `mData`, `mCopyLineArray`: the boxed lines.
-    lines: RefCell<Vec<*mut c_void>>,
-    copy: RefCell<Vec<*mut c_void>>,
+    kind: SyncCell<EeUiListKind>,
+    /// `mData`, `mCopyLineArray`: the boxed lines (stored as `usize` addresses).
+    lines: SyncCell<Vec<usize>>,
+    copy: SyncCell<Vec<usize>>,
     /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
     #[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
-    texts: RefCell<Vec<usize>>,
+    texts: SyncCell<Vec<usize>>,
+}
+
+static LISTS: HandleTable<EeUiList> = HandleTable::new();
+
+pub(crate) fn list_text_at(list: *const EeUiList, index: usize) -> usize {
+    LISTS.get(list).map_or(0, |o| o.text_at(index))
+}
+
+pub(crate) fn list_copy_line_at(list: *const EeUiList, index: usize) -> usize {
+    LISTS.get(list).map_or(0, |o| o.copy_line_at(index))
+}
+
+pub(crate) fn list_direct_op(
+    list: *const EeUiList,
+    op: Op,
+    a: isize,
+    b: isize,
+    c: isize,
+    f: &mut [f32; 4],
+) -> Option<isize> {
+    LISTS.get(list).map(|o| o.direct_op(op, a, b, c, f))
+}
+
+pub(crate) fn list_kind_of(list: *const EeUiList) -> Option<EeUiListKind> {
+    LISTS.get(list).map(|o| o.kind())
+}
+
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) fn get_list(list: *const EeUiList) -> Option<std::sync::Arc<EeUiList>> {
+    LISTS.get(list)
+}
+
+pub(crate) fn list_is_wide(list: *const EeUiList) -> bool {
+    LISTS.get(list).is_some_and(|o| o.is_wide())
 }
 
 /// The object as the type-to-find's host: the virtual line count, a line's first byte.
@@ -402,22 +436,22 @@ impl EeUiList {
         let yellow = [1.0, 1.0, 0.0];
         EeUiList {
             host,
-            st: Cell::new(ListState { f, text, rect: UiRect::default(), border: 0 }),
-            copy_text: Cell::new(UiRect::default()),
-            bar_color: Cell::new([0.0; 3]),
-            focused_color: Cell::new(yellow),
-            copied_focused_color: Cell::new(yellow),
+            st: SyncCell::new(ListState { f, text, rect: UiRect::default(), border: 0 }),
+            copy_text: SyncCell::new(UiRect::default()),
+            bar_color: SyncCell::new([0.0; 3]),
+            focused_color: SyncCell::new(yellow),
+            copied_focused_color: SyncCell::new(yellow),
             selected,
             copied_selected,
-            bar: Cell::new(0),
+            bar: SyncCell::new(0),
             repeat,
             delay,
             line_ops: None,
             stride: 0,
-            kind: Cell::new(EeUiListKind::Plain),
-            lines: RefCell::new(Vec::new()),
-            copy: RefCell::new(Vec::new()),
-            texts: RefCell::new(Vec::new()),
+            kind: SyncCell::new(EeUiListKind::Plain),
+            lines: SyncCell::new(Vec::new()),
+            copy: SyncCell::new(Vec::new()),
+            texts: SyncCell::new(Vec::new()),
         }
     }
 
@@ -430,17 +464,18 @@ impl EeUiList {
         self.line_ops = Some(ops);
         self.stride = stride;
         // SAFETY: the contract
-        let lines = (0..count).map(|i| unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) });
+        let lines =
+            (0..count).map(|i| unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) } as usize);
         *self.lines.get_mut() = lines.collect();
         let shown = self.fields().number_lines_displayed as usize;
         // SAFETY: the line type's own constructor
-        *self.copy.get_mut() = (0..shown).map(|_| unsafe { (ops.make)() }).collect();
+        *self.copy.get_mut() = (0..shown).map(|_| unsafe { (ops.make)() } as usize).collect();
     }
 
     /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1), NULL past the end.
     pub fn line(&self, which: u32, i: usize) -> *mut c_void {
         let v = if which == LINES_DATA { self.lines.borrow() } else { self.copy.borrow() };
-        v.get(i).copied().unwrap_or(core::ptr::null_mut())
+        v.get(i).copied().unwrap_or(0) as *mut c_void
     }
 
     /// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
@@ -467,7 +502,7 @@ impl EeUiList {
     /// `line` is a live `T`.
     pub unsafe fn append(&self, line: *const c_void) {
         // SAFETY: the contract
-        let l = unsafe { (self.ops().clone)(line) };
+        let l = unsafe { (self.ops().clone)(line) } as usize;
         self.lines.borrow_mut().push(l);
         self.op(Op::SetDirty, 1, 0);
         self.list(|l| l.check_scroll_bar());
@@ -481,7 +516,7 @@ impl EeUiList {
         let ops = self.ops();
         for i in 0..count {
             // SAFETY: the contract
-            let l = unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) };
+            let l = unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) } as usize;
             self.lines.borrow_mut().push(l);
         }
         self.list(|l| l.check_scroll_bar());
@@ -502,7 +537,7 @@ impl EeUiList {
                 while count > 0 {
                     let step = count / 2;
                     // SAFETY: the contract; both lines are live
-                    if unsafe { less(ctx, v[first + step], line) } {
+                    if unsafe { less(ctx, v[first + step] as *const c_void, line) } {
                         first += step + 1;
                         count -= step + 1;
                     } else {
@@ -513,7 +548,7 @@ impl EeUiList {
             first
         };
         // SAFETY: the contract
-        let l = unsafe { (self.ops().clone)(line) };
+        let l = unsafe { (self.ops().clone)(line) } as usize;
         self.lines.borrow_mut().insert(at, l);
         self.list(|l| l.inserted(at as c_ulong));
     }
@@ -526,7 +561,7 @@ impl EeUiList {
         };
         if let Some(l) = gone {
             // SAFETY: a line this object made
-            unsafe { (self.ops().free)(l) };
+            unsafe { (self.ops().free)(l as *mut c_void) };
         }
         self.list(|l| l.deleted_line(i as c_ulong));
     }
@@ -544,7 +579,7 @@ impl EeUiList {
         let lines: Vec<_> = self.lines.borrow_mut().drain(..).collect();
         for l in gone.into_iter().chain(lines) {
             // SAFETY: lines this object made
-            unsafe { (ops.free)(l) };
+            unsafe { (ops.free)(l as *mut c_void) };
         }
     }
 
@@ -578,14 +613,14 @@ impl EeUiList {
         let Some(ops) = self.line_ops else { return };
         while self.copy.borrow().len() < shown {
             // SAFETY: the line type's own constructor
-            let l = unsafe { (ops.make)() };
+            let l = unsafe { (ops.make)() } as usize;
             self.copy.borrow_mut().push(l);
         }
         let (lines, copy) = (self.lines.borrow(), self.copy.borrow());
         for (j, i) in (first..last).enumerate() {
             if let (Some(&to), Some(&from)) = (copy.get(j), lines.get(i)) {
                 // SAFETY: lines this object made
-                unsafe { (ops.assign)(to, from) };
+                unsafe { (ops.assign)(to as *mut c_void, from as *const c_void) };
             }
         }
     }
@@ -749,7 +784,7 @@ impl EeUiList {
         use EeUiListSlot as S;
         let kind = self.kind.get();
         if !matches!(kind, EeUiListKind::Plain | EeUiListKind::String) {
-            if let Some(r) = LIST_KINDS.get().and_then(|k| k(kind, self.host.obj, slot, a, b, c, f)) {
+            if let Some(r) = LIST_KINDS.get().and_then(|k| k(kind, self.host.obj_ptr(), slot, a, b, c, f)) {
                 return r;
             }
         }
@@ -834,7 +869,7 @@ impl EeUiList {
 
     /// A string list's `mCopyLineArray[index]` (`UWideString*`).
     pub fn copy_line_at(&self, index: usize) -> usize {
-        self.copy.borrow().get(index).copied().unwrap_or(core::ptr::null_mut()) as usize
+        self.copy.borrow().get(index).copied().unwrap_or(0)
     }
 
     fn release(&self) {
@@ -1214,8 +1249,6 @@ impl EeUiList {
 ///
 /// # Safety
 /// `host` answers the ops for `list`; `ops` is live; `data` holds `count` live lines.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_ui_list_new(
     list: *mut c_void,
     host: EeUiHostFn,
@@ -1227,56 +1260,54 @@ pub unsafe extern "C" fn ee_ui_list_new(
     auto_select: bool,
     border: c_ulong,
 ) -> *mut EeUiList {
-    let mut o = EeUiList::new(Host { obj: list, f: host }, line_height, auto_select, border);
+    let mut o = EeUiList::new(Host::new(list, host), line_height, auto_select, border);
     // SAFETY: the contract
     unsafe { o.set_lines(*ops, data, count, stride) };
-    crate::direct::made(crate::direct::Kind::List, list, Box::into_raw(Box::new(o)))
+    crate::direct::made(crate::direct::Kind::List, list, LISTS.insert(o))
 }
 
 /// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
 ///
 /// # Safety
-/// `list` is live.
-#[no_mangle]
+/// `list` is a handle from `ee_ui_list_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_list_lines(list: *const EeUiList, which: u32) -> usize {
-    // SAFETY: the contract
-    unsafe { (*list).line_count(which) }
+    LISTS.get(list).map_or(0, |o| o.line_count(which))
 }
 
 /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1): the `T` (NULL past the end).
 ///
 /// # Safety
-/// `list` is live.
-#[no_mangle]
+/// `list` is a handle from `ee_ui_list_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_list_line(list: *const EeUiList, which: u32, i: usize) -> *mut c_void {
-    // SAFETY: the contract
-    unsafe { (*list).line(which, i) }
+    LISTS.get(list).map_or(core::ptr::null_mut(), |o| o.line(which, i))
 }
 
 /// `AppendLine(*line)` (the base class's).
 ///
 /// # Safety
-/// `list` is live; `line` is a live line.
-#[no_mangle]
+/// `line` is a live line.
 pub unsafe extern "C" fn ee_ui_list_append(list: *const EeUiList, line: *const c_void) {
-    // SAFETY: the contract
-    unsafe { (*list).append(line) }
+    if let Some(o) = LISTS.get(list) {
+        // SAFETY: the contract
+        unsafe { o.append(line) };
+    }
 }
 
 /// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
 ///
 /// # Safety
-/// `list` is live; `data` holds `count` live lines.
+/// `data` holds `count` live lines.
 pub unsafe extern "C" fn ee_ui_list_append_n(list: *const EeUiList, data: *const c_void, count: usize, stride: usize) {
-    // SAFETY: the contract
-    unsafe { (*list).append_n(data, count, stride) }
+    if let Some(o) = LISTS.get(list) {
+        // SAFETY: the contract
+        unsafe { o.append_n(data, count, stride) };
+    }
 }
 
 /// `InsertLine(*line, index, sort)`: `less(sort, a, b)` the predicate (NULL: the line goes in at `index`).
 ///
 /// # Safety
-/// `list` is live; `line` is a live line; `less` is NULL or takes `sort` and two live lines.
-#[no_mangle]
+/// `line` is a live line; `less` is NULL or takes `sort` and two live lines.
 pub unsafe extern "C" fn ee_ui_list_insert(
     list: *const EeUiList,
     line: *const c_void,
@@ -1284,42 +1315,47 @@ pub unsafe extern "C" fn ee_ui_list_insert(
     sort: *mut c_void,
     less: EeUiLineLess,
 ) {
-    // SAFETY: the contract
-    unsafe { (*list).insert(line, index as usize, sort, less) }
+    if let Some(o) = LISTS.get(list) {
+        // SAFETY: the contract
+        unsafe { o.insert(line, index as usize, sort, less) };
+    }
 }
 
 /// `DeleteLine(i)` (the base class's).
 ///
 /// # Safety
-/// `list` is live.
+/// `list` is a handle from `ee_ui_list_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_list_delete_line(list: *const EeUiList, i: c_ulong) {
-    // SAFETY: the contract
-    unsafe { (*list).delete_line(i as usize) }
+    if let Some(o) = LISTS.get(list) {
+        o.delete_line(i as usize);
+    }
 }
 
 /// `DeleteAllEntries()` (the base class's).
 ///
 /// # Safety
-/// `list` is live.
-#[no_mangle]
+/// `list` is a handle from `ee_ui_list_new` (or NULL).
 pub unsafe extern "C" fn ee_ui_list_delete_all(list: *const EeUiList) {
-    // SAFETY: the contract
-    unsafe { (*list).delete_all() }
+    if let Some(o) = LISTS.get(list) {
+        o.delete_all();
+    }
 }
 
 /// `FindString(*line, *out)`: true with the index in `out` when a line equals `line` (`eq`).
 ///
 /// # Safety
-/// `list` is live; `line` is a live line; `eq` takes two live lines; `out` is writable.
-#[no_mangle]
+/// `line` is a live line; `eq` takes two live lines; `out` is writable.
 pub unsafe extern "C" fn ee_ui_list_find(
     list: *const EeUiList,
     line: *const c_void,
     eq: EeUiLineEq,
     out: *mut c_ulong,
 ) -> bool {
+    let Some(o) = LISTS.get(list) else {
+        return false;
+    };
     // SAFETY: the contract
-    match unsafe { (*list).find(line, eq) } {
+    match unsafe { o.find(line, eq) } {
         Some(i) => {
             // SAFETY: the contract
             unsafe { *out = i as c_ulong };
@@ -1332,51 +1368,40 @@ pub unsafe extern "C" fn ee_ui_list_find(
 /// `GetCurrentSelection(*out)`: the selection in `out`; OK when there are lines and a selection, else 0xd.
 ///
 /// # Safety
-/// `list` is live; `out` is writable.
-#[no_mangle]
+/// `out` is writable.
 pub unsafe extern "C" fn ee_ui_list_current_selection(list: *const EeUiList, out: *mut c_ulong) -> c_long {
-    // SAFETY: the contract
-    let (r, s) = unsafe { (*list).current_selection() };
+    let (r, s) = LISTS.get(list).map_or((0xd, 0), |o| o.current_selection());
     // SAFETY: the contract
     unsafe { *out = s };
     r as c_long
 }
 
 /// `UILBString::DrawTextA`.
-///
-/// # Safety
-/// `list` is a live string list's.
-pub unsafe extern "C" fn ee_ui_string_list_draw(list: *const EeUiList) -> c_long {
-    // SAFETY: the contract
-    unsafe { (*list).string_draw() as c_long }
+pub fn ee_ui_string_list_draw(list: *const EeUiList) -> c_long {
+    LISTS.get(list).map_or(0, |o| o.string_draw() as c_long)
 }
 
 /// `UILBString::UpdateTranslatedKey(key)`: OK, or kErrorNotFound when no line starts with the key's letter.
 ///
 /// # Safety
-/// `list` is a live string list's; `key` is NULL or NUL-terminated.
+/// `key` is NULL or NUL-terminated.
 pub unsafe extern "C" fn ee_ui_string_list_key(list: *const EeUiList, key: *const c_char) -> c_long {
     // SAFETY: the contract
     let key = if key.is_null() { &[][..] } else { unsafe { CStr::from_ptr(key) }.to_bytes() };
-    // SAFETY: the contract
-    unsafe { (*list).string_key(key) as c_long }
+    LISTS.get(list).map_or(0, |o| o.string_key(key) as c_long)
 }
 
 /// The class of the list box (its constructor's).
-///
-/// # Safety
-/// `list` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_list_set_kind(list: *const EeUiList, kind: EeUiListKind) {
-    // SAFETY: the contract
-    unsafe { (*list).kind.set(kind) }
+pub fn ee_ui_list_set_kind(list: *const EeUiList, kind: EeUiListKind) {
+    if let Some(o) = LISTS.get(list) {
+        o.kind.set(kind);
+    }
 }
 
 /// The once-virtual member `slot` ([`EeUiListSlot`]): the kind's override, else the base's.
 ///
 /// # Safety
-/// `list` is live; `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
-#[no_mangle]
+/// `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
 pub unsafe extern "C" fn ee_ui_list_virtual(
     list: *const EeUiList,
     slot: EeUiListSlot,
@@ -1385,10 +1410,12 @@ pub unsafe extern "C" fn ee_ui_list_virtual(
     c: isize,
     f: *mut f32,
 ) -> isize {
+    let Some(o) = LISTS.get(list) else {
+        return 0;
+    };
     // SAFETY: the contract
     let mut buf = unsafe { read_buf(f) };
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter
-    let r = unsafe { (*list).virt(slot, a, b, c, &mut buf) };
+    let r = o.virt(slot, a, b, c, &mut buf);
     // SAFETY: the contract
     unsafe { write_buf(f, buf) };
     r
@@ -1402,33 +1429,28 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
     if list.is_null() {
         return;
     }
+    if let Some(o) = LISTS.get(list) {
+        o.kind.set(EeUiListKind::Plain);
+        o.release();
+    }
     crate::direct::forget(crate::direct::Kind::List, list as *const c_void);
-    // SAFETY: the contract; the subclasses' destructors ran: the base's members from here
-    unsafe { (*list).kind.set(EeUiListKind::Plain) };
-    // SAFETY: the contract
-    unsafe { (*list).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(list) });
+    LISTS.remove(list);
 }
 
 /// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
-///
-/// # Safety
-/// `list` is live.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
+pub fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
     let t = crate::lle_hosts::ge::text_new(font);
-    // SAFETY: the contract
-    unsafe { (*list).texts.borrow_mut().push(t) };
+    if let Some(o) = LISTS.get(list) {
+        o.texts.borrow_mut().push(t);
+    }
     t as *mut c_void
 }
 
 /// One of UIListBox's methods ([`EeUiListCall`]).
 ///
 /// # Safety
-/// `list` is live; `f` is NULL or four live floats.
-#[no_mangle]
+/// `f` is NULL or four live floats.
 pub unsafe extern "C" fn ee_ui_list_call(
     list: *const EeUiList,
     call: EeUiListCall,
@@ -1436,8 +1458,8 @@ pub unsafe extern "C" fn ee_ui_list_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*list).call(call, a, b, f) }
+    // SAFETY: the contract
+    LISTS.get(list).map_or(0, |o| unsafe { o.call(call, a, b, f) })
 }
 
 /// `UWSNoCaseAlphaSort::operator()`: `left` sorts before `right` with the case folded.

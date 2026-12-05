@@ -31,8 +31,7 @@ fn replay(golden: &str) -> usize {
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_status_bar_free(obj) };
+            ee_ui_status_bar_free(obj);
             true
         }
         _ => false,

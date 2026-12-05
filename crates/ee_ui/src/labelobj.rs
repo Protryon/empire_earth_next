@@ -17,10 +17,11 @@
 //! The geometry (`label_fit.rs`), the wrapping (`wrap.rs`), the draw places (`draw.rs`) and the scroll
 //! (`scrolling.rs`) are the earlier rounds' algorithms with their goldens; this object is their host.
 
-use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::sync::OnceLock;
 
 use crate::draw::{label_line, label_line_range, label_one_line_location};
+use crate::handles::{HandleTable, SyncCell};
 use crate::label_fit::{self, LabelHost, SCROLL_BAR_WIDTH};
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
@@ -133,49 +134,51 @@ struct Line {
 /// A scrolling label's own state (`UITLScrolling`'s members).
 pub struct Scroll {
     /// `mDrawLines`: the visible lines as of the last `CopyData` (strings by address).
-    draw_lines: RefCell<Vec<isize>>,
+    draw_lines: SyncCell<Vec<isize>>,
     /// `mDrawRectangle`.
-    draw_rect: Cell<UiRect>,
+    draw_rect: SyncCell<UiRect>,
     /// `mDrawText`.
-    draw_text: Cell<isize>,
+    draw_text: SyncCell<isize>,
     /// `mScrollPoll`, `mStartPoll`, `mEndPoll`.
     polls: [isize; 3],
-    starting_line: Cell<c_ulong>,
-    draw_starting_line: Cell<c_ulong>,
-    end_offset: Cell<c_ulong>,
-    draw_line_count: Cell<c_ulong>,
-    pixel_starting_offset: Cell<c_long>,
-    draw_pixel_offset: Cell<c_ulong>,
-    scrolling: Cell<bool>,
+    starting_line: SyncCell<c_ulong>,
+    draw_starting_line: SyncCell<c_ulong>,
+    end_offset: SyncCell<c_ulong>,
+    draw_line_count: SyncCell<c_ulong>,
+    pixel_starting_offset: SyncCell<c_long>,
+    draw_pixel_offset: SyncCell<c_ulong>,
+    scrolling: SyncCell<bool>,
 }
 
 /// The Rust UITextLabel (and UITLScrolling).
 pub struct EeUiLabel {
     host: Host,
     /// `mLines`.
-    lines: RefCell<Vec<Line>>,
+    lines: SyncCell<Vec<Line>>,
     /// `mDisplayLines` (`new UWideString[n]`): the lines `CopyData` hands to `DrawTextA`.
-    display: RefCell<Vec<isize>>,
-    original: Cell<UiRect>,
-    scroll_bar_rect: Cell<UiRect>,
-    text_rect: Cell<UiRect>,
-    copied_text_rect: Cell<UiRect>,
-    bg_color: Cell<[f32; 3]>,
-    bg_opacity: Cell<f32>,
-    copied_text: Cell<isize>,
-    text: Cell<isize>,
-    scroll_bar: Cell<isize>,
-    displayed: Cell<c_ulong>,
-    last_display_line: Cell<c_long>,
+    display: SyncCell<Vec<isize>>,
+    original: SyncCell<UiRect>,
+    scroll_bar_rect: SyncCell<UiRect>,
+    text_rect: SyncCell<UiRect>,
+    copied_text_rect: SyncCell<UiRect>,
+    bg_color: SyncCell<[f32; 3]>,
+    bg_opacity: SyncCell<f32>,
+    copied_text: SyncCell<isize>,
+    text: SyncCell<isize>,
+    scroll_bar: SyncCell<isize>,
+    displayed: SyncCell<c_ulong>,
+    last_display_line: SyncCell<c_long>,
     label_type: c_ulong,
-    alignment: Cell<c_ulong>,
-    fit: Cell<bool>,
-    removed: Cell<bool>,
-    draw_scroll_bar: Cell<bool>,
-    recompute_pending: Cell<bool>,
+    alignment: SyncCell<c_ulong>,
+    fit: SyncCell<bool>,
+    removed: SyncCell<bool>,
+    draw_scroll_bar: SyncCell<bool>,
+    recompute_pending: SyncCell<bool>,
     /// A scrolling label's part (set by [`EeUiLabelCall::ScrollInit`]).
-    scroll: OnceCell<Scroll>,
+    scroll: OnceLock<Scroll>,
 }
+
+static LABELS: HandleTable<EeUiLabel> = HandleTable::new();
 
 /// NUL-terminated bytes.
 fn terminated(bytes: &[u8]) -> Vec<u8> {
@@ -219,26 +222,26 @@ impl EeUiLabel {
         let display = (0..n).map(|_| host.op(Op::StringNew, c"".as_ptr() as isize, 0, 0, 0)).collect();
         EeUiLabel {
             host,
-            lines: RefCell::new(Vec::new()),
-            display: RefCell::new(display),
-            original: Cell::new(r),
-            scroll_bar_rect: Cell::new(scroll_bar_rect),
-            text_rect: Cell::new(text_rect),
-            copied_text_rect: Cell::new(UiRect::default()),
-            bg_color: Cell::new([0.0; 3]),
-            bg_opacity: Cell::new(0.0),
-            copied_text: Cell::new(copied),
-            text: Cell::new(text),
-            scroll_bar: Cell::new(0),
-            displayed: Cell::new(displayed),
-            last_display_line: Cell::new(0),
+            lines: SyncCell::new(Vec::new()),
+            display: SyncCell::new(display),
+            original: SyncCell::new(r),
+            scroll_bar_rect: SyncCell::new(scroll_bar_rect),
+            text_rect: SyncCell::new(text_rect),
+            copied_text_rect: SyncCell::new(UiRect::default()),
+            bg_color: SyncCell::new([0.0; 3]),
+            bg_opacity: SyncCell::new(0.0),
+            copied_text: SyncCell::new(copied),
+            text: SyncCell::new(text),
+            scroll_bar: SyncCell::new(0),
+            displayed: SyncCell::new(displayed),
+            last_display_line: SyncCell::new(0),
             label_type,
-            alignment: Cell::new(0),
-            fit: Cell::new(false),
-            removed: Cell::new(false),
-            draw_scroll_bar: Cell::new(false),
-            recompute_pending: Cell::new(false),
-            scroll: OnceCell::new(),
+            alignment: SyncCell::new(0),
+            fit: SyncCell::new(false),
+            removed: SyncCell::new(false),
+            draw_scroll_bar: SyncCell::new(false),
+            recompute_pending: SyncCell::new(false),
+            scroll: OnceLock::new(),
         }
     }
 
@@ -594,17 +597,17 @@ impl EeUiLabel {
         let r = self.host.rect();
         let b = self.op(Op::BorderThickness, 0, 0) as c_ulong as f32;
         let s = Scroll {
-            draw_lines: RefCell::new(Vec::new()),
-            draw_rect: Cell::new(UiRect::default()),
-            draw_text: Cell::new(draw_text),
+            draw_lines: SyncCell::new(Vec::new()),
+            draw_rect: SyncCell::new(UiRect::default()),
+            draw_text: SyncCell::new(draw_text),
             polls,
-            starting_line: Cell::new(0),
-            draw_starting_line: Cell::new(0),
-            end_offset: Cell::new(0),
-            draw_line_count: Cell::new(0),
-            pixel_starting_offset: Cell::new(um_floor(r.top + b + 1.0)),
-            draw_pixel_offset: Cell::new(0),
-            scrolling: Cell::new(false),
+            starting_line: SyncCell::new(0),
+            draw_starting_line: SyncCell::new(0),
+            end_offset: SyncCell::new(0),
+            draw_line_count: SyncCell::new(0),
+            pixel_starting_offset: SyncCell::new(um_floor(r.top + b + 1.0)),
+            draw_pixel_offset: SyncCell::new(0),
+            scrolling: SyncCell::new(false),
         };
         // a second init (never made) is ignored
         let _ = self.scroll.set(s);
@@ -934,7 +937,6 @@ impl ScrollHost for Scrolling<'_> {
 ///
 /// # Safety
 /// `f` points at four live floats.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_label_new(
     label: *mut c_void,
     host: EeUiHostFn,
@@ -948,31 +950,27 @@ pub unsafe extern "C" fn ee_ui_label_new(
     crate::direct::made(
         crate::direct::Kind::Label,
         label,
-        Box::into_raw(Box::new(EeUiLabel::new(Host { obj: label, f: host }, r, font as isize, label_type, border))),
+        LABELS.insert(EeUiLabel::new(Host::new(label, host), r, font as isize, label_type, border)),
     )
 }
 
 /// The destructor: deletes the lines, the scroll bar, the texts (and a scrolling label's polls) and frees the
 /// object.
-///
-/// # Safety
-/// `label` came from `ee_ui_label_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_label_free(label: *mut EeUiLabel) {
-    crate::direct::forget(crate::direct::Kind::Label, label as *const core::ffi::c_void);
+pub fn ee_ui_label_free(label: *mut EeUiLabel) {
     if label.is_null() {
         return;
     }
-    // SAFETY: the contract
-    unsafe { (*label).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(label) });
+    if let Some(l) = LABELS.get(label) {
+        l.release();
+    }
+    crate::direct::forget(crate::direct::Kind::Label, label as *const core::ffi::c_void);
+    LABELS.remove(label);
 }
 
 /// One of UITextLabel's or UITLScrolling's methods ([`EeUiLabelCall`]).
 ///
 /// # Safety
-/// `label` is live; `f` is NULL or four live floats; a text argument is NUL-terminated bytes.
-#[no_mangle]
+/// `f` is NULL or four live floats; a text argument is NUL-terminated bytes.
 pub unsafe extern "C" fn ee_ui_label_call(
     label: *const EeUiLabel,
     call: EeUiLabelCall,
@@ -980,21 +978,19 @@ pub unsafe extern "C" fn ee_ui_label_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*label).call(call, a, b, f) }
+    // SAFETY: the contract
+    LABELS.get(label).map_or(0, |l| unsafe { l.call(call, a, b, f) })
 }
 
 /// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`), replacing the text.
-///
-/// # Safety
-/// `label` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_label_set_number(label: *const EeUiLabel, value: c_long) {
+pub fn ee_ui_label_set_number(label: *const EeUiLabel, value: c_long) {
     #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
     let mut t = format!("{}", value as i32).into_bytes();
     t.push(0);
-    // SAFETY: live (the contract); NUL-terminated bytes
-    unsafe { (*label).call(EeUiLabelCall::SetText, t.as_ptr() as isize, 1, core::ptr::null_mut()) };
+    if let Some(l) = LABELS.get(label) {
+        // SAFETY: NUL-terminated bytes
+        unsafe { l.call(EeUiLabelCall::SetText, t.as_ptr() as isize, 1, core::ptr::null_mut()) };
+    }
 }
 
 #[cfg(test)]

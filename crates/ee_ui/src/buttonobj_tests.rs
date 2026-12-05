@@ -26,8 +26,7 @@ fn replay(golden: &str) -> usize {
             true
         }
         "free" => {
-            // SAFETY: made by "new"
-            unsafe { ee_ui_button_free(obj) };
+            ee_ui_button_free(obj);
             obj = core::ptr::null_mut();
             true
         }
@@ -56,9 +55,11 @@ fn a_changed_answer_fails() {
 /// the base's state machine is between ops, and the button-up sound plays once.
 #[test]
 fn a_virtual_button_up_reenters() {
-    use core::cell::RefCell;
-    thread_local!(static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
-    static mut OBJ: *const EeUiButton = core::ptr::null();
+    use core::cell::{Cell, RefCell};
+    thread_local! {
+        static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        static OBJ: Cell<*const EeUiButton> = const { Cell::new(core::ptr::null()) };
+    }
     unsafe extern "C" fn h(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
         LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a}")));
         match op {
@@ -68,11 +69,12 @@ fn a_virtual_button_up_reenters() {
             Op::MouseLocation => unsafe { write_buf(f, [15.0, 5.0, 0.0, 0.0]) },
             Op::SoundLoad => return 7,
             Op::ButtonUp => {
+                let obj = OBJ.with(Cell::get);
                 // SAFETY: the button is live while it calls out
-                let s = unsafe { ee_ui_button_call(OBJ, EeUiButtonCall::State, 0, 0, f) };
+                let s = unsafe { ee_ui_button_call(obj, EeUiButtonCall::State, 0, 0, f) };
                 LOG.with(|l| l.borrow_mut().push(format!("override read {s}")));
                 // SAFETY: as above
-                unsafe { ee_ui_button_call(OBJ, EeUiButtonCall::ButtonUp, 0, 0, f) };
+                unsafe { ee_ui_button_call(obj, EeUiButtonCall::ButtonUp, 0, 0, f) };
             }
             _ => {}
         }
@@ -80,9 +82,9 @@ fn a_virtual_button_up_reenters() {
     }
     let null = core::ptr::null_mut();
     let b = ee_ui_button_new(null, Some(h), null, null, null);
+    OBJ.with(|c| c.set(b));
     // SAFETY: the test's own button
     unsafe {
-        OBJ = b;
         let mut f = [0.0f32; 4];
         ee_ui_button_call(b, EeUiButtonCall::SetButtonUpSound, 0x99, 0, f.as_mut_ptr());
         ee_ui_button_call(b, EeUiButtonCall::MouseLButtonDown, 0, 0, f.as_mut_ptr());

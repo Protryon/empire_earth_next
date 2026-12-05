@@ -16,12 +16,13 @@
 //! The screens' Rust reaches the summary's graphs through [`EeUiGraph::graph_at`] (`direct::graph`), where the C++
 //! host's cases used to.
 
-use core::cell::RefCell;
 use core::ffi::{c_int, c_long, c_ulong, c_void};
+use std::sync::{Arc, Mutex};
 
 use ee_base::util::graph::{EeUtilColor, EeUtilGraph, EeUtilPoint, EeUtilSeries};
 
 use crate::graph::{self, GraphAxis, GraphHost, GraphRange, GraphText, GraphTexts, SeriesHost, SeriesListHost};
+use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
@@ -82,6 +83,10 @@ pub struct UiGraph {
     pub y_label: Vec<u8>,
 }
 
+// SAFETY: `EeUtilGraph` owns its heap-allocated `EeUtilSeries` entries exclusively and is only
+// accessed behind a `Mutex` inside `EeUiGraph`.
+unsafe impl Send for UiGraph {}
+
 /// The summary's stored graphs: its line graph's 31, then its form manager's 8.
 const STORED_GRAPHS: usize = 31;
 const MANAGER_GRAPHS: usize = 8;
@@ -136,10 +141,16 @@ pub struct EeUiGraph {
     host: Host,
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
-    s: RefCell<State>,
-    graph: RefCell<UiGraph>,
-    copied: RefCell<UiGraph>,
-    stored: RefCell<Vec<UiGraph>>,
+    s: Mutex<State>,
+    graph: Mutex<UiGraph>,
+    copied: Mutex<UiGraph>,
+    stored: Mutex<Vec<UiGraph>>,
+}
+
+static GRAPHS: HandleTable<EeUiGraph> = HandleTable::new();
+
+pub(crate) fn get_graph(graph: *const EeUiGraph) -> Option<Arc<EeUiGraph>> {
+    GRAPHS.get(graph)
 }
 
 /// `kDefaultLineOpacity`, `kDefaultZoomIncrement`.
@@ -183,7 +194,7 @@ impl EeUiGraph {
             host,
             kind,
             format,
-            s: RefCell::new(State {
+            s: Mutex::new(State {
                 texts: [0; 7],
                 zoom: 1.0,
                 copied_zoom: 1.0,
@@ -210,14 +221,14 @@ impl EeUiGraph {
                 label_graph: true,
                 copied_label_graph: true,
             }),
-            graph: RefCell::new(UiGraph::default()),
-            copied: RefCell::new(UiGraph::default()),
-            stored: RefCell::new(stored),
+            graph: Mutex::new(UiGraph::default()),
+            copied: Mutex::new(UiGraph::default()),
+            stored: Mutex::new(stored),
         }
     }
 
     fn st(&self) -> State {
-        *self.s.borrow()
+        *self.s.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The destructor: the texts, when made.
@@ -245,10 +256,10 @@ impl EeUiGraph {
     pub fn graph_at<R>(&self, index: u32, f: impl FnOnce(&mut UiGraph) -> R) -> Option<R> {
         let index = index as usize;
         if index == EE_UI_GRAPH_SHOWN as usize {
-            return Some(f(&mut self.graph.borrow_mut()));
+            return Some(f(&mut self.graph.lock().unwrap_or_else(|e| e.into_inner())));
         }
         let slot = if index < STORED_GRAPHS { index } else { index.checked_sub(1)? };
-        let mut stored = self.stored.borrow_mut();
+        let mut stored = self.stored.lock().unwrap_or_else(|e| e.into_inner());
         stored.get_mut(slot).map(f)
     }
 
@@ -257,21 +268,21 @@ impl EeUiGraph {
         let Some(g) = self.graph_at(index, |g| g.clone()) else {
             return;
         };
-        *self.graph.borrow_mut() = g;
+        *self.graph.lock().unwrap_or_else(|e| e.into_inner()) = g;
         self.host.op(Op::SetDirty, 1, 0, 0, 0);
     }
 
     /// `SetLabelXAxis` / `SetLabelYAxis`.
     pub fn set_label_x(&self, on: bool) {
-        self.s.borrow_mut().label_x = on;
+        self.s.lock().unwrap_or_else(|e| e.into_inner()).label_x = on;
     }
     pub fn set_label_y(&self, on: bool) {
-        self.s.borrow_mut().label_y = on;
+        self.s.lock().unwrap_or_else(|e| e.into_inner()).label_y = on;
     }
 
     /// The summary's form manager's graphs back to empty ones (a new `EEPGSFormManager` came with them).
     pub fn reset_manager_graphs(&self) {
-        let mut stored = self.stored.borrow_mut();
+        let mut stored = self.stored.lock().unwrap_or_else(|e| e.into_inner());
         for g in stored.iter_mut().skip(STORED_GRAPHS) {
             *g = UiGraph::default();
         }
@@ -309,7 +320,7 @@ impl EeUiGraph {
     pub fn copy_data(&self) -> isize {
         let h = &self.host;
         let rect = h.rect();
-        self.s.borrow_mut().graph_rect = rect;
+        self.s.lock().unwrap_or_else(|e| e.into_inner()).graph_rect = rect;
         let s = self.st();
         let texts = GraphTexts {
             label_graph: s.label_graph,
@@ -328,9 +339,9 @@ impl EeUiGraph {
             h.op_f(Op::TextFgColor, s.texts[TITLE], 0, 0, 0, &mut color);
         }
         h.op_rect(Op::SetBgRectangle, 0, 0, layout.graph);
-        let shown = range(&self.graph.borrow().data);
+        let shown = range(&self.graph.lock().unwrap_or_else(|e| e.into_inner()).data);
         {
-            let mut m = self.s.borrow_mut();
+            let mut m = self.s.lock().unwrap_or_else(|e| e.into_inner());
             m.title_rect = layout.title;
             m.y_rect = layout.y_axis;
             m.x_rect = layout.x_axis;
@@ -343,9 +354,12 @@ impl EeUiGraph {
                 h.op(Op::TextCopy, s.texts[copy], s.texts[one], 0, 0);
             }
         }
-        *self.copied.borrow_mut() = self.graph.borrow().clone();
         {
-            let mut m = self.s.borrow_mut();
+            let g = self.graph.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            *self.copied.lock().unwrap_or_else(|e| e.into_inner()) = g;
+        }
+        {
+            let mut m = self.s.lock().unwrap_or_else(|e| e.into_inner());
             m.copied_graph_rect = m.graph_rect;
             m.copied_zoom = m.zoom;
             m.copied_line_opacity = m.line_opacity;
@@ -405,14 +419,14 @@ impl EeUiGraph {
             s.copied_zoom,
         );
         h.op(Op::LineDelete, line, 0, 0, 0);
-        let count = self.copied.borrow().data.len() as c_ulong;
+        let count = self.copied.lock().unwrap_or_else(|e| e.into_inner()).data.len() as c_ulong;
         graph::draw_series_list(&mut Draw { g: self, line: 0 }, result, count)
     }
 
     /// `DrawSeries`: the copied graph's series `index` as segments scaled into the plot area, in its colour.
     fn draw_series(&self, index: c_ulong) -> c_long {
         let (points, color, min_x, copied) = {
-            let g = self.copied.borrow();
+            let g = self.copied.lock().unwrap_or_else(|e| e.into_inner());
             let series = g.data.series(index as usize);
             (series.points().to_vec(), series.color(), series.range().min_x, range(&g.data))
         };
@@ -457,14 +471,14 @@ impl EeUiGraph {
                 h.op(Op::TextSetFont, t[one], font, 0, 0);
                 h.op(Op::TextSetFont, t[copy], font, 0, 0);
             }
-            self.s.borrow_mut().texts = t;
+            self.s.lock().unwrap_or_else(|e| e.into_inner()).texts = t;
         }
         if t[GRID] == 0 {
             t[GRID] = h.op(Op::TextCreate, font, 0, 0, 0);
         } else {
             h.op(Op::TextSetFont, t[GRID], font, 0, 0);
         }
-        self.s.borrow_mut().texts = t;
+        self.s.lock().unwrap_or_else(|e| e.into_inner()).texts = t;
         h.op(Op::SetDirty, 1, 0, 0, 0);
     }
 
@@ -481,9 +495,9 @@ impl EeUiGraph {
     }
 
     fn zoom(&self, zoom_in: bool) {
-        let shown = range(&self.graph.borrow().data);
+        let shown = range(&self.graph.lock().unwrap_or_else(|e| e.into_inner()).data);
         {
-            let mut m = self.s.borrow_mut();
+            let mut m = self.s.lock().unwrap_or_else(|e| e.into_inner());
             let (z, r) = if zoom_in {
                 graph::zoom_in(m.zoom, m.zoom_increment, shown)
             } else {
@@ -528,7 +542,7 @@ impl EeUiGraph {
                 self.host.op(Op::SetDirty, 1, 0, 0, 0);
             }
             C::ZoomIn => {
-                self.s.borrow_mut().zoom_location = UiPoint { x: v[0], y: v[1] };
+                self.s.lock().unwrap_or_else(|e| e.into_inner()).zoom_location = UiPoint { x: v[0], y: v[1] };
                 self.zoom(true);
             }
             C::ZoomOut => self.zoom(false),
@@ -559,7 +573,7 @@ struct Draw<'a> {
 impl GraphHost for Draw<'_> {
     fn text(&mut self, which: GraphText) -> (f32, f32) {
         let (slot, label) = {
-            let g = self.g.graph.borrow();
+            let g = self.g.graph.lock().unwrap_or_else(|e| e.into_inner());
             match which {
                 GraphText::Title => (TITLE, g.title.clone()),
                 GraphText::YAxis => (Y_AXIS, g.y_label.clone()),
@@ -601,10 +615,10 @@ impl GraphHost for Draw<'_> {
 
 impl SeriesListHost for Draw<'_> {
     fn enabled(&mut self, index: c_ulong) -> bool {
-        self.g.copied.borrow().data.series(index as usize).enabled()
+        self.g.copied.lock().unwrap_or_else(|e| e.into_inner()).data.series(index as usize).enabled()
     }
     fn point_count(&mut self, index: c_ulong) -> c_ulong {
-        self.g.copied.borrow().data.series(index as usize).points().len() as c_ulong
+        self.g.copied.lock().unwrap_or_else(|e| e.into_inner()).data.series(index as usize).points().len() as c_ulong
     }
     fn draw(&mut self, index: c_ulong) -> c_long {
         self.g.draw_series(index)
@@ -631,37 +645,31 @@ impl SeriesHost for Points<'_> {
 // ---- the C interface (lle/UIGraph.h)
 
 /// The constructor's part after `UIControl`'s ([`EeUiGraph::new`]); the graph recorded for the direct path.
-#[no_mangle]
 pub extern "C" fn ee_ui_graph_new(
     graph: *mut c_void,
     host: EeUiHostFn,
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
 ) -> *mut EeUiGraph {
-    let obj = Box::into_raw(Box::new(EeUiGraph::new(Host { obj: graph, f: host }, kind, format)));
+    let obj = GRAPHS.insert(EeUiGraph::new(Host::new(graph, host), kind, format));
     crate::direct::made(crate::direct::Kind::Graph, graph, obj)
 }
 
 /// The destructor: deletes the texts and frees the object.
-///
-/// # Safety
-/// `graph` came from `ee_ui_graph_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_graph_free(graph: *mut EeUiGraph) {
+pub fn ee_ui_graph_free(graph: *mut EeUiGraph) {
     if graph.is_null() {
         return;
     }
     crate::direct::forget(crate::direct::Kind::Graph, graph as *const c_void);
-    // SAFETY: the contract
-    unsafe { (*graph).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(graph) });
+    if let Some(g) = GRAPHS.remove(graph) {
+        g.release();
+    }
 }
 
 /// One of the graph's methods ([`EeUiGraphCall`]).
 ///
 /// # Safety
-/// `graph` is live; `f` is NULL or four live floats; see [`EeUiGraph::call`].
-#[no_mangle]
+/// `f` is NULL or four live floats; see [`EeUiGraph::call`].
 pub unsafe extern "C" fn ee_ui_graph_call(
     graph: *const EeUiGraph,
     call: EeUiGraphCall,
@@ -670,8 +678,8 @@ pub unsafe extern "C" fn ee_ui_graph_call(
     c: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*graph).call(call, a, b, c, f) }
+    // SAFETY: the contract
+    GRAPHS.get(graph).map_or(0, |g| unsafe { g.call(call, a, b, c, f) })
 }
 
 #[cfg(test)]

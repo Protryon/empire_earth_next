@@ -20,10 +20,11 @@
 //! make no call out (`formobj.rs`' rule): a re-entrant call (an event's `ProcessEvent` pushing a form) never meets a
 //! live borrow, and no borrow flag can be raced into a panic.
 
-use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 use std::collections::VecDeque;
+use std::sync::Mutex;
 
+use crate::handles::HandleTable;
 use crate::manager::{self, EventHost, Form, StackHost, Trigger};
 use crate::manager_media::{self, ImeCall, ImeHost, Instance, MusicHost};
 use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -243,7 +244,7 @@ struct State {
     stack: Vec<isize>,
     forms: Vec<isize>,
     visible: Vec<isize>,
-    events: VecDeque<Trigger>,
+    events: VecDeque<(usize, usize, usize)>,
     copied: Vec<isize>,
     fonts: Vec<isize>,
     /// The track's lower-cased name (bytes, no NUL).
@@ -270,8 +271,10 @@ struct State {
 /// The Rust UIManager.
 pub struct EeUiManager {
     host: Host,
-    s: UnsafeCell<State>,
+    s: Mutex<State>,
 }
+
+static MANAGERS: HandleTable<EeUiManager> = HandleTable::new();
 
 fn at(v: &[isize], i: usize) -> isize {
     v.get(i).copied().unwrap_or(0)
@@ -333,14 +336,12 @@ impl EeUiManager {
             start_music: false,
             force_update: false,
         };
-        EeUiManager { host, s: UnsafeCell::new(s) }
+        EeUiManager { host, s: Mutex::new(s) }
     }
 
     /// The state, for a closure that makes no call out.
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        // SAFETY: every borrow ends inside the closure, which never calls out, so no other borrow of this thread is
-        // alive; the other thread's accesses are the original's member accesses under its locks (module notes)
-        f(unsafe { &mut *self.s.get() })
+        f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
@@ -590,8 +591,7 @@ impl EeUiManager {
             C::AddDirtyRectangle => manager::add_dirty_rectangle(&mut Stack(self), buf_rect(&fl), a as Form),
             C::AddEventToTrigger => {
                 self.op(Op::FormEventCall, a, 2, 0, 0);
-                let t = Trigger { event: a as *mut c_void, form: b as *mut c_void, entity: c as *mut c_void };
-                self.with(|s| s.events.push_back(t));
+                self.with(|s| s.events.push_back((a as usize, b as usize, c as usize)));
             }
             C::AppendForm => self.with(|s| s.forms.push(a)),
             C::AddImeResult => return self.ime(ImeCall::AddResult, a),
@@ -794,14 +794,18 @@ struct Events<'a>(&'a EeUiManager);
 
 impl EventHost for Events<'_> {
     fn take_front(&mut self) -> Option<Trigger> {
-        self.0.with(|s| s.events.pop_front())
+        self.0.with(|s| s.events.pop_front()).map(|(event, form, entity)| Trigger {
+            event: event as *mut c_void,
+            form: form as *mut c_void,
+            entity: entity as *mut c_void,
+        })
     }
     fn process(&mut self, t: Trigger) {
         self.0.op(Op::MgrEventProcess, t.event as isize, t.form as isize, t.entity as isize, 0);
         self.0.op(Op::FormEventCall, t.event as isize, 1, 0, 0);
     }
     fn push_back(&mut self, t: Trigger) {
-        self.0.with(|s| s.events.push_back(t))
+        self.0.with(|s| s.events.push_back((t.event as usize, t.form as usize, t.entity as usize)))
     }
 }
 
@@ -983,24 +987,20 @@ pub extern "C" fn ee_ui_manager_new(
     crate::direct::made(
         crate::direct::Kind::Manager,
         manager,
-        Box::into_raw(Box::new(EeUiManager::blank(Host { obj: manager, f: host }, c))),
+        MANAGERS.insert(EeUiManager::blank(Host::new(manager, host), c)),
     )
 }
 
 /// The destructor's work (the C++ then deletes the database tables); the object freed.
-///
-/// # Safety
-/// `manager` came from `ee_ui_manager_new` (or is NULL) and is not used after this returns (it is during: the forms'
-/// destructors may call the manager).
-pub unsafe extern "C" fn ee_ui_manager_free(manager: *mut EeUiManager) {
-    crate::direct::forget(crate::direct::Kind::Manager, manager as *const core::ffi::c_void);
+pub fn ee_ui_manager_free(manager: *mut EeUiManager) {
     if manager.is_null() {
         return;
     }
-    // SAFETY: the contract
-    unsafe { (*manager).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(manager) });
+    if let Some(m) = MANAGERS.get(manager) {
+        m.release();
+    }
+    crate::direct::forget(crate::direct::Kind::Manager, manager as *const core::ffi::c_void);
+    MANAGERS.remove(manager);
 }
 
 /// `ChangeIMECompositionString`'s arguments (the C++ `UWideString`, `UString` and cursor), handed on to the top
@@ -1015,23 +1015,23 @@ pub struct EeUiImeComposition {
 /// `ChangeIMECompositionString(string, attributes, cursor)` -> the top form's result.
 ///
 /// # Safety
-/// `manager` is live; `composition` and what it points at are live for the call.
-#[no_mangle]
+/// `composition` and what it points at are live for the call.
 pub unsafe extern "C" fn ee_ui_manager_change_composition(
     manager: *const EeUiManager,
     composition: *const EeUiImeComposition,
 ) -> c_long {
-    // SAFETY: the contract
-    unsafe {
-        (*manager).call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as c_long
-    }
+    MANAGERS.get(manager).map_or(0, |m| {
+        // SAFETY: the contract
+        unsafe {
+            m.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as c_long
+        }
+    })
 }
 
 /// One of UIManager's methods ([`EeUiManagerCall`]).
 ///
 /// # Safety
-/// `manager` is live; `f` is NULL or four live floats; see [`EeUiManager::call`].
-#[no_mangle]
+/// `f` is NULL or four live floats; see [`EeUiManager::call`].
 pub unsafe extern "C" fn ee_ui_manager_call(
     manager: *const EeUiManager,
     call: EeUiManagerCall,
@@ -1040,8 +1040,8 @@ pub unsafe extern "C" fn ee_ui_manager_call(
     c: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*manager).call(call, a, b, c, f) }
+    // SAFETY: the contract
+    MANAGERS.get(manager).map_or(0, |m| unsafe { m.call(call, a, b, c, f) })
 }
 
 /// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.

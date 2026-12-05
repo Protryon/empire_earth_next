@@ -427,7 +427,7 @@ pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
             }
         } else {
             // SAFETY: the contract
-            unsafe { toolkit_drop(c, r, cpp) };
+            toolkit_drop(c, r, cpp);
         }
         k = c.base();
     }
@@ -438,35 +438,36 @@ pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
 /// # Safety
 /// As [`drop_kinds`].
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
+fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     let o = |kind: Kind| direct::find(kind, cpp);
-    // SAFETY (every arm): the kind's Rust object of this control, freed once
-    unsafe {
-        match k {
-            K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
-            K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
-            K::FileComboBox | K::FileListBox => fo::ee_ui_file_list_free(o(Kind::FileList).cast()),
-            K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
-            K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
-            K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),
-            K::Graph => go::ee_ui_graph_free(o(Kind::Graph).cast()),
-            K::StatusBar => st::ee_ui_status_bar_free(o(Kind::StatusBar).cast()),
-            K::ScrollBar => so::ee_ui_scroll_bar_free(o(Kind::ScrollBar).cast()),
-            K::ListBox => li::ee_ui_list_free(o(Kind::List).cast()),
-            K::Bitmap => {
+    match k {
+        K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
+        K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
+        K::FileComboBox | K::FileListBox => fo::ee_ui_file_list_free(o(Kind::FileList).cast()),
+        K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
+        K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
+        K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),
+        K::Graph => go::ee_ui_graph_free(o(Kind::Graph).cast()),
+        K::StatusBar => st::ee_ui_status_bar_free(o(Kind::StatusBar).cast()),
+        K::ScrollBar => so::ee_ui_scroll_bar_free(o(Kind::ScrollBar).cast()),
+        // SAFETY: live list handle freed once
+        K::ListBox => unsafe { li::ee_ui_list_free(o(Kind::List).cast()) },
+        K::Bitmap => {
+            // SAFETY: live control record
+            unsafe {
                 let b = (*r).mKindRecord as *mut EeUiBitmapFields;
                 if !b.is_null() {
                     bitmap_call(b, (*b).mBitmapHost, Bm::Release, 0);
                 }
             }
-            _ => {}
         }
+        _ => {}
     }
 }
 #[cfg(any(test, feature = "no_cpp"))]
-unsafe fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
+fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
 
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
 ///

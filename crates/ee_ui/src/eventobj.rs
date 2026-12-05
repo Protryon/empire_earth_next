@@ -130,10 +130,7 @@ pub unsafe extern "C" fn ee_ui_event_process(
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
                 as c_long
         }
-        // SAFETY: the slider change's object, the slider the event fired for
-        EeUiEventKind::SliderChange => unsafe {
-            crate::slider_change::ee_ui_slider_change_process(args[0] as *const _, entity)
-        },
+        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_process(args[0] as *const _, entity),
         _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
     }
 }
@@ -147,8 +144,7 @@ pub unsafe extern "C" fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
     // SAFETY: the contract
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
-        // SAFETY: the slider change's own object
-        EeUiEventKind::SliderChange => unsafe { crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _) },
+        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
         EeUiEventKind::ScenarioEditor => {
             if let Some(f) = EVENT_KINDS.get() {
                 f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
@@ -229,7 +225,7 @@ impl EventsHost for Events {
 /// `rec` is a live record (a C++ event's base) for the call; the host's object is live.
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call: EeUiEventCall) -> c_long {
-    let mut c = Count { rec, host: Host { obj: rec.cast(), f: host } };
+    let mut c = Count { rec, host: Host::new(rec.cast(), host) };
     match call {
         EeUiEventCall::Initialize => event::initialize(&mut c),
         EeUiEventCall::Uninitialize => event::uninitialize(&mut c),
@@ -247,7 +243,7 @@ pub unsafe extern "C" fn ee_ui_event_create(
     kind: c_int,
     manager: *mut c_void,
 ) -> c_long {
-    event::create_events(&mut Events { host: Host { obj: file, f: host }, kind, manager })
+    event::create_events(&mut Events { host: Host::new(file, host), kind, manager })
 }
 
 #[cfg(test)]

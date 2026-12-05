@@ -228,7 +228,7 @@ impl Bg {
     }
 
     fn host(&self) -> Host {
-        self.get(|r| Host { obj: r.mCpp, f: r.mHost })
+        self.get(|r| Host::new(r.mCpp, r.mHost))
     }
 
     fn op(&self, op: Op, a: isize, b: isize) -> isize {

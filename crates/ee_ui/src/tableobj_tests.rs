@@ -31,7 +31,7 @@ fn refresh() {
     });
 }
 
-fn table(cpp: isize) -> &'static EeUiControlsTable {
+fn table(cpp: isize) -> Arc<EeUiControlsTable> {
     at(TABLE_OF.with(|m| *m.borrow().get(&cpp).expect("a table the golden made")))
 }
 
@@ -148,7 +148,7 @@ unsafe fn dispatch(_target: *const c_void, call: u32, a: isize, b: isize, f: *mu
             13 => ee_ui_controls_tables(EeUiTablesCall::MoveControlsHorizontally, a, b, None, f),
             14 => ee_ui_controls_tables(EeUiTablesCall::DeleteAll, 0, 0, None, f),
             15 => ee_ui_controls_tables(EeUiTablesCall::At, a, 0, None, f),
-            20 => digest(table(a)),
+            20 => digest(&table(a)),
             21 => {
                 let p = TABLE_OF.with(|m| m.borrow_mut().remove(&a).expect("a table the golden made"));
                 ee_ui_controls_table_free(p as *mut EeUiControlsTable);
@@ -209,7 +209,7 @@ fn a_changed_window_fails() {
 
 #[test]
 fn the_default_table_is_an_empty_bitmap_description() {
-    let t = EeUiControlsTable::blank(Host { obj: core::ptr::null_mut(), f: None });
+    let t = EeUiControlsTable::blank(Host::new(core::ptr::null_mut(), None));
     let d = t.data();
     assert_eq!(d.fields.control_type, ty::BITMAP);
     assert!(d.font.is_null());

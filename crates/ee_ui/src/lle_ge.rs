@@ -279,12 +279,9 @@ pub(crate) fn file_delete(file: usize) {
 macro_rules! ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident, $d:ident, $f:ident| $e:expr; )*) => {$(
         $(#[$m])*
-        ///
-        /// # Safety
-        /// The host contract: `o` (and the objects the numbers name) live, `f` the op's floats.
         #[allow(unused_variables, unused_unsafe, clippy::unnecessary_cast)]
-        pub(crate) unsafe fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, $d: isize, $f: *mut f32) -> isize {
-            // SAFETY: the contract
+        pub(crate) fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, $d: isize, $f: &mut [f32]) -> isize {
+            // SAFETY: the host contract
             unsafe { $e }
         }
     )*};
@@ -323,8 +320,8 @@ ops! {
     slider_drag_bar_scale => |o, a, b, c, d, f| {
         let bar = bmp(direct::manager_call(ctl_mgr(o as usize) as Cpp, M::Bitmap, 10, 0, 0) as usize);
         let (x, y) = (ee_ge_bmp_getf(bar, EeGeBmpFloat::XScale), ee_ge_bmp_getf(bar, EeGeBmpFloat::YScale));
-        *f = x;
-        *f.add(1) = y;
+        f[0] = x;
+        f[1] = y;
         0
     };
     /// The database files' open, read (b the bytes, c their count) and close (o the file).
@@ -755,7 +752,7 @@ ops! {
     button_bitmap_stretch => |o, a, b, c, d, f| {
         let pair = |v: isize| [f32::from_bits((v as u64 >> 32) as u32), f32::from_bits(v as u64 as u32)];
         let (s0, s1) = (pair(c), pair(d));
-        let dest = [*f, *f.add(1), *f.add(2), *f.add(3)];
+        let dest = [f[0], f[1], f[2], f[3]];
         let src = [s0[0], s0[1], s1[0], s1[1]];
         ee_ge_bmp_stretch(
             bmp(a as usize),
@@ -975,8 +972,8 @@ ops! {
     /// `LBS->mCopiedText->SetLocation(GE2DPoint(f[0], f[1]))`.
     lbs_text_at => |o, a, b, c, d, f| {
         let loc = ee_render::ge::smallobj::ee_ge_text_location(plain(direct::list_text(o, 1)));
-        (*loc).x = *f;
-        (*loc).y = *f.add(1);
+        (*loc).x = f[0];
+        (*loc).y = f[1];
         0
     };
     /// `LBS->mCopiedText->SetText(LBS->mCopyLineArray[a])`.
@@ -988,7 +985,7 @@ ops! {
     /// `LBS->GetForm()->DrawClippedText(UIObjHost::Rect(f), LBS->mCopiedText, LBS)`.
     lbs_draw_clipped => |o, a, b, c, d, f| {
         let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-        let mut rect = [*f, *f.add(1), *f.add(2), *f.add(3)];
+        let mut rect = [f[0], f[1], f[2], f[3]];
         direct::form_call_f(form, F::DrawClippedText, direct::list_text(o, 1) as isize, o as isize, &mut rect)
     };
     /// `SOUNDS->Stop(INSTANCE, false)`.
@@ -1008,7 +1005,7 @@ ops! {
     };
     /// `SOUNDS->PlayAndReturnReferencedNode((long)a, f[0], 0.0, 1.0, true, NULL)`.
     mgr_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as c_long as u32, *f, 0.0, 1.0, true) as isize
+        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as c_long as u32, f[0], 0.0, 1.0, true) as isize
     };
     /// `new GEFontBitmap(TM->GetRasterizer(), (GEFont*)a, TM->GetScreen())`.
     tbl_font_bitmap_new => |o, a, b, c, d, f| {
@@ -1024,7 +1021,7 @@ ops! {
     };
     /// `SOUNDS->SetSoundParameters(INSTANCE, f[0], 0.0, 1.0)`.
     mgr_sound_parameters => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(mgr_sound(o as usize) as usize, a as usize, *f, 0.0, 1.0);
+        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(mgr_sound(o as usize) as usize, a as usize, f[0], 0.0, 1.0);
         0
     };
 }

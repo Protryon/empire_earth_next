@@ -17,12 +17,12 @@
 //! thread only (the database's load, the forms' `Open` and relayout); the state is one `UnsafeCell` reached only
 //! inside closures that make no call out (`formobj.rs`' rule), the array a `Mutex` never held across a call out.
 
-use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::button::UiColor;
 use crate::controls_table::{self as ct, DbControl, TableFields, TableKey, TablesHost};
+use crate::handles::HandleTable;
 use crate::layout::Layout;
 use crate::obj::{read_buf, rect_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
@@ -313,12 +313,18 @@ struct State {
     events: Vec<(c_ulong, c_ulong)>,
 }
 
+// SAFETY: `EeUiControlsTableData` only stores pointers to its own `names` buffers and a font
+// handle, and is synchronized via `Mutex<State>`.
+unsafe impl Send for EeUiControlsTableData {}
+
 /// The Rust UIControlsTable.
 pub struct EeUiControlsTable {
-    s: UnsafeCell<State>,
+    s: Mutex<State>,
 }
 
-/// The static array (`sUIControlsArray`): the Rust tables by address, 0 for a record that is no control.
+static TABLE_HANDLES: HandleTable<EeUiControlsTable> = HandleTable::new();
+
+/// The static array (`sUIControlsArray`): the Rust table handles, 0 for a record that is no control.
 static TABLES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 fn tables() -> std::sync::MutexGuard<'static, Vec<usize>> {
@@ -353,7 +359,7 @@ impl EeUiControlsTable {
             font: core::ptr::null_mut(),
             names: [core::ptr::null(); 5],
         };
-        let b = Box::new(EeUiControlsTable { s: UnsafeCell::new(State { host, data, names, events }) });
+        let b = Box::new(EeUiControlsTable { s: Mutex::new(State { host, data, names, events }) });
         b.with(|s| {
             for i in 0..5 {
                 s.data.names[i] = s.names[i].as_ptr() as *const c_char;
@@ -395,9 +401,7 @@ impl EeUiControlsTable {
 
     /// The state, for a closure that makes no call out.
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        // SAFETY: every borrow ends inside the closure, which never calls out; tables are reached from the UI thread
-        // only (module notes)
-        f(unsafe { &mut *self.s.get() })
+        f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn data(&self) -> EeUiControlsTableData {
@@ -989,12 +993,12 @@ impl EeUiControlsTable {
 
     /// Makes the C++ table of a Rust table made here and gives it to the array's caller.
     fn wrap(t: Box<Self>) -> usize {
-        let p = Box::into_raw(t);
-        // SAFETY: just made; the C++ table owns it from here (its destructor frees it)
-        let t = unsafe { &*p };
-        let cpp = t.op(Op::TblWrap, p as isize, 0, 0, 0);
-        t.with(|s| s.host.obj = cpp as *mut c_void);
-        crate::direct::put(crate::direct::Kind::Table, cpp as *const c_void, p as *const c_void);
+        let p = TABLE_HANDLES.insert(*t);
+        if let Some(tbl) = TABLE_HANDLES.get(p) {
+            let cpp = tbl.op(Op::TblWrap, p as isize, 0, 0, 0);
+            tbl.with(|s| s.host.obj = cpp as usize);
+            crate::direct::put(crate::direct::Kind::Table, cpp as *const c_void, p as *const c_void);
+        }
         p as usize
     }
 
@@ -1006,9 +1010,8 @@ impl EeUiControlsTable {
 /// The static array's view for round 4's searches.
 struct Array<'a>(&'a [usize]);
 
-fn at(p: usize) -> &'static EeUiControlsTable {
-    // SAFETY: the array holds live tables only (DeleteAll empties it before freeing them)
-    unsafe { &*(p as *const EeUiControlsTable) }
+fn at(p: usize) -> Arc<EeUiControlsTable> {
+    TABLE_HANDLES.get(p as *const EeUiControlsTable).expect("live table handle")
 }
 
 impl TablesHost for Array<'_> {
@@ -1033,7 +1036,7 @@ impl TablesHost for Array<'_> {
 /// `UIControlsTable::Create`: every record of the database file; a record with an id is a table, registered with its
 /// form -> the last read's result.
 fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
-    let h = Host { obj: core::ptr::null_mut(), f: host };
+    let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
     let mut result = packed as u32 as i32 as c_long;
@@ -1182,36 +1185,29 @@ pub unsafe extern "C" fn ee_ui_controls_tables(
 }
 
 /// Frees a table (the C++ destructor): the font it holds released first.
-///
-/// # Safety
-/// `table` came from this module (or is NULL) and is not used after this returns.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_controls_table_free(table: *mut EeUiControlsTable) {
+pub fn ee_ui_controls_table_free(table: *mut EeUiControlsTable) {
     if table.is_null() {
         return;
     }
+    if let Some(t) = TABLE_HANDLES.get(table) {
+        t.release();
+    }
     crate::direct::forget(crate::direct::Kind::Table, table as *const c_void);
-    // SAFETY: the contract
-    unsafe { (*table).release() };
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(table) });
+    TABLE_HANDLES.remove(table);
 }
 
 /// The table's data, read in place by the C++ getters.
 ///
 /// # Safety
-/// `table` is live.
-#[no_mangle]
+/// `table` is a handle returned by this module.
 pub unsafe extern "C" fn ee_ui_controls_table_data(table: *const EeUiControlsTable) -> *const EeUiControlsTableData {
-    // SAFETY: the contract; the object is boxed and never moves
-    unsafe { &(*(*table).s.get()).data }
+    TABLE_HANDLES.get(table).map_or(core::ptr::null(), |t| t.with(|s| &s.data as *const EeUiControlsTableData))
 }
 
 /// One of the table's methods ([`EeUiTableCall`]).
 ///
 /// # Safety
-/// `table` is live; `f` is NULL or four live floats.
-#[no_mangle]
+/// `f` is NULL or four live floats.
 pub unsafe extern "C" fn ee_ui_controls_table_call(
     table: *const EeUiControlsTable,
     call: EeUiTableCall,
@@ -1219,8 +1215,8 @@ pub unsafe extern "C" fn ee_ui_controls_table_call(
     b: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: the contract; a shared reference: the calls out re-enter through the getters
-    unsafe { (*table).call(call, a, b, f) }
+    // SAFETY: the contract
+    TABLE_HANDLES.get(table).map_or(0, |t| unsafe { t.call(call, a, b, f) })
 }
 
 /// The drivers' digest of a constructor's record (FNV-1a over its fields as 32-bit words, in declaration order).

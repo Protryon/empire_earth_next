@@ -209,14 +209,14 @@ pub fn create_backgrounds(host: Host) {
 /// `file` is a live `FSFileSpec`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_bgtable_create(file: *mut c_void, host: EeUiHostFn) -> c_long {
-    background_table::create(&mut Tables(Host { obj: file, f: host }))
+    background_table::create(&mut Tables(Host::new(file, host)))
 }
 
 /// `UIBackgroundTable::DeleteAll()`: each entry deleted (`BgtDelete`) in order, the array emptied.
 #[no_mangle]
 pub extern "C" fn ee_ui_bgtable_delete_all(host: EeUiHostFn) {
     let all = core::mem::take(&mut *table());
-    let h = Host { obj: core::ptr::null_mut(), f: host };
+    let h = Host::new(core::ptr::null_mut(), host);
     for e in all {
         if e != 0 {
             h.op(Op::BgtDelete, e as isize, 0, 0, 0);
@@ -239,7 +239,7 @@ pub extern "C" fn ee_ui_bgtable_at(i: c_ulong) -> *mut EeUiBgTableFields {
 /// `UIManager::CreateBackgrounds()` (`manager` the host's object).
 #[no_mangle]
 pub extern "C" fn ee_ui_bgtable_create_backgrounds(manager: *mut c_void, host: EeUiHostFn) {
-    create_backgrounds(Host { obj: manager, f: host })
+    create_backgrounds(Host::new(manager, host))
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! text goes through [`crate::text`]. The record is written before and read after every host call with side effects
 //! (a fired trigger can reach the same combo box).
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::{c_long, c_ulong};
 
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::Mbcs;
@@ -33,7 +33,7 @@ const NONE: c_ulong = c_ulong::MAX;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ComboFields {
-    pub text_box: *mut c_void,
+    pub text_box: usize,
     pub text_box_type: c_ulong,
     pub current_selection: c_ulong,
     pub max_list_box_height: c_ulong,

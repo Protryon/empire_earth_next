@@ -1150,11 +1150,21 @@ pub type EeUiHostFn = Option<
 /// A Rust object's way back into its C++ object.
 #[derive(Clone, Copy, Debug)]
 pub struct Host {
-    pub obj: *mut c_void,
+    pub obj: usize,
     pub f: EeUiHostFn,
 }
 
 impl Host {
+    /// Constructs a host for a raw object pointer and callback.
+    pub fn new(obj: *mut c_void, f: EeUiHostFn) -> Self {
+        Self { obj: obj as usize, f }
+    }
+
+    /// Returns the raw object pointer.
+    pub fn obj_ptr(&self) -> *mut c_void {
+        self.obj as *mut c_void
+    }
+
     /// An op with integers only.
     pub fn op(&self, op: EeUiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
         let mut f = [0.0f32; 4];
@@ -1166,7 +1176,7 @@ impl Host {
         match self.f {
             // SAFETY: the host was given with its object; the buffer is four live floats; no borrow of a Rust
             // object's state is live across the call (callers copy their state out first)
-            Some(h) => unsafe { h(self.obj, op, a, b, c, d, f.as_mut_ptr()) },
+            Some(h) => unsafe { h(self.obj as *mut c_void, op, a, b, c, d, f.as_mut_ptr()) },
             None => 0,
         }
     }
@@ -1175,7 +1185,7 @@ impl Host {
     pub fn op_wide(&self, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: &mut [f32; 12]) -> isize {
         match self.f {
             // SAFETY: as op_f, with twelve live floats
-            Some(h) => unsafe { h(self.obj, op, a, b, c, d, f.as_mut_ptr()) },
+            Some(h) => unsafe { h(self.obj as *mut c_void, op, a, b, c, d, f.as_mut_ptr()) },
             None => 0,
         }
     }

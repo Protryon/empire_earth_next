@@ -55,7 +55,7 @@ fn run(golden: &str) -> usize {
                 string_table: n(5) as isize,
                 screen: n(6) as c_ulong,
             };
-            let b = Box::new(EeUiManager::new(Host { obj, f }, c));
+            let b = Box::new(EeUiManager::new(Host::new(obj, f), c));
             r.target.set(&*b as *const EeUiManager as *const c_void);
             manager = Some(b);
             true
@@ -96,7 +96,7 @@ fn a_changed_lock_fails() {
 #[test]
 fn a_manager_without_a_host_answers_its_getters() {
     let c = Config { rasterizer: 5, sound: 0, surfaces: 2, depth: 16, string_table: 9, screen: 1 };
-    let m = EeUiManager::new(Host { obj: core::ptr::null_mut(), f: None }, c);
+    let m = EeUiManager::new(Host::new(core::ptr::null_mut(), None), c);
     // SAFETY: no float buffer and no pointer argument
     unsafe {
         let call = |c: EeUiManagerCall, a: isize, b: isize| m.call(c, a, b, 0, core::ptr::null_mut());

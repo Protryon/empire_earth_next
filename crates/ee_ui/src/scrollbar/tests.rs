@@ -126,7 +126,7 @@ fn bar(at: UiPoint, len: f32, style: c_ulong, border: c_ulong, log: &mut Vec<Str
     let button = |p: UiPoint| UiRect::new(p.x, p.y, p.x + 19.0, p.y + 19.0);
     log.push(format!("  button-new {} {} dec 1 bitmaps {dn} {dp}", h(at.x), h(at.y)));
     log.push(format!("  button-new {} {} dec 0 bitmaps {inn} {ip}", h(l.increment.x), h(l.increment.y)));
-    let mark = 1 as *mut c_void;
+    let mark = 1usize;
     Fake {
         f: ScrollBarFields {
             increment_button: mark,
@@ -213,11 +213,11 @@ fn the_layout_matches_the_fixed_constructor() {
 fn a_bar_without_a_slider_ignores_increments() {
     let mut log = Vec::new();
     let mut b = bar(UiPoint::default(), 100.0, 1, 0, &mut log);
-    b.f.slider = core::ptr::null_mut();
+    b.f.slider = 0;
     increment_by(&mut b, 3);
     assert_eq!(b.value, 50);
     assert!(b.log.is_empty());
-    b.f.slider = 1 as *mut c_void;
+    b.f.slider = 1;
     increment_by(&mut b, -3);
     assert_eq!(b.value, 47);
 }
