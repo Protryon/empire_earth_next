@@ -96,18 +96,17 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             if (x as c_ulong) >= r.width || (y as c_ulong) >= r.height {
                 return Some(0);
             }
-            match crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long) {
+            match r.continent_id_at(x as c_long, y as c_long) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
             }
         }
         EE_COMBAT_W_CONTINENT_LINK => {
             let r = r?;
-            // SAFETY: the operation's live continents; the flags grid is mFlagsWidth squared
-            unsafe {
-                let (from, to) = (crate::astar::cm_io::continent(object).id, crate::astar::cm_io::continent(other).id);
-                u64::from(*r.tile_flags.add(from as usize * r.flags_width as usize + to as usize))
-            }
+            // SAFETY: the operation's live continents
+            let (from, to) =
+                unsafe { (crate::astar::cm_io::continent(object).id, crate::astar::cm_io::continent(other).id) };
+            u64::from(r.adjacent(from as usize, to as usize))
         }
         EE_COMBAT_W_FIND_PATH => {
             // FindPath(object, the map, a0 a1, a2 a3, the window a4..a7, kind 0xb, revs a8, an attackable modifier):

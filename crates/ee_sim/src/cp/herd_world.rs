@@ -211,13 +211,7 @@ pub(crate) mod game {
                     // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
                     let l = crate::world::layout::layout();
                     let random = crate::units::uc_view::word(l.physics_pointer, 0) + l.physics_random;
-                    return crate::astar::cm_queries::ee_astar_cmq_random_area(
-                        crate::astar::world_view::cm_ptr(),
-                        true,
-                        5,
-                        random,
-                        0,
-                    ) as i64;
+                    return crate::astar::world_view::registered().random_continent(5, random) as i64;
                 }
                 EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
                 EE_CP_HERD_UNIT_MODEL => {
@@ -824,7 +818,7 @@ pub(crate) mod game {
             let unit_continent = || {
                 crate::astar::world_view::cm().map_or(0, |r| {
                     if (x as c_ulong) < r.width && (y as c_ulong) < r.height {
-                        crate::astar::cm_io::continent_id_at(r, x as c_long, y as c_long)
+                        r.continent_id_at(x as c_long, y as c_long)
                     } else {
                         0
                     }

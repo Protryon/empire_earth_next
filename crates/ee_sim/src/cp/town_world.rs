@@ -229,7 +229,7 @@ pub(crate) mod game {
         if !((x as c_ulong) < r.width && (y as c_ulong) < r.height) {
             return false;
         }
-        let id = crate::astar::cm_io::continent_id_at(r, x, y);
+        let id = r.continent_id_at(x, y);
         if id == 0 {
             return false;
         }

@@ -46,14 +46,14 @@ fn hull_point(p: EePoint) -> EeHullPoint {
 /// # Safety
 /// The continents in `r` are live.
 pub unsafe fn apply_continent_grid(r: &mut EeAStarCmRecord, grid: ContinentGrid) {
-    if let Some(g) = r.tables_mut().continent_ids.as_mut() {
+    if let Some(g) = r.continent_ids.as_mut() {
         for (k, &id) in grid.ids.iter().enumerate() {
             if let Some(v) = g.get_mut(k) {
                 *v = id;
             }
         }
     }
-    if let Some(g) = r.tables_mut().tile_flags.as_mut() {
+    if let Some(g) = r.tile_flags.as_mut() {
         for (k, &f) in grid.flags.iter().enumerate() {
             if let Some(v) = g.get_mut(k) {
                 *v = f != 0;
@@ -115,7 +115,7 @@ pub fn update_tile_values(r: &mut EeAStarCmRecord, water: bool) {
                 continue;
             }
             let cell = width.wrapping_mul(x as c_ulong).wrapping_add(y as c_ulong) as usize;
-            if let Some(g) = r.tables_mut().tile_values.as_mut() {
+            if let Some(g) = r.tile_values.as_mut() {
                 if let Some(v) = g.get_mut(cell) {
                     *v = values[at] as c_long;
                 }
@@ -143,7 +143,7 @@ pub unsafe fn rect_update_continents(r: &EeAStarCmRecord, area: u64) -> u16 {
         let mut y = top;
         while y <= bottom {
             if host(crate::astar::cm_repair::EE_ASTAR_CM_TERRAIN, [x as i64, y as i64, 0, 0]) >= 0 {
-                let id = cm_io::continent_id_at(r, x, y);
+                let id = r.continent_id_at(x, y);
                 let c = if id != 0 { table(r, EeAStarCmTable::Continents, id as usize) } else { 0 };
                 if c != 0 {
                     let rec = cm_io::rect(area);
@@ -178,15 +178,9 @@ mod tests {
 
     #[test]
     fn tile_values_of_an_empty_map() {
-        let mut r: Box<std::mem::MaybeUninit<EeAStarCmRecord>> = Box::new(std::mem::MaybeUninit::uninit());
-        // SAFETY: init writes the record whole; a 0-tile map asks the host nothing
-        unsafe {
-            crate::astar::cm::ee_astar_cm_init(r.as_mut_ptr());
-            let r = &mut *r.as_mut_ptr();
-            r.tables_mut().shore[EeAStarCmShore::IceShore as usize].push(EeHullPoint { x: 1, y: 1 });
-            update_tile_values(r, true);
-            assert!(r.tables().shore[EeAStarCmShore::IceShore as usize].is_empty());
-            r.free();
-        }
+        let r = &mut EeAStarCmRecord::new();
+        r.tables_mut().shore[EeAStarCmShore::IceShore as usize].push(EeHullPoint { x: 1, y: 1 });
+        update_tile_values(r, true);
+        assert!(r.tables().shore[EeAStarCmShore::IceShore as usize].is_empty());
     }
 }

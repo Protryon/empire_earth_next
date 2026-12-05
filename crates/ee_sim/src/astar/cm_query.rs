@@ -45,14 +45,6 @@ fn at(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
     r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
 }
 
-/// `GetContinentAt(x, y)`: the continent of the tile's id, 0 if none.
-pub fn continent_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    match cm_io::continent_id_at(r, x, y) {
-        0 => 0,
-        id => at(r, EeAStarCmTable::Continents, id as usize),
-    }
-}
-
 /// The first of `ids` (walked from the last) whose object in table `t` contains the tile.
 fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: c_long, y: c_long) -> u64 {
     for &id in ids.iter().rev() {
@@ -71,7 +63,7 @@ fn continent_list(c: u64, list: EeAStarContinentList) -> Vec<usize> {
 
 /// `GetChokePointAt(tile)`: a choke point of the tile's land continent that contains it.
 pub fn choke_point_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    let c = continent_at(r, x, y);
+    let c = r.continent_at(x, y);
     // SAFETY: a live continent
     if c == 0 || unsafe { cm_io::continent(c).category } != CATEGORY_LAND {
         return 0;
@@ -97,14 +89,14 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
 
 /// `GetForestAt(tile)` / `GetHillAt(tile)`: the tile's continent's forest (hill) that contains it.
 pub fn forest_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    match continent_at(r, x, y) {
+    match r.continent_at(x, y) {
         0 => 0,
         c => first_containing(r, EeAStarCmTable::Forests, &continent_list(c, EeAStarContinentList::Forests), x, y),
     }
 }
 
 pub fn hill_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    match continent_at(r, x, y) {
+    match r.continent_at(x, y) {
         0 => 0,
         c => first_containing(r, EeAStarCmTable::Hills, &continent_list(c, EeAStarContinentList::Hills), x, y),
     }
@@ -129,7 +121,7 @@ pub fn path_area_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
     if host(EE_ASTAR_CM_HAS_TILE, 0, [x as i64, y as i64, 0, 0]) == 0 {
         return 0;
     }
-    let sub = match cm_io::sub_sector_id_at(r, x, y) {
+    let sub = match r.sub_sector_id_at(x, y) {
         0 => 0,
         id => at(r, EeAStarCmTable::PathSubSectors, id as usize),
     };
@@ -149,7 +141,7 @@ pub fn path_area_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
             _ => 0,
         }
     } else {
-        match continent_at(r, x, y) {
+        match r.continent_at(x, y) {
             0 => 0,
             c => continent_path_area_at(r, c, x, y),
         }
@@ -252,7 +244,7 @@ pub fn random_area(r: &EeAStarCmRecord, kind: c_long, random: u64, continent: u1
         // SAFETY: a live area
         let rec = unsafe { cm_io::area(a.area) };
         if rec.area_type == kind
-            && (continent == 0 || cm_io::continent_id_at(r, rec.hull_center.x, rec.hull_center.y) == continent)
+            && (continent == 0 || r.continent_id_at(rec.hull_center.x, rec.hull_center.y) == continent)
         {
             list.push(a.area);
         }
@@ -326,15 +318,9 @@ mod tests {
 
     #[test]
     fn the_same_area_of_no_tiles() {
-        let mut r: Box<std::mem::MaybeUninit<EeAStarCmRecord>> = Box::new(std::mem::MaybeUninit::uninit());
-        // SAFETY: init writes the record whole; no tiles: no lookup runs
-        unsafe {
-            crate::astar::cm::ee_astar_cm_init(r.as_mut_ptr());
-            let r = &mut *r.as_mut_ptr();
-            assert!(in_same_area(r, &[], PATH_LAND_MASS));
-            assert!(choke_points(r, 3).is_empty());
-            assert_eq!(largest_continent(r, 0), 0);
-            r.free();
-        }
+        let r = &mut EeAStarCmRecord::new();
+        assert!(in_same_area(r, &[], PATH_LAND_MASS));
+        assert!(choke_points(r, 3).is_empty());
+        assert_eq!(largest_continent(r, 0), 0);
     }
 }

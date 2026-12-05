@@ -598,15 +598,11 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
             }
             points.len() as i64
         }
-        // SAFETY: the registered continent manager's record
-        EE_UNITS_WORLD_FOREST_AT => unsafe {
-            ee_sim::astar::cm_queries::ee_astar_cmq_area_at(
-                ee_sim::astar::world_view::cm_ptr(),
-                1,
-                io.a as c_long,
-                io.b as c_long,
-            ) as i64
-        },
+        EE_UNITS_WORLD_FOREST_AT => ee_sim::astar::world_view::registered().area_at(
+            ee_sim::astar::cm_queries::CmArea::Forest,
+            io.a as c_long,
+            io.b as c_long,
+        ) as i64,
         EE_UNITS_WORLD_FOREST_SET_RENEWAL => {
             cm_io::set_forest_next_renewal(u as u64, io.b as c_ulong);
             0

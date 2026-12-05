@@ -677,8 +677,8 @@ pub(crate) fn destroy_effect(handle: u32) -> i64 {
 }
 
 /// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
-pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
-    crate::astar::world_view::cm_ptr()
+pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::registered()
 }
 
 use crate::astar::cm_unit::PATH_NON_SPACE;
@@ -729,8 +729,7 @@ unsafe fn continent_category(continent: u64) -> i64 {
     i64::from(unsafe { crate::astar::cm_io::continent(continent).category })
 }
 fn continent_by_id(id: u16) -> i64 {
-    // SAFETY: the registered manager's record, read on the simulation thread
-    unsafe { cm().as_ref() }.map_or(0, |r| {
+    crate::astar::world_view::cm().map_or(0, |r| {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
             as i64
     })
@@ -1191,19 +1190,10 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             EE_UNITS_CU_CAN_GET_TO => {
                 i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, b as c_long, c as c_long))
             }
-            EE_UNITS_CU_CONTINENT_NON_SPACE => {
-                i64::from(crate::astar::cm_inline::ee_astar_cmq_unit_region_id(cm(), unit, PATH_NON_SPACE))
-            }
-            EE_UNITS_CU_TILE_CONTINENT_NON_SPACE => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
-                cm(),
-                b as c_long,
-                c as c_long,
-                PATH_NON_SPACE,
-            )),
-            EE_UNITS_CU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), a) as i64,
-            EE_UNITS_CU_CONTINENT_ID => {
-                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
-            }
+            EE_UNITS_CU_CONTINENT_NON_SPACE => i64::from(cm().unit_region_id(unit, PATH_NON_SPACE)),
+            EE_UNITS_CU_TILE_CONTINENT_NON_SPACE => i64::from(cm().region_id(b as c_long, c as c_long, PATH_NON_SPACE)),
+            EE_UNITS_CU_CONTINENT_AT => cm().unit_continent_at(a) as i64,
+            EE_UNITS_CU_CONTINENT_ID => i64::from(cm().continent_id_at(b as c_long, c as c_long)),
             EE_UNITS_CU_MAP_SIZE => map_size(b),
             EE_UNITS_CU_IS_SPACE_MAP => is_space_map(),
             // the cargo's event: the unit's player's, at the unit's tile, text b
@@ -1815,7 +1805,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 0
             }
             // gContinentManager (astar cm_inline.rs)
-            EE_UNITS_EU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), unit) as i64,
+            EE_UNITS_EU_CONTINENT_AT => cm().unit_continent_at(unit) as i64,
             EE_UNITS_EU_MAP_SIZE => map_size(b),
             // gWorld.mPlayers[b]->mSavedGroups.Reset(c, 1)
             crate::units::eu_hit::EE_UNITS_EU_STATS_RESET => {
@@ -1852,7 +1842,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             }
             // the forests (astar records; cm_world.rs): GetForestAt(this), a's GetNextRenewal() <= the game time
             // (unsigned), RegrowTrees(this's tile, b, c), SetNextRenewal(b)
-            EE_UNITS_EUM_FOREST => crate::astar::cm_inline::ee_astar_cmq_unit_area_at(cm(), 1, unit) as i64,
+            EE_UNITS_EUM_FOREST => cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit) as i64,
             EE_UNITS_EUM_FOREST_DUE => i64::from(
                 crate::astar::cm_io::forest(a).next_renewal <= crate::units::cu_view::game_time() as c_long as c_ulong,
             ),
@@ -1913,9 +1903,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 preload_post(0x404, (*rts(unit)).mPlayer as u64, (*crate::units::rec::class(unit)).mUnitType as c_long);
                 0
             }
-            EE_UNITS_EU_CONTINENT_ID => {
-                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
-            }
+            EE_UNITS_EU_CONTINENT_ID => i64::from(cm().continent_id_at(b as c_long, c as c_long)),
             // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
             EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
                 let id = (crate::host::game().ee_app_camera_unit)(b as u32);
@@ -1985,9 +1973,9 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
             crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE_OFF => world_mesh_q(MAP_Q_DEREFERENCE_TILE, c, d),
             // `DestroyEffect` of the handle in c's low 32 bits
             crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
-            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(
-                crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), c as c_long, d as c_long, PATH_NON_SPACE),
-            ),
+            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => {
+                i64::from(cm().region_id(c as c_long, d as c_long, PATH_NON_SPACE))
+            }
             // unit a's AddCenterOffset of f[0], f[1] (cu_more.rs)
             crate::units::sight_host::EE_UNITS_SIGHT_CENTER => {
                 let (x, y) = (f[0], f[1]);
@@ -3377,7 +3365,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                 0
             }
             // case 59: gContinentManager.GetPathAreaAt(x, y)
-            59 => crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, x as c_long, y as c_long),
+            59 => cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x as c_long, y as c_long),
             _ => return None,
         })
     }

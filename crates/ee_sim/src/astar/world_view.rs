@@ -33,14 +33,12 @@ use crate::units::pm_host::{passable_by, physics_random};
 /// (cm_queries.rs; 0 before the manager is registered).
 pub(crate) unsafe fn ee_astar_view_cm_path_area_at(x: i32, y: i32) -> u64 {
     cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 3, x as std::ffi::c_long, y as std::ffi::c_long)
+        r.area_at(crate::astar::cm_queries::CmArea::PathArea, x as std::ffi::c_long, y as std::ffi::c_long)
     })
 }
 
 pub(crate) unsafe fn ee_astar_view_cm_hill_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        crate::astar::cm_queries::ee_astar_cmq_area_at(r, 2, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+    cm().map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::Hill, x as std::ffi::c_long, y as std::ffi::c_long))
 }
 
 #[cfg(test)]
@@ -83,6 +81,11 @@ pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
     // SAFETY: the registered global record (it outlives every search)
     unsafe { p.as_ref() }
+}
+
+/// The registered record, once the game has made it (its queries' callers run after).
+pub fn registered() -> &'static EeAStarCmRecord {
+    cm().expect("the continent manager's record is registered")
 }
 
 // ---- the query numbers the capture notes (the C++ view's enum)
@@ -382,7 +385,7 @@ fn continent_id(x: i32, y: i32) -> u16 {
     match r.grid_continent_id(x as c_long, y as c_long) {
         Some(id) => id,
         None => {
-            let c = cm_io::find_continent(r, x as c_long, y as c_long);
+            let c = r.find_continent(x as c_long, y as c_long);
             // SAFETY: a listed continent is a live object
             if c == 0 {
                 0
@@ -498,10 +501,10 @@ extern "C" fn tile_flag_cb(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let v = view(ctx);
     let a = match cm() {
-        Some(r) if !r.tile_values.is_null() => {
+        Some(r) if r.tile_values.is_some() => {
             let at = (r.width as c_long).wrapping_mul(x as c_long).wrapping_add(y as c_long);
-            // SAFETY: the manager's value grid, as the C++ indexed it
-            unsafe { *r.tile_values.offset(at as isize) as i32 }
+            // the manager's value grid, as the C++ indexed it
+            r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&v| v as i32)
         }
         _ => tile_flag(x, y),
     };

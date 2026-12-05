@@ -103,8 +103,8 @@ fn queue_goal(unit: u64, goal: u64) {
 }
 
 /// `gContinentManager`'s record (the continent manager's queries take it).
-fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
-    crate::astar::world_view::cm_ptr()
+fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::registered()
 }
 
 // ee_game's bodies the operations below call (resolved in the game's library: ee_game is above ee_sim)
@@ -215,7 +215,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 let t = WorldRead::begin();
                 WorldView::global(&t).and_then(|w| w.player(v[0] as c_ulong as usize)).map_or(0, |p| p.handle() as i64)
             }
-            EE_CP_PLAYER_UNIT_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), a) as i64,
+            EE_CP_PLAYER_UNIT_CONTINENT_AT => cm().unit_continent_at(a) as i64,
             EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as c_long),
             EE_CP_PLAYER_EPOCH_COUNT => crate::tech::tech_ids::ee_tech_epoch_count() as c_long as i64,
             EE_CP_PLAYER_UNIT_IS_BUILDING => {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLACE_IS_EDGE => {
                 b(crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, v0 as i32, v1 as i32))
             }
-            EE_CP_PLACE_LARGEST_CONTINENT => crate::astar::cm_queries::ee_astar_cmq_largest_continent(cm(), v0) as i64,
+            EE_CP_PLACE_LARGEST_CONTINENT => cm().largest_continent(v0) as i64,
             EE_CP_PLACE_CONTINENT_FROM_ID | EE_CP_PLACE_CONTINENT_BY_ID => {
                 crate::astar::world_view::cm().map_or(0, |r| {
                     r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
@@ -471,22 +471,20 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                         .unwrap_or(0) as i64
                 })
             }
-            EE_CP_PLACE_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_continent_at(cm(), v0, v1) as i64,
+            EE_CP_PLACE_CONTINENT_AT => cm().continent_at(v0, v1) as i64,
             EE_CP_PLACE_CONTINENT_ID => i64::from(crate::astar::cm_io::continent(a).id),
             EE_CP_PLACE_CONTINENT_FLAG => {
-                let r = &*cm();
-                b(*r.tile_flags.offset((v0 * r.flags_width + v1) as isize))
+                let r = cm();
+                b(r.adjacent(v0 as usize, v1 as usize))
             }
             EE_CP_PLACE_ARE_CONNECTED => b(crate::astar::cm_queries::are_connected(a, b_, v0)),
-            EE_CP_PLACE_TILE_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), v0, v1, 2)),
-            EE_CP_PLACE_UNIT_CONTINENT => i64::from(crate::astar::cm_inline::ee_astar_cmq_unit_region_id(cm(), a, 2)),
-            EE_CP_PLACE_CONTINENT_ID_AT => {
-                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), v0, v1))
-            }
-            EE_CP_PLACE_CHOKE_AT => b(crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 0, v0, v1) != 0),
-            EE_CP_PLACE_HILL_AT => b(crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 2, v0, v1) != 0),
-            EE_CP_PLACE_PATH_AREA_AT => crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, v0, v1) as i64,
-            EE_CP_PLACE_UNIT_PATH_AREA => crate::astar::cm_inline::ee_astar_cmq_unit_area_at(cm(), 3, a) as i64,
+            EE_CP_PLACE_TILE_CONTINENT => i64::from(cm().region_id(v0, v1, 2)),
+            EE_CP_PLACE_UNIT_CONTINENT => i64::from(cm().unit_region_id(a, 2)),
+            EE_CP_PLACE_CONTINENT_ID_AT => i64::from(cm().continent_id_at(v0, v1)),
+            EE_CP_PLACE_CHOKE_AT => b(cm().area_at(crate::astar::cm_queries::CmArea::ChokePoint, v0, v1) != 0),
+            EE_CP_PLACE_HILL_AT => b(cm().area_at(crate::astar::cm_queries::CmArea::Hill, v0, v1) != 0),
+            EE_CP_PLACE_PATH_AREA_AT => cm().area_at(crate::astar::cm_queries::CmArea::PathArea, v0, v1) as i64,
+            EE_CP_PLACE_UNIT_PATH_AREA => cm().unit_area_at(crate::astar::cm_queries::CmArea::PathArea, a) as i64,
             EE_CP_PLACE_FACING_QUARTER => {
                 crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as c_long as i64
             }

@@ -795,7 +795,7 @@ pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b:
         EE_SCENARIO_READ_DIFFICULTY => gobj::pref().mComputerPlayerDifficultyLevel as i64,
         EE_SCENARIO_READ_CONTINENT => {
             let cm = addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
-            ee_sim::astar::cm_inline::ee_astar_cm_continent_id_at(cm, a as c_long, b as c_long) as i64
+            (*cm).continent_id_at(a as c_long, b as c_long) as i64
         }
         EE_SCENARIO_READ_TOWN_CONTAINS => {
             let pl = g_player(a as usize);
@@ -1487,11 +1487,6 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
     }
 }
 
-extern "C" fn wz_tiles_clear(ctx: *mut c_void) {
-    // SAFETY: ctx is &mut Vec<[c_long; 2]> from world_object
-    unsafe { (*(ctx as *mut Vec<[c_long; 2]>)).clear() };
-}
-
 extern "C" fn wz_tiles_push(ctx: *mut c_void, x: c_long, y: c_long) {
     // SAFETY: ctx is &mut Vec<[c_long; 2]> from world_object
     unsafe { (*(ctx as *mut Vec<[c_long; 2]>)).push([x, y]) };
@@ -1611,7 +1606,7 @@ pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *cons
         EE_SCENARIO_WZ_TILE_Y => WZ_TILES.with(|t| t.borrow()[a[0] as usize][1] as i64),
         EE_SCENARIO_WZ_CONTINENT_CENTER => {
             let cm = addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord;
-            let pt = ee_sim::astar::cm_queries::ee_astar_cmq_continent_center(cm, a[0] as u16);
+            let pt = (*cm).continent_center(a[0] as u16);
             WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
             0
         }
@@ -1632,15 +1627,9 @@ pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *cons
             let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
             let before: Vec<ee_sim::astar::hull::EeHullPoint> =
                 tiles.iter().map(|p| ee_sim::astar::hull::EeHullPoint { x: p[0], y: p[1] }).collect();
-            ee_sim::astar::cm_queries::ee_astar_cmq_continent_tiles(
-                cm,
-                a[0] as u16,
-                before.as_ptr(),
-                before.len(),
-                (&mut tiles as *mut Vec<[c_long; 2]>).cast(),
-                wz_tiles_clear,
-                wz_tiles_push,
-            );
+            if let Some(points) = (*cm).continent_tiles(a[0] as u16, &before) {
+                tiles = points.iter().map(|p| [p.x as c_long, p.y as c_long]).collect();
+            }
             WZ_TILES.with(|t| *t.borrow_mut() = tiles);
             0
         }

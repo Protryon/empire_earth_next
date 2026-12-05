@@ -175,9 +175,8 @@ pub(crate) mod game {
                 match op {
                     EE_UNITS_GT_FOREST_ID => {
                         let Some(r) = crate::astar::world_view::cm() else { return 0 };
-                        let forest = crate::astar::cm_queries::ee_astar_cmq_area_at(
-                            r,
-                            1,
+                        let forest = r.area_at(
+                            crate::astar::cm_queries::CmArea::Forest,
                             c as std::os::raw::c_long,
                             d as std::os::raw::c_long,
                         );

@@ -90,7 +90,7 @@ pub fn first_region(regions: impl IntoIterator<Item = u16>) -> u16 {
 mod game {
     use super::*;
     use crate::astar::cm_capture::Query;
-    use crate::astar::cm_queries::{are_connected, ee_astar_cmq_region_id};
+    use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::cm;
     use crate::world::{UnitView, WorldRead};
 
@@ -101,8 +101,7 @@ mod game {
 
     fn region(x: c_long, y: c_long, kind: c_long) -> u16 {
         match cm() {
-            // SAFETY: the registered live record (its own CNTQ scope)
-            Some(r) => unsafe { ee_astar_cmq_region_id(r, x, y, kind) },
+            Some(r) => r.region_id(x, y, kind),
             None => 0,
         }
     }
@@ -112,7 +111,7 @@ mod game {
         if (x as std::ffi::c_ulong) >= r.width || (y as std::ffi::c_ulong) >= r.height {
             return 0;
         }
-        match crate::astar::cm_io::continent_id_at(r, x, y) {
+        match r.continent_id_at(x, y) {
             0 => 0,
             id => r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
                 .get(id as usize)
@@ -256,14 +255,8 @@ mod game {
         crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
-        // SAFETY: the registered live record; the points live for the call
-        unsafe {
-            crate::astar::cm_passes::ee_astar_cm_add_sector_tiles(
-                crate::astar::world_view::cm_ptr(),
-                points.as_ptr(),
-                points.len(),
-            )
-        };
+        // SAFETY: the registered live record, not borrowed elsewhere during the call
+        unsafe { (*crate::astar::world_view::cm_ptr()).add_sector_tiles(&points) };
         // gPathManager.SetRegionUpdates(true, now)
         let mut io = crate::astar::pm::EePathIo::default();
         io.i[0] = 1;

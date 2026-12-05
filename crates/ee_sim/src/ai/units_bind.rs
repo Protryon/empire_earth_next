@@ -139,12 +139,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
         EE_AI_UNITS_HOST_CONTINENT => {
             // `GetContinent(tile, c ? kAIPathWaterBody : kAIPathLandMass)`, its CNTQ record and all
             let Some(r) = cm else { return Some(0) };
-            i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
-                r,
-                a as c_long,
-                b as c_long,
-                if c != 0 { 1 } else { 2 },
-            ))
+            i64::from(r.region_id(a as c_long, b as c_long, if c != 0 { 1 } else { 2 }))
         }
         EE_AI_UNITS_HOST_LAST_ATTACKER => {
             crate::world::UnitView::of(&t, a as u64).map_or(0, |u| u.last_attacker_handle() as i64)
@@ -154,7 +149,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
             i64::from([0x10, 0x11, 0x12, 0x21, 0x1d].contains(&category))
         }
         more::EE_AI_UNITS_HOST_AREA_AT => {
-            let id = cm.map_or(0, |r| cm_io::continent_id_at(r, a as c_long, b as c_long));
+            let id = cm.map_or(0, |r| r.continent_id_at(a as c_long, b as c_long));
             if id == 0 {
                 0
             } else {
@@ -178,7 +173,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
         }
         more::EE_AI_UNITS_HOST_FOREST_AT => {
             let Some(r) = cm else { return Some(0) };
-            i64::from(crate::astar::cm_queries::ee_astar_cmq_area_at(r, 1, a as c_long, b as c_long) != 0)
+            i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as c_long, b as c_long) != 0)
         }
         _ => return None,
     })

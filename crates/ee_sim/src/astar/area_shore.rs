@@ -36,8 +36,7 @@ struct Manager;
 
 impl ShoreHost for Manager {
     fn path_area_region(&mut self, tile: EeHullPoint, space: bool) -> Option<u16> {
-        // SAFETY: the registered record
-        let a = unsafe { cm_queries::ee_astar_cmq_area_at(record(), 3, tile.x, tile.y) };
+        let a = record().area_at(crate::astar::cm_queries::CmArea::PathArea, tile.x, tile.y);
         if a == 0 {
             return None;
         }
@@ -46,20 +45,12 @@ impl ShoreHost for Manager {
         Some(if space { p.space_region } else { p.water_body })
     }
     fn is_land(&mut self, tile: EeHullPoint) -> bool {
-        let c = crate::astar::cm_query::continent_at(record(), tile.x, tile.y);
+        let c = record().continent_at(tile.x, tile.y);
         // SAFETY: a live continent
         c != 0 && unsafe { cm_io::continent(c).category } == CATEGORY_LAND
     }
     fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
-        // SAFETY: the registered record
-        unsafe {
-            cm_queries::ee_astar_cmq_region_id(
-                record(),
-                tile.x,
-                tile.y,
-                if space { PATH_SPACE_REGION } else { PATH_WATER_BODY },
-            )
-        }
+        record().region_id(tile.x, tile.y, if space { PATH_SPACE_REGION } else { PATH_WATER_BODY })
     }
     fn map_size(&self) -> (u32, u32) {
         let r = record();

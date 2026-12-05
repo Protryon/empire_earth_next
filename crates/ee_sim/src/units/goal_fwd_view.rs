@@ -225,11 +225,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // `gContinentManager.GetPathAreaAt(unit)`
             EE_UNITS_GOAL_HOST_X_PATH_AREA_AT => {
-                let r = crate::astar::world_view::cm_ptr();
-                if r.is_null() {
-                    return None;
-                }
-                crate::astar::cm_inline::ee_astar_cmq_unit_area_at(r, 3, a) as i64
+                let r = crate::astar::world_view::cm()?;
+                r.unit_area_at(crate::astar::cm_queries::CmArea::PathArea, a) as i64
             }
             // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (the tiles at `text`)
             EE_UNITS_GOAL_HOST_X_TRANSPORT_UNLOAD_TILES | EE_UNITS_GOAL_HOST_X_AIRPLANE_UNLOAD_TILES => {
@@ -540,9 +537,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => area_bounds(a).bottom as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => area_bounds(a).left as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => area_bounds(a).right as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => {
-                crate::astar::cm_inline::ee_astar_cm_unit_continent_at(crate::units::host_fwd::cm(), a) as i64
-            }
+            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
                 i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
             }

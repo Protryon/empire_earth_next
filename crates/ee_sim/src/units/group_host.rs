@@ -322,13 +322,11 @@ impl GroupHost for GameGroups {
     }
     fn continent_at(&mut self, x: i64, y: i64) -> u16 {
         // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
-        // SAFETY: the registered manager's record
-        unsafe { crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), x as c_long, y as c_long, 4) }
+        cm().region_id(x as c_long, y as c_long, 4)
     }
     fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
-        // SAFETY: the registered manager's record; its live sub sector
-        let sub = unsafe { crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long) };
+        let sub = cm().sub_sector_at(x as c_long, y as c_long);
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
         // SAFETY: as above
         let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };
@@ -1015,15 +1013,14 @@ pub unsafe fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSav
 }
 
 /// The registered continent manager's record (`gContinentManager`).
-pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
-    crate::astar::world_view::cm_ptr()
+pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::registered()
 }
 
 /// `gContinentManager.GetPathAreaIDAt(EETileLocation(x, y))`: the path area's id at the tile, 0 if none (was
 /// EEGroup.cpp's C++; units round 20).
 pub(crate) fn path_area_id_at(x: c_long, y: c_long) -> u16 {
-    // SAFETY: the registered manager's record
-    let area = unsafe { crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, x, y) };
+    let area = cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y);
     if area == 0 {
         return 0;
     }
@@ -1037,7 +1034,6 @@ pub(crate) fn path_area_id_at(x: c_long, y: c_long) -> u16 {
 
 /// `gMapWidth`, `gMapHeight` (the continent manager's record's: ee_game global_objects.rs)
 pub(crate) fn map_dimensions() -> (i64, i64) {
-    // SAFETY: the registered manager's record
-    let r = unsafe { &*cm() };
+    let r = cm();
     (r.width as i64, r.height as i64)
 }

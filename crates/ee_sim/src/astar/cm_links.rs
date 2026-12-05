@@ -90,7 +90,7 @@ pub unsafe fn remove_sub_sectors(r: &mut EeAStarCmRecord, sector: u64) {
         }
         cm_io::sub_tiles(s).set.points(PointList::All(1), &mut tiles);
         let width = r.width;
-        if let Some(g) = r.tables_mut().sub_sector_ids.as_mut() {
+        if let Some(g) = r.sub_sector_ids.as_mut() {
             for p in tiles.iter().rev() {
                 let at = width.wrapping_mul(p.x as c_ulong).wrapping_add(p.y as c_ulong) as usize;
                 if let Some(v) = g.get_mut(at) {
@@ -114,13 +114,10 @@ mod tests {
 
     #[test]
     fn a_link_to_no_sub_sector_does_nothing() {
-        let mut r: Box<std::mem::MaybeUninit<EeAStarCmRecord>> = Box::new(std::mem::MaybeUninit::uninit());
-        // SAFETY: init writes the record whole; the other id names no sub sector, so no record is read
+        let r = &mut EeAStarCmRecord::new();
+        // SAFETY: the other id names no sub sector, so no record is read
         unsafe {
-            crate::astar::cm::ee_astar_cm_init(r.as_mut_ptr());
-            let r = &mut *r.as_mut_ptr();
             link_sub_sectors(r, 0, 5, true, 0, 0);
-            r.free();
         }
     }
 }

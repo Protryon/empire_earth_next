@@ -198,9 +198,9 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 a as usize as *mut c_void,
                 0,
             ) as i64,
-            EE_AI_NEXT_HOST_CONTINENT_OF => ee_sim::astar::world_view::cm().map_or(0, |r| {
-                i64::from(ee_sim::astar::cm_inline::ee_astar_cmq_unit_region_id(r, a as u64, PATH_LAND_MASS))
-            }),
+            EE_AI_NEXT_HOST_CONTINENT_OF => {
+                ee_sim::astar::world_view::cm().map_or(0, |r| i64::from(r.unit_region_id(a as u64, PATH_LAND_MASS)))
+            }
             EE_AI_NEXT_HOST_NEAREST_AREA => ee_sim::units::player_rest::game::ee_units_player_rest(
                 a as usize as *mut c_void,
                 ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_NEAREST_AREA,
