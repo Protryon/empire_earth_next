@@ -3261,7 +3261,7 @@ unsafe extern "C" fn dlg_ctl_layer(
 }
 
 /// The control's free at its component's end: its layer popped, then its Rust object.
-unsafe fn dlg_ctl_sub_free(c: isize, obj: isize) {
+fn dlg_ctl_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(dlg_ctl_layer));
     ee_won_lobbyctl_free(obj as *mut EeWonLobbyCtl);
 }

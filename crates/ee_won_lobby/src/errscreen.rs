@@ -174,26 +174,21 @@ fn game_build(out: &dyn Fn(EeWonErrScreenOp) -> isize) {
     // the dialog (no Escape), the background, the wrapping centred label fitted to its text
     let dialog = cm::ee_won_comp_made_new(cm::EeWonMadeClass::Dialog, 0) as isize;
     hold(dialog);
-    // SAFETY: the new dialog's Rust dialog
-    unsafe {
-        ee_won_gui::dialogobj::ee_won_dlg_call(
-            cm::ee_won_dlg_made(v(dialog)),
-            ee_won_gui::dialogobj::EeWonDlgCall::SetEndOnEscape,
-            0,
-            0,
-            0,
-        )
-    };
+    ee_won_gui::dialogobj::ee_won_dlg_call(
+        cm::ee_won_dlg_made(v(dialog)),
+        ee_won_gui::dialogobj::EeWonDlgCall::SetEndOnEscape,
+        0,
+        0,
+        0,
+    );
     let background = ee_won_gui::shell::ee_won_shell_new_game(SK::MsDlgBack, 0, 0, 0) as isize;
     hold(background);
     let label = cm::ee_won_label_made_new() as isize;
     hold(label);
-    // SAFETY: the new label (each call)
-    unsafe {
-        cm::ee_won_label_made_call(v(label), LC::SetWrap, 1, 0);
-        cm::ee_won_label_made_call(v(label), LC::SetHorzAlign, 1, 0); // HorzAlign_Center
-        cm::ee_won_label_made_call(v(label), LC::SetAdjustHeightToFitText, 1, 0);
-    }
+    cm::ee_won_label_made_call(v(label), LC::SetWrap, 1, 0);
+    cm::ee_won_label_made_call(v(label), LC::SetHorzAlign, 1, 0); // HorzAlign_Center
+    cm::ee_won_label_made_call(v(label), LC::SetAdjustHeightToFitText, 1, 0);
+
     // "Lobby Error\n\n" and the start's error
     let text = crate::lobbytext::held(crate::lobbytext::narrow_new(c"Lobby Error\n\n".as_ptr() as isize, 13));
     let slot = std::cell::Cell::new(text);

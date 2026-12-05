@@ -644,10 +644,7 @@ pub fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWo
 }
 
 /// `Button::Button` whole (R6 WON GUI round 36): the Rust button and the component's want-tab-focus flag.
-///
-/// # Safety
-/// `component` is the C++ component being constructed (its members laid out as compmem's block).
-pub unsafe fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
+pub fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
     let made = ee_won_btn_new(component, host);
     crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, true);
     made

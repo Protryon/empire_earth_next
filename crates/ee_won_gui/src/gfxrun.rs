@@ -119,7 +119,7 @@ pub(crate) unsafe fn free_scheme(p: *mut c_void) {
     drop(unsafe { Box::from_raw(p as *mut MadeScheme) });
 }
 
-unsafe extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
+extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
     0
 }
 fn registered() -> EeWonGfxHost {
@@ -287,10 +287,7 @@ fn set_font(g: *mut EeWonGraphics, f: isize) {
 }
 
 /// `SetFont(f)` on the game's Graphics `g`.
-///
-/// # Safety
-/// `g` is a live game Graphics; `f` a live Font or NULL.
-pub unsafe fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
+pub fn ee_won_graphics_set_font(g: *mut EeWonGraphics, f: *mut c_void) {
     set_font(g, f as isize);
 }
 

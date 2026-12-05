@@ -691,7 +691,7 @@ unsafe extern "C" fn game_add_text(
     };
 }
 /// `area->LineBreak(0)` in the game.
-unsafe extern "C" fn game_line_break(area: *mut c_void) {
+extern "C" fn game_line_break(area: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::LineBreak, 0, 0, 0);
     }
@@ -711,7 +711,7 @@ unsafe extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, c
     };
 }
 /// `area->AddSegment(segment)` in the game.
-unsafe extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
+extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::AddSegment, segment as isize, 0, 0);
     }

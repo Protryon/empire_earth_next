@@ -328,8 +328,7 @@ impl EeWonImage {
         let host = o.host;
         let p = Box::into_raw(o);
         let h = if crate::compobj::is_real_game() {
-            // SAFETY: the new image, no handle yet
-            unsafe { ee_won_image_handle(p) as isize }
+            ee_won_image_handle(p) as isize
         } else {
             host(EeWonImageHost::Wrap, p as isize, 0, 0, 0)
         };
@@ -1340,10 +1339,7 @@ fn obj<'a>(o: *const EeWonImage) -> &'a EeWonImage {
 }
 
 /// The handle `me` now owns the image.
-///
-/// # Safety
-/// `o` is a live image.
-pub unsafe fn ee_won_image_bind(o: *const EeWonImage, me: isize) {
+pub fn ee_won_image_bind(o: *const EeWonImage, me: isize) {
     obj(o).me.set(me);
 }
 
@@ -1477,34 +1473,18 @@ pub unsafe fn ee_won_image_get(o: *const EeWonImage, f: EeWonImageField) -> isiz
 }
 
 /// The image's kind (the original's class).
-///
-/// # Safety
-/// `o` is a live image.
-pub unsafe fn ee_won_image_kind(o: *const EeWonImage) -> EeWonImageKind {
+pub fn ee_won_image_kind(o: *const EeWonImage) -> EeWonImageKind {
     obj(o).kind_id()
 }
 
 /// `Draw((DisplayContext*)ctx, x, y, left, top, width, height)`.
-///
-/// # Safety
-/// `o` is a live image.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_won_image_draw(o: *const EeWonImage, ctx: isize, x: i32, y: i32, left: i32, top: i32, w: i32, h: i32) {
+pub fn ee_won_image_draw(o: *const EeWonImage, ctx: isize, x: i32, y: i32, left: i32, top: i32, w: i32, h: i32) {
     obj(o).draw(ctx, x, y, left, top, w, h);
 }
 
 /// A call (`EeWonImageCall`); an image comes back as a handle with one reference.
-///
-/// # Safety
-/// `o` is a live image; the arguments as the call names them.
-pub unsafe fn ee_won_image_call(
-    o: *const EeWonImage,
-    call: EeWonImageCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub fn ee_won_image_call(o: *const EeWonImage, call: EeWonImageCall, a: isize, b: isize, c: isize, d: isize) -> isize {
     let i = obj(o);
     let host = i.host;
     use EeWonImageCall as C;
@@ -1654,13 +1634,9 @@ const _: () = assert!(std::mem::offset_of!(MadeImage, rust) == EE_WON_IMAGE_RUST
 
 /// `new Image(o)` (or a `StretchImage`, a `StretchCenterImage`: the kind is the image's): a handle owning the image,
 /// no reference yet.
-///
-/// # Safety
-/// `o` came from a maker here and has no handle.
-pub unsafe fn ee_won_image_handle(o: *mut EeWonImage) -> *mut std::ffi::c_void {
+pub fn ee_won_image_handle(o: *mut EeWonImage) -> *mut std::ffi::c_void {
     let h = Box::into_raw(Box::new(MadeImage { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_IMAGE, rust: o }));
-    // SAFETY: the contract
-    unsafe { ee_won_image_bind(o, h as isize) };
+    ee_won_image_bind(o, h as isize);
     h as *mut std::ffi::c_void
 }
 

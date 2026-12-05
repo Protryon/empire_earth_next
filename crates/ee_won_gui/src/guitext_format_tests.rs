@@ -35,7 +35,7 @@ unsafe extern "C" fn line_break(area: *mut c_void) {
 unsafe extern "C" fn add_string(area: *mut c_void, s: *const c_void, color: i32, font: *mut c_void) {
     log(format!("{} string {} {color:x} {}", area as usize, s as usize, font as usize));
 }
-unsafe extern "C" fn add_segment(area: *mut c_void, s: *mut c_void) {
+extern "C" fn add_segment(area: *mut c_void, s: *mut c_void) {
     log(format!("{} segment {}", area as usize, s as usize));
 }
 const SINK: EeWonFormatSink = EeWonFormatSink { add_text, line_break, add_string, add_segment };
@@ -175,7 +175,7 @@ fn the_formats_steps_reach_the_area_as_the_cpp_loop_made_them() {
     assert_eq!(take(), ["1 text [a] ab 2 false", "1 break", "1 string 5 ab 2", "1 text [b] ab 2 true"]);
 }
 
-unsafe extern "C" fn part_host(
+extern "C" fn part_host(
     _: *mut c_void,
     op: crate::guihost::EeWonGuiOp,
     a: isize,

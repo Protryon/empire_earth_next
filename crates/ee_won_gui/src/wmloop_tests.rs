@@ -328,7 +328,7 @@ fn thread_key() -> isize {
     id.bytes().fold(7isize, |h, b| h.wrapping_mul(31).wrapping_add(b as isize))
 }
 
-unsafe extern "C" fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
+extern "C" fn mt_host(_wm: *mut c_void, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> isize {
     match op {
         Op::WmEvent if a == EeWonWmEvent::Hold as isize => {
             MT_HOLDS.fetch_add(1, Ordering::SeqCst);

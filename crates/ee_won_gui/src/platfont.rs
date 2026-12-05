@@ -270,10 +270,7 @@ pub(crate) fn font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
 }
 
 /// `GetHeight()` (0), `GetAscent()` (1), `GetDescent()` (2).
-///
-/// # Safety
-/// `f` is a live font.
-pub unsafe fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
+pub fn ee_won_plat_font_metric(f: *const EeWonPlatFont, which: i32) -> i32 {
     font_metric(f, which)
 }
 
@@ -298,10 +295,7 @@ pub(crate) fn font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
 }
 
 /// `GetCharacterWidth(inChar)`: the width of the one unit `(wchar_t)inChar`.
-///
-/// # Safety
-/// `f` is a live font.
-pub unsafe fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
+pub fn ee_won_plat_font_char_width(f: *const EeWonPlatFont, ch: i32) -> i32 {
     font_char_width(f, ch)
 }
 

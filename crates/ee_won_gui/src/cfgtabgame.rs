@@ -231,8 +231,7 @@ extern "C" fn read(p: *mut c_void, kind: Rd) -> bool {
             } else {
                 crate::cfgcomp::EeWonCfgComp::ReadFrame
             };
-            // SAFETY: this host's op over its frame
-            return unsafe { crate::cfgcomp::ee_won_cfg_comp(Some(op), p, w) };
+            return crate::cfgcomp::ee_won_cfg_comp(Some(op), p, w);
         }
         Rd::RawStr => {
             // `rs[nrs++] = ReadRawString(false)`: the GUIString's units as wchar_t, narrowed
@@ -364,8 +363,7 @@ extern "C" fn arg(p: *mut c_void, w: A, slot: i32) -> isize {
 extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
     use crate::cfgbody::EeWonCfgBody as B;
     use crate::cfgtab::*;
-    // SAFETY: this host's op over its frame
-    let r = unsafe { crate::cfgcomp::ee_won_cfg_comp_setter(Some(op), p, setter) };
+    let r = crate::cfgcomp::ee_won_cfg_comp_setter(Some(op), p, setter);
     if r >= 0 {
         return r != 0;
     }

@@ -27,7 +27,7 @@ thread_local! {
     static MOCK: RefCell<Mock> = RefCell::new(Mock::default());
 }
 
-unsafe extern "C" fn mock_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+extern "C" fn mock_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let me = comp as isize;
     MOCK.with(|m| {
         let mut m = m.borrow_mut();
@@ -150,7 +150,7 @@ thread_local! {
     static LAYOUT_LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn layout_host(_: *mut c_void, op: Op, a: isize, b: isize, c: isize, _: isize) -> isize {
+extern "C" fn layout_host(_: *mut c_void, op: Op, a: isize, b: isize, c: isize, _: isize) -> isize {
     LAYOUT_LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a} {b} {c}")));
     0
 }
@@ -745,7 +745,7 @@ thread_local! {
     static SHOWN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn screen_host(_me: *mut c_void, op: Op, k: isize, b: isize, c: isize, _d: isize) -> isize {
+extern "C" fn screen_host(_me: *mut c_void, op: Op, k: isize, b: isize, c: isize, _d: isize) -> isize {
     assert_eq!(op, Op::Comp);
     SHOWN.with(|s| s.borrow_mut().push(format!("{k} {b} {c}")));
     0

@@ -532,7 +532,7 @@ unsafe extern "C" fn color_layer(
 }
 
 /// The colour object's free at its component's end: its layer popped, then the object (the chooser given back).
-unsafe fn color_sub_free(c: isize, obj: isize) {
+fn color_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(color_layer));
     ee_won_eecolor_free(obj as *mut EeWonEeColor);
 }

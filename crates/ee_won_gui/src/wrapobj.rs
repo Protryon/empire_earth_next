@@ -149,10 +149,7 @@ pub(crate) unsafe fn wrap_calc_font(o: &mut EeWonWrapText, font: *const EeWonPla
 }
 
 /// `WrappedText::Paint`'s plan for the `length` units at `text` in the font `font` at (`x`, `y`).
-///
-/// # Safety
-/// `font` is live; `text` holds `length` units.
-pub(crate) unsafe fn wrap_paint_font(
+pub(crate) fn wrap_paint_font(
     o: &EeWonWrapText,
     font: *const EeWonPlatFont,
     text: *const c_void,
@@ -418,8 +415,7 @@ pub(crate) unsafe fn game_paint(g: *mut crate::gfxrun::EeWonGraphics, w: isize, 
     }
     let font = plat_font(w);
     let (p, n) = units_of(w);
-    // SAFETY: the live Rust object and font
-    let ops = unsafe { wrap_paint_font(&w.obj, font, p, n, x, y) };
+    let ops = wrap_paint_font(&w.obj, font, p, n, x, y);
     let slots = crate::gfxrun::EeWonDrawSlots {
         font: w.font as *mut c_void,
         string: &w.text as *const _ as *const c_void,

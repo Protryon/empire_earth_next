@@ -207,13 +207,10 @@ impl EeWonScrollText {
             Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
             // `g.SetFont(GetDefaultFont())`: the root window's manager is the game's one manager
             Op::SetDefaultFont => {
-                // SAFETY: the game's Graphics (its record first)
-                unsafe {
-                    ee_won_gui::gfxrun::ee_won_graphics_set_font(
-                        a as *mut _,
-                        ee_won_gui::gamewin::default_font() as *mut c_void,
-                    )
-                };
+                ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                    a as *mut _,
+                    ee_won_gui::gamewin::default_font() as *mut c_void,
+                );
                 0
             }
             _ => return None,
@@ -406,7 +403,7 @@ unsafe extern "C" fn scroll_layer(
 }
 
 /// The scrolling text's end with its component: its lines and the object, then its layer popped.
-unsafe fn scroll_sub_free(c: isize, obj: isize) {
+fn scroll_sub_free(c: isize, obj: isize) {
     ee_won_scrolltext_free(obj as *mut EeWonScrollText);
     ee_won_gui::compkind::pop(c, Some(scroll_layer));
 }

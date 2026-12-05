@@ -882,17 +882,12 @@ pub(crate) fn input_call(input: *const EeWonInput, call: EeWonInputCall, a: isiz
     handles::lookup::<EeWonInput>(input as usize).map_or(0, |i| i.call(call, a, b, c))
 }
 
-/// # Safety
-/// `input` came from `ee_won_input_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_input_free(input: *mut EeWonInput) {
+pub fn ee_won_input_free(input: *mut EeWonInput) {
     input_free(input);
 }
 
 /// One of InputBox's methods (`EeWonInputCall`).
-///
-/// # Safety
-/// `input` is live; the call's arguments as documented.
-pub unsafe fn ee_won_input_call(input: *const EeWonInput, call: EeWonInputCall, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_input_call(input: *const EeWonInput, call: EeWonInputCall, a: isize, b: isize, c: isize) -> isize {
     input_call(input, call, a, b, c)
 }
 
@@ -926,10 +921,7 @@ pub fn game_real_text(widget: isize) -> Option<isize> {
 }
 
 /// `InputBox::GetText()`: the box's real text as a `const GUIString&` (the box's one text pointer).
-///
-/// # Safety
-/// `input` is live; the reference is used while the box lives and its text is not changed.
-pub unsafe fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
+pub fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
     handles::lookup::<EeWonInput>(input as usize).map_or(std::ptr::null(), |i| i.real_gstr.as_ptr() as *const c_void)
 }
 

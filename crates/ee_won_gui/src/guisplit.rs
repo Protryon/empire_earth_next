@@ -131,10 +131,7 @@ fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize,
 }
 
 /// The text area's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `TextArea*`, the op's arguments as `EeWonGuiOp` says.
-pub unsafe extern "C" fn ee_won_gui_text_game(
+pub extern "C" fn ee_won_gui_text_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,
@@ -146,10 +143,7 @@ pub unsafe extern "C" fn ee_won_gui_text_game(
 }
 
 /// The input box's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` an `InputBox*`.
-pub unsafe extern "C" fn ee_won_gui_input_game(
+pub extern "C" fn ee_won_gui_input_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,
@@ -161,10 +155,7 @@ pub unsafe extern "C" fn ee_won_gui_input_game(
 }
 
 /// The label's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `Label*`.
-pub unsafe extern "C" fn ee_won_gui_label_game(
+pub extern "C" fn ee_won_gui_label_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,
@@ -176,10 +167,7 @@ pub unsafe extern "C" fn ee_won_gui_label_game(
 }
 
 /// The splitter's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `Splitter*`.
-pub unsafe extern "C" fn ee_won_gui_split_game(
+pub extern "C" fn ee_won_gui_split_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,
@@ -191,10 +179,7 @@ pub unsafe extern "C" fn ee_won_gui_split_game(
 }
 
 /// The list area's host in the game (the multi-column list's, the tree's and the menu's too).
-///
-/// # Safety
-/// As the C++ host's: `comp` a `ListArea*`.
-pub unsafe extern "C" fn ee_won_gui_list_game(
+pub extern "C" fn ee_won_gui_list_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,
@@ -206,10 +191,7 @@ pub unsafe extern "C" fn ee_won_gui_list_game(
 }
 
 /// The window manager's host in the game.
-///
-/// # Safety
-/// As the C++ host's: `comp` a `WindowManager*`.
-pub unsafe extern "C" fn ee_won_gui_wm_game(
+pub extern "C" fn ee_won_gui_wm_game(
     comp: *mut c_void,
     op: EeWonGuiOp,
     a: isize,

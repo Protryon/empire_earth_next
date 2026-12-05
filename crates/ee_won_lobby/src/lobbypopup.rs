@@ -631,7 +631,7 @@ unsafe extern "C" fn popup_layer(
 }
 
 /// The popup's free at its component's end: its layer popped, then its Rust object.
-unsafe fn popup_sub_free(c: isize, obj: isize) {
+fn popup_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(popup_layer));
     ee_won_lobbypopup_free(obj as *mut EeWonLobbyPopup);
 }

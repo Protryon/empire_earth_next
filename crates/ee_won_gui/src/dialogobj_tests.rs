@@ -14,7 +14,7 @@ thread_local! {
     static HELD: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn counting_host(_c: *mut c_void, op: Op, a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
+extern "C" fn counting_host(_c: *mut c_void, op: Op, a: isize, _b: isize, _cc: isize, _d: isize) -> isize {
     if op == Op::ChildHold || op == Op::ChildRelease {
         HELD.with(|h| h.borrow_mut().push((op as u32, a)));
     }

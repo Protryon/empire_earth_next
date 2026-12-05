@@ -1246,8 +1246,7 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::LanStagingBytes => {
-            // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_lobby_staging_bytes(in_c as *const c_void, in_d as usize, in_b) };
+            ee_won_lobby_staging_bytes(in_c as *const c_void, in_d as usize, in_b);
             0
         }
         O::SetClientIgnored => {

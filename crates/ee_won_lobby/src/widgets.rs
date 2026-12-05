@@ -154,8 +154,7 @@ pub(crate) fn member(obj: isize, at: usize) -> isize {
 
 /// `((Font*)font)->GetHeight()` (its platform font's height).
 fn font_height(font: isize) -> isize {
-    // SAFETY: a live C++ Font (the original dereferenced it too): its platform font at FONT_RUST_AT
-    (unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0) }) as isize
+    (ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0)) as isize
 }
 
 /// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
@@ -346,10 +345,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             } else {
                 crate::modelobj::EeWonModelField::GamePassword
             };
-            // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-            let text = unsafe {
-                crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input_handle(b)?) as isize)
-            };
+            let text = crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input_handle(b)?) as isize);
             crate::modelobj::set(a, field, text);
             Some(0)
         }
@@ -368,10 +364,8 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // the label's wrapped text's font and text
         DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a), b)),
         // SAFETY (the metrics): the label's live font
-        DOp::FontCharWidth => {
-            Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) } as isize)
-        }
-        DOp::FontHeight => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) } as isize),
+        DOp::FontCharWidth => Some(ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) as isize),
+        DOp::FontHeight => Some(ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) as isize),
         DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
         DOp::SetVertPad => Some(zero(labelobj(a)?.call(
             ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
@@ -481,13 +475,10 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
         COp::GfxDrawLine => Some(zero(gcall(a, G::DrawLine, lo(b), hi(b), lo(c), hi(c), 0))),
         COp::GfxDrawImage => Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, b))),
         COp::GfxSetFont => {
-            // SAFETY: a live game Graphics; the font live or NULL
-            unsafe {
-                ee_won_gui::gfxrun::ee_won_graphics_set_font(
-                    a as *mut ee_won_gui::gfxrun::EeWonGraphics,
-                    b as *mut std::ffi::c_void,
-                )
-            };
+            ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                a as *mut ee_won_gui::gfxrun::EeWonGraphics,
+                b as *mut std::ffi::c_void,
+            );
             Some(0)
         }
         // the text rows' font and image, the resources' images, a font's and a list's members (R6 WON lobby/net 44)

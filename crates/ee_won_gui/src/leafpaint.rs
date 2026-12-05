@@ -694,17 +694,14 @@ impl EeWonLeaf {
             BtnImageFit => {
                 let r = crate::compmem::bounds(me as isize);
                 if let Some(i) = img(a) {
-                    // SAFETY: a live image
-                    unsafe {
-                        crate::imgobj::ee_won_image_call(
-                            i,
-                            crate::imgobj::EeWonImageCall::SetSize,
-                            r.width as isize,
-                            r.height as isize,
-                            0,
-                            0,
-                        )
-                    };
+                    crate::imgobj::ee_won_image_call(
+                        i,
+                        crate::imgobj::EeWonImageCall::SetSize,
+                        r.width as isize,
+                        r.height as isize,
+                        0,
+                        0,
+                    );
                 }
                 0
             }
@@ -971,10 +968,7 @@ impl EeWonLeaf {
 }
 
 /// One of the classes' methods (`EeWonLeafCall`) on the C++ object `me` through its host.
-///
-/// # Safety
-/// `host` answers `me`'s ops; the arguments as the call says.
-pub unsafe fn ee_won_leaf_call(me: *mut c_void, host: EeWonLeafHostFn, c: EeWonLeafCall, a: isize, b: isize) {
+pub fn ee_won_leaf_call(me: *mut c_void, host: EeWonLeafHostFn, c: EeWonLeafCall, a: isize, b: isize) {
     EeWonLeaf::new(me, host).call(c, a, b)
 }
 

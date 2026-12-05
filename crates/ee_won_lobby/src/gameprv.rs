@@ -724,7 +724,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
 
 // ---- Lifecycle and free functions (replaces WONLobbyPrv.cpp's gLobbyData free functions)
 
-unsafe extern "C" fn lobby_timer_callback(_param: i32) {
+extern "C" fn lobby_timer_callback(_param: i32) {
     let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
     if mgr != 0 {
         ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::DispatchTimerEvent, 0, 0);
@@ -1240,10 +1240,7 @@ pub(crate) fn find_dialog_held(
 }
 
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
-///
-/// # Safety
-/// `data` must point to `len` readable bytes (or be null when `len == 0`); `client` must be a live `LobbyClient*` (or null).
-pub unsafe fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client: *mut c_void) {
+pub fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client: *mut c_void) {
     let st = logic_shell(4);
     if st == 0 {
         return;
@@ -1612,16 +1609,13 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
             let units = auth_login_units(b, 1);
             let u16s: Vec<u16> = units.iter().map(|&u| u as u16).collect();
             if let Some(inp) = crate::widgets::input_handle(a) {
-                // SAFETY: `inp` is a live `EeWonInput`, `u16s` has `u16s.len()` UTF-16 units
-                unsafe {
-                    ee_won_gui::inputobj::ee_won_input_call(
-                        inp as *mut _,
-                        ee_won_gui::inputobj::EeWonInputCall::SetText,
-                        u16s.as_ptr() as isize,
-                        u16s.len() as isize,
-                        1,
-                    );
-                }
+                ee_won_gui::inputobj::ee_won_input_call(
+                    inp as *mut _,
+                    ee_won_gui::inputobj::EeWonInputCall::SetText,
+                    u16s.as_ptr() as isize,
+                    u16s.len() as isize,
+                    1,
+                );
             }
             0
         }
@@ -1662,18 +1656,15 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
             let game = tou_path(1);
             let br = ee_won_gui::compmade::ee_won_browser_made(a as *mut c_void);
             if !br.is_null() {
-                // SAFETY: live browser component
-                unsafe {
-                    ee_won_gui::browserobj::ee_won_browser_call(
-                        br,
-                        ee_won_gui::browserobj::EeWonBrowserCall::ShowFiles,
-                        sys.as_ptr() as isize,
-                        sys.len() as isize,
-                        game.as_ptr() as isize,
-                        game.len() as isize,
-                        0,
-                    );
-                }
+                ee_won_gui::browserobj::ee_won_browser_call(
+                    br,
+                    ee_won_gui::browserobj::EeWonBrowserCall::ShowFiles,
+                    sys.as_ptr() as isize,
+                    sys.len() as isize,
+                    game.as_ptr() as isize,
+                    game.len() as isize,
+                    0,
+                );
             }
             0
         }

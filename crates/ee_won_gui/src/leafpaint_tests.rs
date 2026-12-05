@@ -78,7 +78,7 @@ fn the_desired_size_is_the_largest_state_image_and_the_paint_falls_back_to_the_n
     assert_eq!(log(), ["BtnBasePaint 1 0"]);
 }
 
-unsafe extern "C" fn item_host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
+extern "C" fn item_host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
     use EeWonLeafOp::*;
     W.with(|w| {
         let mut w = w.borrow_mut();

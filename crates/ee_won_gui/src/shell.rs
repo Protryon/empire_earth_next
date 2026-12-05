@@ -525,8 +525,7 @@ pub unsafe extern "C" fn ee_won_shell_game_host(
         // `WONNewMsImage(a, b, c, d)`: an MS skin image's handle (no reference)
         H::NewMsImage => crate::gamewin::image_host().map_or(0, |h| {
             let i = crate::imgobj::ee_won_image_new_ms(h, a as u8, b as u8, c as i32, d as i32);
-            // SAFETY: the new image, no handle yet
-            unsafe { crate::imgobj::ee_won_image_handle(i) as isize }
+            crate::imgobj::ee_won_image_handle(i) as isize
         }),
         // MSMessageBox::Msg's box (the kind over its buttons' count), its window (`CreateNativeWindow`) and its
         // kind's op (`WONShell::Op(a, b)`)

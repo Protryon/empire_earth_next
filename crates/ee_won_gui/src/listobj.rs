@@ -1164,9 +1164,7 @@ pub(crate) fn list_call(list: *const EeWonList, call: EeWonListCall, a: isize, b
     handles::lookup::<EeWonList>(list as usize).map_or(0, |l| l.call(call, a, b, c))
 }
 
-/// # Safety
-/// `list` came from `ee_won_list_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_list_free(list: *mut EeWonList) {
+pub fn ee_won_list_free(list: *mut EeWonList) {
     list_free(list);
 }
 

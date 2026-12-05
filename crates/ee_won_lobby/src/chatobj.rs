@@ -253,7 +253,7 @@ fn parser_get(handle: usize) -> std::sync::Arc<std::sync::Mutex<EeWonChatParser>
     g.get(handle.wrapping_sub(1)).and_then(|s| s.as_ref()).expect("live ChatCommandParser handle").clone()
 }
 
-unsafe fn free_made_chatparser(data: *mut c_void) {
+fn free_made_chatparser(data: *mut c_void) {
     let handle = data as usize;
     let removed = {
         let mut g = PARSERS.lock().unwrap_or_else(|e| e.into_inner());

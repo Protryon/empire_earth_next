@@ -298,7 +298,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-unsafe extern "C" fn map_resolve(c: isize) -> *mut EeWonCompMembers {
+extern "C" fn map_resolve(c: isize) -> *mut EeWonCompMembers {
     map_block(c)
 }
 

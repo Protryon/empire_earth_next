@@ -331,8 +331,7 @@ pub(crate) fn new_container() -> isize {
 /// `new Button` (the Rust button: its click sound its own, no host in the game).
 pub(crate) fn new_button() -> isize {
     let c = make(EeWonMadeClass::Button);
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(c as *mut c_void, None) };
+    let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = b as isize };
     c
@@ -364,8 +363,7 @@ const DIALOG_SHELL: usize = 1;
 pub(crate) fn new_ms_button() -> isize {
     let c = make(EeWonMadeClass::MsButton);
     let comp = c as *mut c_void;
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(comp, None) };
+    let b = crate::btnobj::ee_won_btn_make(comp, None);
     let w = crate::wrapobj::ee_won_wrapt_new() as isize;
     crate::gamewin::rf(w, true);
     let msb = crate::msbtnobj::ee_won_msbtn_new(comp, None);
@@ -392,8 +390,7 @@ pub(crate) fn new_ms_button() -> isize {
 fn new_won_button() -> isize {
     let c = make(EeWonMadeClass::WonButton);
     let comp = c as *mut c_void;
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(comp, None) };
+    let b = crate::btnobj::ee_won_btn_make(comp, None);
     let wb = crate::wonbtnobj::ee_won_wonbtn_new(comp, None);
     // SAFETY: the new component's tail
     unsafe {
@@ -412,8 +409,7 @@ pub(crate) fn new_dialog() -> isize {
     let c = make(EeWonMadeClass::Dialog);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component and its container
-    let d = unsafe { crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct) };
+    let d = crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = d as isize };
     c
@@ -461,8 +457,7 @@ pub fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
 /// focus) and its layer (its size and paint, btnobj.rs imgbtn_layer). No reference yet.
 pub(crate) fn new_image_button() -> isize {
     let c = make(EeWonMadeClass::ImageButton);
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(c as *mut c_void, None) };
+    let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = b as isize };
     // SAFETY: its own new Rust button
@@ -968,15 +963,7 @@ pub unsafe fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, in
 }
 
 /// A Rust-made label's call `call` (its Rust label's), 0 for a component that is not a label.
-///
-/// # Safety
-/// `c` is NULL or a live component; the call's arguments as `ee_won_label_call` takes them.
-pub unsafe fn ee_won_label_made_call(
-    c: *mut c_void,
-    call: crate::labelobj::EeWonLabelCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub fn ee_won_label_made_call(c: *mut c_void, call: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
     let Some((_, label)) = label_parts(c as isize) else { return 0 };
     crate::labelobj::ee_won_label_call(label, call, a, b, 0)
 }
@@ -1077,10 +1064,8 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
         EeWonMadeClass::PopupMenu => crate::menuobj::ee_won_menu_free(sub as *mut _),
         _ => {}
     }
-    // SAFETY: the list's game host
-    unsafe {
-        crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
-    }
+    crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
+
     crate::listobj::list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
     for i in [list_at::FONT, list_at::TIP] {
         if m.tail[i] != 0 {

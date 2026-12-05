@@ -357,7 +357,7 @@ fn init_component_looks_the_dialogs_up_and_stops_at_a_throw() {
     assert!(FOUND.with(|f| f.borrow().is_empty()));
 }
 
-unsafe extern "C" fn untrack_never(_logic: *mut c_void, _op: *mut c_void) -> bool {
+extern "C" fn untrack_never(_logic: *mut c_void, _op: *mut c_void) -> bool {
     panic!("a completion of another kind tests nothing");
 }
 

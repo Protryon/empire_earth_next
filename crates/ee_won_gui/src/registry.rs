@@ -334,7 +334,7 @@ mod tests {
         }
         let take = || LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
         // the component host: Component's KCall arrives as its op with the call kind first
-        unsafe extern "C" fn comp_host(
+        extern "C" fn comp_host(
             _: *mut c_void,
             op: crate::guihost::EeWonGuiOp,
             a: isize,

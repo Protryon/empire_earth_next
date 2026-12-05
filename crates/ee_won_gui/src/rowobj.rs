@@ -115,10 +115,7 @@ pub(crate) fn row_call(
 }
 
 /// One virtual of a row's shell.
-///
-/// # Safety
-/// `row` is live (its shell's); the call's arguments as `EeWonRowCall` documents.
-pub unsafe fn ee_won_row_call(
+pub fn ee_won_row_call(
     row: *mut EeWonRow,
     call: EeWonRowCall,
     item: *mut c_void,
@@ -145,10 +142,7 @@ pub(crate) fn row_free(row: *mut EeWonRow) {
 }
 
 /// The end of a row (its shell's destructor): unbound, its state freed by its table, the row freed.
-///
-/// # Safety
-/// `row` is NULL or live, and not used again.
-pub unsafe fn ee_won_row_free(row: *mut EeWonRow) {
+pub fn ee_won_row_free(row: *mut EeWonRow) {
     row_free(row);
 }
 
@@ -191,17 +185,12 @@ mod tests {
         assert_eq!(of(0x9999 as *mut c_void, &TABLE), None);
         // SAFETY: the row is live
         assert_eq!(unsafe { state(row, &TABLE) }, Some(0x40 as *mut c_void));
-        // SAFETY: the row is live
-        let r = unsafe {
-            ee_won_row_call(row, EeWonRowCall::Compare, 0x1234 as *mut c_void, std::ptr::null_mut(), 2, 0, 0)
-        };
+        let r = ee_won_row_call(row, EeWonRowCall::Compare, 0x1234 as *mut c_void, std::ptr::null_mut(), 2, 0, 0);
         assert_eq!(r, 0x42);
         assert_eq!(LOG.with(|l| l.borrow().clone()), vec![(2, 2)]);
-        // SAFETY: the row is live and not used again
-        unsafe { ee_won_row_free(row) };
+        ee_won_row_free(row);
         assert_eq!(FREED.with(|f| f.get()), 0x40);
         assert!(ee_won_row_of(0x1234 as *mut c_void).is_null());
-        // SAFETY: NULL is allowed
-        unsafe { ee_won_row_free(std::ptr::null_mut()) };
+        ee_won_row_free(std::ptr::null_mut());
     }
 }

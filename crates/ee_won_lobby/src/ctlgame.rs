@@ -130,8 +130,7 @@ fn narrow_held(b: &[u8]) -> isize {
 
 /// The input box `input`'s text (`GetText()`: its real text's data).
 fn input_text(input: isize) -> Option<isize> {
-    // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-    Some(lt::of(unsafe { ee_won_gui::inputobj::ee_won_input_real_text(w::input_handle(input)?) } as isize))
+    Some(lt::of(ee_won_gui::inputobj::ee_won_input_real_text(w::input_handle(input)?) as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).
@@ -190,8 +189,7 @@ fn browser(
     e: isize,
 ) -> isize {
     let r = w::member(b, ee_won_gui::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>());
-    // SAFETY: a live browser's Rust record
-    unsafe { ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e) }
+    ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e)
 }
 
 /// `((BrowserComponent*)b)->Go(text)`.

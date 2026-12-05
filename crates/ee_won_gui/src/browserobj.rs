@@ -573,10 +573,7 @@ pub(crate) fn browser_call(
 }
 
 /// One of the class's methods (`EeWonBrowserCall`).
-///
-/// # Safety
-/// `b` is from `ee_won_browser_new`; the arguments as the call says.
-pub unsafe fn ee_won_browser_call(
+pub fn ee_won_browser_call(
     b: *const EeWonBrowser,
     c: EeWonBrowserCall,
     a: isize,

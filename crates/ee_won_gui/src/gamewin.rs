@@ -44,10 +44,7 @@ pub fn parts(window: isize) -> Option<Parts> {
 }
 
 /// The game window `window`'s parts (`plat` NULL: freed).
-///
-/// # Safety
-/// The parts are the window's live objects until it binds them again or its Rust window is freed.
-pub unsafe fn ee_won_win_bind(
+pub fn ee_won_win_bind(
     window: *mut c_void,
     win: *const EeWonWindow,
     plat: *mut EeWonPlatWin,
@@ -105,8 +102,7 @@ pub(crate) fn image_game_op(op: crate::imgobj::EeWonImageHost, a: isize, b: isiz
             let plat = manager().map_or(std::ptr::null(), |m| m.1);
             let scale = if plat.is_null() { 1.0 } else { crate::platwm::ee_won_plat_wm_scale(plat) };
             let i = crate::imgobj::ee_won_image_new_native(host, b as i32, c as i32, scale);
-            // SAFETY: the new image, no handle yet
-            let h = unsafe { crate::imgobj::ee_won_image_handle(i) } as isize;
+            let h = crate::imgobj::ee_won_image_handle(i) as isize;
             rf(h, true);
             h
         }
@@ -459,8 +455,7 @@ pub(crate) fn new_window() -> isize {
     m.root = crate::compmade::new_root(w as isize);
     rf(m.root, true);
     m.plat = crate::platwin::ee_won_plat_win_new(w as *mut c_void, crate::platwin::ee_won_plat_win_game_host);
-    // SAFETY: the window's own new parts
-    unsafe { ee_won_win_bind(w as *mut c_void, m.win, m.plat, m.root as *mut c_void, root_obj_made(m.root)) };
+    ee_won_win_bind(w as *mut c_void, m.win, m.plat, m.root as *mut c_void, root_obj_made(m.root));
     w as isize
 }
 /// A Rust-made root container's Rust root (its `mRootObj`).
@@ -487,8 +482,7 @@ pub(crate) unsafe fn free_window(p: *mut c_void) {
         crate::platwin::ee_won_plat_win_free(m.plat);
     }
     m.plat = std::ptr::null_mut();
-    // SAFETY: its own parts
-    unsafe { ee_won_win_bind(p, m.win, std::ptr::null_mut(), m.root as *mut c_void, root_obj_made(m.root)) };
+    ee_won_win_bind(p, m.win, std::ptr::null_mut(), m.root as *mut c_void, root_obj_made(m.root));
     crate::fontmap::ee_won_fontmap_free_releasing(m.fonts, None);
     for o in [m.root, m.context] {
         if o != 0 {
@@ -773,8 +767,7 @@ pub unsafe fn ee_won_win_decode_image(window: *mut c_void, path: *const c_char) 
 pub unsafe fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
     if SKIP_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
         let Some(host) = image_host() else { return std::ptr::null_mut() };
-        // SAFETY: the new image, no handle yet
-        let h = unsafe { crate::imgobj::ee_won_image_handle(crate::imgobj::ee_won_image_new_raw8(host, 10, 10)) };
+        let h = crate::imgobj::ee_won_image_handle(crate::imgobj::ee_won_image_new_raw8(host, 10, 10));
         rf(h as isize, true);
         return h;
     }
@@ -1953,10 +1946,9 @@ pub(crate) fn wonbtn_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 x if x == Wi::Width as isize => Some(i.width() as u16 as isize),
                 x if x == Wi::Height as isize => Some(i.height() as u16 as isize),
                 // a duplicate's handle with its one reference (the C++ case's SmartPtr kept one for the Rust)
-                // SAFETY: a live image
-                x if x == Wi::Duplicate as isize => Some(unsafe {
-                    crate::imgobj::ee_won_image_call(i, crate::imgobj::EeWonImageCall::Duplicate, 0, 0, 0, 0)
-                }),
+                x if x == Wi::Duplicate as isize => {
+                    Some(crate::imgobj::ee_won_image_call(i, crate::imgobj::EeWonImageCall::Duplicate, 0, 0, 0, 0))
+                }
                 _ => None,
             }
         }

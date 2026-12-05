@@ -24,7 +24,7 @@ thread_local! {
     static LOG: RefCell<Vec<(u32, isize, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn counting_host(c: *mut c_void, op: Op, a: isize, b: isize, cc: isize, _d: isize) -> isize {
+extern "C" fn counting_host(c: *mut c_void, op: Op, a: isize, b: isize, cc: isize, _d: isize) -> isize {
     LOG.with(|h| h.borrow_mut().push((op as u32, c as isize, a, b)));
     let _ = cc;
     match op {

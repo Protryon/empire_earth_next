@@ -1518,10 +1518,7 @@ pub(crate) fn ct_free(ct: *mut EeWonContainer) {
 
 /// The destructor's statements (children told, cursor, layout, timer children and children released), then the
 /// object freed.
-///
-/// # Safety
-/// `ct` came from `ee_won_ct_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_ct_free(ct: *mut EeWonContainer) {
+pub fn ee_won_ct_free(ct: *mut EeWonContainer) {
     ct_free(ct);
 }
 

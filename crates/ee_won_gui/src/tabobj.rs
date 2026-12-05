@@ -1127,10 +1127,7 @@ pub(crate) fn tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b
 }
 
 /// One of TabCtrl's methods (`EeWonTabCall`).
-///
-/// # Safety
-/// `tab` is live; the call's arguments as documented.
-pub unsafe fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
+pub fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
     tab_call(tab, call, a, b)
 }
 
