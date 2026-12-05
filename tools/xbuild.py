@@ -1148,32 +1148,9 @@ WON_TEST_TIMEOUT = 20 * 60
 
 
 def cmd_wontest(a):
-    t = Target(a.target)
-    why = t.can_build()
-    if why:
-        sys.exit(f"{t.name}: {why}")
-    result = 0
-    failed = []
-    for name, units in WON_TESTS.items():
-        if a.programs and name not in a.programs:
-            continue
-        if isinstance(units, str):   # the same units as another program
-            units = WON_TESTS[units]
-        exe = build_won_test(t, name, units)
-        print(f"built {exe}")
-        if not a.no_run:
-            # each program in its own directory: their scratch files (won_regkey.yaml as $EE_CONFIG, the config,
-            # file and persist tests' files) are relative to the current directory, and two runs, or two programs,
-            # sharing one would see each other's
-            scratch = exe.parent / "run"
-            scratch.mkdir(exist_ok=True)
-            code = run_program(t, exe, cwd=scratch, timeout=WON_TEST_TIMEOUT, mem_mb=TEST_MEM_MB)
-            if code:
-                failed.append(name)
-            result |= code
-    if failed:
-        print(f"wontest: {len(failed)} failed: {' '.join(failed)}")
-    return result
+    """Run the pure-Rust WON test suites (tests/won/ C++ differential drivers were retired after zero-C++)."""
+    import rust_build
+    return rust_build.run_cargo(["test", "-p", "ee_won_net", "-p", "ee_won_gui", "-p", "ee_won_lobby"])
 
 
 # ---- nettest: the Network Engine's whole Rust classes against the original units (tests/net)

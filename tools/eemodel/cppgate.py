@@ -50,7 +50,7 @@ def build(out):
     from rust_build import TARGET_DIR
     env = dict(os.environ, CARGO_TARGET_DIR=str(TARGET_DIR))
     r = subprocess.run(['cargo', 'build', '-p', 'ee_render', '--bin', 'eemodel_gate', '--release', '--offline'],
-                       cwd=ROOT / 'rust', env=env, capture_output=True, text=True)
+                       cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f'cargo build: {r.stdout}{r.stderr}')
     exe = pathlib.Path(TARGET_DIR) / 'release' / ('eemodel_gate' + ('.exe' if os.name == 'nt' else ''))

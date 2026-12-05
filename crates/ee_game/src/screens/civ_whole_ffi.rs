@@ -1,0 +1,288 @@
+//! `extern "C"` for the civilization builder whole (`civ_whole.rs`, `civ_edit.rs`, `civ_list.rs`): its entry
+//! points (the game's open paths, the timer, the blinking button, the campaign's save, the edited civilization's
+//! end, the questions' answers), the list box's overrides (`EECBUIListBox`'s forwarders), and the one host
+//! (`civ_host.rs`, over the C++ shims of `Civilization Builder/EECivilizationBuilder.cpp`).
+#![allow(clippy::missing_safety_doc)]
+
+use core::ffi::{c_long, c_ulong, c_void};
+
+use crate::screens::civ_list;
+use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
+
+/// The host: its ops in Rust (`civ_host.rs`) over the one-statement C++ shims.
+pub(crate) struct Host;
+
+impl CbHost for Host {
+    fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
+        crate::screens::civ_host::op(&mut crate::screens::game_cpp::Ffi, op, p, a, b, c, text, out)
+    }
+}
+
+/// The civilization file host of one application (`civ_file_calls.rs` on its context).
+struct CivFileHost(crate::screens::civ_file_calls::CivFileContext);
+
+impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
+    fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
+        let mut reply = ee_sim::tech::civ_file::EeTechCivFileReply::default();
+        let ctx = &mut self.0 as *mut crate::screens::civ_file_calls::CivFileContext as usize;
+        let call = ee_sim::tech::civ_file::EeTechCivFileCall { op, a };
+        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx, &call, &mut reply);
+        reply
+    }
+}
+
+/// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
+/// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
+/// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
+pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> c_long {
+    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext {
+        unused: 0,
+        player,
+        name: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        upgrades: Vec::new(),
+        file: name.to_vec(),
+    });
+    let result = ee_sim::tech::civ_file::apply_file(&mut host, name) as c_long;
+    // SAFETY: the context's own string, not used again
+    unsafe { host.0.name.free() };
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
+    result
+}
+
+/// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
+pub unsafe fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
+    // SAFETY: the caller's string
+    let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
+    apply_civilization_file(name, player as usize)
+}
+
+/// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
+/// the `EEComplexUnit*`; `area_effect_manager.rs`).
+pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: c_ulong, list: *mut c_void, unit: *mut c_void) {
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    crate::screens::area_effect_manager::collect_effects(ffi, radius, x, y, player as u64, list as usize, unit as usize)
+}
+
+/// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
+/// computer player's centres, ee_sim cp player_world.rs).
+pub extern "C" fn ee_screens_aem_has_area_effect(kind: c_long, x: c_long, y: c_long, player: c_long) -> bool {
+    let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
+    !ee_screens_aem_find(m, kind, x as f32, y as f32, player as c_ulong, false, core::ptr::null_mut()).is_null()
+}
+
+/// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
+pub extern "C" fn ee_screens_aem_template_radius(index: c_ulong) -> f32 {
+    crate::screens::civ_direct::aem_template_radius(index as usize)
+}
+
+/// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
+pub extern "C" fn ee_screens_aem_find(
+    manager: *mut c_void,
+    kind: c_long,
+    x: f32,
+    y: f32,
+    player: c_ulong,
+    mode: bool,
+    exclude: *mut c_void,
+) -> *mut c_void {
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    let m = manager as usize;
+    crate::screens::area_effect_manager::find_effect(ffi, m, kind as i64, x, y, player as u64, mode, exclude as usize)
+        as *mut c_void
+}
+
+/// The area effects' running state's I/O ops (ee_sim calamity_record.rs `EE_CALAMITY_IO_*`'s numbers) on the
+/// `FSFile` `ctx`: the overloads the C++ called (was EEAEManager.cpp's `EEAEIoCall`); 1 for another op.
+unsafe extern "C" fn aes_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) -> c_long {
+    use ee_sim::tech::calamity_record::*;
+    let f = crate::gamecpp::persistent::Pf(ctx as usize);
+    // SAFETY: the record's op hands a value of the op's type
+    (unsafe {
+        match op {
+            EE_CALAMITY_IO_READ_ULONG => f.read_ulong(value as *mut c_ulong),
+            EE_CALAMITY_IO_READ_LONG => f.read_long(value as *mut c_long),
+            EE_CALAMITY_IO_READ_FLOAT => f.read_f32(value as *mut f32),
+            EE_CALAMITY_IO_READ_BOOL => f.read_bool(value as *mut bool),
+            EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const c_ulong)),
+            EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const c_long)),
+            EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)),
+            EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)),
+            _ => 1,
+        }
+    }) as c_long
+}
+
+/// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
+pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long {
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    crate::screens::area_effect_running::load_templates(ffi, manager as usize, file as usize) as c_long
+}
+
+/// `EEAESaveRunningState`: written to the `FSFile` `file`.
+pub fn ee_screens_aes_save(file: *mut c_void) {
+    let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
+    crate::screens::area_effect_running::save(&mut crate::screens::game_cpp::Ffi, io)
+}
+
+/// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
+pub fn ee_screens_aes_load(file: *mut c_void) -> c_long {
+    let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
+    crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, io)
+}
+
+/// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
+pub extern "C" fn ee_screens_ael_apply_modifiers(
+    list: *mut c_void,
+    kind: c_long,
+    value: *const c_long,
+    out: *mut c_long,
+    unit: *mut c_void,
+) {
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    let (l, v, o) = (list as usize, value as usize, out as usize);
+    crate::screens::area_effect_lists::apply_modifiers(ffi, l, kind as i64, v, o, unit as usize)
+}
+
+/// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
+pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool {
+    crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
+}
+
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
+pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
+    crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
+}
+
+/// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).
+pub extern "C" fn ee_screens_civ_fill_list(list: *mut c_void) {
+    crate::screens::civ_manager_calls::fill_civilization_list(
+        &mut crate::screens::game_cpp::Ffi,
+        &mut Host,
+        list as usize,
+    )
+}
+
+unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
+    if text.is_null() || length == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(text, length) }
+    }
+}
+
+// ---- the builder's entry points
+
+/// `CivBuilderEditCivilization`.
+pub fn ee_screens_cb_edit_civilization() -> c_long {
+    civ_whole::edit_civilization(&mut Host)
+}
+
+/// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
+pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> c_long {
+    civ_whole::create_civilization(&mut Host, civ, reload)
+}
+
+/// `EEProcessTimerExpired`.
+pub fn ee_screens_cb_timer_expired() -> c_long {
+    civ_whole::process_timer_expired(&mut Host)
+}
+
+/// `EESetCivBuilderButtonBlinking`.
+pub extern "C" fn ee_screens_cb_set_blinking(blinking: bool) -> c_long {
+    civ_whole::set_blinking(&mut Host, blinking)
+}
+
+/// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
+pub unsafe fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> c_long {
+    civ_whole::save_civilization(&mut Host, unsafe { bytes(name, length) }, overwrite)
+}
+
+/// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
+pub fn ee_screens_cb_edit_current() {
+    civ_whole::edit_current_civilization(&mut Host)
+}
+
+/// The edited civilization deleted (`delete gEditableCivilization`).
+pub fn ee_screens_cb_free_civilization() {
+    civ_whole::free_editable()
+}
+
+/// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
+pub fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
+    civ_whole::answer(&mut Host, which, form as usize)
+}
+
+/// TEST ONLY (the builder's gate, `EESimCivBuilder.cpp`): the edited civilization: 0 its kind (0 none, 1 an edit,
+/// 2 a creator, 3 an unlimited creator), 1 its points left, 2 its maximum, 3 `mPointsLeft`, 4 its player, 5 whether
+/// it has choices, 6 whether it can change, 7 its picked upgrades' count, 8 picked upgrade `index`, 9 its upgrade ids'
+/// count, 10 id `index`.
+pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+    let Some(e) = civ_whole::editable() else { return 0 };
+    let h = &mut Host;
+    match what {
+        0 => match e.creator {
+            None => 1,
+            Some(false) => 2,
+            Some(true) => 3,
+        },
+        1 => e.points_left() as i64,
+        2 => e.max_points(h),
+        3 => e.points.get() as i64,
+        4 => e.player as i64,
+        5 => e.has_choices(h) as i64,
+        6 => e.can_change(h) as i64,
+        7 => e.upgrades.borrow().len() as i64,
+        8 => e.upgrades.borrow().get(index as usize).copied().unwrap_or(0) as i64,
+        9 => e.copy_upgrade_ids(h).len() as i64,
+        10 => e.copy_upgrade_ids(h).get(index as usize).copied().unwrap_or(0) as i64,
+        _ => 0,
+    }
+}
+
+/// TEST ONLY: the edited civilization's name into `out` (`capacity` bytes) -> its length.
+pub unsafe fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
+    let name = civ_whole::editable().map(|e| e.name()).unwrap_or_default();
+    if !out.is_null() {
+        let n = name.len().min(capacity);
+        unsafe { core::ptr::copy_nonoverlapping(name.as_ptr(), out, n) };
+    }
+    name.len()
+}
+
+/// TEST ONLY: the last saved civilization file's name (`gLastCivilizationFile`) into `out` -> its length.
+pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
+    let name = civ_whole::state().last_file;
+    if !out.is_null() {
+        let n = name.len().min(capacity);
+        unsafe { core::ptr::copy_nonoverlapping(name.as_ptr(), out, n) };
+    }
+    name.len()
+}
+
+// ---- the list box's overrides (`list` the `EECBUIListBox*`)
+
+/// `AddLine`.
+pub unsafe extern "C" fn ee_screens_cbl_add_line(list: *mut c_void, text: *const u8, length: usize) {
+    civ_list::add_line(&mut Host, list as usize, unsafe { bytes(text, length) })
+}
+
+/// `ChangeSelectionIndex`.
+pub extern "C" fn ee_screens_cbl_change_selection(list: *mut c_void, index: u32, fire: bool, scroll: bool) {
+    civ_list::change_selection(&mut Host, list as usize, index, fire, scroll)
+}
+
+/// `DeleteLine`.
+pub extern "C" fn ee_screens_cbl_delete_line(list: *mut c_void, index: u32) {
+    civ_list::delete_line(&mut Host, list as usize, index)
+}
+
+/// `DrawTextA` -> its result.
+pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> c_long {
+    civ_list::draw_text(&mut Host, list as usize) as c_long
+}
+
+/// `TabbedTo`.
+pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
+    civ_list::tabbed_to(&mut Host, list as usize)
+}
