@@ -1397,7 +1397,12 @@ pub fn button_rust(c: isize) -> isize {
 /// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
 /// button is Rust-made), NULL for any other component.
 pub fn ee_won_btn_made(c: *const c_void) -> Handle<crate::btnobj::EeWonButton> {
-    Handle::from_raw(button_rust(c as isize) as usize)
+    button_of(c as isize)
+}
+
+/// The made component `comp`'s button object.
+pub fn button_of(comp: isize) -> Handle<crate::btnobj::EeWonButton> {
+    Handle::from_raw(button_rust(comp) as usize)
 }
 
 /// The slot of a Rust-made image button's image `n` (`mImages[n]`, a held `SmartPtr<Image>`), None for any other

@@ -95,7 +95,7 @@ impl EeWonImgText {
     /// while the button is held down.
     fn paint(&self, c: isize, g: isize) {
         ee_won_gui::compobj::ee_won_comp_base(c as *mut c_void, K::Paint, g, 0, 0);
-        let b = ee_won_gui::compmade::ee_won_btn_made(c as *const c_void);
+        let b = ee_won_gui::compmade::button_of(c);
         use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall, EeWonBtnField};
         let flags = ee_won_btn_call(b, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0);
         let down = i32::from(flags & 0x20 != 0);
