@@ -1282,6 +1282,38 @@ pub unsafe extern "C" fn ee_ui_list_line(list: *const EeUiList, which: u32, i: u
     LISTS.get(list).map_or(core::ptr::null_mut(), |o| o.line(which, i))
 }
 
+/// A string list's `mText` `GEText` `i` (0 none): the text `UILBString` draws.
+///
+/// # Safety
+/// `list` is a handle from `ee_ui_list_new` (or NULL).
+pub unsafe extern "C" fn ee_ui_list_text(list: *const EeUiList, i: usize) -> usize {
+    LISTS.get(list).map_or(0, |o| o.text(i))
+}
+
+/// A line's text (`GetLineText`): a `UWideString` line's NUL-terminated bytes (NULL for another line type).
+///
+/// # Safety
+/// `list` is a handle from `ee_ui_list_new` (or NULL); `i` is a line.
+pub unsafe extern "C" fn ee_ui_list_line_text(list: *const EeUiList, i: usize) -> *const c_char {
+    LISTS.get(list).map_or(core::ptr::null(), |o| o.line_text(i))
+}
+
+/// `InsertLine(UWideString(text), index, no_case)` (the string lists' inserts).
+///
+/// # Safety
+/// `list` is a handle from `ee_ui_list_new` (or NULL); `text` is NUL-terminated.
+pub unsafe extern "C" fn ee_ui_list_insert_text(
+    list: *const EeUiList,
+    text: *const c_char,
+    index: usize,
+    no_case: bool,
+) {
+    if let Some(o) = LISTS.get(list) {
+        // SAFETY: the contract
+        unsafe { o.insert_text(text, index, no_case) };
+    }
+}
+
 /// `AppendLine(*line)` (the base class's).
 ///
 /// # Safety

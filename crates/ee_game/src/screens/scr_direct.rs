@@ -694,11 +694,12 @@ pub(crate) fn file_list_find(list: usize, name: EeScreensShimText, index: EeScre
         return false;
     }
     let name = direct::c_text(text(name));
-    // SAFETY: a live list box
-    let l = unsafe { &*l };
-    for i in 0..l.line_count(0) {
-        // SAFETY: the line's NUL-terminated text
-        if unsafe { direct::c_bytes(l.line_text(i) as *const c_void) } == name[..name.len() - 1] {
+    // SAFETY: a live list box (its handle); each line's text NUL-terminated
+    let count = unsafe { ee_ui::listobj::ee_ui_list_lines(l, 0) };
+    for i in 0..count {
+        if unsafe { direct::c_bytes(ee_ui::listobj::ee_ui_list_line_text(l, i) as *const c_void) }
+            == name[..name.len() - 1]
+        {
             // SAFETY: the out number of the call
             unsafe { *index.0 = i as c_ulong };
             return true;

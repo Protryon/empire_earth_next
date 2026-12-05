@@ -1461,13 +1461,8 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
             }
         }
         K::ShellList => {
-            let list = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-            if list.is_null() {
-                0
-            } else {
-                // SAFETY: live string list
-                unsafe { (*list).text(0) }
-            }
+            // the shell's string list text 0 (0 for another control; the list is a handle)
+            direct::list_text(c, 0) as usize
         }
         K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
@@ -1579,8 +1574,10 @@ pub(crate) fn sh_tree_mark_player(tree: usize) {
 pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
     let list = direct::find(direct::Kind::List, control as Cpp) as *const ee_ui::listobj::EeUiList;
     if !list.is_null() {
-        // SAFETY: live string list and NUL-terminated C string `text`
-        unsafe { (*list).insert_text(text as *const c_char, index as c_ulong as usize, false) };
+        // SAFETY: live string list (its handle) and NUL-terminated C string `text`
+        unsafe {
+            ee_ui::listobj::ee_ui_list_insert_text(list, text as *const c_char, index as c_ulong as usize, false)
+        };
     }
 }
 
