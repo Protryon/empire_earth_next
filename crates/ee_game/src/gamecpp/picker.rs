@@ -87,8 +87,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
 ///
 /// # Safety
 /// `point` is a readable screen point (two floats).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_picker_pick(
+pub unsafe fn ee_gamecpp_picker_pick(
     picker: *mut c_void,
     point: *const f32,
     prefer_resources: c_long,
@@ -105,8 +104,7 @@ pub unsafe extern "C" fn ee_gamecpp_picker_pick(
 }
 
 /// EEUnitPicker::Clear: the entries' models released, the picker emptied.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_picker_clear(picker: *mut c_void) {
+pub fn ee_gamecpp_picker_clear(picker: *mut c_void) {
     let picker = picker as P;
     let n = count(picker);
     // SAFETY: the picker's count
@@ -118,8 +116,7 @@ pub extern "C" fn ee_gamecpp_picker_clear(picker: *mut c_void) {
 }
 
 /// EEUnitPicker::Reset: emptied, then the frame's viewport, projection and see-through mode taken.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_picker_reset(picker: *mut c_void) {
+pub fn ee_gamecpp_picker_reset(picker: *mut c_void) {
     ee_gamecpp_picker_clear(picker);
     h(O::PkTakeView, picker as P, &[]);
 }

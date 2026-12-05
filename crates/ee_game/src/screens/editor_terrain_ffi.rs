@@ -59,8 +59,7 @@ impl SeplHost for Host {
 ///
 /// # Safety
 /// `list` is the live list box of the member's class (its `this`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_setlb_call(which: u32, list: *mut c_void) -> i32 {
+pub unsafe fn ee_screens_setlb_call(which: u32, list: *mut c_void) -> i32 {
     crate::screens::editor_setnx::compose_list(&mut statement, which, list as usize)
 }
 
@@ -102,8 +101,7 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 }
 
 /// `EESETerrainNameLess` (std::sort's order of the editor's terrains): string `first` before string `second`.
-#[no_mangle]
-pub extern "C" fn ee_screens_setnx_terrain_less(first: i32, second: i32) -> bool {
+pub fn ee_screens_setnx_terrain_less(first: i32, second: i32) -> bool {
     crate::screens::editor_setnx::terrain_less(&mut statement, first, second)
 }
 

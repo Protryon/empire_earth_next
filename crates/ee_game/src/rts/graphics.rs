@@ -931,8 +931,7 @@ use ee_base::shim::ShimFfi as Ffi;
 /// # Safety
 /// `graphics` is the C++ object under construction.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_construct(
+pub unsafe fn ee_rts_graphics_construct(
     graphics: *mut c_void,
     rasterizer: *mut c_void,
     screen: c_ulong,
@@ -962,8 +961,7 @@ pub unsafe extern "C" fn ee_rts_graphics_construct(
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_destruct(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_destruct(graphics: *mut c_void) {
     crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics);
     unsafe { destruct(&mut Ffi, &mut Plat, graphics as usize) }
 }
@@ -997,8 +995,7 @@ pub unsafe fn post(graphics: *mut c_void, message: c_ulong, first: usize, second
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_start(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_start(graphics: *mut c_void) {
     unsafe { main_start(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1007,8 +1004,7 @@ pub unsafe extern "C" fn ee_rts_graphics_start(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
+pub unsafe fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
     unsafe { main_pass(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
@@ -1049,8 +1045,7 @@ pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
+pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
     unsafe { post_pause(&mut Ffi, &mut Plat, graphics as usize) }
 }
 

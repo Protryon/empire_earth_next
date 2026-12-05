@@ -92,8 +92,7 @@ pub fn entry_byte_sum(sum: c_ulong, bytes: &[u8]) -> c_ulong {
 ///
 /// # Safety
 /// `directory` is a live FSFileSpec, `pattern` a live UString.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
+pub unsafe fn ee_gamecpp_entry_file_checksum(
     directory: *mut std::ffi::c_void,
     pattern: *const std::ffi::c_void,
     use_file_times: c_long,
@@ -238,8 +237,7 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
 /// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
 /// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
 /// timestamps), its low 13 bits appended to the game version. The executable is not summed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_entry_initialize_network() {
+pub fn ee_gamecpp_entry_initialize_network() {
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     set_network_folder(directory.0, NET_EXE);
@@ -419,8 +417,7 @@ fn load_game(name: &[u8]) {
 ///
 /// # Safety
 /// `line` is a terminated C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_entry_parse_command_line(line: *const c_char) -> bool {
+pub unsafe fn ee_gamecpp_entry_parse_command_line(line: *const c_char) -> bool {
     let line = if line.is_null() { &[][..] } else { CStr::from_ptr(line).to_bytes() };
     let commands = entry_commands(line);
     let mut result = true;
@@ -544,8 +541,7 @@ unsafe extern "C" fn panic_line(line: *const c_char) {
 ///
 /// # Safety
 /// `command_line` is a terminated C string; `instance` the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
+pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
     // SAFETY: panic_line is callable from any thread for the process' life
     unsafe { crate::ee_rust_init(panic_line) }; // first: a panic anywhere after this reaches a log
     #[cfg(not(test))]
@@ -685,9 +681,8 @@ fn instance_mutex_name_of_environment() -> CString {
 /// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
 /// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
 /// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
-#[no_mangle]
 #[inline(never)]
-pub extern "C" fn EECreateInstanceMutex() -> bool {
+pub fn EECreateInstanceMutex() -> bool {
     #[cfg(all(windows, not(test)))]
     {
         let name = instance_mutex_name_of_environment();

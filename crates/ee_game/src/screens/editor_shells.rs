@@ -114,8 +114,7 @@ thread_local! {
 ///
 /// # Safety
 /// `text` is NULL or a NUL-terminated text.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sepl_line_push(text: *const c_char) {
+pub unsafe fn ee_screens_sepl_line_push(text: *const c_char) {
     // SAFETY: the contract
     let t = unsafe { direct::c_bytes(text as *const c_void) };
     PENDING.with(|l| l.borrow_mut().push(t));

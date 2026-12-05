@@ -790,8 +790,7 @@ fn start(v: &[i64; 8]) {
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
+pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
     if player.mSlot == 0 && player.mType == 3 {
         // new EEABootClientFromCanceledGame (no string)
         post(super::app_direct::boot_client_action(0));
@@ -803,8 +802,7 @@ pub extern "C" fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsP
 /// EEClient::CreateXferFile: the file a transfer writes (a saved game, scenario or campaign by its extension, under
 /// the data folder); NULL for another extension, a name under five characters, a file already there with the same
 /// checksum, or one that cannot be created and opened for writing.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong) -> *mut c_void {
+pub fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong) -> *mut c_void {
     let name = name as P;
     let length = wstr::len(name);
     if length < 5 {
@@ -847,8 +845,7 @@ pub extern "C" fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not
 /// responding (%d seconds)").
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_timeout_warning(remaining: c_ulong) {
+pub fn ee_gamecpp_client_timeout_warning(remaining: c_ulong) {
     let (text, seconds) = (WStr::new(), WStr::new());
     wstr::resource(text.0, SS_IDS_HOST_IS_NOT_RESPONDING);
     wstr::resource(seconds.0, SS_IDS_SECONDS);
@@ -865,8 +862,7 @@ pub extern "C" fn ee_gamecpp_client_timeout_warning(remaining: c_ulong) {
 ///
 /// # Safety
 /// `call` is the session's live call record; its frame is EEServer.cpp's `EESessionFrame`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_session_host(op: u32, call: *mut c_void) -> i64 {
+pub unsafe fn ee_gamecpp_session_host(op: u32, call: *mut c_void) -> i64 {
     let call = &*(call as *const EeNetSessCall);
     let f = call.frame as P;
     let v = call.v;

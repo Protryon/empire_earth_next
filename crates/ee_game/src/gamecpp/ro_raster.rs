@@ -152,8 +152,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
 };
 
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_raster() -> *const EeGfxRaster {
+pub fn ee_gamecpp_ro_raster() -> *const EeGfxRaster {
     &RASTER
 }
 

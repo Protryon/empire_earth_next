@@ -197,8 +197,7 @@ unsafe impl Sync for Icons {}
 static ICONS: Icons = Icons(UnsafeCell::new(unsafe { core::mem::zeroed() }));
 
 /// The status box's icon `icon` (0..50).
-#[no_mangle]
-pub extern "C" fn ee_screens_icon_bitmap(icon: i64) -> *mut EeScreensIconBitmap {
+pub fn ee_screens_icon_bitmap(icon: i64) -> *mut EeScreensIconBitmap {
     if !(0..ICON_COUNT as i64).contains(&icon) {
         std::process::abort();
     }

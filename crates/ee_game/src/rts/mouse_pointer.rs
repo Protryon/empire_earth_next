@@ -357,7 +357,6 @@ mod ffi {
     ///
     /// # Safety
     /// `pointer` is the live object.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> c_ulong {
         unsafe { main_loop(&mut ee_base::shim::ShimFfi, &mut Plat, pointer.cast()) }
     }

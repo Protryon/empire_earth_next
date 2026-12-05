@@ -379,8 +379,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
 ///
 /// # Safety
 /// `ctl` is NULL or a live `UIControl*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
     if ctl.is_null() {
         return ptr::null_mut();
     }
@@ -1342,8 +1341,7 @@ pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> 
 /// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
 ///
 /// cbindgen:ignore
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
+pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
     if code == 0 {
         ptr::null_mut()
     } else {

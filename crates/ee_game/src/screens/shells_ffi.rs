@@ -239,8 +239,7 @@ pub unsafe extern "C" fn ee_screens_shell_new(
 ///
 /// # Safety
 /// `state` and `over` are the shell's members; `args` holds `n` words (or is NULL with `n` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_make(
+pub unsafe fn ee_screens_shell_make(
     state: *mut *mut EeScreensShell,
     over: *mut u64,
     kind: u32,
@@ -262,8 +261,7 @@ pub unsafe extern "C" fn ee_screens_shell_make(
 ///
 /// # Safety
 /// `f` is NULL or four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64 {
+pub unsafe fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64 {
     let Some(s) = shells().get(&(ctl as usize)).copied() else {
         return 0;
     };
@@ -317,8 +315,7 @@ pub unsafe extern "C" fn ee_screens_shell_op(s: *const EeScreensShell, op: u32, 
 ///
 /// # Safety
 /// `s` is NULL or a live shell.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_name(s: *const EeScreensShell) -> *const c_char {
+pub unsafe fn ee_screens_shell_name(s: *const EeScreensShell) -> *const c_char {
     // SAFETY: the contract
     unsafe { s.as_ref() }.map_or(c"EEUIShell".as_ptr(), |s| s.kind.name().as_ptr())
 }
@@ -327,8 +324,7 @@ pub unsafe extern "C" fn ee_screens_shell_name(s: *const EeScreensShell) -> *con
 ///
 /// # Safety
 /// `s` is NULL or a shell made by `ee_screens_shell_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shell_free(s: *mut EeScreensShell) {
+pub unsafe fn ee_screens_shell_free(s: *mut EeScreensShell) {
     if s.is_null() {
         return;
     }

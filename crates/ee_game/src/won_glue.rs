@@ -10,7 +10,7 @@ use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use ee_won_lobby::eeglue::{EeWonEeGlueHostFn, EeWonEeGlueOp as Op};
+use ee_won_lobby::eeglue::EeWonEeGlueOp as Op;
 use ee_won_lobby::gluesplit::Out;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -294,8 +294,7 @@ pub(crate) fn init_won_glue() {
 }
 
 /// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
-#[no_mangle]
-pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
+pub fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
     #[cfg(not(test))]
     {
         SERVER_NEW.store(server_new.map_or(0, |f| f as usize), Ordering::Release);
@@ -320,18 +319,6 @@ pub extern "C" fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()
     }
     #[cfg(test)]
     let _ = server_new;
-}
-
-/// `ee_won_eeglue_set_game_host(host)` with the field ops bound to the game's records, every op first answered by
-/// the game host layer ([`host`]: EELobbyGlueHost.cpp's cases on the game's Rust objects, R6 WON lobby and network
-/// round 45), and the lobby's sounds' host (the sounds' ops are all the game's Rust: [`sound_host`]).
-#[no_mangle]
-pub extern "C" fn ee_app_won_glue_set_game_host(host: EeWonEeGlueHostFn) {
-    ee_won_lobby::gluesplit::set_field_layer(field);
-    CPP_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
-    ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
-    ee_won_lobby::eegame::set_game_layer(eegame_layer);
-    ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(host.map(|_| glue_host as GlueFn));
 }
 
 /// The EE game host's ops on the game (EELobbyGlueHost.cpp's EELobbyGameHost cases until R6 WON lobby and network
@@ -370,8 +357,7 @@ static ADDRESSES: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new(
 static PLAYER_COLOR: std::sync::Mutex<[f32; 3]> = std::sync::Mutex::new([0.0; 3]);
 
 /// `EEIsLobbyOpen()` (`which` 0) or `EELobbyIsShown()` (1).
-#[no_mangle]
-pub extern "C" fn ee_app_won_lobby_state(which: i32) -> bool {
+pub fn ee_app_won_lobby_state(which: i32) -> bool {
     if which == 0 { &LOBBY_OPEN } else { &LOBBY_SHOWN }.load(Ordering::Acquire)
 }
 

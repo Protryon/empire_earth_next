@@ -77,8 +77,7 @@ fn sounds(m: P) -> (P, u32) {
 }
 
 /// `ClearSounds()` (the manager's destructor): every sound dropped, the vector freed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_clear(manager: *mut c_void) {
+pub fn ee_gamecpp_ambient_clear(manager: *mut c_void) {
     drop(take_sounds(manager as P));
 }
 
@@ -243,8 +242,7 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 
 /// `Load`: the sound records from the file into their slots (a negative slot is unused) and the random generator
 /// seeded with the time -> the last read's status.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_void) -> c_long {
     let (m, f) = (manager as P, file as P);
     let mut count: c_ulong = 0;
     let mut read: c_ulong = 0;
@@ -356,8 +354,7 @@ fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_v
 }
 
 /// `AddTree`: a visible tree counted and, while no forest type is known, the AI forest's at the unit.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
+pub fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     // SAFETY: the analyzer's counts, the caller's (no C++ call writes them)
     let c = unsafe { &mut *counts };
     c.mNumTrees += 1;

@@ -199,8 +199,7 @@ mod ffi {
     ///
     /// # Safety
     /// `map` is the C++ object under construction.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_map_construct(map: *mut c_void, scale: f32) {
+    pub unsafe fn ee_rts_map_construct(map: *mut c_void, scale: f32) {
         let lock = ee_base::ts::ee_ts_section_new().cast::<c_void>();
         unsafe { construct(rts_of(map as usize), objects_of(map as usize), scale, lock) }
     }
@@ -209,8 +208,7 @@ mod ffi {
     ///
     /// # Safety
     /// `map` is the C++ object being destroyed.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_map_destruct(map: *mut c_void) {
+    pub unsafe fn ee_rts_map_destruct(map: *mut c_void) {
         // SAFETY: the map's record
         let o = unsafe { &mut *objects_of(map as usize) };
         delete_tiles(o);

@@ -1443,8 +1443,7 @@ pub(crate) unsafe fn seel_host(op: u32, p: *const *mut c_void, i: *mut i32, f: *
 ///
 /// # Safety
 /// `id` and `index` are the caller's counters, `form` the live editor form.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulong, form: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulong, form: *mut c_void) -> *mut c_void {
     let mut panel = SeupPanel::default();
     unsafe { upgrade_panel(&mut cpp, &mut seupx, &mut panel, id, index, form as usize) };
     Box::into_raw(Box::new(panel)).cast()
@@ -1454,8 +1453,7 @@ pub unsafe extern "C" fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulo
 ///
 /// # Safety
 /// `panel` comes from `ee_screens_seup_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_void) {
+pub unsafe fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_void) {
     // a copy: no Rust reference into the box across the C++ call
     let p = unsafe { (*(panel as *const SeupPanel)).clone() };
     upgrade_panel_show(&mut seupx, &p, unit as usize);
@@ -1465,8 +1463,7 @@ pub unsafe extern "C" fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_v
 ///
 /// # Safety
 /// `panel` comes from `ee_screens_seup_new` and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_free(panel: *mut c_void) {
+pub unsafe fn ee_screens_seup_free(panel: *mut c_void) {
     let p = unsafe { Box::from_raw(panel as *mut SeupPanel) };
     upgrade_panel_free(&mut seupx, &p);
 }

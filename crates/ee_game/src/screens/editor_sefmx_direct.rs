@@ -1368,8 +1368,7 @@ fn shell_radio(kind: u32, a: &[i64], ints: [i32; 3], form: usize, r: [f32; 4], t
 
 /// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
 /// (`EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT`, the C++'s).
-#[no_mangle]
-pub extern "C" fn ee_screens_sefx_text() -> *const c_char {
+pub fn ee_screens_sefx_text() -> *const c_char {
     let mut t = SEFX_TEXT.lock().unwrap_or_else(|e| e.into_inner());
     if t.is_empty() {
         t.push(0);

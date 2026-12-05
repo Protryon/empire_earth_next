@@ -275,20 +275,17 @@ fn host() -> impl FnMut(u32, [usize; 3], [i64; 4]) -> i64 {
 }
 
 /// `EESELoadThread::EESELoadThread(editor, priority)`.
-#[no_mangle]
-pub extern "C" fn ee_screens_selt_construct(thread: *mut c_void, editor: *mut c_void, priority: c_long) {
+pub fn ee_screens_selt_construct(thread: *mut c_void, editor: *mut c_void, priority: c_long) {
     construct(&mut host(), thread as usize, editor as usize, priority as i64);
 }
 
 /// `EESELoadThread::~EESELoadThread()`.
-#[no_mangle]
-pub extern "C" fn ee_screens_selt_destroy(thread: *mut c_void) {
+pub fn ee_screens_selt_destroy(thread: *mut c_void) {
     destroy(&mut host(), thread as usize);
 }
 
 /// `EESELoadThread::Main(thread)` (the thread procedure).
-#[no_mangle]
-pub extern "C" fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
+pub fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
     main(&mut host(), thread as usize)
 }
 

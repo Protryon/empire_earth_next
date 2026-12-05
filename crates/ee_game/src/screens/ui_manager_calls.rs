@@ -249,45 +249,13 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
 mod ffi {
     use crate::screens::game_cpp::Ffi;
 
-    /// `EECreateGameEvent(form, id)`: the event (a `UIEvent*`) or 0.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_game_event(form: usize, id: u32) -> usize {
-        super::game_event(&mut Ffi, form, id)
-    }
-    /// `EECreateFormEvent(manager, id)`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_form_event(id: u32) -> usize {
-        super::form_event(&mut Ffi, id)
-    }
-    /// `EECreateWonNetServerSelectEvent(form, id)`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_wns_event(id: u32) -> usize {
-        super::wns_event(&mut Ffi, id)
-    }
     /// `EEUIManager::CreateScenarioEditor` (`manager` the `EEUIManager*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_create_editor(manager: usize) {
+    pub fn ee_screens_um_create_editor(manager: usize) {
         super::create_editor(&mut Ffi, manager)
     }
     /// `EEUIManager::DeleteScenarioEditor`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_delete_editor(manager: usize) {
+    pub fn ee_screens_um_delete_editor(manager: usize) {
         super::delete_editor(&mut Ffi, manager)
-    }
-    /// `EEUIManager::CreateForm` (`data` the `UIDbDataForms*`): the form (a `UIForm*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_create_form(manager: usize, data: usize) -> usize {
-        super::create_form(&mut Ffi, manager, data)
-    }
-    /// `EEUIManager::CreateUserDefinedBackground` (`table` the `UIBackgroundTable*`): a `UIBackground*` or 0.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_create_background(manager: usize, table: usize) -> usize {
-        super::create_background(&mut Ffi, manager, table)
-    }
-    /// `EEUIManager::CreateUserDefinedControl` (`table` the `UIControlsTable*`): a `UIControl*` or 0.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_um_create_control(manager: usize, table: usize) -> usize {
-        super::create_control(&mut Ffi, manager, table)
     }
 }
 

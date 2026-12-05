@@ -200,8 +200,7 @@ pub unsafe fn ee_gamecpp_posix_sim_skip(argc: c_int, argv: *const *const c_char)
 /// # Safety
 /// `argv` holds `argc` NUL-ended arguments (the C library's).
 #[cfg(unix)]
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_main(argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe fn ee_game_main(argc: c_int, argv: *const *const c_char) -> c_int {
     let mut argc = argc;
     // SAFETY: the caller's arguments
     let skip = unsafe { ee_gamecpp_posix_sim_skip(argc, argv) };
@@ -336,8 +335,7 @@ fn smoke_test() -> c_int {
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
+pub fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
     if height <= 768 || height == 0 {
         return width;
     }

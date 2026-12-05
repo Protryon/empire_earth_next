@@ -173,8 +173,7 @@ fn local_player() -> c_long {
 ///
 /// # Safety
 /// `host` is live and its callbacks valid; the caller holds the world as the simulation's step does.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_cheat_sweep(host: *const EeAppCheatSweepHost) {
+pub unsafe fn ee_app_capture_cheat_sweep(host: *const EeAppCheatSweepHost) {
     if !capture::ee_app_capture_active() || host.is_null() {
         return;
     }

@@ -22,8 +22,7 @@ use super::{ptr, P};
 const CG_CONTAGION_NEW: i64 = 4;
 
 /// EE_CONTAGION_WORLD_REFERENCE: the unit referenced (`add`) or dereferenced.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
+pub fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
     if add != 0 {
         super::unit_reference(unit as P);
     } else {
@@ -33,8 +32,7 @@ pub extern "C" fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
 }
 
 /// EE_CONTAGION_WORLD_MARK: the calamity's class flags set on (`set`) or cleared from the unit's complex unit.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) -> i64 {
+pub fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) -> i64 {
     let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let class = crate::gamecpp::records::cal_links(calamity as P).mClass as P;
     // SAFETY: the calamity's live class's record (`mClass->mClassFlags`)
@@ -58,8 +56,7 @@ fn near_area(at: Ge3DPoint, radius: f32) -> [c_long; 4] {
 
 /// EE_CONTAGION_WORLD_NEAR (GetUnitsInArea): the units in the square of the radius around the unit, unless it is
 /// inside a carrier.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i64 {
+pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i64 {
     let cx = unit as P;
     let mut at = Ge3DPoint::default();
     crate::gamecpp::gameops_direct::un_position(cx, &[ptr(&mut at)], &[]);
@@ -78,8 +75,7 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
 }
 
 /// EE_CONTAGION_WORLD_IMMUNE: the unit is immune (its effect 3 played on it, CONT's record first).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
+pub fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
     let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let mut effect: P = 0;
     if crate::gamecpp::gameops_direct::cx_get_effect(cx, &[3, ptr(&mut effect)], &[]) == 0 {
@@ -101,8 +97,7 @@ pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
 }
 
 /// EE_CONTAGION_WORLD_CALAMITY_INDEX: the calamity's index in the manager (-1: none).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
+pub fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
     let mut index: c_long = 0;
     let manager = super::calamity_objects::calamity_manager() as *mut c_void;
     // SAFETY: the live manager and calamity; `index` writable
@@ -116,8 +111,7 @@ pub extern "C" fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
 }
 
 /// EE_CALAMITY_IO_CLASS: the class saved by id, or read by id and looked up.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
+pub fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
     let (c, f) = (calamity as P, file as P);
     let links = crate::gamecpp::records::cal_links(c);
     if !loading {
@@ -133,13 +127,7 @@ pub extern "C" fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut
 }
 
 /// EE_CALAMITY_IO_TILE_X / _Y: the place holder's coordinate saved as a long, or read into it.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_io_tile(
-    calamity: *mut c_void,
-    file: *mut c_void,
-    loading: bool,
-    y: bool,
-) -> c_long {
+pub fn ee_gamecpp_calamity_io_tile(calamity: *mut c_void, file: *mut c_void, loading: bool, y: bool) -> c_long {
     let tile = |c: P| {
         let t = &mut crate::gamecpp::records::cal_tail(c).mTilePlaceHolder1;
         if y {

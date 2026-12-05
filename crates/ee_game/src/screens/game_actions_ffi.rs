@@ -554,8 +554,7 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
 ///
 /// # Safety
 /// `r` is the action's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_init(r: *mut EeScreensGaFields, kind: u32) {
+pub unsafe fn ee_screens_ga_init(r: *mut EeScreensGaFields, kind: u32) {
     unsafe { (*r).mKind = kind };
     unsafe { with(r, |g| g.init()) }
 }
@@ -564,8 +563,7 @@ pub unsafe extern "C" fn ee_screens_ga_init(r: *mut EeScreensGaFields, kind: u32
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_free(r: *mut EeScreensGaFields) {
+pub unsafe fn ee_screens_ga_free(r: *mut EeScreensGaFields) {
     unsafe { with(r, |g| g.free()) }
 }
 
@@ -581,9 +579,8 @@ pub unsafe extern "C" fn ee_screens_ga_run(r: *mut EeScreensGaFields) {
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_screens_ga_click_execute(
+pub unsafe fn ee_screens_ga_click_execute(
     r: *mut EeScreensGaFields,
     x: f32,
     y: f32,
@@ -600,8 +597,7 @@ pub unsafe extern "C" fn ee_screens_ga_click_execute(
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_select_at_mouse(r: *mut EeScreensGaFields, modifiers: u32) {
+pub unsafe fn ee_screens_ga_select_at_mouse(r: *mut EeScreensGaFields, modifiers: u32) {
     unsafe { with(r, |g| g.select_at_mouse(modifiers)) }
 }
 
@@ -609,8 +605,7 @@ pub unsafe extern "C" fn ee_screens_ga_select_at_mouse(r: *mut EeScreensGaFields
 ///
 /// # Safety
 /// As `ee_screens_ga_init`; `rect` lives for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_select_units(
+pub unsafe fn ee_screens_ga_select_units(
     r: *mut EeScreensGaFields,
     rect: *const c_void,
     flags: i32,
@@ -624,8 +619,7 @@ pub unsafe extern "C" fn ee_screens_ga_select_units(
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_build(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub unsafe fn ee_screens_ga_build(r: *mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.build(x, y)) }
 }
 
@@ -633,8 +627,7 @@ pub unsafe extern "C" fn ee_screens_ga_build(r: *mut EeScreensGaFields, x: f32, 
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_build_gate(r: *mut EeScreensGaFields, x: f32, y: f32, side: i32) {
+pub unsafe fn ee_screens_ga_build_gate(r: *mut EeScreensGaFields, x: f32, y: f32, side: i32) {
     unsafe { with(r, |g| g.build_gate(x, y, side)) }
 }
 
@@ -642,8 +635,7 @@ pub unsafe extern "C" fn ee_screens_ga_build_gate(r: *mut EeScreensGaFields, x: 
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_build_wall(r: *mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
+pub unsafe fn ee_screens_ga_build_wall(r: *mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
     unsafe { with(r, |g| g.build_wall(x0, y0, x1, y1)) }
 }
 
@@ -651,8 +643,7 @@ pub unsafe extern "C" fn ee_screens_ga_build_wall(r: *mut EeScreensGaFields, x0:
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_cast(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub unsafe fn ee_screens_ga_cast(r: *mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.cast((x, y))) }
 }
 
@@ -660,8 +651,7 @@ pub unsafe extern "C" fn ee_screens_ga_cast(r: *mut EeScreensGaFields, x: f32, y
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_check(r: *mut EeScreensGaFields, x: f32, y: f32) -> i32 {
+pub unsafe fn ee_screens_ga_check(r: *mut EeScreensGaFields, x: f32, y: f32) -> i32 {
     unsafe { with(r, |g| g.check((x, y))) }
 }
 
@@ -669,8 +659,7 @@ pub unsafe extern "C" fn ee_screens_ga_check(r: *mut EeScreensGaFields, x: f32, 
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_set_location(r: *mut EeScreensGaFields, x: i32, y: i32) {
+pub unsafe fn ee_screens_ga_set_location(r: *mut EeScreensGaFields, x: i32, y: i32) {
     unsafe { with(r, |g| g.set_location(x, y)) }
 }
 
@@ -678,8 +667,7 @@ pub unsafe extern "C" fn ee_screens_ga_set_location(r: *mut EeScreensGaFields, x
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_set_unit(r: *mut EeScreensGaFields, unit: *mut c_void) {
+pub unsafe fn ee_screens_ga_set_unit(r: *mut EeScreensGaFields, unit: *mut c_void) {
     unsafe { with(r, |g| g.set_unit(unit as usize)) }
 }
 
@@ -687,8 +675,7 @@ pub unsafe extern "C" fn ee_screens_ga_set_unit(r: *mut EeScreensGaFields, unit:
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_scroll_update(r: *mut EeScreensGaFields, x: f32, y: f32) -> bool {
+pub unsafe fn ee_screens_ga_scroll_update(r: *mut EeScreensGaFields, x: f32, y: f32) -> bool {
     unsafe { with(r, |g| g.scroll_update((x, y))) }
 }
 
@@ -696,8 +683,7 @@ pub unsafe extern "C" fn ee_screens_ga_scroll_update(r: *mut EeScreensGaFields, 
 ///
 /// # Safety
 /// As `ee_screens_ga_init`; `rect` lives for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_select_in_rectangle(r: *mut EeScreensGaFields, rect: *const c_void) {
+pub unsafe fn ee_screens_ga_select_in_rectangle(r: *mut EeScreensGaFields, rect: *const c_void) {
     unsafe { with(r, |g| g.select_in_rectangle(rect as usize)) }
 }
 
@@ -721,8 +707,7 @@ pub unsafe extern "C" fn ee_screens_ga_paint_set_area(
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_upgrade_begin(
+pub unsafe fn ee_screens_ga_upgrade_begin(
     r: *mut EeScreensGaFields,
     unit: *mut c_void,
     improvement: i32,

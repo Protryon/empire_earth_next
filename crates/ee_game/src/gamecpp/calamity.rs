@@ -1575,7 +1575,6 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
 ///
 /// # Safety
 /// `ctx` is the run's host (calamity_io.rs `CalHost`), the pointers valid for the call.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_calamity_call(
     ctx: *mut c_void,
     state: *mut EeCalamityState,
@@ -1602,8 +1601,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_call(
 ///
 /// # Safety
 /// `calamity` is a live `EECalamity`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeCalamityState {
+pub unsafe fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeCalamityState {
     let mut s = EeCalamityState::default();
     state_from(calamity as P, &mut s);
     s
@@ -1613,8 +1611,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeC
 ///
 /// # Safety
 /// As [`ee_gamecpp_calamity_state`]; `state` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_set_state(state: *const EeCalamityState, calamity: *mut c_void) {
+pub unsafe fn ee_gamecpp_calamity_set_state(state: *const EeCalamityState, calamity: *mut c_void) {
     // SAFETY: the caller's contract
     state_to(unsafe { &*state }, calamity as P);
 }

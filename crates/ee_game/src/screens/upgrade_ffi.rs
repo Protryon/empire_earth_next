@@ -28,8 +28,7 @@ pub extern "C" fn ee_screens_upgrade_button_up(call: *mut c_void) {
 }
 
 /// `EEUIBUpgrade::GetCanUpgrade`: `unit` gets the unit it stores (left alone when none).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_upgrade_can_upgrade(call: *mut c_void, unit: *mut i64) -> bool {
+pub unsafe fn ee_screens_upgrade_can_upgrade(call: *mut c_void, unit: *mut i64) -> bool {
     let (can, stored) = upgrade::can_upgrade(&mut Call(call));
     if let Some(u) = stored {
         *unit = u;
@@ -38,8 +37,7 @@ pub unsafe extern "C" fn ee_screens_upgrade_can_upgrade(call: *mut c_void, unit:
 }
 
 /// `EEUIBUpgrade::GetDisabled`.
-#[no_mangle]
-pub extern "C" fn ee_screens_upgrade_disabled(call: *mut c_void) -> bool {
+pub fn ee_screens_upgrade_disabled(call: *mut c_void) -> bool {
     upgrade::disabled(&mut Call(call))
 }
 
@@ -59,8 +57,7 @@ pub extern "C" fn ee_screens_upgrade_mouse_r_up(call: *mut c_void) -> i64 {
 }
 
 /// `EEUIBUpgrade::UpdateCost` (the call's out text is the new cost).
-#[no_mangle]
-pub extern "C" fn ee_screens_upgrade_update_cost(call: *mut c_void) {
+pub fn ee_screens_upgrade_update_cost(call: *mut c_void) {
     upgrade::update_cost(&mut Call(call));
 }
 

@@ -264,8 +264,7 @@ use ee_base::fs::cppfile as f;
 ///
 /// # Safety
 /// The arguments as each op of `EeNetClOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_client_host(
+pub unsafe fn ee_lle_ne_client_host(
     _client: *mut c_void,
     op: EeNetClOp,
     a: usize,
@@ -324,8 +323,7 @@ pub unsafe extern "C" fn ee_lle_ne_client_host(
 ///
 /// # Safety
 /// The arguments as each op of `EeNetSvOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_server_host(
+pub unsafe fn ee_lle_ne_server_host(
     _server: *mut c_void,
     op: EeNetSvOp,
     a: usize,
@@ -385,15 +383,7 @@ pub unsafe extern "C" fn ee_lle_ne_server_host(
 ///
 /// # Safety
 /// `server` is the C++ `NESynchronousServer`; the arguments as each op of `EeNetMmOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_mm_host(
-    server: *mut c_void,
-    op: EeNetMmOp,
-    a: usize,
-    b: usize,
-    c: usize,
-    _d: usize,
-) -> isize {
+pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b: usize, c: usize, _d: usize) -> isize {
     use EeNetMmOp as O;
     // SAFETY: the function's contract (each op's pointers)
     unsafe {
@@ -521,8 +511,7 @@ pub fn queue_host_safe(ctx: usize, op: EeNetQOp, a: usize, b: usize, c: usize, d
 ///
 /// # Safety
 /// The arguments as each op of `EeNetQOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_queue_host(
+pub unsafe fn ee_lle_ne_queue_host(
     _owner: *mut c_void,
     op: EeNetQOp,
     a: usize,

@@ -202,8 +202,7 @@ pub fn log(text: &[u8]) {
 ///
 /// # Safety
 /// `text` is NUL ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_log(text: *const c_char) {
+pub unsafe fn ee_cp_engine_log(text: *const c_char) {
     if !text.is_null() {
         // SAFETY: the caller's contract
         log(unsafe { CStr::from_ptr(text) }.to_bytes());
@@ -340,32 +339,27 @@ fn entry_ptr(k: Option<usize>) -> *const EeCpAiEntry {
 }
 
 /// `EECPEngineChoiceCount`: 2 + the manifest's entries.
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_choice_count() -> u64 {
+pub fn ee_cp_engine_choice_count() -> u64 {
     CHOICE_FIRST_AI + ais().entries.len() as u64
 }
 
 /// The manifest's entries (EE-SIM's list of ids).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_ai_count() -> usize {
+pub fn ee_cp_engine_ai_count() -> usize {
     ais().entries.len()
 }
 
 /// The manifest's entry `k` (NULL past them).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_ai_at(k: usize) -> *const EeCpAiEntry {
+pub fn ee_cp_engine_ai_at(k: usize) -> *const EeCpAiEntry {
     entry_ptr((k < ais().entries.len()).then_some(k))
 }
 
 /// `EECPAIByChoice` (NULL: random or out of range; choice 0: the "classic" AI, NULL when the manifest marks none).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_by_choice(choice: u64) -> *const EeCpAiEntry {
+pub fn ee_cp_engine_by_choice(choice: u64) -> *const EeCpAiEntry {
     entry_ptr(by_choice(choice))
 }
 
 /// `EECPClassicAI` (NULL: none).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_classic() -> *const EeCpAiEntry {
+pub fn ee_cp_engine_classic() -> *const EeCpAiEntry {
     entry_ptr(classic())
 }
 
@@ -373,8 +367,7 @@ pub extern "C" fn ee_cp_engine_classic() -> *const EeCpAiEntry {
 ///
 /// # Safety
 /// `id` points to `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const EeCpAiEntry {
+pub unsafe fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const EeCpAiEntry {
     let id = if id.is_null() || len == 0 {
         &[][..]
     } else {
@@ -388,8 +381,7 @@ pub unsafe extern "C" fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const
 ///
 /// # Safety
 /// `name` is NUL ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_choice_by_name(name: *const c_char) -> i64 {
+pub unsafe fn ee_cp_engine_choice_by_name(name: *const c_char) -> i64 {
     // SAFETY: the caller's contract
     choice_by_name(unsafe { CStr::from_ptr(name) }.to_bytes())
 }
@@ -483,8 +475,7 @@ pub fn folder_hash() -> u32 {
 }
 
 /// `EECPAIFolderHash`
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_folder_hash() -> u32 {
+pub fn ee_cp_engine_folder_hash() -> u32 {
     folder_hash()
 }
 
@@ -510,8 +501,7 @@ fn overrides() -> &'static [i64] {
 }
 
 /// `EECPEngineResolve`: the choice a computer player of lobby slot `slot` plays with (seat.rs).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_resolve(choice: u64, seed: u64, slot: u64, player_id: u64) -> u64 {
+pub fn ee_cp_engine_resolve(choice: u64, seed: u64, slot: u64, player_id: u64) -> u64 {
     let o = overrides();
     let random: Vec<bool> = ais().entries.iter().take(MAX_AIS).map(|a| a.random).collect();
     seat::resolve(choice, seed, slot, player_id, o, &random)

@@ -270,15 +270,7 @@ pub unsafe extern "C" fn ee_screens_seun_free(tab: *mut EeScreensSeUnit) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL); `p` is what the member takes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seun_call(
-    tab: *const EeScreensSeUnit,
-    what: u32,
-    a: i32,
-    x: f32,
-    y: f32,
-    p: *mut c_void,
-) {
+pub unsafe fn ee_screens_seun_call(tab: *const EeScreensSeUnit, what: u32, a: i32, x: f32, y: f32, p: *mut c_void) {
     if tab.is_null() {
         return;
     }
@@ -313,8 +305,7 @@ pub unsafe extern "C" fn ee_screens_seun_call(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32 {
+pub unsafe fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32 {
     if tab.is_null() {
         return 0;
     }
@@ -341,8 +332,7 @@ pub unsafe extern "C" fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: 
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seun_handle(tab: *const EeScreensSeUnit, what: u32) -> *mut c_void {
+pub unsafe fn ee_screens_seun_handle(tab: *const EeScreensSeUnit, what: u32) -> *mut c_void {
     if tab.is_null() {
         return core::ptr::null_mut();
     }
@@ -357,8 +347,7 @@ pub unsafe extern "C" fn ee_screens_seun_handle(tab: *const EeScreensSeUnit, wha
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seun_set_under_mouse(tab: *const EeScreensSeUnit, unit: i32) {
+pub unsafe fn ee_screens_seun_set_under_mouse(tab: *const EeScreensSeUnit, unit: i32) {
     if !tab.is_null() {
         unsafe { &(*tab).0 }.under_mouse.set(unit);
     }
@@ -368,8 +357,7 @@ pub unsafe extern "C" fn ee_screens_seun_set_under_mouse(tab: *const EeScreensSe
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seun_angle(tab: *const EeScreensSeUnit) -> f32 {
+pub unsafe fn ee_screens_seun_angle(tab: *const EeScreensSeUnit) -> f32 {
     if tab.is_null() {
         return 0.0;
     }

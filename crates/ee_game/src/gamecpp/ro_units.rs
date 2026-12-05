@@ -43,8 +43,7 @@ pub fn lists_view() -> EeGfxRfilFrame {
 
 /// The raster table's `bar_set`: the bar rhombus `which` (0 the fill, 1 its back) given a rectangle and four
 /// vertex colours, each kept when null.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
+pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
     if !rect.is_null() {
         h(O::RuBarSetRect, 0, &[which as i64, pa(rect as P)]);
     }
@@ -58,13 +57,7 @@ pub extern "C" fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, co
 ///
 /// # Safety
 /// `lines` holds `count` (at most 64) lines.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ru_screen_lines(
-    lines: *const EeGfxScreenLine,
-    count: u32,
-    start_u: f32,
-    end_u: f32,
-) -> i32 {
+pub unsafe fn ee_gamecpp_ru_screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
     for i in 0..count as usize {
         // SAFETY: the function's contract
         let line = unsafe { &*lines.add(i) };
@@ -83,8 +76,7 @@ pub unsafe extern "C" fn ee_gamecpp_ru_screen_lines(
 /// # Safety
 /// `text` is NUL-terminated; `view` and `strip` are valid.
 #[allow(clippy::too_many_arguments)]
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ru_label(
+pub unsafe fn ee_gamecpp_ru_label(
     text: *const u8,
     x: f32,
     y: f32,
@@ -201,8 +193,7 @@ pub extern "C" fn ee_gamecpp_ru_load_media() {
 }
 
 /// EEROUnits::ReleaseMedia: the bar rhombi, the line batch, then ee_gfx's textures, ring and selection models.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ru_release_media() {
+pub fn ee_gamecpp_ru_release_media() {
     h(O::RuBarDelete, 0, &[1]);
     h(O::RuBarDelete, 0, &[0]);
     h(O::RuLinesDelete, 0, &[]);

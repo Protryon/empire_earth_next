@@ -441,8 +441,7 @@ pub fn direct(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 /// `EESEDiplomacyShow` (the shell's `gEEUIShellDiplomacyShow`, ee/EEUIShell.h): `button`'s bitmaps and help for
 /// `state`.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_screens_sepl_diplomacy_show(button: *mut core::ffi::c_void, state: c_ulong, help: bool) {
+pub fn ee_screens_sepl_diplomacy_show(button: *mut core::ffi::c_void, state: c_ulong, help: bool) {
     diplomacy_show(&mut sepx_statement, button as usize, state, help);
 }
 
@@ -509,8 +508,7 @@ pub fn brush_group_free(x: &mut Sepx, g: &EeScreensSeBrushGroup) {
 /// # Safety
 /// `group` is the C++ group being destroyed.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sebr_group_free(group: *const EeScreensSeBrushGroup) {
+pub unsafe fn ee_screens_sebr_group_free(group: *const EeScreensSeBrushGroup) {
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
         let p = p.map(|v| v as *mut core::ffi::c_void);
         // SAFETY: the group's live controls
@@ -525,8 +523,7 @@ pub unsafe extern "C" fn ee_screens_sebr_group_free(group: *const EeScreensSeBru
 /// # Safety
 /// `group` is the C++ group under construction, `index` its caller's index, `form` and `font` live.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sebr_group_new(
+pub unsafe fn ee_screens_sebr_group_new(
     group: *mut EeScreensSeBrushGroup,
     index: *mut c_ulong,
     x: f32,
@@ -552,13 +549,7 @@ pub unsafe extern "C" fn ee_screens_sebr_group_new(
 /// # Safety
 /// `group` is a live C++ group.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sebr_group_highlight(
-    group: *mut EeScreensSeBrushGroup,
-    x: f32,
-    y: f32,
-    centered: bool,
-) {
+pub unsafe fn ee_screens_sebr_group_highlight(group: *mut EeScreensSeBrushGroup, x: f32, y: f32, centered: bool) {
     // SAFETY: the contract
     brush_group_highlight(unsafe { &mut *group }, x, y, centered);
 }

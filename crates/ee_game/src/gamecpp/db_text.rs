@@ -305,8 +305,7 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_load_rules(path: *mut c_void) {
+pub fn ee_gamecpp_db_load_rules(path: *mut c_void) {
     set_text_path(path as P, b"db\\");
     let res = with_content(|c| ee_data::ffi::game_rules_mut().load(c));
     if let Err(err) = res {
@@ -317,8 +316,7 @@ pub extern "C" fn ee_gamecpp_db_load_rules(path: *mut c_void) {
 }
 
 /// EEDumpRules: EE_DUMP_CONTENT's rules dump (after the db tables are loaded).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_dump_rules() {
+pub fn ee_gamecpp_db_dump_rules() {
     let Some(file) = dump_file() else {
         return;
     };

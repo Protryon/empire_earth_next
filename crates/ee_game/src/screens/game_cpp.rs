@@ -98,8 +98,7 @@ out_types!(
 ///
 /// # Safety
 /// `out` is an `EeScreensShimOut` of a live `Vec<u8>`; `text` holds `length` bytes (or `length` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_shim_out(out: *mut c_void, text: *const u8, length: usize) {
+pub unsafe fn ee_screens_shim_out(out: *mut c_void, text: *const u8, length: usize) {
     if out.is_null() || text.is_null() || length == 0 {
         return;
     }

@@ -137,19 +137,12 @@ pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
 pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
-    /// `EEUISCIFormManager::Clear`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sci_clear(m: usize) {
-        super::clear(&mut Ffi, m)
-    }
     /// `EEUISCIFormManager::DeleteObjects`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sci_delete_objects(m: usize) {
+    pub fn ee_screens_sci_delete_objects(m: usize) {
         super::delete_objects(&mut Ffi, m)
     }
     /// `EEUISCIFormManager::Get`: the manager (an `EEUISCIFormManager*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sci_get() -> usize {
+    pub fn ee_screens_sci_get() -> usize {
         super::get(&mut Ffi)
     }
     /// `EEUISCIFormManager::OpenMap`.
@@ -173,8 +166,7 @@ pub(crate) mod ffi {
         super::has_media(&mut Ffi, m)
     }
     /// `EEUISCIFormManager::SetBlinking`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sci_set_blinking(blinking: bool) {
+    pub fn ee_screens_sci_set_blinking(blinking: bool) {
         super::set_blinking(&mut Ffi, blinking)
     }
 }

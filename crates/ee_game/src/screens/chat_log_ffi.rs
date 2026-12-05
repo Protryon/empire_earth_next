@@ -110,8 +110,7 @@ fn entry<'a>(entry: usize) -> &'a mut EeScreensChatEntry {
 }
 
 /// `new EEChatLogEntry{colour, name, text, kind, time}` (`EEUserInterface::AddChatLogEntry`) -> the entry.
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_new(
+pub fn ee_screens_chat_entry_new(
     head: EeScreensChatLogHead,
     name: *const core::ffi::c_char,
     text: *const core::ffi::c_char,
@@ -121,15 +120,13 @@ pub extern "C" fn ee_screens_chat_entry_new(
 
 /// `new EEChatLogEntry` (the dialog log's: white, no name or text, kind and time 0; the original left the kind and
 /// time unset) -> the entry.
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_blank() -> usize {
+pub fn ee_screens_chat_entry_blank() -> usize {
     let head = EeScreensChatLogHead { colour: [1.0; 3], kind: 0, time: 0 };
     ee_screens_chat_entry_new(head, core::ptr::null(), core::ptr::null()) as usize
 }
 
 /// The entry's text set from NUL-terminated bytes.
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_set_text(e: usize, text: *const core::ffi::c_char) {
+pub fn ee_screens_chat_entry_set_text(e: usize, text: *const core::ffi::c_char) {
     let e = entry(e);
     // SAFETY: made by c_text
     drop(unsafe { std::ffi::CString::from_raw(e.text) });
@@ -137,20 +134,17 @@ pub extern "C" fn ee_screens_chat_entry_set_text(e: usize, text: *const core::ff
 }
 
 /// The entry's kind (`mType`).
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_set_kind(e: usize, kind: u32) {
+pub fn ee_screens_chat_entry_set_kind(e: usize, kind: u32) {
     entry(e).head.kind = kind;
 }
 
 /// The entry's kind (`mType`).
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_kind(e: usize) -> i64 {
+pub fn ee_screens_chat_entry_kind(e: usize) -> i64 {
     entry(e).head.kind as i64
 }
 
 /// The entry added to the chat log (the original's `EEUIECLEFormManager::AddEntry`).
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_log(e: usize) {
+pub fn ee_screens_chat_entry_log(e: usize) {
     let e = entry(e);
     // SAFETY: made by c_text
     let (name, text) = unsafe { (core::ffi::CStr::from_ptr(e.name), core::ffi::CStr::from_ptr(e.text)) };
@@ -165,8 +159,7 @@ pub extern "C" fn ee_screens_chat_entry_log(e: usize) {
 }
 
 /// The entry freed.
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_free(e: usize) {
+pub fn ee_screens_chat_entry_free(e: usize) {
     if e == 0 {
         return;
     }
@@ -180,14 +173,12 @@ pub extern "C" fn ee_screens_chat_entry_free(e: usize) {
 }
 
 /// The dialog log's add (the shim list's second name for [`ee_screens_chat_entry_log`]).
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_add(e: usize) {
+pub fn ee_screens_chat_entry_add(e: usize) {
     ee_screens_chat_entry_log(e);
 }
 
 /// The dialog log's delete (the shim list's second name for [`ee_screens_chat_entry_free`]).
-#[no_mangle]
-pub extern "C" fn ee_screens_chat_entry_delete(e: usize) {
+pub fn ee_screens_chat_entry_delete(e: usize) {
     ee_screens_chat_entry_free(e);
 }
 

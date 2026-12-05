@@ -26,9 +26,8 @@ fn inputs() -> Inputs {
 /// `EEUIFErrorShow` (`UIManager::DisplayMessage` / `DisplayPasswordPrompt`): allocates a dialog shell form
 /// for `manager` and shows it as `kind` with the message, its alignment, the callbacks and their data, the form
 /// Cancel closes and the flag.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_screens_dialog_show(
+pub unsafe fn ee_screens_dialog_show(
     manager: *mut c_void,
     kind: u32,
     message: *const c_void,
@@ -75,25 +74,21 @@ pub unsafe extern "C" fn ee_screens_dialog_show(
 }
 
 /// The box's callback `index` (0 OK/Yes, 1 No).
-#[no_mangle]
-pub extern "C" fn ee_screens_dlg_callback(index: u32) -> usize {
+pub fn ee_screens_dlg_callback(index: u32) -> usize {
     inputs().callbacks.get(index as usize).copied().unwrap_or(0)
 }
 
 /// The callbacks' data.
-#[no_mangle]
-pub extern "C" fn ee_screens_dlg_data() -> usize {
+pub fn ee_screens_dlg_data() -> usize {
     inputs().data
 }
 
 /// The form the box's Cancel closes.
-#[no_mangle]
-pub extern "C" fn ee_screens_dlg_close_form() -> *mut c_void {
+pub fn ee_screens_dlg_close_form() -> *mut c_void {
     inputs().close as *mut c_void
 }
 
 /// The message (a `const UWideString*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_dlg_message() -> *const c_void {
+pub fn ee_screens_dlg_message() -> *const c_void {
     inputs().message as *const c_void
 }

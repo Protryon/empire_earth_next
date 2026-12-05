@@ -81,7 +81,6 @@ unsafe extern "C" fn seia_import(info: *mut c_void) {
 }
 
 /// A saved game's save message to every player, waiting up to 15 s; the save handed on.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
     // SAFETY: the pending save message
     unsafe {
@@ -91,7 +90,6 @@ pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
 }
 
 /// A scenario's save action posted, our reference dropped; the save handed on.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_save_post(action: *mut c_void) {
     // SAFETY: the pending save action
     unsafe {
@@ -120,8 +118,7 @@ unsafe extern "C" fn boot_no(copy: *mut c_void) {
 
 /// The answer `index` of the table `table` (`EE_SCREENS_QA_*`; the boot table's 0 yes, 1 no), NULL for none (the
 /// campaign editor's delete has no "no").
-#[no_mangle]
-pub extern "C" fn ee_screens_question_answer(table: u32, index: u32) -> *const c_void {
+pub fn ee_screens_question_answer(table: u32, index: u32) -> *const c_void {
     let t: &[Option<Answer>] = match table {
         EE_SCREENS_QA_SAVE_YES => &[Some(ee_screens_save_send), Some(ee_screens_save_post)],
         EE_SCREENS_QA_GO_YES => &[Some(go_resign), Some(go_restart), Some(go_to_editor), Some(go_exit)],

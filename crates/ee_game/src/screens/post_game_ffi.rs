@@ -58,7 +58,6 @@ pub(crate) fn record_colours() -> Vec<[f32; 3]> {
 
 /// The summary's line graph's value format (`EEUIPGSLineGraph::FormatXValues` for `axis` 0, the game's time,
 /// `FormatYValues` for 1) into `out` (`capacity` bytes); its length in bytes (ee_ui graphobj.rs's format).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_pgs_format(axis: c_int, value: f32, out: *mut u8, capacity: usize) -> usize {
     let text = if axis == 0 {
         crate::screens::post_game::format_x(value, crate::gamecpp::records::g_physics_saved().mGameTime as u32)

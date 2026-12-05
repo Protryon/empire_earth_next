@@ -102,8 +102,7 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
 }
 
 /// EEUpdateSavedGames: under the world's write lock, with the plane models made and a local server started.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_update_saved_games() {
+pub fn ee_gamecpp_update_saved_games() {
     h(O::WorldWriteLock, 0, &[]);
     super::startup::create_plane_models();
     h(O::EntryDeleteCommunicationsKeep, 0, &[]);

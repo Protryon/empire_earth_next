@@ -230,8 +230,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
 ///
 /// # Safety
 /// `input` points to a valid record whose host answers for the world the caller holds.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sim_driver_combat_sweep(input: *const EeSimDriverCombatSweep) {
+pub unsafe fn ee_sim_driver_combat_sweep(input: *const EeSimDriverCombatSweep) {
     // SAFETY: the caller's contract
     let h = Host(unsafe { &*input });
     // SAFETY: the caller holds the world

@@ -48,8 +48,7 @@ impl UiHost for ManagerHost {
 }
 
 /// `EEUIManager`'s constructor's work after its base, on the host's call record `call`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_manager_construct(call: *mut c_void) {
+pub fn ee_screens_ui_manager_construct(call: *mut c_void) {
     ui_manager::construct(&mut ManagerHost(call));
 }
 
@@ -58,8 +57,7 @@ pub extern "C" fn ee_screens_ui_manager_construct(call: *mut c_void) {
 ///
 /// # Safety
 /// `rec` is the live manager's record base.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
+pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
     #[cfg(not(test))]
     {
         unsafe fn create_bg(manager: usize, table: usize) -> usize {
@@ -102,35 +100,20 @@ pub unsafe extern "C" fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerF
 }
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_manager_start_editor(call: *mut c_void) {
+pub fn ee_screens_ui_manager_start_editor(call: *mut c_void) {
     ui_manager::start_scenario_editor(&mut ManagerHost(call));
-}
-
-/// `EEUIManager::UpdateKeyboard` on the host's call record `call`: its result.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_manager_update_keyboard(call: *mut c_void) -> i64 {
-    ui_manager::update_keyboard(&mut ManagerHost(call))
-}
-
-/// `EEUIManager::UpdateMouse` on the host's call record `call`: its result.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_manager_update_mouse(call: *mut c_void) -> i64 {
-    ui_manager::update_mouse(&mut ManagerHost(call))
 }
 
 // ---- the UI thread's calls of other units' functions whose bodies are Rust (UI round 16: the shim list names these
 // instead of a C++ shim calling the C++ forwarder)
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
-#[no_mangle]
-pub extern "C" fn ee_screens_reset_graphics_values() {
+pub fn ee_screens_reset_graphics_values() {
     crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(false);
 }
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
-#[no_mangle]
-pub extern "C" fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
+pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
     crate::gamecpp::startup::ee_gamecpp_startup_change_screen(
         width as core::ffi::c_ulong,
         height as core::ffi::c_ulong,
@@ -140,8 +123,7 @@ pub extern "C" fn ee_screens_change_game_screen(width: u32, height: u32, flag: b
 
 /// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_screens_update_land_continents() {
+pub fn ee_screens_update_land_continents() {
     extern "C" {
         fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
     }

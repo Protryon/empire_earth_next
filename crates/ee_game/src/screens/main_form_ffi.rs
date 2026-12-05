@@ -100,20 +100,17 @@ pub(crate) fn op(call: *mut c_void, op: u32, a: i64, b: i64, io: &mut EeScreensM
 }
 
 /// `EEUIFMainGame::CopyData` over the host's call record: `UIForm::CopyData`'s result.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
+pub fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
     main_form::copy_data(&mut Host(call))
 }
 
 /// `EEUIFMainGame::DisplayChatLine` of the host's call record's colour, name, text and flags.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_chat_line(call: *mut c_void) {
+pub fn ee_screens_main_form_chat_line(call: *mut c_void) {
     main_form::display_chat_line(&mut Host(call));
 }
 
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_show_information(call: *mut c_void) {
+pub fn ee_screens_main_form_show_information(call: *mut c_void) {
     main_form::show_information(&mut Host(call));
 }
 
@@ -127,8 +124,7 @@ pub extern "C" fn ee_screens_main_form_construct(call: *mut c_void) {
 ///
 /// # Safety
 /// `call` is the constructor's live call record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_main_form_new(
+pub unsafe fn ee_screens_main_form_new(
     call: *mut c_void,
     fields: *mut crate::screens::main_form_fields::EeScreensMainFormFields,
 ) {
@@ -139,8 +135,7 @@ pub unsafe extern "C" fn ee_screens_main_form_new(
 }
 
 /// `EEUIFMainGame::SetUIState(state)`.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_ui_state(call: *mut c_void, state: i64) {
+pub fn ee_screens_main_form_ui_state(call: *mut c_void, state: i64) {
     main_form::set_ui_state(&mut Host(call), state);
 }
 
@@ -186,21 +181,18 @@ pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
 }
 
 /// `EEUIFMainGame::SetEntityGroup(group)`.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_entity_group(call: *mut c_void, group: i64) {
+pub fn ee_screens_main_form_entity_group(call: *mut c_void, group: i64) {
     main_form::set_entity_group(&mut Host(call), group);
 }
 
 /// `EEUIFMainGame::BuildUnit(unit, tech)`.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_build_unit(call: *mut c_void, unit: i64, tech: i64) {
+pub fn ee_screens_main_form_build_unit(call: *mut c_void, unit: i64, tech: i64) {
     main_form::build_unit(&mut Host(call), unit, tech);
 }
 
 /// The start of a mode: `StartGate(tech)` (kind 0), `StartWall(tech)` (1), `StartCalamity(tech)` (2),
 /// `StartFlare()` (3), `StartPatrol()` (4).
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_start(call: *mut c_void, kind: u32, tech: i64) {
+pub fn ee_screens_main_form_start(call: *mut c_void, kind: u32, tech: i64) {
     let h = &mut Host(call);
     match kind {
         0 => main_form::start_gate(h, tech),
@@ -213,8 +205,7 @@ pub extern "C" fn ee_screens_main_form_start(call: *mut c_void, kind: u32, tech:
 
 /// `EEUIFMainGame::Rust(which, a)`: the member `which` (`EE_SCREENS_MF_DO_*`) with its argument; `DrawPolygons`'
 /// answer, else 0.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: i64) -> i64 {
+pub fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: i64) -> i64 {
     main_form::member(&mut Host(call), which, a)
 }
 
@@ -222,8 +213,7 @@ pub extern "C" fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: 
 ///
 /// # Safety
 /// `call` is the host's call record; `wall` the placement's live members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_wall_update(
+pub unsafe fn ee_screens_wall_update(
     call: *mut c_void,
     wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields,
     x: f32,
@@ -236,8 +226,7 @@ pub unsafe extern "C" fn ee_screens_wall_update(
 ///
 /// # Safety
 /// `call` is the host's call record; `gate` the placement's live members.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_gate_update(
+pub unsafe fn ee_screens_gate_update(
     call: *mut c_void,
     gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields,
     x: f32,

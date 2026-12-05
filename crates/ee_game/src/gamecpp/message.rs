@@ -921,9 +921,8 @@ fn set_diplomatic_stance(m: P) {
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
 /// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
 /// record (tools/harness/game_session.py SEED_SYMBOL).
-#[no_mangle]
 #[inline(never)]
-pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
+pub fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     let m = m as P;
     if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
@@ -978,8 +977,7 @@ fn improve_unit(m: P) {
 }
 
 /// The record type's body the C++ kept, by its EE_NETMSG_BODY_* index (ee_sim netmsg bodies.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
+pub fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
     let m = m as P;
     match index {
         EE_NETMSG_BODY_CIV_UPGRADES_PURCHASED => civ_upgrades_purchased(m),
@@ -1004,8 +1002,7 @@ pub extern "C" fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
 /// The saved game's request (the old EEMLoadOrSaveGame::LoadOrSave; EEPhysics::ServeLoadSaveRequests): the game
 /// saved under the requested name, the auto-saves rotated for an auto-save, the mouse restored and an error box
 /// shown on failure; the request's tick.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
+pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
     let m = m as P;
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
@@ -1035,14 +1032,7 @@ pub extern "C" fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `i` points to the host call's integers, `f` to its floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
-    m: *mut c_void,
-    i: *const i64,
-    f: *const f32,
-    a: *mut c_void,
-    b: *mut c_void,
-) {
+pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const f32, a: *mut c_void, b: *mut c_void) {
     let (m, a, b) = (m as P, a as P, b as P);
     // SAFETY: the host's arrays (at least five integers and two floats)
     let (i, f) = unsafe { (std::slice::from_raw_parts(i, 8), std::slice::from_raw_parts(f, 2)) };
@@ -1287,8 +1277,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
 }
 
 /// EE_NETMSG_OP_CHAT_TEXT: text `i0` of the chat table posted as kind `i1` (when `i2`, only a non-empty one).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_chat_text(text: i64, kind: i64, nonempty: i64) {
+pub fn ee_gamecpp_msg_chat_text(text: i64, kind: i64, nonempty: i64) {
     let s = new_str();
     wstr::resource(s.0, NET_MSG_TEXTS[text as usize]);
     if nonempty == 0 || wstr::len(s.0) > 0 {
@@ -1297,8 +1286,7 @@ pub extern "C" fn ee_gamecpp_msg_chat_text(text: i64, kind: i64, nonempty: i64) 
 }
 
 /// EE_NETMSG_OP_SOUND: sound `index` of the host's table played, if it is loaded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_sound(index: i64) {
+pub fn ee_gamecpp_msg_sound(index: i64) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUNDS[index as usize]], &[]) as usize;
     if sound != 0 {
         md::sound_play(sound);
@@ -1309,8 +1297,7 @@ pub extern "C" fn ee_gamecpp_msg_sound(index: i64) {
 ///
 /// # Safety
 /// `ids` points to `count` ids.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_select_list(pl: *mut c_void, how: i64, ids: *const i32, count: i64) {
+pub unsafe fn ee_gamecpp_msg_select_list(pl: *mut c_void, how: i64, ids: *const i32, count: i64) {
     // the ids as the player's std::vector<long> held them
     // SAFETY: the caller's `count` ids
     let list: Vec<c_long> =
@@ -1326,8 +1313,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_list(pl: *mut c_void, how: i64, i
 }
 
 /// EE_NETMSG_OP_SELECT: one unit removed from (0), added to (1) or made (2) the selection, or none selected.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_select(pl: *mut c_void, how: i64, id: i64) {
+pub fn ee_gamecpp_msg_select(pl: *mut c_void, how: i64, id: i64) {
     let pl = pl as P;
     // RemoveUnitFromSelectedGroup's long id, AddUnitToSelectedGroup's and SelectUnit's unsigned long
     match how {
@@ -1367,8 +1353,7 @@ fn unselect_all(pl: P) {
 }
 
 /// EE_NETMSG_OP_RESOURCE: a resource added (0), taken (1), traded (2) or a tribute recorded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amount: i64, from: i64) {
+pub fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amount: i64, from: i64) {
     let pl = pl as P;
     match how {
         0 => {
@@ -1403,8 +1388,7 @@ pub extern "C" fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amo
 
 /// EE_NETMSG_OP_DISBAND: the unit's technology refunded at the factor, the disband emitter played and the unit
 /// killed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor: f32) {
+pub fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor: f32) {
     let (pl, u) = (pl as P, u as P);
     let class = ucf(unit_class(u));
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
@@ -1417,8 +1401,7 @@ pub extern "C" fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor
 }
 
 /// EE_NETMSG_OP_DELETE_REFUND: a deleted unit's technology refunded at the delete refund factor.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_delete_refund(u: *mut c_void) {
+pub fn ee_gamecpp_msg_delete_refund(u: *mut c_void) {
     let u = u as P;
     // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
     let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
@@ -1438,8 +1421,7 @@ pub extern "C" fn ee_gamecpp_msg_delete_refund(u: *mut c_void) {
 ///
 /// # Safety
 /// `i` points to the host call's integers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_void) {
+pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_void) {
     let (a, u) = (a as P, u as P);
     // SAFETY: the host's integers
     let i = unsafe { std::slice::from_raw_parts(i, 3) };
@@ -1576,8 +1558,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
 ///
 /// # Safety
 /// `i` points to the host call's integers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
+pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
     let pl = pl as P;
     // SAFETY: the host's integers
     let i = unsafe { std::slice::from_raw_parts(i, 3) };
@@ -1722,8 +1703,7 @@ fn host_tail() -> &'static mut super::session_objs::EeGamecppServerTail {
 ///
 /// # Safety
 /// `i` points to the host call's integers.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void) -> i64 {
+pub unsafe fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void) -> i64 {
     let pl = pl as P;
     // SAFETY: the host's integers
     let i = unsafe { std::slice::from_raw_parts(i, 2) };
@@ -1773,8 +1753,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
 }
 
 /// EE_NETMSG_OP_CAN_PLACE: whether the player can place the unit type at the tile (none off the map).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) -> bool {
+pub fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) -> bool {
     let location = Ge3DPoint::new(x as f32, y as f32, 0.0);
     if crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize != 0 {
         // EECanPlace(player, type, location, x, y, false, 0)
@@ -1799,8 +1778,7 @@ pub extern "C" fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i
 
 /// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
 /// 0xbb) shown on the goal the units just queued, else on the first unit whose last goal fits.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_group_command(
+pub fn ee_gamecpp_msg_group_command(
     group: *mut c_void,
     target: *mut c_void,
     player_id: c_ulong,

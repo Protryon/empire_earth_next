@@ -134,8 +134,7 @@ thread_local! {
 }
 
 /// `EEAppMapScope`'s constructor: true for the outermost edit of this thread.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_map_enter() -> bool {
+pub fn ee_app_capture_map_enter() -> bool {
     DEPTH.with(|d| {
         let outer = d.get() == 0;
         d.set(d.get() + 1);
@@ -148,8 +147,7 @@ pub extern "C" fn ee_app_capture_map_enter() -> bool {
 ///
 /// # Safety
 /// `args` and `rect` point to 6 and 4 values; `map` and `mesh` are live (or 0) and the caller holds them.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_map_leave(
+pub unsafe fn ee_app_capture_map_leave(
     outer: bool,
     map: u64,
     mesh: *const EeGeTerrainMesh,
@@ -179,8 +177,7 @@ pub unsafe extern "C" fn ee_app_capture_map_leave(
 ///
 /// # Safety
 /// The caller holds the world; `mesh` is the world map's live mesh.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_sight(
+pub unsafe fn ee_app_capture_sight(
     kind: u32,
     player: u32,
     x: f32,

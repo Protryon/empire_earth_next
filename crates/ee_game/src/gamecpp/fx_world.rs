@@ -450,26 +450,14 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_load(
-    m: *mut EeGfxEffectManager,
-    file_: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-) -> c_long {
+pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
     let f = file(file_);
     // SAFETY: a live manager and the file's view for the call
     unsafe { ee_gfx_manager_load(m, &f, major as u32, minor as u32) as c_long }
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_save(
-    m: *mut EeGfxEffectManager,
-    file_: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-) -> c_long {
+pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
     let f = file(file_);
     // SAFETY: as ee_gamecpp_fw_load
     unsafe { ee_gfx_manager_save(m, &f, major as u32, minor as u32) as c_long }
@@ -508,8 +496,7 @@ fn point(at: *const Ge3DPoint) -> Ge3DPoint {
 
 /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `tag_point`: the emitter's; `goal_index`: the
 /// confirmation's goal queue).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_unit_effect(
+pub fn ee_gamecpp_fw_unit_effect(
     m: *mut EeGfxEffectManager,
     unit: *mut c_void,
     effect: *mut c_void,
@@ -529,8 +516,7 @@ pub extern "C" fn ee_gamecpp_fw_unit_effect(
 }
 
 /// CreateEffectBetweenUnits: from a unit to a unit.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_between_units(
+pub fn ee_gamecpp_fw_between_units(
     m: *mut EeGfxEffectManager,
     from: *mut c_void,
     to: *mut c_void,
@@ -546,8 +532,7 @@ pub extern "C" fn ee_gamecpp_fw_between_units(
 }
 
 /// CreateEffect: from a unit to a point.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_unit_to_point(
+pub fn ee_gamecpp_fw_unit_to_point(
     m: *mut EeGfxEffectManager,
     unit: *mut c_void,
     at: *const Ge3DPoint,
@@ -565,8 +550,7 @@ pub extern "C" fn ee_gamecpp_fw_unit_to_point(
 }
 
 /// CreatePlacedEffect: at a point.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_placed(
+pub fn ee_gamecpp_fw_placed(
     m: *mut EeGfxEffectManager,
     at: *const Ge3DPoint,
     effect: *mut c_void,
@@ -577,8 +561,7 @@ pub extern "C" fn ee_gamecpp_fw_placed(
 }
 
 /// CreateEffectBetween: between two points.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_between(
+pub fn ee_gamecpp_fw_between(
     m: *mut EeGfxEffectManager,
     from: *const Ge3DPoint,
     to: *const Ge3DPoint,
@@ -595,8 +578,7 @@ fn tile_pairs(tiles: &[c_long]) -> Vec<i32> {
 }
 
 /// CreateWeatherEffect: rain or snow over a set of tiles (`tiles`: `count` x, y pairs of `long`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_weather(
+pub fn ee_gamecpp_fw_weather(
     m: *mut EeGfxEffectManager,
     tiles: *const c_long,
     count: usize,
@@ -618,8 +600,7 @@ pub extern "C" fn ee_gamecpp_fw_weather(
 }
 
 /// EEEffect::SetLocalTo: shown only to `player`, not saved.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: c_long) {
+pub fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: c_long) {
     // SAFETY: a live effect's record
     let r = unsafe { &mut *record };
     r.saved = false;
