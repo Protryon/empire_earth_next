@@ -806,7 +806,7 @@ pub mod game {
             let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
             p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
                 // SAFETY: the node's live data record
-                unsafe { crate::tech::nodes::ee_tech_node_classes_contains(d.ptr(), unit_type as std::os::raw::c_long) }
+                unsafe { &*d.ptr() }.contains_class(unit_type as std::os::raw::c_long)
             })
         }
         fn unit_power(&mut self, unit: u32) -> i64 {

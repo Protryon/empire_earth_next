@@ -487,8 +487,7 @@ fn the_record_fills_the_node_and_the_epoch() {
     r.mCalamity = -1;
     let mut n = node_fields_new();
     let mut d = EeTechNodeDataFields { mCosts: [9; 7], ..Default::default() };
-    // SAFETY: live locals
-    unsafe { ee_tech_fill_from_record(&mut n, &mut d, &r, false) };
+    fill_from_record(&mut n, &mut d, &r, false);
     assert_eq!(d.mCosts, [0, 0, 50, 30, 40, 60, 70]);
     assert!(d.mMakesUnit && d.mObsoletedByDefault && !d.mCountsTowardEpoch);
     assert_eq!(d.mCalamity, 0xffff_ffff);
@@ -496,8 +495,7 @@ fn the_record_fills_the_node_and_the_epoch() {
     assert!(n.mScenEditorObsoleted && n.mIsAllowed);
     assert_eq!((n.mEpoch, n.mObsoleteEpoch, n.mRequiredSOL), (0, 9, 0));
     let mut e = node_fields_new();
-    // SAFETY: as above
-    unsafe { ee_tech_fill_from_record(&mut e, &mut d, &r, true) };
+    fill_from_record(&mut e, &mut d, &r, true);
     assert_eq!((e.mEpoch, e.mObsoleteEpoch, e.mRequiredSOL, e.mPrerequisiteFlags), (4, 9, 6, 0));
     assert!(!e.mScenEditorObsoleted);
 }

@@ -89,7 +89,7 @@ pub fn data_new() -> *mut EeTechNodeDataFields {
 pub unsafe fn data_drop(d: *mut EeTechNodeDataFields) {
     // SAFETY: the contract
     unsafe {
-        crate::tech::nodes::ee_tech_node_classes_free(d);
+        (*d).free_class_table();
         drop(Box::from_raw(d));
     }
 }

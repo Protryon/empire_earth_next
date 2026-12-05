@@ -102,34 +102,23 @@ impl EeTechNodeDataFields {
     pub fn class_costs(&self, class: c_long) -> Option<&[c_long; 7]> {
         self.class_table()?.costs.iter().find(|(k, _)| *k == class).map(|(_, c)| c)
     }
-}
-
-/// `~RTSTechTreeNodeData`: the class table freed.
-///
-/// # Safety
-/// `d` is a live record whose table no one uses after.
-pub unsafe fn ee_tech_node_classes_free(d: *mut EeTechNodeDataFields) {
-    let d = &mut *d;
-    if d.mClassTable != 0 {
-        drop(Box::from_raw(d.mClassTable as *mut EeTechClassTable));
-        d.mClassTable = 0;
+    /// `GetNumUnitClasses`: the unit class count.
+    pub fn class_count(&self) -> c_ulong {
+        self.unit_classes().len() as c_ulong
     }
-}
-
-/// `GetNumUnitClasses`: the node data's unit class count.
-///
-/// # Safety
-/// `d` is a live record.
-pub unsafe fn ee_tech_node_classes_count(d: *const EeTechNodeDataFields) -> c_ulong {
-    (*d).unit_classes().len() as c_ulong
-}
-
-/// `Contains`: whether the unit class is one of the node data's (compared as the list's `unsigned long`).
-///
-/// # Safety
-/// `d` is a live record.
-pub unsafe fn ee_tech_node_classes_contains(d: *const EeTechNodeDataFields, class: c_long) -> bool {
-    (*d).unit_classes().contains(&(class as c_ulong))
+    /// `Contains`: whether the unit class is one of the data's (compared as the list's `unsigned long`).
+    pub fn contains_class(&self, class: c_long) -> bool {
+        self.unit_classes().contains(&(class as c_ulong))
+    }
+    /// `~RTSTechTreeNodeData`'s part: the class table freed (the record is plain data otherwise, copied by value:
+    /// only its owner frees it, once).
+    pub fn free_class_table(&mut self) {
+        if self.mClassTable != 0 {
+            // SAFETY: the table class_table_mut boxed for this record
+            drop(unsafe { Box::from_raw(self.mClassTable as *mut EeTechClassTable) });
+            self.mClassTable = 0;
+        }
+    }
 }
 
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
@@ -1568,20 +1557,12 @@ impl TechHost for FfiHost {
 }
 
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).
-///
-/// # Safety
-/// The three pointers are live.
-pub unsafe fn ee_tech_fill_from_record(
-    n: *mut EeTechNodeFields,
-    d: *mut EeTechNodeDataFields,
-    r: *const EeTechTreeRecord,
-    epoch: bool,
-) {
-    fill_data(&mut *d, &*r);
+pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord, epoch: bool) {
+    fill_data(d, r);
     if epoch {
-        fill_epoch(&mut *n, &*r);
+        fill_epoch(n, r);
     } else {
-        fill_node(&mut *n, &*r);
+        fill_node(n, r);
     }
 }
 
