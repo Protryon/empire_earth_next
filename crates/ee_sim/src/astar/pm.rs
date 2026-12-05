@@ -1773,10 +1773,10 @@ impl PathManager {
                 && s.g.machine[7] as i64 == subsectors + 1
                 && sector_ok(host, s.g.goal[15])
                 && sector_ok(host, s.g.goal[16]);
-            let mut modifier = 0;
+            let mut modifier = None;
             if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
-                modifier = crate::astar::modifier_obj::from_saved(&s.g) as u64;
-                ok = modifier != 0;
+                modifier = crate::astar::modifier_obj::from_saved(&s.g);
+                ok = modifier.is_some();
             }
             let mut machine = 0;
             if ok {
@@ -1784,7 +1784,12 @@ impl PathManager {
                 ok = op(
                     host,
                     EE_PATH_GM_LOAD,
-                    &[machine, &s.g as *const EePathSavedGraph as u64, modifier, goal_unit],
+                    &[
+                        machine,
+                        &s.g as *const EePathSavedGraph as u64,
+                        crate::astar::modifier_obj::handle_of(modifier.as_ref()),
+                        goal_unit,
+                    ],
                     &[s.storage.as_ptr() as i64, s.storage.len() as i64],
                 ) != 0;
             }
@@ -1807,10 +1812,8 @@ impl PathManager {
             } else if machine != 0 {
                 self.release_graph_machine(host, machine);
             }
-            // SAFETY: the maker's reference
-            unsafe {
-                crate::astar::modifier_obj::release(modifier as *mut crate::astar::modifier_obj::EeAStarModifier)
-            };
+            // the maker's reference
+            drop(modifier);
             if unit != 0 && !ok {
                 // (as the load did before 0.278)
                 self.request_pending_path(host, unit, (s.node[1], s.node[2]));

@@ -13,7 +13,7 @@
 use crate::astar::continent_grid::EePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
-use crate::astar::modifier_obj::{self, EeAStarModifier};
+use crate::astar::modifier_obj;
 use crate::astar::path_search::Raw;
 use crate::astar::pm::*;
 use crate::astar::search_note::*;
@@ -231,9 +231,10 @@ impl GraphHost for Hooks<'_, '_> {
     }
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         let g = self.g();
-        let result = if !g.modifier.is_null() {
-            // SAFETY: the goal's referenced route planner, attached to this goal; live sub sectors
-            unsafe { modifier_obj::graph_can_enter(g.modifier as *mut EeAStarModifier, neighbor as u64, from as u64) }
+        // SAFETY: the goal's referenced route planner, attached to this goal
+        let result = if let Some(m) = unsafe { modifier_obj::from_handle(g.modifier) } {
+            // SAFETY: as above; live sub sectors
+            unsafe { m.graph_can_enter(neighbor as u64, from as u64) }
         } else {
             // AcceptNeighbor: a passable kind (or a gate open to the player), then a passable link from `from`
             let s = sub_sector(self.raw, neighbor);
@@ -252,9 +253,10 @@ impl GraphHost for Hooks<'_, '_> {
     }
     fn step_cost(&mut self, parent: &GraphNodeView, object: Obj) -> i32 {
         let g = self.g();
-        let cost = if !g.modifier.is_null() {
-            // SAFETY: as in `can_enter`
-            unsafe { modifier_obj::graph_cost(g.modifier as *mut EeAStarModifier, parent.object as u64, object as u64) }
+        // SAFETY: as in `can_enter`
+        let cost = if let Some(m) = unsafe { modifier_obj::from_handle(g.modifier) } {
+            // SAFETY: as above
+            unsafe { m.graph_cost(parent.object as u64, object as u64) }
         } else {
             // the default: 1 inside one sector, else 10 straight or 14 diagonal between the sectors' centers
             let (a, b) = (sub_sector(self.raw, parent.object), sub_sector(self.raw, object));
@@ -367,20 +369,18 @@ impl GraphSearch {
 
     pub fn release_modifier(&mut self, _raw: &mut Raw) {
         // SAFETY: the goal's reference
-        unsafe { modifier_obj::release(self.goal().modifier as *mut EeAStarModifier) };
+        unsafe { modifier_obj::release(self.goal().modifier) };
         self.goal_mut().modifier = ptr::null_mut();
     }
 
     pub fn set_modifier(&mut self, raw: &mut Raw, modifier: u64) {
         self.release_modifier(raw);
         self.goal_mut().modifier = modifier as *mut c_void;
-        let m = modifier as *mut EeAStarModifier;
-        if !m.is_null() {
-            // SAFETY: the caller's live route planner
-            unsafe {
-                modifier_obj::reference(m);
-                modifier_obj::attach_graph(m, self.goal);
-            }
+        // SAFETY: the caller's live route planner (or none)
+        if let Some(m) = unsafe { modifier_obj::from_handle(modifier as *const c_void) } {
+            // SAFETY: as above
+            unsafe { modifier_obj::reference(modifier as *const c_void) };
+            m.attach_graph(self.goal);
         }
     }
 
@@ -519,15 +519,12 @@ impl GraphSearch {
     /// The saved game's record (`EESaveGraphMachine`) when a load can make every part of it.
     fn save(&self, raw: &mut Raw, out: &mut EePathSavedGraph, storage: &mut Vec<u8>) -> bool {
         let g = self.goal();
-        let kind = if g.modifier.is_null() {
-            0
-        } else {
-            // SAFETY: the goal's referenced route planner
-            unsafe { modifier_obj::save(g.modifier as *mut EeAStarModifier, out) }
-        };
+        // SAFETY: the goal's referenced route planner (or none)
+        let kind =
+            unsafe { modifier_obj::from_handle(g.modifier) }.map_or(Some(modifier_obj::SAVED_NONE), |m| m.save(out));
         let sectors = call(raw, EE_PATH_SUB_SECTORS, &[], &[]);
-        if kind < 0
-            || i64::from(self.node_count) != sectors + 1
+        let Some(kind) = kind else { return false };
+        if i64::from(self.node_count) != sectors + 1
             || !self.st.objects_match(&mut |k| call(raw, EE_PATH_GRAPH_OBJECT, &[], &[k.into()]) as Obj)
         {
             return false;

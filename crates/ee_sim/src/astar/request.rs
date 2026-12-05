@@ -300,9 +300,7 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
             && unsafe { crate::astar::cm_io::sub(first).lists.as_ref() }.is_some_and(|l| l.neighbors.contains(&second));
         if !reachable && neighbor {
             // SAFETY: as above; the 17 flags
-            reachable = unsafe {
-                crate::astar::modifier_obj::ee_astar_sub_sector_links_blocked(first, second, flags.flags.as_ptr())
-            };
+            reachable = unsafe { crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags) };
         }
     }
     // SAFETY: the reference made above

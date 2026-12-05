@@ -1887,7 +1887,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_route_result(l: *mut c_void
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
 unsafe fn wall_path_tiles(s: *mut UnitsState, unit: u64, ends: [[c_long; 2]; 2]) -> i64 {
-    use crate::astar::modifier_obj::{ee_astar_modifier_new_wall_pather, ee_astar_modifier_release};
+    use crate::astar::modifier_obj::{handle, new_wall_pather};
     let map = {
         let t = WorldRead::begin();
         WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
@@ -1900,9 +1900,9 @@ unsafe fn wall_path_tiles(s: *mut UnitsState, unit: u64, ends: [[c_long; 2]; 2])
         bottom: from.1.max(to.1),
         right: from.0.max(to.0),
     };
-    let pather = ee_astar_modifier_new_wall_pather();
-    let path = crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, pather as u64);
-    ee_astar_modifier_release(pather);
+    let pather = new_wall_pather();
+    let path = crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather));
+    drop(pather);
     let v = &mut (*s).tiles;
     v.clear();
     v.extend(path.iter().map(|p| (p.x as c_long, p.y as c_long)));
@@ -1928,7 +1928,7 @@ pub(crate) unsafe fn routes_clear(s: *mut UnitsState) {
 /// planner, 1)`) -> its handle (0: none).
 #[cfg(not(test))]
 unsafe fn route_request(s: *mut UnitsState, enemy: i64, from: [c_long; 2], to: [c_long; 2]) -> i64 {
-    use crate::astar::modifier_obj::{ee_astar_modifier_new_wall_planner, ee_astar_modifier_release};
+    use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
     routes_clear(s);
     let citizen = {
@@ -1937,7 +1937,7 @@ unsafe fn route_request(s: *mut UnitsState, enemy: i64, from: [c_long; 2], to: [
     };
     let flags =
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
-    let planner = ee_astar_modifier_new_wall_planner(enemy as u32, 0);
+    let planner = new_wall_planner(enemy as u32, 0);
     let r = request::request_path(
         enemy as c_long as i64,
         (i64::from(from[0]), i64::from(from[1])),
@@ -1945,10 +1945,10 @@ unsafe fn route_request(s: *mut UnitsState, enemy: i64, from: [c_long; 2], to: [
         &flags,
         2,
         -1,
-        planner as u64,
+        handle(&planner),
         true,
     );
-    ee_astar_modifier_release(planner);
+    drop(planner);
     if r == 0 {
         return 0;
     }

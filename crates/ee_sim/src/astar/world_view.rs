@@ -17,7 +17,7 @@ use crate::astar::area_goals::{EeAStarBlocker, EeAStarContinentInfo, EeAStarPath
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
 use crate::astar::ffi::EeAStarViewCallbacks;
-use crate::astar::modifier_obj::{self, EeAStarModifier};
+use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
 use crate::astar::search_note;
 use crate::world::{MapView, TileView, UnitView, WorldRead, WorldView};
@@ -758,8 +758,8 @@ extern "C" fn can_enter(ctx: *mut c_void, modifier: *mut c_void, x: i32, y: i32,
         let t = token();
         tile(&t, v, x, y).map_or(0, |tl| tl.handle())
     };
-    // SAFETY: the goal's live modifier
-    let a = unsafe { modifier_obj::can_enter(modifier as *mut EeAStarModifier, tl, x, y, at_goal) };
+    // SAFETY: the goal's live modifier, attached to it
+    let a = unsafe { modifier_obj::from_handle(modifier) }.is_some_and(|m| unsafe { m.can_enter(tl, x, y, at_goal) });
     note_bool(v, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
 }
 
@@ -775,8 +775,8 @@ extern "C" fn modifier_cost(
     py: i32,
 ) -> i32 {
     let v = view(ctx);
-    // SAFETY: the goal's live modifier
-    let cost = unsafe { modifier_obj::cost(modifier as *mut EeAStarModifier, fx, fy, x, y, px, py) };
+    // SAFETY: the goal's live modifier, attached to it
+    let cost = unsafe { modifier_obj::from_handle(modifier) }.map_or(0, |m| unsafe { m.cost(fx, fy, x, y, px, py) });
     note(v, Q_MODIFIER_COST, x, y, cost, fx, fy);
     note(v, Q_MODIFIER_COST, x, y, cost, px, py)
 }

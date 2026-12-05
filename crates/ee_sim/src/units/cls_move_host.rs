@@ -380,10 +380,9 @@ impl MoveHost for ClsGame {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, revs: i32, graph: bool, arg8: bool) {
         // `PathToGoal`'s request: an enemy avoidance modifier for a unit its player keeps from enemies, the goal's
         // attempt counted, `RequestUnitPath(unit, its tile, to, false, revs, graph, modifier, arg8)`
-        use crate::astar::modifier_obj::{ee_astar_modifier_new_enemy_avoidance, ee_astar_modifier_release};
+        use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         let avoids = self.mv(EE_UNITS_CLS_MV_AVOIDS_ENEMIES, unit, 0, 0).0 != 0;
-        let modifier =
-            if avoids { ee_astar_modifier_new_enemy_avoidance(player_of(unit) as u32) } else { std::ptr::null_mut() };
+        let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
         self.add_path_attempts(goal, 1);
         let from = tile_of(unit);
         crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
@@ -393,11 +392,10 @@ impl MoveHost for ClsGame {
             unlimited: false,
             revs: i64::from(revs),
             graph,
-            modifier: modifier as u64,
+            modifier: handle_of(modifier.as_ref()),
             arg8,
         });
-        // SAFETY: the maker's reference (or null)
-        unsafe { ee_astar_modifier_release(modifier) };
+        drop(modifier);
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool) {
         self.mv_p(EE_UNITS_CLS_MV_FLEE_GOAL, unit, 0, i64::from(keep), Ge3DPoint { x: to[0], y: to[1], z: 0.0 });
