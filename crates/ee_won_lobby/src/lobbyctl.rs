@@ -3168,10 +3168,7 @@ pub extern "C" fn ee_won_lobbyctl_slot_count() -> u32 {
     SLOTS.len() as u32
 }
 
-thread_local! {
-    static CTLS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLobbyCtl>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static CTLS: ee_won_net::shared::SharedTable<EeWonLobbyCtl> = ee_won_net::shared::SharedTable::new();
 
 fn ctl_insert(c: EeWonLobbyCtl) -> *mut EeWonLobbyCtl {
     let x = std::rc::Rc::new(c);

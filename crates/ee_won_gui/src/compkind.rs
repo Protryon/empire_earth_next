@@ -151,8 +151,8 @@ macro_rules! comp_layer {
 macro_rules! comp_layer_safe {
     ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($call:ident => $var:expr),+ $(,)? }) => {
         pub(crate) extern "C" fn $name(
+            _me: *mut c_void,
             obj: *mut c_void,
-            _comp: *mut c_void,
             call: EeWonCompCall,
             $a: isize,
             $b: isize,

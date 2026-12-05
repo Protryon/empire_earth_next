@@ -890,8 +890,8 @@ pub fn window_set_pos_size(window: isize, r: crate::guictl::EeWonRect4) {
 }
 
 fn win(p: &Parts, c: C, a: isize, b: isize) -> isize {
-    // SAFETY: the window's live Rust window (the bind's contract)
-    unsafe { (*p.win).call(c, a, b) }
+    // the window's Rust window is a handle-table value: looked up, never dereferenced
+    crate::winobj::win_call(p.win, c, a, b)
 }
 pub(crate) fn field(p: &Parts, f: F) -> isize {
     win(p, C::GetField, f as isize, 0)
