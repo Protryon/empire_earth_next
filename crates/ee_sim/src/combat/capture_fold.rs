@@ -84,7 +84,7 @@ static FOLDERS: [Folder; 6] = [
 pub use game::{ee_combat_capture_condition, fold};
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use crate::app::capture::{commit, ee_app_capture_active, ee_app_capture_keeps};
 

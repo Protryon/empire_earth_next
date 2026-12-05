@@ -362,7 +362,7 @@ pub fn ai_step_noted<O: AIOps + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAISt
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use std::ffi::c_void;
 

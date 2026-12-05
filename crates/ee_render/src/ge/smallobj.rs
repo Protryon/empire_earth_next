@@ -87,12 +87,10 @@ impl Host {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod plat_window {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn PlatWindowDestroy(window: *mut c_void);
-        pub fn PlatWindowSetSize(window: *mut c_void, width: i32, height: i32);
-        pub fn PlatWindowGetPosition(window: *mut c_void, out_x: *mut i32, out_y: *mut i32);
-    }
+
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetPosition;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
 }
 
 #[cfg(not(test))]
@@ -117,15 +115,15 @@ unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<i
         }
         EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
         EeGeObjOp::PlatWindowDestroy => {
-            unsafe { plat_window::PlatWindowDestroy(obj as *mut c_void) };
+            unsafe { plat_window::PlatWindowDestroy(obj as *mut _) };
             0
         }
         EeGeObjOp::PlatWindowSetSize => {
-            unsafe { plat_window::PlatWindowSetSize(obj as *mut c_void, a as i32, b as i32) };
+            unsafe { plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32) };
             0
         }
         EeGeObjOp::PlatWindowPosition => {
-            unsafe { plat_window::PlatWindowGetPosition(obj as *mut c_void, a as *mut i32, b as *mut i32) };
+            unsafe { plat_window::PlatWindowGetPosition(obj as *mut _, a as *mut i32, b as *mut i32) };
             0
         }
         // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)

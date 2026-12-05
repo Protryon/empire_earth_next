@@ -133,9 +133,7 @@ pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
 /// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).
 #[cfg(not(test))]
 pub fn ee_screens_update_land_continents() {
-    extern "C" {
-        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     // SAFETY: the units' cloak body's op with no arguments
     unsafe { ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS, 0, 0, 0, 0) };
 }

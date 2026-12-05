@@ -1041,7 +1041,7 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
     use std::os::raw::c_void;

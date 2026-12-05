@@ -26,11 +26,9 @@ use crate::screens::fs_direct;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_long, c_void};
-    extern "C" {
-        pub fn ee_ustring_load_file(s: *mut c_void, file: *mut c_void) -> c_long;
-        pub fn ee_ustring_save_file(s: *const c_void, file: *mut c_void) -> c_long;
-    }
+
+    pub(crate) use ee_base::ustring::fileio::ee_ustring_load_file;
+    pub(crate) use ee_base::ustring::fileio::ee_ustring_save_file;
 }
 
 /// `EECampaign`'s member offsets (`mScenarios` a `std::vector<UWideString>`, then the 8 `UWideString` handles).

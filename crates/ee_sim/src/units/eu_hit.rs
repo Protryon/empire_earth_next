@@ -339,7 +339,7 @@ pub fn take_hit<H: EuHost + ?Sized>(h: &mut H, unit: u64, attacker: u64, damage_
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 

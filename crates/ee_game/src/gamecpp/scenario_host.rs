@@ -65,37 +65,24 @@ pub(crate) struct EeScenarioManagerLayout {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_long, c_ulong, c_void};
-    extern "C" {
-        pub fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32);
-        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
-        pub fn ee_units_goal_new_load(kind: i32, flag: bool, target: u64, units: *const c_void) -> u64;
-        pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, queue: u32);
-        pub fn ee_units_group_contains(group: *const c_void, unit: *const c_void) -> bool;
-        pub fn ee_units_statistics_file(stats: *mut c_void, file: *mut c_void, save: bool) -> c_long;
-        pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong)
-            -> c_long;
-        pub fn ee_scenario_en_effect_expand_tokens(effect: *mut c_void, src: *mut c_void, dst: *mut c_void);
-        pub fn ee_scenario_en_area_tiles(area: *mut c_void, out: *mut c_void);
-        pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: *const c_void, seed: u32);
-        pub fn ee_astar_area_get_tiles(
-            area: *const c_void,
-            count_before: usize,
-            ctx: *mut c_void,
-            push: extern "C" fn(*mut c_void, c_long, c_long),
-        );
-        pub fn ee_units_upgrade_media(
-            media: *const ee_sim::units::upgrade_media::EeUnitsUpgradeMedia,
-            op: i32,
-            arg: core::ffi::c_long,
-            value: *mut c_void,
-        ) -> u64;
-        pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
-        pub fn ee_uwstring_load_file(s: *mut c_void, file: *mut c_void) -> i32;
-        pub fn ee_uwstring_save_file(s: *const c_void, file: *mut c_void) -> i32;
-        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
-    }
+
+    pub(crate) use crate::gamecpp::app_direct_ops::ee_units_uu_host_tiles_set;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
+    pub(crate) use ee_base::error::ee_error_verify;
+    pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
+    pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
+    pub(crate) use ee_sim::astar::area_ops::ee_astar_area_get_tiles;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_area_tiles;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager_save;
+    pub(crate) use ee_sim::scenario::sm_capture_game::ee_scenario_cap_players;
+    pub(crate) use ee_sim::units::goal_calls::ee_units_goal_new_load;
+    pub(crate) use ee_sim::units::goals::ee_units_unit_queue_goal;
+    pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
+    pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
+    pub(crate) use ee_sim::units::player_save_members::ee_units_statistics_file;
+    pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
+    pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
 pub(crate) unsafe fn camera_move_to(
@@ -1472,12 +1459,12 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
                 let cx = crate::gamecpp::records::un(head.ctx.unit as usize).mComplexUnit as usize as u64;
                 let empty: [*const c_void; 3] = [core::ptr::null(); 3];
                 let goal = sys::ee_units_goal_new_load(
-                    ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as i32,
+                    ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
                     false,
                     cx,
-                    empty.as_ptr().cast(),
+                    empty.as_ptr().cast_mut().cast(),
                 );
-                sys::ee_units_unit_queue_goal(cx, goal, 0);
+                sys::ee_units_unit_queue_goal(cx, goal as u64, 0);
             }
             0
         }

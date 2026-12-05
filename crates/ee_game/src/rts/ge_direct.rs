@@ -485,9 +485,7 @@ pub fn sim_mode() -> bool {
 
 /// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.
 pub fn display_size(width: ee_base::shim::ShimOut<i32>, height: ee_base::shim::ShimOut<i32>) {
-    extern "C" {
-        fn PlatWindowGetDisplaySize(window: *mut c_void, width: *mut i32, height: *mut i32) -> core::ffi::c_int;
-    }
+    use ee_base::plat_sdl::exports::PlatWindowGetDisplaySize;
     // SAFETY: the caller's outs (ee_base plat_sdl's export)
     unsafe { PlatWindowGetDisplaySize(core::ptr::null_mut(), width.0, height.0) };
 }

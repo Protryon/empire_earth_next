@@ -571,9 +571,7 @@ pub(crate) mod own {
 
     /// `UIForm::GetNumLockOff`: Num Lock not toggled on.
     pub(super) fn num_lock_off() -> bool {
-        extern "C" {
-            fn PlatKeyIsToggled(virtual_key: u32) -> core::ffi::c_int;
-        }
+        use ee_base::plat_sdl::exports::PlatKeyIsToggled;
         const VK_NUMLOCK: u32 = 0x90;
         // SAFETY: the platform's query, no arguments to keep alive
         unsafe { PlatKeyIsToggled(VK_NUMLOCK) == 0 }

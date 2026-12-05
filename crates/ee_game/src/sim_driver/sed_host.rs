@@ -290,11 +290,10 @@ pub(crate) const TRIGGER_BUTTON_UP: c_ulong = 0x3f0;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_void;
 
+    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
     extern "C" {
         // ee_sim units (an export of a private module)
-        pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut std::ffi::c_long) -> i64;
     }
 }
 

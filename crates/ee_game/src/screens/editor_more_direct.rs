@@ -25,20 +25,9 @@ use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFi
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
 
-    extern "C" {
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-    }
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
 }
 
 /// `EEUnitClass::IsLandBuilding()` (its class body).

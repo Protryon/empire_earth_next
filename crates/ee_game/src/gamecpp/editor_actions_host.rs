@@ -20,14 +20,12 @@ use crate::rts::mouse::EeRtsMouseFields;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::c_void;
+
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
     pub(crate) use ee_sim::units::ffi::ee_units_store_set_location;
-    extern "C" {
-        pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-    }
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 #[repr(C)]

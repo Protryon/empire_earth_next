@@ -305,10 +305,7 @@ mod imp {
         }
     }
 
-    extern "C" {
-        /// `EEDoppelgangerManager`'s body `what` (`EE_UNITS_DM_DO_*`: 3 has of player, 4 has, 5 get).
-        fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::dm_body::game::ee_units_dm_body;
 
     /// `gSoundManager` (the Rust manager itself).
     fn sound_manager() -> usize {

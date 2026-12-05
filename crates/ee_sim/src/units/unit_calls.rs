@@ -95,7 +95,7 @@ unsafe fn unit_finish_load(unit: u64) -> i64 {
     0
 }
 
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::ptr::null_mut;
 

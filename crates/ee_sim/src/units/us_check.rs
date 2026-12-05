@@ -214,7 +214,7 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::ffi::*;
     use crate::units::players::ee_units_player_check;

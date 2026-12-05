@@ -610,7 +610,10 @@ mod imp {
     use ee_sim::units::cu_body::game::ee_units_cu_body;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
+    use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_body::game::ee_units_eu_body;
+    use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
+    use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goal_calls::ee_units_goal_new_call;
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
     use ee_sim::units::goal_calls::ee_units_goal_new_point;
@@ -623,47 +626,17 @@ mod imp {
     use ee_sim::units::player_rest::game::ee_units_player_rest;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
+    use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
+    use ee_sim::units::ucp_people::game::ee_units_ucp_call;
+    use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
     extern "C" {
-        fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64);
-        fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
-        fn ee_units_cu_more(
-            what: i32,
-            unit: *mut c_void,
-            a: i64,
-            b: i64,
-            c: i64,
-            x: f32,
-            y: f32,
-            z: f32,
-            out_x: *mut f32,
-            out_y: *mut f32,
-        ) -> f32;
-        fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64;
-        fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        fn ee_units_uck_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: f32) -> i64;
-        fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        fn ee_units_uc_rest(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut [f32; 4],
-        ) -> i64;
         fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong) -> c_long;
     }
 

@@ -174,7 +174,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::uu_line::game_host;
 

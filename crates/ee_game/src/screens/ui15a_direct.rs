@@ -61,14 +61,20 @@ use crate::screens::uit_direct::{rec, with_rec, Rec};
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_ulong, c_void};
 
     pub(crate) use crate::campaign_host::ee_campaign_vec_op;
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
+    pub(crate) use ee_render::gx::ffi::gx_game_size;
+    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
+    pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
+    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_ui::hotkey_ffi::ee_ui_hotkey_display_name;
     pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
@@ -76,29 +82,6 @@ mod sys {
     pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
     pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
     pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
-    extern "C" {
-        pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
-        pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
-        /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
-        pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, out_shielded: *mut bool) -> bool;
-        /// `ee_units_lf_can_heal` (`ee_sim::units::uu_fill`).
-        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        /// `ee_units_ghost_body` (`ee_sim::units::ghost_body`).
-        pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut core::ffi::c_long) -> i64;
-        /// `ee_units_ghost_create` (`ee_sim::units::ghost_make`).
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        /// `ee_units_uc_rest_f` (`ee_sim::units::uc_rest`).
-        pub fn ee_units_uc_rest_f(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: i64,
-            f0: f32,
-            f1: f32,
-            f2: f32,
-        ) -> f32;
-    }
 }
 
 /// `EEScratch<T>(slot)` of a plain type (zeros until written).
@@ -2090,8 +2073,7 @@ pub(crate) fn cur_seen(ctx: usize) -> bool {
 pub(crate) fn cur_can_heal(ctx: usize) -> bool {
     let cr = cursor_read(ctx);
     let target_cx = r::un(cr.target as usize).mComplexUnit as usize as u64;
-    // SAFETY: live first unit and target complex unit
-    unsafe { sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0 }
+    sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {

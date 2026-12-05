@@ -181,6 +181,8 @@ pub(crate) mod hosts {
         pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
         pub(crate) use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
         pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
+        pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
+        pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
         use std::ffi::{c_long, c_ulong, c_void};
         extern "C" {
             // EEUnitClass.cpp: the upgrade's C++ (3 Load, 4 Save, 5 new, 6 delete, 7 ChangeLevel), the complex units'
@@ -193,17 +195,6 @@ pub(crate) mod hosts {
                 minor: c_ulong,
                 file: *mut c_void,
             ) -> c_long;
-            pub fn ee_units_uc_create_at(
-                class: *mut c_void,
-                player: *mut c_void,
-                x: f32,
-                y: f32,
-                tile_x: u32,
-                tile_y: u32,
-                map: *mut c_void,
-                heading: f32,
-            ) -> *mut c_void;
-            pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         }
     }
     use sys::*;

@@ -431,7 +431,7 @@ impl<O: ScriptOps + ?Sized> ScriptSource for OpSource<'_, O> {
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
 
     use crate::units::cls_host::cond_host as ee_units_cls_cond_host;

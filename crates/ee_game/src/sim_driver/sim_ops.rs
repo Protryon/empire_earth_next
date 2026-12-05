@@ -131,22 +131,13 @@ use EeSimDriverSim as O;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_void;
 
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
+    pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_along_list;
     extern "C" {
         // ee_sim units (exports of private modules)
-        pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
-        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
     }
 }
 
@@ -236,15 +227,13 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::SearchAlongList => {
-            // SAFETY: the unit-list search over the live world (the C++ inline's call)
-            unsafe { sys::ee_units_sr_search_along_list(p as u64, a[0] as i32, a[1] as i32, f[0]) };
+            sys::ee_units_sr_search_along_list(p as u64, a[0] as i32, a[1] as i32, f[0]);
             0
         }
         O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
         O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
         O::CanHeal => {
-            // SAFETY: as SearchAlongList (EECanHeal's call)
-            unsafe { sys::ee_units_lf_can_heal(p as u64, a[0] as u64) };
+            sys::ee_units_lf_can_heal(p as u64, a[0] as u64);
             0
         }
         O::ClassCount => crate::tech_tree::objects::class_count(),

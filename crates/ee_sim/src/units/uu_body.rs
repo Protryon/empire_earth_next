@@ -1451,7 +1451,7 @@ fn c_bool(v: i64) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
 
     struct Game;

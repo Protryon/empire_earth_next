@@ -205,7 +205,7 @@ pub struct EeUnitsGhostWalls {
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use crate::units::ghost_body::game::Game;
     use std::os::raw::c_void;

@@ -214,7 +214,7 @@ pub fn run<H: GhostHost + ?Sized>(h: &mut H, what: i32, g: u64, a: u64, b: i64, 
 pub use game::ee_units_ghost_more;
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::ghost_body::game::Game;
     use std::os::raw::c_void;

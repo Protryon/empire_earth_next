@@ -273,17 +273,13 @@ pub fn won_leave_room() {
 
 /// cbindgen:ignore
 mod plat {
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFixedSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFullscreen;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
     extern "C" {
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
-        pub fn PlatWindowSetFixedSize(window: *mut core::ffi::c_void, fixed: i32);
-        pub fn PlatWindowSetFullscreen(window: *mut core::ffi::c_void, fullscreen: i32) -> i32;
-        pub fn PlatWindowSetSize(window: *mut core::ffi::c_void, width: i32, height: i32);
-        pub fn PlatWindowGetDisplayLogicalSize(
-            window: *mut core::ffi::c_void,
-            width: *mut i32,
-            height: *mut i32,
-        ) -> i32;
     }
 }
 

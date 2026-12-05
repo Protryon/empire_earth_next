@@ -284,7 +284,7 @@ pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use std::ffi::c_void;
 

@@ -379,9 +379,7 @@ pub(crate) unsafe fn callback_form(callback: usize, form: usize, id: u32) -> usi
 ///
 /// cbindgen:ignore
 mod plat {
-    extern "C" {
-        pub(super) fn PlatTextInputCancel(window: *mut core::ffi::c_void);
-    }
+    pub(super) use ee_base::plat_sdl::exports::PlatTextInputCancel;
 }
 use plat::PlatTextInputCancel;
 
@@ -403,7 +401,7 @@ ops! {
     /// `PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation())`.
     edit_text_input_cancel => |o, a, b, c, d, f| {
         let window = (*rast_screen(ctl_mgr(o as usize))).window as usize;
-        PlatTextInputCancel(ee_render::ge::smallobj::ee_ge_win_os(plain(window)));
+        PlatTextInputCancel(ee_render::ge::smallobj::ee_ge_win_os(plain(window)).cast());
         0
     };
     /// `new UWideString((const char*)a)` (a label's line; `label_string_delete` frees it).

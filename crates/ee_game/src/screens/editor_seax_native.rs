@@ -25,13 +25,13 @@ use ee_sim::world::layout::layout;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_long, c_void};
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     pub(crate) use crate::rts::graphics::ee_rts_graphics_post_resume;
     pub(crate) use crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post_event;
     pub(crate) use ee_base::error::ee_error_verify;
+    pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_at;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
@@ -40,21 +40,10 @@ mod sys {
     pub(crate) use ee_sim::units::player_lists::ee_units_lists_len;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
-    extern "C" {
-        pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        pub fn ee_gfx_manager_elevation_changed(m: *mut c_void, x0: c_long, y0: c_long, x1: c_long, y1: c_long);
-    }
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
@@ -465,7 +454,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             SEA_ELEV => {
                 let fx = crate::gamecpp::records::g_fields().mEffectManager as usize;
                 let rust = ee_render::ge::cppobj::plain(fx);
-                sys::ee_gfx_manager_elevation_changed(rust, l(0), l(1), l(2), l(3));
+                sys::ee_gfx_manager_elevation_changed(rust, l(0).into(), l(1).into(), l(2).into(), l(3).into());
                 0
             }
             SEW_CAM => {

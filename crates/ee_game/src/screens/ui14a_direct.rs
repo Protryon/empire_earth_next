@@ -356,17 +356,7 @@ pub(crate) fn sbt_class(index: i64) -> usize {
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-    }
+    use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     let (row, none) = (ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, core::ptr::null_mut());
     // SAFETY: the live class
     unsafe { ee_units_uck_dispatch(row, class as *mut c_void, none, 0, 0, 0, core::ptr::null_mut()) != 0 }
@@ -1157,9 +1147,7 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
 }
 fn cloak(what: i32, unit: usize) {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     // SAFETY: the live unit
     unsafe { ee_units_ck_body(what, unit as u64, 0, 0, 0) };
 }
@@ -1291,9 +1279,7 @@ pub(crate) fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, botto
 /// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
 fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
-    }
+    use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     // SAFETY: the placement's live class; the world's live player
     unsafe { ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void) }
 }

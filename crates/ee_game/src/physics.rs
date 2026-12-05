@@ -210,27 +210,13 @@ mod sys {
     pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
+    pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
+    pub(crate) use ee_sim::units::uck_kinds::game::ee_units_uck_call;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
     extern "C" {
-        pub fn ee_units_us_check(at: u64) -> u64;
-        pub fn ee_units_unit_call(what: i32, unit: *mut core::ffi::c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_scenario_en_manager(m: *mut core::ffi::c_void, op: u32);
-        pub fn ee_scenario_en_round(
-            m: *mut core::ffi::c_void,
-            op: u32,
-            effect: *const core::ffi::c_void,
-            a: core::ffi::c_long,
-            b: core::ffi::c_long,
-        );
-        pub fn ee_units_cu_ai_step(unit: *mut core::ffi::c_void);
-        pub fn ee_units_uck_call(
-            what: i32,
-            class: *mut core::ffi::c_void,
-            unit: *mut core::ffi::c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: f32,
-        ) -> i64;
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
         pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
@@ -466,16 +452,16 @@ mod sys {
     pub unsafe fn ee_rts_physics_set_speed(_: *mut core::ffi::c_void, _: f32) {
         panic!("no engine in the tests")
     }
-    pub unsafe fn ee_units_us_check(_: u64) -> u64 {
+    pub fn ee_units_us_check(_: u64) -> u64 {
         panic!("no world in the tests")
     }
     pub unsafe fn ee_units_unit_call(_: i32, _: *mut core::ffi::c_void, _: i64, _: i64, _: i64, _: i64) -> i64 {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
+    pub fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_scenario_en_round(
+    pub fn ee_scenario_en_round(
         _: *mut core::ffi::c_void,
         _: u32,
         _: *const core::ffi::c_void,
@@ -565,15 +551,13 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
 /// `gWorld.mScenarioManager`'s `Update` or `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
 fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    // SAFETY: the world's scenario manager
-    unsafe { sys::ee_scenario_en_manager(m, op) }
+    sys::ee_scenario_en_manager(m, op)
 }
 
 /// `gWorld.mScenarioManager`'s round method `op` over two numbers (`ReplaceUnit(old, new)`)
 fn scenario_manager_round(op: u32, a: c_long, b: c_long) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    // SAFETY: as `scenario_manager_op`
-    unsafe { sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b) }
+    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b)
 }
 
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
@@ -599,8 +583,7 @@ fn unit_step(unit: P) {
 
 /// TEST ONLY: the unit store's check at message `at` (0: the tick's)
 fn unit_store_check(at: u64) {
-    // SAFETY: under the world
-    unsafe { sys::ee_units_us_check(at) };
+    sys::ee_units_us_check(at);
 }
 
 /// `gContinentManagerChecksum`

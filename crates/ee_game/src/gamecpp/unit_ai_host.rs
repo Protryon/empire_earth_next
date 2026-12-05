@@ -45,23 +45,12 @@ const WEAPON_TOTAL: c_long = 6;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_ulong};
-    extern "C" {
-        pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
-        pub fn ee_units_uu_targetable(a: u64, cls: u64, b: u64) -> i64;
-        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        pub fn ee_units_sr_search_target(
-            unit: u64,
-            left: core::ffi::c_long,
-            top: core::ffi::c_long,
-            right: core::ffi::c_long,
-            bottom: core::ffi::c_long,
-            x: core::ffi::c_long,
-            y: core::ffi::c_long,
-            scale: f32,
-        ) -> u64;
-    }
+
+    pub(crate) use ee_base::error::ee_error_verify;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
+    pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
+    pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {

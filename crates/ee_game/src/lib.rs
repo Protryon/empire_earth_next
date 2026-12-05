@@ -214,12 +214,8 @@ pub unsafe extern "C" fn ee_combat_store_player_of(
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod host {
-    extern "C" {
-        /// The record of the live unit `object` as its object is now (its `mPlayer` as the list's player).
-        pub fn ee_combat_host_unit_record(object: u64, out: *mut ee_sim::units::store::EeUnitRecord);
-        /// The live player `object`'s `mPlayerID` and 17 `mEnemies` words.
-        pub fn ee_combat_host_player_table(object: u64, id: *mut u32, enemies: *mut u32);
-    }
+    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_player_table;
+    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_unit_record;
 }
 
 #[cfg(not(test))]

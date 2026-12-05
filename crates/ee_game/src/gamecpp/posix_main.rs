@@ -24,16 +24,24 @@ fn data_present() -> (bool, String) {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::c_void;
-    use std::ffi::{c_char, c_int};
+
+    use std::ffi::c_char;
 
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
+    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
+    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
+    pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
     extern "C" {
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32;
-        pub fn PlatPathEnterDataRoot() -> c_int;
-        pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
     }
+    pub(crate) use ee_base::plat_core::time::PlatSleep;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreate;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowPollEvent;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetAppName;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStart;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStop;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;
@@ -42,16 +50,6 @@ mod sys {
     pub(crate) use ee_render::gx::ffi::gx_surface_lock;
     pub(crate) use ee_render::gx::ffi::gx_surface_release;
     pub(crate) use ee_render::gx::ffi::gx_surface_unlock;
-    extern "C" {
-        pub fn PlatSleep(milliseconds: u32);
-        pub fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32);
-        pub fn PlatWindowSystemStart() -> c_int;
-        pub fn PlatWindowSystemStop();
-        pub fn PlatWindowLastError() -> *const c_char;
-        pub fn PlatWindowCreate(title: *const c_char, width: i32, height: i32, flags: u32) -> *mut c_void;
-        pub fn PlatWindowDestroy(window: *mut c_void);
-        pub fn PlatWindowPollEvent(out: *mut ee_base::plat_ui::event::PlatInputEvent) -> c_int;
-    }
 }
 
 /// The tests' platform: no data root, no messages.

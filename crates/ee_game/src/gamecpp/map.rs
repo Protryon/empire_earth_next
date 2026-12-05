@@ -40,23 +40,10 @@ use crate::sight_capture::ee_app_sight_record;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        #[allow(clippy::too_many_arguments)]
-        pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_cu_more(
-            what: i32,
-            unit: *mut c_void,
-            a: i64,
-            b: i64,
-            c: i64,
-            x: f32,
-            y: f32,
-            z: f32,
-            out_x: *mut f32,
-            out_y: *mut f32,
-        ) -> f32;
-    }
+
+    pub(crate) use ee_sim::units::cu_more::game::ee_units_cu_more;
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
 }
 
 use super::db_media;

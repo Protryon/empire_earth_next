@@ -15,13 +15,11 @@ use super::{records as rec, P};
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        pub fn ee_units_dm_dop(what: i32, d: *mut c_void, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64;
-        pub fn ee_scenario_en_manager(m: *mut c_void, op: u32);
-    }
+
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
+    pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 #[cfg(not(test))]
 use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body, ee_units_unit_call};
@@ -30,7 +28,7 @@ unsafe fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void
     unreachable!("ee_units_dm_dop: no game in the tests")
 }
 #[cfg(test)]
-unsafe fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
+fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
     unreachable!("ee_scenario_en_manager: no game in the tests")
 }
 #[cfg(test)]
@@ -249,10 +247,7 @@ pub(crate) fn doppelgangers_release() {
 
 /// `gWorld.mScenarioManager->Prepare()`.
 pub(crate) fn scenario_prepare() {
-    // SAFETY: the world's live scenario manager
-    unsafe {
-        ee_scenario_en_manager(rec::g_fields().mScenarioManager.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE)
-    };
+    ee_scenario_en_manager(rec::g_fields().mScenarioManager.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE);
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.

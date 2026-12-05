@@ -541,7 +541,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use std::ffi::c_void;
     use std::os::raw::c_long;
 

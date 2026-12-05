@@ -428,8 +428,8 @@ static CLIPBOARD: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
 /// The clipboard's text (NULL without one), the previous ask's freed.
 #[cfg(not(test))]
 fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+    use ee_base::plat_sdl::exports::PlatClipboardGetText;
     extern "C" {
-        fn PlatClipboardGetText() -> *mut core::ffi::c_char;
         fn free(p: *mut c_void);
     }
     // SAFETY: the platform's malloc'ed copy; the previous one is not used again
@@ -1109,9 +1109,7 @@ mod own {
             input::ee_input_entity_normalized_value(key(EeUiKey::MouseWheel) as *const _)) as isize;
         /// `PlatClipboardSetText(a)` (the edit box's copy and cut).
         clipboard_set => |a, b, f| {
-            extern "C" {
-                fn PlatClipboardSetText(text: *const core::ffi::c_char) -> core::ffi::c_int;
-            }
+            use ee_base::plat_sdl::exports::PlatClipboardSetText;
             PlatClipboardSetText(a as *const core::ffi::c_char);
             0
         };

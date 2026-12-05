@@ -124,7 +124,7 @@ pub fn run<H: DopHost + ?Sized>(h: &mut H, what: i32, object: u64, b: i64, c: i6
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::dop_repair::game::Game;
     use std::os::raw::c_void;

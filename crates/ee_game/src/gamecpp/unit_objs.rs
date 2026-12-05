@@ -151,27 +151,18 @@ mod runtime {
     use crate::screens::area_effect_ffi::ee_screens_ael_clear;
     use ee_base::error::ee_error_verify;
     use ee_render::ge::modobj::ee_ge_pm_set_model;
+    use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goals::ee_units_gq_copy;
     use ee_sim::units::goals::ee_units_gq_free;
     use ee_sim::units::goals::ee_units_gq_new;
+    use ee_sim::units::uc_class::game::ee_units_uc_class;
+    use ee_sim::units::uc_create::game::ee_units_uc_call;
+    use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
     use ee_sim::world::heads::ee_world_record_bases_check;
     use ee_sim::world::unit_arrays::ee_units_cu_arrays_free;
     extern "C" {
         fn ee_rtsucpp_link_delete(link: usize);
-        fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
-        fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void);
-        fn ee_units_uc_call(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            v: *const [f32; 3],
-            m: *const [[f32; 4]; 4],
-        ) -> i64;
         fn ee_units_cu_leaked_push(unit: usize);
     }
 

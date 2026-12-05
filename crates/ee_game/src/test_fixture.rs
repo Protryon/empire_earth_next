@@ -50,40 +50,21 @@ const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_long, c_void};
 
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::ghost_more::game::ee_units_ghost_more;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
+    pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
     pub(crate) use ee_sim::units::script::ee_units_script_find;
-    extern "C" {
-        pub fn ee_units_uc_rest_f(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: i64,
-            f0: f32,
-            f1: f32,
-            f2: f32,
-        ) -> f32;
-        pub fn ee_units_group_command_sweep();
-        pub fn ee_units_ghost_more(what: i32, ghost: *mut c_void, arg: *mut c_void, a: c_long, b: c_long) -> i64;
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        pub fn ee_units_uck_dispatch(
-            what: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-    }
+    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
 }
 
 /// Reads a `WONAPI::Component`'s `EeWonCompMembers` block in place.
@@ -910,8 +891,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             0
         }
         O::GroupCommandSweep => {
-            // SAFETY: unit group sweep over live world
-            unsafe { sys::ee_units_group_command_sweep() };
+            sys::ee_units_group_command_sweep();
             0
         }
         O::DmCxAeCount => rec::cx(p).mAreaEffects.mCount as i64,
@@ -1544,7 +1524,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
                     p as *mut c_void,
                     null_mut(),
-                    a[0] as c_long,
+                    i64::from(a[0] as c_long),
                     0,
                 );
             }

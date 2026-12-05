@@ -657,8 +657,10 @@ pub(crate) fn cbh_campaign_name() -> bool {
 /// cbindgen:ignore
 mod cb_sys {
     use core::ffi::c_void;
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::player_lists::ee_units_lists_add;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
     extern "C" {
-        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
         pub fn ee_ui_font_table_host(
             obj: *mut c_void,
             op: ee_ui::obj::EeUiOp,
@@ -668,15 +670,6 @@ mod cb_sys {
             d: isize,
             f: *mut f32,
         ) -> isize;
-        pub fn ee_units_player_virtual(
-            refs: *const c_void,
-            what: i32,
-            target: *mut c_void,
-            a: i64,
-            b: i64,
-            flag: bool,
-        ) -> i64;
-        pub fn ee_units_lists_add(l: *mut c_void, list: u32, item: u64);
     }
 }
 

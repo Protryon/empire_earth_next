@@ -300,7 +300,7 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 }
 
 #[cfg(not(test))]
-mod game {
+pub mod game {
     use super::*;
     use crate::units::uc_body::game::ee_units_uc_host;
     use std::os::raw::c_void;

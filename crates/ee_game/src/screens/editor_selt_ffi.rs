@@ -125,22 +125,13 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
     /// cbindgen:ignore
     mod sys {
-        use core::ffi::c_void;
 
         pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
         pub(crate) use crate::rts::units::ffi::ee_rts_eeplayer_release_pending_units;
         pub(crate) use crate::rts::units::ffi::ee_rts_player_remove_killed_units;
         pub(crate) use crate::rts::world::ffi::ee_rts_world_flush_queued_placements;
+        pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_text;
         pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
-        extern "C" {
-            pub fn ee_scenario_en_text(
-                m: *mut c_void,
-                file: *mut c_void,
-                export: bool,
-                kind: core::ffi::c_ulong,
-                v: bool,
-            ) -> core::ffi::c_long;
-        }
     }
     use ee_sim::units::player_rest::{
         EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL, EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE as RELOAD,

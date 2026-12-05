@@ -272,7 +272,7 @@ pub use game::*;
 #[cfg(not(test))]
 // the entries take the C++ member's own pointers (see the SAFETY note below): their callers are the C++ methods
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-mod game {
+pub mod game {
     use std::ffi::{c_char, c_void};
     use std::os::raw::{c_long, c_ulong};
 

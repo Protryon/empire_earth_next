@@ -637,7 +637,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::combat::search_ffi::SearchWorld;
     use crate::combat::walks_ffi::TargetWorld;

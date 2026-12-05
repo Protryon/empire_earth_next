@@ -836,7 +836,7 @@ pub unsafe fn run<H: UcHost + UcRestRust + ?Sized>(
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 

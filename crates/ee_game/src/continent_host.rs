@@ -136,9 +136,7 @@ pub unsafe extern "C" fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
     if what == 0 {
         return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;
     }
-    extern "C" {
-        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     let fields = complex_fields(unit);
     // SAFETY: the unit's record; the units' cloak body's land continent of the unit
     unsafe {

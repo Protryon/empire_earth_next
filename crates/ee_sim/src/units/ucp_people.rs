@@ -696,7 +696,7 @@ pub fn run<H: UcHost + UcpRust + ?Sized>(h: &mut H, what: i32, class: u64, unit:
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 

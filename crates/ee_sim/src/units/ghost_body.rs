@@ -659,7 +659,7 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, location: u64, direction: 
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 

@@ -545,7 +545,7 @@ pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, a: u64, b: i64, c: i64, d: 
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     #[allow(unused_imports)] // the file's reads and writes (CppFile's trait methods)
     use ee_base::fs::{FsFile, FsWrite};

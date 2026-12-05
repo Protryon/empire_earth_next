@@ -47,35 +47,14 @@ use ee_base::math::types::GeTransformation;
 
 /// cbindgen:ignore
 mod cpp {
-    use super::*;
 
-    /// `PlatFontMetrics` (platform/PlatFont.h).
-    #[repr(C)]
-    pub struct PlatFontMetrics {
-        pub height: i32,
-        pub other: [i32; 6],
-        pub first_char: u8,
-        pub last_char: u8,
-    }
+    pub(crate) use ee_base::plat_ui::font::PlatFontMetrics;
 
     // platform/PlatFont.h (ee_plat_ui)
-    extern "C" {
-        pub fn PlatFontMeasure(font: *const c_void, text: *const c_char, length: u32) -> i32;
-        pub fn PlatFontScaled(font: *const c_void, scale: f32) -> *const c_void;
-        pub fn PlatFontGetMetrics(font: *const c_void, out: *mut PlatFontMetrics);
-        pub fn PlatFontDraw(
-            font: *const c_void,
-            text: *const c_char,
-            length: u32,
-            x: i32,
-            y: i32,
-            color: u32,
-            opaque: i32,
-            background: u32,
-            clip: *const i32,
-            target: *const c_void,
-        );
-    }
+    pub(crate) use ee_base::plat_ui::font::PlatFontDraw;
+    pub(crate) use ee_base::plat_ui::font::PlatFontGetMetrics;
+    pub(crate) use ee_base::plat_ui::font::PlatFontMeasure;
+    pub(crate) use ee_base::plat_ui::font::PlatFontScaled;
 }
 use cpp::*;
 
@@ -747,14 +726,14 @@ struct TextPlat {
 
 impl TextHost for TextPlat {
     fn measure(&mut self, font: *const c_void, text: *const c_char, length: u32) -> i32 {
-        unsafe { PlatFontMeasure(font, text, length) }
+        unsafe { PlatFontMeasure(font.cast(), text, length) }
     }
     fn scaled(&mut self, font: *const c_void, scale: f32) -> *const c_void {
-        unsafe { PlatFontScaled(font, scale) }
+        unsafe { PlatFontScaled(font.cast(), scale).cast() }
     }
     fn font_height(&mut self, font: *const c_void) -> i32 {
-        let mut m = PlatFontMetrics { height: 0, other: [0; 6], first_char: 0, last_char: 0 };
-        unsafe { PlatFontGetMetrics(font, &mut m) };
+        let mut m = PlatFontMetrics::default();
+        unsafe { PlatFontGetMetrics(font.cast(), &mut m) };
         m.height
     }
     fn draw(
@@ -769,7 +748,20 @@ impl TextHost for TextPlat {
         background: u32,
         clip: &draw2d::TextClip,
     ) {
-        unsafe { PlatFontDraw(font, text, length, x, y, color, opaque as i32, background, clip.as_ptr(), self.target) };
+        unsafe {
+            PlatFontDraw(
+                font.cast(),
+                text,
+                length,
+                x,
+                y,
+                color,
+                opaque as i32,
+                background,
+                clip.as_ptr().cast(),
+                self.target.cast(),
+            )
+        };
     }
 }
 

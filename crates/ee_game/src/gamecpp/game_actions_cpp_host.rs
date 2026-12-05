@@ -138,7 +138,7 @@ mod sys {
     pub(crate) use crate::screens::actions_ffi::ee_screens_actions_post;
     pub(crate) use crate::screens::civ_whole_ffi::ee_screens_civ_apply_file;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
-    use core::ffi::c_void;
+
     pub(crate) use ee_base::fs::ffi::ee_fs_mem_save_prefixed;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_find;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
@@ -146,18 +146,8 @@ mod sys {
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_econ;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
-    extern "C" {
-        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            cls: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            out: *mut f32,
-        ) -> i64;
-    }
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
 
 #[repr(C)]

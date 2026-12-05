@@ -12,7 +12,6 @@ use crate::screens::game_actions_host::{ee_screens_gah_run, GaCpp};
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
 mod sys {
-    use core::ffi::c_void;
 
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
@@ -22,15 +21,12 @@ mod sys {
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use crate::gamecpp::world::ee_gamecpp_world_screen_to_world;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
+    pub(crate) use ee_render::ge::tmobj::ee_ge_tm_is_valid;
+    pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
     pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
     pub(crate) use ee_won_lobby::wonnet::ee_won_wonnet_call;
-    extern "C" {
-        pub fn ee_cp_is_animal_on_map(unit: u64) -> bool;
-        pub fn ee_ge_tm_is_valid(mesh: *const c_void, x: core::ffi::c_ulong, y: core::ffi::c_ulong, tile: bool)
-            -> bool;
-    }
 }
 
 struct Host;

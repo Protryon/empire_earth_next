@@ -26,10 +26,7 @@ mod direct {
     use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
     use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
 
-    extern "C" {
-        /// The fonts built into the program (src/Platform/Common/PlatFontData.c).
-        fn PlatFontRegisterBuiltIn() -> i32;
-    }
+    use ee_base::plat_ui::font::PlatFontRegisterBuiltIn;
 
     /// `GERasterizer`'s members (lle/GERasterizer.h, field for field).
     #[repr(C)]
@@ -44,8 +41,7 @@ mod direct {
     }
 
     pub fn fonts_register_builtin() -> bool {
-        // SAFETY: a C function with no arguments
-        unsafe { PlatFontRegisterBuiltIn() != 0 }
+        PlatFontRegisterBuiltIn() != 0
     }
 
     pub fn fonts_missing() {

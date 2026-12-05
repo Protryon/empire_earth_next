@@ -239,9 +239,7 @@ unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
 /// `ImgTextBrowse`: opens a URL from a `GUIStringData*`.
 #[cfg(not(test))]
 unsafe extern "C" fn img_text_browse(in_text: *mut c_void) -> isize {
-    extern "C" {
-        fn PlatOpenURL(url: *const std::ffi::c_char) -> core::ffi::c_int;
-    }
+    use ee_base::plat_sdl::exports::PlatOpenURL;
     let mut url = ee_won_lobby::gluesplit::game::utf8_of(in_text as isize);
     url.push(0);
     // SAFETY: NUL-terminated UTF-8 URL
@@ -1121,19 +1119,17 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::gamecpp::globals::{get, have, set};
     use crate::rts::mouse::MouseCpp;
     use ee_base::input::system as input;
+    use ee_base::plat_sdl::exports::PlatCursorSet;
+    use ee_base::plat_sdl::exports::PlatCursorShow;
+    use ee_base::plat_sdl::exports::PlatMouseGetState;
+    use ee_base::plat_sdl::exports::PlatMouseWarp;
+    use ee_base::plat_sdl::exports::PlatTextInputStart;
+    use ee_base::plat_sdl::exports::PlatWindowGetClientSize;
     use ee_base::shim::ShimFfi;
     use ee_ui::direct;
     use ee_ui::managerobj::EeUiManagerCall as M;
     use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
     use ee_won_lobby::gluesplit::game as lobby_game;
-    extern "C" {
-        fn PlatTextInputStart(window: *mut c_void, x: i32, y: i32, width: i32, height: i32);
-        fn PlatCursorShow(show: i32);
-        fn PlatCursorSet(cursor: *mut c_void);
-        fn PlatWindowGetClientSize(window: *mut c_void, width: *mut i32, height: *mut i32);
-        fn PlatMouseWarp(window: *mut c_void, x: i32, y: i32);
-        fn PlatMouseGetState(window: *mut c_void, x: *mut i32, y: *mut i32) -> u32;
-    }
     let ui = || get!(gUIManager);
     let manager = |call: M, x: isize| {
         direct::manager_call(ui(), call, x, 0, 0);
@@ -1453,7 +1449,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // the platform's window, pointer and text input (each the caller's window and outputs, as the C++ passed them)
         Op::TextInputStart => {
             // SAFETY: as above
-            unsafe { PlatTextInputStart(w(a), 0, 0, 0, 0) };
+            unsafe { PlatTextInputStart(w(a).cast(), 0, 0, 0, 0) };
             0
         }
         Op::CursorShow => {
@@ -1469,18 +1465,18 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::ClientSize => {
             let out = b as *mut i32;
             // SAFETY: as above
-            unsafe { PlatWindowGetClientSize(w(a), out, out.add(1)) };
+            unsafe { PlatWindowGetClientSize(w(a).cast(), out, out.add(1)) };
             0
         }
         Op::MouseWarp => {
             // SAFETY: as above
-            unsafe { PlatMouseWarp(w(a), b as i32, c as i32) };
+            unsafe { PlatMouseWarp(w(a).cast(), b as i32, c as i32) };
             0
         }
         Op::MouseGetState => {
             let out = b as *mut i32;
             // SAFETY: as above
-            unsafe { PlatMouseGetState(w(a), out, out.add(1)) };
+            unsafe { PlatMouseGetState(w(a).cast(), out, out.add(1)) };
             0
         }
         _ => return None,

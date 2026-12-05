@@ -447,15 +447,13 @@ pub unsafe fn ee_gamecpp_entry_parse_command_line(line: *const c_char) -> bool {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
-    use std::ffi::c_char;
-    extern "C" {
-        pub fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32);
-        pub fn PlatWindowSystemStart() -> i32;
-        pub fn PlatWindowSystemStop();
-        pub fn PlatWindowLastError() -> *const c_char;
-        pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
-        pub fn PlatPathEnterDataRoot() -> i32;
-    }
+
+    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
+    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetAppName;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStart;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSystemStop;
 }
 
 /// The tests run no platform: a call is a bug of the test.

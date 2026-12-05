@@ -535,21 +535,14 @@ mod ffi {
 
     /// cbindgen:ignore
     mod plat {
-        use core::ffi::{c_char, c_int, c_void};
+
+        pub(crate) use ee_base::plat_sdl::exports::PlatCursorShow;
+        pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreate;
+        pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreateAt;
+        pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+        pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
         extern "C" {
-            pub fn PlatWindowGetDisplayLogicalSize(window: *mut c_void, width: *mut i32, height: *mut i32) -> c_int;
-            pub fn PlatWindowCreate(title: *const c_char, width: i32, height: i32, flags: u32) -> *mut c_void;
-            pub fn PlatWindowCreateAt(
-                title: *const c_char,
-                x: i32,
-                y: i32,
-                width: i32,
-                height: i32,
-                flags: u32,
-            ) -> *mut c_void;
-            pub fn PlatWindowLastError() -> *const c_char;
             pub fn PlatGetLastError() -> u32;
-            pub fn PlatCursorShow(show: c_int);
         }
     }
 
@@ -568,9 +561,9 @@ mod ffi {
         fn create(&mut self, p: &WindowParams) -> H {
             unsafe {
                 if p.create_at {
-                    plat::PlatWindowCreateAt(self.title, p.x, p.y, p.width, p.height, p.flags)
+                    (plat::PlatWindowCreateAt(self.title, p.x, p.y, p.width, p.height, p.flags)).cast()
                 } else {
-                    plat::PlatWindowCreate(self.title, p.width, p.height, p.flags)
+                    (plat::PlatWindowCreate(self.title, p.width, p.height, p.flags)).cast()
                 }
             }
         }
