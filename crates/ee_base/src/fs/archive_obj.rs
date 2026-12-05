@@ -199,19 +199,6 @@ pub unsafe extern "C" fn ee_fs_arch_init_file(a: *mut EeFsArchiveObj, file: *con
     ee_fs_spec_assign(&mut (*a).archive_file, file);
 }
 
-/// The copy constructor's body (the archive file is the C++ member's copy): the tables copied, the view shared
-/// (only closed archives are copied: `FSPath::AddArchive`).
-///
-/// # Safety
-/// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_init_copy(a: *mut EeFsArchiveObj, from: *const EeFsArchiveObj) {
-    (*a).table = Box::into_raw(Box::new((*(*from).table).clone()));
-    (*a).mapping = (*from).mapping;
-    (*a).view = (*from).view;
-    (*a).view_length = (*from).view_length;
-}
-
 /// `~FSArchive()`'s body: closed, the tables freed (the archive file's destructor is the C++ member's).
 ///
 /// # Safety

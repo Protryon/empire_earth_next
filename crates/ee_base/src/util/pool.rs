@@ -382,15 +382,6 @@ pub unsafe extern "C" fn ee_util_pool_release(pool: *mut EeUtilPool) -> bool {
     with_pool!(pool, false, |p| p.release())
 }
 
-/// `CountUsed`.
-///
-/// # Safety
-/// `pool` from [`ee_util_pool_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_pool_count_used(pool: *mut EeUtilPool) -> c_long {
-    with_pool!(pool, 0, |p| p.count_used())
-}
-
 /// `GetUsed`: `push(list, object)` for every object in use (`std::vector<T*>::push_back`).
 ///
 /// # Safety
@@ -445,45 +436,10 @@ pub struct EeUtilList {
     pub count: c_ulong,
 }
 
-/// `UList::InsertAfter`: a node from the list's pool holding `data`, after `previous` (null: at the head).
-///
-/// # Safety
-/// `list` a live list whose nodes come from `pool`; `previous` null or one of its nodes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_util_list_insert_after(
-    list: *mut EeUtilList,
-    pool: *mut EeUtilPool,
-    previous: *mut EeUtilListNode,
-    data: *mut c_void,
-) {
-    // SAFETY: the contract: every pointer is a live node of the list, or the new one
-    unsafe {
-        let node = ee_util_pool_new_object(pool) as *mut EeUtilListNode;
-        (*node).data = data;
-        (*node).prev = core::ptr::null_mut();
-        (*node).next = core::ptr::null_mut();
-        if !previous.is_null() {
-            if !(*previous).next.is_null() {
-                (*node).next = (*previous).next;
-                (*(*previous).next).prev = node;
-            }
-            (*node).prev = previous;
-            (*previous).next = node;
-        } else {
-            (*node).next = (*list).head;
-            if !(*list).head.is_null() {
-                (*(*list).head).prev = node;
-            }
-            (*list).head = node;
-        }
-        (*list).count = (*list).count.wrapping_add(1);
-    }
-}
-
 /// `UList::AddHead`.
 ///
 /// # Safety
-/// As [`ee_util_list_insert_after`].
+/// `list` a live list whose nodes come from `pool`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_util_list_add_head(list: *mut EeUtilList, pool: *mut EeUtilPool, data: *mut c_void) {
     // SAFETY: the contract
@@ -729,11 +685,9 @@ mod tests {
         let mut list = EeUtilList { head: core::ptr::null_mut(), count: 0 };
         let datum = |i: usize| i as *mut c_void;
         unsafe {
-            ee_util_list_insert_after(&mut list, pool, core::ptr::null_mut(), datum(1));
+            ee_util_list_add_head(&mut list, pool, datum(1));
             ee_util_list_add_head(&mut list, pool, datum(2));
-            let one = ee_util_list_find(&list, datum(1));
-            ee_util_list_insert_after(&mut list, pool, one, datum(3));
-            ee_util_list_insert_after(&mut list, pool, list.head, datum(4));
+            ee_util_list_add_head(&mut list, pool, datum(3));
             let mut seen = Vec::new();
             let mut n = list.head;
             while !n.is_null() {
@@ -743,15 +697,15 @@ mod tests {
                 }
                 n = (*n).next;
             }
-            assert_eq!(seen, [2, 4, 1, 3]);
-            assert_eq!(list.count, 4);
+            assert_eq!(seen, [3, 2, 1]);
+            assert_eq!(list.count, 3);
             assert!(ee_util_list_find(&list, datum(9)).is_null());
-            ee_util_list_remove(&mut list, pool, ee_util_list_find(&list, datum(2)));
-            assert_eq!((*list.head).data as usize, 4);
+            ee_util_list_remove(&mut list, pool, ee_util_list_find(&list, datum(3)));
+            assert_eq!((*list.head).data as usize, 2);
             assert!((*list.head).prev.is_null());
             ee_util_list_clear(&mut list, pool);
             assert!(list.head.is_null());
-            assert_eq!(ee_util_pool_count_used(pool), 0);
+            assert_eq!((*pool).count_used(), 0);
             ee_util_pool_free(pool);
         }
         log();

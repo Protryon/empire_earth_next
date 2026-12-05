@@ -149,6 +149,7 @@ pub fn decrypt_ustring(input: &[u8]) -> (Vec<u8>, bool) {
 }
 
 /// Encrypts a 16-digit hex authorization code as two key-2 blocks.
+#[cfg(test)]
 pub fn encrypt_authorization_code(code: &[u8]) -> Vec<u8> {
     let mut out = encrypt_block(scan_hex(substring(code, 0, 8)), 2);
     out.push_str(&encrypt_block(scan_hex(substring(code, 8, 8)), 2));
@@ -156,11 +157,13 @@ pub fn encrypt_authorization_code(code: &[u8]) -> Vec<u8> {
 }
 
 /// Decrypts a 16-digit authorization code into its two values.
+#[cfg(test)]
 pub fn decrypt_authorization_code(code: &[u8]) -> (u32, u32) {
     (decrypt_block(substring(code, 0, 8), 2), decrypt_block(substring(code, 8, 8), 2))
 }
 
 /// Encrypts two expiration values plus a byte-sum checksum as three key-3 blocks.
+#[cfg(test)]
 pub fn encrypt_expiration(first: u32, second: u32) -> Vec<u8> {
     let mut out = encrypt_block(first, 3);
     out.push_str(&encrypt_block(second, 3));
@@ -169,6 +172,7 @@ pub fn encrypt_expiration(first: u32, second: u32) -> Vec<u8> {
 }
 
 /// Decrypts two expiration values; the last field is whether the checksum block matches.
+#[cfg(test)]
 pub fn decrypt_expiration(input: &[u8]) -> (u32, u32, bool) {
     let first = decrypt_block(substring(input, 0, 8), 3);
     let second = decrypt_block(substring(input, 8, 8), 3);
@@ -179,6 +183,7 @@ pub fn decrypt_expiration(input: &[u8]) -> (u32, u32, bool) {
 
 /// Encrypts a value and a GUID string (padded with spaces to a multiple of 4, as far as `capacity` allows). Returns the
 /// padded GUID, which C++ wrote back into the caller's string, and the encrypted text.
+#[cfg(test)]
 pub fn encrypt_guid(value: u32, guid: &[u8], capacity: usize, key: u32) -> (Vec<u8>, Vec<u8>) {
     let mut text = guid.to_vec();
     match text.len() & 3 {
@@ -201,6 +206,7 @@ pub fn encrypt_guid(value: u32, guid: &[u8], capacity: usize, key: u32) -> (Vec<
 
 /// Decrypts a value and a GUID string, appended to `prefix` (capped at `capacity`, like the C++ `+=`); the checksum
 /// covers the prefix too. Returns the value, the GUID with its prefix, and whether the checksum matches.
+#[cfg(test)]
 pub fn decrypt_guid(input: &[u8], key: u32, prefix: &[u8], capacity: usize) -> (u32, Vec<u8>, bool) {
     let value = decrypt_block(substring(input, 0, 8), key);
     let length = decrypt_block(substring(input, 8, 8), key);

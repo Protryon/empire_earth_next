@@ -21,7 +21,7 @@ use std::ffi::{c_char, c_int, c_ulong, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::plat_core::string::{PlatMbsLwr, PlatMbsUpr, PlatStrICmp, PlatStrNICmp};
+use crate::plat_core::string::{PlatMbsLwr, PlatMbsUpr};
 use crate::plat_core::utf8;
 
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
@@ -266,24 +266,6 @@ pub unsafe extern "C" fn ee_ustring_compare(a: *const c_char, b: *const c_char) 
 #[no_mangle]
 pub unsafe extern "C" fn ee_ustring_compare_count(a: *const c_char, b: *const c_char, count: c_ulong) -> c_int {
     compare_count(text(a), text(b), count as usize)
-}
-
-/// `EqualsIgnoreCase`: `PlatStrNICmp` over `count` bytes when `counted`, else `PlatStrICmp`.
-///
-/// # Safety
-/// Both are C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_equals_ignore_case(
-    a: *const c_char,
-    b: *const c_char,
-    counted: bool,
-    count: c_ulong,
-) -> bool {
-    if counted {
-        PlatStrNICmp(a, b, count as usize) == 0
-    } else {
-        PlatStrICmp(a, b) == 0
-    }
 }
 
 /// `ToLower` / `ToUpper` (the platform's in-place case change of UTF-8; the length is not re-measured).
@@ -655,8 +637,6 @@ mod tests {
             let mut s = new_text("Ab\u{e9}".as_bytes());
             ee_ustring_change_case(&mut s, true);
             assert_eq!(text(s.string), "AB\u{c9}".as_bytes());
-            assert!(ee_ustring_equals_ignore_case(s.string, c"ab\xc3\xa9".as_ptr(), false, 0));
-            assert!(ee_ustring_equals_ignore_case(s.string, c"aBx".as_ptr(), true, 2));
             assert_eq!(ee_ustring_compare(c"a".as_ptr(), c"b".as_ptr()), -1);
             assert_eq!(ee_ustring_compare(c"\xe9".as_ptr(), c"a".as_ptr()), 1);
             assert_eq!(ee_ustring_compare_count(c"abc".as_ptr(), c"abd".as_ptr(), 2), 0);

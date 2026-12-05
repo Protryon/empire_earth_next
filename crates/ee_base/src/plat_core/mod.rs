@@ -31,6 +31,7 @@ pub(crate) mod c_text {
     }
 
     /// `text` and a terminator, cut at its first NUL (a C string cannot go further).
+    #[cfg(test)]
     pub(crate) fn terminated(text: &[u8]) -> Vec<u8> {
         let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
         let mut out = text[..end].to_vec();

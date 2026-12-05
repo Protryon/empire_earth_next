@@ -9,7 +9,7 @@
 
 use super::devices::{modifier_state, Keyboard, Mouse, ERROR_BEYOND_END, MOUSE_ENTITY_COUNT};
 use super::{handle_event, Device};
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::{c_char, c_long, c_ulong};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -132,28 +132,9 @@ pub extern "C" fn ee_input_modifier_state(key: c_ulong) -> c_ulong {
 // ---- the keyboard
 
 /// Creates the system keyboard on the system device (`ISKeyboard`'s constructor; `time` is `TMGetTime`): `names`
-/// holds one UTF-8 name per key code, or is NULL for the English table. A second call replaces it.
-///
-/// # Safety
-/// `names` is NULL or holds that many pointers, each NULL or a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_input_keyboard_create(
-    names: *const *const c_char,
-    time: c_ulong,
-) -> *const EeInputKeyboard {
-    let owned: Option<Vec<CString>> = (!names.is_null()).then(|| {
-        (0..super::devices::KEY_CODES.len())
-            .map(|i| {
-                let p = *names.add(i);
-                if p.is_null() {
-                    CString::default()
-                } else {
-                    CStr::from_ptr(p).to_owned()
-                }
-            })
-            .collect()
-    });
-    let k = Keyboard::new(owned.as_deref(), device(&KEYBOARD_DEVICE).as_ref(), time, delay());
+/// holds one UTF-8 name per key code, or `None` for the English table. A second call replaces it.
+pub(crate) fn keyboard_create(names: Option<&[CString]>, time: c_ulong) -> *const EeInputKeyboard {
+    let k = Keyboard::new(names, device(&KEYBOARD_DEVICE).as_ref(), time, delay());
     *keyboard_lock() = Some(k);
     &SYSTEM_KEYBOARD
 }
@@ -383,12 +364,13 @@ pub unsafe extern "C" fn ee_input_entity_name(e: *const EeInputEntity) -> *const
 mod tests {
     use super::super::devices::{KeyKind, ERROR_OK};
     use super::*;
+    use std::ffi::CStr;
 
     #[test]
     fn system_keyboard_and_mouse_through_the_c_abi() {
         let _guard = test_system();
         ee_input_system_init();
-        let k = unsafe { ee_input_keyboard_create(ptr::null(), 0) };
+        let k = keyboard_create(None, 0);
         let m = ee_input_mouse_create();
         assert_eq!(keyboard_lock().as_ref().map(|kb| kb.kind(0xe1)), Some(KeyKind::Extended(0x2a, 0x36)));
         let mut shift: *const EeInputEntity = ptr::null();

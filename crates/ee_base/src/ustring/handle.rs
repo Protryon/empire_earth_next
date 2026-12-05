@@ -383,20 +383,6 @@ pub unsafe extern "C" fn ee_uwstring_byte_length(s: *const EeUWideString) -> c_u
     }
 }
 
-/// `GetAllocatedLength()`.
-///
-/// # Safety
-/// As [`ee_uwstring_text`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_capacity(s: *const EeUWideString) -> c_ulong {
-    // SAFETY: the caller's contract
-    if s.is_null() {
-        0
-    } else {
-        unsafe { (*s).capacity }
-    }
-}
-
 #[cfg(test)]
 mod wide_tests {
     use super::*;

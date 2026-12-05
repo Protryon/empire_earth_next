@@ -83,16 +83,6 @@ pub type EeURandomTraceHook = Option<unsafe extern "C" fn(random: *mut EeURandom
 #[no_mangle]
 pub static mut gURandomTraceHook: EeURandomTraceHook = None;
 
-/// `URandom::NextInSeries()`.
-///
-/// # Safety
-/// `r` is a live `URandom`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_urandom_next(r: *mut EeURandom) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { (*r).next_in_series() }
-}
-
 /// `URandom::Generate()`: the next value in [0, 1), divided in `double` by the generator's modulus; the trace hook
 /// sees the generator after the draw.
 ///
@@ -230,7 +220,6 @@ mod tests {
             // SAFETY: as above
             assert_eq!(unsafe { ee_urandom_generate_int(&mut r, -5, 17) } as i32, u.generate_int(-5, 17));
         }
-        // SAFETY: as above
-        assert_eq!(unsafe { ee_urandom_next(&mut r) }, u.next_in_series());
+        assert_eq!(r.next_in_series(), u.next_in_series());
     }
 }

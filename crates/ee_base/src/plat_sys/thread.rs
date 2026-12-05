@@ -7,79 +7,21 @@ pub mod imp;
 #[path = "thread_win32.rs"]
 pub mod imp;
 
-use std::sync::atomic::{AtomicI32, Ordering};
-
 /// Safe wrapper for `PlatGetLastError`.
 pub fn last_error() -> u32 {
     // SAFETY: `PlatGetLastError` reads thread-local OS error state.
     unsafe { imp::PlatGetLastError() }
 }
 
-/// Atomic increment of a 32-bit value -> the new value (a full memory barrier).
-///
-/// # Safety
-/// `value` must point to a live, aligned 32-bit integer accessed only through atomics while this runs.
-#[no_mangle]
-pub unsafe extern "C" fn PlatAtomicIncrement(value: *mut i32) -> i32 {
-    AtomicI32::from_ptr(value).fetch_add(1, Ordering::SeqCst).wrapping_add(1)
-}
-
-/// Atomic decrement of a 32-bit value -> the new value (a full memory barrier).
-///
-/// # Safety
-/// As `PlatAtomicIncrement`.
-#[no_mangle]
-pub unsafe extern "C" fn PlatAtomicDecrement(value: *mut i32) -> i32 {
-    AtomicI32::from_ptr(value).fetch_sub(1, Ordering::SeqCst).wrapping_sub(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::imp::*;
-    use super::*;
     use crate::plat_sys::constants::*;
     use std::ffi::c_void;
     #[allow(unused_imports)]
     use std::ptr::{null, null_mut};
-    use std::sync::atomic::AtomicU32;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn atomics_return_the_new_value() {
-        let mut v = 41i32;
-        unsafe {
-            assert_eq!(PlatAtomicIncrement(&mut v), 42);
-            assert_eq!(PlatAtomicDecrement(&mut v), 41);
-            v = i32::MAX;
-            assert_eq!(PlatAtomicIncrement(&mut v), i32::MIN); // wraps, as -fwrapv / Interlocked
-        }
-    }
-
-    #[test]
-    fn atomics_count_across_threads() {
-        struct Shared(*mut i32);
-        unsafe impl Send for Shared {}
-        let mut v = 0i32;
-        let p = &raw mut v;
-        let handles: Vec<_> = (0..4)
-            .map(|_| {
-                let s = Shared(p);
-                std::thread::spawn(move || {
-                    let s = s;
-                    for _ in 0..20000 {
-                        unsafe { PlatAtomicIncrement(s.0) };
-                    }
-                    for _ in 0..5000 {
-                        unsafe { PlatAtomicDecrement(s.0) };
-                    }
-                })
-            })
-            .collect();
-        for h in handles {
-            h.join().unwrap();
-        }
-        assert_eq!(v, 4 * 15000);
-    }
 
     #[test]
     fn current_thread_id_is_nonzero_and_differs_per_thread() {

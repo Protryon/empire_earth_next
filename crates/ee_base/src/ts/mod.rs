@@ -806,12 +806,6 @@ pub unsafe extern "C" fn ee_ts_event_clear(event: *const EeTsEvent) -> c_long {
 pub unsafe extern "C" fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> c_long {
     (*event).wait(&PlatHost, timeout)
 }
-/// # Safety
-/// `event` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_event_is_manual(event: *const EeTsEvent) -> bool {
-    (*event).is_manual()
-}
 /// The event's platform handle (`TSEvent::mHandle`, `operator void*`).
 ///
 /// # Safety
@@ -914,12 +908,6 @@ pub unsafe extern "C" fn ee_ts_thread_free(thread: *mut EeTsThread) -> c_long {
 #[no_mangle]
 pub extern "C" fn ee_ts_thread_current() -> *mut EeTsThread {
     SCHEDULER.current(&PlatHost)
-}
-/// # Safety
-/// `thread` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ts_thread_exit_code(thread: *const EeTsThread) -> u32 {
-    (*thread).exit_code(&PlatHost)
 }
 /// # Safety
 /// `thread` is live.

@@ -106,15 +106,6 @@ pub extern "C" fn ee_error_checksum_new(verbose: bool) -> *mut EeErrorChecksum {
     Box::into_raw(Box::new(EeErrorChecksum::new(verbose)))
 }
 
-/// A copy of a set (`ESChecksum`'s copy constructor).
-///
-/// # Safety
-/// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_clone(c: *const EeErrorChecksum) -> *mut EeErrorChecksum {
-    Box::into_raw(Box::new(set(c).clone()))
-}
-
 /// `to = from` (`ESChecksum`'s assignment).
 ///
 /// # Safety
@@ -145,16 +136,6 @@ pub unsafe extern "C" fn ee_error_checksum_free(c: *mut EeErrorChecksum) {
 pub unsafe extern "C" fn ee_error_checksum_add(c: *mut EeErrorChecksum, description: *const c_char, value: c_ulong) {
     #[allow(clippy::unnecessary_cast)] // `unsigned long` is 64-bit on LP64 systems: the entry keeps 32 bits
     (*c).add(CStr::from_ptr(description).to_bytes(), value as u32);
-}
-
-/// The protected `AddChecksum(value)`.
-///
-/// # Safety
-/// `c` is a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_checksum_add_value(c: *mut EeErrorChecksum, value: c_ulong) {
-    #[allow(clippy::unnecessary_cast)] // as above
-    (*c).add_value(value as u32);
 }
 
 /// `GetTotalChecksum`.
@@ -306,8 +287,9 @@ mod tests {
         unsafe {
             let c = ee_error_checksum_new(true);
             ee_error_checksum_add(c, c"EEMap".as_ptr(), 3);
-            let d = ee_error_checksum_clone(c);
-            ee_error_checksum_add_value(d, 1);
+            let d = ee_error_checksum_new(true);
+            ee_error_checksum_assign(d, c);
+            (*d).add_value(1);
             let mut buf = [0 as c_char; 4];
             let mut value = 0u32;
             assert_eq!(ee_error_checksum_entry(d, 0, buf.as_mut_ptr(), 4, &mut value), 5);

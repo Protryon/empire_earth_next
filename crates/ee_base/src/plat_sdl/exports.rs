@@ -366,12 +366,6 @@ pub unsafe extern "C" fn PlatWindowDestroy(window: *mut PlatWindow) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetTitle(window: *mut PlatWindow, title: *const c_char) {
-    let t = utf8_c(title);
-    SDL_SetWindowTitle((*window).window, t.as_ptr().cast());
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn PlatWindowShow(window: *mut PlatWindow, show: c_int) {
     if show != 0 {
         SDL_ShowWindow((*window).window);
@@ -408,11 +402,6 @@ pub unsafe extern "C" fn PlatWindowGetPosition(window: *mut PlatWindow, out_x: *
     SDL_GetWindowPosition((*window).window, &mut x, &mut y); // the client area's origin (SDL3 excludes the frame)
     *out_x = x;
     *out_y = y;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetPosition(window: *mut PlatWindow, x: i32, y: i32) {
-    SDL_SetWindowPosition((*window).window, x, y);
 }
 
 #[no_mangle]
@@ -563,23 +552,6 @@ pub unsafe extern "C" fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_m
     }
 }
 
-unsafe fn keyboard_state() -> *const bool {
-    SDL_GetKeyboardState(null_mut())
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatScanCodeIsDown(scan_code: u32) -> c_int {
-    let state = keyboard_state();
-    keys::scan_code_is_down(scan_code, &|s| *state.add(s as usize))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatKeyIsDown(virtual_key: u32) -> c_int {
-    let state = keyboard_state();
-    let buttons = SDL_GetMouseState(null_mut(), null_mut());
-    keys::key_is_down(virtual_key, &|s| *state.add(s as usize), buttons, &|k| SDL_GetScancodeFromKey(k, null_mut()))
-}
-
 #[no_mangle]
 pub unsafe extern "C" fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
     keys::key_is_toggled(virtual_key, SDL_GetModState())
@@ -632,11 +604,6 @@ pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn PlatMouseConfine(window: *mut PlatWindow, confine: c_int) {
-    SDL_SetWindowMouseGrab((*window).window, confine != 0);
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn PlatClipboardSetText(text: *const c_char) -> c_int {
     let t = utf8_c(text);
     c_int::from(SDL_SetClipboardText(t.as_ptr().cast()))
@@ -666,11 +633,6 @@ pub unsafe extern "C" fn PlatTextInputStart(window: *mut PlatWindow, x: i32, y: 
     let area = SdlRect { x, y, w: width, h: height };
     SDL_SetTextInputArea((*window).window, &area, 0);
     SDL_StartTextInput((*window).window);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatTextInputStop(window: *mut PlatWindow) {
-    SDL_StopTextInput((*window).window);
 }
 
 #[no_mangle]

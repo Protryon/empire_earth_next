@@ -134,28 +134,6 @@ pub fn rect_closest_point(r: R, point: P) -> P {
     }
 }
 
-/// `GetLineTiles`' C side: `assign(out, tiles, count)` replaces the C++ vector's contents.
-pub type EeU2DAssignTiles = unsafe extern "C" fn(out: *mut c_void, tiles: *const [c_long; 2], count: usize);
-
-/// `U2DPoint<long>::GetLineTiles(inTo, inStep, outTiles)`.
-///
-/// # Safety
-/// `from` and `to` point at two `long`s; `assign` takes `out`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_u2d_line_tiles(
-    from: *const [c_long; 2],
-    to: *const [c_long; 2],
-    step: f32,
-    out: *mut c_void,
-    assign: EeU2DAssignTiles,
-) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let tiles = line_tiles(*from, *to, step);
-        assign(out, tiles.as_ptr(), tiles.len());
-    }
-}
-
 /// The C++ `kErrorNotOpen`.
 const ERROR_NOT_OPEN: c_long = 4;
 
