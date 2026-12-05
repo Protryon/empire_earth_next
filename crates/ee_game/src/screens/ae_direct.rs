@@ -687,13 +687,9 @@ pub(crate) fn aes_debug_lost(count: u64) {
 /// The loaded game's fix-up at its first tick (`EEAfterLoad`): the state put back, then freed.
 pub(crate) fn aes_after_load(state: usize) {
     extern "C" fn run(state: usize) {
-        // SAFETY: the record `ee_screens_aes_load` read, owned by this call (put back, then freed)
-        unsafe {
-            crate::screens::civ_whole_ffi::ee_screens_aes_restore(state as *const c_void);
-            ee_sim::tech::area_effect_save::ee_area_effect_running_free(
-                state as *mut ee_sim::tech::area_effect_save::EeAreaEffectRunning,
-            );
-        }
+        // SAFETY: the record `ee_screens_aes_load` read and boxed, owned by this call (put back, then freed)
+        let state = unsafe { Box::from_raw(state as *mut ee_sim::tech::area_effect_save::EeAreaEffectRunning) };
+        crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, &state);
     }
     crate::gamecpp::persistent::after_load(run, state);
 }
