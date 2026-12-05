@@ -3,8 +3,8 @@
 //! description's bitmaps (`CreateBitmap`) and its string-table range (`SetupStringArray`). The table's records and
 //! factories were already Rust (`tableobj.rs`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::c_ulong;
 
@@ -80,7 +80,7 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_table_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -140,7 +140,7 @@ pub(crate) fn create_bitmap<C: Cpp + ?Sized>(
 ///
 /// # Safety
 /// `table`, `manager` and `strings` (a `std::vector<UWideString>*`) are the C++ caller's live objects.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe fn ee_ui_table_setup_strings(
     table: *const core::ffi::c_void,
     manager: *mut core::ffi::c_void,
@@ -153,7 +153,7 @@ pub unsafe fn ee_ui_table_setup_strings(
 ///
 /// # Safety
 /// `manager`, the rectangles (`const GERectangle*`) and `name` (a `const UString*`) are the caller's live objects.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe fn ee_ui_table_create_bitmap(
     manager: *mut core::ffi::c_void,
     rect: *const core::ffi::c_void,

@@ -433,7 +433,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 ///
 /// # Safety
 /// As [`drop_kinds`].
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
@@ -462,7 +462,7 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
         _ => {}
     }
 }
-#[cfg(any(test, feature = "no_cpp"))]
+#[cfg(test)]
 fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
 
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
@@ -497,7 +497,7 @@ pub unsafe fn ee_ui_control_base_slot(
 }
 
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's and UIComboBox.cpp's one-statement shims)
-#[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) mod cpp {
     use super::*;
 

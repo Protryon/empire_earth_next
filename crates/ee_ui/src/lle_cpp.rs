@@ -13,8 +13,8 @@
 //! fake (the same macro as ee_game's `screens/game_cpp.rs`). A shim's arguments are plain numbers, pointers
 //! (`usize`), [`EeUiShimText`] (bytes handed in) and the out numbers (`EeUiShim*Out`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 #[allow(unused_imports)]
 use core::ffi::{c_long, c_ulong};
@@ -234,7 +234,7 @@ impl HostArgs {
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn host(
     call: fn(&mut Ffi, &HostArgs) -> Option<isize>,
@@ -256,7 +256,7 @@ pub(crate) unsafe fn host(
 }
 
 /// The FFI implementation of [`Cpp`]: the shims themselves.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) struct Ffi;
 
 macro_rules! shims {
@@ -265,13 +265,13 @@ macro_rules! shims {
         /// The C++ shims (one statement each), and the calls that were one but are Rust's own now (`rust:`, the
         /// Rust objects of other crates the shim called: [`own`]); the fake logs both alike.
         #[allow(clippy::too_many_arguments)]
-        #[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
+        #[cfg_attr(test, allow(dead_code))]
         pub(crate) trait Cpp {
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
             $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)?; )*
         }
 
-        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[cfg(not(test))]
         mod sys {
             #[allow(unused_imports)]
             use super::*;
@@ -280,7 +280,7 @@ macro_rules! shims {
             }
         }
 
-        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[cfg(not(test))]
         impl Cpp for Ffi {
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
                 // SAFETY: the shim's own contract: the pointers the moved logic hands it are the C++ host's live
@@ -514,13 +514,13 @@ shims! {
 }
 
 /// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 #[path = "lle_ge.rs"]
 pub mod gecalls;
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
 /// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) mod own {
     use core::ffi::{c_long, c_ulong};
 

@@ -1847,7 +1847,7 @@ mod round13 {
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
-        // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs; not in its no_cpp build)
+        // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
@@ -2155,7 +2155,7 @@ mod round13 {
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
     fn key_pressed(which: ee_ui::lle_control::EeUiKeyPress) -> bool {
-        // `UIControl::<which>KeyPressed()` (ee_ui lle_control.rs; not in its no_cpp build)
+        // `UIControl::<which>KeyPressed()` (ee_ui lle_control.rs)
         use ee_ui::lle_control::ee_ui_key_pressed;
         ee_ui_key_pressed(which)
     }

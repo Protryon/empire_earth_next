@@ -7,7 +7,7 @@
 //! `delete` (`UIControl::operator delete` -> `ee_ui_control_free_mem`) free it with the exact
 //! matching Rust allocator.
 
-#![cfg(not(any(test, feature = "no_cpp")))]
+#![cfg(not(test))]
 
 use core::ffi::{c_char, c_ulong, c_void};
 use core::mem::{offset_of, size_of};

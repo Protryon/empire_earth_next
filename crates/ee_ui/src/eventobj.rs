@@ -120,7 +120,7 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
         EeUiEventKind::Plain => 0,
-        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[cfg(not(test))]
         EeUiEventKind::WheelScroll => {
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
                 as c_long

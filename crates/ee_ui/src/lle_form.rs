@@ -3,8 +3,8 @@
 //! (`UIForm::Create`) and the IME and typed keys passed to the control holding the keyboard. The form's state and
 //! methods were already Rust (`formobj.rs`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::{c_long, c_ulong};
 
@@ -85,7 +85,7 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_form_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -160,7 +160,7 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
 ///
 /// # Safety
 /// `file` (an `FSFileSpec*`) and `manager` are the C++ caller's live objects.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_form_create(file: *mut core::ffi::c_void, manager: *mut core::ffi::c_void) -> c_long {
     create_forms(&mut crate::lle_cpp::Ffi, file as usize, manager as usize)
 }
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn ee_ui_form_create(file: *mut core::ffi::c_void, manager
 ///
 /// # Safety
 /// `form` is a live `UIForm*`, `a` and `b` the live strings (or the key's characters) the call names.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe fn ee_ui_form_pass_to_keyboard(
     form: *mut core::ffi::c_void,
     which: u32,

@@ -47,7 +47,7 @@ use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKin
 #[allow(improper_ctypes)]
 mod ui_sys {
 
-    // `ee_ui` C ABI exports gated off under `ee_ui`'s `no_cpp` feature (dev-dependency feature unification in tests).
+    // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
     pub(crate) use ee_ui::lle_bg_edit::ee_ui_background_host;
     pub(crate) use ee_ui::lle_bg_edit::ee_ui_edit_host;
     pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;

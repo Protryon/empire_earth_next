@@ -372,7 +372,7 @@ pub fn register_form_drop(f: FormDropFn) {
 ///
 /// # Safety
 /// `form` is NULL or a live Rust-allocated `UIForm*`.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) unsafe fn drop_form(form: *mut c_void) {
     if let Some(f) = FORM_DROP.get() {
         // SAFETY: caller's contract
@@ -723,7 +723,7 @@ impl EeUiForm {
             S::UpdateKeyboard => C::UpdateKeyboard,
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
-                #[cfg(not(any(test, feature = "no_cpp")))]
+                #[cfg(not(test))]
                 // SAFETY: `a` the key (NUL-terminated) or NULL
                 return unsafe {
                     crate::lle_form::ee_ui_form_pass_to_keyboard(
@@ -734,7 +734,7 @@ impl EeUiForm {
                         b as i32 as u32,
                     )
                 } as isize;
-                #[cfg(any(test, feature = "no_cpp"))]
+                #[cfg(test)]
                 return 0;
             }
             S::Close => C::Close,
@@ -2075,13 +2075,13 @@ pub unsafe extern "C" fn ee_ui_form_kind(form: *const EeUiForm) -> EeUiFormKind 
 }
 
 /// Returns the form's rectangle (or default if invalid).
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) fn form_rect_of(form: *const EeUiForm) -> UiRect {
     FORMS.get(form).map_or_else(UiRect::default, |f| f.with(|s| s.rect))
 }
 
 /// Returns the form's mouse location (or default if invalid).
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) fn form_mouse_of(form: *const EeUiForm) -> UiPoint {
     FORMS.get(form).map_or_else(UiPoint::default, |f| f.with(|s| s.mouse))
 }
