@@ -3,8 +3,8 @@
 //! simulation call before the registration panics: a missing function is a compile error in the table's literal
 //! (crates/ee_game/src/sim_host.rs), never an unresolved symbol.
 //!
-//! The fields keep the C ABI of the functions they name (ee_game's former exports); their safety is the
-//! function's own: `unsafe` where the function is.
+//! The fields keep the C ABI of the functions they name (ee_game's former exports; the five whose records ee_sim
+//! cannot name are Rust adapters there); their safety is the function's own: `unsafe` where the function is.
 
 #![allow(clippy::type_complexity)]
 
